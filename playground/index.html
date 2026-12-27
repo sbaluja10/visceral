@@ -74,6 +74,19 @@
           </div>
         </div>
       </div>
+      <details id="cmap">
+        <summary>How a character code becomes Unicode</summary>
+        <div class="cmapExample">
+          <div>
+            <h2>Look up a character</h2>
+            <p>This separate ToUnicode example uses two bytes per code. Try 0007 for a surrogate pair,
+              0022 for a range or 0041 for two Unicode values.</p>
+            <label>Hex code <input id="cmapCode" value="0022" maxlength="8" spellcheck="false"></label>
+            <output id="cmapResult" for="cmapCode" aria-live="polite"></output>
+          </div>
+          <pre id="cmapData" aria-label="Decoded ToUnicode stream"></pre>
+        </div>
+      </details>
     </section>
     <input id="raceUpload" type="file" accept="application/pdf,.pdf" hidden>
     <section id="race" hidden>
@@ -231,6 +244,7 @@
     const samples = <!--SAMPLES-->;
     <!--APP-->
     <!--TOUR-->
+    <!--CMAP-->
     <!--RACE-->
     boot();
     window.onhashchange = () => show(location.hash === "#compare" ? "race" : "tour");

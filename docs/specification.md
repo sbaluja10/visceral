@@ -15,6 +15,7 @@
 | 7.3.8 Streams | Pinned lengths, filters and encoded bytes in two one-page files | Encoded extent and decoded budget | Pending |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | Pending |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
+| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
 The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. File-level cross-reference parsing, object resolution, font interpretation and rendering remain outside this suite.
@@ -127,9 +128,64 @@ The assembler does no tokenization, string decoding, array validation, compatibi
 resource lookup, graphics-state restoration or rendering. [Fuzz cases](../tests/fuzz/instruction_tests.blood)
 vary keyword offsets, lengths and bytes independently of the finite proof.
 
+## ToUnicode CMaps
+
+Pass one complete decoded ToUnicode stream to [`visceral.tounicode.read`](../src/tounicode.blood).
+Success consumes the entire input (`map.end`, including trailing trivia). Errors return no map.
+Call `visceral.tounicode.lookup(map, code)` with the original bytes of **one** character code.
+ISO 32000-1 §9.10.2 puts the font's ToUnicode mapping first. The caller supplies the code boundaries
+and checks font consistency (one byte for a simple font). Font selection, stream dictionaries including
+`/UseCMap`, filters, page traversal, fallback encodings and text layout are outside this API.
+Callers must reject or resolve inherited maps before using this standalone reader.
+
+| Result | Meaning |
+| --- | --- |
+| `Mapped { scalars, start, end }` | Owned Unicode scalar sequence in order. Half-open byte span of the mapping from the first source bracket through the destination, or the selected string alone for an array. |
+| `Unmapped` | Legal code with no mapping. The caller decides how to handle the gap. |
+| `OutsideCodespace` | Wrong width or a byte outside the declared bounds. |
+
+The [synthetic example](../tests/specification/content.json) named `tounicode` is an original,
+redistributable 195-byte ASCII stream. Bytes [121, 141) contain `<0021> <0023> <03B1>`.
+The input bytes `00 22` select the second value, U+03B2 (β). A single `22` is outside the codespace.
+`00 07` maps to U+1F680, `00 41` maps to U+0065 U+0301 and `00 42` is unmapped.
+The [pypdf check](../tests/differential/reference.py) independently reads all six mappings.
+It checks this two-byte case only. The [Blood tests](../tests/specification/tounicode_tests.blood)
+cover mixed widths, malformed input, exact limits and truncation. The [generated property](../tests/fuzz/tounicode_tests.blood)
+compares independently encoded Unicode values with equivalent `bfchar`, sequential and array declarations
+across different widths, block splits and separators, then damages one byte in each spelling.
+
+### Supported syntax and limits
+
+- The [grammar](../src/cmap_syntax.blood) accepts `begincmap` through `endcmap`, optionally inside the
+  §9.10.3 example's paired CIDInit resource wrapper. It recognises inert declarations for CMapName,
+  CMapType 2, WMode and CIDSystemInfo (inline or `dict dup begin` with Registry, Ordering and Supplement).
+  It neither validates font metadata nor runs PostScript. Unknown definitions, procedures, CID mappings,
+  inherited maps such as `/Base usecmap` and external resources are unsupported. The reader never loads them.
+- Use one or more codespace blocks before the mappings. Section 9.7.6.2 compares each byte separately.
+  Codes are one to four bytes. Ranges must have equal widths, ordered bounds and no common code or
+  ambiguous prefix. A leading sentinel preserves width internally. Source ranges in `bfrange` must share
+  all bytes except the last and be completely covered, even across adjacent codespaces.
+- Use hex strings with PDF whitespace, zero-padding a final high nibble. Comments may separate tokens.
+  This subset accepts unsigned decimal counts 1–100, exact block terminators and exactly one array item
+  per code. Literal-string mappings and other PostScript spellings are outside this subset.
+- Section 9.10.3 permits up to 512 destination bytes. Require a nonempty sequence of complete UTF-16BE
+  scalars. Preserve NUL, U+FEFF, supplementary characters and combining sequences without normalization.
+  For a sequential destination, only its final byte increases. Reject the entire map if that byte would
+  exceed 255. This keeps surrogate pairing unchanged. A sequential interval stores one destination.
+- Local resource policy caps input at 4 MiB, codespaces at 256, dictionary size operands at 100 and
+  stored entries at 65,536 (one per singleton, sequential interval or explicit array element).
+  Every stored scalar consumes at least four hex digits apart from a possible padded last digit per
+  destination. Storage grows with actual input and entries. Parsing compares codespaces pairwise,
+  checks each mapping against at most 256 spaces, then sorts the entries. Hits use binary search plus
+  copying at most 256 scalars. Misses also check codespaces.
+- Local strictness rejects duplicate or intersecting mappings, including identical definitions in
+  separate blocks. Errors distinguish `Unsupported`, `Malformed` (syntax, count or cardinality),
+  `Missing` (no codespace before a mapping or no mappings at completion), `Range`, `Overlap`,
+  `Utf16`, `Overflow` and `Limit`. The reader stops on the first detected error.
+
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 17 streams. Sixteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
+The [reference suite](../tests/differential/reference.py) checks 18 streams. Seventeen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
 
 The `numeric-objects` stream is a hand-written synthetic drawing fragment using the numeric spellings from §7.3.3 examples 1 and 2. It contains no copied PDF pages or assets and may be redistributed with the tests. The JSON comparison distinguishes `4.0` from `4`. The [Blood cases](../tests/specification/number_tests.blood) separately check precision and range beyond this example, all 256 possible bytes before and after `7`, and the two example formats that §7.3.3 excludes. [Generated cases](../tests/fuzz/number_tests.blood) vary the sign, decimal point and zero padding, append a forbidden suffix and probe both signed limits with 19 and 20 digits.
 
@@ -142,6 +198,8 @@ The [Flate check](../tests/fuzz/exhaustive.py) compares 52 positions × 256 repl
 For each new fixture, document its origin and redistribution rights. For a parser change, follow the [feature development workflow](feature-development.md).
 
 Edit [content.json](../tests/specification/content.json). Give each case a unique ID, a clause number, a stream fragment and the expected instruction sequence. Register its ID, clause and raw input in `REQUIRED_CASES` in the reference runner so deleting or replacing an example fails CI. Fragments can isolate one operator without the surrounding page state. The formal operator model separately checks where instructions are legal.
+
+For ToUnicode streams use a map from source hex strings to Unicode sequences in place of page instructions.
 
 Each instruction is an operator followed by an array of operands. Names retain their leading slash. Strings use lowercase hexadecimal byte values because a font may map the same byte to different characters. The input field uses Latin-1 as a one-to-one mapping from JSON code points to bytes. No font decoding occurs here.
 

@@ -98,6 +98,25 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("16 KiB")
         expect(self.get(".cell")).to_have_count(0)
 
+    def test_tounicode_wasm_lookups(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        expect(result).to_have_text("β · U+03B2 · bytes [121, 141)")
+        expect(mark).to_have_text("<0021> <0023> <03B1>")
+        self.page.fill("#cmapCode", "0041")
+        expect(result).to_contain_text("e\u0301 · U+0065 U+0301")
+        expect(mark).to_have_text("<00650301>")
+        self.page.fill("#cmapCode", "0007")
+        expect(result).to_contain_text("🚀 · U+1F680")
+        expect(mark).to_have_text("<0007> <D83DDE80>")
+        for code, message in [("00a1", "Unmapped"), ("07", "Outside codespace"), ("x", "Enter")]:
+            self.page.fill("#cmapCode", code)
+            expect(result).to_contain_text(message)
+            expect(mark).to_have_count(0)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_guided_playback_on_small_screen(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         expect(self.get("#headline")).to_have_text("How a PDF says hello")

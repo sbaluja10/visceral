@@ -8,8 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pypdf
-from pypdf import PdfReader
-from pypdf.generic import ContentStream, DecodedStreamObject
+from pypdf import PdfReader, _cmap
+from pypdf.generic import ContentStream, DecodedStreamObject, DictionaryObject, NameObject
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
@@ -19,6 +19,11 @@ HELLO = b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "tounicode": ("9.10.3", (
+        b"begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n"
+        b"1 beginbfchar\n<0007> <D83DDE80>\nendbfchar\n2 beginbfrange\n"
+        b"<0021> <0023> <03B1>\n<0040> <0041> [<0915> <00650301>]\nendbfrange\nendcmap\n"
+    )),
     "whitespace": ("7.2.2", b"1\x002\t3\n4\f5\r6 cm"),
     "delimiters-without-spaces": ("7.2.2", b"BT/F1 12 Tf(A)Tj ET"),
     "comment-ends-at-carriage-return": ("7.2.3", b"q % Q is a comment\rQ"),
@@ -105,7 +110,17 @@ class ReferenceTests(unittest.TestCase):
         self.check_inventory(CASES)
         for case in CASES:
             with self.subTest(case=case["id"], clause=case["clause"]):
-                actual = instructions(case["stream"].encode("latin-1"))
+                data = case["stream"].encode("latin-1")
+                if case["id"] == "tounicode":
+                    # A decoded two-byte CMap stream, independent of page instructions.
+                    stream = DecodedStreamObject()
+                    stream.set_data(data)
+                    font = DictionaryObject({NameObject("/ToUnicode"): stream})
+                    mapping, _ = _cmap._parse_to_unicode(font)
+                    actual = {key.encode("utf-16-be").hex(): value for key, value in mapping.items()}
+                    self.assertEqual(actual, case["expect"])
+                    continue
+                actual = instructions(data)
                 self.check_answer(case, actual)
 
     def test_rejects_missing_or_duplicate_cases(self):

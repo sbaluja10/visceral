@@ -27,6 +27,11 @@ Use the native comparison above for changes between commits.
 the five operators and a checksum of keyword and operand offsets. Throughput counts only the ten
 keyword bytes read by the assembler. Tokenization and operand validation happen outside this workload.
 
+[`bench_tounicode`](features/tounicode.blood) parses a 180-byte synthetic decoded CMap and checks
+three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
+entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
+font selection, filter decoding or whole-document traversal.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

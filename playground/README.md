@@ -39,6 +39,15 @@ pdf = pypdfium2.PdfDocument("fixtures/synthetic/hello.pdf")
 pdf[0].render(scale=4).to_pil().convert("L").save("playground/hello.png", optimize=True)
 ```
 
+## ToUnicode example
+
+In the walkthrough, expand **How a character code becomes Unicode**. This standalone decoded stream
+is separate from the greeting. Enter one to four hex bytes. Blood WebAssembly reads the sample and
+returns either a miss, an out-of-codespace result or the Unicode scalars and a highlighted byte span.
+Try `0022` and `22` to see why width matters. The UI uses the browser's fonts to display the scalars.
+It does not extract fonts or CMaps from uploaded files. The [offline check](test_browser.py) covers
+a sequential interval, an explicit array, a surrogate pair and missing or invalid codes.
+
 ## Live race
 
 Press **Start race** to run the sample, or **Choose PDF** to compare your own file (up to 8 MiB).

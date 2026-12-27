@@ -107,5 +107,11 @@
       ["Tj", [{"bytes": "48656c6c6f2c20426c6f6f6421"}]],
       ["ET", []]
     ]
+  },
+  {
+    "id": "tounicode",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n<0007> <D83DDE80>\nendbfchar\n2 beginbfrange\n<0021> <0023> <03B1>\n<0040> <0041> [<0915> <00650301>]\nendbfrange\nendcmap\n",
+    "expect": {"0007": "🚀", "0021": "α", "0022": "β", "0023": "γ", "0040": "क", "0041": "e\u0301"}
   }
 ]

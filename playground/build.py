@@ -74,6 +74,7 @@ def samples():
         raise ValueError("Review hello.pdf, its page preview and the walkthrough together")
     return {
         "hello": encode(stream),
+        "tounicode": encode(inputs["tounicode"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),
         "all": encode(bytes(range(256))),
@@ -90,6 +91,7 @@ def main():
         "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
         "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
+        "CMAP": (HERE / "tounicode.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
         "RACE": (HERE / "race.js").read_text(encoding="utf-8"),
         "WASM": encode(wasm),

@@ -3,7 +3,7 @@ Package {
     name: "visceral"
     toolchain: "0.0.25"
     ffi: Ffi {
-        symbols: ["classify", "tokenize", "assemble"]
+        symbols: ["classify", "tokenize", "assemble", "tounicode"]
         common: Link { ld_flags: ["--export-memory"] }
     }
 }

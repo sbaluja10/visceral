@@ -1,0 +1,22 @@
+namespace visceral.benchmarks
+
+// Count decoded input once. Include parsing, sorting, lookup and disposal.
+pub fn bench_tounicode(mut b: std.perf.Bencher) -> u64 {
+    let data = b"begincmap 1 begincodespacerange<0000><FFFF>endcodespacerange 1 beginbfchar<3100><D83DDE80>endbfchar 2 beginbfrange<0100><01ff><4e00><0210><0211>[<0915><00650301>]endbfrange endcmap"
+    b.set_bytes_per_iter(data.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.tounicode.read(data[0u64.black_box()..data.len()])
+        if result is .Ok(map) {
+            let rocket = visceral.tounicode.lookup(map, b"1\x00")
+            let end = visceral.tounicode.lookup(map, b"\x01\xff")
+            let pair = visceral.tounicode.lookup(map, b"\x02\x11")
+            assert rocket is .Mapped { scalars: a, .. } && a == [128640u32]
+            assert end is .Mapped { scalars: z, .. } && z == [20223u32]
+            assert pair is .Mapped { scalars: p, .. } && p == [101u32, 769u32]
+            assert visceral.tounicode.lookup(map, b"\x00x") == .Unmapped
+            total = total.wrapping_add(map.end)
+        } else { assert false }
+    }
+    total
+}

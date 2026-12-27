@@ -1,0 +1,54 @@
+// The example is independent of the greeting and of user-selected files.
+// Keep only its input and let Blood select the span and every scalar.
+(() => {
+  const input = decode(samples.tounicode);
+  const decoder = new TextDecoder();
+  const field = $("cmapCode"), result = $("cmapResult"), source = $("cmapData");
+  let reader;
+  function lookupCode() {
+    source.textContent = decoder.decode(input);
+    const hex = field.value.trim();
+    if (!/^(?:[a-fA-F0-9]{2}){1,4}$/.test(hex)) {
+      result.textContent = "Enter one to four bytes in hex.";
+      return;
+    }
+    const code = Uint8Array.from(hex.match(/../g), pair => parseInt(pair, 16));
+    // Two offsets and at most 256 scalars. Keep the u32 view aligned.
+    const words = 258, size = words * 4 + input.length + code.length;
+    const p = reader.blood_alloc(size, 16) >>> 0;
+    if (!p) throw new Error("Allocation failed.");
+    try {
+      const data = p + words * 4;
+      new Uint8Array(reader.memory.buffer, data, input.length).set(input);
+      new Uint8Array(reader.memory.buffer, data + input.length, code.length).set(code);
+      const n = reader.tounicode(data, input.length, data + input.length, code.length, p, words);
+      if (n < 3) {
+        result.textContent = ["Invalid CMap", "Outside codespace", "Unmapped"][n];
+        return;
+      }
+      // Parsing can grow memory. Obtain the result view after the call.
+      const [start, end, ...values] = new Uint32Array(reader.memory.buffer, p, n);
+      if (start >= end || end > input.length) throw new Error("Invalid source range.");
+      const mark = document.createElement("mark");
+      mark.textContent = decoder.decode(input.subarray(start, end));
+      source.replaceChildren(decoder.decode(input.subarray(0, start)), mark, decoder.decode(input.subarray(end)));
+      const points = values.map(u => "U+" + u.toString(16).toUpperCase().padStart(4, "0"));
+      result.textContent = String.fromCodePoint(...values) + " · " + points.join(" ") + " · bytes [" + start + ", " + end + ")";
+    } finally {
+      reader.blood_free(p, size);
+    }
+  }
+  function updateLookup() {
+    try {
+      if (!reader) {
+        reader = new WebAssembly.Instance(new WebAssembly.Module(decode(wasm))).exports;
+        reader.__wasm_call_ctors?.();
+      }
+      lookupCode();
+    } catch {
+      result.textContent = "Could not read the sample.";
+    }
+  }
+  $("cmap").addEventListener("toggle", () => { if ($("cmap").open) updateLookup(); });
+  field.addEventListener("input", updateLookup);
+})();

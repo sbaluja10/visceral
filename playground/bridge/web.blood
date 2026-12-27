@@ -27,3 +27,21 @@ pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
     }
     input.len().to_u32()
 }
+
+// Zero means failure. One and two distinguish an invalid code and a miss.
+// A hit returns two byte offsets followed by Unicode scalar values.
+@export("tounicode")
+pub fn tounicode(input: [u8], code: [u8], mut output: [u32]) -> u32 {
+    let .Ok(map) = try visceral.tounicode.read(input) else { return 0 }
+    match visceral.tounicode.lookup(map, code) {
+        .OutsideCodespace => 1,
+        .Unmapped => 2,
+        .Mapped { scalars, start, end } => {
+            if output.len() < scalars.len() + 2 { return 0 }
+            output[0] = start.to_u32()
+            output[1] = end.to_u32()
+            for i in 0u64..scalars.len() { output[i + 2] = scalars[i] }
+            (scalars.len() + 2).to_u32()
+        },
+    }
+}
