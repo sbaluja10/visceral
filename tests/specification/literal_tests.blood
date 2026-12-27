@@ -1,0 +1,24 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §7.3.4.2. Replay the reference disagreement (X CR LF Y) as
+// a concrete example. Y is outside the reduced alphabet of the graph proof.
+test "literal example · unescaped CRLF emits one LF" {
+    let model = Literal {}
+    let state = LiteralState {}
+    let output: Vec<u8> = []
+    for byte in b"X\r\nY)" {
+        let .Some(observed) = verify.Model.step(model, state, Char.Byte(byte)) else {
+            assert false
+            return
+        }
+        assert observed.flush is .None
+        if observed.emit is .Some(b) { output.push(b) }
+        let .Some(next) = verify.Model.step(model, observed, Char.Release) else {
+            assert false
+            return
+        }
+        state = next
+    }
+    assert state.now.mode == .Closed
+    assert std.bytes.cmp(output, b"X\nY") == .Equal
+}

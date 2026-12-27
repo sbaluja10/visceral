@@ -25,7 +25,7 @@ pub struct LiteralState {
 }
 
 @derive(Copy)
-pub struct Literal { pub close_quoted: bool = false }
+pub struct Literal { pub close_quoted: bool = false, pub keep_emit: bool = false }
 
 priv fn stop_literal(s: Body) -> bool { s.mode is .Closed | .Truncated | .TooDeep }
 
@@ -117,7 +117,11 @@ impl verify.Model<LiteralState, Char> for Literal {
     fn step(m: Self, s: LiteralState, a: Char) -> Option<LiteralState> {
         match a {
             .Idle => .Some(s),
-            .Release => .Some(LiteralState { now: s.now }),
+            .Release => {
+                let r = LiteralState { now: s.now }
+                if m.keep_emit { r.emit = s.emit }
+                .Some(r)
+            },
             .Byte(b) => .Some(consume(m, s.now, b)),
             .End => .Some(LiteralState { before: s.now, event: .Some(a),
                                        now: Body { mode: .Truncated, depth: s.now.depth } }),
@@ -147,6 +151,15 @@ impl verify.Model<LiteralState, Char> for Literal {
     }
 }
 
+impl ReleaseRule<Char> for LiteralState {
+    fn valid(s: Self, a: Char, next: Option<Self>) -> bool {
+        if a != .Release { return true }
+        let .Some(t) = next else { return false }
+        s.event is .Some(_) && t.now == s.now && t.before == Body {} &&
+            t.event is .None && t.flush is .None && t.emit is .None
+    }
+}
+
 impl verify.Temporal<LiteralState, Char, Goal, Law> for Literal {
     fn holds(_m: Self, _p: Goal, s: LiteralState) -> bool {
         stop_literal(s.now) && s.event is .None
@@ -162,8 +175,10 @@ impl verify.Temporal<LiteralState, Char, Goal, Law> for Literal {
 @tag("verification")
 test "model literal" {
     provide { std.sys.Host } {
-        verify_model<Literal, LiteralState, Char>("literal", Literal {})
+        verify_releases<Literal, LiteralState, Char>("literal", Literal {})
         assert_mutant<Literal, LiteralState, Char>("escaped-close",
             Literal { close_quoted: true }, "escaped-depth", [.Byte(92), .Release, .Byte(41)])
+        assert_mutant<Literal, LiteralState, Char>("keep-emit", Literal { keep_emit: true },
+            "release-preserves-state", [.Byte(40), .Release])
     }
 }
