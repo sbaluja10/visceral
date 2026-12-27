@@ -1,0 +1,36 @@
+namespace visceral.playground
+
+// Small decoded lesson only. Each record contains the byte width, object
+// number, type and two location fields. All exported values fit in u32.
+@export("xrefRows")
+pub fn xref_rows(source: [u8], data: [u8], mut output: [u32]) -> u32 {
+    let nodes = Vec.filled<visceral.objects.Node>(24, .{})
+    let names = Vec.filled<u8>(32, 0)
+    let rows = Vec.filled<visceral.xref_streams.Row>(4, .{})
+    let at = 0u64
+    let parsed = try visceral.objects.read(source, mut at, mut nodes, mut names, visceral.objects.Bare {})
+    let .Ok(dict) = parsed else { return 0 }
+    if at != source.len() { return 0 }
+    let result = try visceral.xref_streams.read(nodes[..dict.count], names[..dict.written], 0, data, mut rows)
+    let .Ok(section) = result else { return 0 }
+    if output.len() < section.count * 5 { return 0 }
+    for i in 0u64..section.count {
+        let row = rows[i]
+        let kind = 0u64
+        let field = 0u64
+        let last = 0u64
+        match row.location {
+            .Free { next, generation } => { field = next; last = generation },
+            .InUse { offset, generation } => { kind = 1; field = offset; last = generation },
+            .Compressed { stream, index } => { kind = 2; field = stream; last = index },
+            .Null { kind: code } => kind = code,
+        }
+        for n in [row.object, kind, field, last] { if n > 4294967295 { return 0 } }
+        output[i * 5] = section.width.to_u32()
+        output[i * 5 + 1] = row.object.to_u32()
+        output[i * 5 + 2] = kind.to_u32()
+        output[i * 5 + 3] = field.to_u32()
+        output[i * 5 + 4] = last.to_u32()
+    }
+    section.count.to_u32()
+}

@@ -133,6 +133,25 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual((ref.idnum, ref.generation), (9, 2))
         self.assertIsInstance(nested.raw_get("/X"), NullObject)
 
+    def test_xref_stream_rows(self):
+        # Feed independent section fragments to pypdf's binary xref reader.
+        # It consumes free entries but only retains live and compressed objects.
+        for layout, data, direct, compressed in (
+            (b"/W[1 2 2]/Index[0 1 7 2]", bytes.fromhex("00 0000 ffff 01 1234 0004 02 0003 0002"),
+             {4: {7: 4660}}, {8: (3, 2)}),
+            (b"/W[0 2 0]/Index[9 1]", b"\x01\x00", {0: {9: 256}}, {}),
+        ):
+            with self.subTest(layout=layout):
+                reader = PdfReader(PDFS / "hello.pdf", strict=True)
+                reader.xref.clear()
+                source = BytesIO(b"11 0 obj<</Type/XRef/Size 12" + layout
+                                 + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream\nendobj")
+                source.seek(1)  # pypdf has already inspected the first digit at dispatch.
+                self.assertEqual(reader._read_pdf15_xref_stream(source).get_data(), data)
+                self.assertEqual(source.read(), b"\nendobj")
+                self.assertEqual(reader.xref, direct)
+                self.assertEqual(reader.xref_objStm, compressed)
+
     def test_indirect_object_spans(self):
         # Independently authored object fragments, separate from page instructions.
         reader = PdfReader(PDFS / "hello.pdf", strict=True)

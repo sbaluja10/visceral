@@ -68,6 +68,21 @@ class PlaygroundTests(unittest.TestCase):
         self.page.select_option("#examples", "space")
         expect(output).to_be_hidden()
 
+    def test_xref_stream_locations_and_bytes(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#xrefStream summary")
+        expect(self.get("#xrefObject option")).to_have_text(["0", "7", "8", "9"])
+        for obj, label, row in (
+            ("0", "Free · next 0 · generation 65535 · bytes [0, 5)", "00 00 00 FF FF"),
+            ("7", "File byte 4660 · generation 4 · bytes [5, 10)", "01 12 34 00 04"),
+            ("8", "Object stream 3 · index 2 · bytes [10, 15)", "02 00 03 00 02"),
+            ("9", "Null · unknown type 9 · bytes [15, 20)", "09 00 00 00 00"),
+        ):
+            self.page.select_option("#xrefObject", label=obj)
+            expect(self.get("#xrefResult")).to_have_text(label)
+            expect(self.get("#xrefBytes mark")).to_have_text(row)
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+
     def test_indirect_reference_uses_the_indexed_generation(self):
         self.page.click("#lookup summary")
         expect(self.get("#resolved")).to_have_text("Object [9, 37) · body [19, 22)")

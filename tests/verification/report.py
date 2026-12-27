@@ -31,6 +31,7 @@ GRAPHS = {
     "streams": (942, 1548),
     "tj-arrays": (937, 1872),
     "resolver": (491, 970),
+    "xref-streams": (241, 480),
 }
 REFINEMENTS = {
     "ascii85": (1, 2425),
@@ -47,6 +48,7 @@ REFINEMENTS = {
     "hex-strings": (1, 11312),
     "streams": (1, 576),
     "resolver": (1, 480),
+    "xref-streams": (1, 240),
     "instructions": (170, 1178),
     "tj-arrays": (1, 936),
 }
@@ -59,6 +61,7 @@ CONTROLS = {
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
     "reuse-generation", "short-object",
+    "flatten-xref", "lose-xref-index",
     "drop-adjustment", "skip-bracket",
     "split-dictionary", "reverse-dictionary",
     "number-prefix", "lose-real-zero", "integer-for-real", "repeat-lf",

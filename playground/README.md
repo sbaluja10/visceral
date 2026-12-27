@@ -60,6 +60,15 @@ Try `0022` and `22` to see why width matters. The UI uses the browser's fonts to
 It does not extract fonts or CMaps from uploaded files. The [offline check](test_browser.py) covers
 a sequential interval, an explicit array, a surrogate pair and missing or invalid codes.
 
+## Cross-reference stream rows
+
+Expand **Where is an object stored?** and select an object number to highlight
+its decoded bytes. The [Blood bridge](bridge/xref_streams.blood) parses the
+displayed dictionary and reads four rows in a separate synthetic stream.
+The example exports 32-bit fields, uses unescaped names and accepts up to
+four rows. It shows an object stream number and index without decoding
+the compressed object. Uploaded files are separate from this example.
+
 ## Follow an indirect reference
 
 Expand **Follow an indirect reference** below the walkthrough. A separate synthetic fragment and a
@@ -171,7 +180,7 @@ For Playwright’s bundled Chromium, install it with `python -m playwright insta
 `PLAYGROUND_BROWSER=chromium`. The browser checks run offline against the freshly built HTML, separately from `make ci`.
 They check the five §7.3.4.2 examples against the hand-written bytes and inspect hexadecimal strings,
 arrays, signed decimals, ASCII85 data and dictionary references. The walkthrough checks cover ToUnicode
-lookups, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
+lookups, cross-reference locations, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
 They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
 Faults change the stream budget, font name, instruction offsets and a reference class at startup.
 Other faults corrupt race results after warmup, including a byte beyond the visible preview. No test requires a particular winner.

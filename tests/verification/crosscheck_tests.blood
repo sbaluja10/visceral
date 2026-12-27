@@ -47,6 +47,8 @@ test "independent graph traversal" {
             { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
         export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<XrefStreams, XrefState, XrefAction>("xref-streams", XrefStreams {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},
             { s => s is .Complete | .Rejected },
             { a => if a == .End { "end" } else { "step" } },

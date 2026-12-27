@@ -1,0 +1,132 @@
+namespace visceral.xref_streams
+
+priv fn section(source: [u8], data: [u8], mut rows: [Row]) -> Result<Parsed, Error> fails { visceral.objects.Error } {
+    let nodes = Vec.filled<visceral.objects.Node>(48, .{})
+    let names = Vec.filled<u8>(96, 0)
+    let at = 0u64
+    let dict = visceral.objects.read(source, mut at, mut nodes, mut names, visceral.objects.Bare {})?
+    try read(nodes[..dict.count], names[..dict.written], 0, data, mut rows)
+}
+
+test "§7.5.8 sparse binary rows" {
+    let source = b"<</Type/XRef/Size 12/W[1 2 2]/Index[0 1 7 2]/Length 15>>"
+    let data = b"\x00\x00\x00\xff\xff\x01\x12\x34\x00\x04\x02\x00\x03\x00\x02"
+    let rows = Vec.filled<Row>(4, .{ object: 99 })
+    let result = section(source, data, mut rows)?
+    assert result == .Ok(.{ size: 12, count: 3, width: 5 })
+    assert rows[0] == Row { object: 0, location: .Free { next: 0, generation: 65535 } }
+    assert rows[1] == Row { object: 7, location: .InUse { offset: 4660, generation: 4 } }
+    assert rows[2] == Row { object: 8, location: .Compressed { stream: 3, index: 2 } }
+    assert rows[3].object == 99
+    assert resolver_entry(rows[0])? == .None
+    assert resolver_entry(rows[1])? == .Some(.{ id: .{ object: 7, generation: 4 }, location: .InUse { offset: 4660 } })
+    assert (try resolver_entry(rows[2])) == .Err(.Unsupported)
+}
+
+test "§7.5.8 implicit index, free chain and unknown types" {
+    let source = b"<</Type/XRef/Size 4/W[1 1 2]>>"
+    let data = b"\x00\x02\xff\xff\xfe\xff\xff\xff\x00\x00\x00\x01\x01\x09\x00\x04"
+    let rows = Vec.filled<Row>(4, .{})
+    assert section(source, data, mut rows)? == .Ok(.{ size: 4, count: 4, width: 4 })
+    assert rows[0].location == .Free { next: 2, generation: 65535 }
+    assert rows[1] == Row { object: 1, location: .Null { kind: 254 } }
+    assert rows[2] == Row { object: 2, location: .Free { next: 0, generation: 1 } }
+    assert rows[3] == Row { object: 3, location: .InUse { offset: 9, generation: 4 } }
+    assert resolver_entry(rows[1])? == .None
+    let .Some(free) = resolver_entry(rows[2])? else { assert false; return }
+    assert free == visceral.resolver.Entry { id: .{ object: 2, generation: 1 }, location: .Free }
+    let .Some(live) = resolver_entry(rows[3])? else { assert false; return }
+    let file = b"%PDF-1.7\n3 4 obj 17 endobj"
+    let reader = visceral.resolver.Numbers {}
+    assert visceral.resolver.resolve(file, free, free.id, reader, 0)? == .Null(.Free)
+    assert visceral.resolver.resolve(file, live, live.id, reader, 17)? is .Found { value: .Integer(17), .. }
+    let stale = visceral.resolver.Reference { object: 3, generation: 0 }
+    assert visceral.resolver.resolve(file, live, stale, reader, 0)? == .Null(.Stale)
+}
+
+test "§7.5.8 zero widths, adjacent ranges and unsigned fields" {
+    let rows = Vec.filled<Row>(2, .{})
+    let source = b"<</Type/XRef/Size 12/W[0 2 0]/Index[9 1]>>"
+    assert section(source, b"\x01\x00", mut rows)? == .Ok(.{ size: 12, count: 1, width: 2 })
+    assert rows[0] == Row { object: 9, location: .InUse { offset: 256, generation: 0 } }
+    let adjacent = b"<</Type/XRef/Size 10/W[1 0 1]/Index[8 1 9 1]>>"
+    assert section(adjacent, b"\x00\x07\x01\x02", mut rows)? == .Ok(.{ size: 10, count: 2, width: 2 })
+    assert rows[0] == Row { object: 8, location: .Free { next: 0, generation: 7 } }
+    assert rows[1] == Row { object: 9, location: .InUse { offset: 0, generation: 2 } }
+    let wide = b"<</Type/XRef/Size 9223372036854775807/W[0 8 2]/Index[9223372036854775806 1]>>"
+    let max = b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xfe"
+    assert section(wide, max, mut rows)? == .Ok(.{ size: 9223372036854775807, count: 1, width: 10 })
+    assert rows[0] == Row { object: 9223372036854775806, location: .InUse { offset: std.u64.MAX, generation: 65534 } }
+    let .Some(entry) = resolver_entry(rows[0])? else { assert false; return }
+    assert (try visceral.resolver.resolve(b"", entry, entry.id, visceral.resolver.Numbers {}, 0)) == .Err(.Offset)
+    let objects = b"<</Type/XRef/Size 8/W[1 1 8]/Index[6 1]>>"
+    assert section(objects, b"\x02\x03\xff\xff\xff\xff\xff\xff\xff\xff", mut rows)? is .Ok(_)
+    assert rows[0].location == .Compressed { stream: 3, index: std.u64.MAX }
+}
+
+test "§7.5.8 required direct dictionary fields" {
+    let rows = Vec.filled<Row>(2, .{})
+    for value in ["", "/Type/Xref", "/Type 1 0 R", "/Type null", "/Type[/XRef]"] {
+        assert section("<<$value/Size 2/W[1 1 2]>>", b"", mut rows)? == .Err(.Type)
+    }
+    for value in ["", "/Size -1", "/Size 0", "/Size 3.0", "/Size 1 0 R", "/Size null"] {
+        assert section("<</Type/XRef$value/W[1 1 2]>>", b"", mut rows)? == .Err(.Size)
+    }
+    for value in ["", "/W null", "/W 1 0 R", "/W[]", "/W[1 2]", "/W[1 2 3 4]", "/W[0 0 0]",
+                  "/W[1 -1 2]", "/W[1 2 0.0]", "/W[1 2 0 R 3]", "/W[1 [2] 3]", "/W[1 1 null]",
+                  "/W[9 2 1]", "/W[1 9 1]", "/W[1 1 9]", "/W[9223372036854775807 1 1]"] {
+        assert section("<</Type/XRef/Size 2$value>>", b"", mut rows)? == .Err(.Width)
+    }
+    let nested = b"[<</Type/XRef/Size 1/Index null/W[1 1 2]/Root 2 0 R>>]"
+    let nodes = Vec.filled<visceral.objects.Node>(24, .{})
+    let bytes = Vec.filled<u8>(32, 0)
+    let at = 0u64
+    let parsed = visceral.objects.read(nested, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+    let data = b"\x00\x00\xff\xff"
+    assert read(nodes[..parsed.count], bytes[..parsed.written], 1, data, mut rows)? == .{ size: 1, count: 1, width: 4 }
+    assert (try read(nodes, bytes, std.u64.MAX, data, mut rows)) == .Err(.Type)
+    assert (try read(nodes, bytes[..5], 1, data, mut rows)) == .Err(.Type)
+}
+
+test "§7.5.8 malformed, overlapping or out-of-size subsections" {
+    let rows = Vec.filled<Row>(8, .{})
+    for value in ["1 0 R", "[]", "[1]", "[0 1 3]", "[0 0]", "[1 -1]", "[-1 2]", "[1.0 2]",
+                  "[1 2 0 R]", "[[1] 1]", "[1 null]", "[1 1 1 2]", "[1 2 2 1]", "[3 1 1 1]",
+                  "[4 1]", "[3 2]", "[1 9223372036854775807]", "[9223372036854775807 1]"] {
+        let dict = "<</Type/XRef/Size 4/W[0 1 0]/Index $value>>"
+        assert section(dict, b"\x01\x02\x03\x04", mut rows)? == .Err(.Index)
+    }
+    let huge = b"<</Type/XRef/Size 9223372036854775807/W[8 8 8]>>"
+    assert section(huge, b"", mut rows)? == .Err(.Overflow)
+    let tiny = b"<</Type/XRef/Size 9223372036854775807/W[1 0 0]>>"
+    assert section(tiny, b"", mut rows)? == .Err(.Truncated)
+}
+
+test "§7.5.8 generation, object zero and link bounds" {
+    let rows = Vec.filled<Row>(2, .{})
+    let zero = b"<</Type/XRef/Size 1/W[1 1 2]>>"
+    for data in [b"\x00\x00\xff\xfe", b"\x01\x00\x00\x00", b"\x02\x01\x00\x00", b"\x00\x01\xff\xff"] {
+        assert section(zero, data, mut rows)? == .Err(.Entry)
+    }
+    let one = b"<</Type/XRef/Size 3/W[1 1 3]/Index[1 1]>>"
+    for data in [b"\x01\x00\x00\xff\xff", b"\x01\x00\x01\x00\x00", b"\x00\x00\x01\x00\x00",
+                 b"\x00\x03\x00\x00\x00", b"\x02\x00\x00\x00\x01", b"\x02\x03\x00\x00\x00",
+                 b"\x02\x01\x00\x00\x00"] {
+        assert section(one, data, mut rows)? == .Err(.Entry)
+    }
+}
+
+test "§7.5.8 exact extent and row capacity" {
+    let source = b"<</Type/XRef/Size 20/W[1 2 0]/Index[2 1 11 2]>>"
+    let data = b"\x01\x00\x09\x02\x00\x07\x01\x00\xff"
+    let rows = Vec.filled<Row>(3, .{})
+    for cut in 0u64..data.len() {
+        assert section(source, data[..cut], mut rows)? == .Err(.Truncated)
+    }
+    assert section(source, data, mut rows)? == .Ok(.{ size: 20, count: 3, width: 3 })
+    assert rows[1] == Row { object: 11, location: .Compressed { stream: 7, index: 0 } }
+    assert rows[2] == Row { object: 12, location: .InUse { offset: 255, generation: 0 } }
+    assert section(source, b"\x01\x00\x09\x02\x00\x07\x01\x00\xff\n", mut rows)? == .Err(.Trailing)
+    let small = Vec.filled<Row>(2, .{})
+    assert section(source, data, mut small)? == .Err(.OutputTooSmall)
+}

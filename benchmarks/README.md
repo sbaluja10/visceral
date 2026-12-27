@@ -73,6 +73,12 @@ inheritance, identity and count checks, descriptor allocation and a result check
 The input has no byte cursor. Report time per tree or trees per second, with no
 byte throughput. It excludes dictionary parsing, file lookup and stream decoding.
 
+[`bench_xref_streams`](features/xref_streams.blood) reads two sparse ranges with
+128 entries each, alternating file offsets and compressed locations. Each iteration
+validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
+checks the counts and two destinations. Throughput counts decoded payload bytes.
+Dictionary parsing, decompression, revision merging and object lookup are excluded.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

@@ -1,9 +1,9 @@
 # Formal verification
 
-**Sixteen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**Seventeen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokenization, literal transitions and bounded inputs for numbers,
 names, hexadecimal strings, `TJ` arrays, text instructions, streams, ASCII85 groups, objects,
-reference resolution, page traversal and ToUnicode lookup.
+reference resolution, cross-reference stream rows, page traversal and ToUnicode lookup.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -51,10 +51,11 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
+| [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.8 | 241 | 480 | [Typed rows](#cross-reference-stream-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| **Model totals** | | **49,616** | **97,541** | |
+| **Model totals** | | **49,857** | **98,021** | |
 
-These are sixteen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are seventeen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -280,6 +281,23 @@ overwritten on each edge and cleared on reset or restore. Release and idle are m
 This assumes returning calls. It excludes arbitrary lengths, stream and dictionary providers, xref parsing
 and recursive traversal. Concrete and generated tests separately exercise arithmetic, aliasing and nonzero offsets.
 
+## Cross-reference stream refinement
+
+The [model](xref_stream_model_tests.blood) fixes object 1 at file byte 10, generation 0.
+Object 2 or 4 follows. Cross five type fields (absent or 0–3), two middle values
+(6 or 262), three last fields (absent, 0 or 7), both object numbers and four bounds
+(exact, one byte short, one extra byte or one output slot short). Missing numeric
+fields other than the type use zero. Each of the 240 requests leads directly to
+an idle terminal state. Safety checks distinguish the four locations and three
+errors. No fairness is needed.
+
+The [adapter](xref_stream_refinement_tests.blood) parses a dictionary with size 300
+and reads the corresponding binary fields. Its one stateless root has 240 edges,
+zero stutter and no persistent cursor. Compare both rows, object numbers, every
+location field, width, size and count or the precise error. Discard scratch on
+error. This assumes returning calls and excludes other field widths, invalid
+dictionaries, resolver conversion, object streams and revision handling.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -291,7 +309,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other twelve models require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other thirteen models require no fairness assumption.
 
 ## Independent checks
 
@@ -411,6 +429,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |
 | Model forgets a key after null | repeated key, −1, −1, no keyword, closed | `unique-name` |
 | Adapter splits a reference | fresh key, 7, 0, R, closed | `read-object` / `conform.output` |
+| Treat a compressed row as an offset | exact adjacent rows, type 2, stream 6, omitted last field | `xref-location` |
+| Adapter drops the object stream index | exact adjacent rows, type 2, stream 6, index 7 | `decode-xref` / `conform.output` |
 | Reuse a stale generation | request 2 0, live generation 1, valid header, numeric body, complete ending, full window | `undefined-is-null` |
 | Shorten the object span | request 2 0, live generation 0, same valid framing | `resolve` / `conform.output` |
 | Number model accepts a numeric prefix before `x` | `Read("0000x")` | `complete-number` |

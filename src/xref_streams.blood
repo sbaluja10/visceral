@@ -1,0 +1,145 @@
+namespace visceral.xref_streams
+
+@derive(Copy, Eq, Show)
+pub enum Location {
+    Free { next: u64, generation: u64 },
+    InUse { offset: u64, generation: u64 },
+    Compressed { stream: u64, index: u64 },
+    Null { kind: u64 },
+}
+
+@derive(Copy, Eq, Show)
+pub struct Row {
+    pub object: u64 = 0,
+    pub location: Location = .Free { next: 0, generation: 65535 },
+}
+
+@derive(Copy, Eq, Show)
+pub struct Parsed { pub size: u64, pub count: u64, pub width: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Error { Type, Size, Width, Index, Entry, Overflow, Truncated, Trailing, OutputTooSmall }
+
+@derive(Copy)
+priv struct Widths { kind: u64, field: u64, last: u64 }
+
+priv fn integer(node: visceral.objects.Node, error: Error) -> u64 fails { Error } {
+    let .Number(.Integer(n)) = node.value else { fail error }
+    if n < 0 { fail error }
+    n.to_u64()
+}
+
+// In a successful object parse, each integer occupies exactly one node.
+priv fn array_end(nodes: [visceral.objects.Node], i: u64, error: Error) -> u64 fails { Error } {
+    let end = nodes[i].next
+    if nodes[i].value != .Array || end <= i + 1 || end > nodes.len() { fail error }
+    end
+}
+
+priv fn widths(nodes: [visceral.objects.Node], i: u64) -> Widths fails { Error } {
+    if array_end(nodes, i, .Width)? - i != 4 { fail .Width }
+    let kind = integer(nodes[i + 1], .Width)?
+    let field = integer(nodes[i + 2], .Width)?
+    let last = integer(nodes[i + 3], .Width)?
+    // Bound before summing. Each nonempty field must fit the unsigned reader.
+    if kind > 8 || field > 8 || last > 8 || kind + field + last == 0 { fail .Width }
+    .{ kind, field, last }
+}
+
+priv fn unsigned(data: [u8], mut at: u64, width: u64) -> u64 {
+    let end = at + width
+    let n = 0u64
+    while at < end {
+        n = (n << 8) | data[at].to_u64()
+        at = at + 1
+    }
+    n
+}
+
+priv fn location(object: u64, size: u64, kind: u64, field: u64, last: u64) -> Location fails { Error } {
+    if object == 0 && (kind != 0 || last != 65535) { fail .Entry }
+    match kind {
+        0 => {
+            if field >= size || last > 65535 { fail .Entry }
+            .Free { next: field, generation: last }
+        },
+        1 => {
+            if last >= 65535 { fail .Entry }
+            .InUse { offset: field, generation: last }
+        },
+        2 => {
+            if field == 0 || field == object || field >= size { fail .Entry }
+            .Compressed { stream: field, index: last }
+        },
+        _ => .Null { kind },
+    }
+}
+
+/// Read one complete decoded section (§7.5.8) using the nodes and name
+/// bytes returned by objects.read. Supply only the stream payload. The row
+/// slice bounds output and work. On failure discard its contents.
+pub fn read(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
+            data: [u8], mut rows: [Row]) -> Parsed fails { Error } {
+    let .Some(t) = visceral.objects.lookup(nodes, bytes, dictionary, b"Type") else { fail .Type }
+    let .Bytes(.Name, span) = nodes[t].value else { fail .Type }
+    if span.start > span.end || span.end > bytes.len() ||
+       !std.bytes.eq(bytes[span.start..span.end], b"XRef") { fail .Type }
+    let .Some(s) = visceral.objects.lookup(nodes, bytes, dictionary, b"Size") else { fail .Size }
+    let size = integer(nodes[s], .Size)?
+    if size == 0 { fail .Size }
+    let .Some(w) = visceral.objects.lookup(nodes, bytes, dictionary, b"W") else { fail .Width }
+    let widths = widths(nodes, w)?
+    let width = widths.kind + widths.field + widths.last
+
+    // An absent /Index means a single implicit [0 Size] subsection.
+    let pair = 0u64
+    let end = 0u64
+    if visceral.objects.lookup(nodes, bytes, dictionary, b"Index") is .Some(i) {
+        pair = i + 1
+        end = array_end(nodes, i, .Index)?
+        if (end - pair) % 2 != 0 { fail .Index }
+    }
+    let previous_end = 0u64
+    let count = 0u64
+    let at = 0u64
+    loop {
+        let start = 0u64
+        let length = size
+        if pair < end {
+            start = integer(nodes[pair], .Index)?
+            length = integer(nodes[pair + 1], .Index)?
+            if start < previous_end || start >= size || length == 0 || length > size - start { fail .Index }
+            pair = pair + 2
+        }
+        previous_end = start + length
+        // Check the whole subsection before touching a byte or output slot.
+        if length > (std.u64.MAX - at) / width { fail .Overflow }
+        if length * width > data.len() - at { fail .Truncated }
+        if length > rows.len() - count { fail .OutputTooSmall }
+        for object in start..previous_end {
+            let kind = if widths.kind == 0 { 1u64 } else { unsigned(data, mut at, widths.kind) }
+            let field = unsigned(data, mut at, widths.field)
+            let last = unsigned(data, mut at, widths.last)
+            rows[count] = .{ object, location: location(object, size, kind, field, last)? }
+            count = count + 1
+        }
+        if pair == end { break }
+    }
+    if at != data.len() { fail .Trailing }
+    .{ size, count, width }
+}
+
+/// Convert only after merging by object number. Keep Null rows during
+/// merging so they shadow older revisions. Object zero is the free-list
+/// head, never a reference. Compressed locations require another reader.
+pub fn resolver_entry(row: Row) -> Option<visceral.resolver.Entry> fails { visceral.resolver.Error } {
+    if row.object == 0 { return .None }
+    match row.location {
+        .Free { generation, .. } =>
+            .Some(.{ id: .{ object: row.object, generation }, location: .Free }),
+        .InUse { offset, generation } =>
+            .Some(.{ id: .{ object: row.object, generation }, location: .InUse { offset } }),
+        .Compressed { .. } => fail .Unsupported,
+        .Null { .. } => .None,
+    }
+}

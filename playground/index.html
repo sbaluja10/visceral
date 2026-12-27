@@ -92,6 +92,15 @@
           <pre id="cmapData" aria-label="Decoded ToUnicode stream"></pre>
         </div>
       </details>
+      <details class="panel" id="xrefStream">
+        <summary>Where is an object stored?</summary>
+        <p>Choose an object in this cross-reference stream. Each five-byte row gives its type
+          and two fields whose meaning depends on the type.</p>
+        <code id="xrefDict">&lt;&lt;/Type/XRef/Size 12/W[1 2 2]/Index[0 1 7 3]/Length 20&gt;&gt;</code>
+        <label>Object <select id="xrefObject"></select></label>
+        <output id="xrefResult" for="xrefObject"></output>
+        <pre id="xrefBytes" aria-label="Decoded cross-reference bytes"></pre>
+      </details>
       <details class="panel" id="lookup">
         <summary>Follow an indirect reference</summary>
         <p>In this separate fragment, the index places object 29, generation 4 at byte 9.
@@ -307,6 +316,7 @@
     <!--APP-->
     <!--TOUR-->
     <!--CMAP-->
+    <!--XREF_STREAMS-->
     <!--PAGE_TREE-->
     <!--RACE-->
     boot();
