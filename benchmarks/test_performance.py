@@ -111,6 +111,18 @@ class NativeTests(unittest.TestCase):
             with patch.object(native, "run", return_value=json.dumps(payload)), self.assertRaises(ValueError):
                 native.measure(native.ROOT)
 
+    def test_native_sample_validation(self):
+        stats = dict(self.row["stats"], samples=30, p95_ns_per_iter=11)
+        row = dict(self.row, batch_ns=[500] * 30, stats=stats)
+        with patch.object(native, "workloads", return_value={"test": "abc"}):
+            for bad in (dict(row, batch_ns=[500] * 29), dict(row, stats=stats | {"samples": 0}),
+                        dict(row, stats=stats | {"median_ns_per_iter": float("nan")}),
+                        dict(row, stats=stats | {"p95_ns_per_iter": float("inf")}),
+                        dict(row, stats=stats | {"allocs_per_iter": -1})):
+                payload = json.dumps(dict(ok=True, benchmarks=[bad]))
+                with patch.object(native, "run", return_value=payload), self.assertRaisesRegex(ValueError, "Invalid measurements"):
+                    native.measure(native.ROOT)
+
     def test_same_size_fixture_change(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
