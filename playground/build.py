@@ -76,6 +76,7 @@ def samples():
         "hello": encode(stream),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),
+        "objects": encode(b"<</Parts[4 9 2 R<</Flag true>>]>>"),
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
     }

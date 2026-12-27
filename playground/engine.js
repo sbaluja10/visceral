@@ -93,6 +93,20 @@ function read(bytes, lesson = false) {
   }
 }
 
+function objectTree(bytes) {
+  const n = bytes.length, capacity = 2048;
+  if (n > 255) return "";
+  const p = api.blood_alloc(n + capacity, 16) >>> 0;
+  if (!p) return "";
+  try {
+    new Uint8Array(api.memory.buffer, p, n).set(bytes);
+    const size = api.inspect_object(p, n, p + n, capacity);
+    return new TextDecoder().decode(new Uint8Array(api.memory.buffer, p + n, size));
+  } finally {
+    api.blood_free(p, n + capacity);
+  }
+}
+
 const now = () => performance.timeOrigin + performance.now();
 let runner, expected, copies, run;
 
@@ -149,7 +163,7 @@ self.onmessage = async ({ data }) => {
       race(data.start, data.deadline);
     } else {
       const result = read(bytes);
-      self.postMessage({ action, id, result }, [result.buffer]);
+      self.postMessage({ action, id, result, tree: objectTree(bytes) }, [result.buffer]);
     }
   } catch (error) {
     self.postMessage({ action, id, error: error.message });

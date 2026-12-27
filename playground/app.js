@@ -107,6 +107,8 @@ function move(index, focus = false) {
 }
 
 function invalidate() {
+  $("objects").hidden = true;
+  $("objectNodes").replaceChildren();
   revision++;
   at = 0;
   labels = new Uint8Array();
@@ -137,6 +139,17 @@ function handleMessage({ data }) {
   }
   if (data.id !== revision) return;
   if (data.error) return error(data.error);
+  if (data.tree && !$("editor").hidden) {
+    for (const row of data.tree.trim().split("\n")) {
+      const [start, end, ...label] = row.split(" ");
+      const button = document.createElement("button");
+      button.className = "quiet";
+      button.textContent = label.join(" ") + " [" + start + ", " + end + ")";
+      button.onclick = () => move(Number(start), true);
+      $("objectNodes").append(button);
+    }
+    $("objects").hidden = false;
+  }
   labels = data.result;
   const counts = [0, 0, 0, 0];
   for (const label of labels) counts[label]++;

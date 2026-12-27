@@ -1,0 +1,18 @@
+namespace visceral.benchmarks
+
+pub fn bench_objects(mut b: std.perf.Bencher) -> u64 {
+    let input = b"<</Scale -.25/Parts[41 37%gap\n2 R<</On true>>]/Tag/West>>"
+    let nodes = Vec.filled<visceral.objects.Node>(16, .{})
+    let bytes = Vec.filled<u8>(32, 0)
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let at = 0u64.black_box()
+        let parsed = try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+        assert parsed == .Ok(.{ count: 12, written: 19 }) && at == input.len()
+        assert nodes[6].value == .Reference { object: 37, generation: 2 }
+        assert nodes[7].next == 10 && nodes[9].value == .Boolean(true)
+        total = total.wrapping_add(nodes[6].source.end + nodes[7].next + at)
+    }
+    total
+}

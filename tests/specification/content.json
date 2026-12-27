@@ -96,6 +96,12 @@
     "expect": [["TJ", [[{"bytes": "41"}, -120, {"bytes": "42"}]]]]
   },
   {
+    "id": "dictionary-operand",
+    "clause": "7.3.7",
+    "stream": "/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC",
+    "expect": [["BDC", ["/Tag", {"/Mark": [3, -1.5, "/A"]}]], ["EMC", []]]
+  },
+  {
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",

@@ -76,6 +76,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("losslessly")
         expect(self.get("#hex")).to_have_attribute("aria-pressed", "true")
 
+    def test_object_ranges_follow_edits(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "objects")
+        nodes = self.get("#objectNodes button")
+        expect(nodes).to_have_count(8)
+        expect(nodes.nth(4)).to_have_text("Reference 9 2 R [11, 16)")
+        nodes.nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        expect(self.get("#highlight mark")).to_have_text("9")
+        self.page.fill("#source", "[6 124%gap\n7 R]")
+        expect(nodes).to_have_text(["Array [0, 15)", "Integer 6 [1, 2)", "Reference 124 7 R [3, 14)"])
+        self.page.fill("#source", "<</A null/A false>>")
+        expect(self.get("#objects")).to_be_hidden()
+        expect(nodes).to_have_count(0)
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")

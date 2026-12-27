@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens and typed instruction assembly.**
+**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, bounded number and object inputs and typed instruction assembly.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -31,12 +31,13 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Plain tokens](plain_model_tests.blood) | 7.2.2, 7.3.3–5 | 7 | 1,287 | [Byte transition and EOF](#plain-token-refinement) |
 | [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
+| [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **17,099** | **34,382** | |
+| **Model totals** | | **17,316** | **34,814** | |
 
-These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -79,6 +80,20 @@ The [adapter](number_refinement_tests.blood) calls the [real number reader](../.
 
 The domain excludes other byte values, longer spellings and all out-of-range values. [Boundary cases](../specification/number_tests.blood) and [fuzzing](../fuzz/number_tests.blood) exercise those separately. A complete token is supplied by the caller. No scanning, integration with operators or termination of arbitrary implementation calls is proved.
 
+## Object refinement
+
+The [adapter](object_refinement_tests.blood) spells every model action as bytes with a prefix, a comment
+between numbers and a closing delimiter or truncation. It calls the [object reader](../../src/objects.blood)
+with fresh buffers at offset 1 and compares rejection with unchanged cursor or the consumed extent,
+decoded keys, null lookup, array location and typed pair or reference. Rejection reasons are abstracted.
+The snapshot and projection are `Ready`. No input persists between calls. The output is overwritten on
+every call. There is no stuttering or model idle action in the one-state, 216-edge call graph.
+
+This checks the specified dictionary shape, assuming calls return. It excludes arbitrary nesting, string
+decoding, memory limits and general byte coverage. [Concrete tests](../specification/object_tests.blood)
+exercise depth, capacity, aliases and malformed handoffs. The 4,095-entry boundary runs under the
+native verification tag separately from the graph counts.
+
 ## Instruction refinement
 
 The [adapter](instruction_refinement_tests.blood) calls the [assembler](../../src/instructions.blood)
@@ -108,7 +123,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Numbers, progress and streams require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Numbers, objects, progress and streams require no fairness assumption.
 
 ## Independent checks
 
@@ -138,6 +153,16 @@ The initial state follows the opening parenthesis. Depths one through three are 
 
 The model checks the depth change and zero, one or two output bytes of each step. It handles escaped parentheses, escaped backslash, unknown escapes, normalized line endings, continued lines, one to three octal digits and discarded high bits. The first non-octal character after a short escape must still be processed. Only an unescaped outer close succeeds. EOF while open rejects, including after a backslash. The model retains no accumulated string. Use concrete long, binary and deeply nested inputs for memory, encoding and stack behaviour.
 
+### Objects
+
+One atomic action supplies a dictionary beginning with a null entry. Its next key is fresh, repeated or
+a number. The second value is an array with a first field from −1, 0 or 7 and a second from −1, 0,
+65,535 or 65,536. They are followed by `R`, no keyword or another word. The dictionary is closed or
+truncated. Thus 3 × 3 × 4 × 3 × 2 = 216 inputs lead from the root to distinct terminal observations.
+Each has one idle loop. Invariants require unique name keys, closure, exact keyword recognition,
+preservation of both integers without a marker and the correct fields for a reference. Termination
+requires no fairness assumption.
+
 ### Operators
 
 Inputs are already separated into name, number, byte string, valid text array, two-byte keyword or EOF. The alphabet includes `BT`, `ET`, `Tf`, `Td`, `Tj`, `TJ`, `tj` and `??`. There are two operand slots, one text-object bit and one font-selected bit. The signature checks independently match raw keyword codes against operand shapes. They cover order, cardinality, type, complete consumption, rejection without partial effects and clean EOF.
@@ -166,6 +191,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Plain model accepts EOF in an unfinished string | opening parenthesis | `closed-at-eof` |
 | Plain reader splits a space inside a string | opening parenthesis, space | `mark` / `conform.output` |
 | Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |
+| Model forgets a key after null | repeated key, −1, −1, no keyword, closed | `unique-name` |
+| Adapter splits a reference | fresh key, 7, 0, R, closed | `read-object` / `conform.output` |
 | Number model accepts a numeric prefix before `x` | `Read("0000x")` | `complete-number` |
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |

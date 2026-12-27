@@ -79,6 +79,12 @@ with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s li
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
 The inspector classifies every byte in isolation, including compressed bytes. Choose **Compare this PDF** to race the file without changing the inspector.
 
+Choose **Dictionary and reference** in **Inspect bytes**. Blood reads the editable object and
+returns each node's type and half-open source range. Select a range to jump to its first byte.
+Try changing `9 2 R` to `9 2` to see two integers. This view appears for one complete dictionary
+or array up to 255 input bytes and 32 nodes, using [unescaped names](../docs/specification.md#dictionaries-and-references).
+Unsupported syntax or larger inputs still get byte classification. The view never resolves references.
+
 ## Test the page
 
 With Chrome installed, use [uv](https://docs.astral.sh/uv/) to run the browser tests in an isolated environment.

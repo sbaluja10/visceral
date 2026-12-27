@@ -68,6 +68,9 @@ textarea { position: relative; resize: none; border: none; background: transpare
 textarea:focus { outline: 0 }
 #editor:focus-within { box-shadow: inset 3px 0 var(--red) }
 textarea::selection { background: #ffe2bd }
+#objects { padding: 12px 18px; border-top: 1px solid var(--line); font-size: 13px }
+#objectNodes { margin-top: 8px; gap: 6px }
+#objectNodes button { font: 12px var(--mono); height: 32px; padding: 0 10px }
 #sourceNote { padding: 9px 18px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line) }
 #file, #empty, #noByte { padding: 22px; overflow-wrap: anywhere }
 #file p { font-size: 13px; margin: 6px 0 14px }

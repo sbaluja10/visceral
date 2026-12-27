@@ -5,11 +5,12 @@ import unittest
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pypdf
 from pypdf import PdfReader
-from pypdf.generic import ContentStream, DecodedStreamObject
+from pypdf.generic import ContentStream, DecodedStreamObject, IndirectObject, NullObject, read_object
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
@@ -35,6 +36,7 @@ REQUIRED_CASES = {
     "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
+    "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
     "hello": ("7.8.2", HELLO),
 }
 
@@ -100,6 +102,19 @@ class ReferenceTests(unittest.TestCase):
             return
         # Compare the JSON representations to distinguish 2 from 2.0.
         self.assertEqual(json.dumps(actual), json.dumps(case["expect"]), case["id"])
+
+    def test_dictionary_reference(self):
+        # Object syntax permits indirect references. Keep this out of page content.
+        source = BytesIO(b"xx<</K[4 9 2 R<</X null>>]>>!")
+        source.seek(2)
+        obj = read_object(source, SimpleNamespace(strict=True))
+        self.assertEqual(source.tell(), 28)
+        self.assertEqual(list(obj), ["/K"])
+        integer, ref, nested = obj.raw_get("/K")
+        self.assertEqual(integer, 4)
+        self.assertIsInstance(ref, IndirectObject)
+        self.assertEqual((ref.idnum, ref.generation), (9, 2))
+        self.assertIsInstance(nested.raw_get("/X"), NullObject)
 
     def test_content_streams(self):
         self.check_inventory(CASES)

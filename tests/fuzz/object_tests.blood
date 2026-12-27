@@ -1,0 +1,68 @@
+namespace visceral.tests
+
+// Construct the expected object graph from choices, then spell the object.
+// Wrapping the reference changes its location, never its identity.
+test "object randomized containers preserve identity under key permutations" (seed: u64, mut t: std.Tape) {
+    let object = 1 + t.pick(10000000000)
+    let generation = t.pick(65536)
+    let prefix = t.pick(100000)
+    let gap = if t.pick(2) == 0 { "%comment\r" } else { "\x00\x0c" }
+    let raw = "+0$object${gap}0$generation R"
+    let expected = raw.clone()
+    let index = 0u64
+    let count = 1u64
+    for _ in 0u64..1 + t.pick(6) {
+        let key = t.pick(10000000)
+        let before = t.pick(2) == 0
+        if t.pick(2) == 0 {
+            raw = if before { "[null $key $raw]" } else { "[$raw $key null]" }
+            index = index + (if before { 3 } else { 1 })
+            count = count + 3
+        } else {
+            raw = if before { "<</$key true/x$key $raw>>" } else { "<</x$key $raw/$key true>>" }
+            index = index + (if before { 4 } else { 2 })
+            count = count + 4
+        }
+    }
+    let input = "$prefix $raw!"
+    let start = "$prefix".len()
+    let at = start
+    let nodes = Vec.filled<visceral.objects.Node>(count, .{})
+    let bytes = Vec.filled<u8>(input.len(), 255)
+    let result = visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+    assert result.count == count && at + 1 == input.len() && nodes[0].next == count
+    let reference = nodes[index]
+    assert reference.value == .Reference { object: object.to_i64(), generation: generation.to_u16() }
+    assert input[reference.source.start..reference.source.end] == expected
+    for node in nodes {
+        assert node.source.start > start && node.source.start < node.source.end && node.source.end <= at
+    }
+    at = start
+    let cut = input[0..input.len() - 2]
+    let truncated = try visceral.objects.read(cut, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    assert truncated.is_err() && at == start
+}
+
+test "object mutations respect cursor and output bounds" (seed: u64, mut t: std.Tape) {
+    let input = std.bytes.of_str("..<</P [false 8 2 R<</ /X>>] /Q 4>>")
+    input[t.pick(input.len())] = t.pick(256).to_u8()
+    let size = t.pick(input.len() + 1)
+    let capacity = t.pick(15)
+    let available = t.pick(6)
+    let nodes = Vec.filled<visceral.objects.Node>(capacity + 1, .{})
+    let bytes = Vec.filled<u8>(available + 1, 255)
+    let at = 2u64
+    let actual = try visceral.objects.read(input[0..size], mut at, mut nodes[0..capacity],
+                                           mut bytes[0..available], visceral.objects.Bare {})
+    assert nodes[capacity] == .{} && bytes[available] == 255
+    if actual is .Ok(tree) {
+        assert at > 2 && at <= size && tree.count > 0 && tree.count <= capacity && tree.written <= available
+        assert nodes[0].next == tree.count && nodes[0].source.end == at
+        for i in 0u64..tree.count {
+            let node = nodes[i]
+            assert node.next > i && node.next <= tree.count
+            assert node.source.start >= 2 && node.source.end > node.source.start && node.source.end <= at
+            if node.value is .Bytes(_, span) { assert span.start <= span.end && span.end <= tree.written }
+        }
+    } else { assert at == 2 }
+}
