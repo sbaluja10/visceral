@@ -16,7 +16,6 @@ test "stream filter chain decodes in declared order" {
     let dictionary = b"<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 1>>]>>"
     let input = b"!GapQj0N#nk#R184M?/M~>!"
     let result = try filter_example(dictionary, input[1..22], .{ filters: 2, intermediate: 15, output: 7 })
-    if result is .Err(error) { dbg(error) }
     assert result.is_ok()
     let .Ok(decoded) = result else { return }
     assert std.bytes.eq(decoded, "3 4 m S")
