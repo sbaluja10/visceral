@@ -79,6 +79,40 @@
           </div>
         </div>
       </div>
+      <details id="cmap">
+        <summary>How a character code becomes Unicode</summary>
+        <div class="cmapExample">
+          <div>
+            <h2>Look up a character</h2>
+            <p>This separate ToUnicode example uses two bytes per code. Try 0007 for a surrogate pair,
+              0022 for a range or 0041 for two Unicode values.</p>
+            <label>Hex code <input id="cmapCode" value="0022" maxlength="8" spellcheck="false"></label>
+            <output id="cmapResult" for="cmapCode" aria-live="polite"></output>
+          </div>
+          <pre id="cmapData" aria-label="Decoded ToUnicode stream"></pre>
+        </div>
+      </details>
+      <details class="panel" id="lookup">
+        <summary>Follow an indirect reference</summary>
+        <p>In this separate fragment, the index places object 29, generation 4 at byte 9.
+          Choose a reference to see which bytes Blood returns. The first <code>endobj</code> is inside a comment.</p>
+        <label>Reference
+          <select id="reference" disabled>
+            <option value="4">29 4 R</option>
+            <option value="3">29 3 R</option>
+          </select>
+        </label>
+        <output id="resolved" for="reference"></output>
+        <pre id="objectSource" aria-label="Indirect object bytes"></pre>
+      </details>
+      <details id="pageTree" class="panel">
+        <summary>How does a PDF set page order?</summary>
+        <p>This separate three-page example starts at the catalog’s <code>/Pages 8 0 R</code>.
+          Blood walks a typed copy of the dictionaries. Select a reference to see its source bytes.</p>
+        <label><input type="checkbox" id="reverseKids"> Reverse the root’s <code>/Kids</code> array</label>
+        <ol id="treeResults"></ol>
+        <pre id="treeSource" aria-live="polite"></pre>
+      </details>
     </section>
     <input id="raceUpload" type="file" accept="application/pdf,.pdf" hidden>
     <section id="race" hidden>
@@ -156,6 +190,8 @@
             <option value="tj">TJ text array</option>
             <option value="signed">Signed decimals · tokens</option>
             <option value="space">Whitespace traps</option>
+            <option value="ascii85">ASCII85Decode</option>
+            <option value="objects">Dictionary and reference</option>
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
             <option value="flate">hello-flate.pdf · raw file</option>
@@ -194,6 +230,15 @@
           <p>Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.</p>
           <div id="contentTokens"></div>
         </section>
+        <div id="ascii85" hidden>
+          <strong>ASCII85Decode · Blood</strong>
+          <output id="decoded" aria-live="polite"></output>
+          <p>Five digits encode four bytes. Try <code>z~&gt;</code> for four zero bytes. Keep the final <code>~&gt;</code>.</p>
+        </div>
+        <div id="objects" hidden>
+          <p>Blood object tree · Select a range to jump to its first byte. References stay unresolved.</p>
+          <div class="tools" id="objectNodes"></div>
+        </div>
         <div id="file" hidden>
           <strong id="filename"></strong>
           <p id="filesize"></p>
@@ -267,6 +312,8 @@
     const samples = <!--SAMPLES-->;
     <!--APP-->
     <!--TOUR-->
+    <!--CMAP-->
+    <!--PAGE_TREE-->
     <!--RACE-->
     boot();
     window.onhashchange = () => show(location.hash === "#compare" ? "race" : "tour");

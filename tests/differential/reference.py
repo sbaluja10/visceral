@@ -1,15 +1,27 @@
 """Check the hand-written examples against pypdf, independently of Visceral."""
 
+import base64
 import json
 import unittest
+import zlib
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pypdf
-from pypdf import PdfReader
-from pypdf.generic import ContentStream, DecodedStreamObject
+from pypdf import PdfReader, _cmap
+from pypdf.filters import ASCII85Decode
+from pypdf.generic import (
+    ContentStream,
+    DecodedStreamObject,
+    DictionaryObject,
+    IndirectObject,
+    NameObject,
+    NullObject,
+    read_object,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
@@ -19,6 +31,11 @@ HELLO = b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "tounicode": ("9.10.3", (
+        b"begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n"
+        b"1 beginbfchar\n<0007> <D83DDE80>\nendbfchar\n2 beginbfrange\n"
+        b"<0021> <0023> <03B1>\n<0040> <0041> [<0915> <00650301>]\nendbfrange\nendcmap\n"
+    )),
     "whitespace": ("7.2.2", b"1\x002\t3\n4\f5\r6 cm"),
     "delimiters-without-spaces": ("7.2.2", b"BT/F1 12 Tf(A)Tj ET"),
     "comment-ends-at-carriage-return": ("7.2.3", b"q % Q is a comment\rQ"),
@@ -35,6 +52,8 @@ REQUIRED_CASES = {
     "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
+    "ascii85": ("7.4.3", b"q 2 3 m Q"),
+    "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
     "hello": ("7.8.2", HELLO),
 }
 
@@ -101,12 +120,69 @@ class ReferenceTests(unittest.TestCase):
         # Compare the JSON representations to distinguish 2 from 2.0.
         self.assertEqual(json.dumps(actual), json.dumps(case["expect"]), case["id"])
 
+    def test_dictionary_reference(self):
+        # Object syntax permits indirect references. Keep this out of page content.
+        source = BytesIO(b"xx<</K[4 9 2 R<</X null>>]>>!")
+        source.seek(2)
+        obj = read_object(source, SimpleNamespace(strict=True))
+        self.assertEqual(source.tell(), 28)
+        self.assertEqual(list(obj), ["/K"])
+        integer, ref, nested = obj.raw_get("/K")
+        self.assertEqual(integer, 4)
+        self.assertIsInstance(ref, IndirectObject)
+        self.assertEqual((ref.idnum, ref.generation), (9, 2))
+        self.assertIsInstance(nested.raw_get("/X"), NullObject)
+
+    def test_indirect_object_spans(self):
+        # Independently authored object fragments, separate from page instructions.
+        reader = PdfReader(PDFS / "hello.pdf", strict=True)
+        for data, offset, identity, span, value, tail in (
+            (b"%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n", 9, (29, 4), (19, 22), -76, b" %endobj\nendobj\n"),
+            (b"9 0 obj 4 endobj\n2 0 obj 81 endobj", 17, (2, 0), (25, 27), 81, b" endobj"),
+        ):
+            with self.subTest(identity=identity):
+                source = BytesIO(data)
+                source.seek(offset)
+                self.assertEqual(reader.read_object_header(source), identity)
+                self.assertEqual(source.tell(), span[0])
+                self.assertEqual(read_object(source, reader), value)
+                self.assertEqual(source.tell(), span[1])
+                self.assertEqual(source.read(), tail)
+
+    def test_stream_contains_endobj(self):
+        reader = PdfReader(PDFS / "hello.pdf", strict=True)
+        source = BytesIO(b"7 3 obj<</Length 10>>\nstream\nA endobj B\nendstream\nendobj%")
+        self.assertEqual(reader.read_object_header(source), (7, 3))
+        self.assertEqual(source.tell(), 7)
+        self.assertEqual(read_object(source, reader).get_data(), b"A endobj B")
+        self.assertEqual(source.tell(), 49)
+        self.assertEqual(source.read(), b"\nendobj%")
+
     def test_content_streams(self):
         self.check_inventory(CASES)
         for case in CASES:
             with self.subTest(case=case["id"], clause=case["clause"]):
-                actual = instructions(case["stream"].encode("latin-1"))
+                data = case["stream"].encode("latin-1")
+                if case["id"] == "tounicode":
+                    # A decoded two-byte CMap stream, independent of page instructions.
+                    stream = DecodedStreamObject()
+                    stream.set_data(data)
+                    font = DictionaryObject({NameObject("/ToUnicode"): stream})
+                    mapping, _ = _cmap._parse_to_unicode(font)
+                    actual = {key.encode("utf-16-be").hex(): value for key, value in mapping.items()}
+                    self.assertEqual(actual, case["expect"])
+                    continue
+                actual = instructions(data)
                 self.check_answer(case, actual)
+
+    def test_ascii85(self):
+        example = next(c for c in CASES if c["id"] == "ascii85")
+        encoded = example["encoded"].encode("ascii")
+        self.assertEqual(encoded, b'E?I"Z1E^NW;#~>')
+        self.assertEqual(ASCII85Decode.decode(encoded), example["stream"].encode("ascii"))
+        self.assertEqual(ASCII85Decode.decode(b"z87cURD Z~>"), bytes(4) + b"Hello")
+        compressed = base64.a85decode(b"Gar8O?srce^s9_(!!aJEM?")
+        self.assertEqual(zlib.decompress(compressed), bytes.fromhex("00000000ff80070003"))
 
     def test_rejects_missing_or_duplicate_cases(self):
         for index, case in enumerate(CASES):

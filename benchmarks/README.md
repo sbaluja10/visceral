@@ -30,6 +30,16 @@ The [TJ benchmark](features/tj.blood) reads the 20 bytes of `[(A) -120 <42> -.25
 
 [`bench_xref`](features/xref.blood) reads a synthetic three-subsection suffix with reordered numbers, a live address and two free links. Each iteration counts the 118 bytes from `xref` through the final LF, including the supplied trailer span. It checks footer discovery, table parsing, the dictionary handoff, row data and source positions. The benchmark supplies the dictionary end and hybrid flag. It excludes dictionary parsing, revision merging and dereferencing.
 
+The [ASCII85 benchmark](features/ascii85.blood) decodes 30 encoded bytes into 22 preallocated bytes.
+Throughput counts encoded bytes including whitespace and `~>`. Each iteration checks success and both counts,
+and consumes the last byte. This includes `z`, four full numeric groups and a partial tail.
+
+The [object benchmark](features/objects.blood) reads a 57-byte dictionary with a decimal,
+an array, an integer, a comment inside a reference, a nested dictionary, a boolean and a name.
+Each iteration checks the end, output counts, reference, subtree boundary and boolean in preallocated
+storage. Throughput counts each input byte once. Run `blood --frozen bench -k bench_objects`.
+It uses unescaped names and excludes object resolution.
+
 The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.
 
 The [comparison script](compare.py) needs Python 3.12 or later. It exports the base using `git archive`, leaves the checkout alone, uses one Blood worker and samples each native benchmark 30 times. The report in `.benchmarks/comparison.json` includes sample times and revision information. A new benchmark or changed input size is listed separately.
@@ -48,6 +58,22 @@ all three end offsets and all nine decoded bytes. Run it alone with `blood --fro
 [`bench_instructions`](features/instructions.blood) assembles ten typed greeting tokens and checks EOF,
 the five operators and a checksum of keyword and operand offsets. Throughput counts only the ten
 keyword bytes read by the assembler. Tokenization and operand validation happen outside this workload.
+
+[`bench_tounicode`](features/tounicode.blood) parses a 180-byte synthetic decoded CMap and checks
+three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
+entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
+font selection, filter decoding or whole-document traversal.
+
+[`bench_resolver`](features/resolver.blood) resolves a numeric object by its sparse index entry,
+checks identity, value and both spans and adds the exclusive end to the checksum.
+Count the 28 bytes from the first header digit through `endobj`, including the comment.
+File setup, index construction, xref parsing and traversal are outside the loop.
+
+[`bench_page_tree`](features/page_tree.blood) walks a five-node typed graph with
+three leaves. Each iteration includes the example callback, vector construction,
+inheritance, identity and count checks, descriptor allocation and a result checksum.
+The input has no byte cursor. Report time per tree or trees per second, with no
+byte throughput. It excludes dictionary parsing, file lookup and stream decoding.
 
 ## Adding workloads
 

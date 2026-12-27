@@ -1,0 +1,107 @@
+namespace visceral.proofs
+
+// One stateless call per edge. Observation cleanup and idle are model-only.
+@derive(Copy)
+pub struct LookupDomain {}
+
+impl verify.Model<Ready, LookupAction> for LookupDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<LookupAction>) { lookup_actions(mut out) }
+    fn step(_m: Self, s: Ready, a: LookupAction) -> Option<Ready> {
+        if a is .Resolve(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<LookupAction> for LookupDomain {
+    fn action_name(_m: Self, _a: LookupAction) -> str { "resolve" }
+}
+
+pub struct Resolver {
+    pub output: Option<Result<visceral.resolver.Resolution<visceral.numbers.Number>, visceral.resolver.Error>> = .None,
+    pub shorten: bool = false,
+}
+
+impl verify.Sut<Ready, LookupAction> for Resolver {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: LookupAction) fails { verify.Refused } {
+        let .Resolve(q) = a else { fail verify.Refused {} }
+        let number = if q.header == .OtherNumber { 3u64 } else { 2u64 }
+        let gen = if q.header == .OtherGeneration { 1 - q.generation } else { q.generation }
+        let keyword = if q.header == .BadKeyword { "OBJ" } else { "obj" }
+        let body = if q.numeric { "7" } else { "!" }
+        let tail = match q.ending { .Complete => "endobj", .Missing => "", .Joined => "endobjX" }
+        let file = "$number $gen $keyword $body $tail"
+        let id = visceral.resolver.Reference { object: 2, generation: q.generation }
+        let index = std.Map.new<u64, visceral.resolver.Entry>()
+        if q.slot != .Absent {
+            let generation = if q.slot == .One { 1u64 } else { 0u64 }
+            let offset = if q.header == .Outside { file.len() } else { 0u64 }
+            let location = if q.slot == .Free { visceral.resolver.Location.Free } else { visceral.resolver.Location.InUse { offset } }
+            index.insert(2, .{ id: .{ object: 2, generation }, location })
+        }
+        let limit = if q.room { file.len() } else { 0u64 }
+        let result = try visceral.resolver.resolve(file, index, id, visceral.resolver.Numbers {}, limit)
+        if sut.shorten && result is .Ok(.Found { start, body_start, body_end, end, value, .. }) {
+            result = .Ok(.Found { id, start, body_start, body_end, end: end - 1, value })
+        }
+        sut.output = .Some(move result)
+    }
+}
+
+impl verify.Snapshot<Ready> for Resolver {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_lookup(_s: Ready, a: LookupAction, sut: Resolver) -> bool {
+    let .Some(.Observed(q, result)) = verify.Model.step(ResolutionModel {}, LookupState.Ready, a)
+        else { return false }
+    let expected: Result<visceral.resolver.Resolution<visceral.numbers.Number>, visceral.resolver.Error> = match result {
+        .Absent => .Ok(.Null(.Absent)),
+        .Free => .Ok(.Null(.Free)),
+        .Stale => .Ok(.Null(.Stale)),
+        .Offset => .Err(.Offset),
+        .Limit => .Err(.Limit),
+        .Header => .Err(.Header),
+        .Identity => .Err(.Identity),
+        .Body => .Err(.Body),
+        .Ending => .Err(.Ending),
+        .Found => .Ok(.Found {
+            id: .{ object: 2, generation: q.generation }, start: 0,
+            body_start: 8, body_end: 9, end: 16, value: .Integer(7),
+        }),
+    }
+    sut.output == .Some(move expected)
+}
+
+@tag("verification")
+test "refinement resolver" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<LookupDomain, Ready, LookupAction>(LookupDomain {})
+        let walk = sp.try_explore(name: "resolver", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = Resolver {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "resolver" },
+                                      { state: Ready => state }, matches_lookup)
+        witness("resolver", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 480
+            std.sys.Stdio.eprintln("REFINEMENT resolver states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = Resolver { shorten: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "short-object" },
+                                    { state: Ready => state }, matches_lookup)
+        witness("short-object", bad)
+        verify.breaks("short-object", bad, op: .Some("resolve"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("short-object")
+            assert steps == [LookupAction.Resolve(.{ slot: .Zero })] && stutters.len() == 0
+        } else { assert false }
+    }
+}

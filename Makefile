@@ -11,6 +11,7 @@ test: test-review-gate test-classifiers
 	blood --frozen test --skip-tag verification --skip-tag assurance
 
 fuzz: exhaustive
+	$(PYTHON) tests/differential/ascii85.py
 	blood --frozen test --engine vm --fuzz $(FUZZ_CASES) --skip-tag verification --skip-tag assurance
 
 exhaustive:
@@ -37,6 +38,7 @@ reference: reference-examples check-standard bench-reference
 
 reference-examples:
 	$(PYTHON) tests/differential/reference.py
+	$(PYTHON) tests/differential/page_tree.py
 
 test-review-gate:
 	$(PYTHON) -m unittest discover -s .agents/skills/pr-multi-model-review/scripts -p 'test_*.py' -v

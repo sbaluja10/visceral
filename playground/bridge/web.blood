@@ -115,3 +115,63 @@ pub fn xref(input: [u8], mut output: [u8]) -> u32 {
     }
     count.to_u32()
 }
+
+// The editor sends 1..16384 bytes. A negative return encodes the number
+// examined before rejection. Zero is a valid decoded size for an empty body.
+@export("ascii85")
+pub fn ascii85(input: [u8], mut output: [u8]) -> i32 {
+    let result = visceral.ascii85.decode(input, mut output)
+    if result.status != .Complete { return -result.consumed.to_i32() }
+    result.written.to_i32()
+}
+
+// Small editable examples only. Serialize the actual preorder nodes as
+// start, end, and a label. No input bytes are interpolated into labels.
+@export("inspect_object")
+pub fn inspect_object(input: [u8], mut output: [u8]) -> u32 {
+    if input.len() > 255 { return 0 }
+    let nodes = Vec.filled<visceral.objects.Node>(32, .{})
+    let bytes = Vec.filled<u8>(input.len(), 0)
+    let at = 0u64
+    let result = try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    let .Ok(parsed) = result else { return 0 }
+    if nodes[0].value != .Dictionary && nodes[0].value != .Array { return 0 }
+    if visceral.lexer.next_boundary(input, mut at).is_some() { return 0 }
+    let text = ""
+    for i in 0u64..parsed.count {
+        let node = nodes[i]
+        let label = match node.value {
+            .Dictionary => "Dictionary",
+            .Array => "Array",
+            .Bytes(.Name, _) => "Name",
+            .Bytes(_, _) => "String",
+            .Null => "Null",
+            .Boolean(_) => "Boolean",
+            .Number(.Integer(n)) => "Integer $n",
+            .Number(.Real { .. }) => "Real",
+            .Reference { object, generation } => "Reference $object $generation R",
+        }
+        text.push("${node.source.start} ${node.source.end} $label\n")
+    }
+    if text.len() > output.len() { return 0 }
+    for i in 0u64..text.len() { output[i] = text.byte(i) }
+    text.len().to_u32()
+}
+
+// Zero means failure. One and two distinguish an invalid code and a miss.
+// A hit returns two byte offsets followed by Unicode scalar values.
+@export("tounicode")
+pub fn tounicode(input: [u8], code: [u8], mut output: [u32]) -> u32 {
+    let .Ok(map) = try visceral.tounicode.read(input) else { return 0 }
+    match visceral.tounicode.lookup(map, code) {
+        .OutsideCodespace => 1,
+        .Unmapped => 2,
+        .Mapped { scalars, start, end } => {
+            if output.len() < scalars.len() + 2 { return 0 }
+            output[0] = start.to_u32()
+            output[1] = end.to_u32()
+            for i in 0u64..scalars.len() { output[i + 2] = scalars[i] }
+            (scalars.len() + 2).to_u32()
+        },
+    }
+}

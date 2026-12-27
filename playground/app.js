@@ -148,6 +148,9 @@ function invalidate() {
   $("tjLesson").hidden = true;
   $("contentLesson").hidden = true;
   $("contentTokens").replaceChildren();
+  $("objects").hidden = true;
+  $("objectNodes").replaceChildren();
+  $("decoded").textContent = "";
   revision++;
   at = 0;
   labels = new Uint8Array();
@@ -165,7 +168,12 @@ function classify(input, index = 0) {
 }
 
 function requestClasses() {
-  engine.postMessage({ id: revision, action: "classify", bytes, content: $("examples").value === "signed" });
+  engine.postMessage({
+    id: revision, action: "classify", bytes,
+    content: $("examples").value === "signed",
+    ascii85: !$("ascii85").hidden,
+    objects: !$("editor").hidden,
+  });
 }
 
 function showContent(spans) {
@@ -191,13 +199,38 @@ function showContent(spans) {
   $("contentLesson").hidden = false;
 }
 
+const objectSource = "%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n";
+function resolveExample() {
+  $("objectSource").textContent = objectSource;
+  $("resolved").textContent = "Resolving…";
+  engine.postMessage({ action: "resolve", bytes: encoder.encode(objectSource), generation: Number($("reference").value) });
+}
+
 function handleMessage({ data }) {
+  if (data.action === "resolve") {
+    $("objectSource").textContent = objectSource;
+    if (data.status === 2) {
+      $("resolved").textContent = "Null · stale generation";
+    } else if (data.status === 1) {
+      const [start, from, to, end] = data.span;
+      const mark = document.createElement("mark");
+      mark.textContent = objectSource.slice(from, to);
+      $("objectSource").replaceChildren(objectSource.slice(0, from), mark, objectSource.slice(to));
+      $("resolved").textContent = `Object [${start}, ${end}) · body [${from}, ${to})`;
+    } else {
+      $("resolved").textContent = "Could not resolve this object.";
+    }
+    return;
+  }
   if (data.action === "init") {
     if (data.error) return engineError(data.error);
     try {
       setupLesson(data);
     } catch (err) { return engineError(err.message); }
     ready = true;
+    $("reference").disabled = false;
+    $("reference").onchange = resolveExample;
+    resolveExample();
     $("status").textContent = "Wasm ready";
     $("status").className = "status ok";
     if (bytes.length) requestClasses();
@@ -239,6 +272,28 @@ function handleMessage({ data }) {
     return;
   }
   if (data.error) return error(data.error);
+  if (data.ascii85) {
+    const { rejected, size, preview } = data.ascii85;
+    if (rejected) {
+      $("decoded").textContent = `Rejected after ${rejected} input bytes.`;
+    } else {
+      const hex = Array.from(preview, hexByte).join(" ");
+      const text = Array.from(preview, b => b >= 32 && b < 127 ? String.fromCharCode(b) : "·").join("");
+      const more = size > preview.length ? " …" : "";
+      $("decoded").textContent = `Input [0, ${bytes.length}) → ${size} bytes\n${hex}${more}\n${text}${more}`;
+    }
+  }
+  if (data.tree) {
+    for (const row of data.tree.trim().split("\n")) {
+      const [start, end, ...label] = row.split(" ");
+      const button = document.createElement("button");
+      button.className = "quiet";
+      button.textContent = label.join(" ") + " [" + start + ", " + end + ")";
+      button.onclick = () => move(Number(start), true);
+      $("objectNodes").append(button);
+    }
+    $("objects").hidden = false;
+  }
   labels = data.result;
   if (data.section) {
     const { count, offset, dictionary } = data.section;
@@ -395,6 +450,7 @@ function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
   const sample = decode(samples[id]);
   $("examples").value = id;
+  $("ascii85").hidden = id !== "ascii85";
   $("editor").hidden = $("formatSwitch").hidden = false;
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");
@@ -410,6 +466,7 @@ async function openFile(file) {
     const raw = new Uint8Array(await file.arrayBuffer());
     if (token !== reading) return;
     $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
+    $("ascii85").hidden = true;
     $("file").hidden = false;
     $("examples").value = "custom";
     $("filename").textContent = file.name;

@@ -1,0 +1,219 @@
+namespace visceral.tests
+
+test "object dictionary preserves reference after integer" {
+    let input = b"xx<</K[4 9 2 R<</X null>>]>>!"
+    let nodes = Vec.filled<visceral.objects.Node>(8, .{})
+    let bytes = Vec.filled<u8>(2, 0)
+    let at = 2u64
+    let parsed = try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    assert parsed == .Ok(.{ count: 8, written: 2 })
+    assert at == 28 && std.bytes.eq(bytes, "KX")
+    assert nodes[0] == .{ source: .{ start: 2, end: 28 }, value: .Dictionary, next: 8 }
+    assert nodes[1] == .{ source: .{ start: 4, end: 6 }, value: .Bytes(.Name, .{ start: 0, end: 1 }), next: 2 }
+    assert nodes[2] == .{ source: .{ start: 6, end: 26 }, value: .Array, next: 8 }
+    assert nodes[3] == .{ source: .{ start: 7, end: 8 }, value: .Number(.Integer(4)), next: 4 }
+    assert nodes[4] == .{ source: .{ start: 9, end: 14 }, value: .Reference { object: 9, generation: 2 }, next: 5 }
+    assert nodes[5] == .{ source: .{ start: 14, end: 25 }, value: .Dictionary, next: 8 }
+    assert nodes[6] == .{ source: .{ start: 16, end: 18 }, value: .Bytes(.Name, .{ start: 1, end: 2 }), next: 7 }
+    assert nodes[7] == .{ source: .{ start: 19, end: 23 }, value: .Null, next: 8 }
+}
+
+priv fn rejected_object(input: [u8]) -> visceral.objects.Error needs { std.test.Asserts } {
+    let at = 0u64
+    let nodes = Vec.filled<visceral.objects.Node>(32, .{})
+    let bytes = Vec.filled<u8>(64, 0)
+    let parsed = try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    assert at == 0
+    let .Err(reason) = parsed else { assert false; return .Unexpected }
+    reason
+}
+
+test "object invalid syntax and truncation roll back" {
+    for input in ["", " %eof", "<<", "<</A", "<</A 2", "[<<>>", "[%]", "[9 0 R%]"] {
+        assert rejected_object(input) == .Unfinished
+    }
+    for input in [">", ">>", ")", "]", "<<]", "<<> >", "[>>", "<</K>>", "<</K[>>", "{", "}"] {
+        assert rejected_object(input) == .Unexpected
+    }
+    for input in ["<<1 0 R true>>", "<<true 5>>", "<<[1]/X>>", "<<(k)2>>", "<</A 4 5>>"] {
+        assert rejected_object(input) == .ExpectedName
+    }
+    for input in ["R", "obj", "stream", "endobj", "TJ", "[1 2 RX]", "[truefalse]"] {
+        assert rejected_object(input) == .Unexpected
+    }
+    assert rejected_object("[2 0R]") == .Number(.Malformed)
+    assert rejected_object("1e3") == .Number(.Malformed)
+    for input in ["0 0 R", "-4 0 R", "+0 2 R", "1 -1 R", "2 65536 R", "1. 0 R",
+                  "3 0.0 R", "2 9223372036854775808 R", "[7 1. R]", "<</N -7 1 R>>"] {
+        assert rejected_object(input) == .InvalidReference
+    }
+    assert rejected_object("9223372036854775808 2 R") == .Number(.OutOfRange)
+    assert rejected_object("<</A null/A 1>>") == .DuplicateKey
+    assert rejected_object("<</A<</A true>>/A null>>") == .DuplicateKey
+    assert rejected_object("<</A#42 5>>") == .Unavailable
+    assert rejected_object("(literal)") == .Unavailable
+    assert rejected_object("<01>") == .Unavailable
+    let input = b"<< /[null 9%comment\r\n2 R<</X/Name>>] >>"
+    for n in 0u64..input.len() { rejected_object(input[0..n]) }
+}
+
+test "object lookahead consumes only an exact reference" {
+    let at = 0u64
+    let nodes = Vec.filled<visceral.objects.Node>(1, .{})
+    let bytes: Vec<u8> = []
+    for tail in ["", " 2", " 2 RG", " 2%R", " 2/Name", " 2(", " 2\x0bR", " 2 r", " %x", " (", " /", " 3x", " 0 obj", " endobj R"] {
+        at = 0
+        let input = "42$tail"
+        visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+        assert at == 2 && nodes[0].value == .Number(.Integer(42))
+    }
+    let input = b" %x\r+009%one\n+2%two\rR/ 9223372036854775807\x0065535 R -1 -0 R"
+    at = 0
+    visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+    assert nodes[0].value == .Reference { object: 9, generation: 2 }
+    assert nodes[0].source == .{ start: 4, end: at } && input[at] == '/'
+    visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+    assert nodes[0].value == .Bytes(.Name, .{ start: 0, end: 0 })
+    visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+    assert nodes[0].value == .Reference { object: 9223372036854775807, generation: 65535 }
+    let saved = at
+    let bad = try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    assert bad == .Err(.InvalidReference) && at == saved
+}
+
+test "object lookup ignores order and null without losing raw nodes" {
+    let nodes = Vec.filled<visceral.objects.Node>(24, .{})
+    let bytes = Vec.filled<u8>(12, 0)
+    for raw in ["<</A null/a[-.05 true false null[]<<>>]/ 1 0 R/B<</A/Yes>>>>",
+                "<</B<</A/Yes>>/ 1 0 R/a[-.05 true false null[]<<>>]/A null>>"] {
+        let input = "$raw stream"
+        let at = 0u64
+        visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+        assert at == raw.len()
+        assert visceral.objects.lookup(nodes, bytes, 0, "A") == .None
+        assert visceral.objects.lookup(nodes, bytes, 0, "No") == .None
+        let .Some(b) = visceral.objects.lookup(nodes, bytes, 0, "B") else { assert false; return }
+        let .Some(name) = visceral.objects.lookup(nodes, bytes, b, "A") else { assert false; return }
+        let .Bytes(.Name, span) = nodes[name].value else { assert false; return }
+        assert std.bytes.eq(bytes[span.start..span.end], "Yes")
+        let .Some(r) = visceral.objects.lookup(nodes, bytes, 0, "") else { assert false; return }
+        assert nodes[r].value == .Reference { object: 1, generation: 0 }
+        let .Some(a) = visceral.objects.lookup(nodes, bytes, 0, "a") else { assert false; return }
+        assert nodes[a].value == .Array && nodes[a].next == a + 7
+        assert nodes[a + 1].value == .Number(.Real { coefficient: -5, exponent: -2 })
+        assert nodes[a + 2].value == .Boolean(true) && nodes[a + 3].value == .Boolean(false)
+        assert nodes[a + 4].value == .Null && nodes[a + 5].value == .Array && nodes[a + 6].value == .Dictionary
+    }
+}
+
+// Inject already decoded tokens. Decoding belongs to the lexical readers.
+@derive(Copy)
+priv struct Supplied { bad: Option<visceral.objects.Decoded> = .None }
+
+impl visceral.objects.Reader for Supplied {
+    fn read(reader: Self, format: visceral.objects.Format, input: [u8], start: u64,
+            mut output: [u8]) -> visceral.objects.Decoded fails { visceral.objects.Error } {
+        if reader.bad is .Some(d) { return d }
+        if output.len() == 0 { fail .OutputTooSmall }
+        let samples: Vec<(visceral.objects.Format, str, u8)> = [(.Name, "/#41", 'A'), (.Literal, "(\\000)", 0), (.Hex, "<f>", 240)]
+        for sample in samples {
+            let end = start + sample.1.len()
+            if format == sample.0 && end <= input.len() && std.bytes.eq(input[start..end], sample.1) {
+                output[0] = sample.2
+                return .{ end, written: 1 }
+            }
+        }
+        visceral.objects.Reader.read(visceral.objects.Bare {}, format, input, start, mut output)?
+    }
+}
+
+test "object checks decoded key identity and byte token handoff" {
+    let nodes = Vec.filled<visceral.objects.Node>(10, .{})
+    let bytes = Vec.filled<u8>(6, 0)
+    let at = 0u64
+    let input = b"<</#41[(\\000)<f>/#41]>>"
+    let parsed = visceral.objects.read(input, mut at, mut nodes, mut bytes, Supplied {})?
+    assert parsed == .{ count: 6, written: 4 } && std.bytes.eq(bytes[0..4], b"A\x00\xf0A")
+    assert visceral.objects.lookup(nodes, bytes, 0, "A") == .Some(2)
+    assert nodes[3].value == .Bytes(.Literal, .{ start: 1, end: 2 })
+    assert nodes[4].value == .Bytes(.Hex, .{ start: 2, end: 3 })
+    assert nodes[5].value == .Bytes(.Name, .{ start: 3, end: 4 })
+    for raw in ["<</A null/#41 2>>", "<</#41[]/A 3>>"] {
+        at = 0
+        let bad = try visceral.objects.read(raw, mut at, mut nodes, mut bytes, Supplied {})
+        assert bad == .Err(.DuplicateKey) && at == 0
+    }
+    for end in [0u64, 2u64, 7u64, std.u64.MAX] {
+        let reader = Supplied { bad: .Some(.{ end, written: 1 }) }
+        let bad = try visceral.objects.read("/ABC", mut at, mut nodes, mut bytes, reader)
+        assert bad == .Err(.InvalidToken) && at == 0
+    }
+    let crossing = Supplied { bad: .Some(.{ end: 5, written: 2 }) }
+    let crossed = try visceral.objects.read("/A /B", mut at, mut nodes, mut bytes, crossing)
+    assert crossed == .Err(.InvalidToken) && at == 0
+    for raw in ["<11>", "(xy)", "/ABC"] {
+        let reader = Supplied { bad: .Some(.{ end: 4, written: 7 }) }
+        let bad = try visceral.objects.read(raw, mut at, mut nodes, mut bytes, reader)
+        assert bad == .Err(.InvalidToken) && at == 0
+    }
+}
+
+test "object resource bounds include containers keys and decoded output" {
+    let nodes = Vec.filled<visceral.objects.Node>(65, .{})
+    let bytes = Vec.filled<u8>(4, 123)
+    let at = std.u64.MAX
+    let bad = try visceral.objects.read("", mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    assert bad == .Err(.InvalidCursor) && at == std.u64.MAX
+    at = 0
+    let full = try visceral.objects.read("<</AB/C>>", mut at, mut nodes[0..2], mut bytes, visceral.objects.Bare {})
+    assert full == .Err(.NodesFull) && at == 0 && nodes[2] == .{}
+    let short = try visceral.objects.read("<</AB/C>>", mut at, mut nodes, mut bytes[0..2], visceral.objects.Bare {})
+    assert short == .Err(.OutputTooSmall) && at == 0 && bytes[2] == 123
+    let raw = "null"
+    for _ in 0u64..64u64 { raw = "[$raw]" }
+    let parsed = visceral.objects.read(raw, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+    assert at == raw.len() && parsed.count == 65
+    at = 0
+    let deep = try visceral.objects.read("[$raw]", mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    assert deep == .Err(.DepthLimit) && at == 0
+}
+
+// Native only. Repeated direct-key comparisons at the policy limit are
+// deliberately outside the small randomized VM inputs.
+@tag("verification")
+test "object dictionary entry boundary" {
+    let nodes = Vec.filled<visceral.objects.Node>(8193, .{})
+    let bytes = Vec.filled<u8>(16384, 0)
+    let raw = "<<"
+    for n in 0u64..4095u64 { raw.push("/$n null") }
+    let at = 0u64
+    let parsed = visceral.objects.read("$raw>>", mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+    assert at == raw.len() + 2 && parsed.count == 8191
+    at = 0
+    let full = try visceral.objects.read("$raw/4095 0>>", mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    assert full == .Err(.EntryLimit) && at == 0
+}
+
+// Arbitrary regular key bytes stay opaque, even outside UTF-8. Exclude '#'
+// because the unescaped reader must decline the start of an escape.
+test "object every unescaped single byte key and its duplicate" {
+    let nodes = Vec.filled<visceral.objects.Node>(5, .{})
+    let bytes = Vec.filled<u8>(2, 0)
+    let input = std.bytes.of_str("<</? 1>>")
+    let duplicate = std.bytes.of_str("<</? 1/? 2>>")
+    let checked = 0u64
+    for b in 0u8..=255u8 {
+        if !visceral.lexer.is_regular(b) || b == '#' { continue }
+        input[3] = b
+        duplicate[3] = b
+        duplicate[7] = b
+        let at = 0u64
+        visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+        assert visceral.objects.lookup(nodes, bytes, 0, input[3..4]) == .Some(2)
+        at = 0
+        let bad = try visceral.objects.read(duplicate, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+        assert bad == .Err(.DuplicateKey) && at == 0
+        checked = checked + 1
+    }
+    assert checked == 239
+}

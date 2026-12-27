@@ -1,0 +1,45 @@
+namespace visceral.pages
+
+// Typed transcription of tests/specification/page_tree.txt. Only the example
+// knows these identities. The playground and native test share this source.
+@derive(Copy)
+pub struct Example { pub reverse: bool = false }
+
+pub fn example_media() -> Rectangle {
+    .{ corners: [.Real { coefficient: -15, exponent: -1 }, .Integer(0), .Integer(400), .Integer(500)] }
+}
+
+impl Resolver for Example {
+    fn resolve(mut source: Self, id: Ref, _remaining: Budget) -> Node fails { Error } {
+        let root = Ref { number: 8 }
+        let branch = Ref { number: 2, generation: 3 }
+        let last = Ref { number: 3 }
+        let first = Ref { number: 6, generation: 4 }
+        let second = Ref { number: 7 }
+        let shared = Ref { number: 4 }
+        if id == root {
+            let kids: Vec<Ref> = if source.reverse { [last, branch] } else { [branch, last] }
+            return .{ id, kind: .Pages { count: 3, kids }, attrs: .{
+                resources: .Some(.Dictionary(.{ number: 10 })),
+                media_box: .Some(example_media()), rotate: .Some(.{ degrees: 90 }),
+            } }
+        }
+        if id == branch {
+            return .{ id, parent: .Some(root), kind: .Pages { kids: [first, second], count: 2 },
+                attrs: .{ rotate: .Some(.{ degrees: -90 }),
+                          crop_box: .Some(.{ corners: [.Integer(5), .Integer(10), .Integer(300), .Integer(460)] }) } }
+        }
+        if id == first {
+            return .{ id, parent: .Some(branch), kind: .Page(.Array {
+                streams: [.{ number: 9, generation: 1 }, shared], via: .None,
+            }) }
+        }
+        if id == second {
+            return .{ id, parent: .Some(branch), kind: .Page(.Absent),
+                attrs: .{ resources: .Some(.Inline), rotate: .Some(.{ degrees: 0 }),
+                          media_box: .Some(.{ corners: [.Integer(0), .Integer(0), .Integer(600), .Integer(700)] }) } }
+        }
+        if id == last { return .{ id, parent: .Some(root), kind: .Page(.Stream(shared)) } }
+        fail .Missing
+    }
+}

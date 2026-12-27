@@ -1,0 +1,44 @@
+namespace visceral.tests
+
+// Vary the spelling, insert one arbitrary byte, truncate, and vary the
+// destination. Replay any complete result at its exact size and one under.
+test "ASCII85 mutations respect both slices" (seed: u64, mut t: std.Tape) {
+    let parts = ["z", "!!!!!", "s8W-!", " ", "\t", "!!", "5sdp", "~>"]
+    let input = std.bytes.Bytes.new()
+    for _ in 0u64..t.pick(24) { input.push_str(parts[t.pick(parts.len())]) }
+    input.push_byte(t.pick(256).to_u8())
+    input.push_str("~>")
+    let size = t.pick(input.len() + 1)
+    let cap = t.pick(64)
+    let output = Vec.filled(cap + 2, 187u8)
+    let bytes = input.view_of()[0..size]
+    let result = visceral.ascii85.decode(bytes, mut output[1..cap + 1])
+    assert result.consumed <= size && result.written <= cap
+    assert output[0] == 187
+    for i in result.written + 1..output.len() { assert output[i] == 187 }
+    if result.status == .Complete {
+        assert result.consumed == size
+        let exact = Vec.filled(result.written, 0u8)
+        assert visceral.ascii85.decode(bytes, mut exact) == result
+        assert std.bytes.cmp(exact, output[1..result.written + 1]) == .Equal
+        if result.written > 0 {
+            let short = visceral.ascii85.decode(bytes, mut exact[0..result.written - 1])
+            assert short.status == .OutputLimit
+        }
+    }
+}
+
+@derive(std.Json)
+priv struct Ascii85Trial { encoded: str, raw: Vec<u8> }
+
+@tag("assurance")
+test "ASCII85 Python round trips" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read_text(".reports/assurance/ascii85.json")?
+        let cases = std.json.decode<Vec<Ascii85Trial>>(data)?
+        assert cases.len() == 1281
+        for trial in cases {
+            ascii85_example(trial.encoded, trial.raw)
+        }
+    }
+}

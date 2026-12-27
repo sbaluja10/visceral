@@ -1,0 +1,130 @@
+namespace visceral.proofs
+
+// §7.3.9–10 and §7.5.4. Request object 2 at generation 0 or 1. The
+// indexed entry, object framing and local byte limit vary independently.
+@derive(Copy, Eq, Hash, Show)
+pub enum Slot { Absent, Free, Zero, One }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Header { Valid, OtherNumber, OtherGeneration, BadKeyword, Outside }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum ObjectEnding { Complete, Missing, Joined }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Lookup {
+    pub generation: u64 = 0,
+    pub slot: Slot,
+    pub header: Header = .Valid,
+    pub numeric: bool = true,
+    pub ending: ObjectEnding = .Complete,
+    pub room: bool = true,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Outcome { Absent, Free, Stale, Offset, Limit, Header, Identity, Body, Ending, Found }
+
+@derive(Copy, Eq, Show)
+pub enum LookupAction { Resolve(Lookup), Release, Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum LookupState { Ready, Observed(Lookup, Outcome), Done(Outcome) }
+
+@derive(Copy)
+pub struct ResolutionModel { lose_stale: bool = false }
+
+priv fn lookup_actions(mut out: Vec<LookupAction>) {
+    for generation in 0u64..2 {
+        for slot in [Slot.Absent, .Free, .Zero, .One] {
+            for header in [Header.Valid, .OtherNumber, .OtherGeneration, .BadKeyword, .Outside] {
+                for numeric in [true, false] {
+                    for ending in [ObjectEnding.Complete, .Missing, .Joined] {
+                        for room in [true, false] {
+                            out.push(.Resolve(.{ generation, slot, header, numeric, ending, room }))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn outcome(q: Lookup) -> Outcome {
+    match q.slot {
+        .Absent => return .Absent,
+        .Free => return .Free,
+        .Zero => if q.generation != 0 { return .Stale },
+        .One => if q.generation != 1 { return .Stale },
+    }
+    if q.header == .Outside { return .Offset }
+    if !q.room { return .Limit }
+    if q.header == .BadKeyword { return .Header }
+    if q.header != .Valid { return .Identity }
+    if !q.numeric { return .Body }
+    if q.ending != .Complete { return .Ending }
+    .Found
+}
+
+impl verify.Model<LookupState, LookupAction> for ResolutionModel {
+    fn init(_m: Self, mut out: Vec<LookupState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: LookupState, mut out: Vec<LookupAction>) {
+        match s {
+            .Ready => lookup_actions(mut out),
+            .Observed(_, _) => out.push(.Release),
+            .Done(_) => out.push(.Idle),
+        }
+    }
+    fn step(m: Self, s: LookupState, a: LookupAction) -> Option<LookupState> {
+        match a {
+            .Resolve(q) => {
+                let result = outcome(q)
+                if m.lose_stale && result == .Stale { result = .Found }
+                .Some(.Observed(q, result))
+            },
+            .Release => if s is .Observed(_, r) { .Some(.Done(r)) } else { .None },
+            .Idle => .Some(s),
+        }
+    }
+    fn check(_m: Self, s: LookupState, mut broken: Vec<verify.FailureId>) {
+        let .Observed(q, r) = s else { return }
+        let live = q.slot is .Zero | .One
+        let current = live && ((q.slot == .One) == (q.generation == 1))
+        let readable = current && q.header != .Outside
+        let inspect = readable && q.room
+        let body = inspect && q.header == .Valid
+        obligation((r == .Absent) == (q.slot == .Absent) && (r == .Free) == (q.slot == .Free) &&
+                   (r == .Stale) == (live && !current), "undefined-is-null", mut broken)
+        obligation((r == .Offset) == (current && !readable) && (r == .Limit) == (readable && !q.room),
+                   "bounded-access", mut broken)
+        obligation((r == .Header) == (inspect && q.header == .BadKeyword) &&
+                   (r == .Identity) == (inspect && (q.header is .OtherNumber | .OtherGeneration)),
+                   "indexed-identity", mut broken)
+        obligation((r == .Body) == (body && !q.numeric) &&
+                   (r == .Ending) == (body && q.numeric && q.ending != .Complete) &&
+                   (r == .Found) == (body && q.numeric && q.ending == .Complete),
+                   "complete-object", mut broken)
+    }
+}
+
+impl ReleaseRule<LookupAction> for LookupState {
+    fn valid(s: Self, a: LookupAction, next: Option<Self>) -> bool {
+        if a != .Release { return true }
+        if s is .Observed(_, r) { next == .Some(.Done(r)) } else { false }
+    }
+}
+
+impl verify.Temporal<LookupState, LookupAction, Goal, Law> for ResolutionModel {
+    fn holds(_m: Self, _p: Goal, s: LookupState) -> bool { s is .Done(_) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model resolver" {
+    provide { std.sys.Host } {
+        verify_releases<ResolutionModel, LookupState, LookupAction>("resolver", ResolutionModel {})
+        assert_mutant<ResolutionModel, LookupState, LookupAction>("reuse-generation",
+            ResolutionModel { lose_stale: true }, "undefined-is-null", [.Resolve(.{ slot: .One })])
+    }
+}

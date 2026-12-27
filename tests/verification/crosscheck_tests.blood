@@ -43,6 +43,10 @@ test "independent graph traversal" {
         std.sys.Fs.make_dir_all(".reports/verification/graphs")?
         export_graph<ContentGrammar, ContentState, ContentAction>("content", ContentGrammar {},
             { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
+        export_graph<ObjectGrammar, ObjectState, ObjectAction>("objects", ObjectGrammar {},
+            { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
+        export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},
             { s => s is .Complete | .Rejected },
             { a => if a == .End { "end" } else { "step" } },
@@ -55,6 +59,18 @@ test "independent graph traversal" {
             { s => (s.now.mode is .Closed | .TooDeep | .Truncated) && s.event is .None },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
             { s => LiteralState { now: s.now } })?
+        export_graph<Ascii85, GroupState, GroupAction>("ascii85", Ascii85 {},
+            { s => s is .Done(_) },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => if s is .Read(_, _, v) { GroupState.Done(v) } else { GroupState.Ready } })?
+        export_graph<CMaps, CMapState, Request>("tounicode", CMaps {},
+            { s => s is .Done(_) },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => if s is .Observed(_, value) { CMapState.Done(value) } else { CMapState.Ready } })?
+        export_graph<ResolutionModel, LookupState, LookupAction>("resolver", ResolutionModel {},
+            { s => s is .Done(_) },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => if s is .Observed(_, r) { LookupState.Done(r) } else { LookupState.Ready } })?
         export_graph<Numbers, NumericState, NumberAction>("numbers", Numbers {},
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },
