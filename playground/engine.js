@@ -78,12 +78,13 @@ function buffers(bytes, copies, js) {
   };
 }
 
-function contentSpans(bytes) {
+function contentSpans(bytes, groups) {
   const n = bytes.length, p = api.blood_alloc(4 * n, 16) >>> 0;
   if (!p) throw new Error("Could not allocate the token lesson.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const size = api.contentSpans(p, n, p + n, 3 * n);
+    const scan = groups ? api.groupSpans : api.contentSpans;
+    const size = scan(p, n, p + n, 3 * n);
     if (!size || size % 3 || size > 3 * n) throw new Error("Incomplete content tokens.");
     return new Uint8Array(api.memory.buffer, p + n, size).slice();
   } finally {
@@ -157,7 +158,7 @@ self.onmessage = async ({ data }) => {
       race(data.start, data.deadline);
     } else {
       const result = read(bytes);
-      const spans = data.content ? contentSpans(bytes) : null;
+      const spans = data.content ? contentSpans(bytes, data.content === "moves") : null;
       self.postMessage({ action, id, result, spans }, [result.buffer]);
     }
   } catch (error) {

@@ -74,6 +74,7 @@ def samples():
         raise ValueError("Review hello.pdf, its page preview and the walkthrough together")
     return {
         "hello": encode(stream),
+        "moves": encode(inputs["pipeline-moves"]),
         "signed": encode(inputs["signed-and-decimal-numbers"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),

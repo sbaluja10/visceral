@@ -93,6 +93,23 @@ class PlaygroundTests(unittest.TestCase):
         self.page.fill("#source", "2D 31")
         expect(self.get("#contentLesson")).to_be_hidden()
 
+    def test_pipeline_operand_groups(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "moves")
+        expect(self.get("#spanTitle")).to_have_text("Operand groups")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "0 operands [0, 2)", "2 operands [3, 12)", "2 operands [16, 22)", "0 operands [23, 25)",
+        ])
+        self.get("#contentTokens button").nth(2).click()
+        expect(self.get("#position")).to_have_text("Byte 16")
+        expect(self.get("#highlight mark")).to_have_text("33")
+        self.page.click('[data-index="12"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_have_count(0)
+        self.page.click('[data-index="8"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("12 -.5 Td")
+        self.page.fill("#source", "42 54")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")

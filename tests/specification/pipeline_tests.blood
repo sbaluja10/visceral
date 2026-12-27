@@ -1,0 +1,94 @@
+namespace visceral.pipeline
+
+test "pipeline groups adjacent moves without carrying operands" {
+    let input = b"BT 12 -.5 Td%up\r3 4 Td ET"
+    let at = 0u64
+    let scratch: Vec<u8> = []
+    let options = Options { max_operands: 2 }
+    let want: Vec<Group> = [
+        .{ operands: [], word: .{ start: 0, end: 2 } },
+        .{ operands: [
+            .{ source: .{ start: 3, end: 5 }, value: .Number(.Integer(12)) },
+            .{ source: .{ start: 6, end: 9 }, value: .Number(.Real { coefficient: -5, exponent: -1 }) },
+        ], word: .{ start: 10, end: 12 } },
+        .{ operands: [
+            .{ source: .{ start: 16, end: 17 }, value: .Number(.Integer(3)) },
+            .{ source: .{ start: 18, end: 19 }, value: .Number(.Integer(4)) },
+        ], word: .{ start: 20, end: 22 } },
+        .{ operands: [], word: .{ start: 23, end: 25 } },
+    ]
+    for group in move want {
+        let end = group.word.end
+        let actual = try next_group(input, mut at, mut scratch, visceral.content.Pending {}, options)
+        std.test.assert_eq("expected $group, got $actual", actual, .Ok(.Some(group)))
+        assert at == end
+    }
+    for _ in 0..2 {
+        assert next_group(input, mut at, mut scratch, visceral.content.Pending {}, options)? is .None
+        assert at == 25
+    }
+}
+
+// Observe dispatch, refusal and EOF without reproducing operator semantics.
+@derive(Copy)
+priv struct Trace { count: u64 = 0, stop: u64, expected: u64 }
+
+impl Operators<u64, u64> for Trace {
+    fn accept(mut state: Self, _input: [u8], group: Group) -> Result<u64, u64> {
+        if state.count == state.stop { return .Err(group.operands.len()) }
+        state.count = state.count + 1
+        .Ok(state.count)
+    }
+    fn complete(state: Self) -> bool { state.expected == state.count }
+}
+
+priv fn trace(input: [u8], stop: u64, expected: u64) -> Result<Vec<Instruction<u64>>, Failure<u64>> {
+    let scratch: Vec<u8> = []
+    read(input, mut scratch, visceral.content.Pending {}, Options { max_operands: 2 }, Trace { stop, expected })
+}
+
+test "pipeline dispatch fails closed and checks complete after trivia" {
+    let result = trace("BT 4 5 Td ET%done", 3, 3)
+    let .Ok(steps) = result else { assert false; return }
+    assert steps.len() == 3 && steps[0].operator == 1 && steps[2].operator == 3
+    assert steps[1].operator == 2 && steps[1].group.operands.len() == 2
+    assert steps[1].group.word == Span { start: 7, end: 9 }
+    assert trace("BT 4 5 XX (", 1, 1) == .Err(.Operator(.{ start: 7, end: 9 }, 2))
+    assert trace("BT%end", 1, 2) == .Err(.Incomplete(6))
+    assert trace("BT 5 ", 1, 1) == .Err(.Syntax(.{ at: 5, reason: .MissingOperator }))
+    assert trace("% end", 0, 0) == .Ok([])
+}
+
+priv fn stopped(input: [u8], start: u64, where: u64, reason: Reason) needs { std.test.Asserts } {
+    let at = start
+    let scratch: Vec<u8> = []
+    let result = try next_group(input, mut at, mut scratch, visceral.content.Pending {}, .{ max_operands: 2 })
+    assert result == .Err(.{ at: where, reason }) && at == start
+}
+
+test "pipeline leaves cursor at prior group on failure" {
+    stopped("q 1 2 3 TT", 1, 6, .TooManyOperands)
+    stopped("7 7 %\r] ", 0, 6, .UnsupportedOperand)
+    stopped("q 1%end", 1, 7, .MissingOperator)
+    stopped("q 1 /F", 1, 4, .Token(.Reader(.Name, .Unavailable)))
+    stopped("q BI", 1, 2, .Token(.InlineImage))
+    stopped("q 1 7x", 1, 4, .Token(.Number(.Malformed)))
+    stopped("", std.u64.MAX, std.u64.MAX, .Token(.InvalidCursor))
+    for value in ["true", "false", "null", "[", "]", "<<", ">>"] {
+        stopped("q $value", 1, 2, .UnsupportedOperand)
+    }
+}
+
+test "pipeline checks array handoff before advancing over a closing bracket" {
+    let input = b"[1 2]TJ"
+    let a = Element { source: .{ start: 1, end: 2 }, item: .Adjustment(.Integer(1)) }
+    let b = Element { source: .{ start: 3, end: 4 }, item: .Adjustment(.Integer(2)) }
+    assert valid_array(input, 1, 5, [a.clone(), b.clone()])
+    assert !valid_array(input, 1, 5, [b.clone(), a.clone()])
+    for end in [0u64, 1, 2, 4, 6, std.u64.MAX] {
+        assert !valid_array(input, 1, end, [a.clone()])
+    }
+    for span in [Span { start: 0, end: 2 }, Span { start: 2, end: 2 }, Span { start: 3, end: 5 }] {
+        assert !valid_array(input, 1, 5, [Element { source: span, item: .Adjustment(.Integer(1)) }])
+    }
+}

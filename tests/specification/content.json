@@ -96,6 +96,21 @@
     "expect": [["TJ", [[{"bytes": "41"}, -120, {"bytes": "42"}]]]]
   },
   {
+    "id": "pipeline-moves",
+    "clause": "7.8.2",
+    "stream": "BT 12 -.5 Td%up\r3 4 Td ET",
+    "expect": [["BT", []], ["Td", [12, -0.5]], ["Td", [3, 4]], ["ET", []]]
+  },
+  {
+    "id": "pipeline-shows",
+    "clause": "9.4.3",
+    "stream": "BT/R#32 9 Tf(x)Tj<4c>Tj[(a)-20<42>3.5(\\051)]TJ ET%ok",
+    "expect": [
+      ["BT", []], ["Tf", ["/R2", 9]], ["Tj", [{"bytes": "78"}]], ["Tj", [{"bytes": "4c"}]],
+      ["TJ", [[{"bytes": "61"}, -20, {"bytes": "42"}, 3.5, {"bytes": "29"}]]], ["ET", []]
+    ]
+  },
+  {
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",

@@ -1,0 +1,91 @@
+namespace visceral.proofs
+
+pub struct GroupReader {
+    state: ContentState = .Empty,
+    output: Option<Result<Option<visceral.pipeline.Group>, visceral.pipeline.Error>> = .None,
+    shift: bool = false,
+}
+
+impl verify.Sut<ContentState, ContentAction> for GroupReader {
+    fn reset(mut sut: Self) { sut.state = .Empty; sut.output = .None }
+    fn observe(sut: Self) -> ContentState { sut.state.clone() }
+    fn apply(mut sut: Self, a: ContentAction) fails { verify.Refused } {
+        sut.output = .None
+        if a is .Load(text) { sut.state = .At(text.clone(), 0); return }
+        if a == .Idle { return }
+        let .At(input, at) = sut.state else { fail verify.Refused {} }
+        let cursor = at
+        let scratch: Vec<u8> = []
+        let result = try visceral.pipeline.next_group(input, mut cursor, mut scratch,
+                                                       visceral.content.Pending {}, .{ max_operands: 2 })
+        if result is .Ok(.Some(g)) {
+            if sut.shift && g.operands.len() == 2 {
+                result = .Ok(.Some(.{ operands: [g.operands[1].clone(), g.operands[0].clone()], word: g.word }))
+            }
+            sut.state = .At(input.clone(), cursor)
+        } else { sut.state = .Stopped(input.clone(), cursor) }
+        sut.output = .Some(result)
+    }
+}
+
+impl verify.Snapshot<ContentState> for GroupReader {
+    fn save(sut: Self) -> ContentState { sut.state.clone() }
+    fn restore(mut sut: Self, move saved: ContentState) { sut.state = move saved; sut.output = .None }
+}
+
+priv fn matches_group(s: ContentState, a: ContentAction, sut: GroupReader) -> bool {
+    if a != .Next { return sut.output is .None }
+    let .At(input, at) = s else { return false }
+    let .Some(result) = sut.output else { return false }
+    match group_rule(Grouping {}, input, at) {
+        .Dangling => result == .Err(.{ at: input.len(), reason: .MissingOperator }),
+        .Excess(i) => result == .Err(.{ at: i, reason: .TooManyOperands }),
+        .Invalid(i) => result == .Err(.{ at: i, reason: .UnsupportedOperand }),
+        .End => result == .Ok(.None),
+        .Word(offsets, start) => {
+            let .Ok(.Some(group)) = result else { return false }
+            if group.word.start != start || group.word.end != start + 1 ||
+               group.operands.len() != offsets.len() { return false }
+            for i in 0u64..offsets.len() {
+                let p = offsets[i]
+                let op = group.operands[i]
+                let value = if input.byte(p) == '7' { 7i64 } else { 0i64 }
+                if op.source.start != p || op.source.end != p + 1 || op.value != .Number(.Integer(value)) {
+                    return false
+                }
+            }
+            true
+        },
+    }
+}
+
+@tag("verification")
+test "refinement pipeline grouping" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<Grouping, ContentState, ContentAction>(Grouping {})
+        let walk = sp.try_explore(name: "pipeline", deadlock: true, max_states: .Some(50000))
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = GroupReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "pipeline" },
+                                      { state: ContentState => state.clone() }, matches_group)
+        witness("pipeline", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1995 && edges == 2775
+            std.sys.Stdio.eprintln("REFINEMENT pipeline states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = GroupReader { shift: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "reverse-operands" },
+                                    { state: ContentState => state.clone() }, matches_group)
+        witness("reverse-operands", bad)
+        verify.breaks("reverse-operands", bad, op: .Some("next-group"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("reverse-operands")
+            let expected: Vec<ContentAction> = [.Load("7 7 q "), .Next]
+            assert steps == expected && stutters.len() == 0
+        } else { assert false }
+    }
+}

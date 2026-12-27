@@ -26,9 +26,11 @@ def main():
             source = subprocess.check_output(["git", "show", spec], cwd=ROOT)
             (target / "src" / name).write_bytes(source)
 
+        shutil.copy(Path(__file__).with_name("objects.blood.in"), target / "src/objects.blood")
         tests = target / "tests"
         tests.mkdir()
         shutil.copy(ROOT / "tests/specification/content_tests.blood", tests)
+        shutil.copy(ROOT / "tests/specification/pipeline_bytes_tests.blood", tests)
         shutil.copy(Path(__file__).with_suffix(".blood.in"), tests / "reader_tests.blood")
         subprocess.run(
             ["blood", "--frozen", "test", "--engine", "native", "--show-output", "-k", "content tokens"],

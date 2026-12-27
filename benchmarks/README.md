@@ -14,6 +14,11 @@ The [byte benchmarks](features/byte_class.blood) time each predicate separately 
 Each iteration checks the seven kinds and exact numbers, the span checksum and final cursor.
 This isolates dispatch with whitespace, regular words and numeric conversion. No byte object reader runs.
 
+[`bench_pipeline_groups`](features/pipeline.blood) groups the 25 decoded bytes of
+`BT 12 -.5 Td%up\r3 4 Td ET` with an actual CR. It measures tokenization, owned operand
+collection and EOF. The timed loop checks four word ends, a range checksum and the final cursor.
+No stream decoder or operator validator runs.
+
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
 
 The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.

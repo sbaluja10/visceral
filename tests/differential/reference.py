@@ -35,6 +35,8 @@ REQUIRED_CASES = {
     "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
+    "pipeline-moves": ("7.8.2", b"BT 12 -.5 Td%up\r3 4 Td ET"),
+    "pipeline-shows": ("9.4.3", rb"BT/R#32 9 Tf(x)Tj<4c>Tj[(a)-20<42>3.5(\051)]TJ ET%ok"),
     "hello": ("7.8.2", HELLO),
 }
 

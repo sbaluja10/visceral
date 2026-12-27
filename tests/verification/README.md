@@ -1,6 +1,6 @@
 # Formal verification
 
-**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, bounded content dispatch and a bounded set of number tokens.**
+**Nine finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, bounded content dispatch, operand grouping and a bounded set of number tokens.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -30,14 +30,15 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | [Byte classes](#byte-classification-refinement) and [scanner step](#scanner-refinement) |
 | [Plain tokens](plain_model_tests.blood) | 7.2.2, 7.3.3–5 | 7 | 1,287 | [Byte transition and EOF](#plain-token-refinement) |
 | [Content tokens](content_model_tests.blood) | 7.2–3, 7.8.2 | 1,168 | 1,638 | [Dispatch through handoff](#content-token-refinement) |
+| [Operand grouping](pipeline_model_tests.blood) | 7.8.2 | 1,995 | 2,775 | [Ordered groups and EOF](#pipeline-refinement) |
 | [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **18,267** | **36,020** | |
+| **Model totals** | | **20,262** | **38,795** | |
 
-These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are nine separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -89,6 +90,24 @@ The proof assumes each call returns. Reader decoding, longer arbitrary inputs, r
 writes are outside this bound. See the [separate integration and concrete cases](../../docs/specification.md#content-tokens)
 and [fuzz tests](../fuzz/content_tests.blood).
 
+## Pipeline refinement
+
+The [model](pipeline_model_tests.blood) loads zero through four cells from `7 `, `0 `, `q `,
+`%\r` (actual CR) and `] `. These 781 sources exercise operand order, word boundaries,
+comments, two operand slots, a third operand, invalid objects and dangling operands.
+The two slots are a local policy. Safety checks exact operand positions, bounded progress on
+a word and trivia-only EOF. Each next call advances through a word or stops. Terminal states
+idle. Finite sources need no fairness assumption.
+
+The [adapter](pipeline_refinement_tests.blood) snapshots the source, cursor and stop state,
+clears observations on restore and calls the real `next_group` with empty scratch, the pending
+byte reader and no array reader. Each Next compares all numbers and spans, EOF or error and the
+projected successor with zero stutter. Load and Idle provide bookkeeping. Both exact graphs have
+1,995 states and 2,775 transitions. Each call is assumed to return. The alphabet excludes byte
+objects, array internals and arbitrary word spellings. Operator semantics, allocation, streams
+and filter decoding are outside this proof. The [integration cases](../docs/specification.md#running-the-adapters)
+check those handoffs separately.
+
 ## Number refinement
 
 The [adapter](number_refinement_tests.blood) calls the [real number reader](../../src/number.blood) once on each spelling in the [number model](#numbers). Its stateless graph has **1 state and 9,331 transitions**. Every spelling is legal to offer. A malformed token produces an observed error. Each call overwrites its output and projects back to `Ready`. The snapshot has no buffered input or cursor. Model-only `Release` and `Idle` have no corresponding parser calls. There is no stuttering.
@@ -108,7 +127,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Content tokens, numbers, progress and streams require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Content tokens, operand grouping, numbers, progress and streams require no fairness assumption.
 
 ## Independent checks
 
@@ -165,6 +184,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
 | Model sends `<<` to the hex reader | load `<<` | `dictionary-pair` |
 | Adapter emits a closing dictionary for `<<` | load `<<`, next | `next-token` / `conform.output` |
+| Group model drops first operand | load `7 7 q ` | `all-operands` |
+| Group adapter reverses equal-valued operands | load `7 7 q `, next | `next-group` / `conform.output` |
 | Plain model accepts EOF in an unfinished string | opening parenthesis | `closed-at-eof` |
 | Plain reader splits a space inside a string | opening parenthesis, space | `mark` / `conform.output` |
 | Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |

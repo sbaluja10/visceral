@@ -1,0 +1,135 @@
+namespace visceral.pipeline
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub start: u64, pub end: u64 }
+
+@derive(Eq, Show)
+pub enum Item { String(Vec<u8>), Adjustment(visceral.numbers.Number) }
+
+@derive(Eq, Show)
+pub struct Element { pub source: Span, pub item: Item }
+
+@derive(Eq, Show)
+pub enum Value {
+    Number(visceral.numbers.Number), Name(Vec<u8>), Bytes(Vec<u8>), TextArray(Vec<Element>),
+}
+
+@derive(Eq, Show)
+pub struct Operand { pub source: Span, pub value: Value }
+
+@derive(Eq, Show)
+pub struct Group { pub operands: Vec<Operand>, pub word: Span }
+
+@derive(Copy, Eq, Show)
+pub enum ArrayError { Malformed, Unfinished, OutOfRange, ElementsFull, OutputTooSmall, InvalidResult }
+
+@derive(Copy, Eq, Show)
+pub enum Reason {
+    Token(visceral.content.Reason), UnsupportedOperand, Array(ArrayError), TooManyOperands, MissingOperator,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Error { pub at: u64, pub reason: Reason }
+
+/// max_operands is a caller policy. An array reader validates the entire
+/// TJ operand at '[', appends owned elements with absolute source ranges,
+/// and returns just past ']'. On failure both buffers are discarded.
+@derive(Copy)
+pub struct Options {
+    pub max_operands: u64,
+    pub array: Option<fn([u8], u64, mut [u8], mut Vec<Element>) -> Result<u64, ArrayError>> = .None,
+}
+
+priv fn valid_array(input: [u8], first: u64, end: u64, elements: [Element]) -> bool {
+    if end <= first || end > input.len() || input[end - 1] != ']' { return false }
+    let at = first
+    for element in elements {
+        let span = element.source
+        if span.start < at || span.start >= span.end || span.end >= end { return false }
+        at = span.end
+    }
+    true
+}
+
+/// ISO 32000-1 §7.8.2. Return one word and its immediately preceding
+/// operands. The word is a candidate until checked by the operator reader.
+/// Errors leave at unchanged. All values own their bytes, including arrays.
+pub fn next_group<R: visceral.content.Reader>(input: [u8], mut at: u64, mut scratch: [u8],
+                                              reader: R, options: Options) -> Option<Group> fails { Error } {
+    let cursor = at
+    let operands: Vec<Operand> = []
+    while true {
+        let token = try { visceral.content.next_token(input, mut cursor, mut scratch[..], reader)? }
+                    catch { e => fail Error { at: e.at, reason: .Token(e.reason) } }
+        let .Some(t) = token else {
+            if !operands.is_empty() { fail Error { at: cursor, reason: .MissingOperator } }
+            at = cursor
+            return .None
+        }
+        let start = t.start
+        if t.kind == .Operator {
+            at = cursor
+            return .Some(.{ operands, word: .{ start, end: cursor } })
+        }
+        if operands.len() == options.max_operands && (t.kind is .Number(_) | .Bytes(_, _) | .ArrayOpen) {
+            fail Error { at: start, reason: .TooManyOperands }
+        }
+        let value: Value = match t.kind {
+            .Number(number) => .Number(number),
+            .Bytes(format, n) => {
+                let data = scratch[..n].to_vec()
+                if format == .Name { .Name(data) } else { .Bytes(data) }
+            },
+            .ArrayOpen => {
+                let .Some(read) = options.array else { fail Error { at: start, reason: .UnsupportedOperand } }
+                let elements: Vec<Element> = []
+                let end = match read(input, start, mut scratch[..], mut elements) {
+                    .Ok(end) => end,
+                    .Err(e) => fail Error { at: start, reason: .Array(e) },
+                }
+                if !valid_array(input, cursor, end, elements) {
+                    fail Error { at: start, reason: .Array(.InvalidResult) }
+                }
+                cursor = end
+                .TextArray(elements)
+            },
+            _ => fail Error { at: start, reason: .UnsupportedOperand },
+        }
+        operands.push(.{ source: .{ start, end: cursor }, value })
+    }
+    .None
+}
+
+/// Supply the operator reader's initial state. It must check the complete
+/// group, reject unknown words and enforce final state at decoded EOF.
+pub trait Operators<O, E> {
+    fn accept(mut state: Self, input: [u8], group: Group) -> Result<O, E>;
+    fn complete(state: Self) -> bool;
+}
+
+@derive(Eq, Show)
+pub struct Instruction<O> { pub operator: O, pub group: Group }
+
+@derive(Copy, Eq, Show)
+pub enum Failure<E> { Syntax(Error), Operator(Span, E), Incomplete(u64) }
+
+/// Read one complete decoded source. Discard the entire sequence on error.
+pub fn read<R: visceral.content.Reader, S: Operators<O, E>, O, E>(
+    input: [u8], mut scratch: [u8], reader: R, options: Options, move state: S,
+) -> Result<Vec<Instruction<O>>, Failure<E>> {
+    let at = 0u64
+    let out: Vec<Instruction<O>> = []
+    while true {
+        let next = match try next_group(input, mut at, mut scratch, reader, options) {
+            .Err(e) => return .Err(.Syntax(e)),
+            .Ok(v) => v,
+        }
+        let .Some(group) = next else { break }
+        match Operators.accept(mut state, input, group) {
+            .Err(e) => return .Err(.Operator(group.word, e)),
+            .Ok(operator) => out.push(.{ operator, group }),
+        }
+    }
+    if !Operators.complete(state) { return .Err(.Incomplete(at)) }
+    .Ok(out)
+}

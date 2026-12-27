@@ -41,6 +41,8 @@ priv fn export_graph<M: verify.Model<S, A>, S: std.Clone + std.Eq + std.Hash, A:
 test "independent graph traversal" {
     provide { std.sys.Host } {
         std.sys.Fs.make_dir_all(".reports/verification/graphs")?
+        export_graph<Grouping, ContentState, ContentAction>("pipeline", Grouping {},
+            { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
         export_graph<ContentGrammar, ContentState, ContentAction>("content", ContentGrammar {},
             { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
         export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},

@@ -1,0 +1,101 @@
+namespace visceral.pipeline
+
+// Adapter for the six-operator text reader. It alone checks signatures,
+// identifies words, tracks font and text state and approves final EOF.
+pub struct Text { state: visceral.instructions.State = .{} }
+
+impl Operators<visceral.instructions.Operator, visceral.instructions.Error> for Text {
+    fn accept(mut s: Self, input: [u8], group: Group) -> Result<visceral.instructions.Operator, visceral.instructions.Error> {
+        for operand in group.operands {
+            let kind: visceral.instructions.Kind = match operand.value {
+                .Number(_) => .Number,
+                .Name(_) => .Name,
+                .Bytes(_) => .Bytes,
+                .TextArray(_) => .TextArray,
+            }
+            let arg = visceral.instructions.Token { kind, start: operand.source.start, end: operand.source.end }
+            match try visceral.instructions.step(mut s.state, input, arg) {
+                .Err(e) => return .Err(e),
+                .Ok(.Some(_)) => return .Err(.Operands),
+                .Ok(.None) => {},
+            }
+        }
+        let word = visceral.instructions.Token { kind: .Word, start: group.word.start, end: group.word.end }
+        match try visceral.instructions.step(mut s.state, input, word) {
+            .Err(e) => .Err(e),
+            .Ok(.Some(i)) => .Ok(i.operator),
+            .Ok(.None) => .Err(.Operands),
+        }
+    }
+    fn complete(s: Self) -> bool { visceral.instructions.complete(s.state) }
+}
+
+priv fn string_element(input: [u8], at: u64, mut output: [u8]) -> Result<visceral.tj.Decoded, visceral.tj.Error> {
+    let format: visceral.content.Format = if input[at] == '(' { .Literal } else { .Hex }
+    match try visceral.content.Reader.read(visceral.content.Objects {}, format, input, at, mut output) {
+        .Ok(d) => .Ok(.{ end: d.end, written: d.written }),
+        .Err(.Malformed) => .Err(.Malformed),
+        .Err(.Unfinished) => .Err(.Unfinished),
+        .Err(.OutputTooSmall) => .Err(.OutputTooSmall),
+        .Err(.Unavailable) => .Err(.InvalidStringResult),
+    }
+}
+
+priv fn text_array(input: [u8], at: u64, mut scratch: [u8], mut out: Vec<Element>) -> Result<u64, ArrayError> {
+    // Grow on demand. A fixed allocation based on all remaining input for
+    // every short array would be quadratic in the number of instructions.
+    let blank = visceral.tj.Element { source: .{ start: 0, end: 0 }, value: .Adjustment(.Integer(0)) }
+    let size = 8u64
+    while true {
+        let items = Vec.filled(size, blank)
+        let result = try visceral.tj.read(input, at, mut items, mut scratch[..], string_element)
+        match result {
+            .Err(.ElementsFull) => {
+                if size >= input.len() - at { return .Err(.ElementsFull) }
+                size = std.num.min(size * 2, input.len() - at)
+            },
+            .Err(.Malformed) => return .Err(.Malformed),
+            .Err(.Unfinished) => return .Err(.Unfinished),
+            .Err(.OutOfRange) => return .Err(.OutOfRange),
+            .Err(.OutputTooSmall) => return .Err(.OutputTooSmall),
+            .Err(.ExpectedArray) | .Err(.InvalidStringResult) => return .Err(.InvalidResult),
+            .Ok(array) => {
+                for e in items[..array.count] {
+                    let item: Item = match e.value {
+                        .Adjustment(n) => .Adjustment(n),
+                        .Bytes(span) => .String(scratch[span.start..span.end].to_vec()),
+                    }
+                    out.push(.{ source: .{ start: e.source.start, end: e.source.end }, item })
+                }
+                return .Ok(array.source.end)
+            },
+        }
+    }
+    .Err(.InvalidResult)
+}
+
+pub fn decoded(input: [u8], mut scratch: [u8]) -> Result<Vec<Instruction<visceral.instructions.Operator>>, Failure<visceral.instructions.Error>> {
+    let options = Options { max_operands: 2, array: .Some(text_array) }
+    read(input, mut scratch, visceral.content.Objects {}, options, Text {})
+}
+
+pub struct PageContent {
+    pub stream: visceral.streams.Stream,
+    pub instructions: Vec<Instruction<visceral.instructions.Operator>>,
+}
+
+@derive(Eq, Show)
+pub enum PageError { Stream(visceral.streams.Error), Content(Failure<visceral.instructions.Error>) }
+
+/// Caller supplies a resolved stream location and dictionary. Encoded
+/// bounds stay in the file. All instruction offsets index stream.decoded.
+pub fn read_stream(input: [u8], at: u64, length: u64, filter: visceral.streams.Filter,
+                   budget: u64, mut scratch: [u8]) -> PageContent fails { PageError } {
+    let stream = try { visceral.streams.read(input, at, length, filter, budget)? }
+                 catch { e => fail .Stream(e) }
+    let instructions = match decoded(stream.decoded, mut scratch) {
+        .Ok(ops) => ops,
+        .Err(e) => fail .Content(e),
+    }
+    .{ stream, instructions }
+}

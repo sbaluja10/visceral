@@ -80,6 +80,12 @@ Each button shows the original spelling, kind and half-open byte span. Select on
 or select any byte to locate its token. Editing hides the lesson. This example exports only integers, reals
 and operator candidates with one-byte offsets for the fixed sample. The race still uses `scan_plain`.
 
+Choose **Text moves · operand groups** to see [Blood grouping](bridge/pipeline.blood) on
+two moves separated by a CR-terminated comment. The inspector uses hex to preserve CR.
+Select a group to find its first byte, or select any byte to see which group contains it.
+The Wasm export reports the operand count and half-open range in three bytes for this
+short numeric example. It omits operator validation and the separate native reader adapters.
+
 ## Test the page
 
 With Chrome installed, use [uv](https://docs.astral.sh/uv/) to run the browser tests in an isolated environment.

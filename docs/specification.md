@@ -8,6 +8,7 @@
 | 7.2.2, 7.3.3–5, [plain tokens](#plain-tokens) | [Greeting, adjacent delimiters, binary separators and rejected inputs](../tests/specification/plain_tests.blood) | Plain token grammar | [Transition and EOF checks](../tests/verification/plain_refinement_tests.blood) |
 | 7.2.2–3 Token boundaries and comments | [Separators, adjacency, binary data, literal handoff, truncation](../tests/specification/boundary_tests.blood) | Lexical boundaries | [Proved for the scanner step](../tests/verification/README.md#scanner-refinement). [Replays and fuzzing](../tests/fuzz/boundary_tests.blood) check ranges. |
 | 7.2–3, 7.8.2 [Content tokens](#content-tokens) | [Spans, values, errors and EOF](../tests/specification/content_tests.blood) | [Bounded token sequences](../tests/verification/content_model_tests.blood) | [Dispatch through reader handoff](../tests/verification/README.md#content-token-refinement) |
+| 7.8.2, 9.4 [Content pipeline](#content-pipeline) | [Owned values, groups and failures](../tests/specification/pipeline_tests.blood), [real reader integration](../tests/integration/pipeline_tests.blood.in) | [Numeric operand grouping](../tests/verification/pipeline_model_tests.blood) | [Grouping through EOF or rejection](../tests/verification/README.md#pipeline-refinement) |
 | 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
 | 7.3.4.2 Literal strings | Nested, escaped, continued, octal, [unescaped CRLF](../tests/specification/literal_tests.blood), operator as data | Literal strings | Pending |
 | 7.3.4.3 Hex strings | Odd trailing nibble | Outside current models | Pending |
@@ -97,12 +98,63 @@ For `[(A) -120 <42>] TJ` with readers, the tokens are `[ [0,1)`, literal `41 [1,
 integer `-120 [5,9)`, hex string `42 [10,14)`, `] [14,15)` and operator `TJ [16,18)`.
 The string values here are decoded bytes in hexadecimal. With `Pending {}` the second call stops at byte 1.
 
-CI uses [scripted reader responses](../tests/specification/content_reader_tests.blood) for the 17 existing
+CI uses [scripted reader responses](../tests/specification/content_reader_tests.blood) for the 17 original
 synthetic fragments. To repeat the separate native integration with the pinned commits available locally,
 run `python3 tests/integration/content_readers.py`. The [runner](../tests/integration/content_readers.py)
 uses `git show` in a temporary package and substitutes [real reader adapters](../tests/integration/content_readers.blood.in)
 for the test double. It also exercises malformed and truncated objects, byte limits, binary data and scratch reuse.
 The extra test fragments are original synthetic examples redistributable with Visceral.
+
+## Content pipeline
+
+ISO 32000-1 §§7.8.2 and 9.4.1–3 put each instruction's operands immediately before its word.
+[`visceral.pipeline.next_group`](../src/pipeline.blood) reads this sequence from one complete
+decoded source. It returns the word's range and the typed operands in order. The word is still a
+candidate. [`read`](../src/pipeline.blood) calls the supplied operator reader once per group, in
+order, and checks completion after trailing whitespace and comments. Only success returns instructions.
+
+- All ranges are half-open offsets into the decoded bytes. Keep that input for original spellings.
+  Names omit the slash in their value. Both string forms carry raw bytes. A text array retains every
+  string and exact numeric adjustment, each with its own source range.
+- Provide a byte reader, scratch storage and an operand limit. The optional array callback owns
+  validation from `[` through `]`. The pipeline checks its end and element ranges before committing.
+  Each byte object is copied before scratch is reused. The text array adapter needs room for the sum
+  of the array's string bytes. The result uses memory proportional to the decoded input.
+- Stop on error. A failed group leaves its input cursor unchanged. Syntax errors identify the bad
+  token, the array opener for an array failure, or decoded EOF for dangling operands. Operator errors
+  carry the word range. An unfinished operator state reports the decoded length. Discard scratch.
+  Clean EOF advances to the input length and repeats there.
+- The isolated text adapter calls `instructions.step` and `complete` with a two-operand limit.
+  It supports `BT ET Tf Td Tj TJ`. Other words fail. No compatibility handling, text layout,
+  character mapping, resource lookup, stream concatenation, object or page resolution runs here.
+
+For `BT 12 -.5 Td%up\r3 4 Td ET` (actual CR), the word ranges are [0,2), [10,12), [20,22) and
+[23,25). The two moves receive (12, −0.5) and (3, 4). EOF is 25. In `pipeline-shows`, the name
+`/R#32` becomes bytes 52 32 in hex. The two shows yield 78 and 4c. The array [23,44) holds byte
+61, adjustment −20, byte 42, adjustment 3.5 and byte 29. `TJ` occupies [44,46). The final comment
+takes EOF to 52. Both fragments and the generated cases are original and redistributable with Visceral.
+
+### Running the adapters
+
+CI on the tokenizer base checks [grouping, refusal and completion](../tests/specification/pipeline_tests.blood),
+[scratch lifetime](../tests/specification/pipeline_bytes_tests.blood) using the tokenizer's scripted examples,
+[generated groups](../tests/fuzz/pipeline_tests.blood), [bounded refinement](../tests/verification/pipeline_refinement_tests.blood)
+and the independent pypdf examples. It needs no sibling checkout. To run the remaining checks locally
+with the pinned compiler and Git objects, use the following from the repository root.
+
+```sh
+git fetch origin refs/pull/11/head refs/pull/12/head refs/pull/13/head refs/pull/14/head refs/pull/15/head refs/pull/16/head refs/pull/18/head
+python3 tests/integration/pipeline.py
+```
+
+The [runner](../tests/integration/pipeline.py) exports seven pinned source files into a temporary
+package and adds the [object](../tests/integration/objects.blood.in) and [page content](../tests/integration/page_content.blood.in)
+adapters. The [native cases](../tests/integration/pipeline_tests.blood.in) use resolved offsets, lengths
+and filters for both synthetic PDFs. `read_stream` retains the bounded stream's encoded file range,
+next position and decoded bytes. It accepts unfiltered content or default Flate. A separate case
+passes the bounded raw range through ASCII85 and zlib with explicit output limits before calling
+`decoded`. General filter lists remain pending. When the readers land on this base, the adapters
+can move into the normal package and the native cases into CI.
 
 ## Numeric objects
 
@@ -139,7 +191,7 @@ The optional [offline Chrome check](../examples/test_numbers.py) runs separately
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 17 streams. Sixteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
+The [reference suite](../tests/differential/reference.py) checks 19 streams. Eighteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
 
 The `numeric-objects` stream is a hand-written synthetic drawing fragment using the numeric spellings from §7.3.3 examples 1 and 2. It contains no copied PDF pages or assets and may be redistributed with the tests. The JSON comparison distinguishes `4.0` from `4`. The [Blood cases](../tests/specification/number_tests.blood) separately check precision and range beyond this example, all 256 possible bytes before and after `7`, and the two example formats that §7.3.3 excludes. [Generated cases](../tests/fuzz/number_tests.blood) vary the sign, decimal point and zero padding, append a forbidden suffix and probe both signed limits with 19 and 20 digits.
 

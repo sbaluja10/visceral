@@ -129,11 +129,18 @@ function classify(input, index = 0) {
 }
 
 function requestClasses() {
-  engine.postMessage({ id: revision, action: "classify", bytes, content: $("examples").value === "signed" });
+  const sample = $("examples").value;
+  const content = ["signed", "moves"].includes(sample) ? sample : null;
+  engine.postMessage({ id: revision, action: "classify", bytes, content });
 }
 
 function showContent(spans) {
-  const kinds = ["", "Integer", "Real", "Operator"];
+  const groups = $("examples").value === "moves";
+  $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
+  $("spanHint").textContent = groups
+    ? "Blood groups each word with its preceding operands. The comment between moves ends at CR. Select a group to see its first byte. This step does not check operator rules."
+    : "Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.";
+  const kinds = groups ? ["0 operands", "1 operand", "2 operands"] : ["", "Integer", "Real", "Operator"];
   const tokens = document.createDocumentFragment();
   let previous = 0;
   for (let i = 0; i < spans.length; i += 3) {
