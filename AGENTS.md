@@ -2,6 +2,11 @@
 
 Visceral targets ISO 32000-1:2008 (PDF 1.7). Keep the parser in Blood. Python is for reference checks, orchestration and measurement. Use `blood guide` and `blood guide std` with the pinned compiler.
 
+## Context management
+
+- Delegate independent investigations that require reading large amounts of code or logs to subagents. Ask for concise findings with file and line references.
+- Read only relevant file sections. Redirect verbose command output to a log, preserve the exit status, and bring only summaries and relevant failure details into the conversation.
+
 ## For every parser feature
 
 1. Start with a clause and a failing example. Record the expected output by hand and preserve raw string bytes. Keep redistribution rights clear for new fixtures.
