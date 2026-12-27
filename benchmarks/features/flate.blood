@@ -1,0 +1,20 @@
+namespace visceral.benchmarks
+
+// Measure the Blood standard library on the same payload used in the tests.
+// Setup and fixture construction happen before the first step.
+pub fn bench_flate_hello(mut b: std.perf.Bencher) -> u64 {
+    let encoded = visceral.samples.compressed_hello()
+    let bytes = visceral.samples.hello().len()
+    b.set_bytes_per_iter(bytes)
+    let total = 0u64
+    while b.step() {
+        let result = try std.compress.deflate.inflate_zlib(encoded, max_out: bytes)
+        let .Ok(decoded) = result else {
+            assert false
+            return 0
+        }
+        assert decoded.len() == bytes
+        total = total.wrapping_add(decoded.len().black_box())
+    }
+    total
+}
