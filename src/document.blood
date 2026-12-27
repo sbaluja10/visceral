@@ -166,7 +166,13 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
         // Table 15 treats numbers greater than Size as missing.
         if number > section.size { continue }
         if number == section.size { fail .Size }
-        if number >= previous_size { added = added + 1 }
+        if number >= previous_size {
+            // Only an update proves the number did not previously exist.
+            // Both live and reusable free additions start at zero. The
+            // section reader permits 65535 only on a retired free entry.
+            if previous_size != 0 && row.generation != 0 && row.generation != 65535 { fail .Identity }
+            added = added + 1
+        }
         let id = visceral.resolver.Reference { object: number, generation: row.generation }
         let location: visceral.resolver.Location = match row.target {
             .Free { next } => {
@@ -174,9 +180,6 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
                 .Free
             },
             .InUse { offset } => {
-                // A number beyond the preceding table has no free entry
-                // to reuse. A standalone table can retain prior generations.
-                if previous_size > 0 && number >= previous_size && id.generation != 0 { fail .Identity }
                 check_address(input[..section.offset], start, id, offset, window)?
                 .InUse { offset }
             },

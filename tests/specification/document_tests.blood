@@ -249,3 +249,43 @@ test "document an added object starts at generation zero" {
         assert result is .Err(.Identity)
     }
 }
+
+test "document adding a free number cannot manufacture a reusable generation" {
+    provide { std.sys.Host } {
+        let base = std.sys.Fs.read("fixtures/synthetic/hello.pdf")?
+        for generation in [0u64, 42u64] {
+            let field = if generation == 0 { "00000" } else { "00042" }
+            let file = std.bytes.Bytes.new()
+            file.push_bytes(base)
+            append_table(mut file, "0 1\n0000000006 65535 f \n6 1\n0000000000 $field f \n",
+                         " /Size 7 /Root 1 0 R /Prev 441 ")
+            assert file.len() == 741
+            file.push_str("6 $generation obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+            append_table(mut file, "0 1\n0000000000 65535 f \n6 1\n0000000741 $field n \n",
+                         " /Size 7 /Root 6 $generation R /Prev 624 ")
+            let result = try visceral.document.load(file, visceral.objects.Bare {}, .{})
+            if generation == 0 {
+                let .Ok(doc) = result else { assert false; return }
+                assert doc.revisions == 3 && doc.trailer_end == 886
+                assert doc.root == .{ object: 6, generation: 0 }
+                assert doc.index.get(6)?.location == .InUse { offset: 741 }
+            } else {
+                assert file.len() == 909
+                assert result is .Err(.Identity)
+            }
+        }
+    }
+}
+
+test "document new retired slots remain free" {
+    let pdf = small_file("/Size 2/Root 1 0 R")
+    let prev = pdf.len()
+    append_table(mut pdf, "2 1\n0000000000 65535 f \n", "/Size 3/Root 1 0 R/Prev 29")
+    let doc = visceral.document.load(pdf, visceral.objects.Bare {}, .{})?
+    let retired = doc.index.get(2)?
+    assert retired.location == .Free && retired.id.generation == 65535
+    let offset = pdf.len()
+    pdf.push_str("2 0 obj\n42\nendobj\n")
+    append_table(mut pdf, "2 1\n0000000$offset 00000 n \n", "/Size 3/Root 1 0 R/Prev $prev")
+    document_error(pdf, .Identity)
+}

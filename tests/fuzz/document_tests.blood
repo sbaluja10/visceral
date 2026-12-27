@@ -91,3 +91,21 @@ test "document added numbers cannot invent prior generations" (seed: u64, mut t:
     let .Ok(doc) = result else { assert false; return }
     assert doc.index.get(2)?.location == .InUse { offset: start }
 }
+
+test "document added free rows start unused or retired" (seed: u64, mut t: std.Tape) {
+    let pdf = small_file("/Size 2/Root 1 0 R")
+    let generation = match t.pick(3) {
+        0 => 0u64, 1 => 65535u64, _ => 1 + t.pick(65534),
+    }
+    let xref = pdf.len()
+    pdf.push_str("xref\n")
+    if generation != 65535 { pdf.push_str("0 1\n0000000002 65535 f \n") }
+    pdf.push_str("2 1\n0000000000 ")
+    padded(mut pdf, generation, 5)
+    pdf.push_str(" f \ntrailer\n<</Size 3/Root 1 0 R/Prev 29>>\nstartxref\n$xref\n%%EOF\n")
+    let result = try visceral.document.load(pdf, visceral.objects.Bare {}, .{})
+    if generation != 0 && generation != 65535 { assert result is .Err(.Identity); return }
+    let .Ok(doc) = result else { assert false; return }
+    let row = doc.index.get(2)?
+    assert row.location == .Free && row.id.generation == generation
+}

@@ -4,7 +4,7 @@ namespace visceral.proofs
 // zero. An update replaces 1 and may replace or free 2. Size 4
 // requires a new object 3. A short budget is one row short.
 @derive(Copy, Eq, Hash, Show)
-pub enum DocChange { Keep, Replace, Delete, Add }
+pub enum DocChange { Keep, Replace, Delete, Add, Reserve(u64) }
 
 @derive(Copy, Eq, Hash, Show)
 pub struct DocUpdate {
@@ -42,6 +42,9 @@ priv fn document_updates(mut out: Vec<DocAction>) {
     for generation in [0u64, 1u64, 42u64, 65534u64] {
         out.push(.Load(DocUpdate { change: .Add, catalog: 3, generation, size: 4 }))
     }
+    for generation in [0u64, 1u64, 42u64, 65534u64, 65535u64] {
+        out.push(.Load(DocUpdate { change: .Reserve(generation), size: 4 }))
+    }
 }
 
 @derive(Copy)
@@ -50,9 +53,13 @@ pub struct Documents { pub resurrect: bool = false }
 priv fn merge_update(u: DocUpdate, resurrect: bool) -> DocOutcome {
     if u.cycle { return .Cycle }
     if u.short { return .OverBudget }
-    if u.change != .Add && u.size != 3 { return .Hole }
+    if u.size != 3 && !(u.change is .Add | .Reserve(_)) { return .Hole }
     let current: DocOutcome = match u.change {
         .Keep => .Original,
+        .Reserve(g) => {
+            if g > 0 && g < 65535 { return .BadGeneration }
+            .Original
+        },
         .Add => {
             if u.generation > 0 { return .BadGeneration }
             .Original
@@ -80,6 +87,12 @@ impl verify.Model<DocState, DocAction> for Documents {
         if u.change == .Add {
             obligation((u.generation == 0 && result == .Original) ||
                 (u.generation != 0 && result == .BadGeneration), "initial-generation", mut broken)
+            return
+        }
+        if u.change is .Reserve(g) {
+            let permitted = g == 0 || g == 65535
+            obligation((permitted && result == .Original) || (!permitted && result == .BadGeneration),
+                       "initial-free-generation", mut broken)
             return
         }
         let reachable = !u.cycle && !u.short

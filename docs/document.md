@@ -37,8 +37,9 @@ points just past the newest trailer’s closing `>>`.
 5. Keep the first row seen for each number, even a free row. Check every revision’s root against
    its own live generation. Check the object number, generation and `obj` keyword at each in-use
    address with `visceral.resolver.header_end`. Deleting a live object increments its generation.
-   Replacements, reuse and relinking free rows retain the stored generation. An in-use number
-   added beyond the previous table must start at generation zero. Standalone tables have no
+   Replacements, reuse and relinking free rows retain the stored generation. A number added
+   beyond the previous table must start at generation zero, whether live or free for reuse.
+   Generation 65,535 is reserved for permanently free entries. Standalone tables have no
    history against which to check previously reused numbers.
 
 **Local limits.** The defaults allow 128 revisions and 1,000,000 rows in total, counting
@@ -75,6 +76,11 @@ same generation 42 instead produces a superficially consistent 768-byte file.
 The [reference check](../tests/differential/reference.py) records that pypdf 6.21.4 accepts
 both. Under §7.5.4 the new number has no preceding generation to reuse. The loader returns
 `Identity` for 42. A reused free entry is checked against its actual generation.
+
+The same rule applies when one update adds a free entry for object 6 and the next reuses
+it at byte 741. The valid generation-zero file has three revisions and trailer end 886.
+pypdf also follows the generation-42 address in the 909-byte variant. The loader rejects
+that history at the first appearance of 6, even if the last revision matches the free row.
 
 The suffixes, [generated histories](../tests/fuzz/document_tests.blood), malformed layouts and
 [benchmark](../benchmarks/features/document.blood) are original synthetic inputs redistributable

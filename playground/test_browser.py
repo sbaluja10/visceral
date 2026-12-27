@@ -168,14 +168,24 @@ class PlaygroundTests(unittest.TestCase):
     def test_document_rejects_new_catalog_with_nonzero_generation(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "file")
-        for generation in (0, 42):
+        for reuse, generation in [(False, 0), (False, 42), (True, 0), (True, 42)]:
             pdf = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes()
+            prev = 441
+            if reuse:
+                prev = len(pdf)
+                pdf += (b"xref\n0 1\n0000000006 65535 f \n6 1\n0000000000 %05d f \ntrailer\n"
+                        b"<< /Size 7 /Root 1 0 R /Prev 441 >>\nstartxref\n624\n%%%%EOF\n" % generation)
+            address = len(pdf)
             pdf += b"6 %d obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" % generation
-            pdf += (b"xref\n6 1\n0000000624 %05d n \ntrailer\n<< /Size 7 /Root 6 %d R /Prev 441 >>\n"
-                    b"startxref\n%d\n%%%%EOF\n" % (generation, generation, len(pdf)))
+            xref = len(pdf)
+            pdf += b"xref\n"
+            if reuse:
+                pdf += b"0 1\n0000000000 65535 f \n"
+            pdf += (b"6 1\n%010d %05d n \ntrailer\n<< /Size 7 /Root 6 %d R /Prev %d >>\n"
+                    b"startxref\n%d\n%%%%EOF\n" % (address, generation, generation, prev, xref))
             self.page.fill("#source", pdf.hex(" "))
             if generation == 0:
-                expect(self.get("#rootOffset")).to_have_text("Root 6 0 R · 624")
+                expect(self.get("#rootOffset")).to_have_text(f"Root 6 0 R · {address}")
             else:
                 expect(self.get("#indexStatus")).to_contain_text("index unavailable")
                 expect(self.get("#rootOffset")).to_be_hidden()

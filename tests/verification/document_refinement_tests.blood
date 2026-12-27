@@ -33,6 +33,7 @@ priv fn observe_document(u: DocUpdate, stale: bool) -> Option<DocOutcome> {
     let prev = if u.cycle { offset } else { 47 }
     file.push_str("xref\n")
     if u.change == .Delete { file.push_str("0 1\n0000000002 65535 f \n") }
+    if u.change is .Reserve(g) && g != 65535 { file.push_str("0 1\n0000000003 65535 f \n") }
     file.push_str("1 1\n0000000166 00000 n \n")
     let rows = match u.change {
         .Keep => 4u64,
@@ -42,6 +43,13 @@ priv fn observe_document(u: DocUpdate, stale: bool) -> Option<DocOutcome> {
             for _ in digits.len()..5 { file.push_byte('0') }
             file.push_str("$digits n \n")
             5
+        },
+        .Reserve(g) => {
+            file.push_str("3 1\n0000000000 ")
+            let digits = "$g"
+            for _ in digits.len()..5 { file.push_byte('0') }
+            file.push_str("$digits f \n")
+            if g == 65535 { 5 } else { 6 }
         },
         .Replace => { file.push_str("2 1\n0000000186 00000 n \n"); 5 },
         .Delete => { file.push_str("2 1\n0000000000 00001 f \n"); 6 },
@@ -71,6 +79,10 @@ priv fn observe_document(u: DocUpdate, stale: bool) -> Option<DocOutcome> {
     if u.change == .Add {
         let .Some(three) = doc.index.lookup(3) else { return .None }
         if three != .{ id: doc.root, location: .InUse { offset: 186 } } { return .None }
+    }
+    if u.change is .Reserve(g) {
+        let .Some(three) = doc.index.lookup(3) else { return .None }
+        if three != .{ id: .{ object: 3, generation: g }, location: .Free } { return .None }
     }
     let .Some(two) = doc.index.lookup(2) else { return .None }
     if two.id.object != 2 { return .None }
@@ -118,7 +130,7 @@ test "refinement document" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 100
+            assert states == 1 && edges == 105
             std.sys.Stdio.eprintln("REFINEMENT document states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
 

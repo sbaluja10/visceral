@@ -278,6 +278,22 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(reader.xref[g][6], 624)
             self.assertEqual(reader.trailer["/Root"]["/Type"], "/Catalog")
 
+    def test_document_free_then_reuse(self):
+        # A free row for a previously absent number has no previous
+        # generation. pypdf still follows the final address for both files.
+        for g in (0, 42):
+            pdf = (PDFS / "hello.pdf").read_bytes()
+            pdf += (b"xref\n0 1\n0000000006 65535 f \n6 1\n0000000000 %05d f \ntrailer\n"
+                    b"<< /Size 7 /Root 1 0 R /Prev 441 >>\nstartxref\n624\n%%%%EOF\n" % g)
+            self.assertEqual(len(pdf), 741)
+            pdf += b"6 %d obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" % g
+            pdf += (b"xref\n0 1\n0000000000 65535 f \n6 1\n0000000741 %05d n \ntrailer\n"
+                    b"<< /Size 7 /Root 6 %d R /Prev 624 >>\nstartxref\n%d\n%%%%EOF\n" % (g, g, len(pdf)))
+            reader = PdfReader(BytesIO(pdf), strict=True)
+            self.assertEqual(reader.trailer.raw_get("/Root").generation, g)
+            self.assertEqual(reader.xref[g][6], 741)
+            self.assertEqual(reader.trailer["/Root"]["/Type"], "/Catalog")
+
     def test_document_deletion(self):
         # §§7.5.5–6. Add a number, then delete it and replace the catalog.
         pdf = (PDFS / "hello.pdf").read_bytes() + (
