@@ -127,7 +127,7 @@ function handleMessage({ data }) {
   if (data.action === "init") {
     if (data.error) return engineError(data.error);
     try {
-      setupLesson(data.marks, data.classes);
+      setupLesson(data.marks, data.classes, data.fonts);
     } catch (err) { return engineError(err.message); }
     ready = true;
     $("status").textContent = "Wasm ready";
@@ -367,6 +367,7 @@ function boot() {
     engine = spawnWorker();
     engine.onmessage = handleMessage;
     engine.onerror = () => engineError();
-    engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello) });
+    engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello),
+      escapedFont: decode(samples.escapedFont) });
   } catch (err) { engineError(err.message); }
 }

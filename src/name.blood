@@ -1,0 +1,55 @@
+namespace visceral.names
+
+@derive(Copy, Eq, Show)
+pub struct Decoded {
+    pub end: u64,
+    pub written: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Error { Malformed, Unfinished, OutputTooSmall }
+
+priv fn digit(input: [u8], at: u64) -> u8 fails { Error } {
+    if at == input.len() { fail .Unfinished }
+    let byte = input[at]
+    if byte >= '0' && byte <= '9' { return byte - '0' }
+    if byte >= 'A' && byte <= 'F' { return byte - 'A' + 10 }
+    if byte >= 'a' && byte <= 'f' { return byte - 'a' + 10 }
+    fail .Malformed
+}
+
+priv fn escaped(input: [u8], at: u64) -> u8 fails { Error } {
+    let high = digit(input, at + 1)?
+    let low = digit(input, at + 2)?
+    let byte = high * 16 + low
+    if byte == 0 { fail .Malformed }
+    byte
+}
+
+/// ISO 32000-1 §7.3.5. Start at the slash. Leave the terminating byte
+/// for the caller. Validate syntax and capacity before changing output.
+pub fn read(input: [u8], start: u64, mut output: [u8]) -> Decoded fails { Error } {
+    if start >= input.len() || input[start] != '/' { fail .Malformed }
+    let end = start + 1
+    let written = 0u64
+    while end < input.len() && visceral.lexer.is_regular(input[end]) {
+        if input[end] == '#' {
+            escaped(input, end)?
+            end = end + 3
+        } else { end = end + 1 }
+        written = written + 1
+    }
+    if written > output.len() { fail .OutputTooSmall }
+
+    let at = start + 1
+    for i in 0u64..written {
+        if input[at] == '#' {
+            output[i] = escaped(input, at)?
+            at = at + 3
+        } else {
+            output[i] = input[at]
+            at = at + 1
+        }
+    }
+    Decoded { end, written }
+}

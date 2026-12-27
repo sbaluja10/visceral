@@ -23,6 +23,10 @@ Each iteration starts between tokens, checks success and consumes the mark for t
 The [browser race](../playground/README.md#live-race) measures two workers contending for CPU on one device.
 Use the native comparison above for changes between commits.
 
+The [name benchmark](features/name.blood) reads the three adjacent names in `/F2+0/F#31/#2F#20#ff`.
+Each iteration counts 20 encoded bytes including the slashes, reuses a four-byte destination and checks
+all three end offsets and all nine decoded bytes. Run it alone with `blood --frozen bench -k bench_names`.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

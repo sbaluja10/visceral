@@ -1,0 +1,91 @@
+namespace visceral.proofs
+
+// The public API is stateless. Each edge supplies a fresh input and
+// destination. Release and Idle belong only to the model.
+@derive(Copy)
+pub struct NameDomain {}
+
+impl verify.Model<Ready, NameAction> for NameDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<NameAction>) { name_inputs("q/", mut out) }
+    fn step(_m: Self, s: Ready, a: NameAction) -> Option<Ready> {
+        if a is .Read(_, _) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<NameAction> for NameDomain {
+    fn action_name(_m: Self, _a: NameAction) -> str { "read-name" }
+}
+
+@derive(Copy)
+pub struct NameReader {
+    pub result: Option<Result<visceral.names.Decoded, visceral.names.Error>> = .None,
+    pub output: [u8; 6] = b"!!!!!!",
+    pub consume_slash: bool = false,
+}
+
+impl verify.Sut<Ready, NameAction> for NameReader {
+    fn reset(mut sut: Self) { sut.result = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: NameAction) fails { verify.Refused } {
+        let .Read(input, cap) = a else { fail verify.Refused {} }
+        sut.output = b"!!!!!!"
+        let actual = try visceral.names.read(input, 1, mut sut.output[1..cap + 1])
+        if sut.consume_slash && actual is .Ok(span) && span.end < input.len() && input.byte(span.end) == '/' {
+            actual = .Ok(.{ end: span.end + 1, written: span.written })
+        }
+        sut.result = .Some(actual)
+    }
+}
+
+impl verify.Snapshot<Ready> for NameReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.result = .None }
+}
+
+priv fn matches_name(_s: Ready, a: NameAction, sut: NameReader) -> bool {
+    let .Some(.Read(_, _, value)) = verify.Model.step(Names {}, NameState.Ready, a) else { return false }
+    let .Some(actual) = sut.result else { return false }
+    let expected = b"!!!!!!"
+    let matches = match value {
+        .Invalid => actual == .Err(.Malformed),
+        .Truncated => actual == .Err(.Unfinished),
+        .TooLong => actual == .Err(.OutputTooSmall),
+        .Bytes(end, bytes) => {
+            for i in 0u64..bytes.len() { expected[i + 1] = bytes[i] }
+            actual == .Ok(.{ end, written: bytes.len() })
+        },
+    }
+    matches && sut.output == expected
+}
+
+@tag("verification")
+test "refinement names" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<NameDomain, Ready, NameAction>(NameDomain {})
+        let walk = sp.try_explore(name: "names", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = NameReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "names" },
+                                      { state: Ready => state }, matches_name)
+        witness("names", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 14043
+            std.sys.Stdio.eprintln("REFINEMENT names states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = NameReader { consume_slash: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "consume-name-slash" },
+                                    { state: Ready => state }, matches_name)
+        witness("consume-name-slash", bad)
+        verify.breaks("consume-name-slash", bad, op: .Some("read-name"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("consume-name-slash")
+            assert steps == [NameAction.Read("q//", 4)] && stutters.len() == 0
+        } else { assert false }
+    }
+}

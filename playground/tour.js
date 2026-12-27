@@ -13,7 +13,7 @@ const steps = [
   ["Making tokens", "Two letters, one token",
     "Visceral groups the B and T into one unit called a token. In PDF, BT means “begin text”. The next instructions describe that text.", [0]],
   ["Reading a name", "Choose a font",
-    "The slash starts a name. /F1 points to Helvetica in this PDF. The number 18 sets the size. Tf comes last and tells the viewer to use both values.", [1, 2, 3]],
+    "Tf selects Helvetica at size 18. The slash starts the font name. In a second example, #31 encodes the digit 1. Both spellings give Visceral the same two bytes.", [1, 2, 3]],
   ["Reading numbers", "Move to the starting point",
     "Td moves the text position. Starting at the bottom left, go 72 points right and 720 points up. That puts the greeting near the top of the page.", [4, 5, 6]],
   ["Reading a string", "Keep the space",
@@ -25,7 +25,7 @@ const steps = [
   ["The result", "Ten tokens, five commands",
     "Visceral found the tokens. A viewer uses the commands they form to draw the page. Try timing this same tokenization in two languages.", []],
 ];
-let tokens, tokenMarks, byteClasses;
+let tokens, tokenMarks, byteClasses, fontNames;
 let step = 0, timer;
 
 function element(tag, cls, value) {
@@ -48,10 +48,11 @@ function readTokens(marks, text = sourceText) {
   return items;
 }
 
-function setupLesson(marks, classes) {
+function setupLesson(marks, classes, fonts) {
   tokenMarks = marks;
   tokens = readTokens(marks);
   byteClasses = classes;
+  fontNames = fonts;
   // Fail visibly if a different input or result needs different narration.
   if (tokens.map(t => t.text).join(" ") !== "BT /F1 18 Tf 72 720 Td (Hello, Blood!) Tj ET" ||
       tokens.map(t => t.kind).join("") !== "wniwiiwsww" || classes.length !== stream.length) {
@@ -133,9 +134,15 @@ function diagram(active) {
     for (const char of tokens[0].text) chip(char, "Byte", "regular");
     arrow();
     chip(tokens[0].text, "One token", "w");
+  } else if (step === 4) {
+    const [font, escaped] = fontNames;
+    const example = new TextDecoder().decode(decode(samples.escapedFont));
+    chip(sourceText.slice(font.start, font.end), `Page [${font.start}, ${font.end})`, "n");
+    chip(example.slice(escaped.start, escaped.end), `Example [${escaped.start}, ${escaped.end})`, "n");
+    arrow();
+    chip(Array.from(font.value, hexByte).join(" "), "Name (hex)", "n");
   } else {
     const roles = {
-      4: ["Font name", "Size", "Set font"],
       5: ["Right", "Up", "Move"],
       6: ["One string token"],
       7: ["Text", "Show"],

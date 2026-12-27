@@ -74,6 +74,7 @@ function buffers(bytes, copies, js) {
     output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
+    name: start => api.read_name(p, n, p + n, n, start),
     release() { if (!js) api.blood_free(p, n * 2); },
   };
 }
@@ -83,6 +84,21 @@ function read(bytes, tokens = false) {
   try {
     if (!(tokens ? batch.scan() : batch.classify())) throw new Error("Unsupported input.");
     return batch.output.slice();
+  } finally {
+    batch.release();
+  }
+}
+
+// Only the lesson invokes the name reader. Keep both spellings out of the race.
+function readName(bytes, start) {
+  const batch = buffers(bytes, 1, false);
+  try {
+    const span = batch.name(start);
+    const end = Number(span >> 32n), written = Number(span & 0xffffffffn);
+    if (start < 0 || end <= start || end > bytes.length || written > end - start - 1) {
+      throw new Error("Invalid sample name.");
+    }
+    return { start, end, value: batch.output.slice(0, written) };
   } finally {
     batch.release();
   }
@@ -134,7 +150,10 @@ self.onmessage = async ({ data }) => {
       const other = new Uint8Array(bytes.length);
       if (!scanJS(bytes, other, bytes.length)) throw new Error("Reference rejected the example.");
       checkEqual(marks, other);
-      self.postMessage({ action, marks, classes: read(bytes) });
+      const font = readName(bytes, marks.indexOf(110)); // n, the first name mark
+      const escaped = readName(data.escapedFont, 0);
+      checkEqual(font.value, escaped.value);
+      self.postMessage({ action, marks, classes: read(bytes), fonts: [font, escaped] });
     } else if (action === "prepare") {
       prepare(data);
     } else if (action === "go") {

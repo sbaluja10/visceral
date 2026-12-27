@@ -21,6 +21,12 @@ Pause or step through the 44 bytes behind the greeting in [hello.pdf](../fixture
 The slash in `/F1` starts a name. The space in `(Hello, Blood!)` belongs to the same string.
 The [Blood scanner](../src/plain.blood) produces ten tokens. Each highlighted piece comes from its actual byte marks.
 
+**Choose a font** compares the highlighted `/F1` with `/F#31` from the synthetic `escaped-font-name` example.
+The [Blood name reader](../src/name.blood) gives the same bytes, `46 31`, for both. Each bracketed range
+starts at the slash in its own input and excludes the following space. The Wasm bridge returns the end
+offset and decoded count in two 32-bit fields and collapses errors to zero for these fixed samples.
+The lesson checks agreement before playback. The live race still uses the simple grammar.
+
 The [builder](build.py) selects bytes 379 through 422 of the known, uncompressed fixture and checks them against the example.
 The page preview is a pre-rendered detail from that file. The [lesson](tour.js) explains the meanings of its five commands.
 Visceral currently handles the [restricted token grammar](../docs/specification.md#plain-tokens). Locating page streams in arbitrary files,

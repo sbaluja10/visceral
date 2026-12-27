@@ -57,6 +57,10 @@ test "independent graph traversal" {
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },
             { s => if s is .Read(_, value) { NumericState.Done(value) } else { NumericState.Ready } })?
+        export_graph<Names, NameState, NameAction>("names", Names {},
+            { s => s is .Done(_) },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => if s is .Read(_, _, v) { NameState.Done(v.clone()) } else { NameState.Ready } })?
         export_graph<Operators, Dispatch, Token>("operators", Operators {},
             { s => s.failed || s.complete },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },

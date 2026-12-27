@@ -10,7 +10,7 @@
 | 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
 | 7.3.4.2 Literal strings | Nested, escaped, continued, octal, [unescaped CRLF](../tests/specification/literal_tests.blood), operator as data | Literal strings | Pending |
 | 7.3.4.3 Hex strings | Odd trailing nibble | Outside current models | Pending |
-| 7.3.5 Names | Escaped character in a font name | Only an operand category | Pending |
+| 7.3.5 [Names](#name-objects) | [Font escapes, boundaries, all byte values and errors](../tests/specification/name_tests.blood) | [Up to four bytes after the slash, three capacities](../tests/verification/name_tests.blood) | [14,043 calls](../tests/verification/name_refinement_tests.blood) |
 | 7.3.6 Arrays | Mixed `TJ` elements | Prevalidated array only | Pending |
 | 7.3.8 Streams | Pinned lengths, filters and encoded bytes in two one-page files | Encoded extent and decoded budget | Pending |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | Pending |
@@ -96,6 +96,29 @@ The optional [offline Chrome check](../examples/test_numbers.py) runs separately
 **Limits.** Section 7.3.3 permits implementation limits. Annex C, Table C.1 gives typical values for 32-bit systems. Visceral uses a signed 64-bit integer or an exact decimal `coefficient × 10^exponent`. For a real, remove trailing coefficient zeroes before applying the signed 64-bit coefficient and signed 8-bit exponent limits (−128 through 127). Real zero is always `(0, 0)`. Integer zero is `0`. This representation loses spelling, including a minus sign on zero. Keep the original span if you need it.
 
 `Error.Malformed` covers an empty token, missing digits, extra punctuation, embedded whitespace, radix and exponential syntax, and any other invalid byte. Syntax takes precedence over range, including for a very long numeric prefix. `Error.OutOfRange` means the complete spelling is legal but its exact normalised value does not fit. The reader uses linear time and constant extra space. It never rounds, wraps or substitutes zero on underflow.
+
+## Name objects
+
+Pass the absolute offset of a slash to [`visceral.names.read(input, start, mut output)`](../src/name.blood).
+For example, the [`escaped-font-name` fragment](../tests/specification/content.json) begins with `/F#31 18 Tf`.
+The reader writes `46 31` (F1) and returns `end = 5`, `written = 2`. Resume scanning at the space at byte 5.
+The reference suite spells this name `/F1` to identify the operand type. The slash is syntax.
+
+The first raw whitespace or delimiter ends the name and stays available to the caller. EOF also ends a complete name.
+A lone slash gives zero bytes. `/F2+0` gives four. Each `#` requires two ASCII hex digits, in either case.
+Decode exactly once, so `/#2320` gives the three bytes `#20`. Escaped separators such as `#2F` and `#20`
+are data. Regular high bytes pass through unchanged. There is no character set conversion.
+
+| Error | Condition |
+| --- | --- |
+| `Malformed` | Missing slash at the supplied offset, including an out-of-range start, a non-hex digit (even a separator), or forbidden `#00`. A raw NUL is whitespace. |
+| `Unfinished` | EOF immediately after `#` or the first valid hex digit. |
+| `OutputTooSmall` | A valid name exceeds the caller's decoded-byte capacity. |
+
+The reader checks the spelling and counts decoded bytes before writing. Every error leaves the destination unchanged.
+Capacity sets the implementation limit in decoded bytes. The two passes use linear time and constant extra space.
+The [generated tests](../tests/fuzz/name_tests.blood) round-trip binary names, vary the destination and damage the last escape.
+The restricted plain scanner and operator model keep their existing grammars.
 
 ## Reference checks
 

@@ -121,6 +121,8 @@ class PlaygroundTests(unittest.TestCase):
             self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             if index == 4:
                 expect(self.get(".lit")).to_have_text(["/F1", "18", "Tf"])
+                expect(self.get("#focus b")).to_have_text(["/F1", "/F#31", "46 31"])
+                expect(self.get("#focus small")).to_have_text(["Page [3, 6)", "Example [0, 5)", "Name (hex)"])
             if index == 6:
                 expect(self.get(".lit")).to_have_text(["(Hello, Blood!)"])
         expect(self.get("#playText")).to_have_text("Replay")
@@ -367,6 +369,11 @@ class PlaygroundTests(unittest.TestCase):
             path = Path(tmp) / "broken.html"
             path.write_text(broken, encoding="utf-8")
             self.page.goto(path.as_uri())
+
+    def test_mismatched_font_names_block_the_lesson(self):
+        self.inject_fault("escapedFont: decode(samples.escapedFont)", 'escapedFont: encoder.encode("/F#32 18 Tf")')
+        expect(self.get("#error")).to_contain_text("Mismatch at byte 1")
+        expect(self.get("#play")).to_be_disabled()
 
     def test_broken_reference_blocks_startup(self):
         self.inject_fault("reference[b] = 1", "reference[b] = 3")

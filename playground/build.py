@@ -74,6 +74,7 @@ def samples():
         raise ValueError("Review hello.pdf, its page preview and the walkthrough together")
     return {
         "hello": encode(stream),
+        "escapedFont": encode(inputs["escaped-font-name"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),
         "all": encode(bytes(range(256))),
