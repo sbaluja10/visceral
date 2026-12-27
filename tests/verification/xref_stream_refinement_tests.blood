@@ -1,6 +1,6 @@
 namespace visceral.proofs
 
-// Calls share no parser state. Compare both typed rows and the complete
+// Calls share no parser state. Compare retained rows and the complete
 // section metadata, or the exact error. Scratch is unspecified on failure.
 @derive(Copy)
 pub struct XrefDomain {}
@@ -21,6 +21,7 @@ pub struct XrefReader {
     pub output: Option<Result<visceral.xref_streams.Parsed, visceral.xref_streams.Error>> = .None,
     pub rows: Vec<visceral.xref_streams.Row> = [],
     pub lose_index: bool = false,
+    pub overcount: bool = false,
 }
 
 impl verify.Sut<Ready, XrefAction> for XrefReader {
@@ -34,7 +35,8 @@ impl verify.Sut<Ready, XrefAction> for XrefReader {
         let kind = if q.kind.is_some() { 1u64 } else { 0u64 }
         let last = if q.last.is_some() { 1u64 } else { 0u64 }
         let pairs = if q.sparse { "1 1 4 1" } else { "1 2" }
-        let source = "<</Type/XRef/Size 300/W[$kind 2 $last]/Index[$pairs]>>"
+        let size = if q.outside { 2u64 } else { 300u64 }
+        let source = "<</Type/XRef/Size $size/W[$kind 2 $last]/Index[$pairs]>>"
         let nodes = Vec.filled<visceral.objects.Node>(24, .{})
         let names = Vec.filled<u8>(32, 0)
         let at = 0u64
@@ -50,12 +52,17 @@ impl verify.Sut<Ready, XrefAction> for XrefReader {
         if q.last is .Some(n) { data.push_byte(n) }
         if q.extent == .Extra { data.push_byte(0) }
         let end = if q.extent == .Short { data.len() - 1 } else { data.len() }
-        let slots = if q.extent == .NoRoom { 1u64 } else { 2u64 }
+        let slots = if q.extent == .OneSlot { 1u64 } else { 2u64 }
         sut.rows = Vec.filled<visceral.xref_streams.Row>(slots, .{})
         let result = try visceral.xref_streams.read(nodes[..dict.count], names[..dict.written], 0,
                                                     data.view_of()[..end], mut sut.rows)
-        if sut.lose_index && result is .Ok(_) && sut.rows[1].location is .Compressed { stream, .. } {
-            sut.rows[1].location = .Compressed { stream, index: 0 }
+        if result is .Ok(section) {
+            if sut.lose_index && section.count == 2 && sut.rows[1].location is .Compressed { stream, .. } {
+                sut.rows[1].location = .Compressed { stream, index: 0 }
+            }
+            if sut.overcount && section.count == 1 {
+                result = .Ok(.{ size: section.size, count: 2, width: section.width })
+            }
         }
         sut.output = .Some(move result)
     }
@@ -68,22 +75,24 @@ impl verify.Snapshot<Ready> for XrefReader {
 
 priv fn matches_xref(_s: Ready, a: XrefAction, sut: XrefReader) -> bool {
     let .Some(.Done(q, answer)) = verify.Model.step(XrefStreams {}, XrefState.Ready, a) else { return false }
+    let width = 4u64
+    if q.kind.is_none() { width = width - 1 }
+    if q.last.is_none() { width = width - 1 }
+    let first = visceral.xref_streams.Row { object: 1, location: .InUse { offset: 10, generation: 0 } }
     let extra = (q.last ?? 0).to_u64()
     let location: visceral.xref_streams.Location = match answer {
         .Truncated => return sut.output == .Some(.Err(.Truncated)),
         .Trailing => return sut.output == .Some(.Err(.Trailing)),
         .Full => return sut.output == .Some(.Err(.OutputTooSmall)),
+        .Ignored => return sut.output == .Some(.Ok(.{ size: 2, count: 1, width })) && sut.rows[0] == first,
         .Free => .Free { next: q.field, generation: extra },
         .Offset => .InUse { offset: q.field, generation: extra },
         .Compressed => .Compressed { stream: q.field, index: extra },
         .Null => .Null { kind: 3 },
     }
-    let width = 4u64
-    if q.kind.is_none() { width = width - 1 }
-    if q.last.is_none() { width = width - 1 }
     let object = if q.sparse { 4u64 } else { 2u64 }
     sut.output == .Some(.Ok(.{ size: 300, count: 2, width })) &&
-        sut.rows[0] == .{ object: 1, location: .InUse { offset: 10, generation: 0 } } &&
+        sut.rows[0] == first &&
         sut.rows[1] == .{ object, location }
 }
 
@@ -102,7 +111,7 @@ test "refinement xref streams" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 240
+            assert states == 1 && edges == 480
             std.sys.Stdio.eprintln("REFINEMENT xref-streams states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = XrefReader { lose_index: true }
@@ -113,6 +122,16 @@ test "refinement xref streams" {
         if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("lose-xref-index")
             assert steps == [XrefAction.Decode(.{ kind: .Some(2), last: .Some(7) })] && stutters.len() == 0
+        } else { assert false }
+
+        let counter = XrefReader { overcount: true }
+        let extra = sp.try_refine_out(walk.space, mut counter, .{ name: "count-ignored-xref" },
+                                      { state: Ready => state }, matches_xref)
+        witness("count-ignored-xref", extra)
+        verify.breaks("count-ignored-xref", extra, op: .Some("decode-xref"), kind: .Some(.ConformOutput)).assert_caught()
+        if extra is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("count-ignored-xref")
+            assert steps == [XrefAction.Decode(.{ kind: .None, outside: true })] && stutters.len() == 0
         } else { assert false }
     }
 }

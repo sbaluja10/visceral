@@ -1,9 +1,9 @@
 namespace visceral.proofs
 
-// Tables 17–18. One live row followed by an adjacent or sparse row.
+// Tables 15, 17–18. One live row followed by an adjacent or sparse row.
 // Fields here are mathematical values, independent of their byte encoding.
 @derive(Copy, Eq, Hash, Show)
-pub enum XrefExtent { Exact, Short, Extra, NoRoom }
+pub enum XrefExtent { Exact, Short, Extra, OneSlot }
 
 @derive(Copy, Eq, Hash, Show)
 pub struct XrefCase {
@@ -11,11 +11,12 @@ pub struct XrefCase {
     pub field: u64 = 6,
     pub last: Option<u8> = .None,
     pub sparse: bool = false,
+    pub outside: bool = false,
     pub extent: XrefExtent = .Exact,
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum XrefAnswer { Free, Offset, Compressed, Null, Truncated, Trailing, Full }
+pub enum XrefAnswer { Free, Offset, Compressed, Null, Ignored, Truncated, Trailing, Full }
 
 @derive(Copy, Eq, Show)
 pub enum XrefAction { Decode(XrefCase), Idle }
@@ -24,15 +25,17 @@ pub enum XrefAction { Decode(XrefCase), Idle }
 pub enum XrefState { Ready, Done(XrefCase, XrefAnswer) }
 
 @derive(Copy)
-pub struct XrefStreams { flatten: bool = false }
+pub struct XrefStreams { flatten: bool = false, retain: bool = false }
 
 priv fn xref_cases(mut out: Vec<XrefAction>) {
     for kind in [Option<u8>.None, .Some(0), .Some(1), .Some(2), .Some(3)] {
         for field in [6u64, 262u64] {
             for last in [Option<u8>.None, .Some(0), .Some(7)] {
                 for sparse in [false, true] {
-                    for extent in [XrefExtent.Exact, .Short, .Extra, .NoRoom] {
-                        out.push(.Decode(.{ kind, field, last, sparse, extent }))
+                    for extent in [XrefExtent.Exact, .Short, .Extra, .OneSlot] {
+                        for outside in [false, true] {
+                            out.push(.Decode(.{ kind, field, last, sparse, outside, extent }))
+                        }
                     }
                 }
             }
@@ -48,7 +51,9 @@ impl verify.Model<XrefState, XrefAction> for XrefStreams {
     fn step(m: Self, s: XrefState, a: XrefAction) -> Option<XrefState> {
         let .Decode(q) = a else { return .Some(s) }
         let answer: XrefAnswer = match q.extent {
-            .Short => .Truncated, .Extra => .Trailing, .NoRoom => .Full,
+            .Short => .Truncated, .Extra => .Trailing,
+            _ if q.outside => if m.retain { .Offset } else { .Ignored },
+            .OneSlot => .Full,
             .Exact => match q.kind {
                 .Some(0) => .Free, .None | .Some(1) => .Offset,
                 .Some(2) => if m.flatten { .Offset } else { .Compressed },
@@ -61,8 +66,10 @@ impl verify.Model<XrefState, XrefAction> for XrefStreams {
         let .Done(q, r) = s else { return }
         obligation((r == .Truncated) == (q.extent == .Short) &&
                    (r == .Trailing) == (q.extent == .Extra) &&
-                   (r == .Full) == (q.extent == .NoRoom), "xref-bounds", mut broken)
-        if q.extent == .Exact {
+                   (r == .Full) == (q.extent == .OneSlot && !q.outside), "xref-bounds", mut broken)
+        obligation((r == .Ignored) == (q.outside && (q.extent is .Exact | .OneSlot)),
+                   "xref-size", mut broken)
+        if q.extent == .Exact && !q.outside {
             let code = q.kind ?? 1
             obligation((r == .Compressed) == (code == 2) && (r == .Offset) == (code == 1),
                        "xref-location", mut broken)
@@ -91,6 +98,16 @@ test "model xref streams" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("flatten-xref")
             assert steps == [XrefAction.Decode(.{ kind: .Some(2) })]
+        } else { assert false }
+
+        let beyond = verify.spec<XrefStreams, XrefState, XrefAction>(XrefStreams { retain: true })
+        let kept = beyond.try_explore(name: "keep-xref", deadlock: true, max_states: .Some(50000))
+        witness("keep-xref", kept.verdict)
+        verify.breaks("keep-xref", kept.verdict, op: .Some("xref-size"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if kept.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("keep-xref")
+            assert steps == [XrefAction.Decode(.{ kind: .None, outside: true })]
         } else { assert false }
     }
 }

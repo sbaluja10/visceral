@@ -1,6 +1,6 @@
 # Cross-reference streams
 
-ISO 32000-1 §§7.5.8.2–3, Tables 17 and 18. This original synthetic fragment and the
+ISO 32000-1 §§7.5.5 and 7.5.8.2–3, Tables 15, 17 and 18. This original synthetic fragment and the
 other xref stream examples may be redistributed with Visceral. They describe one
 section of an index, outside the page instruction inventory.
 
@@ -38,9 +38,12 @@ a local limit and the available decoded bytes. Each row consumes at least one by
   A missing type 1 generation defaults to zero. For other omitted numeric
   fields Visceral uses zero as in pypdf, then checks the resulting row.
 - A missing or null `/Index` means `[0 Size]`. Require nonempty, ordered,
-  disjoint subsections inside `[0, Size)`. Each pair contains a starting object
-  number and a positive count. This strict section check is separate from
-  applying the latest trailer size at lookup (§7.5.5). Gaps are left to the loader.
+  disjoint subsections. Each pair contains a starting object number and a
+  positive count. Keep only objects in `[0, Size)`. Out-of-range entries consume
+  their full byte width and participate in ordering and truncation checks.
+  They never use output space. Since subsections are ordered, omitted entries
+  form a suffix, so `count * width` can be less than the input length.
+  The loader still applies the latest trailer size after merging revisions.
 - Check the range, byte arithmetic, available bytes and output capacity before
   each subsection. Errors distinguish dictionary fields, invalid entries,
   byte-count overflow, truncation, extra data and insufficient output space.
@@ -71,3 +74,13 @@ pypdf consumes free entries without retaining their links. Strict pypdf rejects
 unknown types. The [Blood cases](../tests/specification/xref_stream_tests.blood)
 check the null interpretation from §7.5.8.3 directly. [Generated cases](../tests/fuzz/xref_stream_tests.blood)
 vary field widths, sparse object numbers, values and payload lengths.
+
+## Entries beyond the declared size
+
+With `/Size 4 /W[1 1 1] /Index[1 1 5 1]` and `01 11 00 01 22 00`, consume
+all six bytes and retain only object 1 at offset 17, generation zero. The
+[pypdf 6.21.4 binary reader](../tests/differential/reference.py) also stores
+object 5 at offset 34 in its internal index. Table 17 gives `/Size` the same
+meaning as in the trailer. Table 15 requires ignoring objects above this
+value. Since the highest valid number is `Size - 1`, Visceral also omits
+object number `Size` itself. A truncated second row still fails the section.

@@ -81,6 +81,13 @@ class PlaygroundTests(unittest.TestCase):
             self.page.select_option("#xrefObject", label=obj)
             expect(self.get("#xrefResult")).to_have_text(label)
             expect(self.get("#xrefBytes mark")).to_have_text(row)
+        self.page.check("#xrefClip")
+        expect(self.get("#xrefObject option")).to_have_text(["0", "7"])
+        self.page.select_option("#xrefObject", label="7")
+        expect(self.get("#xrefBytes mark")).to_have_text("01 12 34 00 04")
+        expect(self.get("#xrefBytes")).to_contain_text("02 00 03 00 02 09 00 00 00 00")
+        self.page.uncheck("#xrefClip")
+        expect(self.get("#xrefObject option")).to_have_text(["0", "7", "8", "9"])
         self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
 
     def test_indirect_reference_uses_the_indexed_generation(self):

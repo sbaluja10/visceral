@@ -66,7 +66,8 @@ Expand **Where is an object stored?** and select an object number to highlight
 its decoded bytes. The [Blood bridge](bridge/xref_streams.blood) parses the
 displayed dictionary and reads four rows in a separate synthetic stream.
 The example exports 32-bit fields, uses unescaped names and accepts up to
-four rows. It shows an object stream number and index without decoding
+four rows. Set `/Size` to 8 to see objects 8 and 9 disappear from the list
+while the decoded bytes stay visible. It shows an object stream number and index without decoding
 the compressed object. Uploaded files are separate from this example.
 
 ## Follow an indirect reference

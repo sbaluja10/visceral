@@ -39,3 +39,19 @@ test "xref streams generated widths, destinations and cuts" (seed: u64, mut t: s
     payload.push_byte(t.pick(256).to_u8())
     assert section(source, payload.view_of(), mut rows)? == .Err(.Trailing)
 }
+
+test "xref streams generated Size clipping" (seed: u64, mut t: std.Tape) {
+    let start = 1 + t.pick(1000000)
+    let length = 1 + t.pick(32)
+    let keep = t.pick(length + 1)
+    let size = start + keep
+    let source = "<</Type/XRef/Size $size/W[0 1 0]/Index[$start $length]>>"
+    let payload = Vec.new<u8>()
+    for _ in 0u64..length { payload.push(t.pick(256).to_u8()) }
+    let rows = Vec.filled<Row>(keep, .{})
+    assert section(source, payload, mut rows)? == .Ok(.{ size, count: keep, width: 1 })
+    for i in 0u64..keep {
+        assert rows[i] == .{ object: start + i, location: .InUse { offset: payload[i].to_u64(), generation: 0 } }
+    }
+    assert section(source, payload[..length - 1], mut rows)? == .Err(.Truncated)
+}

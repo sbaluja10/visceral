@@ -3,6 +3,7 @@
 $("xrefStream").ontoggle = () => {
   const select = $("xrefObject"), result = $("xrefResult");
   if (!$("xrefStream").open || select.options.length) return;
+  $("xrefSize").textContent = $("xrefClip").checked ? "8" : "12";
   const source = new TextEncoder().encode($("xrefDict").textContent);
   const data = Uint8Array.of(0, 0, 0, 255, 255, 1, 18, 52, 0, 4, 2, 0, 3, 0, 2, 9, 0, 0, 0, 0);
   const hex = Array.from(data, b => b.toString(16).toUpperCase().padStart(2, "0"));
@@ -17,7 +18,7 @@ $("xrefStream").ontoggle = () => {
       new Uint8Array(api.memory.buffer, dict, source.length).set(source);
       new Uint8Array(api.memory.buffer, payload, data.length).set(data);
       const count = api.xrefRows(dict, source.length, payload, data.length, p, 20);
-      if (count !== 4) throw Error("Could not read the example.");
+      if (count < 1 || count > 4) throw Error("Could not read the example.");
       const rows = new Uint32Array(api.memory.buffer, p, count * 5).slice();
       for (let i = 0; i < count; i++) select.add(new Option(rows[5 * i + 1], i));
       select.onchange = () => {
@@ -42,4 +43,9 @@ $("xrefStream").ontoggle = () => {
   } catch (error) {
     result.textContent = error.message;
   }
+};
+$("xrefClip").onchange = () => {
+  $("xrefObject").replaceChildren();
+  $("xrefBytes").replaceChildren();
+  $("xrefStream").ontoggle();
 };

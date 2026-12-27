@@ -152,6 +152,19 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual(reader.xref, direct)
                 self.assertEqual(reader.xref_objStm, compressed)
 
+    def test_xref_stream_beyond_size(self):
+        # Pin the discrepancy at the binary reader boundary. Table 15
+        # requires Visceral to omit object 5 while preserving object 1.
+        reader = PdfReader(PDFS / "hello.pdf", strict=True)
+        reader.xref.clear()
+        data = bytes.fromhex("01 11 00 01 22 00")
+        source = BytesIO(b"3 0 obj<</Type/XRef/Size 4/W[1 1 1]/Index[1 1 5 1]/Length 6>>\nstream\n"
+                         + data + b"\nendstream\nendobj")
+        source.seek(1)
+        self.assertEqual(reader._read_pdf15_xref_stream(source).get_data(), data)
+        self.assertEqual(source.read(), b"\nendobj")
+        self.assertEqual(reader.xref, {0: {1: 17, 5: 34}})
+
     def test_indirect_object_spans(self):
         # Independently authored object fragments, separate from page instructions.
         reader = PdfReader(PDFS / "hello.pdf", strict=True)

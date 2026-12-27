@@ -77,7 +77,8 @@ priv fn location(object: u64, size: u64, kind: u64, field: u64, last: u64) -> Lo
 
 /// Read one complete decoded section (§7.5.8) using the nodes and name
 /// bytes returned by objects.read. Supply only the stream payload. The row
-/// slice bounds output and work. On failure discard its contents.
+/// slice bounds output. Count only rows below /Size, but consume every
+/// declared row. On failure discard the output.
 pub fn read(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
             data: [u8], mut rows: [Row]) -> Parsed fails { Error } {
     let .Some(t) = visceral.objects.lookup(nodes, bytes, dictionary, b"Type") else { fail .Type }
@@ -108,21 +109,28 @@ pub fn read(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
         if pair < end {
             start = integer(nodes[pair], .Index)?
             length = integer(nodes[pair + 1], .Index)?
-            if start < previous_end || start >= size || length == 0 || length > size - start { fail .Index }
+            if start < previous_end || length == 0 { fail .Index }
             pair = pair + 2
         }
+        // Both operands are nonnegative signed PDF integers. Their sum
+        // fits u64 even for a range entirely outside the effective index.
         previous_end = start + length
         // Check the whole subsection before touching a byte or output slot.
         if length > (std.u64.MAX - at) / width { fail .Overflow }
         if length * width > data.len() - at { fail .Truncated }
-        if length > rows.len() - count { fail .OutputTooSmall }
-        for object in start..previous_end {
+        let next_at = at + length * width
+        // Table 15 applies through Table 17. Ignore out-of-range objects,
+        // preserving the full range for ordering and byte accounting.
+        let keep = if start < size { std.num.min(length, size - start) } else { 0u64 }
+        if keep > rows.len() - count { fail .OutputTooSmall }
+        for object in start..start + keep {
             let kind = if widths.kind == 0 { 1u64 } else { unsigned(data, mut at, widths.kind) }
             let field = unsigned(data, mut at, widths.field)
             let last = unsigned(data, mut at, widths.last)
             rows[count] = .{ object, location: location(object, size, kind, field, last)? }
             count = count + 1
         }
+        at = next_at
         if pair == end { break }
     }
     if at != data.len() { fail .Trailing }
