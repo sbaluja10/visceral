@@ -51,6 +51,7 @@ pub struct Instruction {
 pub enum Error { Unsupported, InvalidSpan, Operands, TextScope, MissingFont, Underflow, StackLimit }
 
 /// Exact, case-sensitive operator spelling. No operand or scope checks here.
+@inline(always)
 pub fn identify(word: [u8]) -> Operator fails { Error } {
     if word.len() == 1 {
         return match word[0] {
@@ -72,6 +73,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
     }
 }
 
+@inline(always)
 priv fn accepts(op: Operator, args: Operands) -> bool {
     match args {
         .Empty => op is .BT | .ET | .Save | .Restore | .NextLine,
@@ -131,6 +133,7 @@ priv fn check_parameter(op: Operator, source: [u8], args: Operands, state: State
 
 /// ISO 32000-1 §§7.8.2, 8.2–4, 9.3–4. Supply validated tokens in source
 /// order against one stable buffer. Stop on error. Errors leave state intact.
+@inline(always)
 pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction> fails { Error } {
     let previous_end = match state.operands {
         .Empty => 0u64,
