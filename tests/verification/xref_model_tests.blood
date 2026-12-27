@@ -3,7 +3,7 @@ namespace visceral.proofs
 // §7.5.4. An atomic one-row subsection at byte 9. The first field
 // straddles the lower and upper limits for an in-use object offset.
 @derive(Copy, Eq, Hash, Show)
-pub enum Ending { SpaceLF, SpaceCR, CRLF, LFLF }
+pub enum XrefEnding { SpaceLF, SpaceCR, CRLF, LFLF }
 
 @derive(Copy, Eq, Hash, Show)
 pub struct Row {
@@ -11,7 +11,7 @@ pub struct Row {
     pub field: u64,
     pub generation: u64,
     pub flag: u8,
-    pub ending: Ending,
+    pub ending: XrefEnding,
 }
 
 @derive(Copy, Eq, Show)
@@ -22,7 +22,7 @@ priv fn rows(mut out: Vec<XrefAction>) {
         for field in [0u64, 1u64, 9u64] {
             for generation in [0u64, 13u64, 65534u64, 65535u64, 65536u64] {
                 for flag in b"fnx" {
-                    for ending in [Ending.SpaceLF, Ending.SpaceCR, Ending.CRLF, Ending.LFLF] {
+                    for ending in [XrefEnding.SpaceLF, XrefEnding.SpaceCR, XrefEnding.CRLF, XrefEnding.LFLF] {
                         out.push(.Read(Row { object, field, generation, flag, ending }))
                     }
                 }

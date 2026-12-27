@@ -71,7 +71,7 @@ function buffers(bytes, copies, js) {
   const output = new Uint8Array(memory, p + n, n);
   for (let i = 0; i < n; i += width) input.set(bytes, i);
   return {
-    output,
+    input, output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
     assemble: () => api.assemble(p, n, p + n, n),
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
@@ -84,8 +84,39 @@ function buffers(bytes, copies, js) {
       const view = new DataView(api.memory.buffer, p + n, 8);
       return { count, offset: view.getUint32(0, true), dictionary: view.getUint32(4, true) };
     },
+    name: start => api.read_name(p, n, p + n, n, start),
+    readHex: start => api.readHex(p, n, p + n, n, start),
     release() { if (!js) api.blood_free(p, n * 2); },
   };
+}
+
+// Resolve only the known fixture offsets. Blood validates both keywords,
+// the encoded range and the decoded limit. Reacquire views after inflation.
+function readStream(file, at, length, flate, budget) {
+  const size = 12 + file.length + budget;
+  const p = api.blood_alloc(size, 16) >>> 0;
+  if (!p) throw new Error("Couldn't allocate stream memory.");
+  try {
+    const input = p + 12, output = input + file.length;
+    new Uint8Array(api.memory.buffer, input, file.length).set(file);
+    const count = api.read_stream(input, file.length, at, length, flate, output, budget, p, 3);
+    if (!count) throw new Error("Blood rejected the sample stream.");
+    const [start, end, next] = new Uint32Array(api.memory.buffer, p, 3);
+    return { start, end, next, decoded: new Uint8Array(api.memory.buffer, output, count).slice() };
+  } finally { api.blood_free(p, size); }
+}
+
+function contentSpans(bytes) {
+  const n = bytes.length, p = api.blood_alloc(4 * n, 16) >>> 0;
+  if (!p) throw new Error("Could not allocate the token lesson.");
+  try {
+    new Uint8Array(api.memory.buffer, p, n).set(bytes);
+    const size = api.contentSpans(p, n, p + n, 3 * n);
+    if (!size || size % 3 || size > 3 * n) throw new Error("Incomplete content tokens.");
+    return new Uint8Array(api.memory.buffer, p + n, size).slice();
+  } finally {
+    api.blood_free(p, 4 * n);
+  }
 }
 
 function read(bytes, lesson = false) {
@@ -97,6 +128,39 @@ function read(bytes, lesson = false) {
     const length = batch.assemble();
     if (!length) throw new Error("Invalid text instructions.");
     return { marks, offsets: batch.output.slice(0, length) };
+  } finally {
+    batch.release();
+  }
+}
+
+// The output buffer is as large as the source, so a valid opener can
+// only fail if the string is unfinished. Copy the preview before release.
+function readLiteral(bytes, start) {
+  if (bytes[start] !== 40) throw new Error("Select an opening parenthesis.");
+  const batch = buffers(bytes, 1, false);
+  try {
+    const n = bytes.length;
+    const packed = api.literal(batch.input.byteOffset, n, batch.output.byteOffset, n, start);
+    if (!packed) return null;
+    const end = Number(packed >> 32n), written = Number(packed & 0xffffffffn);
+    if (end > n || end < start + 2 || bytes[end - 1] !== 41 || written > end - start - 2)
+      throw new Error("Invalid literal bounds.");
+    return { end, written, preview: batch.output.slice(0, Math.min(48, written)) };
+  } finally {
+    batch.release();
+  }
+}
+
+// Only the lesson invokes the name reader. Keep both spellings out of the race.
+function readName(bytes, start) {
+  const batch = buffers(bytes, 1, false);
+  try {
+    const span = batch.name(start);
+    const end = Number(span >> 32n), written = Number(span & 0xffffffffn);
+    if (start < 0 || end <= start || end > bytes.length || written > end - start - 1) {
+      throw new Error("Invalid sample name.");
+    }
+    return { start, end, value: batch.output.slice(0, written) };
   } finally {
     batch.release();
   }
@@ -144,11 +208,30 @@ self.onmessage = async ({ data }) => {
     if (action === "init") {
       load(data.wasm);
       checkEqual(read(Uint8Array.from({ length: 256 }, (_, i) => i)), reference);
-      const { marks, offsets } = read(bytes, true);
+      const plain = readStream(data.file, 372, 44, 0, bytes.length);
+      const flate = readStream(data.flate, 393, 52, 1, bytes.length);
+      checkEqual(plain.decoded, bytes);
+      checkEqual(flate.decoded, plain.decoded);
+      const { marks, offsets } = read(flate.decoded, true);
       const other = new Uint8Array(bytes.length);
       if (!scanJS(bytes, other, bytes.length)) throw new Error("Reference rejected the example.");
       checkEqual(marks, other);
-      self.postMessage({ action, marks, offsets, classes: read(bytes) });
+      const greeting = readLiteral(flate.decoded, marks.indexOf(115)); // First 's' mark.
+      const font = readName(flate.decoded, marks.indexOf(110)); // First 'n' mark.
+      const escaped = readName(data.escapedFont, 0);
+      checkEqual(font.value, escaped.value);
+      self.postMessage({ action, marks, offsets, classes: read(flate.decoded),
+        plain, flate, greeting, fonts: [font, escaped] });
+    } else if (action === "literal") {
+      self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });
+    } else if (action === "hexString") {
+      const batch = buffers(bytes, 1, false);
+      try {
+        const code = batch.readHex(data.start);
+        const end = code >>> 16;
+        const decoded = end ? batch.output.slice(0, code & 0xffff) : null;
+        self.postMessage({ action, id, start: data.start, end, decoded, code });
+      } finally { batch.release(); }
     } else if (action === "prepare") {
       prepare(data);
     } else if (action === "go") {
@@ -161,10 +244,11 @@ self.onmessage = async ({ data }) => {
       try {
         if (!batch.classify()) throw new Error("Incomplete classification.");
         const result = batch.output.slice();
-        self.postMessage({ action, id, result, section: batch.section() }, [result.buffer]);
+        const spans = data.content ? contentSpans(bytes) : null;
+        self.postMessage({ action, id, result, spans, section: batch.section() }, [result.buffer]);
       } finally { batch.release(); }
     }
   } catch (error) {
-    self.postMessage({ action, id, error: error.message });
+    self.postMessage({ action, id, start: data.start, error: error.message });
   }
 };

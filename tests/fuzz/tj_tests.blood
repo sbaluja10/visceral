@@ -1,0 +1,70 @@
+namespace visceral.tj
+
+// Build the answer as tokens are generated. A space between two numeric
+// words is required. Every string delimiter is itself a token boundary.
+test "TJ fuzz order, source ranges, truncation and capacity" (seed: u64, mut t: std.Tape) {
+    let input = std.bytes.Bytes.new()
+    for _ in 0u64..t.pick(8) { input.push_byte(t.pick(256).to_u8()) }
+    let start = input.len()
+    input.push_byte('[')
+    let expected: Vec<Element> = []
+    let decoded: Vec<u8> = []
+    let previous_number = false
+    for _ in 0u64..t.pick(24) {
+        let kind = t.pick(6)
+        let number = kind < 2
+        match t.pick(5) {
+            0 => input.push_str("%] ( /Name <\r\n"),
+            1 => input.push_str("\x00\t\x0c"),
+            2 => input.push_str("%]\n"),
+            _ => if previous_number && number { input.push_byte(' ') },
+        }
+        previous_number = number
+        let first = input.len()
+        let value: Value = if number {
+            let n = 10 * t.pick(100000).to_i64() + 1
+            if kind == 0 {
+                input.push_str("-$n")
+                .Adjustment(.Integer(-n))
+            } else {
+                input.push_str("+.${n}00")
+                .Adjustment(.Real { coefficient: n, exponent: -("$n".len().to_i8()) })
+            }
+        } else {
+            let offset = decoded.len()
+            match kind {
+                2 => { input.push_str("(A)"); decoded.push('A') },
+                3 => { input.push_str("<42>"); decoded.push('B') },
+                4 => { input.push_str("(]%)"); decoded.push(']'); decoded.push('%') },
+                _ => input.push_str("<>"),
+            }
+            .Bytes(.{ start: offset, end: decoded.len() })
+        }
+        expected.push(.{ source: .{ start: first, end: input.len() }, value })
+    }
+    input.push_byte(']')
+    let end = input.len()
+    input.push_byte(t.pick(256).to_u8())
+    let count = expected.len()
+    let size = decoded.len()
+    let items = Vec.filled(count + 1, blank())
+    let bytes = Vec.filled(size + 1, 0xffu8)
+    let result = read(input, start, mut items[..count], mut bytes[..size], supplied)?
+    assert result == Array { source: .{ start, end }, count, written: size }
+    for i in 0u64..count { assert items[i] == expected[i] }
+    assert std.bytes.cmp(bytes[..size], decoded) == .Equal
+    let cut = start + t.pick(end - start)
+    let short = try read(input.view_of()[..cut], start, mut items[..count], mut bytes[..size], supplied)
+    assert short is .Err(_)
+    if count > 0 {
+        items[count - 1] = blank()
+        let full = try read(input, start, mut items[..count - 1], mut bytes[..size], supplied)
+        assert full == .Err(.ElementsFull) && items[count - 1] == blank()
+    }
+    if size > 0 {
+        bytes[size - 1] = 0xff
+        let full = try read(input, start, mut items[..count], mut bytes[..size - 1], supplied)
+        assert full == .Err(.OutputTooSmall) && bytes[size - 1] == 0xff
+    }
+    assert bytes[size] == 0xff && items[count] == blank()
+}

@@ -1,0 +1,110 @@
+namespace visceral.proofs
+
+// Fold the model's observation-only Release into each byte or EOF edge.
+@derive(Copy)
+priv struct LiteralDomain {}
+
+impl verify.Model<LiteralState, Char> for LiteralDomain {
+    fn init(_m: Self, mut out: Vec<LiteralState>) { verify.Model.init(Literal {}, mut out) }
+    fn actions(_m: Self, s: LiteralState, mut out: Vec<Char>) {
+        verify.Model.actions(Literal {}, s, mut out)
+    }
+    fn step(_m: Self, s: LiteralState, a: Char) -> Option<LiteralState> {
+        // Refinement also probes disabled actions outside Model.actions.
+        let done = s.now.mode is .Closed | .Truncated | .TooDeep
+        if done != (a == .Idle) || a == .Release { return .None }
+        let .Some(t) = verify.Model.step(Literal {}, s, a) else { return .None }
+        if a == .Idle { return .Some(t) }
+        verify.Model.step(Literal {}, t, Char.Release)
+    }
+}
+
+impl verify.Named<Char> for LiteralDomain {
+    fn action_name(_m: Self, _a: Char) -> str { "decode" }
+}
+
+@derive(Copy)
+priv struct LiteralReader {
+    state: visceral.literals.State = .{},
+    output: visceral.literals.Emission = .{},
+    repeat_lf: bool = false,
+}
+
+impl verify.Sut<visceral.literals.State, Char> for LiteralReader {
+    fn reset(mut sut: Self) { sut.state = .{}; sut.output = .{} }
+    fn observe(sut: Self) -> visceral.literals.State { sut.state }
+    fn apply(mut sut: Self, a: Char) fails { verify.Refused } {
+        let done = sut.state.mode is .Closed | .Unfinished | .TooDeep
+        if done != (a == .Idle) { fail verify.Refused {} }
+        let byte: Option<u8> = match a {
+            .Byte(b) => .Some(b),
+            .End => .None,
+            .Idle => { sut.output = .{}; return },
+            .Release => fail verify.Refused {},
+        }
+        let after_cr = sut.state.mode == .SkipLf
+        sut.output = visceral.literals.step(mut sut.state, byte, 3)
+        if sut.repeat_lf && after_cr && byte == .Some(10) { sut.output.byte = .Some(10) }
+    }
+}
+
+impl verify.Snapshot<visceral.literals.State> for LiteralReader {
+    fn save(sut: Self) -> visceral.literals.State { sut.state }
+    fn restore(mut sut: Self, move snap: visceral.literals.State) {
+        sut.state = snap
+        sut.output = .{}
+    }
+}
+
+priv fn project_literal(state: visceral.literals.State) -> LiteralState {
+    let mode: Escape = match state.mode {
+        .Body => .Plain,
+        .Escape => .Quoted,
+        .SkipLf => .AfterCr,
+        .Octal1(n) => .Octal { digits: 1, prefix: n },
+        .Octal2(n) => .Octal { digits: 2, prefix: n },
+        .Closed => .Closed,
+        .Unfinished => .Truncated,
+        .TooDeep => .TooDeep,
+    }
+    // Keep out-of-domain depths visibly invalid even if narrowing would wrap.
+    let depth = if state.depth > 3 { 4u8 } else { state.depth.to_u8() }
+    LiteralState { now: Body { depth, mode } }
+}
+
+priv fn matches_literal(s: LiteralState, a: Char, sut: LiteralReader) -> bool {
+    let .Some(expected) = verify.Model.step(Literal {}, s, a) else { return false }
+    sut.output.prefix == expected.flush && sut.output.byte == expected.emit
+}
+
+@tag("verification")
+test "refinement literal step" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<LiteralDomain, LiteralState, Char>(LiteralDomain {})
+        let walk = sp.try_explore(name: "literal-step", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = LiteralReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "literal-step" },
+                                      project_literal, matches_literal)
+        witness("literal-step", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 230 && edges == 4505
+            std.sys.Stdio.eprintln("REFINEMENT literal-step states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = LiteralReader { repeat_lf: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "repeat-lf" },
+                                    project_literal, matches_literal)
+        witness("repeat-lf", bad)
+        verify.breaks("repeat-lf", bad, op: .Some("decode"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("repeat-lf")
+            let trace: Vec<Char> = [.Byte(13), .Byte(10)]
+            assert steps == trace && stutters.len() == 0
+        } else { assert false }
+    }
+}

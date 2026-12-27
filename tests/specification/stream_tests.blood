@@ -41,3 +41,107 @@ test "FlateDecode · a damaged checksum is an error" {
     let result = try std.compress.deflate.inflate_zlib(encoded, max_out: 44)
     assert result is .Err(.ChecksumMismatch)
 }
+
+test "bounded stream example · Length includes an embedded endstream" {
+    let input = b">>stream\r\n\x00\nendstream\n%X\r\nendstream\nendobj"
+    let stream = visceral.streams.read(input, 2, 14, .Unfiltered, 14)?
+    assert stream.start == 10 && stream.end == 24
+    assert stream.next == 35
+    assert std.bytes.cmp(stream.decoded, b"\x00\nendstream\n%X") == .Equal
+    let over = try visceral.streams.read(input, 2, 14, .Unfiltered, 13)
+    assert over is .Err(.OutputTooLarge)
+}
+
+test "bounded stream example · Flate at the exact decoded limit" {
+    provide { std.sys.Host } {
+        let pdf = std.sys.Fs.read("fixtures/synthetic/hello-flate.pdf")?
+        let stream = visceral.streams.read(pdf, 393, 52, .FlateDecode, 44)?
+        assert stream.start == 400 && stream.end == 452
+        assert stream.next == 462
+        assert std.bytes.cmp(stream.decoded, visceral.samples.hello()) == .Equal
+        let over = try visceral.streams.read(pdf, 393, 52, .FlateDecode, 43)
+        assert over is .Err(.OutputTooLarge)
+    }
+}
+
+test "bounded stream · hello keeps the exact extent and next offset" {
+    provide { std.sys.Host } {
+        let pdf = std.sys.Fs.read("fixtures/synthetic/hello.pdf")?
+        let stream = visceral.streams.read(pdf, 372, 44, .Unfiltered, std.u64.MAX)?
+        assert stream.start == 379 && stream.end == 423 && stream.next == 433
+        assert std.bytes.cmp(stream.decoded, visceral.samples.hello()) == .Equal
+    }
+}
+
+priv fn rejected_stream(input: [u8], at: u64, length: u64, expected: visceral.streams.Error) {
+    let result = try visceral.streams.read(input, at, length, .Unfiltered, std.u64.MAX)
+    assert result is .Err(error) && error == expected
+}
+
+test "bounded stream · header, length, separators and keyword boundaries" {
+    let empty = b"stream\nendstream"
+    let zero = visceral.streams.read(empty, 0, 0, .Unfiltered, 0)?
+    assert zero.start == 7 && zero.end == 7 && zero.next == 16 && zero.decoded.is_empty()
+    for n in 0u64..16u64 {
+        let result = try visceral.streams.read(empty[0..n], 0, 0, .Unfiltered, 0)
+        assert result is .Err(_)
+    }
+    rejected_stream(empty, std.u64.MAX, 0, .InvalidStart)
+    rejected_stream(empty, 0, std.u64.MAX, .Truncated)
+    rejected_stream(empty, 0, 10, .Truncated)
+    rejected_stream(empty, 0, 1, .InvalidEnd)
+    rejected_stream(b"xstream\nendstream", 1, 0, .InvalidStart)
+    rejected_stream(b"Stream\nendstream", 0, 0, .InvalidStart)
+    rejected_stream(b"stream\rendstream", 0, 0, .InvalidEol)
+    rejected_stream(b"stream \nendstream", 0, 0, .InvalidEol)
+    rejected_stream(b"stream\n\n\nendstream", 0, 0, .InvalidEnd)
+    rejected_stream(b"stream\n\r\rendstream", 0, 0, .InvalidEnd)
+    rejected_stream(b"stream\n\n\rendstream", 0, 0, .InvalidEnd)
+    rejected_stream(b"stream\n endstream", 0, 0, .InvalidEnd)
+    rejected_stream(b"stream\nendStream", 0, 0, .InvalidEnd)
+    rejected_stream(b"stream\nendstreamX", 0, 0, .InvalidEnd)
+    let unsupported = try visceral.streams.read(empty, 0, 0, .Unsupported, 0)
+    assert unsupported is .Err(.UnsupportedFilter)
+}
+
+test "bounded stream · a trailing payload CR is data, every byte after the keyword" {
+    let input = std.bytes.of_str("stream\n\r\nendstream ")
+    let boundaries = b"\x00\t\n\x0c\r ()<>[]{}/%"
+    for b in 0u64..256u64 {
+        input[18] = b.to_u8()
+        let result = try visceral.streams.read(input, 0, 1, .Unfiltered, 1)
+        if std.bytes.find_byte(boundaries, 0, boundaries.len(), b.to_u8()) < boundaries.len() {
+            let .Ok(stream) = result else { assert false; return }
+            assert stream.start == 7 && stream.end == 8 && stream.next == 18
+            assert std.bytes.cmp(stream.decoded, b"\r") == .Equal
+        } else { assert result is .Err(.InvalidEnd) }
+    }
+}
+
+test "bounded stream · Flate rejects corrupt, incomplete and overlong zlib members" {
+    provide { std.sys.Host } {
+        let pdf = std.sys.Fs.read("fixtures/synthetic/hello-flate.pdf")?
+        // Counting the optional LF as compressed data leaves a legal PDF
+        // marker but a trailing byte inside the zlib envelope.
+        let extra = try visceral.streams.read(pdf, 393, 53, .FlateDecode, 44)
+        assert extra is .Err(.Flate(.Malformed))
+        pdf[451] = 0
+        let damaged = try visceral.streams.read(pdf, 393, 52, .FlateDecode, 44)
+        assert damaged is .Err(.Flate(.ChecksumMismatch))
+        pdf[451] = '\r'
+        let short = try visceral.streams.read(pdf, 393, 51, .FlateDecode, 44)
+        assert short is .Err(.Flate(_))
+    }
+}
+
+test "bounded stream · empty zlib, expansion and final byte limits" {
+    let empty = b"stream\n\x78\x9c\x03\x00\x00\x00\x00\x01endstream"
+    let decoded = visceral.streams.read(empty, 0, 8, .FlateDecode, 0)?
+    assert decoded.decoded.is_empty() && decoded.next == empty.len()
+    let runs = b"stream\n\x78\x9c\x8b\x88\x18\x05\xa3\x60\x14\x8c\x54\x00\x00\xdd\x40\x60\x10endstream"
+    let exact = visceral.streams.read(runs, 0, 17, .FlateDecode, 1024)?
+    assert exact.decoded.len() == 1024 && exact.next == runs.len()
+    for byte in exact.decoded { assert byte == 'X' }
+    let over = try visceral.streams.read(runs, 0, 17, .FlateDecode, 1023)
+    assert over is .Err(.OutputTooLarge)
+}

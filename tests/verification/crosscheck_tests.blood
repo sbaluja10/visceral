@@ -41,6 +41,8 @@ priv fn export_graph<M: verify.Model<S, A>, S: std.Clone + std.Eq + std.Hash, A:
 test "independent graph traversal" {
     provide { std.sys.Host } {
         std.sys.Fs.make_dir_all(".reports/verification/graphs")?
+        export_graph<ContentGrammar, ContentState, ContentAction>("content", ContentGrammar {},
+            { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
         export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},
             { s => s is .Complete | .Rejected },
             { a => if a == .End { "end" } else { "step" } },
@@ -59,6 +61,14 @@ test "independent graph traversal" {
             { s => if s is .Read(_, value) { NumericState.Done(value) } else { NumericState.Ready } })?
         export_graph<Xrefs, XrefState, XrefAction>("xref", Xrefs {},
             { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
+        export_graph<Names, NameState, NameAction>("names", Names {},
+            { s => s is .Done(_) },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => if s is .Read(_, _, v) { NameState.Done(v.clone()) } else { NameState.Ready } })?
+        export_graph<HexStrings, HexState, HexAction>("hex-strings", HexStrings {},
+            { s => s is .Done(_) },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => if s is .Read(_, _, value) { HexState.Done(value.clone()) } else { HexState.Ready } })?
         export_graph<Operators, Dispatch, Token>("operators", Operators {},
             { s => s.failed || s.complete },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
@@ -67,6 +77,8 @@ test "independent graph traversal" {
             { s => s.now.phase is .Done | .Failed },
             { a => if a == .Release { "release" } else { "step" } },
             { s => StreamState { now: s.now } })?
+        export_graph<TextArrays, TjState, TjAction>("tj-arrays", TextArrays {},
+            { s => s is .Done(_, _) }, { _a => "step" }, { s => s.clone() })?
         for retry in [false, true] {
             let name = if retry { "retry" } else { "progress" }
             export_graph<Progress, Cursor, Move>(name, Progress { retry },

@@ -1,0 +1,123 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§7.3.6, 9.4.3. One offer is the entire sequence
+// after '[', with a closing bracket or EOF. Strings are already decoded.
+@derive(Copy, Eq, Hash, Show)
+pub enum TjItem { Literal, Hex, Negative, Fraction, Other }
+
+@derive(Eq, Hash, Show)
+pub struct TjOffer {
+    pub items: Vec<TjItem>,
+    pub closed: bool = true,
+    pub slots: u64 = 3,
+    pub bytes: u64 = 3,
+}
+
+@derive(Eq, Show)
+pub enum TjAction { Read(TjOffer), Idle }
+
+priv fn offers(prefix: Vec<TjItem>, mut out: Vec<TjAction>) {
+    for closed in [true, false] {
+        out.push(.Read(.{ items: prefix.clone(), closed }))
+        out.push(.Read(.{ items: prefix.clone(), closed, slots: 2 }))
+        out.push(.Read(.{ items: prefix.clone(), closed, bytes: 1 }))
+    }
+    if prefix.len() == 3 { return }
+    for item in [TjItem.Literal, .Hex, .Negative, .Fraction, .Other] {
+        let next = prefix.clone()
+        next.push(item)
+        offers(next, mut out)
+    }
+}
+
+@derive(Copy, Eq, Hash)
+pub enum TjValue { Byte(u8), Whole(i64), Tenths(i64) }
+
+@derive(Eq, Hash)
+pub enum TjResult { Array(Vec<TjValue>), Truncated, Invalid, Slots, Bytes }
+
+@derive(Eq, Hash)
+pub enum TjState { Ready, Done(TjOffer, TjResult) }
+
+@derive(Copy)
+pub struct TextArrays { pub drop_number: bool = false }
+
+priv fn assemble(m: TextArrays, offer: TjOffer) -> TjResult {
+    let values: Vec<TjValue> = []
+    let remaining = offer.bytes
+    for item in offer.items {
+        if values.len() == offer.slots { return .Slots }
+        match item {
+            .Literal | .Hex => {
+                if remaining == 0 { return .Bytes }
+                remaining = remaining - 1
+                values.push(.Byte(if item == .Literal { 'p' } else { 'q' }))
+            },
+            .Negative => if !m.drop_number { values.push(.Whole(-7)) },
+            .Fraction => values.push(.Tenths(5)),
+            .Other => return .Invalid,
+        }
+    }
+    if offer.closed { .Array(move values) } else { .Truncated }
+}
+
+impl verify.Model<TjState, TjAction> for TextArrays {
+    fn init(_m: Self, mut out: Vec<TjState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: TjState, mut out: Vec<TjAction>) {
+        if s == .Ready { offers([], mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: TjState, a: TjAction) -> Option<TjState> {
+        if a is .Read(offer) { return .Some(.Done(offer.clone(), assemble(m, offer))) }
+        .Some(s.clone())
+    }
+
+    fn check(_m: Self, s: TjState, mut broken: Vec<verify.FailureId>) {
+        let .Done(offer, result) = s else { return }
+        // Independent of the emitted values. Find the first invalid position
+        // or exhausted budget in the original sequence.
+        let strings = 0u64
+        for i in 0u64..offer.items.len() {
+            if i >= offer.slots { obligation(result == .Slots, "slots", mut broken); return }
+            let item = offer.items[i]
+            if item == .Other { obligation(result == .Invalid, "tj-types", mut broken); return }
+            if item is .Literal | .Hex { strings = strings + 1 }
+            if strings > offer.bytes { obligation(result == .Bytes, "bytes", mut broken); return }
+        }
+        if !offer.closed { obligation(result == .Truncated, "close", mut broken); return }
+        let .Array(values) = result else { obligation(false, "accept", mut broken); return }
+        if values.len() != offer.items.len() { obligation(false, "tj-count", mut broken); return }
+        for i in 0u64..values.len() {
+            let valid = match values[i] {
+                .Byte(112) => offer.items[i] == .Literal,
+                .Byte(113) => offer.items[i] == .Hex,
+                .Whole(-7) => offer.items[i] == .Negative,
+                .Tenths(5) => offer.items[i] == .Fraction,
+                _ => false,
+            }
+            obligation(valid, "tj-order", mut broken)
+        }
+    }
+}
+
+impl verify.Temporal<TjState, TjAction, Goal, Law> for TextArrays {
+    fn holds(_m: Self, _p: Goal, s: TjState) -> bool { s is .Done(_, _) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model TJ arrays" {
+    provide { std.sys.Host } {
+        verify_model<TextArrays, TjState, TjAction>("tj-arrays", TextArrays {})
+        let sp = verify.spec<TextArrays, TjState, TjAction>(TextArrays { drop_number: true })
+        let bad = sp.try_explore(name: "drop-adjustment", deadlock: true, max_states: .Some(50000))
+        witness("drop-adjustment", bad.verdict)
+        verify.breaks("drop-adjustment", bad.verdict, op: .Some("tj-count"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("drop-adjustment")
+            assert steps == [TjAction.Read(.{ items: [.Literal, .Literal, .Negative] })]
+        } else { assert false }
+    }
+}

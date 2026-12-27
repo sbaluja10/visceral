@@ -17,26 +17,41 @@ REPORT = ROOT / ".reports" / "verification"
 GRAPHS = {
     "lexical": (775, 1543),
     "plain-tokens": (7, 1287),
+    "content": (1168, 1638),
     "literal": (4730, 9005),
     "numbers": (9447, 18777),
     "xref": (361, 720),
+    "names": (14916, 28958),
+    "hex-strings": (11369, 22680),
     "operators": (1176, 2184),
     "progress": (22, 38),
     "streams": (942, 1548),
+    "tj-arrays": (937, 1872),
 }
 REFINEMENTS = {
     "byte-classes": (1, 256),
     "boundary-step": (4, 772),
     "plain-tokens": (7, 1287),
+    "content": (1168, 1638),
     "numbers": (1, 9331),
+    "literal-step": (230, 4505),
+    "names": (1, 14043),
+    "hex-strings": (1, 11312),
+    "streams": (1, 576),
     "instructions": (170, 1178),
     "xref": (1, 360),
+    "tj-arrays": (1, 936),
 }
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
-    "number-prefix", "lose-real-zero", "integer-for-real", "swap-operands",
+    "drop-adjustment", "skip-bracket",
+    "split-dictionary", "reverse-dictionary",
+    "number-prefix", "lose-real-zero", "integer-for-real", "repeat-lf",
+    "unchecked-flush", "extra-flate-byte", "swap-operands",
+    "accept-name-nul", "consume-name-slash",
+    "hex-left-pad", "hex-overread",
     "reuse-retired", "drop-free-link",
 }
 

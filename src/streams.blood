@@ -1,0 +1,69 @@
+namespace visceral.streams
+
+@derive(Copy, Eq, Show)
+pub enum Filter { Unfiltered, FlateDecode, Unsupported }
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidStart, InvalidEol, Truncated, InvalidEnd, UnsupportedFilter,
+    OutputTooLarge, Flate(std.compress.deflate.Error),
+}
+
+pub struct Stream {
+    pub start: u64,
+    pub end: u64,
+    pub next: u64,
+    pub decoded: Vec<u8>,
+}
+
+priv fn matches(input: [u8], at: u64, word: [u8]) -> bool {
+    at <= input.len() && word.len() <= input.len() - at &&
+        std.bytes.cmp(input[at..at + word.len()], word) == .Equal
+}
+
+priv fn decode(encoded: [u8], filter: Filter, budget: u64) -> Vec<u8> fails { Error } {
+    match filter {
+        .Unsupported => fail .UnsupportedFilter,
+        .Unfiltered => {
+            if encoded.len() > budget { fail .OutputTooLarge }
+            let bytes = Vec.with_capacity<u8>(encoded.len())
+            bytes.push_bytes(encoded)
+            bytes
+        },
+        .FlateDecode => {
+            // One complete RFC 1950 stream. The decoder limits every write
+            // and checks the exact trailer before handing back any output.
+            try { std.compress.deflate.inflate_zlib(encoded, max_out: budget)? }
+            catch {
+                std.compress.deflate.Error.OutputTooLarge => fail .OutputTooLarge,
+                error => fail .Flate(error),
+            }
+        },
+    }
+}
+
+/// ISO 32000-1 §§7.3.8, 7.4.4. Pass the offset of 'stream' and resolved
+/// in-file dictionary values. Only default Flate parameters are supported.
+/// [start,end) covers the encoded bytes. next is just after 'endstream'.
+pub fn read(input: [u8], at: u64, length: u64, filter: Filter, budget: u64) -> Stream fails { Error } {
+    if !matches(input, at, b"stream") || (at > 0 && visceral.lexer.is_regular(input[at - 1])) {
+        fail .InvalidStart
+    }
+    let start = at + 6
+    if start < input.len() && input[start] == '\r' { start = start + 1 }
+    if start == input.len() || input[start] != '\n' { fail .InvalidEol }
+    start = start + 1
+
+    // Check remaining space before addition, including for u64.MAX.
+    if length > input.len() - start { fail .Truncated }
+    let end = start + length
+    let marker = end
+    if marker < input.len() && input[marker] == '\r' { marker = marker + 1 }
+    if marker < input.len() && input[marker] == '\n' { marker = marker + 1 }
+    if !matches(input, marker, b"endstream") { fail .InvalidEnd }
+    let next = marker + 9
+    if next < input.len() && visceral.lexer.is_regular(input[next]) { fail .InvalidEnd }
+
+    let decoded = decode(input[start..end], filter, budget)?
+    Stream { start, end, next, decoded }
+}

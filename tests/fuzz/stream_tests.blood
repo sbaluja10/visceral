@@ -1,0 +1,33 @@
+namespace visceral.tests
+
+test "bounded stream · binary payloads, truncation and exact budgets" (seed: u64, mut t: std.Tape) {
+    let input = Vec.filled(t.pick(12), '>')
+    let at = input.len()
+    input.push_bytes(b"stream")
+    if t.pick(2) == 1 { input.push('\r') }
+    input.push('\n')
+    let start = input.len()
+    let special = b"\x00\r\n%/()endstream\xff"
+    let length = t.pick(97)
+    for _ in 0u64..length {
+        if t.pick(2) == 0 { input.push(t.pick(256).to_u8()) }
+        else { input.push(special[t.pick(special.len())]) }
+    }
+    let end = input.len()
+    if t.pick(2) == 1 { input.push('\r') }
+    if t.pick(2) == 1 { input.push('\n') }
+    input.push_bytes(b"endstream")
+    let next = input.len()
+    input.push_bytes(b"\nendobj")
+
+    let stream = visceral.streams.read(input, at, length, .Unfiltered, length)?
+    assert stream.start == start && stream.end == end && stream.next == next
+    assert std.bytes.cmp(stream.decoded, input[start..end]) == .Equal
+    if length > 0 {
+        let over = try visceral.streams.read(input, at, length, .Unfiltered, length - 1)
+        assert over is .Err(.OutputTooLarge)
+    }
+    let cut = t.pick(next)
+    let short = try visceral.streams.read(input[0..cut], at, length, .Unfiltered, length)
+    assert short is .Err(_)
+}

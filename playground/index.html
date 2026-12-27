@@ -48,6 +48,11 @@
         <div class="stream">
           <div class="streamHeader">Inside the file <span id="byteCount"></span></div>
           <div id="code" aria-label="Page content stream"></div>
+          <details id="sources">
+            <summary>Inspect the two source streams</summary>
+            <p>Blood reads object 5 in each file. Both produce the instructions above.
+              Select a range to inspect its first byte.</p>
+          </details>
         </div>
       </div>
       <div class="lesson">
@@ -146,9 +151,14 @@
           <select id="examples" aria-label="Input sample">
             <option value="hello">Hello, Blood!</option>
             <option value="adjacent">Adjacent delimiters</option>
+            <option value="literal">Literal with CRLF</option>
+            <option value="hexString">Hex string · odd digit</option>
+            <option value="tj">TJ text array</option>
+            <option value="signed">Signed decimals · tokens</option>
             <option value="space">Whitespace traps</option>
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
+            <option value="flate">hello-flate.pdf · raw file</option>
             <option value="custom" disabled>Custom input</option>
           </select>
           <div id="formatSwitch" class="switch" aria-label="Input format" role="group">
@@ -169,6 +179,21 @@
           <button class="quiet" id="dictionaryOffset"></button>
           <span>Latest section only. Dictionary unchecked.</span>
         </div>
+        <div id="hexResult" hidden aria-live="polite">
+          <strong>Hex string · Blood</strong>
+          <span id="hexSpan"></span>
+          <code id="hexBytes"></code>
+          <p>Each digit pair makes one byte. Blood skips PDF whitespace and adds a zero on the right of a lone final digit.</p>
+        </div>
+        <div id="tjLesson" class="bar" hidden>
+          <div class="tools" id="tjItems"></div>
+          <span>Choose a result to inspect its first byte. Blood assembles the array using string bytes supplied by pdf-lib. Ranges exclude the end offset.</span>
+        </div>
+        <section id="contentLesson" hidden>
+          <h2>Content tokens</h2>
+          <p>Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.</p>
+          <div id="contentTokens"></div>
+        </section>
         <div id="file" hidden>
           <strong id="filename"></strong>
           <p id="filesize"></p>
@@ -223,6 +248,11 @@
           </div>
         </div>
         <p id="noByte" hidden>Select a byte to inspect it.</p>
+        <section id="literal" aria-live="polite" hidden>
+          <h3>Literal string</h3>
+          <p id="literalSpan"></p>
+          <code id="literalBytes"></code>
+        </section>
       </aside>
 
     </div>
