@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens and typed instruction assembly.**
+**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens, indexed object lookup and typed instruction assembly.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -34,9 +34,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **17,099** | **34,382** | |
+| [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
+| **Model totals** | | **17,590** | **35,352** | |
 
-These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -97,6 +98,22 @@ overflow. It checks a step at a time and assumes each call returns. Other offset
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
 
+## Resolver refinement
+
+The [model](resolver_tests.blood) requests object 2 at generation 0 or 1. It crosses four entries
+(absent, free, live generation 0 or live generation 1) with five header cases (matching, wrong number,
+wrong generation, wrong keyword or out-of-file offset), two bodies (numeric or invalid), three endings
+(complete, missing or joined to a regular byte) and two local windows (whole input or zero).
+The 480 observations each release to one of ten terminal outcomes. Idle preserves that outcome.
+No fairness is needed. Invariants check undefined references, access bounds, identity and complete framing.
+
+The [adapter](resolver_refinement_tests.blood) constructs a sparse map and a concrete fragment per request,
+calls `resolve` with `Numbers` and compares each null reason, error or complete identity, value and both ranges.
+The exact graph has one stateless `Ready` snapshot and 480 edges. Every request is legal. The output is
+overwritten on each edge and cleared on reset or restore. Release and idle are model-only, with no stuttering.
+This assumes returning calls. It excludes arbitrary lengths, stream and dictionary providers, xref parsing
+and recursive traversal. Concrete and generated tests separately exercise arithmetic, aliasing and nonzero offsets.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -114,7 +131,7 @@ For lexical boundaries, plain tokens, literals and operators we assume a finite 
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 14,928 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 15,408 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
@@ -166,6 +183,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Plain model accepts EOF in an unfinished string | opening parenthesis | `closed-at-eof` |
 | Plain reader splits a space inside a string | opening parenthesis, space | `mark` / `conform.output` |
 | Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |
+| Reuse a stale generation | request 2 0, live generation 1, valid header, numeric body, complete ending, full window | `undefined-is-null` |
+| Shorten the object span | request 2 0, live generation 0, same valid framing | `resolve` / `conform.output` |
 | Number model accepts a numeric prefix before `x` | `Read("0000x")` | `complete-number` |
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |

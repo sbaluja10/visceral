@@ -52,6 +52,17 @@ class PlaygroundTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual([], self.errors)
 
+    def test_indirect_reference_uses_the_indexed_generation(self):
+        self.page.click("#lookup summary")
+        expect(self.get("#resolved")).to_have_text("Object [9, 37) · body [19, 22)")
+        expect(self.get("#objectSource mark")).to_have_text("-76")
+        self.assertEqual(self.get("#objectSource").text_content(), "%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n")
+        self.page.select_option("#reference", "3")
+        expect(self.get("#resolved")).to_have_text("Null · stale generation")
+        expect(self.get("#objectSource mark")).to_have_count(0)
+        self.page.select_option("#reference", "4")
+        expect(self.get("#objectSource mark")).to_have_text("-76")
+
     def test_explore_all_bytes_and_keyboard(self):
         self.page.click('[data-view="explore"]')
         expect(self.get("#highlight mark")).to_have_text("/")

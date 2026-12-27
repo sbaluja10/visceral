@@ -11,6 +11,7 @@ Visceral can [classify a byte](src/byte_class.blood) and [scan decoded page cont
 for regular words and delimiters. It can [read a PDF number](docs/specification.md#numeric-objects)
 from a word and [split simple instructions into tokens](docs/specification.md#plain-tokens).
 Given typed operands and keyword ranges, it can [assemble six text instructions](docs/specification.md#text-instructions).
+With a current index and a body reader, it can [resolve one indirect reference](docs/specification.md#indirect-objects).
 
 ## Try two percent signs
 
@@ -72,14 +73,14 @@ make ci PYTHON=.venv/bin/python
 
 | Check | What passing means |
 | --- | --- |
-| `make test` | Blood checks, lint, all 256 byte classifications, token boundaries, plain tokens, numeric values and errors, both walkthroughs, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
-| `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges, plain tokens, numeric values, text instructions and decoder limits. |
+| `make test` | Blood checks, lint, all 256 byte classifications, token boundaries, plain tokens, numeric values and errors, indirect references, both walkthroughs, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
+| `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges, plain tokens, numeric values, indirect references, text instructions and decoder limits. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 17 examples, both PDFs, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
+| `make reference` | Checks 17 content examples, three indirect object fragments, both PDFs, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Seven finite models satisfy their properties. The classifiers, scanner step, plain token transitions and typed instruction steps match their models. The number reader agrees with its model on 9,331 short tokens. Independent checks cover termination, 14,928 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Eight finite models satisfy their properties. The classifiers, scanner step, plain token transitions and typed instruction steps match their models. The number reader agrees with its model on 9,331 short tokens. The resolver agrees on 480 lookups. Independent checks cover termination, 15,408 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, token boundaries, plain tokens, number reading, instruction assembly and the Blood zlib decoder. Whole-parser timings are pending. |
+| `make bench` | Measures byte classification, token boundaries, plain tokens, number reading, indirect object lookup, instruction assembly and the Blood zlib decoder. Whole-parser timings are pending. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.

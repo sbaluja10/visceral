@@ -123,13 +123,38 @@ function classify(input, index = 0) {
   if (ready) engine.postMessage({ id: revision, action: "classify", bytes });
 }
 
+const objectSource = "%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n";
+function resolveExample() {
+  $("objectSource").textContent = objectSource;
+  $("resolved").textContent = "Resolving…";
+  engine.postMessage({ action: "resolve", bytes: encoder.encode(objectSource), generation: Number($("reference").value) });
+}
+
 function handleMessage({ data }) {
+  if (data.action === "resolve") {
+    $("objectSource").textContent = objectSource;
+    if (data.status === 2) {
+      $("resolved").textContent = "Null · stale generation";
+    } else if (data.status === 1) {
+      const [start, from, to, end] = data.span;
+      const mark = document.createElement("mark");
+      mark.textContent = objectSource.slice(from, to);
+      $("objectSource").replaceChildren(objectSource.slice(0, from), mark, objectSource.slice(to));
+      $("resolved").textContent = `Object [${start}, ${end}) · body [${from}, ${to})`;
+    } else {
+      $("resolved").textContent = "Could not resolve this object.";
+    }
+    return;
+  }
   if (data.action === "init") {
     if (data.error) return engineError(data.error);
     try {
       setupLesson(data.marks, data.classes, data.offsets);
     } catch (err) { return engineError(err.message); }
     ready = true;
+    $("reference").disabled = false;
+    $("reference").onchange = resolveExample;
+    resolveExample();
     $("status").textContent = "Wasm ready";
     $("status").className = "status ok";
     if (bytes.length) engine.postMessage({ id: revision, action: "classify", bytes });

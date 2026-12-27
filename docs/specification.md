@@ -13,11 +13,12 @@
 | 7.3.5 Names | Escaped character in a font name | Only an operand category | Pending |
 | 7.3.6 Arrays | Mixed `TJ` elements | Prevalidated array only | Pending |
 | 7.3.8 Streams | Pinned lengths, filters and encoded bytes in two one-page files | Encoded extent and decoded budget | Pending |
+| 7.3.9–10, 7.5.4 [Indirect objects](#indirect-objects) | [Identity, spans, undefined references, cycles and limits](../tests/specification/resolver_tests.blood) | [Indexed lookup](../tests/verification/resolver_tests.blood) | [480 numeric lookups](../tests/verification/README.md#resolver-refinement) |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | Pending |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
-The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. File-level cross-reference parsing, object resolution, font interpretation and rendering remain outside this suite.
+The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. File-level cross-reference parsing, font interpretation and rendering remain outside this suite.
 
 ## Byte classification
 
@@ -126,6 +127,51 @@ It accepts empty input and rejects open text or leftover operands.
 The assembler does no tokenization, string decoding, array validation, compatibility handling,
 resource lookup, graphics-state restoration or rendering. [Fuzz cases](../tests/fuzz/instruction_tests.blood)
 vary keyword offsets, lengths and bytes independently of the finite proof.
+
+## Indirect objects
+
+Call [`visceral.resolver.resolve(file, index, id, reader, max_bytes)`](../src/resolver.blood) once per reference.
+In the synthetic fragment below, the index maps object 29 to generation 4 at byte 9. Escapes denote real control bytes.
+
+```text
+%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n
+```
+
+For `29 4 R` with `Numbers {}` and a 28-byte window, `Found` holds the checked identity, integer −76,
+object range `[9,37)` and body range `[19,22)`. The next byte is the LF after the second `endobj`.
+The first spelling is comment data. All offsets are absolute and exclusive at the right.
+No cursor or partial value is returned on failure.
+
+- **Identity.** Use `reference(object, generation.to_i64())` for a signed object number and a 16-bit generation.
+  Object numbers must fit a positive signed 64-bit PDF integer. Generation numbers range from 0 to 65,535.
+  Generation 65,535 cannot be reused in an in-use entry (§7.5.4). Header integers follow §7.3.3.
+- **Index.** Supply a single `Entry`, a sparse `std.Map<u64, Entry>` or an `Index` implementation.
+  Key by object number. Map the current xref row's object and generation to `Entry.id` and its target to
+  `Free` or `InUse { offset }`. The caller handles revisions, trailer size, file layout and compressed locations.
+  Report unsupported locations as errors. The resolver checks local framing at the exact offset, with no forward search.
+  It requires whitespace before a nonzero offset and assumes the caller established outer syntax there.
+  Random access alone cannot rule out a convincing header embedded inside another object's data or a comment.
+- **Undefined objects.** A missing row, free row or stale generation (such as `29 3 R`) yields
+  `Null(Absent)`, `Null(Free)` or `Null(Stale)` without reading object bytes. Treat all three as PDF null (§7.3.9).
+  A wrong row key, invalid fields, out-of-file offset for a matching reference, mismatched header, bad body or
+  extra token before `endobj` fails. A real object whose body is null still has a source span.
+- **Body.** Implement `BodyReader<T>` for one complete value. It receives a bounded slice starting at the first
+  body token and returns the typed value and its byte length, excluding trailing whitespace and comments.
+  Nested source offsets in that slice are relative to `body_start`. For streams the provider must parse the
+  dictionary, resolve the encoded length under its own limits and validate through `endstream`.
+  The resolver checks the returned extent and resumes outer scanning only there. It never searches for
+  `endobj` in the payload. The bundled `Numbers` reader handles numeric objects only.
+- **Bounds and traversal.** Each call makes one lookup and at most one body read. The window starts at the
+  indexed offset and includes `endobj`, with one byte of lookaround per side for boundaries. A cut-off scan
+  can return `Limit`. Reader errors, including truncation, propagate. Providers own their allocation and decode limits.
+  Repeated calls are independent. Return references in the value unchanged, including parent links.
+  A page walker can use the returned identity and spans directly. A caller following chains must bound hops
+  and check both fields on the active path. A reference reused on another path can be legal.
+
+The [concrete fragments](../tests/specification/resolver_tests.blood), [generated variants](../tests/fuzz/resolver_tests.blood)
+and playground example are original synthetic data redistributable with Visceral.
+[Independent pypdf checks](../tests/differential/reference.py) read both numeric headers and bodies and a stream
+whose ten encoded bytes are `A endobj B`. These are file syntax fragments, outside the page instruction inventory.
 
 ## Reference checks
 

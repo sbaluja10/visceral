@@ -1,0 +1,143 @@
+namespace visceral.resolver
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Reference { pub object: u64, pub generation: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Location { Free, InUse { offset: u64 } }
+
+@derive(Copy, Eq, Show)
+pub struct Entry { pub id: Reference, pub location: Location }
+
+@derive(Copy, Eq, Show)
+pub enum Error { InvalidReference, InvalidEntry, Offset, Header, Identity, Body, Ending, Limit, Unsupported }
+
+/// The caller supplies the current entry after applying updates and /Size.
+/// Unsupported locations (e.g. compressed objects) must fail explicitly.
+pub trait Index {
+    fn lookup(index: Self, object: u64) -> Option<Entry> fails { Error };
+}
+
+impl Index for std.Map<u64, Entry> {
+    fn lookup(index: Self, object: u64) -> Option<Entry> fails { Error } {
+        index.lookup(object)
+    }
+}
+
+impl Index for Entry {
+    fn lookup(index: Self, object: u64) -> Option<Entry> fails { Error } {
+        if index.id.object == object { .Some(index) } else { .None }
+    }
+}
+
+@derive(Copy)
+pub struct Body<T> { pub value: T, pub length: u64 }
+
+/// Input starts at the first body token. Consume exactly one value, excluding
+/// trailing trivia. For streams this includes the dictionary, length-delimited
+/// payload and endstream. References in the value remain unresolved.
+pub trait BodyReader<T> {
+    fn read(reader: Self, input: [u8]) -> Body<T> fails { Error };
+}
+
+@derive(Copy)
+pub struct Numbers {}
+
+impl BodyReader<visceral.numbers.Number> for Numbers {
+    fn read(_reader: Self, input: [u8]) -> Body<visceral.numbers.Number> fails { Error } {
+        let at = 0u64
+        let .Some(word) = visceral.lexer.next_boundary(input, mut at) else { fail .Body }
+        let .Ok(value) = try visceral.numbers.read(input[..word.end]) else { fail .Body }
+        Body { value, length: word.end }
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Missing { Absent, Free, Stale }
+
+@derive(Copy, Eq, Show)
+pub enum Resolution<T> {
+    Null(Missing),
+    Found { id: Reference, start: u64, body_start: u64, body_end: u64, end: u64, value: T },
+}
+
+priv fn valid(id: Reference) -> bool {
+    id.object > 0 && id.object <= std.i64.MAX.to_u64() && id.generation <= 65535
+}
+
+/// Check signed object-reader fields before conversion. Public unsigned
+/// fields are checked again at the lookup boundary.
+pub fn reference(object: i64, generation: i64) -> Reference fails { Error } {
+    if object <= 0 || generation < 0 || generation > 65535 { fail .InvalidReference }
+    Reference { object: object.to_u64(), generation: generation.to_u64() }
+}
+
+priv fn token(input: [u8], mut at: u64, clipped: bool, error: Error) -> visceral.lexer.Boundary fails { Error } {
+    let .Some(part) = visceral.lexer.next_boundary(input, mut at) else {
+        if clipped { fail .Limit }
+        fail error
+    }
+    part
+}
+
+priv fn field(input: [u8], mut at: u64, clipped: bool) -> i64 fails { Error } {
+    let part = token(input, mut at, clipped, .Header)?
+    if clipped && at == input.len() { fail .Limit }
+    let .Ok(.Integer(n)) = try visceral.numbers.read(input[part.start..at]) else { fail .Header }
+    n
+}
+
+/// Resolve one hop at the indexed offset. Positions are absolute and
+/// half-open. max_bytes bounds the object window, excluding one byte of
+/// lookaround on each side for token boundaries. No search or repair.
+pub fn resolve<T, I: Index, R: BodyReader<T>>(
+    file: [u8], index: I, id: Reference, reader: R, max_bytes: u64,
+) -> Resolution<T> fails { Error } {
+    if !valid(id) { fail .InvalidReference }
+    let .Some(entry) = Index.lookup(index, id.object)? else { return .Null(.Absent) }
+    if entry.id.object != id.object || !valid(entry.id) { fail .InvalidEntry }
+    let .InUse { offset } = entry.location else { return .Null(.Free) }
+    if entry.id.generation == 65535 { fail .InvalidEntry }
+    if entry.id.generation != id.generation { return .Null(.Stale) }
+
+    if offset >= file.len() || (offset > 0 && !visceral.lexer.is_whitespace(file[offset - 1])) {
+        fail .Offset
+    }
+    let clipped = max_bytes < file.len() - offset
+    let limit = if clipped { offset + max_bytes } else { file.len() }
+    let input = file[..limit]
+    if offset == limit { fail .Limit }
+    // Do not let next_boundary repair a pointer into whitespace or a comment.
+    if !visceral.lexer.is_regular(input[offset]) { fail .Offset }
+    let at = offset
+    let number = field(input, mut at, clipped)?
+    let generation = field(input, mut at, clipped)?
+    let .Ok(actual) = try reference(number, generation) else { fail .Header }
+    let opener = token(input, mut at, clipped, .Header)?
+    if clipped && at == limit { fail .Limit }
+    if std.bytes.cmp(input[opener.start..at], b"obj") != .Equal { fail .Header }
+    if actual != id { fail .Identity }
+
+    let first = token(input, mut at, clipped, .Body)?
+    if clipped && at == limit { fail .Limit }
+    let start = first.start
+    let Body { value, length } = BodyReader.read(reader, input[start..])?
+    if length < first.end - start || length > limit - start { fail .Body }
+    let end = start + length
+    // Only closing delimiters can touch the next regular token. In
+    // particular, an empty name needs a separator before endobj.
+    let last = input[end - 1]
+    if visceral.lexer.is_whitespace(last) { fail .Body }
+    if end < limit && visceral.lexer.is_regular(input[end]) && last != ')' && last != ']' && last != '>' {
+        fail .Body
+    }
+    at = end
+    let closer = token(input, mut at, clipped, .Ending)?
+    if std.bytes.cmp(input[closer.start..at], b"endobj") != .Equal {
+        if clipped && at == limit { fail .Limit }
+        fail .Ending
+    }
+    // Even a window ending exactly here must not accept a prefix of endobjX.
+    if at < file.len() && visceral.lexer.is_regular(file[at]) { fail .Ending }
+    .Found { id, start: offset, body_start: start, body_end: end, end: at, value: move value }
+}

@@ -73,6 +73,7 @@ function buffers(bytes, copies, js) {
   return {
     output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
+    resolveNumber: generation => api.resolveNumber(p, n, p + n, n, generation),
     assemble: () => api.assemble(p, n, p + n, n),
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
     release() { if (!js) api.blood_free(p, n * 2); },
@@ -140,6 +141,14 @@ self.onmessage = async ({ data }) => {
       if (!scanJS(bytes, other, bytes.length)) throw new Error("Reference rejected the example.");
       checkEqual(marks, other);
       self.postMessage({ action, marks, offsets, classes: read(bytes) });
+    } else if (action === "resolve") {
+      const batch = buffers(bytes, 1, false);
+      try {
+        const status = batch.resolveNumber(data.generation);
+        self.postMessage({ action, status, span: batch.output.slice(0, 4) });
+      } finally {
+        batch.release();
+      }
     } else if (action === "prepare") {
       prepare(data);
     } else if (action === "go") {

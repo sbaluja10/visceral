@@ -27,6 +27,11 @@ Use the native comparison above for changes between commits.
 the five operators and a checksum of keyword and operand offsets. Throughput counts only the ten
 keyword bytes read by the assembler. Tokenization and operand validation happen outside this workload.
 
+[`bench_resolver`](features/resolver.blood) resolves a numeric object by its sparse index entry,
+checks identity, value and both spans and adds the exclusive end to the checksum.
+Count the 28 bytes from the first header digit through `endobj`, including the comment.
+File setup, index construction, xref parsing and traversal are outside the loop.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

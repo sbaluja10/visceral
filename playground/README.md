@@ -39,6 +39,14 @@ pdf = pypdfium2.PdfDocument("fixtures/synthetic/hello.pdf")
 pdf[0].render(scale=4).to_pil().convert("L").save("playground/hello.png", optimize=True)
 ```
 
+### Follow an indirect reference
+
+Expand **Follow an indirect reference** below the walkthrough. A separate synthetic fragment and a
+[supplied index entry](bridge/resolver.blood) exercise the [Blood resolver](../src/resolver.blood).
+Switch from `29 4 R` to `29 3 R` to see why an old reference gives null. Blood returns the byte ranges
+used for highlighting or the stale-generation result. This Wasm example accepts a numeric body and at
+most 255 bytes so its four offsets fit in bytes. It does not read the xref table of uploaded files.
+
 ## Live race
 
 Press **Start race** to run the sample, or **Choose PDF** to compare your own file (up to 8 MiB).

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pypdf
 from pypdf import PdfReader
-from pypdf.generic import ContentStream, DecodedStreamObject
+from pypdf.generic import ContentStream, DecodedStreamObject, read_object
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
@@ -100,6 +100,31 @@ class ReferenceTests(unittest.TestCase):
             return
         # Compare the JSON representations to distinguish 2 from 2.0.
         self.assertEqual(json.dumps(actual), json.dumps(case["expect"]), case["id"])
+
+    def test_indirect_object_spans(self):
+        # Independently authored object fragments, separate from page instructions.
+        reader = PdfReader(PDFS / "hello.pdf", strict=True)
+        for data, offset, identity, span, value, tail in (
+            (b"%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n", 9, (29, 4), (19, 22), -76, b" %endobj\nendobj\n"),
+            (b"9 0 obj 4 endobj\n2 0 obj 81 endobj", 17, (2, 0), (25, 27), 81, b" endobj"),
+        ):
+            with self.subTest(identity=identity):
+                source = BytesIO(data)
+                source.seek(offset)
+                self.assertEqual(reader.read_object_header(source), identity)
+                self.assertEqual(source.tell(), span[0])
+                self.assertEqual(read_object(source, reader), value)
+                self.assertEqual(source.tell(), span[1])
+                self.assertEqual(source.read(), tail)
+
+    def test_stream_contains_endobj(self):
+        reader = PdfReader(PDFS / "hello.pdf", strict=True)
+        source = BytesIO(b"7 3 obj<</Length 10>>\nstream\nA endobj B\nendstream\nendobj%")
+        self.assertEqual(reader.read_object_header(source), (7, 3))
+        self.assertEqual(source.tell(), 7)
+        self.assertEqual(read_object(source, reader).get_data(), b"A endobj B")
+        self.assertEqual(source.tell(), 49)
+        self.assertEqual(source.read(), b"\nendobj%")
 
     def test_content_streams(self):
         self.check_inventory(CASES)
