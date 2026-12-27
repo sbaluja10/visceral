@@ -1,0 +1,101 @@
+namespace visceral.tests
+
+// From the numeric-objects fragment. The caller keeps the half-open bounds.
+test "number reads one complete span" {
+    let input = b"4. -.002 c"
+    let result = try visceral.numbers.read(input[3..8])
+    std.test.assert_eq("-.002 => $result", result, .Ok(.Real { coefficient: -2, exponent: -3 }))
+    assert input[8] == ' '
+}
+
+priv fn number(token: [u8]) -> Result<visceral.numbers.Number, visceral.numbers.Error> {
+    try visceral.numbers.read(token)
+}
+
+// All spellings in ISO 32000-1 §7.3.3 examples 1 and 2.
+test "number examples from PDF 1.7" {
+    assert number("123") == .Ok(.Integer(123))
+    assert number("43445") == .Ok(.Integer(43445))
+    assert number("+17") == .Ok(.Integer(17))
+    assert number("-98") == .Ok(.Integer(-98))
+    assert number("0") == .Ok(.Integer(0))
+    assert number("34.5") == .Ok(.Real { coefficient: 345, exponent: -1 })
+    assert number("-3.62") == .Ok(.Real { coefficient: -362, exponent: -2 })
+    assert number("+123.6") == .Ok(.Real { coefficient: 1236, exponent: -1 })
+    assert number("4.") == .Ok(.Real { coefficient: 4, exponent: 0 })
+    assert number("-.002") == .Ok(.Real { coefficient: -2, exponent: -3 })
+    assert number("0.0") == .Ok(.Real { coefficient: 0, exponent: 0 })
+}
+
+test "number spans preserve neighbours and distinguish zero" {
+    let input = b"9+007.09005"
+    assert number(input[1..5]) == .Ok(.Integer(7))
+    assert number(input[1..10]) == .Ok(.Real { coefficient: 709, exponent: -2 })
+    assert number(input[5..9]) == .Ok(.Real { coefficient: 9, exponent: -2 })
+    assert number(input[5..5]) == .Err(.Malformed)
+    assert number("-000") == .Ok(.Integer(0))
+    assert number("-0.") == .Ok(.Real { coefficient: 0, exponent: 0 })
+    assert number("+.000") == .Ok(.Real { coefficient: 0, exponent: 0 })
+    assert number("00001000") == .Ok(.Integer(1000))
+    assert number("00001000.") == .Ok(.Real { coefficient: 1, exponent: 3 })
+    assert number("1.000000000000000001") == .Ok(.Real { coefficient: 1000000000000000001, exponent: -18 })
+}
+
+test "number rejects the entire malformed token" {
+    for word in ["", "+", "-", ".", "+.", "-.", "++1", "--1", "+-1", "1+", ".-1",
+                 "..5", "1..", "1.2.3", "16#FFFE", "6.02E23", "1e-2", "0x12", "NaN",
+                 "inf", "2/3", "1%hi", " 9", "9 ", "9\n", "1 2", "1,2", "42]",
+                 "9223372036854775808x", "999999999999999999999999.0."] {
+        assert number(word) == .Err(.Malformed)
+    }
+    assert number(b"2\x00") == .Err(.Malformed)
+    assert number(b"2\xff") == .Err(.Malformed)
+}
+
+test "number checks both signed limits before overflow" {
+    assert number("+9223372036854775807") == .Ok(.Integer(std.i64.MAX))
+    assert number("-9223372036854775808") == .Ok(.Integer(std.i64.MIN))
+    assert number("9223372036854775807.000") == .Ok(.Real { coefficient: std.i64.MAX, exponent: 0 })
+    assert number("-92233720368547758080.") == .Ok(.Real { coefficient: std.i64.MIN, exponent: 1 })
+    assert number(".9223372036854775807") == .Ok(.Real { coefficient: std.i64.MAX, exponent: -19 })
+    for word in ["9223372036854775808", "-9223372036854775809", "92233720368547758070",
+                 "9223372036854775808.", "-.9223372036854775809", "18446744073709551616",
+                 "9223372036854775807.1", "0.0000000000000000000012345678901234567891"] {
+        assert number(word) == .Err(.OutOfRange)
+    }
+}
+
+test "number bounds normalised exponent without rounding" {
+    let zeros = ""
+    for _ in 0u64..127u64 { zeros.push("0") }
+    assert number("1${zeros}.") == .Ok(.Real { coefficient: 1, exponent: 127 })
+    assert number("-.${zeros}10") == .Ok(.Real { coefficient: -1, exponent: -128 })
+    assert number("1${zeros}0.") == .Err(.OutOfRange)
+    assert number(".${zeros}01") == .Err(.OutOfRange)
+    assert number(".${zeros}01!") == .Err(.Malformed)
+    for _ in 0u64..4096u64 { zeros.push("0") }
+    assert number("${zeros}7") == .Ok(.Integer(7))
+    assert number("-.${zeros}") == .Ok(.Real { coefficient: 0, exponent: 0 })
+    assert number("3403${zeros}.") == .Err(.OutOfRange)
+    assert number("0.0000123${zeros}") == .Ok(.Real { coefficient: 123, exponent: -7 })
+}
+
+test "number accepts only decimal digits and punctuation in context" {
+    for byte in 0u8..=255u8 {
+        let first = number([byte, '7'])
+        let last = number(['7', byte])
+        if byte >= 48 && byte <= 57 {
+            let digit = byte.to_i64() - 48
+            assert first == .Ok(.Integer(10 * digit + 7))
+            assert last == .Ok(.Integer(70 + digit))
+        } else if byte == 46 {
+            assert first == .Ok(.Real { coefficient: 7, exponent: -1 })
+            assert last == .Ok(.Real { coefficient: 7, exponent: 0 })
+        } else {
+            if byte == 43 { assert first == .Ok(.Integer(7)) }
+            else if byte == 45 { assert first == .Ok(.Integer(-7)) }
+            else { assert first == .Err(.Malformed) }
+            assert last == .Err(.Malformed)
+        }
+    }
+}

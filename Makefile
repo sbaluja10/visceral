@@ -61,3 +61,8 @@ bench-reference:
 boundary-demo:
 	BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --engine native -k 'boundary walkthrough'
 	@echo "Open .reports/boundaries.html and press Play."
+
+.PHONY: number-demo
+number-demo:
+	BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --engine native -k 'number kinds side by side'
+	@echo "Open .reports/numbers.html and choose a word."

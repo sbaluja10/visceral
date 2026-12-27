@@ -1,0 +1,136 @@
+namespace visceral.proofs
+
+// §7.3.3. One action supplies an entire spelling, including the empty one.
+// Five bytes cover a sign, a point and three digits in any order.
+@derive(Eq, Show)
+pub enum NumberAction { Read(str), Release, Idle }
+
+priv fn spellings(prefix: str, mut out: Vec<NumberAction>) {
+    out.push(.Read(prefix.clone()))
+    if prefix.len() == 5 { return }
+    for part in ["0", "2", "+", "-", ".", "x"] {
+        let next = prefix.clone()
+        next.push(part)
+        spellings(next, mut out)
+    }
+}
+
+// Independent of the parser's representation. Every possible real in this
+// alphabet fits exactly in ten-thousandths.
+@derive(Copy, Eq, Hash)
+pub enum NumericValue { Invalid, Integer(i64), TenThousandths(i64) }
+
+priv fn digits(bytes: [u8]) -> Option<i64> {
+    let value = 0i64
+    for byte in bytes {
+        if byte < '0' || byte > '9' { return .None }
+        value = 10 * value + (byte - '0').to_i64()
+    }
+    .Some(value)
+}
+
+priv fn interpret(token: [u8]) -> NumericValue {
+    if token.len() == 0 { return .Invalid }
+    let sign = if token[0] == '-' { -1i64 } else { 1i64 }
+    let start = if token[0] == '+' || token[0] == '-' { 1u64 } else { 0u64 }
+    if start == token.len() { return .Invalid }
+    let dot = token.find_byte(start, token.len(), '.')
+    let .Some(left) = digits(token[start..dot]) else { return .Invalid }
+    if dot == token.len() { return .Integer(sign * left) }
+    if token.len() - start == 1 { return .Invalid }
+    let .Some(right) = digits(token[dot + 1..]) else { return .Invalid }
+    let units = 10000i64
+    for _ in dot + 1..token.len() { units = units / 10 }
+    .TenThousandths(sign * (left * 10000 + right * units))
+}
+
+@derive(Eq, Hash)
+pub enum NumericState { Ready, Read(str, NumericValue), Done(NumericValue) }
+
+@derive(Copy)
+pub struct Numbers {
+    pub accept_prefix: bool = false,
+    pub lose_real_zero: bool = false,
+}
+
+impl verify.Model<NumericState, NumberAction> for Numbers {
+    fn init(_m: Self, mut out: Vec<NumericState>) { out.push(.Ready) }
+
+    fn actions(_m: Self, s: NumericState, mut out: Vec<NumberAction>) {
+        match s {
+            .Ready => spellings("", mut out),
+            .Read(_, _) => out.push(.Release),
+            .Done(_) => out.push(.Idle),
+        }
+    }
+
+    fn step(m: Self, s: NumericState, a: NumberAction) -> Option<NumericState> {
+        match a {
+            .Read(word) => {
+                let value = if m.accept_prefix && word.ends_with("x") {
+                    interpret(word[..word.len() - 1])
+                } else { interpret(word) }
+                .Some(.Read(word.clone(), value))
+            },
+            .Release => {
+                let .Read(_, v) = s else { return .None }
+                if m.lose_real_zero && v == .TenThousandths(0) { return .Some(.Done(.Integer(0))) }
+                .Some(.Done(v))
+            },
+            .Idle => .Some(s.clone()),
+        }
+    }
+
+    fn check(_m: Self, s: NumericState, mut broken: Vec<verify.FailureId>) {
+        let .Read(word, value) = s else { return }
+        // Check the whole spelling independently, using positional weights
+        // from right to left instead of splitting it into two digit strings.
+        let weight = 1i64
+        let divisor = 0i64
+        let total = 0i64
+        let i = word.len()
+        let valid = true
+        while i > 0 {
+            i = i - 1
+            let byte = word.byte(i)
+            if byte >= 48 && byte <= 57 {
+                total = total + weight * (byte - 48).to_i64()
+                weight = weight * 10
+            } else if byte == 46 && divisor == 0 { divisor = weight }
+            else if i == 0 && byte == 45 { total = -total }
+            else if i != 0 || byte != 43 { valid = false }
+        }
+        if !valid || weight == 1 {
+            obligation(value == .Invalid, "complete-number", mut broken)
+        } else if divisor == 0 {
+            obligation(value == .Integer(total), "signed-integer", mut broken)
+        } else {
+            obligation(value == .TenThousandths(total * 10000 / divisor), "decimal-place", mut broken)
+        }
+    }
+}
+
+impl ReleaseRule<NumberAction> for NumericState {
+    fn valid(s: Self, a: NumberAction, next: Option<Self>) -> bool {
+        if a != .Release { return true }
+        if s is .Read(_, value) { next == .Some(.Done(value)) } else { false }
+    }
+}
+
+impl verify.Temporal<NumericState, NumberAction, Goal, Law> for Numbers {
+    fn holds(_m: Self, _p: Goal, s: NumericState) -> bool { s is .Done(_) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model numbers" {
+    provide { std.sys.Host } {
+        verify_releases<Numbers, NumericState, NumberAction>("numbers", Numbers {})
+        assert_mutant<Numbers, NumericState, NumberAction>("number-prefix",
+            Numbers { accept_prefix: true }, "complete-number", [.Read("0000x")])
+        assert_mutant<Numbers, NumericState, NumberAction>("lose-real-zero",
+            Numbers { lose_real_zero: true }, "release-preserves-state", [.Read("0000."), .Release])
+    }
+}

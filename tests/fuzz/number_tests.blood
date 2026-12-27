@@ -1,0 +1,49 @@
+namespace visceral.tests
+
+// Generate the magnitude first, then insert a sign and optional point. The
+// value is known without re-reading the resulting bytes. Start with up to 18 digits.
+test "number keeps every digit and rejects junk suffixes" (seed: u64, mut t: std.Tape) {
+    let magnitude = t.pick(1000000000000000000).to_i64()
+    let digits = "$magnitude"
+    let point = t.pick(digits.len() + 2)
+    let sign = t.pick(3)
+    let prefix = if sign == 2 { "-" } else if sign == 1 { "+" } else { "" }
+    let word = std.bytes.Bytes.new()
+    word.push_str(prefix)
+    for _ in 0u64..t.pick(24) { word.push_byte('0') }
+    for i in 0u64..=digits.len() {
+        if i == point { word.push_byte('.') }
+        if i < digits.len() { word.push_byte(digits.byte(i)) }
+    }
+
+    let value = if sign == 2 { -magnitude } else { magnitude }
+    if point > digits.len() {
+        assert number(word) == .Ok(.Integer(value))
+    } else {
+        for _ in 0u64..t.pick(32) { word.push_byte('0') }
+        let exponent = if value == 0 { 0i8 } else { (point.to_i64() - digits.len().to_i64()).to_i8() }
+        while value != 0 && value % 10 == 0 {
+            value = value / 10
+            exponent = exponent + 1
+        }
+        assert number(word) == .Ok(.Real { coefficient: value, exponent })
+    }
+
+    let suffix = t.pick(256).to_u8()
+    word.push_byte(if suffix == '.' || (suffix >= '0' && suffix <= '9') { 'x' } else { suffix })
+    assert number(word) == .Err(.Malformed)
+
+    // Vary the final digit across both signed limits. A twentieth digit
+    // overflows the integer but can be a removable zero in a real.
+    let last = 1 + t.pick(9).to_i64()
+    let near = "${prefix}922337203685477580$last"
+    assert number("${near}0") == .Err(.OutOfRange)
+    if last <= (if sign == 2 { 8 } else { 7 }) {
+        let n = if sign == 2 { -9223372036854775800 - last } else { 9223372036854775800 + last }
+        assert number(near) == .Ok(.Integer(n))
+        assert number("${near}0.") == .Ok(.Real { coefficient: n, exponent: 1 })
+    } else {
+        assert number(near) == .Err(.OutOfRange)
+        assert number("${near}0.") == .Err(.OutOfRange)
+    }
+}

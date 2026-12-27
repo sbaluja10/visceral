@@ -1,6 +1,6 @@
 # Formal verification
 
-**Five finite models have safety and liveness proofs. The byte classifiers and outer scanner step have implementation proofs.**
+**Six finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step and a bounded set of number tokens.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -19,6 +19,8 @@ BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native 
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'refinement byte classes'
 # Compare scanner outputs and state, then replay byte pairs through the range API
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'boundary'
+# Check the number model and actual reader on the same short spellings
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k numbers
 ```
 
 The [runner](report.py) disables the verdict cache. It writes measurements to `.reports/verification/models.json` and the full output to `.reports/verification/witnesses.log`. GitHub Actions publishes both as **verification-report** for 30 days, including the log if an obligation fails. Per-model time measures safety exploration and liveness together using the monotonic clock. The command time also includes compilation, startup, negative controls and the independent traversal.
@@ -26,13 +28,14 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | Model | ISO 32000-1 clauses | Reachable states | Transitions | Implementation refinement |
 | --- | --- | ---: | ---: | --- |
 | [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | [Byte classes](#byte-classification-refinement) and [scanner step](#scanner-refinement) |
+| [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **7,645** | **14,318** | |
+| **Model totals** | | **17,092** | **33,095** | |
 
-These are five separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are six separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -50,6 +53,14 @@ The scanner's only persistent state is its mode. The snapshot saves that mode an
 
 The proof concerns byte decisions. The [public range API](../../src/boundaries.blood) stops before a word's terminating byte, so a later call can hand off that delimiter or skip the comment. [Direct replays](../fuzz/boundary_tests.blood) check this loop independently of the adapter. Every byte pair is scanned by itself, after `w` and after `%` (196,608 inputs). They check offsets, output order, final position and repeated EOF against the model. VM fuzzing adds inputs of 0–96 bytes biased toward separators. These tests do not prove offset arithmetic or termination for arbitrary lengths. All inputs are outer syntax. [Concrete examples](../specification/boundary_tests.blood) check taking control at a literal opener.
 
+## Number refinement
+
+The [adapter](number_refinement_tests.blood) calls the [real number reader](../../src/number.blood) once on each spelling in the [number model](#numbers). Its stateless graph has **1 state and 9,331 transitions**. Every spelling is legal to offer. A malformed token produces an observed error. Each call overwrites its output and projects back to `Ready`. The snapshot has no buffered input or cursor. Model-only `Release` and `Idle` have no corresponding parser calls. There is no stuttering.
+
+`Spec.try_refine_out` compares the result with one model step. It converts ten-thousandths into the expected normalised pair by repeated division, independently of the reader's byte positions. An adapter fault turns exponent-zero reals into integers. The expected failure on `0000.` checks that the kind matters even at zero.
+
+The domain excludes other byte values, longer spellings and all out-of-range values. [Boundary cases](../specification/number_tests.blood) and [fuzzing](../fuzz/number_tests.blood) exercise those separately. A complete token is supplied by the caller. No scanning, integration with operators or termination of arbitrary implementation calls is proved.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -61,13 +72,13 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Progress and streams require no fairness assumption.
+For lexical boundaries, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Numbers, progress and streams require no fairness assumption.
 
 ## Independent checks
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 5,597 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 14,928 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
@@ -78,6 +89,12 @@ Both traversals share the model definitions. Neither establishes that all PDF ru
 All 256 byte values and EOF are offered in each of gap, regular run and comment modes. The transition uses a byte table. The invariants independently classify numeric values. They check that the six whitespace bytes separate tokens, regular runs end exactly at a boundary or EOF, and the nine non-comment delimiters are handed off once. A percent sign starts a comment, which suppresses all output until CR, LF or EOF. CRLF leaves the reader in a gap.
 
 The model forgets spelling and length. It treats delimiter handoff as atomic. It does not assemble names, numbers, paired delimiters or nested objects.
+
+### Numbers
+
+An atomic `Read` offers every string of zero through five bytes drawn from `0`, `2`, `+`, `-`, `.` and `x`. This gives 9,331 choices, including empty input and malformed suffixes. Two digits exercise zero and nonzero place values. The model splits around a period, interprets the digit strings separately and records rejection, an integer or an exact number of ten-thousandths. At most four digits follow the point. A separate right-to-left invariant checks sign, digit count, punctuation, kind and positional value.
+
+`Release` must discard the spelling and preserve the result. All paths reach a terminal idle loop after two actions. The graph contains one root, one observation per spelling and 115 distinct terminal results. There is no EOF or fairness assumption. This bound applies only to exploration.
 
 ### Literal strings
 
@@ -111,6 +128,9 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | --- | --- | --- |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
 | Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |
+| Number model accepts a numeric prefix before `x` | `Read("0000x")` | `complete-number` |
+| Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
+| Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
 | Comment ends on space | percent, space | `ignore-comment-body` |
 | Cleanup resumes a comment | percent, CR, release | `release-preserves-state` |
 | Remove the finite-source assumption | repeat NUL and release from the root | liveness, a repeating cycle |

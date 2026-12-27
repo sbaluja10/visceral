@@ -1,0 +1,46 @@
+namespace visceral.examples
+
+@derive(std.Json)
+priv struct Reading {
+    word: str,
+    start: u64,
+    end: u64,
+    kind: str,
+    value: str,
+}
+
+// Only replay these five ASCII words. The last one is intentionally invalid.
+test "number kinds side by side" {
+    provide { std.sys.Host } {
+        let source = "4 4. -.002 +120.00 4.x"
+        let input = std.bytes.of_str(source)
+        let expected: Vec<Result<visceral.numbers.Number, visceral.numbers.Error>> = [
+            .Ok(.Integer(4)),
+            .Ok(.Real { coefficient: 4, exponent: 0 }),
+            .Ok(.Real { coefficient: -2, exponent: -3 }),
+            .Ok(.Real { coefficient: 12, exponent: 1 }),
+            .Err(.Malformed),
+        ]
+        let rows: Vec<Reading> = []
+        let at = 0u64
+        while visceral.lexer.next_boundary(input, mut at) is .Some(span) {
+            assert span.kind == .Word && span.end == at && rows.len() < expected.len()
+            let word = source[span.start..span.end]
+            let result = try visceral.numbers.read(input[span.start..span.end])
+            assert result == expected[rows.len()]
+            std.sys.Stdio.eprintln("$word => $result")
+            let (kind, value) = match result {
+                .Ok(.Integer(n)) => ("Integer", "$n"),
+                .Ok(.Real { coefficient, exponent }) => ("Real", "$coefficient × 10^${exponent}"),
+                .Err(.Malformed) => ("Malformed", "No value"),
+                .Err(.OutOfRange) => ("Out of range", "No value"),
+            }
+            rows.push(.{ word: word.clone(), start: span.start, end: span.end, kind, value })
+        }
+        assert at == input.len() && rows.len() == expected.len()
+        let template = std.sys.Fs.read_text("examples/numbers.html")?
+        assert template.contains("<!--READINGS-->")
+        std.sys.Fs.make_dir_all(".reports")?
+        std.sys.write_text(".reports/numbers.html", template.replace("<!--READINGS-->", std.json.encode(rows)))?
+    }
+}
