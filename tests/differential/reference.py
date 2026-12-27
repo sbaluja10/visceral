@@ -149,6 +149,24 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual(source.tell(), span[1])
                 self.assertEqual(source.read(), tail)
 
+    def test_indexed_stream_length_and_byte_objects(self):
+        # Independently authored, redistributable indirect-object fragment.
+        reader = PdfReader(PDFS / "hello.pdf", strict=True)
+        source = BytesIO(b"8 2 obj 18 endobj\n7 0 obj <</L#65ngth 8 2 R/K[(A\\n)<4f5>/F#31]>>\n"
+                         b"stream\r\n\x00endstream\nendobj!\nendstream\nendobj%")
+        self.assertEqual(reader.read_object_header(source), (8, 2))
+        length = read_object(source, reader)
+        self.assertEqual(length, 18)
+        reader.cache_indirect_object(2, 8, length)
+        source.seek(18)
+        self.assertEqual(reader.read_object_header(source), (7, 0))
+        self.assertEqual(source.tell(), 26)
+        obj = read_object(source, reader)
+        self.assertEqual(obj["/K"], ["A\n", "OP", "/F1"])
+        self.assertEqual(obj.get_data(), b"\x00endstream\nendobj!")
+        self.assertEqual(source.tell(), 101)
+        self.assertEqual(source.read(), b"\nendobj%")
+
     def test_stream_contains_endobj(self):
         reader = PdfReader(PDFS / "hello.pdf", strict=True)
         source = BytesIO(b"7 3 obj<</Length 10>>\nstream\nA endobj B\nendstream\nendobj%")

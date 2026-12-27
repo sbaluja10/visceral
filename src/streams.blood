@@ -9,6 +9,11 @@ pub enum Error {
     OutputTooLarge, Flate(std.compress.deflate.Error),
 }
 
+@derive(Copy, Eq, Show)
+pub struct Encoded { pub start: u64, pub end: u64, pub next: u64 }
+
+pub fn Encoded.length(span: Encoded) -> u64 { span.end - span.start }
+
 pub struct Stream {
     pub start: u64,
     pub end: u64,
@@ -21,7 +26,8 @@ priv fn matches(input: [u8], at: u64, word: [u8]) -> bool {
         std.bytes.cmp(input[at..at + word.len()], word) == .Equal
 }
 
-priv fn decode(encoded: [u8], filter: Filter, budget: u64) -> Vec<u8> fails { Error } {
+/// Decode only an already bounded payload, e.g. input[span.start..span.end].
+pub fn decode(encoded: [u8], filter: Filter, budget: u64) -> Vec<u8> fails { Error } {
     match filter {
         .Unsupported => fail .UnsupportedFilter,
         .Unfiltered => {
@@ -42,10 +48,9 @@ priv fn decode(encoded: [u8], filter: Filter, budget: u64) -> Vec<u8> fails { Er
     }
 }
 
-/// ISO 32000-1 §§7.3.8, 7.4.4. Pass the offset of 'stream' and resolved
-/// in-file dictionary values. Only default Flate parameters are supported.
-/// [start,end) covers the encoded bytes. next is just after 'endstream'.
-pub fn read(input: [u8], at: u64, length: u64, filter: Filter, budget: u64) -> Stream fails { Error } {
+/// Verify a bounded stream without reading, decoding or copying its payload.
+/// [start,end) is the encoded range and next follows the endstream keyword.
+pub fn frame(input: [u8], at: u64, length: u64) -> Encoded fails { Error } {
     if !matches(input, at, b"stream") || (at > 0 && visceral.lexer.is_regular(input[at - 1])) {
         fail .InvalidStart
     }
@@ -64,6 +69,14 @@ pub fn read(input: [u8], at: u64, length: u64, filter: Filter, budget: u64) -> S
     let next = marker + 9
     if next < input.len() && visceral.lexer.is_regular(input[next]) { fail .InvalidEnd }
 
+    Encoded { start, end, next }
+}
+
+/// ISO 32000-1 §§7.3.8, 7.4.4. Pass the offset of 'stream' and resolved
+/// in-file dictionary values. Only default Flate parameters are supported.
+/// [start,end) covers the encoded bytes. next is just after 'endstream'.
+pub fn read(input: [u8], at: u64, length: u64, filter: Filter, budget: u64) -> Stream fails { Error } {
+    let Encoded { start, end, next } = frame(input, at, length)?
     let decoded = decode(input[start..end], filter, budget)?
     Stream { start, end, next, decoded }
 }

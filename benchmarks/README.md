@@ -73,6 +73,13 @@ inheritance, identity and count checks, descriptor allocation and a result check
 The input has no byte cursor. Report time per tree or trees per second, with no
 byte throughput. It excludes dictionary parsing, file lookup and stream decoding.
 
+[`bench_indexed_stream`](features/loader.blood) loads an eight-node dictionary and
+its indirect length, checks the decoded strings, encoded range and object end,
+and consumes a source offset. Allocation and disposal are included. Count 89
+bytes per iteration across both objects, excluding the 18 skipped payload bytes,
+inter-object LF and trailing percent. Index construction and filtering are outside
+the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

@@ -1,0 +1,125 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct LoadDomain {}
+
+impl verify.Model<Ready, LoadAction> for LoadDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<LoadAction>) { load_cases(mut out) }
+    fn step(_m: Self, s: Ready, a: LoadAction) -> Option<Ready> {
+        if a is .Read(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<LoadAction> for LoadDomain {
+    fn action_name(_m: Self, _a: LoadAction) -> str { "load" }
+}
+
+pub struct LoadAdapter {
+    output: Option<Result<visceral.resolver.Resolution<visceral.resolver.Loaded>, visceral.resolver.LoadError>> = .None,
+    lose_range: bool = false,
+}
+
+impl verify.Sut<Ready, LoadAction> for LoadAdapter {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: LoadAction) fails { verify.Refused } {
+        let .Read(q) = a else { fail verify.Refused {} }
+        let key = if q.escaped { "Len#67th" } else { "Length" }
+        let field = match q.length {
+            .Direct => "9", .Negative => "-9", .Real => "9.0", .Short => "2", _ => "2 0 R",
+        }
+        let payload = if q.decoy { "endstream" } else { "123456789" }
+        let close = if q.joined { "endstreamX" } else { "endstream" }
+        let file = "1 0 obj <</$key $field>>stream\n$payload\n$close\nendobj\n"
+        let id = visceral.resolver.Reference { object: 1, generation: 0 }
+        let index = std.Map.new<u64, visceral.resolver.Entry>()
+        index.insert(1, .{ id, location: .InUse { offset: 0 } })
+        if q.length != .Absent {
+            let generation = if q.length == .Stale { 1u64 } else { 0u64 }
+            let location = if q.length == .Free { visceral.resolver.Location.Free }
+                           else { visceral.resolver.Location.InUse { offset: file.len() } }
+            index.insert(2, .{ id: .{ object: 2, generation }, location })
+            let body = match q.length { .Cycle => "1 0 R", .Chain => "3 0 R", _ => "9" }
+            file.push("2 0 obj $body endobj\n")
+        }
+        index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: file.len() } })
+        file.push("3 0 obj 9 endobj")
+        let hops = if q.limited { 1u64 } else { 3u64 }
+        let result = try visceral.resolver.load(file, index, id, .{ hops })
+        if sut.lose_range {
+            if result is .Ok(.Found { value, id: actual, start, body_start, body_end, end }) {
+                let wrong = visceral.resolver.Loaded { nodes: value.nodes.clone(), bytes: value.bytes.clone() }
+                sut.output = .Some(.Ok(.Found { id: actual, start, body_start, body_end, end, value: move wrong }))
+                return
+            }
+        }
+        sut.output = .Some(move result)
+    }
+}
+
+impl verify.Snapshot<Ready> for LoadAdapter {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn check_loaded(_s: Ready, a: LoadAction, sut: LoadAdapter) -> bool {
+    let .Some(.Done(q, answer)) = verify.Model.step(IndexedStreams {}, LoadState.Ready, a) else { return false }
+    let .Some(result) = sut.output else { return false }
+    match answer {
+        .Cycle => result is .Err(.Cycle),
+        .Limit => result is .Err(.HopLimit),
+        .Absent => result is .Err(.MissingLength(.Absent)),
+        .Stale => result is .Err(.MissingLength(.Stale)),
+        .Free => result is .Err(.MissingLength(.Free)),
+        .Invalid => result is .Err(.InvalidLength),
+        .Marker => result is .Err(.Stream(.InvalidEnd)),
+        .Range(n) => {
+            let .Ok(.Found { id, start, body_start, body_end, end, value }) = result else { return false }
+            let key_end = if q.escaped { 19u64 } else { 17u64 }
+            let field_end = key_end + (if q.length == .Direct { 2u64 } else { 6u64 })
+            let data = field_end + 9
+            let last = data + n
+            let field: visceral.objects.Value = if q.length == .Direct { .Number(.Integer(9)) }
+                                               else { .Reference { object: 2, generation: 0 } }
+            id.object == 1 && id.generation == 0 && start == 0 && body_start == 8 &&
+                body_end == last + 10 && end == last + 17 &&
+                value.stream == .Some(.{ start: data, end: last, next: body_end }) &&
+                std.bytes.eq(value.bytes, "Length") && value.nodes.len() == 3 &&
+                value.nodes[0] == .{ source: .{ start: 8, end: field_end + 2 }, value: .Dictionary, next: 3 } &&
+                value.nodes[1] == .{ source: .{ start: 10, end: key_end }, value: .Bytes(.Name, .{ start: 0, end: 6 }), next: 2 } &&
+                value.nodes[2] == .{ source: .{ start: key_end + 1, end: field_end }, value: field, next: 3 }
+        },
+    }
+}
+
+@tag("verification")
+test "refinement indexed streams" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<LoadDomain, Ready, LoadAction>(LoadDomain {})
+        let walk = sp.try_explore(name: "indexed-streams", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = LoadAdapter {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "indexed-streams" },
+                                      { state: Ready => state }, check_loaded)
+        witness("indexed-streams", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 160
+            std.sys.Stdio.eprintln("REFINEMENT indexed-streams states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = LoadAdapter { lose_range: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "drop-encoded-range" },
+                                    { state: Ready => state }, check_loaded)
+        witness("drop-encoded-range", bad)
+        verify.breaks("drop-encoded-range", bad, op: .Some("load"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-encoded-range")
+            assert steps == [LoadAction.Read(.{})] && stutters.len() == 0
+        } else { assert false }
+    }
+}

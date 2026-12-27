@@ -60,20 +60,26 @@ pub fn read_hex(input: [u8], mut output: [u8], start: u32) -> u32 {
     }
 }
 
-// Object 5 in the two walkthrough fixtures. The caller supplies the
-// resolved dictionary, the start of the keyword and the decoded buffer.
+// Both samples have object 5 at the same offset. Supply that index
+// entry and the known filter, then decode exactly the range Blood found.
 @export("read_stream")
-pub fn read_stream(input: [u8], at: u32, length: u32, flate: u32,
+pub fn read_stream(input: [u8], offset: u32, flate: u32,
                    mut decoded: [u8], mut offsets: [u32]) -> u32 {
-    if offsets.len() < 3 || flate > 1 { return 0 }
+    if offsets.len() < 4 || flate > 1 { return 0 }
+    let id = visceral.resolver.Reference { object: 5, generation: 0 }
+    let entry = visceral.resolver.Entry { id, location: .InUse { offset: offset.to_u64() } }
+    let result = try visceral.resolver.load(input, entry, id, .{})
+    let .Ok(.Found { value, end, .. }) = result else { return 0 }
+    let .Some(span) = value.stream else { return 0 }
     let filter = if flate == 1 { visceral.streams.Filter.FlateDecode } else { visceral.streams.Filter.Unfiltered }
-    let result = try visceral.streams.read(input, at.to_u64(), length.to_u64(), filter, decoded.len())
-    let .Ok(stream) = result else { return 0 }
-    offsets[0] = stream.start.to_u32()
-    offsets[1] = stream.end.to_u32()
-    offsets[2] = stream.next.to_u32()
-    for i in 0u64..stream.decoded.len() { decoded[i] = stream.decoded[i] }
-    stream.decoded.len().to_u32()
+    let bytes = try visceral.streams.decode(input[span.start..span.end], filter, decoded.len())
+    let .Ok(payload) = bytes else { return 0 }
+    offsets[0] = span.start.to_u32()
+    offsets[1] = span.end.to_u32()
+    offsets[2] = span.next.to_u32()
+    offsets[3] = end.to_u32()
+    for i in 0u64..payload.len() { decoded[i] = payload[i] }
+    payload.len().to_u32()
 }
 
 // The signed-decimal lesson needs only kind, start and exclusive end.
@@ -119,7 +125,7 @@ pub fn inspect_object(input: [u8], mut output: [u8]) -> u32 {
     let nodes = Vec.filled<visceral.objects.Node>(32, .{})
     let bytes = Vec.filled<u8>(input.len(), 0)
     let at = 0u64
-    let result = try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    let result = try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Full {})
     let .Ok(parsed) = result else { return 0 }
     if nodes[0].value != .Dictionary && nodes[0].value != .Array { return 0 }
     if visceral.lexer.next_boundary(input, mut at).is_some() { return 0 }

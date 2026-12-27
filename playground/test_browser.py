@@ -135,7 +135,9 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#highlight mark")).to_have_text("9")
         self.page.fill("#source", "[6 124%gap\n7 R]")
         expect(nodes).to_have_text(["Array [0, 15)", "Integer 6 [1, 2)", "Reference 124 7 R [3, 14)"])
-        self.page.fill("#source", "<</A null/A false>>")
+        self.page.fill("#source", "[/F#31(A)<4>]")
+        expect(nodes).to_have_text(["Array [0, 13)", "Name [1, 6)", "String [6, 9)", "String [9, 12)"])
+        self.page.fill("#source", "<</A null/#41 false>>")
         expect(self.get("#objects")).to_be_hidden()
         expect(nodes).to_have_count(0)
 
@@ -328,15 +330,15 @@ class PlaygroundTests(unittest.TestCase):
     def test_stream_ranges_link_to_the_original_bytes(self):
         self.page.click("#sources summary")
         links = self.get("#sources button")
-        expect(links).to_have_text(["Unfiltered · bytes 379–422 → 44 decoded · next 433",
-                                   "FlateDecode · bytes 400–451 → 44 decoded · next 462"])
+        expect(links).to_have_text(["Unfiltered · bytes 379–422 → 44 decoded · next 433 · object ends at 440",
+                                   "FlateDecode · bytes 400–451 → 44 decoded · next 462 · object ends at 469"])
         for index, (sample, start, value) in enumerate([("file", 379, "42"), ("flate", 400, "78")]):
             links.nth(index).click()
             expect(self.get("#examples")).to_have_value(sample)
             expect(self.get("#position")).to_have_text(f"Byte {start}")
             expect(self.get("#highlight mark")).to_have_text(value)
             self.page.click('[data-view="tour"]')
-        self.inject_fault("393, 52, 1, bytes.length", "393, 52, 1, bytes.length - 1")
+        self.inject_fault("347, 1, bytes.length", "347, 1, bytes.length - 1")
         expect(self.get("#error")).to_contain_text("Blood rejected the sample stream")
         expect(self.get("#play")).to_be_disabled()
 

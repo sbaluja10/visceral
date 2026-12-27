@@ -1,0 +1,153 @@
+namespace visceral.resolver
+
+test "indexed stream decodes keys and respects indirect extent" {
+    let file = b"8 2 obj 18 endobj\n7 0 obj <</L#65ngth 8 2 R/K[(A\\n)<4f5>/F#31]>>\nstream\r\n\x00endstream\nendobj!\nendstream\nendobj%"
+    let id = Reference { object: 7, generation: 0 }
+    let index = std.Map.new<u64, Entry>()
+    index.insert(7, .{ id, location: .InUse { offset: 18 } })
+    index.insert(8, .{ id: .{ object: 8, generation: 2 }, location: .InUse { offset: 0 } })
+    let result = try load(file, index, id, .{})
+    assert result is .Ok(.Found { .. })
+    if result is .Ok(.Found { id: actual, start, body_start, body_end, end, value }) {
+        assert actual == id && start == 18 && end == 108 && body_start == 26 && body_end == 101
+        assert value.stream == .Some(.{ start: 73, end: 91, next: 101 })
+        assert std.bytes.eq(value.bytes, b"LengthKA\nOPF1")
+        assert value.nodes.len() == 8
+        assert value.nodes[0] == .{ source: .{ start: 26, end: 64 }, value: .Dictionary, next: 8 }
+        assert visceral.objects.lookup(value.nodes, value.bytes, 0, "Length") == .Some(2)
+        assert value.nodes[2].value == .Reference { object: 8, generation: 2 }
+        assert value.nodes[4].value == .Array && value.nodes[4].next == 8
+        assert value.nodes[5] == .{ source: .{ start: 46, end: 51 }, value: .Bytes(.Literal, .{ start: 7, end: 9 }), next: 6 }
+        assert value.nodes[6] == .{ source: .{ start: 51, end: 56 }, value: .Bytes(.Hex, .{ start: 9, end: 11 }), next: 7 }
+        assert value.nodes[7] == .{ source: .{ start: 56, end: 61 }, value: .Bytes(.Name, .{ start: 11, end: 13 }), next: 8 }
+    }
+}
+
+test "indexed stream both sample PDFs yield absolute spans and untouched filters" {
+    provide { std.sys.Host } {
+        let index = std.Map.new<u64, Entry>()
+        let page = reference(3, 0)?
+        let stream = reference(5, 0)?
+        index.insert(3, .{ id: page, location: .InUse { offset: 121 } })
+        index.insert(5, .{ id: stream, location: .InUse { offset: 347 } })
+        for compressed in [false, true] {
+            let name = if compressed { "hello-flate" } else { "hello" }
+            let file = std.sys.Fs.read("fixtures/synthetic/$name.pdf")?
+            let .Found { value: dictionary, end: page_end, .. } = load(file, index, page, .{})?
+                else { assert false; return }
+            assert page_end == 249 && dictionary.stream.is_none()
+            let .Some(i) = visceral.objects.lookup(dictionary.nodes, dictionary.bytes, 0, "Contents")
+                else { assert false; return }
+            assert dictionary.nodes[i].value == .Reference { object: 5, generation: 0 }
+            let source = dictionary.nodes[i].source
+            assert std.bytes.eq(file[source.start..source.end], "5 0 R")
+            let .Found { value, end, .. } = follow(file, index, stream, .{})? else { assert false; return }
+            let .Some(span) = value.stream else { assert false; return }
+            let filter = visceral.objects.lookup(value.nodes, value.bytes, 0, "Filter")
+            if compressed {
+                assert filter.is_some() && end == 469 && span == .{ start: 400, end: 452, next: 462 }
+                assert std.bytes.eq(file[span.start..span.end], visceral.samples.compressed_hello())
+            } else {
+                assert filter.is_none() && end == 440 && span == .{ start: 379, end: 423, next: 433 }
+                assert std.bytes.eq(file[span.start..span.end], visceral.samples.hello())
+            }
+        }
+    }
+}
+
+test "indexed stream repeated links share a target and aliases consume one common lookup budget" {
+    let id = reference(1, 0)?
+    let index = std.Map.new<u64, Entry>()
+    let file = "1 0 obj [2 1 R 2 1 R 1 0 R] endobj\n"
+    index.insert(1, .{ id, location: .InUse { offset: 0 } })
+    let alias = reference(2, 1)?
+    index.insert(2, .{ id: alias, location: .InUse { offset: file.len() } })
+    file.push("2 1 obj 3 0 R endobj\n")
+    let terminal = reference(3, 0)?
+    index.insert(3, .{ id: terminal, location: .InUse { offset: file.len() } })
+    file.push("3 0 obj <</Length 4 0 R>>%fake stream\nstream\nxyz\nendstream\nendobj\n")
+    index.insert(4, .{ id: reference(4, 0)?, location: .InUse { offset: file.len() } })
+    file.push("4 0 obj 3 endobj")
+    let .Found { value, .. } = follow(file, index, id, .{ hops: 1 })? else { assert false; return }
+    assert value.nodes.len() == 4 && value.nodes[3].value == .Reference { object: 1, generation: 0 }
+    for i in 1u64..3 {
+        let .Reference { object, generation } = value.nodes[i].value else { assert false; return }
+        let key = reference(object, generation.to_i64())?
+        let .Found { id: actual, value: target, .. } = follow(file, index, key, .{ hops: 3 })?
+            else { assert false; return }
+        let .Some(span) = target.stream else { assert false; return }
+        assert actual == terminal && span.length() == 3 && std.bytes.eq(file[span.start..span.end], "xyz")
+    }
+    let .Found { value: raw, .. } = load(file, index, alias, .{ hops: 1 })? else { assert false; return }
+    assert raw.nodes[0].value == .Reference { object: 3, generation: 0 }
+    assert (try follow(file, index, alias, .{ hops: 2 })) is .Err(.HopLimit)
+    assert (try load(file, index, alias, .{ hops: 0 })) is .Err(.HopLimit)
+}
+
+test "indexed stream cycles, stale generations, missing rows and invalid aliases" {
+    let id = reference(1, 0)?
+    let index = std.Map.new<u64, Entry>()
+    index.insert(1, .{ id, location: .InUse { offset: 0 } })
+    let prefix = "1 0 obj 2 1 R endobj\n"
+    assert follow(prefix, index, id, .{})? is .Null(.Absent)
+    index.insert(2, .{ id: reference(2, 1)?, location: .Free })
+    assert follow(prefix, index, id, .{})? is .Null(.Free)
+    index.insert(2, .{ id: reference(2, 2)?, location: .InUse { offset: prefix.len() } })
+    assert follow(prefix, index, id, .{})? is .Null(.Stale)
+    index.insert(2, .{ id: reference(2, 1)?, location: .InUse { offset: prefix.len() } })
+    assert (try follow("${prefix}2 1 obj 1 0 R endobj", index, id, .{})) is .Err(.Cycle)
+    assert (try follow("${prefix}2 1 obj 1 1 R endobj", index, id, .{})) is .Ok(.Null(.Stale))
+    assert (try follow("${prefix}2 1 obj 2 1 R endobj", index, id, .{})) is .Err(.Cycle)
+    let back = "${prefix}2 1 obj <</Length 1 0 R>>stream\nendstream endobj"
+    assert (try follow(back, index, id, .{})) is .Err(.Cycle)
+    assert (try follow("1 0 obj 2 1 R junk endobj", index, id, .{})) is .Err(.Resolve(.Ending))
+    assert (try load("2 0 obj null endobj", index, id, .{})) is .Err(.Resolve(.Identity))
+    let .Found { value, .. } = load("1 0 obj null endobj", index, id, .{})? else { assert false; return }
+    assert value.nodes[0].value == .Null && value.stream.is_none()
+}
+
+test "indexed stream malformed frames and lengths cannot fall back to scanning" {
+    let id = reference(1, 0)?
+    let entry = Entry { id, location: .InUse { offset: 0 } }
+    for dictionary in ["", "/Length null", "/Length -1", "/Length 1.", "/Length /Name", "/Length []"] {
+        let file = "1 0 obj <<$dictionary>>stream\nx\nendstream\nendobj"
+        assert (try load(file, entry, id, .{})) is .Err(.InvalidLength)
+    }
+    let prefix = "1 0 obj <</Length 0>>stream"
+    assert (try load("$prefix\rendstream endobj", entry, id, .{})) is .Err(.Stream(.InvalidEol))
+    assert (try load("$prefix\nx\nendstream endobj", entry, id, .{})) is .Err(.Stream(.InvalidEnd))
+    assert (try load("$prefix\nendstreamX endobj", entry, id, .{})) is .Err(.Stream(.InvalidEnd))
+    assert (try load("$prefix\nendstream endobjX", entry, id, .{})) is .Err(.Resolve(.Ending))
+    let huge = "1 0 obj <</Length 9223372036854775807>>stream\nx\nendstream endobj"
+    assert (try load(huge, entry, id, .{})) is .Err(.Stream(.Truncated))
+    let zero = "$prefix\nendstream endobj"
+    let .Found { value, .. } = load(zero, entry, id, .{ bytes: 6, nodes: 3, window: zero.len() })?
+        else { assert false; return }
+    assert value.stream is .Some(span) && span.start == span.end
+    for cut in 0u64..zero.len() {
+        assert (try load(zero, entry, id, .{ window: cut })) is .Err(_)
+    }
+}
+
+test "indexed stream byte readers reject duplicate decoded keys and honor exact capacities" {
+    let id = reference(1, 0)?
+    let entry = Entry { id, location: .InUse { offset: 0 } }
+    let bad = "1 0 obj <</Length null/L#65ngth 9>> endobj"
+    assert (try load(bad, entry, id, .{})) is .Err(.Object(.DuplicateKey))
+    for token in ["/#00", "<xx>", "/In#XY"] {
+        assert (try load("1 0 obj $token endobj", entry, id, .{})) is .Err(.Object(.Malformed))
+    }
+    for token in ["(A", "<41", "/A#"] {
+        assert (try load("1 0 obj $token", entry, id, .{})) is .Err(.Object(.Unfinished))
+    }
+    let file = "1 0 obj ["
+    for _ in 0u64..33 { file.push("<00fF41>") }
+    file.push("] endobj")
+    let .Found { value, .. } = load(file, entry, id, .{ nodes: 34, bytes: 99 })? else { assert false; return }
+    assert value.nodes.len() == 34 && value.bytes.len() == 99
+    assert std.bytes.eq(value.bytes[96..], b"\x00\xffA")
+    assert (try load(file, entry, id, .{ nodes: 33 })) is .Err(.Object(.NodesFull))
+    assert (try load(file, entry, id, .{ bytes: 98 })) is .Err(.Object(.OutputTooSmall))
+    assert (try load(file, entry, id, .{ nodes: 0 })) is .Err(.Object(.NodesFull))
+    assert (try load(file, entry, id, .{ bytes: 0 })) is .Err(.Object(.OutputTooSmall))
+}

@@ -1,0 +1,22 @@
+namespace visceral.benchmarks
+
+// Both object wrappers and bodies. Exclude the LF between them, the
+// trailing percent, and 18 opaque payload bytes skipped by the loader.
+pub fn bench_indexed_stream(mut b: std.perf.Bencher) -> u64 {
+    let file = b"8 2 obj 18 endobj\n7 0 obj <</L#65ngth 8 2 R/K[(A\\n)<4f5>/F#31]>>\nstream\r\n\x00endstream\nendobj!\nendstream\nendobj%"
+    let id = visceral.resolver.Reference { object: 7, generation: 0 }
+    let index = std.Map.new<u64, visceral.resolver.Entry>()
+    index.insert(7, .{ id, location: .InUse { offset: 18 } })
+    index.insert(8, .{ id: .{ object: 8, generation: 2 }, location: .InUse { offset: 0 } })
+    b.set_bytes_per_iter(89)
+    let total = 0u64
+    while b.step() {
+        let key = visceral.resolver.Reference { object: id.object.black_box(), generation: 0 }
+        let result = try visceral.resolver.load(file, index, key, .{})
+        let .Ok(.Found { value, end, .. }) = result else { assert false; return 0 }
+        assert value.nodes.len() == 8 && std.bytes.eq(value.bytes, b"LengthKA\nOPF1")
+        assert value.stream == .Some(.{ start: 73, end: 91, next: 101 }) && end == 108
+        total = total.wrapping_add(end + value.nodes[7].source.start)
+    }
+    total
+}

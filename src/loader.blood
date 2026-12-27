@@ -1,0 +1,157 @@
+namespace visceral.resolver
+
+@derive(Copy)
+pub struct LoadLimits {
+    pub window: u64 = std.u64.MAX,
+    pub nodes: u64 = 65536,
+    pub bytes: u64 = 1048576,
+    pub hops: u64 = 64,
+}
+
+@derive(Copy, Eq, Show)
+pub enum LoadError {
+    Resolve(Error), Object(visceral.objects.Error), Stream(visceral.streams.Error),
+    InvalidLength, MissingLength(Missing), Cycle, HopLimit,
+}
+
+@derive(Eq, Show)
+pub struct Loaded {
+    pub nodes: Vec<visceral.objects.Node>,
+    pub bytes: Vec<u8>,
+    pub stream: Option<visceral.streams.Encoded> = .None,
+}
+
+// Grow only after the assembler exhausts a buffer. A large encoded
+// payload or a large remaining file must not size the object allocation.
+priv fn read_value(input: [u8], mut at: u64, limits: LoadLimits) -> Loaded fails { LoadError } {
+    let room = input.len() - at
+    let max_nodes = std.num.min(limits.nodes, room)
+    let max_bytes = std.num.min(limits.bytes, room)
+    let nodes = Vec.filled<visceral.objects.Node>(std.num.min(max_nodes, 16), .{})
+    let bytes = Vec.filled<u8>(std.num.min(max_bytes, 64), 0)
+    loop {
+        match try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Full {}) {
+            .Ok(parsed) => {
+                nodes.truncate(parsed.count)
+                bytes.truncate(parsed.written)
+                return Loaded { nodes, bytes }
+            },
+            .Err(.NodesFull) => {
+                if nodes.len() == max_nodes { fail .Object(.NodesFull) }
+                nodes = Vec.filled<visceral.objects.Node>(std.num.min(max_nodes, nodes.len() * 2), .{})
+            },
+            .Err(.OutputTooSmall) => {
+                if bytes.len() == max_bytes { fail .Object(.OutputTooSmall) }
+                bytes = Vec.filled<u8>(std.num.min(max_bytes, bytes.len() * 2), 0)
+            },
+            .Err(e) => fail .Object(e),
+        }
+    }
+}
+
+// One linear path per request. No set allocation for a direct object.
+priv struct Path { first: Reference, more: Set<Reference>, hops: u64 }
+
+priv fn advance(mut path: Path, object: i64, generation: u16) -> Reference fails { LoadError } {
+    let id = Reference { object: object.to_u64(), generation: generation.to_u64() }
+    if id == path.first || path.more.contains(id) { fail .Cycle }
+    if path.more.len() >= path.hops - 1 { fail .HopLimit }
+    path.more.insert(id)
+    id
+}
+
+// An indirect length can itself point at another object. It can never
+// require opening a second stream or decoding a string.
+@derive(Copy)
+priv struct LengthReader {}
+
+impl BodyReader<visceral.objects.Value> for LengthReader {
+    fn read(_reader: Self, input: [u8]) -> Body<visceral.objects.Value> fails { Error } {
+        let at = 0u64
+        let nodes: [visceral.objects.Node; 1] = [visceral.objects.Node {}]
+        let bytes: Vec<u8> = []
+        let .Ok(_) = try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+            else { fail .Body }
+        Body { value: nodes[0].value, length: at }
+    }
+}
+
+priv fn stream_length<I: Index>(file: [u8], index: I, loaded: Loaded, mut path: Path, window: u64)
+    -> u64 fails { LoadError } {
+    let .Some(i) = visceral.objects.lookup(loaded.nodes, loaded.bytes, 0, "Length") else { fail .InvalidLength }
+    let value = loaded.nodes[i].value
+    loop {
+        match value {
+            .Number(.Integer(n)) => {
+                if n < 0 { fail .InvalidLength }
+                return n.to_u64()
+            },
+            .Reference { object, generation } => {
+                let id = advance(mut path, object, generation)?
+                value = match try resolve(file, index, id, LengthReader {}, window) {
+                    .Ok(.Found { value: next, .. }) => next,
+                    .Ok(.Null(reason)) => fail .MissingLength(reason),
+                    .Err(e) => fail .Resolve(e),
+                }
+            },
+            _ => fail .InvalidLength,
+        }
+    }
+}
+
+priv fn read_indexed<I: Index>(file: [u8], index: I, first: Reference, limits: LoadLimits, chase: bool)
+    -> Resolution<Loaded> fails { LoadError } {
+    if limits.hops == 0 { fail .HopLimit }
+    let path = Path { first, more: Set.new<Reference>(), hops: limits.hops }
+    let id = first
+    loop {
+        let window = match try open_body(file, index, id, limits.window) {
+            .Ok(.Body(w)) => w,
+            .Ok(.Null(reason)) => return .Null(reason),
+            .Err(e) => fail .Resolve(e),
+        }
+        let input = file[..window.limit]
+        let at = window.start
+        let value = read_value(input, mut at, limits)?
+        let root = value.nodes[0].value
+        if root == .Dictionary {
+            let look = at
+            if visceral.lexer.next_boundary(input, mut look) is .Some(word) {
+                if std.bytes.eq(input[word.start..look], "stream") {
+                    let length = stream_length(file, index, value, mut path, limits.window)?
+                    let span = match try visceral.streams.frame(input, word.start, length) {
+                        .Ok(range) => range,
+                        .Err(e) => fail .Stream(e),
+                    }
+                    value.stream = .Some(span)
+                    at = span.next
+                }
+            }
+        }
+        let body = Body { value: move value, length: at - window.start }
+        let found = match try close_body(file, id, window, move body) {
+            .Ok(result) => move result,
+            .Err(e) => fail .Resolve(e),
+        }
+        // Validate the entire wrapper even for an intermediate alias.
+        if chase && root is .Reference { object, generation } {
+            id = advance(mut path, object, generation)?
+            continue
+        }
+        return move found
+    }
+}
+
+/// Load one indexed object. Nested references and root aliases remain
+/// intact. Only a stream's /Length is resolved automatically.
+pub fn load<I: Index>(file: [u8], index: I, id: Reference, limits: LoadLimits)
+    -> Resolution<Loaded> fails { LoadError } {
+    read_indexed(file, index, id, limits, false)?
+}
+
+/// Follow root aliases to their terminal object, sharing the path and
+/// lookup budget with any indirect /Length. Returns the terminal identity.
+pub fn follow<I: Index>(file: [u8], index: I, id: Reference, limits: LoadLimits)
+    -> Resolution<Loaded> fails { LoadError } {
+    read_indexed(file, index, id, limits, true)?
+}

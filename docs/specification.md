@@ -15,6 +15,7 @@
 | 7.3.6, 9.4.3 [TJ arrays](#tj-arrays) | [Order, spans, precision, failures and capacity](../tests/specification/tj_tests.blood) | [Up to three elements](../tests/verification/tj_model_tests.blood) | [936 calls with supplied strings](../tests/verification/README.md#tj-array-refinement) |
 | 7.3.6–7, 7.3.9–10 [Dictionaries and references](#dictionaries-and-references) | [Heterogeneous arrays, keys, nulls, identities, truncation and limits](../tests/specification/object_tests.blood) | [Two entries and a numeric array](../tests/verification/object_model_tests.blood) | [216 calls](../tests/verification/README.md#object-refinement) |
 | 7.3.8 [Streams](#bounded-streams) | [Two files, binary data, offsets and malformed framing](../tests/specification/stream_tests.blood) | Encoded extent and decoded budget | [576 complete calls](../tests/verification/README.md#stream-refinement) |
+| 7.3.4–10, 7.5.4 [Indexed objects](indexed-objects.md) | [Decoded trees, aliases and bounded streams](../tests/specification/loader_tests.blood) | [Length sources and markers](../tests/verification/loader_model_tests.blood) | [160 calls](../tests/verification/README.md#indexed-stream-refinement) |
 | 7.3.9–10, 7.5.4 [Indirect objects](#indirect-objects) | [Identity, spans, undefined references, cycles and limits](../tests/specification/resolver_tests.blood) | [Indexed lookup](../tests/verification/resolver_tests.blood) | [480 numeric lookups](../tests/verification/README.md#resolver-refinement) |
 | 7.4.3 [ASCII85Decode](#ascii85decode) | [Groups, budgets, markers, exhaustive pairs and composition](../tests/specification/ascii85_tests.blood) | [Single groups](../tests/verification/ascii85_tests.blood) | [2,425 bounded calls](../tests/verification/ascii85_refinement_tests.blood) |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | [Four short zlib members](../tests/verification/stream_refinement_tests.blood), no DEFLATE proof |
@@ -243,7 +244,8 @@ For example, `>>stream\r\n\x00\nendstream\n%X\r\nendstream\nendobj` at offset 2 
 | `Flate(error)` | Blood's zlib error, including malformed data, invalid checksum or block limit |
 
 Framing is checked first. Failure returns no bytes or next cursor. Use `.Unfiltered` for raw bytes or `.FlateDecode` for exactly one zlib member with default parameters (§7.4.4).
-The caller must resolve the dictionary, exclude external streams and handle encryption before calling. No reference lookup, predictors or filter chains are implemented.
+The caller must resolve the dictionary, exclude external streams and handle encryption before calling.
+[Indexed object loading](indexed-objects.md) supplies a framed byte range and dictionary. Predictors and filter chains are outside this reader.
 The output limit is per call. It bounds the decoded length and does not account for decoder workspace or other objects.
 
 ## Dictionaries and references
@@ -286,7 +288,9 @@ The `Reader` contract accepts the original input, type, opener offset and a boun
 It must validate one byte token, returning its absolute end and decoded length. The assembler checks
 progress, bounds and delimiter handoff. It trusts the supplied decoding and matching of nested literals.
 `Bare {}` accepts unescaped names and returns `Unavailable` for escapes, literals and hex strings.
-Linking the full lexical readers is pending. Tests inject decoded tokens independently of those readers.
+[`Full {}`](../src/object_reader.blood) links the name, literal and hex readers. It preserves unfinished
+input and capacity failures and reports invalid syntax as `Malformed`. The assembler tests also inject
+decoded tokens independently of those readers.
 
 Local limits are 64 simultaneously open containers and 4,095 entries per dictionary. Caller slices bound
 the total node count (including keys) and decoded bytes. The iterative reader uses unfinished nodes to

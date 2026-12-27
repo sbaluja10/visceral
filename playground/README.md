@@ -29,9 +29,11 @@ offset and decoded count in two 32-bit fields and collapses errors to zero for t
 The lesson checks agreement before playback.
 
 Expand **Inspect the two source streams** below the instructions. Select a range to open the raw file at its first encoded byte.
-The [worker](engine.js) supplies known object 5 offsets and dictionary values from both samples to the [Blood reader](../src/streams.blood).
+The [worker](engine.js) supplies the known object 5 index offset and filter for each sample.
+The [Blood loader](../src/loader.blood) parses the dictionary and length, checks the stream and object
+endings, and passes the encoded range to the [decoder](../src/streams.blood).
 It verifies that the 44 unfiltered bytes and 52 compressed bytes decode to the same 44-byte greeting.
-The lesson uses the Flate result. Encoded ranges and next cursors come from Blood. The [stream bridge](bridge/web.blood)
+The lesson uses the Flate result. Encoded ranges and exclusive stream and object ends come from Blood. The [stream bridge](bridge/web.blood)
 is specific to these nonempty samples and treats zero output as a failed read. The native API also accepts empty results.
 
 The page preview is a pre-rendered detail from hello.pdf. The [lesson](tour.js) explains the meanings of its five commands.
@@ -155,7 +157,7 @@ Selecting another example or opening a file closes the preview. The race's PDF e
 Choose **Dictionary and reference** in **Inspect bytes**. Blood reads the editable object and
 returns each node's type and half-open source range. Select a range to jump to its first byte.
 Try changing `9 2 R` to `9 2` to see two integers. This view appears for one complete dictionary
-or array up to 255 input bytes and 32 nodes, using [unescaped names](../docs/specification.md#dictionaries-and-references).
+or array up to 255 input bytes and 32 nodes, using the [full byte readers](../src/object_reader.blood). Try `[/F#31(A)<4>]`.
 Unsupported syntax or larger inputs still get byte classification. The view never resolves references.
 
 ## Test the page
