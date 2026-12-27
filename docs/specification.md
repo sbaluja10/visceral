@@ -5,6 +5,7 @@
 | Clause | Concrete examples or tests | Finite model | Parser refinement |
 | --- | --- | --- | --- |
 | 7.2.2 Tables 1–2, character classes | [All 256 bytes](../tests/specification/byte_class_tests.blood) | Lexical boundaries from a gap | [Proved for all three predicates](../tests/verification/byte_class_tests.blood) |
+| 7.2.2, 7.3.3–5, [plain tokens](#plain-tokens) | [Greeting, adjacent delimiters, binary separators and rejected inputs](../tests/specification/plain_tests.blood) | Plain token grammar | [Transition and EOF checks](../tests/verification/plain_refinement_tests.blood) |
 | 7.2.2–3 Token boundaries and comments | All six whitespace bytes in one stream, adjacent delimiters, CR after comment | Lexical boundaries | Pending |
 | 7.3.3 Numbers | Signed integers, decimals | Only an operand category | Pending |
 | 7.3.4.2 Literal strings | Nested, escaped, continued, octal, [unescaped CRLF](../tests/specification/literal_tests.blood), operator as data | Literal strings | Pending |
@@ -28,7 +29,28 @@ The [lexer](../src/byte_class.blood) accepts one unsigned byte at a time. Exactl
 | `is_delimiter` | `( ) < > [ ] { } / %` | 10 |
 | `is_regular` | All others, including vertical tab and bytes 0x80–0xff | 240 |
 
-Context determines what the byte means. For example, `%` starts a comment in outer syntax and is data inside `(50%)`. The predicates classify the byte alone. A future tokenizer must keep track of that context.
+Context determines what the byte means. For example, `%` starts a comment in outer syntax and is data inside `(50%)`. The predicates classify the byte alone.
+
+## Plain tokens
+
+The [plain scanner](../src/plain.blood) accepts a restricted grammar for uncompressed content that has already been located. It emits one mark per input byte. The marks preserve source ranges without copying or interpreting values.
+
+| Mark | Meaning |
+| --- | --- |
+| `w` | Start of an ASCII letter sequence, such as `BT`. No operator lookup occurs. |
+| `n` | Slash starting a name containing zero or more ASCII letters or digits. |
+| `i` | Start of an unsigned sequence of decimal digits. No integer conversion or range check occurs. |
+| `s` | Opening parenthesis of a literal string containing printable ASCII except parentheses and backslash. |
+| `+` | Continuation of a token, including spaces in strings and the closing parenthesis. |
+| Space | One of the six PDF whitespace bytes outside a string. |
+
+An opening parenthesis or slash can follow another token without whitespace. A closing parenthesis ends the string immediately.
+Mixed regular runs like `1a`, comments, escapes, nesting, arrays, signed numbers and decimals are outside this grammar.
+`scan_plain` returns false on unsupported input, an unterminated string or a short output buffer. Discard all marks on failure.
+Rejection here makes no claim about validity under the full PDF standard.
+
+The [finite proof](../tests/verification/README.md#plain-token-refinement) checks each byte transition and EOF decision.
+The [mutation test](../tests/fuzz/plain_tests.blood) also exercises truncation, output bounds and untouched guard bytes.
 
 ## Reference checks
 

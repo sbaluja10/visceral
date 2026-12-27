@@ -169,7 +169,7 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
 
 /* The guided tour pairs the sample page with its five lines of source. */
 .tour { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(28px, 5vw, 78px); margin: 48px auto 26px; align-items: stretch }
-.sample { box-shadow: 0 12px 24px #44302a0a, 0 2px 3px #36211c08 }
+.sample { display: flex; flex-direction: column; box-shadow: 0 12px 24px #44302a0a, 0 2px 3px #36211c08 }
 .sample .bar { min-height: 50px; padding-block: 11px }
 .sample .bar > svg { color: var(--red) }
 #download { display: flex; color: var(--muted); padding: 4px; border-radius: 6px }
@@ -182,9 +182,7 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
 .pin .marker::after { content: ""; position: absolute; left: -5px; bottom: 0; width: 8px; height: 8px; background: var(--red); border-radius: 50% }
 .reveal .marker { background: #ffcf5a66; mix-blend-mode: multiply }
 .space .marker { left: 39.5%; width: 2.6%; background: #ffc5519c; border-bottom: 2px solid #cf8129; border-radius: 0 }
-.sample { display: flex; flex-direction: column }
-.stream { flex-grow: 1 }
-.stream { background: #222329; padding: 22px 0; color: #fbf9f6 }
+.stream { flex-grow: 1; background: #222329; padding: 22px 0; color: #fbf9f6 }
 .streamHeader { display: flex; justify-content: space-between; align-items: center; color: #c6c5ce; font-size: 13px; padding: 0 26px 15px }
 #byteCount { font: 12px var(--mono); color: #acaab2 }
 #code { font: 16px/2.23 var(--mono); white-space: pre }

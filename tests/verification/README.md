@@ -1,6 +1,6 @@
 # Formal verification
 
-**Five finite models have safety and liveness proofs. Only the three byte classification functions have an implementation proof.**
+**Six finite models have safety and liveness proofs. Implementation proofs cover the three byte classification functions and the plain scanner's byte and EOF decisions.**
 
 The models take their rules from [ISO 32000-1:2008, PDF 1.7](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf). They share no parser code, example outputs, pypdf calls or input files with the other tests. They answer a narrow question. Given these states, possible inputs and rules, can any reachable state or infinite execution break a stated property?
 
@@ -22,13 +22,14 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | Model | ISO 32000-1 clauses | Reachable states | Transitions | Implementation refinement |
 | --- | --- | ---: | ---: | --- |
 | [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | [Byte classes only](#byte-classification-refinement) |
+| [Plain tokens](plain_model_tests.blood) | 7.2.2, 7.3.3–5 | 7 | 1,287 | [Byte transition and EOF](#plain-token-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **7,645** | **14,318** | |
+| **Model totals** | | **7,652** | **15,605** | |
 
-These are five separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are six separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -37,6 +38,21 @@ The [refinement test](byte_class_tests.blood) calls the [three real predicates](
 For each byte, `Spec.try_refine_out` compares those bits with one independent lexical model step starting between tokens. Remaining in a gap without emitting a delimiter means whitespace. A delimiter handoff or entry into comment mode means a delimiter, including `%`. Entering a word means a regular byte. Exploration and refinement must both pass `assert_proved()`. The reported time includes both phases and excludes fault injection.
 
 This covers the entire single-byte domain. It establishes no result about scanning sequences, skipping comments, or interpreting bytes inside strings or streams. Each call must return for the check to complete. Blood cannot prove that an arbitrary implementation call terminates.
+
+## Plain token refinement
+
+The [independent grammar](plain_model_tests.blood) defines the [restricted language](../../docs/specification.md#plain-tokens)
+using character sets. Five active states represent gaps, words, names, digits and quoted text. Each admits all 256 bytes and EOF.
+The two terminal states each have an idle self-loop, giving 5 × 257 + 2 edges. No cleanup step is needed.
+Invariants check boundaries, continuation, string integrity, rejection and closure at EOF. Strong fairness for EOF models a finite source.
+The [second traversal](crosscheck_tests.blood) independently checks the five EOF requests and terminal states.
+
+The [refinement](plain_refinement_tests.blood) drives the real `plain_step` and `plain_complete` on this exact graph,
+with zero stuttering. Snapshots hold the concrete scanner state and completion flag. EOF success discards the prior mode.
+Each mark is an edge result. A deliberate adapter fault treats a space inside a string as a separator.
+The checks cover all reachable byte decisions in this subset. They assume each function returns and omit accumulated bytes,
+indexes and buffers. Concrete tests and fuzzing check the slice loop. This proof excludes the Wasm wrapper, JavaScript,
+operator semantics and unrestricted PDF syntax.
 
 ## Proof rules
 
@@ -96,6 +112,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
+| Plain reader splits a space inside a string | opening parenthesis, space | `mark` / `conform.output` |
 | Comment ends on space | percent, space | `ignore-comment-body` |
 | Cleanup resumes a comment | percent, CR, release | `release-preserves-state` |
 | Remove the finite-source assumption | repeat NUL and release from the root | liveness, a repeating cycle |

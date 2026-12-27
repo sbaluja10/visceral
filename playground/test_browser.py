@@ -149,6 +149,46 @@ class PlaygroundTests(unittest.TestCase):
             self.assertTrue(points[-1].startswith("900,"))
         expect(self.get("#clock")).to_have_text("0.0s")
 
+    def test_tokenizers_agree_across_the_byte_domain(self):
+        # Exercise both readers on the same bytes from each active lexical
+        # context, checking rejection as well as every successful mark.
+        cases = self.page.evaluate("""async () => {
+          const driver = `
+            self.onmessage = ({data}) => {
+              load(data);
+              let cases = 0;
+              for (const prefix of ["", "BT", "/F", "18", "("]) {
+                for (let byte = 0; byte < 256; byte++) {
+                  for (const suffix of ["", ")"]) {
+                    const text = prefix + String.fromCharCode(byte) + suffix;
+                    const input = Uint8Array.from(text, ch => ch.charCodeAt(0));
+                    const batch = buffers(input, 1, false);
+                    const out = new Uint8Array(input.length);
+                    const ok = batch.scan();
+                    if (ok !== scanJS(input, out, input.length)) throw Error("Acceptance mismatch " + input);
+                    if (ok) checkEqual(batch.output, out);
+                    batch.release();
+                    cases++;
+                  }
+                }
+              }
+              self.postMessage(cases);
+            };`;
+          const url = URL.createObjectURL(new Blob([$("engine").textContent, driver],
+              {type: "text/javascript"}));
+          const worker = new Worker(url);
+          URL.revokeObjectURL(url);
+          try {
+            return await new Promise((resolve, reject) => {
+              setTimeout(() => reject(new Error("Token comparisons timed out")), 10000);
+              worker.onerror = e => reject(new Error(e.message));
+              worker.onmessage = e => resolve(e.data);
+              worker.postMessage(decode(wasm));
+            });
+          } finally { worker.terminate(); }
+        }""")
+        self.assertEqual(cases, 5 * 256 * 2)
+
     def test_cancel_and_restart(self):
         self.page.click('[data-view="race"]')
         self.page.click("#start")

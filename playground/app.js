@@ -167,7 +167,7 @@ function show(modeName) {
     $(id).hidden = id !== mode;
   });
   $("scope").textContent = {
-    tour: "Sample PDF · Page detail from hello.pdf",
+    tour: "Sample PDF · 624 bytes",
     race: "Tokenization only · 44 bytes per copy",
     explore: "Raw byte classes · ISO 32000-1 §7.2.2",
   }[mode];

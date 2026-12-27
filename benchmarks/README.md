@@ -4,7 +4,7 @@ Run benchmarks from the repository root on a quiet machine with the same compile
 
 | Command | Workload |
 | --- | --- |
-| `make bench` | Blood byte classifiers and the standard library zlib decoder. |
+| `make bench` | Blood byte classifiers, plain token scanner and standard library zlib decoder. |
 | `make compare BASE=HEAD` | Native benchmarks from a trusted Git revision and the working tree. |
 | `make bench-reference PYTHON=.venv/bin/python` | pypdf on the decoded stream and both complete PDF files. |
 
@@ -17,6 +17,11 @@ The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decod
 The [comparison script](compare.py) needs Python 3.12 or later. It exports the base using `git archive`, leaves the checkout alone, uses one Blood worker and samples each native benchmark 30 times. It reports changes in median time and allocations. The full report in `.benchmarks/comparison.json` also contains p95, throughput, heap traffic, peak memory, sample times and revision information. A new benchmark or changed input size is listed separately. Check that equal-sized inputs still describe the same work.
 
 Treat 5% and 10% slowdowns as provisional thresholds for rerunning and investigating, respectively. Review sustained regressions and allocation increases. Hosted CI checks benchmark execution only. The tiny fixtures establish repeatability, with no claim about throughput on a collection of real documents.
+
+The [plain token benchmark](features/plain.blood) scans the same 44-byte greeting into a preallocated output buffer.
+Each iteration starts between tokens, checks success and consumes the mark for the opening parenthesis.
+The [browser race](../playground/README.md#live-race) measures two workers contending for CPU on one device.
+Use the native comparison above for changes between commits.
 
 ## Adding workloads
 
