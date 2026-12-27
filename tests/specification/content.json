@@ -90,6 +90,19 @@
     "expect": [["Tf", ["/F1", 18]]]
   },
   {
+    "id": "font-switch",
+    "clause": "9.4.3",
+    "stream": "BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET",
+    "expect": [
+      ["BT", []],
+      ["Tf", ["/East", 11]],
+      ["TJ", [[{"bytes": "8140"}, -350, {"bytes": "217e"}]]],
+      ["Tf", ["/West", 9]],
+      ["Tj", [{"bytes": "21"}]],
+      ["ET", []]
+    ]
+  },
+  {
     "id": "mixed-text-array",
     "clause": "7.3.6",
     "stream": "[(A) -120 <42>] TJ",

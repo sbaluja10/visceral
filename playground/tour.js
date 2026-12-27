@@ -230,3 +230,28 @@ document.addEventListener("visibilitychange", () => {
     if (raceRunning) cancelRace("Race stopped when the tab became hidden. Run again to compare.");
   }
 });
+
+function showExtraction(rows) {
+  const source = new TextDecoder("ascii").decode(decode(samples.fontStream));
+  const buttons = $("fontPieces");
+  let result = "";
+  for (let i = 0; i < rows.length; i += 6) {
+    const [start, end, font, size] = rows.slice(i, i + 4);
+    const values = Array.from(rows.slice(i + 4, i + 4 + size));
+    const text = String.fromCodePoint(...values);
+    result += text;
+    const button = element("button", "quiet", text === " " ? "Space" : text || "Position");
+    button.onclick = () => {
+      for (const b of buttons.children) b.setAttribute("aria-pressed", b === button);
+      $("fontStream").replaceChildren(source.slice(0, start), element("mark", "", source.slice(start, end)),
+                                      source.slice(end));
+      const points = values.map(n => "U+" + n.toString(16).toUpperCase().padStart(4, "0"));
+      const label = size ? (font === 1 ? "/East" : "/West") + " · " + points.join(" ")
+                         : "Position adjustment · no text";
+      $("fontDetail").textContent = label + " · Bytes [" + start + ", " + end + ")";
+    };
+    buttons.append(button);
+  }
+  $("fontText").textContent = result;
+  buttons.children[2].click();
+}

@@ -15,6 +15,7 @@
 | 7.3.8 Streams | Pinned lengths, filters and encoded bytes in two one-page files | Encoded extent and decoded budget | Pending |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | Pending |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
+| 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
 The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. File-level cross-reference parsing, object resolution, font interpretation and rendering remain outside this suite.
@@ -127,9 +128,52 @@ The assembler does no tokenization, string decoding, array validation, compatibi
 resource lookup, graphics-state restoration or rendering. [Fuzz cases](../tests/fuzz/instruction_tests.blood)
 vary keyword offsets, lengths and bytes independently of the finite proof.
 
+## Unicode extraction
+
+[Blood extraction](../src/extraction.blood) implements the mapping step in ISO 32000-1 §§9.4.3 and 9.10.2.
+Call `visceral.extraction.extract(bytes, pieces, fonts, limits)` on validated text runs in the desired order.
+Supply the following inputs.
+
+- `bytes` is a pool of decoded string bytes. Keep it with the result to recover the original codes.
+- Each `Piece` identifies a page, text object, run and resolved font. The IDs are opaque. Resolve names
+  in their resource context before assigning IDs. Preserve that context across font and graphics state changes.
+  `source` is a half-open byte range in the caller's content stream. Retain the stream identity with the run.
+- Each `Code` span indexes exactly one code in the pool, including any leading zeros. The caller decodes string
+  syntax and segments by font encoding (single bytes for simple fonts, the encoding CMap for composite fonts).
+  Source spellings can be longer than codes, for example with hex or octal escapes. Reused pool spans are legal.
+  Pass numeric `TJ` members as `Adjustment` and empty strings as `EmptyString`.
+- Implement `FontMap.lookup(font, code)` for complete code bytes. The provider handles §9.10.2 priority,
+  including ToUnicode and any applicable simple-font or CID mappings. It must return deterministic results
+  and bound its own work and allocations. See the [optional ToUnicode check](../tests/integration/README.md).
+
+Success consumes every piece. Each record preserves its input and indexes a half-open range of Unicode
+**scalars** in the concatenated result. `Mapped` preserves the sequence exactly, even when empty.
+`MissingMap` means no provider mapping for the font, `OutsideCodespace` a code outside the supplied map,
+and `Unmapped` an in-range miss. These outcomes emit no text and processing continues. Adjustments and
+empty strings have their own zero-length records. There is no fallback byte encoding or silent substitution.
+
+Visceral's local limits apply per call. A batch over the piece cap fails first at index `limits.pieces`.
+Otherwise errors identify the first offending piece (zero based), with no partial result. Source spans must
+be ordered and nonempty except that an empty string may have zero width. The caller validates their relation
+to the source. Code spans must be in bounds and 1–4 bytes. For mapped values the remaining scalar budget is
+checked before rejecting surrogates or values above U+10FFFF. Choose caps appropriate to available memory.
+The extractor uses linear time and space in pieces and emitted scalars, plus provider costs.
+
+Only explicitly mapped spaces appear. Run, text object and page changes add no separators. This stage does
+not sort, normalize, apply bidirectional reordering or replace marked content with `ActualText`. Spatial
+reading order and inferred word or line breaks require a separate pass with text and graphics matrices,
+glyph advances, writing mode, positioning adjustments and layout or structure information.
+
+The original, redistributable [font-switch fragment](../tests/specification/content.json) uses decoded
+strings `8140`, `217e` and `21`. With the [synthetic maps](../tests/specification/extraction_tests.blood),
+`8140` yields 山, the adjustment yields nothing, and the two fonts map `21` to `fi` and 🚲 respectively.
+The explicit space comes from `7e`. Five pieces yield `山fi 🚲` (UTF-8 `e5b1b1666920f09f9ab2`).
+The [reference check](../tests/differential/reference.py) combines pypdf's operand bytes with independently
+specified boundaries and UTF-16BE destinations decoded by Python.
+
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 17 streams. Sixteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
+The [reference suite](../tests/differential/reference.py) checks 18 streams. Seventeen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
 
 The `numeric-objects` stream is a hand-written synthetic drawing fragment using the numeric spellings from §7.3.3 examples 1 and 2. It contains no copied PDF pages or assets and may be redistributed with the tests. The JSON comparison distinguishes `4.0` from `4`. The [Blood cases](../tests/specification/number_tests.blood) separately check precision and range beyond this example, all 256 possible bytes before and after `7`, and the two example formats that §7.3.3 excludes. [Generated cases](../tests/fuzz/number_tests.blood) vary the sign, decimal point and zero padding, append a forbidden suffix and probe both signed limits with 19 and 20 digits.
 

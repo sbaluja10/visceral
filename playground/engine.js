@@ -93,6 +93,21 @@ function read(bytes, lesson = false) {
   }
 }
 
+// Fixed lesson ABI. Five rows of six u32s followed by the decoded input.
+// Build a fresh view after extraction because allocating can grow memory.
+function extractSample(codes) {
+  const size = 120 + codes.length;
+  const p = api.blood_alloc(size, 16) >>> 0;
+  if (!p) throw new Error("Couldn't allocate the extraction sample.");
+  try {
+    new Uint8Array(api.memory.buffer, p + 120, codes.length).set(codes);
+    if (api.extract_sample(p + 120, codes.length, p, 30) !== 5) throw new Error("Incomplete extraction.");
+    return new Uint32Array(api.memory.buffer, p, 30).slice();
+  } finally {
+    api.blood_free(p, size);
+  }
+}
+
 const now = () => performance.timeOrigin + performance.now();
 let runner, expected, copies, run;
 
@@ -139,7 +154,7 @@ self.onmessage = async ({ data }) => {
       const other = new Uint8Array(bytes.length);
       if (!scanJS(bytes, other, bytes.length)) throw new Error("Reference rejected the example.");
       checkEqual(marks, other);
-      self.postMessage({ action, marks, offsets, classes: read(bytes) });
+      self.postMessage({ action, marks, offsets, classes: read(bytes), rows: extractSample(data.codes) });
     } else if (action === "prepare") {
       prepare(data);
     } else if (action === "go") {

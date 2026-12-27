@@ -72,7 +72,13 @@ def samples():
     stream = pdf[379:423]
     if stream != inputs["hello"] or len(pdf) != 624:
         raise ValueError("Review hello.pdf, its page preview and the walkthrough together")
+    # Fixed string spans for the second lesson. Only the input goes into
+    # the page. Blood supplies every output scalar and source range.
+    font_stream = inputs["font-switch"]
+    codes = bytes.fromhex((font_stream[17:21] + font_stream[29:34]).decode("ascii")) + font_stream[52:53]
     return {
+        "fontStream": encode(font_stream),
+        "fontCodes": encode(codes),
         "hello": encode(stream),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),

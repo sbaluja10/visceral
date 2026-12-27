@@ -27,6 +27,11 @@ Use the native comparison above for changes between commits.
 the five operators and a checksum of keyword and operand offsets. Throughput counts only the ten
 keyword bytes read by the assembler. Tokenization and operand validation happen outside this workload.
 
+The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
+code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
+the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.
+Run it with `blood --frozen bench -k bench_extraction`. No whole-document extraction path exists yet.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

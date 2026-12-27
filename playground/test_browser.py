@@ -98,6 +98,20 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("16 KiB")
         expect(self.get(".cell")).to_have_count(0)
 
+    def test_extraction_tracks_font_and_source(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.assertEqual(self.get("#fontText").text_content(), "山fi 🚲")
+        buttons = self.get("#fontPieces button")
+        expect(buttons).to_have_text(["山", "Position", "fi", "Space", "🚲"])
+        for i, (source, detail) in enumerate([
+            ("8140", "/East · U+5C71"), ("-350", "Position adjustment"),
+            ("21", "/East · U+0066 U+0069"), ("7E", "/East · U+0020"), ("!", "/West · U+1F6B2"),
+        ]):
+            buttons.nth(i).click()
+            expect(self.get("#fontStream mark")).to_have_text(source)
+            expect(self.get("#fontDetail")).to_contain_text(detail)
+            self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_guided_playback_on_small_screen(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         expect(self.get("#headline")).to_have_text("How a PDF says hello")

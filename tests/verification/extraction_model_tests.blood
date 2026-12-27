@@ -1,0 +1,128 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§9.4.3, 9.10.2. Two presegmented inputs per transaction.
+// A second font reuses Narrow's byte. Wide adds a leading zero.
+@derive(Copy, Eq, Hash, Show)
+pub enum Symbol { Gap, Narrow, OtherFont, Wide, Empty, Missing, Outside, Unknown, Invalid }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum TextAction { Extract(Symbol, Symbol, u64), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum Emission { Adjustment, Pair, Supplementary, Space, Zero, Missing, Outside, Unknown, Surrogate }
+
+@derive(Copy, Eq, Hash)
+pub enum Answer { Success(Emission, Emission), Limit(u64), Invalid(u64) }
+
+@derive(Copy, Eq, Hash)
+pub enum Transaction { Ready, Done(TextAction, Answer) }
+
+@derive(Copy)
+pub struct Extraction { infer_space: bool = false }
+
+priv fn transactions(mut out: Vec<TextAction>) {
+    let alphabet: Vec<Symbol> = [.Gap, .Narrow, .OtherFont, .Wide, .Empty, .Missing, .Outside, .Unknown, .Invalid]
+    for a in alphabet {
+        for b in alphabet {
+            for n in 0u64..=4u64 { out.push(.Extract(a, b, n)) }
+        }
+    }
+}
+
+priv fn emit(m: Extraction, code: Symbol) -> Emission {
+    match code {
+        .Gap => if m.infer_space { .Space } else { .Adjustment },
+        .Narrow => .Pair,
+        .OtherFont => .Supplementary,
+        .Wide => .Space,
+        .Empty => .Zero,
+        .Missing => .Missing,
+        .Outside => .Outside,
+        .Unknown => .Unknown,
+        .Invalid => .Surrogate,
+    }
+}
+
+priv fn length(e: Emission) -> u64 {
+    match e {
+        .Pair => 2,
+        .Supplementary | .Space | .Surrogate => 1,
+        _ => 0,
+    }
+}
+
+// Atomic failure at the first piece whose destination cannot be accepted.
+priv fn answer(m: Extraction, a: Symbol, b: Symbol, n: u64) -> Answer {
+    let x = emit(m, a)
+    let y = emit(m, b)
+    if length(x) > n { return .Limit(0) }
+    if x == .Surrogate { return .Invalid(0) }
+    if length(x) + length(y) > n { return .Limit(1) }
+    if y == .Surrogate { return .Invalid(1) }
+    .Success(x, y)
+}
+
+// Check the outcome in reverse, independently of the transition's cost
+// calculation. Empty destinations and each kind of missing answer differ.
+priv fn origin(e: Emission) -> Symbol {
+    match e {
+        .Adjustment => .Gap, .Pair => .Narrow, .Supplementary => .OtherFont, .Space => .Wide,
+        .Zero => .Empty, .Missing => .Missing, .Outside => .Outside, .Unknown => .Unknown,
+        .Surrogate => .Invalid,
+    }
+}
+
+impl verify.Model<Transaction, TextAction> for Extraction {
+    fn init(_m: Self, mut out: Vec<Transaction>) { out.push(.Ready) }
+    fn actions(_m: Self, s: Transaction, mut out: Vec<TextAction>) {
+        if s == .Ready { transactions(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: Transaction, action: TextAction) -> Option<Transaction> {
+        if action is .Extract(a, b, n) { return .Some(.Done(action, answer(m, a, b, n))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: Transaction, mut broken: Vec<verify.FailureId>) {
+        let .Done(.Extract(a, b, n), result) = s else { return }
+        let remaining = n
+        let i = 0u64
+        for code in [a, b] {
+            let cost = if code == .Narrow { 2u64 }
+                       else if code is .OtherFont | .Wide | .Invalid { 1u64 } else { 0u64 }
+            if remaining < cost {
+                obligation(result == .Limit(i), "text-limit", mut broken)
+                return
+            }
+            if code == .Invalid {
+                obligation(result == .Invalid(i), "scalar-only", mut broken)
+                return
+            }
+            remaining = remaining - cost
+            i = i + 1
+        }
+        let correct = if result is .Success(x, y) { origin(x) == a && origin(y) == b } else { false }
+        obligation(correct, "exact-order", mut broken)
+    }
+}
+
+impl verify.Temporal<Transaction, TextAction, Goal, Law> for Extraction {
+    fn holds(_m: Self, _p: Goal, s: Transaction) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model extraction" {
+    provide { std.sys.Host } {
+        verify_model<Extraction, Transaction, TextAction>("extraction", Extraction {})
+        let sp = verify.spec<Extraction, Transaction, TextAction>(Extraction { infer_space: true })
+        let bad = sp.try_explore(name: "infer-space", deadlock: true, max_states: .Some(50000))
+        witness("infer-space", bad.verdict)
+        verify.breaks("infer-space", bad.verdict, op: .Some("exact-order"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("infer-space")
+            assert steps == [TextAction.Extract(.Gap, .Gap, 0)]
+        } else { assert false }
+    }
+}

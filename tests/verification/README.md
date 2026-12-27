@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens and typed instruction assembly.**
+**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens, typed instruction assembly and bounded Unicode extraction.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -34,9 +34,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **17,099** | **34,382** | |
+| [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
+| **Model totals** | | **17,505** | **35,192** | |
 
-These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -96,6 +97,23 @@ The proof uses fixed, distinct two-byte ranges per kind and slot, including a th
 overflow. It checks a step at a time and assumes each call returns. Other offsets, other spellings,
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
+
+## Extraction refinement
+
+The [model](extraction_model_tests.blood) enumerates ordered pairs of nine symbols at scalar budgets
+0 through 4. Three codes represent a two-scalar sequence, a second font using the same byte, and a
+leading-zero variant mapped to a space. The other symbols represent an adjustment, an empty mapping,
+a missing map, a code outside the codespace, an unmapped code and a surrogate destination.
+The invariant checks ordered outcomes and the first rejected piece, including budget priority over
+invalid scalars. Each call enters a terminal state with an idle loop. No fairness assumption is needed.
+
+The [adapter](extraction_refinement_tests.blood) has **one state and 405 transitions**. Each action calls
+the [public API](../../src/extraction.blood) with a two-piece limit, fixed source spans and synthetic fonts.
+There is no persistent state. Reset and restore clear the last answer. The check compares every record,
+scalar, error and index with the model, with zero stuttering. Idle is model bookkeeping. Each call and
+lookup must return. This bound excludes arbitrary providers, longer codes, malformed input spans,
+other budgets and layout. [Generated cases](../fuzz/extraction_tests.blood) check code lengths 1–4,
+regrouping and splitting batches, scalar offsets and short budgets separately.
 
 ## Proof rules
 
@@ -178,6 +196,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Escaped close ends a string | backslash, right parenthesis | `escaped-depth` |
 | Font operand leaks | name, number, `Tf` | `consume-all` |
 | Assembler adapter reverses emitted operands | name, number, `Tf` | `assemble` / `conform.output` |
+| Model turns adjustments into spaces | two adjustments, scalar budget 0 | `exact-order` |
+| Adapter loses the second font | adjustment then OtherFont, scalar budget 1 | `extract` / `conform.output` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |
 | One extra output byte allowed | length 1, cap 0, LF, read producing 1 | `output-cap` |

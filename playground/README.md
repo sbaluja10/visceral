@@ -39,6 +39,15 @@ pdf = pypdfium2.PdfDocument("fixtures/synthetic/hello.pdf")
 pdf[0].render(scale=4).to_pil().convert("L").save("playground/hello.png", optimize=True)
 ```
 
+### One code, two fonts
+
+Select a piece below the walkthrough to highlight its half-open source byte range. The [builder](build.py)
+supplies decoded bytes from fixed positions in the synthetic `font-switch` fragment. The [Wasm example](bridge/extraction.blood)
+supplies code boundaries, a `TJ` adjustment and two synthetic font maps. The [Blood extractor](../src/extraction.blood)
+returns the Unicode scalars and ranges. The example bridge has room for five records of up to two scalars each.
+The offline browser test checks the highlighted bytes, explicit space, adjustment and both meanings of code
+`21`. Uploaded files do not use these demonstration fonts.
+
 ## Live race
 
 Press **Start race** to run the sample, or **Choose PDF** to compare your own file (up to 8 MiB).

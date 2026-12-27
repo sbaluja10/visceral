@@ -12,6 +12,8 @@ for regular words and delimiters. It can [read a PDF number](docs/specification.
 from a word and [split simple instructions into tokens](docs/specification.md#plain-tokens).
 Given typed operands and keyword ranges, it can [assemble six text instructions](docs/specification.md#text-instructions).
 
+With code boundaries and font maps, it can [extract Unicode text in supplied order](docs/specification.md#unicode-extraction).
+
 ## Try two percent signs
 
 Run `make boundary-demo`, open `.reports/boundaries.html` and press **Play**.

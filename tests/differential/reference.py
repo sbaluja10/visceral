@@ -34,6 +34,7 @@ REQUIRED_CASES = {
     "unescaped-crlf": ("7.3.4.2", b"(X\r\nY) Tj"),
     "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
+    "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "hello": ("7.8.2", HELLO),
 }
@@ -107,6 +108,24 @@ class ReferenceTests(unittest.TestCase):
             with self.subTest(case=case["id"], clause=case["clause"]):
                 actual = instructions(case["stream"].encode("latin-1"))
                 self.check_answer(case, actual)
+
+    def test_font_switch(self):
+        # Hand-supplied code boundaries and UTF-16BE destinations (§9.10.3).
+        # pypdf supplies the string bytes and operator order only.
+        ops = instructions(REQUIRED_CASES["font-switch"][1])
+        fonts = {"/East": {"8140": "5c71", "21": "00660069", "7e": "0020"}, "/West": {"21": "d83ddeb2"}}
+        segments = iter((("8140",), ("21", "7e"), ("21",)))
+        text = []
+        for op, args in ops:
+            if op == "Tf":
+                table = fonts[args[0]]
+            elif op in ("Tj", "TJ"):
+                for item in args if op == "Tj" else args[0]:
+                    if isinstance(item, dict):
+                        codes = next(segments)
+                        self.assertEqual("".join(codes), item["bytes"])
+                        text.extend(bytes.fromhex(table[c]).decode("utf-16-be") for c in codes)
+        self.assertEqual("".join(text), "山fi 🚲")
 
     def test_rejects_missing_or_duplicate_cases(self):
         for index, case in enumerate(CASES):

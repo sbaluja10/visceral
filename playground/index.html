@@ -74,6 +74,15 @@
           </div>
         </div>
       </div>
+      <section class="panel extraction" aria-labelledby="fontTitle">
+        <h2 id="fontTitle">One code, two fonts</h2>
+        <p>In this separate example, both fonts use byte 21 (hex). Select a result to trace it back to the stream.
+          We supply the font maps and code boundaries. Blood extracts the Unicode text in order.</p>
+        <code id="fontStream"></code>
+        <div id="fontPieces" role="group" aria-label="Extracted pieces"></div>
+        <p id="fontDetail" aria-live="polite"></p>
+        <div class="fontResult">Extracted text <output id="fontText"></output></div>
+      </section>
     </section>
     <input id="raceUpload" type="file" accept="application/pdf,.pdf" hidden>
     <section id="race" hidden>
