@@ -1,0 +1,62 @@
+namespace visceral.lexer
+
+@derive(Copy, Eq, Show)
+pub enum BoundaryKind { Word, Delimiter }
+
+/// Half-open byte range in the original decoded content.
+@derive(Copy, Eq, Show)
+pub struct Boundary {
+    pub kind: BoundaryKind,
+    pub start: u64,
+    pub end: u64,
+}
+
+@derive(Copy, Eq, Hash)
+pub enum ScanMode { Gap, Word, Comment, End }
+
+@derive(Copy, Eq)
+pub struct Handoff {
+    pub finish_word: bool = false,
+    pub delimiter: bool = false,
+}
+
+/// Consume one outer-syntax byte or EOF. A delimiter can both finish the
+/// preceding word and belong to the grammar at the current byte.
+pub fn boundary_step(mut mode: ScanMode, byte: Option<u8>) -> Handoff {
+    let in_word = mode == .Word
+    let .Some(b) = byte else {
+        mode = .End
+        return Handoff { finish_word: in_word }
+    }
+    if mode == .End { return Handoff {} }
+    if mode == .Comment {
+        if b == '\r' || b == '\n' { mode = .Gap }
+        return Handoff {}
+    }
+    if is_regular(b) {
+        mode = .Word
+        return Handoff {}
+    }
+    mode = if b == '%' { .Comment } else { .Gap }
+    Handoff { finish_word: in_word, delimiter: mode == .Gap && is_delimiter(b) }
+}
+
+/// ISO 32000-1 §§7.2.2–3. Start at an outer boundary. Advance to the end
+/// of a word or a single delimiter, or to EOF if only trivia remains.
+/// After '(' the caller owns the literal and resumes after its closing ')'.
+pub fn next_boundary(input: [u8], mut at: u64) -> Option<Boundary> {
+    let mode = ScanMode.Gap
+    let start = at
+    while at < input.len() {
+        if mode != .Word { start = at }
+        let step = boundary_step(mut mode, .Some(input[at]))
+        // Leave the lookahead for the next call, including a '%' or '/'.
+        if step.finish_word { return .Some(.{ kind: .Word, start, end: at }) }
+        at = at + 1
+        if step.delimiter { return .Some(.{ kind: .Delimiter, start, end: at }) }
+    }
+    if boundary_step(mut mode, .None).finish_word {
+        return .Some(.{ kind: .Word, start, end: at })
+    }
+    .None
+}

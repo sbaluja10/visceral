@@ -1,0 +1,73 @@
+namespace visceral.tests
+
+priv fn word(start: u64, end: u64) -> visceral.lexer.Boundary {
+    .{ kind: .Word, start, end }
+}
+
+priv fn punct(at: u64) -> visceral.lexer.Boundary {
+    .{ kind: .Delimiter, start: at, end: at + 1 }
+}
+
+priv fn expect_scan(input: [u8], expected: Vec<visceral.lexer.Boundary>) needs { std.test.Asserts } {
+    let at = 0u64
+    for span in expected {
+        let before = at
+        let actual = visceral.lexer.next_boundary(input, mut at)
+        std.test.assert_eq("next boundary from byte $before, expected $span, got $actual", actual, .Some(span))
+        assert before <= span.start && span.start < span.end && at == span.end && at <= input.len()
+    }
+    assert visceral.lexer.next_boundary(input, mut at) is .None
+    assert at == input.len()
+    assert visceral.lexer.next_boundary(input, mut at) is .None
+    assert at == input.len()
+}
+
+test "boundaries · percent ends a word and CR ends the comment" {
+    expect_scan(b"q%ignore this\rQ", [word(0, 1), word(14, 15)])
+}
+
+test "boundaries · delimiters belong to the grammar exactly once" {
+    expect_scan(b"BT/F1", [word(0, 2), punct(2), word(3, 5)])
+    expect_scan(b"w()<>[]{}/z", [word(0, 1), punct(1), punct(2), punct(3), punct(4),
+                                 punct(5), punct(6), punct(7), punct(8), punct(9), word(10, 11)])
+    expect_scan(b"<<>>", [punct(0), punct(1), punct(2), punct(3)])
+}
+
+test "boundaries · six separators, vertical tab and binary bytes" {
+    expect_scan(b"1\x002\t3\n4\x0c5\r6 cm", [word(0, 1), word(2, 3), word(4, 5),
+                word(6, 7), word(8, 9), word(10, 11), word(12, 14)])
+    expect_scan(b"  \x80\x0b\xff#-7.1\x00", [word(2, 10)])
+}
+
+test "boundaries · only CR, LF and EOF end a comment" {
+    expect_scan(b"", [])
+    expect_scan(b" \r\n\x00\t\x0c", [])
+    expect_scan(b"% only", [])
+    expect_scan(b"q%", [word(0, 1)])
+    expect_scan(b"%\x00\t \x0c%/()\xff\nQ", [word(11, 12)])
+    expect_scan(b"x%\r\n%y\r%z\n/Q", [word(0, 1), punct(10), word(11, 12)])
+}
+
+test "boundaries · literal reader owns the percent after the opening delimiter" {
+    let input = b"(50% off) Tj"
+    let at = 0u64
+    assert visceral.lexer.next_boundary(input, mut at) == .Some(punct(0))
+    assert at == 1 && input[0] == '('
+    // The caller handles this known literal, including its closing parenthesis.
+    assert std.bytes.cmp(input[at..9], b"50% off)") == .Equal
+    at = 9
+    assert visceral.lexer.next_boundary(input, mut at) == .Some(word(10, 12))
+    assert at == 12 && visceral.lexer.next_boundary(input, mut at) is .None
+}
+
+test "boundaries · truncation flushes a final word or comment" {
+    let input = b"BT/F1%x\r\nQ"
+    expect_scan(input[0..1], [word(0, 1)])
+    expect_scan(input[0..2], [word(0, 2)])
+    expect_scan(input[0..3], [word(0, 2), punct(2)])
+    expect_scan(input[0..4], [word(0, 2), punct(2), word(3, 4)])
+    for end in 5u64..10u64 {
+        expect_scan(input[0..end], [word(0, 2), punct(2), word(3, 5)])
+    }
+    expect_scan(input, [word(0, 2), punct(2), word(3, 5), word(9, 10)])
+}

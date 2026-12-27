@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two percent signs · Visceral</title>
+<style>
+:root {
+  --ink: var(--foreground, #251c22);
+  --soft: var(--muted-foreground, #695c63);
+  --rule: var(--border, #ded6d2);
+  --paper: var(--card, #fcf8f4);
+  --red: var(--destructive, #a1283c);
+  --green: var(--success, #12634b);
+  --mono: var(--font-mono, ui-monospace, monospace);
+}
+body { max-width: 44rem; margin: 1rem auto; color: var(--ink); font: 16px/1.5 var(--font-sans, system-ui, sans-serif) }
+nav, header, #output { display: flex; align-items: center; gap: 8px }
+nav { padding-bottom: 14px; border-bottom: 1px solid var(--rule) }
+button { font: inherit; font-weight: 600; background: none; color: inherit; border: 1px solid var(--rule);
+  border-radius: var(--radius, 8px); padding: 8px 13px; cursor: pointer }
+button:disabled { cursor: default; opacity: .45 }
+#play { min-width: 6em; background: var(--ink); color: var(--background, white); border-color: transparent }
+#count, header span { margin-left: auto; font: 13px var(--mono); color: var(--soft) }
+h1 { margin: 18px 0 4px; font: bold clamp(24px, 5vw, 32px)/1.2 Georgia, serif }
+p { margin: 0; min-height: 4.6em }
+section { background: var(--paper); padding: 16px; border-radius: var(--radius, 12px); margin-bottom: 14px }
+header { font-size: 14px; font-weight: 650 }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: clamp(15px, 3vw, 22px)/1.9 var(--mono); margin: 10px 0 0 }
+pre b { color: var(--background, white); background: var(--red); border-radius: 3px }
+.active { background: var(--warning-surface, #fbe2a3); color: var(--foreground, #492807) }
+.discard { text-decoration: line-through; color: var(--red) }
+.keep { color: var(--green); font-weight: 700 }
+#output { flex-wrap: wrap; margin: 12px 0; min-height: 64px }
+code { font: bold 18px/1.4 var(--mono); text-align: center; padding: 6px 9px; border: 1px solid var(--rule); border-radius: 7px }
+.delimiter { border-style: dashed }
+small { display: block; font: 12px/1.7 var(--mono); color: var(--soft) }
+#note { color: var(--soft); font-size: 14px }
+@media (max-width: 480px) {
+  p { min-height: 7.6em }
+  nav { gap: 5px }
+  button { font-size: 14px; padding: 10px }
+  #count, header span { font-size: 12px }
+  #output { min-height: 142px }
+}
+</style>
+<nav aria-label="Walkthrough">
+  <button id="play">▶ Play</button>
+  <button id="back">Back</button>
+  <button id="next">Next</button>
+  <span id="count"></span>
+</nav>
+<div aria-live="polite"><h1 id="title"></h1><p id="story"></p></div>
+<section>
+  <header>Decoded PDF content <span id="size"></span></header>
+  <pre id="source"></pre>
+</section>
+<section>
+  <header>Blood scanner output <span>Start → end</span></header>
+  <div id="output"></div>
+  <div id="note"></div>
+</section>
+<script>
+const source = <!--SOURCE-->;
+const marks = <!--MARKS-->;
+const $ = id => document.getElementById(id);
+const lessons = [
+  ["Two percent signs", "One starts a comment. The other belongs to the text on the page. Press Play to follow the eight ranges Blood found.", marks.length],
+  ["A slash is enough", "BT ends just before the slash. Blood hands / to the next reader as a delimiter, then finds F1. No space is needed.", 3],
+  ["The first % ends Tf", "Blood keeps 18 and Tf as separate words. At byte 11 the first percent sign ends Tf and starts a comment.", 5],
+  ["The note disappears", "Blood skips % choose a font. The carriage return and line feed together end the line. Scanning resumes at byte 28.", 5],
+  ["The second % stays", "Blood hands over the opening parenthesis. The sample caller reads through the closing one, keeping 50% off intact.", 6],
+  ["Back to the scanner", "Blood picks up Tj and ET. The note is gone, the text still says 50% off, and every range points into the original bytes.", 8],
+];
+let index = 0, timer;
+function draw() {
+  const [title, story, n] = lessons[index];
+  $("title").textContent = title;
+  $("story").textContent = story;
+  $("size").textContent = source.length + " bytes";
+  $("count").textContent = (index + 1) + " / " + lessons.length;
+  $("back").disabled = index === 0;
+  $("next").disabled = index === lessons.length - 1;
+  $("play").textContent = timer ? "Ⅱ Pause" : $("next").disabled ? "↻ Replay" : "▶ Play";
+  $("source").replaceChildren();
+  function part(start, end, cls) {
+    const span = document.createElement("span");
+    span.textContent = source.slice(start, end);
+    span.className = cls;
+    $("source").append(span);
+  }
+  const comment = marks[4].end, open = marks[5].start;
+  part(0, marks[2].end, index === 1 ? "active" : "");
+  part(marks[2].end, comment, index === 2 ? "active" : "");
+  part(comment, open - 2, index >= 3 ? "discard" : "");
+  part(open - 2, open, "");
+  part(open, 37, index >= 4 ? "keep" : "");
+  part(37, source.length, index === 5 ? "active" : "");
+  if (index === 0) {
+    for (const span of $("source").children) {
+      const offset = span.textContent.indexOf("%");
+      if (offset < 0) continue;
+      const text = span.textContent;
+      const percent = document.createElement("b");
+      percent.textContent = "%";
+      span.replaceChildren(text.slice(0, offset), percent, text.slice(offset + 1));
+    }
+  }
+  $("output").replaceChildren();
+  for (const {kind, start, end} of marks.slice(0, n)) {
+    const chip = document.createElement("code");
+    chip.textContent = source.slice(start, end);
+    chip.className = kind;
+    chip.title = kind;
+    const range = document.createElement("small");
+    range.textContent = start + "→" + end;
+    chip.append(range);
+    $("output").append(chip);
+  }
+  $("note").textContent = index >= 4
+    ? "The caller handles bytes 29→37 of this known string. Blood resumes after the closing parenthesis."
+    : "Dashed outlines mark delimiters. Byte ranges start at zero and exclude the end.";
+}
+function move(to, playing = false) {
+  clearTimeout(timer);
+  index = to;
+  timer = playing && index + 1 < lessons.length ? setTimeout(() => move(index + 1, true), 5500) : null;
+  draw();
+}
+$("play").onclick = () => timer ? move(index) : move((index + 1) % lessons.length, true);
+$("back").onclick = () => move(index - 1);
+$("next").onclick = () => move(index + 1);
+draw();
+</script>
+</html>

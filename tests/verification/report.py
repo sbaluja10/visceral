@@ -21,11 +21,11 @@ GRAPHS = {
     "progress": (22, 38),
     "streams": (942, 1548),
 }
-REFINEMENTS = {"byte-classes": (1, 256)}
+REFINEMENTS = {"byte-classes": (1, 256), "boundary-step": (4, 772)}
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
-    "omit-percent",
+    "omit-percent", "drop-before-percent",
 }
 
 
@@ -70,11 +70,15 @@ def run():
     faults = re.findall(r"^CLASSIFIER faulty-outputs=(\d+)$", log, re.M)
     if faults != ["1792"]:
         sys.exit(f"Unexpected classifier fault coverage {faults}")
+    replays = re.findall(r"^SCANNER pair-replays=(\d+)$", log, re.M)
+    if replays != ["196608"]:
+        sys.exit(f"Unexpected scanner replay coverage {replays}")
     releases = crosscheck(ROOT, GRAPHS)
     elapsed = monotonic() - start
     report = {
         "scope": "models-and-refinements", "models": models, "refinements": refinements,
-        "classifier_faults": int(faults[0]), "release_checks": releases,
+        "classifier_faults": int(faults[0]), "scanner_pair_replays": int(replays[0]),
+        "release_checks": releases,
         "controls": controls, "refusals": refusals, "command_seconds": elapsed,
     }
     metrics.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -89,7 +93,8 @@ def run():
                            f"{stats['runtime_ns'] / 1e6:.3f} |")
     summary.extend(["", f"Matched {len(controls)} named counterexamples and rejected the incomplete "
                     f"100-state walk. Detected all {faults[0]} incorrect classifier outputs, including the "
-                    f"named percent fault. Independent traversal checked {sum(releases.values())} "
+                    f"named percent fault. Checked scanner ranges on {replays[0]} byte-pair replays. "
+                    f"Independent traversal checked {sum(releases.values())} "
                     f"Release actions and termination. Full command took {elapsed:.2f} s."])
     text = "\n".join(summary) + "\n"
     print(text)
