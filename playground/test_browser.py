@@ -396,6 +396,8 @@ class PlaygroundTests(unittest.TestCase):
         self.page.select_option("#examples", "all")
         expect(self.get("#error")).to_contain_text("Mismatch")
         expect(self.get(".cell")).to_have_count(0)
+        self.page.select_option("#examples", "tj")
+        self.assertTrue(self.page.evaluate("tjWorker === null && $('tjLesson').hidden"))
         self.page.click('[data-view="race"]')
         expect(self.get("#start")).to_be_disabled()
 

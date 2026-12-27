@@ -119,6 +119,7 @@ With both string readers present, the following callback connects their `read` A
 namespace visceral.tj
 
 pub fn strings(input: [u8], start: u64, mut output: [u8]) -> Result<Decoded, Error> {
+    if start >= input.len() { return .Err(.Malformed) }
     if input[start] == '(' {
         return match try visceral.literals.read(input, start, mut output) {
             .Ok(s) => .Ok(.{ end: s.end, written: s.written }),

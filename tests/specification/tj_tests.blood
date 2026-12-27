@@ -95,6 +95,9 @@ test "TJ rejects inconsistent string handoffs and propagates truncation" {
         let result = try read("[(A)]", 0, mut items, mut bytes, { _input, _start, mut _output => .Ok(bad) })
         assert result == .Err(.InvalidStringResult)
     }
+    let no_space = try read("[(A)]", 0, mut items, mut bytes[..0],
+                            { _input, _start, mut _output => .Ok(.{ end: 4, written: 1 }) })
+    assert no_space == .Err(.InvalidStringResult)
     let larger = Vec.filled(2, 0u8)
     let over = try read("[<42>]", 0, mut items, mut larger,
                         { _input, _start, mut _output => .Ok(.{ end: 5, written: 2 }) })

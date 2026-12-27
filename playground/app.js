@@ -167,6 +167,7 @@ function handleMessage({ data }) {
   if (data.id !== revision) return;
   if (data.error) return error(data.error);
   labels = data.result;
+  if ($("examples").value === "tj") showTj(bytes);
   const counts = [0, 0, 0, 0];
   for (const label of labels) counts[label]++;
   for (let i = 1; i < 4; i++) $(names[i].toLowerCase()).textContent = counts[i].toLocaleString();
@@ -315,7 +316,6 @@ function loadSample(id) {
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");
   classify(sample, id === "hello" ? 3 : 0);
-  if (id === "tj") showTj(sample);
 }
 
 async function openFile(file) {
