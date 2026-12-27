@@ -9,13 +9,15 @@ The models take their rules from [ISO 32000-1:2008, PDF 1.7](https://opensource.
 ```sh
 blood pkg fetch
 make verify
+# Run the models and independent traversal without the library self-tests
+make verify-models
 # Narrow a failure to one model
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k literal
 # Compare the actual byte predicates with the lexical model
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'refinement byte classes'
 ```
 
-The [runner](report.py) disables the verdict cache. It writes measurements to `.reports/verification/models.json` and the full output to `.reports/verification/witnesses.log`. GitHub Actions publishes both as **verification-report** for 30 days, including the log if an obligation fails. Per-model time measures safety exploration and liveness together using the monotonic clock. The command time also includes compilation, startup and negative controls.
+The [runner](report.py) disables the verdict cache. It writes measurements to `.reports/verification/models.json` and the full output to `.reports/verification/witnesses.log`. GitHub Actions publishes both as **verification-report** for 30 days, including the log if an obligation fails. Per-model time measures safety exploration and liveness together using the monotonic clock. The command time also includes compilation, startup, negative controls and the independent traversal.
 
 | Model | ISO 32000-1 clauses | Reachable states | Transitions | Implementation refinement |
 | --- | --- | ---: | ---: | --- |
@@ -32,7 +34,7 @@ These are five separate proofs. The totals include observation and terminal step
 
 The [refinement test](byte_class_tests.blood) calls the [three real predicates](../../src/byte_class.blood) for §7.2.2 Tables 1–2. Its separate graph has **1 state and 256 transitions**, one self-loop per unsigned byte. Every input is legal. There is no EOF action, stuttering, fairness assumption or multi-step liveness obligation. The functions have no persistent state. The snapshot and projected state are always `Ready`. Each call overwrites the three output bits.
 
-For each byte, `Spec.try_refine_out` compares those bits with one independent lexical model step starting between tokens. Remaining in a gap without emitting a delimiter means whitespace. A delimiter handoff or entry into comment mode means a delimiter, including `%`. Entering a word means a regular byte. Exploration and refinement must both pass `assert_proved()`. The reported time includes both phases and excludes the deliberate fault.
+For each byte, `Spec.try_refine_out` compares those bits with one independent lexical model step starting between tokens. Remaining in a gap without emitting a delimiter means whitespace. A delimiter handoff or entry into comment mode means a delimiter, including `%`. Entering a word means a regular byte. Exploration and refinement must both pass `assert_proved()`. The reported time includes both phases and excludes fault injection.
 
 This covers the entire single-byte domain. It establishes no result about scanning sequences, skipping comments, or interpreting bytes inside strings or streams. Each call must return for the check to complete. Blood cannot prove that an arbitrary implementation call terminates.
 
@@ -46,6 +48,14 @@ This covers the entire single-byte domain. It establishes no result about scanni
 4. Each negative control must produce a violation with the expected identity **and** the recorded action sequence. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
 For lexical boundaries, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Progress and streams require no fairness assumption.
+
+## Independent checks
+
+A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
+
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 5,597 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+
+Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
 ## What the models cover
 
@@ -87,11 +97,18 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | --- | --- | --- |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
 | Comment ends on space | percent, space | `ignore-comment-body` |
+| Cleanup resumes a comment | percent, CR, release | `release-preserves-state` |
+| Remove the finite-source assumption | repeat NUL and release from the root | liveness, a repeating cycle |
+| Cleanup retains the last literal byte | open parenthesis, release | `release-preserves-state` |
+| Cleanup loses the selected font | name, number, `Tf`, `BT`, `ET`, release | `release-preserves-state` |
+| Cleanup resets the decoded count | length 0, cap 1, LF, flush 1, release | `release-preserves-state` |
 | Escaped close ends a string | backslash, right parenthesis | `escaped-depth` |
 | Font operand leaks | name, number, `Tf` | `consume-all` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |
 | One extra output byte allowed | length 1, cap 0, LF, read producing 1 | `output-cap` |
+
+For each of the 256 bytes the adapter flips every nonempty subset of the three result bits. All 1,792 incorrect outputs must cause `classify` / `conform.output` on the affected byte. The named percent fault is one of these cases. A separate 100-state lexical walk must stop at the state limit and the liveness check must reject that incomplete graph.
 
 On a new failure, keep the action list, model revision and failure identity. For a liveness failure keep both the path into the cycle and the cycle. Rerun that model by name. Exhaustive graph witnesses are deterministic paths, distinct from the replay tokens for randomized Tape tests.
 

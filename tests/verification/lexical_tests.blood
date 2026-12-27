@@ -18,7 +18,10 @@ pub struct Lexer {
 }
 
 @derive(Copy)
-pub struct Lexical { pub space_ends_comment: bool = false }
+pub struct Lexical {
+    pub space_ends_comment: bool = false,
+    pub resume_comment: bool = false,
+}
 
 priv fn member(table: [u8], b: u8) -> bool {
     std.bytes.find_byte(table, 0, table.len(), b) != table.len()
@@ -36,7 +39,12 @@ impl verify.Model<Lexer, LexEvent> for Lexical {
 
     fn step(m: Self, s: Lexer, a: LexEvent) -> Option<Lexer> {
         // Retain a one-step observation for Model.check, then forget it.
-        if a == .Release { return .Some(Lexer { mode: s.mode }) }
+        if a == .Release {
+            if m.resume_comment && s.before == .Comment && s.pending is .Some(.Byte(13)) {
+                return .Some(Lexer { mode: .Comment })
+            }
+            return .Some(Lexer { mode: s.mode })
+        }
         if a == .Idle { return .Some(s) }
         let next = Lexer { before: s.mode, pending: .Some(a) }
         if a is .Byte(b) {
@@ -81,6 +89,15 @@ impl verify.Model<Lexer, LexEvent> for Lexical {
     }
 }
 
+impl ReleaseRule<LexEvent> for Lexer {
+    fn valid(s: Self, a: LexEvent, next: Option<Self>) -> bool {
+        if a != .Release { return true }
+        let .Some(t) = next else { return false }
+        s.pending is .Some(_) && t.mode == s.mode && t.before == .Gap &&
+            t.pending is .None && !t.finish_word && !t.delimiter
+    }
+}
+
 impl verify.Temporal<Lexer, LexEvent, Goal, Law> for Lexical {
     fn holds(_m: Self, _p: Goal, s: Lexer) -> bool { s.mode == .Done && s.pending is .None }
     fn law(_m: Self, a: LexEvent) -> Option<Law> {
@@ -94,9 +111,35 @@ impl verify.Temporal<Lexer, LexEvent, Goal, Law> for Lexical {
 @tag("verification")
 test "model lexical" {
     provide { std.sys.Host } {
-        verify_model<Lexical, Lexer, LexEvent>("lexical", Lexical {})
+        verify_releases<Lexical, Lexer, LexEvent>("lexical", Lexical {})
         assert_mutant<Lexical, Lexer, LexEvent>("comment-space",
             Lexical { space_ends_comment: true }, "ignore-comment-body",
             [.Byte(37), .Release, .Byte(32)])
+        assert_mutant<Lexical, Lexer, LexEvent>("resume-comment",
+            Lexical { resume_comment: true }, "release-preserves-state",
+            [.Byte(37), .Release, .Byte(13), .Release])
+    }
+}
+
+@tag("verification")
+test "lexical proof limits" {
+    provide { std.sys.Host } {
+        let sp = verify.spec<Checked<Lexical>, Observed<Lexer>, LexEvent>(Checked { model: Lexical {} })
+        let short = sp.try_explore(name: "state-limit", deadlock: true, max_states: .Some(100))
+        assert short.verdict is .Bounded { states: 100, edges: 99, depth: 1, reason: .MaxStates }
+        let count = short.space.states_len()
+        assert count == 100 && !short.space.is_exhausted()
+        let refused: verify.Proof<LexEvent> = sp.try_liveness(short.space, name: "state-limit")
+        assert refused is .Unknown { reason: .IncompleteSpace, .. }
+        std.sys.Stdio.eprintln("REFUSED state-limit states=$count reason=MaxStates liveness=IncompleteSpace")
+
+        // Keep the same terminal property and drop only the finite-source law.
+        let walk = sp.try_explore(name: "infinite-input", deadlock: true, max_states: .Some(50000))
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let properties: Vec<verify.Property<Goal>> = [.EventuallyAlways { pred: .Terminal }]
+        let fair: Vec<verify.Fairness<Law>> = []
+        let bad = sp.try_liveness_of(walk.space, properties, fair, name: "infinite-input")
+        assert_lasso("infinite-input", bad, [], [.Byte(0), .Release])
     }
 }
