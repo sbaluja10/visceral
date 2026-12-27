@@ -8,6 +8,7 @@ pub enum PlainState { Gap, Word, Name, Integer, Literal, Invalid }
 /// Consume exactly one byte. A token starts at w (letters), n (slash name),
 /// i (unsigned digits) or s (literal). '+' continues it, ' ' separates,
 /// and '!' rejects unsupported input.
+@inline(always)
 pub fn plain_step(state: PlainState, b: u8) -> (PlainState, u8) {
     if state == .Invalid { return (.Invalid, '!') }
     if state == .Literal {
@@ -37,6 +38,9 @@ pub fn plain_complete(state: PlainState) -> bool {
 }
 
 /// Write one mark per byte into the caller's buffer. Discard marks on false.
+/// Inline both scan_plain and plain_step so the Wasm batch loop can optimize
+/// across stream boundaries while still resetting the state for each copy.
+@inline(always)
 pub fn scan_plain(input: [u8], mut marks: [u8]) -> bool {
     if marks.len() < input.len() { return false }
     let state = PlainState.Gap
