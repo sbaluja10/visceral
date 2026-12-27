@@ -1,37 +1,64 @@
-# Proposed workflow for one PDF behaviour
+# Parser feature development
 
-Use one small behaviour per cycle. Keep the sample, expected bytes and test name fixed while changing the implementation.
+Follow this workflow for each new behaviour or bug fix. Work on one behaviour at a time. Keep the test name, input, expected bytes and assertions fixed across the failing, passing and deliberately broken runs.
 
-| Check | Before implementation | After implementation | With a deliberate fault |
-| --- | --- | --- | --- |
-| Existing tests | Pass on the base revision | Pass | Unrelated tests still pass |
-| Hand-written example and independent reference | Agree, or record the exact difference and ISO rule | Same answer | A changed answer fails the check |
-| Finite model, when applicable | Safety and termination proved | Still proved | The expected property fails on the exact trace or cycle |
-| New test of the Blood parser | Fails on the missing behaviour | Passes | The same defect fails it again |
-| Implementation refinement | Fails on the wrong output or next state once the interface exists | Proved over the documented domain | The checker identifies the wrong step |
-| Boundary cases and fuzzing | Save any reproducible failure | All saved cases pass within resource limits | A fixed example detects the boundary error |
+## Model-only changes
+
+If only the model changes, [specify the behaviour](#1-specify-the-behaviour) and [prove the model](#3-prove-the-model). Update the [specification tracker](specification.md). Mark the implementation proof pending wherever the real parser has yet to be verified.
+
+Follow the [publication instructions](#7-measure-and-publish) and include the [evidence](#evidence-to-copy-into-a-feature-pr) available for the model. Parser tests and timings for code that does not yet exist stay pending.
+
+## 1. Specify the behaviour
+
+Start with [a passing baseline](../tests/README.md) and the applicable ISO 32000-1 clause. Write the input and expected result by hand, including raw string bytes, cursor position and error policy. Follow the [case and fixture instructions](specification.md#adding-a-concrete-case) to check the example against an independent reference.
+
+## 2. Show the failure
+
+Write a Blood test that calls the real parser with the example from step 1. For a new interface, first make it compile and return an explicit unsupported result.
+
+Run the test before implementing the behaviour. It must fail on the intended mismatch. A build error, missing dependency, skipped test or empty selection gives no evidence. Save the failing run.
+
+## 3. Prove the model
+
+Where a meaningful finite abstraction exists, add or extend an independent model. Follow the [proof rules](../tests/verification/README.md#proof-rules), including the intentional fault and its exact counterexample. If a property needs a different method, document why and how you will check it.
+
+## 4. Implement and rerun
+
+Implement the behaviour in Blood. Rerun the same command from step 2. The test must now pass. Exercise boundary cases, fuzz the affected inputs and keep reproducible failures as regression tests.
+
+## 5. Verify the implementation
+
+Follow the [implementation proof instructions](../tests/verification/README.md#adding-implementation-proofs) to compare the actual output and next state with the model at each step. For a property outside the model, run the alternative check from step 3. Record model and implementation coverage separately in the [specification tracker](specification.md).
+
+## 6. Check that the test catches the defect
+
+In an isolated copy, reintroduce the original bug. For a new feature, introduce a fault that breaks the rule from step 1. Rerun the same parser test and confirm it fails on the intended assertion. Record the mismatch, discard the copy and confirm the test passes on the correct code.
+
+This edit is temporary. Keep the deliberate faults from the model and implementation proofs in the verification suite. Those checks pass only when they detect the expected violation.
+
+## 7. Measure and publish
+
+For a parser change, add a [focused benchmark](../benchmarks/README.md#adding-workloads) and include the feature in the whole-parser workload when available. Follow the [benchmark skill](../.agents/skills/pdf-benchmark/SKILL.md) for comparisons.
+
+For both parser and model changes, use the [PR review and publication workflow](../.agents/skills/pr-multi-model-review/SKILL.md) for final validation, the draft PR and independent reviews.
 
 ## Worked example for a future literal string reader
 
-ISO 32000-1 §7.3.4.2 requires an unescaped CRLF inside a literal string to produce one LF.
-The input bytes for `(X\r\nY)` are `28 58 0d 0a 59 29`. The two escape sequences here denote actual CR and LF bytes.
+ISO 32000-1 §7.3.4.2 requires one LF for an unescaped CRLF inside a literal string. In `(X\r\nY)`, the notation `\r\n` represents an actual carriage return and line feed. The input bytes are `28 58 0d 0a 59 29`. The [reference discrepancy](specification.md#reference-checks) and model already exist. The reader and implementation proof are pending.
 
-1. **Record the rule.** Expect `58 0a 59` and a cursor just after the closing parenthesis. Keep the [pypdf discrepancy](specification.md#reference-checks) visible.
-2. **Show the failure.** Call the real reader. Save the command, revision and observed bytes or error. If the interface is new, first make it compile and return an explicit unsupported result. Missing dependencies, compile errors and zero selected tests give no evidence.
-3. **Implement and rerun.** Use the same input and assertion. Check the output and cursor after every step, including a CR and LF delivered separately. Also test CR alone, LF alone, escaped CRLF and an unfinished string.
-4. **Check the test.** In an isolated copy, emit both CR and LF. Require the failing assertion to identify the extra CR. Keep a regression test and a deliberate fault that passes only when the expected violation occurs.
-5. **Publish evidence.** Run `make ci PYTHON=.venv/bin/python`, measure the feature and update the [tracker](specification.md). Link the results for the exact revision in the draft PR. Follow the [review process](../AGENTS.md#pull-requests).
+| Run | Expected observation |
+| --- | --- |
+| Step 2, before implementation | The parser test fails because the reader reports unsupported input or returns the wrong bytes. |
+| Step 4, after implementation | The reader returns `58 0a 59` and stops just after the closing parenthesis, even when CR and LF arrive separately. |
+| Step 6, with a deliberate fault | Returning both CR and LF produces `58 0d 0a 59`. The same test identifies the extra CR. |
 
-The sample and model already exist. The reader and its implementation proof are pending.
-A model-only change can finish with its implementation column marked pending.
+Also exercise CR alone, LF alone, escaped CRLF and an unfinished string.
 
 ## Evidence to copy into a feature PR
 
 - ISO clause, input bytes, expected output, cursor position and error policy
-- Base revision, failing command, test name and observed mismatch
-- Model alphabet, bounds, resource limits, fairness, state and transition counts, or why a different check applies
-- Passing revision, same command, actual output and implementation proof scope
-- Deliberate fault and the exact failure that caught it
-- Boundary and fuzz results, replay cases, benchmark comparison, CI run and reviews
+- Test name, command, revision and observed result for each of the three runs, including the deliberate edit and the exact failure it triggered
+- Model assumptions, bounds, state and transition counts, counterexample and implementation proof scope, or the reason and result for an alternative check
+- Boundary cases, fuzz results, replay cases and benchmark comparison
 
-Keep the failing run as evidence. The submitted tests must pass with the correct code and detect the deliberate faults.
+Keep the failing runs as evidence. Submit the correct implementation with all tests passing.

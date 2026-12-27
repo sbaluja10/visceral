@@ -1,0 +1,17 @@
+# Validate a change
+
+Use the [project setup instructions](../README.md) for the pinned compiler and Python reference dependencies. On a fresh checkout, run `blood pkg fetch` from the repository root.
+
+## Establish a baseline or prepare a push
+
+Run the full suite on the base revision when establishing a baseline. Before publishing a branch or pushing an update, run it on the revision you intend to push.
+
+```sh
+make ci PYTHON=.venv/bin/python
+```
+
+The [Makefile](../Makefile) defines the checks included in `ci`. Save the revision, exit status and results. Report skipped or blocked checks explicitly. Keep [Formal verification](../.github/workflows/ci.yml) a separate required CI job.
+
+## Investigate a failure
+
+Reproduce the failure with the affected Make target before fixing it. For a failed proof, use the [verification commands](verification/README.md#reproduce-a-proof) to isolate the model or implementation. Keep the failing case. Never silently drop a test, raise an input bound or replace a baseline to obtain a pass. Rerun the full suite after a fix.

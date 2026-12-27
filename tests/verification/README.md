@@ -2,6 +2,8 @@
 
 **Five finite models have safety and liveness proofs. Only the three byte classification functions have an implementation proof.**
 
+For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
+
 The models take their rules from [ISO 32000-1:2008, PDF 1.7](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf). They share no parser code, example outputs, pypdf calls or input files with the other tests. They answer a narrow question. Given these states, possible inputs and rules, can any reachable state or infinite execution break a stated property?
 
 ## Reproduce a proof
@@ -40,12 +42,14 @@ This covers the entire single-byte domain. It establishes no result about scanni
 
 ## Proof rules
 
+For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
+
 [Blood verify v0.0.25](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/verify) is pinned as a test dependency. The [shared driver](proof_tests.blood) builds a single-rooted, exact graph for each model.
 
 1. [Breadth-first exploration](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/space.blood) checks every reachable state and rejects deadlocks. There is no depth cutoff or symmetry folding. The 50,000-state guard is a resource limit. Hitting it before exhaustion fails the check.
 2. [Liveness](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/liveness.blood) checks that every admissible run eventually stays in a terminal state. Success and explicit rejection are both terminal. Terminal states have an idle self-loop. A `Release` action discards the previous edge's observation and preserves its result.
-3. Safety and liveness must each return `Proved` through [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood). `Bounded`, `Unknown`, `Sampled` and `Violated` all fail a positive obligation. The runner also checks graph sizes and the exact set of expected negative controls. Review any change to the input alphabet or state counts before updating the recorded sizes.
-4. Each negative control must produce a violation with the expected identity **and** the recorded action sequence. A timeout, unrelated failure or missing transition cannot satisfy the control.
+3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
+4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
 For lexical boundaries, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Progress and streams require no fairness assumption.
 
