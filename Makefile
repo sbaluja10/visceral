@@ -63,3 +63,8 @@ compare:
 
 bench-reference:
 	$(PYTHON) -m benchmarks.reference
+
+.PHONY: boundary-demo
+boundary-demo:
+	BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --engine native -k 'boundary walkthrough'
+	@echo "Open .reports/boundaries.html and press Play."
