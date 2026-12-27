@@ -132,8 +132,7 @@ priv fn check_parameter(op: Operator, source: [u8], args: Operands, state: State
 /// ISO 32000-1 §§7.8.2, 8.2–4, 9.3–4. Supply validated tokens in source
 /// order against one stable buffer. Stop on error. Errors leave state intact.
 pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction> fails { Error } {
-    let args = state.operands
-    let previous_end = match args {
+    let previous_end = match state.operands {
         .Empty => 0u64,
         .One(a) => a.end,
         .Two(_, b) => b.end,
@@ -146,7 +145,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         fail .InvalidSpan
     }
     if token.kind != .Word {
-        state.operands = match args {
+        state.operands = match state.operands {
             .Empty => .One(token),
             .One(a) => .Two(a, token),
             .Two(a, b) if state.profile == .Extended => .Three(a, b, token),
@@ -158,6 +157,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         return .None
     }
 
+    let args = state.operands
     let op = identify(source[token.start..token.end])?
     if state.profile == .TextOnly && !(op is .BT | .ET | .Tf | .Td | .Tj | .TJ) { fail .Unsupported }
     if !accepts(op, args) { fail .Operands }
