@@ -1,9 +1,9 @@
 # Formal verification
 
-**Seventeen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**Eighteen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokenization, literal transitions and bounded inputs for numbers,
 names, hexadecimal strings, `TJ` arrays, text instructions, streams, ASCII85 groups, objects,
-reference resolution, cross-reference stream rows, page traversal and ToUnicode lookup.
+reference resolution, cross-reference stream rows, catalog dictionaries, page traversal and ToUnicode lookup.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -52,10 +52,11 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.5, 7.5.8 | 481 | 960 | [Typed rows](#cross-reference-stream-refinement) |
+| [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| **Model totals** | | **50,097** | **98,501** | |
+| **Model totals** | | **50,242** | **98,789** | |
 
-These are seventeen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eighteen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -185,6 +186,25 @@ The proof uses fixed, distinct two-byte ranges per kind and slot, including a th
 overflow. It checks a step at a time and assumes each call returns. Other offsets, other spellings,
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
+
+## Catalog refinement
+
+The [model](page_objects_model_tests.blood) offers one page with two streams.
+Four bits select direct or indirect contents array, stream order, local rotation
+zero or inherited −90, and inline or inherited resources. Each of the 16 inputs
+is offered with an omitted, indirectly null or undefined root parent and with six
+separate faults. These are a non-null root parent, a wrong child parent generation,
+a rotation alias cycle, a non-stream, a lookup generation mismatch and a local limit
+of one stream. Safety checks order, array identity, rotation, resource ownership and
+the exact rejection. The 144 terminal states idle forever. No fairness is needed.
+
+The [implementation proof](page_objects_refinement_tests.blood) constructs fresh bytes,
+parses them with the Blood object reader and invokes the catalog adapter and walker
+on each action. It checks the above observations plus page, parent and stream identities.
+One Ready snapshot and projection suffice because every call uses a fresh index and
+overwrites the observation. All 144 edges are checked with zero stutter. This assumes
+atomic termination. It excludes arbitrary dictionaries, other tree shapes, file lookup,
+payloads, general budget exhaustion and the browser bridge.
 
 ## Page tree refinement
 
@@ -420,6 +440,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
 | CMap model ignores source width | singleton 11, query 0011 | `width-and-value` |
 | CMap adapter drops a leading zero | singleton 11, query 0011 | `read-cmap` / `conform.output` |
+| Catalog model drops the array identity | Valid indirect array, original order and inherited fields | `array-origin` |
+| Catalog adapter swaps streams | Valid direct array, original order and inherited fields | `read-catalog` / `conform.output` |
 | Page model leaks branch rotation to B | Sound tree, only branch rotation present, A first | `nearest-rotation` |
 | Walker adapter swaps leaves | Sound tree, no rotations or streams, A first | `walk-pages` / `conform.output` |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |

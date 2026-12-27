@@ -45,6 +45,8 @@ test "independent graph traversal" {
             { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
         export_graph<ObjectGrammar, ObjectState, ObjectAction>("objects", ObjectGrammar {},
             { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
+        export_graph<CatalogModel, CatalogState, CatalogAction>("page-objects", CatalogModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<XrefStreams, XrefState, XrefAction>("xref-streams", XrefStreams {},

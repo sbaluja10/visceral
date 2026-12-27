@@ -122,6 +122,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#treeSource")).to_contain_text("/Kids[3 0 R 2 3 R]")
         self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
 
+    def test_page_tree_reads_dictionary_bytes(self):
+        self.page.evaluate("""samples.pageTree = btoa(atob(samples.pageTree)
+            .replace("[9 1 R 4 0 R]", "[4 0 R 9 1 R]").replace("/Rotate -90", "/Rotate 0"))""")
+        self.page.click("#pageTree summary")
+        first = self.get("#treeResults li").first
+        expect(first).to_contain_text("2 streams · 4 0 R, 9 1 R")
+        expect(first).to_contain_text("0° from 2 3 R")
+        expect(self.get("#treeSource")).to_contain_text("/Contents [4 0 R 9 1 R]")
+        self.page.evaluate('samples.pageTree = btoa(atob(samples.pageTree).replace("/Count 3", "/Count 2"))')
+        self.page.check("#reverseKids")
+        expect(self.get("#treeResults li")).to_have_count(0)
+        expect(self.get("#treeSource")).to_have_text("Walk failed.")
+
+    def test_root_parent_uses_pdf_null_semantics(self):
+        self.page.evaluate('samples.pageTree = btoa(atob(samples.pageTree).replace("/Count 3", "/Count 3 /Parent 10 1 R"))')
+        self.page.click("#pageTree summary")
+        expect(self.get("#treeResults li")).to_have_count(3)
+        self.page.evaluate('samples.pageTree = btoa(atob(samples.pageTree).replace("/Parent 10 1 R", "/Parent 10 0 R"))')
+        self.page.check("#reverseKids")
+        expect(self.get("#treeResults li")).to_have_count(0)
+        expect(self.get("#treeSource")).to_have_text("Walk failed.")
+
     def test_explore_all_bytes_and_keyboard(self):
         self.page.click('[data-view="explore"]')
         expect(self.get("#highlight mark")).to_have_text("/")
