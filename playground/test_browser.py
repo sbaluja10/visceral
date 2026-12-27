@@ -93,8 +93,8 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#xrefOffset")
         expect(self.get("#position")).to_have_text(f"Byte {pdf.index(b'xref')}")
         self.page.fill("#source", pdf.replace(b"65535 f", b"65535 x").hex(" "))
-        expect(self.get("#xref")).to_be_hidden()
         expect(self.get("#length")).to_have_text(f"{len(pdf)} bytes")
+        expect(self.get("#xref")).to_be_hidden()
 
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')

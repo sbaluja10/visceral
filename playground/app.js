@@ -141,7 +141,7 @@ function handleMessage({ data }) {
   labels = data.result;
   if (data.section) {
     const { count, offset, dictionary } = data.section;
-    $("rowCount").textContent = count + (count === 1 ? " entry" : " entries");
+    $("rowCount").textContent = count.toLocaleString() + (count === 1 ? " entry" : " entries");
     $("xrefOffset").textContent = "xref · " + offset;
     $("xrefOffset").onclick = () => move(offset);
     $("dictionaryOffset").textContent = "Trailer dictionary · " + dictionary;

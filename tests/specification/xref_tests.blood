@@ -158,3 +158,31 @@ test "xref offsets count the original encoded bytes" {
         assert rows.len() == 6 && rows[5].target == .InUse { offset: 347 }
     }
 }
+
+test "xref rejects offsets into commented indirect headers" {
+    let hidden = "% 19 0 obj\n<< /Type /XRef /Size 20 >>\nstartxref\n2\n%%EOF"
+    assert (try visceral.xref.read_at(hidden, 2, 1)) is .Err(.Malformed)
+    assert (try visceral.xref.read_latest(hidden, 1)) is .Err(.Malformed)
+    let inline = "endobj % 19 0 obj\r\n<< /Type /XRef >>"
+    assert (try visceral.xref.read_at(inline, 9, 1)) is .Err(.Malformed)
+    let visible = "% comment\rendobj 19% gap\n0 obj% note\n<< /Type /XRef >>"
+    let candidate = visceral.xref.read_at(visible, 17, 1)?
+    assert candidate.dictionary == visible.find("<<")?
+    assert (try visceral.xref.finish(visible, move candidate, .XRefStream)) is .Err(.UnsupportedStream)
+}
+
+test "xref rejects inconsistent indirect and classic candidates" {
+    for bad in ["0 0 obj <<>>", "1 65535 obj <<>>", "1 65536 obj <<>>",
+                "4 0 object <<>>", "2 0 obj [1]", "3 -1 obj <<>>"] {
+        assert (try visceral.xref.read_at(bad, 0, 1)) is .Err(.Malformed)
+    }
+    let stream = "9 65534 obj <<>>"
+    let indirect = visceral.xref.read_at(stream, 0, 1)?
+    assert visceral.xref.row_count(indirect).is_none()
+    assert (try visceral.xref.finish(stream, move indirect,
+        .Trailer { end: stream.len(), has_xref_stm: false })) is .Err(.Malformed)
+    let data = "xref\n0 1\n0000000000 65535 f \ntrailer<<>>"
+    let classic = visceral.xref.read_at(data, 0, 1)?
+    assert visceral.xref.row_count(classic) == .Some(1)
+    assert (try visceral.xref.finish(data, move classic, .XRefStream)) is .Err(.Malformed)
+}

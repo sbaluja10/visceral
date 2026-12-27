@@ -139,11 +139,13 @@ pub fn read_at(input: [u8], offset: u64, max_entries: u64) -> Pending fails { Er
     if offset >= input.len() || (offset > 0 && !visceral.lexer.is_whitespace(input[offset - 1])) {
         fail .Malformed
     }
-    if !starts(input, offset, b"xref") { return indirect(input, offset)? }
-    // An offset inside a word or a comment does not name an xref line.
+    let classic = starts(input, offset, b"xref")
+    // The keyword needs its own line. Indirect objects may follow other
+    // tokens, but an earlier percent on this line could hide the header.
     for byte in input[line_start(input, offset)..offset] {
-        if !visceral.lexer.is_whitespace(byte) { fail .Malformed }
+        if byte == '%' || (classic && !visceral.lexer.is_whitespace(byte)) { fail .Malformed }
     }
+    if !classic { return indirect(input, offset)? }
     let at = offset + 4
     header_end(input, mut at)?
     let entries: Vec<Entry> = []
