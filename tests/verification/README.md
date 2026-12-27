@@ -45,7 +45,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Hexadecimal strings](hex_string_tests.blood) | 7.3.4.3 | 11,369 | 22,680 | [Bounded calls](#hexadecimal-string-refinement) |
 | [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
-| [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 9.3–4 | 398 | 2,740 | [Graphics refinement](#graphics-refinement) |
+| [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 9.3–4 | 830 | 5,668 | [Graphics refinement](#graphics-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
@@ -53,7 +53,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| **Model totals** | | **50,014** | **100,281** | |
+| **Model totals** | | **50,446** | **103,209** | |
 
 These are seventeen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -189,27 +189,31 @@ and proves nothing about tokenization, array contents, error subtypes, Wasm or J
 ## Graphics refinement
 
 The [additional model](graphics_model_tests.blood) and [adapter](graphics_refinement_tests.blood)
-share an exact graph of **398 states and 2,740 transitions**. The 198 active states combine two
-text scopes, nine reachable saved/current font configurations and eleven pending shapes. These
-are zero through six numbers, a name, a name and number, a string, or two numbers and a string.
+share an exact graph of **830 states and 5,668 transitions**. The 414 active states combine two
+text scopes, nine reachable saved/current font configurations and 23 pending shapes. These are
+zero through six numbers, a name or string followed by zero through five numbers, or two numbers
+and a string followed by zero through three numbers. Even a prefix with no matching operator
+can buffer a number until the sixth slot is full.
 Every active state offers a number (including overflow), `Q BT ET Tf cm Tm TD T* ' "` and EOF.
-Offer `q` below depth two, a name on empty, and a string on empty or two numbers. All 198 failures
+Offer `q` below depth two, a name on empty, and a string on empty or two numbers. All 414 failures
 and both clean completions idle forever. Strong EOF fairness expresses finite input. No Release
 or stuttering is needed. Invariants check matrix shape and scope, font restoration, clean EOF,
 operand consumption, showing text and atomic rejection.
 
 Each edge calls the default assembler or checks EOF, except terminal idle. A fixed token bank
-provides distinct single-digit ranges and fixed name, string and keyword spans. As in the original
+provides disjoint, ordered ranges within each instruction. A separate digit follows the sixth
+slot for overflow checks. Any `InvalidSpan` fails the output check, including on rejection. As in the original
 refinement the caller supplies a new token per step, without modelling inter-instruction offsets.
 Snapshots save the complete assembler and terminal status. Projection reads the scope, font,
 saved frames, operand shape and status. The separate output check compares exact pending and
 emitted tokens and rejects stray state bits. A model fault keeps the current font on restore.
-An adapter fault exchanges the two translation operands of a six-number instruction.
+One adapter fault exchanges the two translation operands of a six-number instruction.
+Another repeats the sixth digit span instead of offering the seventh.
 
 The proof assumes returning calls. It excludes a third save, numeric value restrictions, clipping,
-other pending shapes, other words, error subtypes and rendering. The [concrete tests](../specification/extended_instruction_tests.blood)
+other pending shapes, other words, error distinctions beyond `InvalidSpan` and rendering. The [concrete tests](../specification/extended_instruction_tests.blood)
 and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries and the 32-frame limit.
-The independent traversal checks all 198 EOF requests. The original two-slot graph and witnesses
+The independent traversal checks all 414 EOF requests. The original two-slot graph and witnesses
 remain separate.
 
 ## Page tree refinement
@@ -460,6 +464,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Font operand leaks | name, number, `Tf` | `consume-all` |
 | Assembler adapter reverses emitted operands | name, number, `Tf` | `assemble` / `conform.output` |
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |
+| Seventh number overlaps the sixth | seven numbers | `graphics-step` / `conform.output` |
 | Matrix translation spans reversed | six numbers, `cm` | `graphics-step` / `conform.output` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |

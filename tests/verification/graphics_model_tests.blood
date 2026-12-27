@@ -9,13 +9,19 @@ pub enum GraphicEvent {
 }
 
 @derive(Copy, Eq, Hash)
-pub enum Prefix { Numbers(u8), Name, FontPair, String, Spaced }
+pub enum Prefix { Numbers(u8), Named(u8), String(u8), Spaced(u8) }
+
+// The count includes all slots. After the initial shape any further
+// numeric operands are buffered up to six, even on an unusable prefix.
+pub fn prefix_size(p: Prefix) -> u8 {
+    match p { .Numbers(n) => n, .Named(n) => n, .String(n) => n, .Spaced(n) => n }
+}
 
 @derive(Copy, Eq, Hash)
 pub enum Frames { Empty, One(bool), Two(bool, bool) }
 
 @derive(Copy, Eq, Hash)
-pub enum Outcome { Reading, Failed, Done }
+pub enum GraphicsOutcome { Reading, Failed, Done }
 
 @derive(Copy, Eq, Hash)
 pub struct GraphicsState {
@@ -23,7 +29,7 @@ pub struct GraphicsState {
     pub text: bool = false,
     pub font: bool = false,
     pub frames: Frames = .Empty,
-    pub status: Outcome = .Reading,
+    pub status: GraphicsOutcome = .Reading,
 }
 
 @derive(Copy)
@@ -37,13 +43,16 @@ pub fn graphics_rule(m: Graphics, s: GraphicsState, a: GraphicEvent) -> Graphics
         .Idle => return s,
         .End if empty && !s.text && s.frames == .Empty => next.status = .Done,
         .Number => {
-            if s.args is .Numbers(n) && n < 6 { next.args = .Numbers(n + 1) }
-            else if s.args == .Name { next.args = .FontPair }
-            else { return bad }
+            let n = prefix_size(s.args)
+            if n >= 6 { return bad }
+            next.args = match s.args {
+                .Numbers(_) => .Numbers(n + 1), .Named(_) => .Named(n + 1),
+                .String(_) => .String(n + 1), .Spaced(_) => .Spaced(n + 1),
+            }
         },
-        .Name if empty => next.args = .Name,
-        .String if empty => next.args = .String,
-        .String if s.args == .Numbers(2) => next.args = .Spaced,
+        .Name if empty => next.args = .Named(1),
+        .String if empty => next.args = .String(1),
+        .String if s.args == .Numbers(2) => next.args = .Spaced(3),
         .Save if empty && !s.text => {
             next.frames = match s.frames {
                 .Empty => .One(s.font),
@@ -61,13 +70,13 @@ pub fn graphics_rule(m: Graphics, s: GraphicsState, a: GraphicEvent) -> Graphics
         },
         .Begin if empty && !s.text => next.text = true,
         .EndText if empty && s.text => next.text = false,
-        .Font if s.args == .FontPair => next.font = true,
+        .Font if s.args == .Named(2) => next.font = true,
         .Concat if !s.text && s.args == .Numbers(6) => {},
         .Matrix if s.text && s.args == .Numbers(6) => {},
         .Down if s.text && s.args == .Numbers(2) => {},
         .Next if s.text && empty => {},
-        .Quote if s.text && s.font && s.args == .String => {},
-        .Spaced if s.text && s.font && s.args == .Spaced => {},
+        .Quote if s.text && s.font && s.args == .String(1) => {},
+        .Spaced if s.text && s.font && s.args == .Spaced(3) => {},
         _ => return bad,
     }
     next
@@ -101,12 +110,16 @@ impl verify.Model<GraphicsState, GraphicEvent> for Graphics {
             }
             obligation(restored, "restore-font", mut broken)
         }
+        let number = graphics_rule(m, s, .Number)
+        let count = prefix_size(s.args)
+        obligation(if count == 6 { number.status == .Failed }
+                   else { number.status == .Reading && prefix_size(number.args) == count + 1 },
+                   "six-slots", mut broken)
         if s.args is .Numbers(n) {
             let cm = graphics_rule(m, s, .Concat)
             let tm = graphics_rule(m, s, .Matrix)
             obligation((cm.status == .Reading) == (n == 6 && !s.text) &&
-                       (tm.status == .Reading) == (n == 6 && s.text) &&
-                       (graphics_rule(m, s, .Number).status == .Failed) == (n == 6),
+                       (tm.status == .Reading) == (n == 6 && s.text),
                        "matrix-shape", mut broken)
         }
         let actions: Vec<GraphicEvent> = []
