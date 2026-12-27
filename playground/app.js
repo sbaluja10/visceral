@@ -107,6 +107,7 @@ function move(index, focus = false) {
 }
 
 function invalidate() {
+  $("xref").hidden = true;
   revision++;
   at = 0;
   labels = new Uint8Array();
@@ -138,6 +139,15 @@ function handleMessage({ data }) {
   if (data.id !== revision) return;
   if (data.error) return error(data.error);
   labels = data.result;
+  if (data.section) {
+    const { count, offset, dictionary } = data.section;
+    $("rowCount").textContent = count + (count === 1 ? " entry" : " entries");
+    $("xrefOffset").textContent = "xref · " + offset;
+    $("xrefOffset").onclick = () => move(offset);
+    $("dictionaryOffset").textContent = "Trailer dictionary · " + dictionary;
+    $("dictionaryOffset").onclick = () => move(dictionary);
+    $("xref").hidden = false;
+  }
   const counts = [0, 0, 0, 0];
   for (const label of labels) counts[label]++;
   for (let i = 1; i < 4; i++) $(names[i].toLowerCase()).textContent = counts[i].toLocaleString();

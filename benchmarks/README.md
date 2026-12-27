@@ -12,6 +12,8 @@ The [byte benchmarks](features/byte_class.blood) time each predicate separately 
 
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
 
+[`bench_xref`](features/xref.blood) reads a synthetic three-subsection suffix with reordered numbers, a live address and two free links. Each iteration counts the 118 bytes from `xref` through the final LF, including the supplied trailer span. It checks footer discovery, table parsing, the dictionary handoff, row data and source positions. The benchmark supplies the dictionary end and hybrid flag. It excludes dictionary parsing, revision merging and dereferencing.
+
 The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.
 
 The [comparison script](compare.py) needs Python 3.12 or later. It exports the base using `git archive`, leaves the checkout alone, uses one Blood worker and samples each native benchmark 30 times. The report in `.benchmarks/comparison.json` includes sample times and revision information. A new benchmark or changed input size is listed separately.

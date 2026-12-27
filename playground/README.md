@@ -79,6 +79,12 @@ with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s li
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
 The inspector classifies every byte in isolation, including compressed bytes. Choose **Compare this PDF** to race the file without changing the inspector.
 
+Choose **hello.pdf · raw file** to see the latest [classic cross-reference section](../docs/specification.md#classic-cross-reference-sections).
+The Blood worker reports the entry count. Select **xref** or **Trailer dictionary** to inspect the keyword or the first `<` at its original byte position.
+The same controls appear on other inputs with a readable, nonempty classic section of up to 4,096 entries.
+This view stops at the dictionary opener. It cannot validate the trailer, identify hybrids or merge revisions.
+The [offline test](test_browser.py) also changes the layout and damages a row to check that the controls update and disappear.
+
 ## Test the page
 
 With Chrome installed, use [uv](https://docs.astral.sh/uv/) to run the browser tests in an isolated environment.

@@ -1,0 +1,98 @@
+namespace visceral.proofs
+
+// §7.5.4. An atomic one-row subsection at byte 9. The first field
+// straddles the lower and upper limits for an in-use object offset.
+@derive(Copy, Eq, Hash, Show)
+pub enum Ending { SpaceLF, SpaceCR, CRLF, LFLF }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Row {
+    pub object: u64,
+    pub field: u64,
+    pub generation: u64,
+    pub flag: u8,
+    pub ending: Ending,
+}
+
+@derive(Copy, Eq, Show)
+pub enum XrefAction { Read(Row), Idle }
+
+priv fn rows(mut out: Vec<XrefAction>) {
+    for object in [0u64, 8u64] {
+        for field in [0u64, 1u64, 9u64] {
+            for generation in [0u64, 13u64, 65534u64, 65535u64, 65536u64] {
+                for flag in b"fnx" {
+                    for ending in [Ending.SpaceLF, Ending.SpaceCR, Ending.CRLF, Ending.LFLF] {
+                        out.push(.Read(Row { object, field, generation, flag, ending }))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@derive(Copy, Eq, Hash)
+pub enum Use { Reject, Link(u64), Address(u64) }
+
+@derive(Copy, Eq, Hash)
+pub enum XrefState { Ready, Done(Row, Use) }
+
+@derive(Copy)
+pub struct Xrefs { pub reuse: bool = false }
+
+priv fn interpret_row(r: Row, reuse: bool) -> Use {
+    if r.ending == .LFLF || r.generation > 65535 { return .Reject }
+    if r.flag == 'f' {
+        if r.object == 0 && r.generation != 65535 { return .Reject }
+        return .Link(r.field)
+    }
+    if r.flag != 'n' || r.object == 0 || r.field == 0 || r.field >= 9 { return .Reject }
+    if r.generation == 65535 && !reuse { return .Reject }
+    .Address(r.field)
+}
+
+impl verify.Model<XrefState, XrefAction> for Xrefs {
+    fn init(_m: Self, mut out: Vec<XrefState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: XrefState, mut out: Vec<XrefAction>) {
+        if s == .Ready { rows(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: XrefState, a: XrefAction) -> Option<XrefState> {
+        match a {
+            .Read(r) => .Some(.Done(r, interpret_row(r, m.reuse))),
+            .Idle => .Some(s),
+        }
+    }
+    fn check(_m: Self, s: XrefState, mut broken: Vec<verify.FailureId>) {
+        let .Done(r, outcome) = s else { return }
+        let valid_end = r.ending is .SpaceLF | .SpaceCR | .CRLF
+        let link = valid_end && r.flag == 102 && r.generation <= 65535 &&
+                   (r.object != 0 || r.generation == 65535)
+        let address = valid_end && r.flag == 110 && r.object == 8 &&
+                      r.generation < 65535 && r.field == 1
+        obligation((outcome == .Link(r.field)) == link, "free-link", mut broken)
+        obligation((outcome == .Address(r.field)) == address, "in-use-address", mut broken)
+        obligation((outcome == .Reject) == (!link && !address), "reject-invalid-row", mut broken)
+    }
+}
+
+// Every observation is terminal. There is no cleanup or fair input step.
+impl ReleaseRule<XrefAction> for XrefState {
+    fn valid(_s: Self, _a: XrefAction, _next: Option<Self>) -> bool { true }
+}
+
+impl verify.Temporal<XrefState, XrefAction, Goal, Law> for Xrefs {
+    fn holds(_m: Self, _p: Goal, s: XrefState) -> bool { s is .Done(_, _) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model xref" {
+    provide { std.sys.Host } {
+        verify_model<Xrefs, XrefState, XrefAction>("xref", Xrefs {})
+        assert_mutant<Xrefs, XrefState, XrefAction>("reuse-retired", Xrefs { reuse: true },
+            "in-use-address", [.Read(Row { object: 8, field: 1, generation: 65535,
+                                           flag: 'n', ending: .SpaceLF })])
+    }
+}

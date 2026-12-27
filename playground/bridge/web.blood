@@ -27,3 +27,17 @@ pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
     }
     input.len().to_u32()
 }
+
+// Report only facts available before dictionary parsing. The inspector
+// limits inputs to 8 MiB, so both byte positions fit in unsigned 32 bits.
+@export("xref")
+pub fn xref(input: [u8], mut output: [u8]) -> u32 {
+    if output.len() < 8 { return 0 }
+    let .Ok(section) = try visceral.xref.read_latest(input, 4096) else { return 0 }
+    let .Some(count) = visceral.xref.row_count(section) else { return 0 }
+    for i in 0u64..4 {
+        output[i] = ((section.offset >> (8 * i)) & 255).to_u8()
+        output[4 + i] = ((section.dictionary >> (8 * i)) & 255).to_u8()
+    }
+    count.to_u32()
+}

@@ -76,6 +76,26 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("losslessly")
         expect(self.get("#hex")).to_have_attribute("aria-pressed", "true")
 
+    def test_xref_handoff(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "file")
+        expect(self.get("#rowCount")).to_have_text("6 entries")
+        self.page.click("#xrefOffset")
+        expect(self.get("#position")).to_have_text("Byte 441")
+        expect(self.get("#highlight mark")).to_have_text("78")
+        self.page.click("#dictionaryOffset")
+        expect(self.get("#position")).to_have_text("Byte 578")
+        expect(self.get("#highlight mark")).to_have_text("3C")
+        # Change the layout, then corrupt the row flag. Never retain stale jumps.
+        pdf = split_page(b"/Length 2", b"")
+        self.page.fill("#source", pdf.hex(" "))
+        expect(self.get("#rowCount")).to_have_text("7 entries")
+        self.page.click("#xrefOffset")
+        expect(self.get("#position")).to_have_text(f"Byte {pdf.index(b'xref')}")
+        self.page.fill("#source", pdf.replace(b"65535 f", b"65535 x").hex(" "))
+        expect(self.get("#xref")).to_be_hidden()
+        expect(self.get("#length")).to_have_text(f"{len(pdf)} bytes")
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")

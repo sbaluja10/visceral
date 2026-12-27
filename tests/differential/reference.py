@@ -161,6 +161,33 @@ class ReferenceTests(unittest.TestCase):
         self.assertCountEqual(links, [("hello", name) for name in REQUIRED_PDFS])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
 
+    def test_classic_sections(self):
+        # §7.5.4–5. Offsets count original bytes, even in the compressed file.
+        for name, offset, dictionary in [("hello.pdf", 441, 578), ("hello-flate.pdf", 470, 607)]:
+            pdf = (PDFS / name).read_bytes()
+            reader = PdfReader(BytesIO(pdf), strict=True)
+            self.assertEqual(reader._startxref, offset)
+            self.assertEqual(reader.xref[0], {1: 15, 2: 64, 3: 121, 4: 250, 5: 347})
+            self.assertTrue(reader.xref_free_entry[65535][0])
+            self.assertEqual(pdf.index(b"<<", offset), dictionary)
+            self.assertEqual(reader.trailer["/Size"], 6)
+
+    def test_reordered_increment(self):
+        # §7.5.6. The new catalog supersedes object 1. pypdf follows /Prev
+        # automatically, so its map also includes the four untouched objects.
+        suffix = (
+            b"6 0 obj\n(payload\nxref\ntrailer\nstartxref\n1\n%%EOF\n)\nendobj\n"
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            b"xref\n6 1\n0000000624 00000 n \n1 1\n0000000681 00000 n \n"
+            b"trailer\n<< /Size 7 /Root 1 0 R /Prev 441 >>\nstartxref\n730\n%%EOF\n"
+        )
+        pdf = (PDFS / "hello.pdf").read_bytes() + suffix
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 730)
+        self.assertEqual(pdf.index(b"<<", 730), 791)
+        self.assertEqual(reader.trailer["/Prev"], 441)
+        self.assertEqual(reader.xref[0], {6: 624, 1: 681, 2: 64, 3: 121, 4: 250, 5: 347})
+
     def test_complete_files(self):
         self.check_pdf_inventory(CASES, [pdf.name for pdf in PDFS.glob("*.pdf")])
         hello = next(case for case in CASES if case["id"] == "hello")

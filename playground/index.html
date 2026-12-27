@@ -131,7 +131,7 @@
     <div class="intro">
       <div>
         <h1 id="title">Byte explorer</h1>
-        <p id="subtitle">Select a byte to see its class. Local files up to 8 MiB show raw bytes only.</p>
+        <p id="subtitle">Select a byte to see its class. Try hello.pdf to jump from its cross-reference table to the trailer.</p>
       </div>
       <button class="primary" id="open">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
@@ -163,6 +163,12 @@
           </div>
         </div>
         <div id="sourceNote" hidden></div>
+        <div id="xref" class="bar" hidden>
+          <span id="rowCount"></span>
+          <button class="quiet" id="xrefOffset"></button>
+          <button class="quiet" id="dictionaryOffset"></button>
+          <span>Latest section only. Dictionary unchecked.</span>
+        </div>
         <div id="file" hidden>
           <strong id="filename"></strong>
           <p id="filesize"></p>

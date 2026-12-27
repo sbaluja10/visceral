@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens and typed instruction assembly.**
+**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, short number tokens, typed instruction assembly and bounded one-row cross-reference sections.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -21,6 +21,8 @@ BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native 
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'boundary'
 # Check the number model and actual reader on the same short spellings
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k numbers
+# Check the section model and supplied-offset reader
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k xref
 ```
 
 The [runner](report.py) disables the verdict cache. It writes measurements to `.reports/verification/models.json` and the full output to `.reports/verification/witnesses.log`. GitHub Actions publishes both as **verification-report** for 30 days, including the log if an obligation fails. Per-model time measures safety exploration and liveness together using the monotonic clock. The command time also includes compilation, startup, negative controls and the independent traversal.
@@ -34,9 +36,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **17,099** | **34,382** | |
+| [Classic cross-reference sections](xref_model_tests.blood) | 7.5.4 | 361 | 720 | [One-row sections](#cross-reference-refinement) |
+| **Model totals** | | **17,460** | **35,102** | |
 
-These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -97,6 +100,12 @@ overflow. It checks a step at a time and assumes each call returns. Other offset
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
 
+## Cross-reference refinement
+
+The [adapter](xref_refinement_tests.blood) serializes each of the [360 row choices](#cross-reference-entries), calls the real `read_at` at byte 9 with a one-entry budget and supplies a known four-byte dictionary extent to `finish` on success. It checks the section offset, row position, dictionary handoff, absence of a final footer, object number, generation, typed field and rejection class. The graph has one `Ready` state and 360 edges. Each call overwrites the previous observation. The snapshot and successor carry no state, with no stuttering. The model's terminal idle loop needs no concrete call.
+
+This requires each call to return. It excludes footer discovery, dictionary interpretation, stream detection, longer tables and general arithmetic. [Concrete cases](../specification/xref_tests.blood) and [generated layouts](../fuzz/xref_tests.blood) exercise these reader boundaries separately.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -131,6 +140,10 @@ The model forgets spelling and length. It treats delimiter handoff as atomic. It
 An atomic `Read` offers every string of zero through five bytes drawn from `0`, `2`, `+`, `-`, `.` and `x`. This gives 9,331 choices, including empty input and malformed suffixes. Two digits exercise zero and nonzero place values. The model splits around a period, interprets the digit strings separately and records rejection, an integer or an exact number of ten-thousandths. At most four digits follow the point. A separate right-to-left invariant checks sign, digit count, punctuation, kind and positional value.
 
 `Release` must discard the spelling and preserve the result. All paths reach a terminal idle loop after two actions. The graph contains one root, one observation per spelling and 115 distinct terminal results. There is no EOF or fairness assumption. This bound applies only to exploration.
+
+### Cross-reference entries
+
+One action offers a section at byte 9 with one row. The [model](xref_model_tests.blood) crosses object numbers 0 and 8, first fields 0, 1 and 9, generations 0, 13, 65534, 65535 and 65536, flags f, n and x, and the endings SP LF, SP CR, CR LF and LF LF. It checks the free-list head rule, live address bounds, generation retirement, line endings and the different meanings of the first field. Only field 1 can be a live address under the local non-linearized policy. The result and input remain visible in each terminal state. There is no release, fairness assumption or subsequent request.
 
 ### Literal strings
 
@@ -169,6 +182,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Number model accepts a numeric prefix before `x` | `Read("0000x")` | `complete-number` |
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
+| Model permits reuse of a retired generation | object 8, field 1, generation 65535, n, SP LF | `in-use-address` |
+| Adapter drops a free link | object 0, field 1, generation 65535, f, SP LF | `read-xref` / `conform.output` |
 | Comment ends on space | percent, space | `ignore-comment-body` |
 | Cleanup resumes a comment | percent, CR, release | `release-preserves-state` |
 | Remove the finite-source assumption | repeat NUL and release from the root | liveness, a repeating cycle |

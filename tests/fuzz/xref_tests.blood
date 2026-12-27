@@ -1,0 +1,80 @@
+namespace visceral.tests
+
+priv fn padded(mut out: std.bytes.Bytes, value: u64, width: u64) {
+    let digits = "$value"
+    for _ in digits.len()..width { out.push_byte('0') }
+    out.push_str(digits)
+}
+
+// Construct the expected section before serialization. Prefix bytes are
+// opaque, as are in-range addresses until a caller resolves an object.
+test "xref generated layouts preserve every row and reject damaged rows" (seed: u64, mut t: std.Tape) {
+    let file = std.bytes.Bytes.new()
+    for _ in 0u64..t.pick(96) { file.push_byte(t.pick(256).to_u8()) }
+    file.push_str("\nstartxref\n1\n%%EOF\n")
+    let offset = file.len()
+    let breaks = ["\n", "\r", "\r\n"]
+    let endings = [" \n", " \r", "\r\n"]
+    file.push_str("xref")
+    file.push_str(breaks[t.pick(3)])
+    let expected: Vec<visceral.xref.Entry> = []
+    let groups = 1 + t.pick(5)
+    let rotate = t.pick(groups)
+    for i in 0u64..groups {
+        let first = 1 + ((i + rotate) % groups) * 1000000000 + t.pick(999999990)
+        let count = 1 + t.pick(5)
+        file.push_str("$first $count")
+        file.push_str(breaks[t.pick(3)])
+        for object in first..first + count {
+            let free = t.pick(2) == 1
+            let generation = t.pick(if free { 65536 } else { 65535 })
+            let field = if free { t.pick(10000000000) } else { 1 + t.pick(offset - 1) }
+            expected.push(visceral.xref.Entry {
+                source: file.len(), object, generation,
+                target: if free { .Free { next: field } } else { .InUse { offset: field } },
+            })
+            padded(mut file, field, 10)
+            file.push_byte(' ')
+            padded(mut file, generation, 5)
+            file.push_str(if free { " f" } else { " n" })
+            file.push_str(endings[t.pick(3)])
+        }
+    }
+    file.push_str("trailer% decoy <<\r")
+    let dictionary = file.len()
+    file.push_str("<<>>\nstartxref\n$offset\n%%EOF")
+    let section = visceral.xref.read_latest(file, expected.len())?
+    assert section.offset == offset && section.dictionary == dictionary
+    let rows = visceral.xref.finish(file, move section,
+        .Trailer { end: dictionary + 4, has_xref_stm: false })?
+    assert rows == expected
+    assert (try visceral.xref.read_latest(file, expected.len() - 1)) is .Err(.Limit)
+    let position = expected[t.pick(expected.len())].source + t.pick(20)
+    let damaged = std.bytes.Bytes.into_vec(move file)
+    damaged[position] = 255
+    assert (try visceral.xref.read_latest(damaged, expected.len())) is .Err(.Malformed)
+}
+
+// Independent byte-domain property. Vary every position of one free entry.
+// At this object number the ten digits are a link, never a file address.
+test "xref every single-byte replacement respects fixed columns" {
+    let data = std.bytes.of_str("xref\n42 1\n0000000030 00012 f \ntrailer<<>>")
+    for i in 0u64..20 {
+        let old = data[10 + i]
+        for n in 0u64..256 {
+            data[10 + i] = n.to_u8()
+            let accepted = match i {
+                10 | 16 => n == 32,
+                18 => n == 32 || n == 13,
+                11 => n >= 48 && n <= 54,
+                17 => n == 102,
+                19 => n == 10 || n == 13,
+                _ => n >= 48 && n <= 57,
+            }
+            let result = try visceral.xref.read_at(data, 0, 1)
+            std.test.assert_eq("row byte $i replaced by $n", result is .Ok(_), accepted)
+            if !accepted { assert result is .Err(.Malformed) }
+        }
+        data[10 + i] = old
+    }
+}

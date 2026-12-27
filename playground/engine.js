@@ -75,6 +75,15 @@ function buffers(bytes, copies, js) {
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
     assemble: () => api.assemble(p, n, p + n, n),
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
+    // Only the inspector asks for a section, after copying the byte marks.
+    // Wasm may grow memory while collecting rows, so refresh the view.
+    section() {
+      if (js || n < 8) return null;
+      const count = api.xref(p, n, p + n, 8);
+      if (!count) return null;
+      const view = new DataView(api.memory.buffer, p + n, 8);
+      return { count, offset: view.getUint32(0, true), dictionary: view.getUint32(4, true) };
+    },
     release() { if (!js) api.blood_free(p, n * 2); },
   };
 }
@@ -148,8 +157,12 @@ self.onmessage = async ({ data }) => {
       while (now() < data.start) { /* Shared clock across workers. */ }
       race(data.start, data.deadline);
     } else {
-      const result = read(bytes);
-      self.postMessage({ action, id, result }, [result.buffer]);
+      const batch = buffers(bytes, 1, false);
+      try {
+        if (!batch.classify()) throw new Error("Incomplete classification.");
+        const result = batch.output.slice();
+        self.postMessage({ action, id, result, section: batch.section() }, [result.buffer]);
+      } finally { batch.release(); }
     }
   } catch (error) {
     self.postMessage({ action, id, error: error.message });
