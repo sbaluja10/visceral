@@ -73,6 +73,12 @@ inheritance, identity and count checks, descriptor allocation and a result check
 The input has no byte cursor. Report time per tree or trees per second, with no
 byte throughput. It excludes dictionary parsing, file lookup and stream decoding.
 
+[`bench_page_objects`](features/page_objects.blood) starts at a catalog with seven
+pre-parsed objects. Each iteration includes eight synthetic index lookups with node
+and decoded byte copies, validation, inheritance, two pages, an indirect array,
+one reused stream and a checksum. Report time per tree or trees per second.
+Setup, object parsing, file access, decoding and whole-document work are excluded.
+
 [`bench_indexed_stream`](features/loader.blood) loads an eight-node dictionary and
 its indirect length, checks the decoded strings, encoded range and object end,
 and consumes a source offset. Allocation and disposal are included. Count 89
