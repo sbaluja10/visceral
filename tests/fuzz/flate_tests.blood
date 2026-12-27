@@ -1,0 +1,17 @@
+namespace visceral.tests
+
+// A one-byte mutation may still be a valid stream. Any successful decode
+// must fit the caller's budget. A 52-byte input cannot reach the default
+// limit of one million deflate blocks.
+test "FlateDecode mutations stay within budget" (seed: u64, mut t: std.Tape) {
+    let encoded = visceral.samples.compressed_hello()
+    let i = t.pick(encoded.len())
+    encoded[i] = t.pick(256).to_u8()
+    let limit = t.pick(65)
+    let result = try std.compress.deflate.inflate_zlib(encoded, max_out: limit)
+    let valid = match result {
+        .Ok(decoded) => decoded.len() <= limit,
+        .Err(error) => error != .BlockLimit,
+    }
+    assert valid
+}

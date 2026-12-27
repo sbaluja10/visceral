@@ -1,0 +1,31 @@
+namespace visceral.tests
+
+test "fixture · PDF 1.7 §7.3.8 · Length counts the bytes before the final newline" {
+    provide { std.sys.Host } {
+        let pdf = std.sys.Fs.read("fixtures/synthetic/hello.pdf")?
+        let expected = visceral.samples.hello()
+        assert pdf.len() == 624
+        assert std.bytes.cmp(pdf[379..423], expected) == .Equal
+        assert pdf[423] == '\n'
+    }
+}
+
+test "PDF 1.7 §7.4.4 · zlib reproduces a known content stream at the exact limit" {
+    let encoded = visceral.samples.compressed_hello()
+    let expected = visceral.samples.hello()
+    let bytes = std.compress.deflate.inflate_zlib(encoded, max_out: expected.len())?
+    assert std.bytes.cmp(bytes, expected) == .Equal
+}
+
+test "FlateDecode · one byte over the output budget is an error" {
+    let encoded = visceral.samples.compressed_hello()
+    let result = try std.compress.deflate.inflate_zlib(encoded, max_out: 43)
+    assert result is .Err(.OutputTooLarge)
+}
+
+test "FlateDecode · a damaged checksum is an error" {
+    let encoded = visceral.samples.compressed_hello()
+    encoded[51] = 0
+    let result = try std.compress.deflate.inflate_zlib(encoded, max_out: 44)
+    assert result is .Err(.ChecksumMismatch)
+}

@@ -1,0 +1,81 @@
+[
+  {
+    "id": "whitespace",
+    "clause": "7.2.2",
+    "stream": "1\u00002\t3\n4\f5\r6 cm",
+    "expect": [["cm", [1, 2, 3, 4, 5, 6]]]
+  },
+  {
+    "id": "delimiters-without-spaces",
+    "clause": "7.2.2",
+    "stream": "BT/F1 12 Tf(A)Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F1", 12]], ["Tj", [{"bytes": "41"}]], ["ET", []]]
+  },
+  {
+    "id": "comment-ends-at-carriage-return",
+    "clause": "7.2.3",
+    "stream": "q % Q is a comment\rQ",
+    "expect": [["q", []], ["Q", []]]
+  },
+  {
+    "id": "signed-and-decimal-numbers",
+    "clause": "7.3.3",
+    "stream": "+2 -3 m .5 -1.25 l S",
+    "expect": [["m", [2, -3]], ["l", [0.5, -1.25]], ["S", []]]
+  },
+  {
+    "id": "operator-in-string",
+    "clause": "7.3.4.2",
+    "stream": "(ET) Tj",
+    "expect": [["Tj", [{"bytes": "4554"}]]]
+  },
+  {
+    "id": "balanced-parentheses",
+    "clause": "7.3.4.2",
+    "stream": "(a(b)c) Tj",
+    "expect": [["Tj", [{"bytes": "6128622963"}]]]
+  },
+  {
+    "id": "escaped-parentheses-and-backslash",
+    "clause": "7.3.4.2",
+    "stream": "(\\(\\)\\\\) Tj",
+    "expect": [["Tj", [{"bytes": "28295c"}]]]
+  },
+  {
+    "id": "octal-and-continued-line",
+    "clause": "7.3.4.2",
+    "stream": "(\\101\\\r\nB) Tj",
+    "expect": [["Tj", [{"bytes": "4142"}]]]
+  },
+  {
+    "id": "odd-hex-digit-padded-on-right",
+    "clause": "7.3.4.3",
+    "stream": "<41 4> Tj",
+    "expect": [["Tj", [{"bytes": "4140"}]]]
+  },
+  {
+    "id": "escaped-font-name",
+    "clause": "7.3.5",
+    "stream": "/F#31 18 Tf",
+    "expect": [["Tf", ["/F1", 18]]]
+  },
+  {
+    "id": "mixed-text-array",
+    "clause": "7.3.6",
+    "stream": "[(A) -120 <42>] TJ",
+    "expect": [["TJ", [[{"bytes": "41"}, -120, {"bytes": "42"}]]]]
+  },
+  {
+    "id": "hello",
+    "clause": "7.8.2",
+    "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",
+    "pdfs": ["hello.pdf", "hello-flate.pdf"],
+    "expect": [
+      ["BT", []],
+      ["Tf", ["/F1", 18]],
+      ["Td", [72, 720]],
+      ["Tj", [{"bytes": "48656c6c6f2c20426c6f6f6421"}]],
+      ["ET", []]
+    ]
+  }
+]
