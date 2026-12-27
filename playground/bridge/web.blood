@@ -5,10 +5,11 @@ pub fn classify(input: [u8], mut output: [u8]) -> u32 {
     if output.len() < input.len() { return 0 }
     for i in 0u64..input.len() {
         let b = input[i]
-        if visceral.lexer.is_whitespace(b) { output[i] = 1 }
-        else if visceral.lexer.is_delimiter(b) { output[i] = 2 }
-        else if visceral.lexer.is_regular(b) { output[i] = 3 }
-        else { return 0 }
+        output[i] = match visceral.lexer.byte_class(b) {
+            .Whitespace => 1,
+            .Delimiter => 2,
+            .Regular => 3,
+        }
     }
     input.len().to_u32()
 }
