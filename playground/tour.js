@@ -49,22 +49,51 @@ function readTokens(marks, text = sourceText) {
 
 // Blood emits token starts in operand order and ends each instruction
 // with 255. Check every offset against the original token marks.
-function readInstructions(offsets) {
+function readInstructions(offsets, items = tokens) {
   const groups = [];
   let group = [], index = 0;
   for (const start of offsets) {
     if (start === 255) {
-      if (!group.length || tokens[group.at(-1)].kind !== "w") throw new Error("Missing operator.");
+      if (!group.length || items[group.at(-1)].kind !== "w") throw new Error("Missing operator.");
       groups.push(group);
       group = [];
     } else {
-      if (tokens[index]?.start !== start || (group.length && tokens[index - 1].kind === "w"))
+      if (items[index]?.start !== start || (group.length && items[index - 1].kind === "w"))
         throw new Error("Unexpected instruction offset.");
       group.push(index++);
     }
   }
-  if (group.length || index !== tokens.length) throw new Error("Incomplete instructions.");
+  if (group.length || index !== items.length) throw new Error("Incomplete instructions.");
   return groups;
+}
+
+function setupMatrices({ marks, offsets }) {
+  const text = new TextDecoder().decode(decode(samples.matrices));
+  const items = readTokens(marks, text);
+  const groups = readInstructions(offsets, items);
+  const meanings = {
+    q: "Save the graphics state.", Q: "Restore the saved graphics state.",
+    cm: "Combine six numbers with the current transformation matrix.",
+    BT: "Begin a text object.", ET: "End the text object.",
+    Tm: "Set the text and text line matrices from six numbers.",
+    TL: "Set the distance between text lines.",
+  };
+  const controls = $("matrixOps");
+  for (const group of groups) {
+    const first = items[group[0]], word = items[group.at(-1)];
+    const button = element("button", "quiet", word.text);
+    button.setAttribute("aria-pressed", "false");
+    button.onclick = () => {
+      const end = word.start + word.text.length;
+      for (const other of controls.children) other.setAttribute("aria-pressed", String(other === button));
+      $("matrixSource").replaceChildren(text.slice(0, first.start),
+        element("mark", "", text.slice(first.start, end)), text.slice(end));
+      const range = first.start === end - 1 ? "Byte " + first.start : "Bytes " + first.start + "–" + (end - 1);
+      $("matrixReading").textContent = range + " · " + meanings[word.text];
+    };
+    controls.append(button);
+  }
+  controls.children[1].click();
 }
 
 function setupLesson({ marks, classes, offsets, plain, flate, fonts, greeting: decoded }) {

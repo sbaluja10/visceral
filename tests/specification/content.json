@@ -109,6 +109,34 @@
     "expect": [["BDC", ["/Tag", {"/Mark": [3, -1.5, "/A"]}]], ["EMC", []]]
   },
   {
+    "id": "saved-matrices",
+    "clause": "8.4.4",
+    "stream": "q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q",
+    "expect": [["q", []], ["cm", [2, 0, 0, 3, 17, 9]], ["BT", []],
+               ["Tm", [1, 0, 0, 1, 8, 4]], ["TL", [14]], ["ET", []], ["Q", []]]
+  },
+  {
+    "id": "quarter-turn",
+    "clause": "8.4.4",
+    "stream": "0 1 -1 0 +12 .75 cm",
+    "expect": [["cm", [0, 1, -1, 0, 12, 0.75]]]
+  },
+  {
+    "id": "quote-lines",
+    "clause": "9.4.3",
+    "stream": "BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET",
+    "expect": [["BT", []], ["Tf", ["/S", 11]], ["TD", [0, -13.5]], ["T*", []],
+               ["'", [{"bytes": "41"}]], ["\"", [2, 0.25, {"bytes": "42"}]], ["ET", []]]
+  },
+  {
+    "id": "saved-parameters",
+    "clause": "9.3.1",
+    "stream": "q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q",
+    "expect": [["q", []], ["w", [0.5]], ["J", [2]], ["j", [1]], ["M", [3]], ["i", [0]],
+               ["ri", ["/Perceptual"]], ["Tc", [1]], ["Tw", [2]], ["Tz", [95]],
+               ["Tr", [4]], ["Ts", [-3]], ["Q", []]]
+  },
+  {
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",

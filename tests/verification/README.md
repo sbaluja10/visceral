@@ -1,8 +1,8 @@
 # Formal verification
 
-**Sixteen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**Seventeen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokenization, literal transitions and bounded inputs for numbers,
-names, hexadecimal strings, `TJ` arrays, text instructions, streams, ASCII85 groups, objects,
+names, hexadecimal strings, `TJ` arrays, graphics and text instructions, streams, ASCII85 groups, objects,
 reference resolution, page traversal and ToUnicode lookup.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
@@ -45,6 +45,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Hexadecimal strings](hex_string_tests.blood) | 7.3.4.3 | 11,369 | 22,680 | [Bounded calls](#hexadecimal-string-refinement) |
 | [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
+| [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 9.3–4 | 398 | 2,740 | [Graphics refinement](#graphics-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
@@ -52,9 +53,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| **Model totals** | | **49,616** | **97,541** | |
+| **Model totals** | | **50,014** | **100,281** | |
 
-These are sixteen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are seventeen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -170,7 +171,7 @@ native verification tag separately from the graph counts.
 ## Instruction refinement
 
 The [adapter](instruction_refinement_tests.blood) calls the [assembler](../../src/instructions.blood)
-on all actions of the [operator model](#operators). Each nonterminal step includes its observation-only
+in the original `TextOnly` profile on all actions of the [operator model](#operators). Each nonterminal step includes its observation-only
 `Release`. A terminal step discards the observation and retains success or failure and the final pending
 state. The exact graph has **170 states and 1,178 transitions**. Each of 84 active states offers
 four operand types, eight spellings and EOF. The 84 rejected and two completed states each have one idle loop.
@@ -184,6 +185,32 @@ The proof uses fixed, distinct two-byte ranges per kind and slot, including a th
 overflow. It checks a step at a time and assumes each call returns. Other offsets, other spellings,
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
+
+## Graphics refinement
+
+The [additional model](graphics_model_tests.blood) and [adapter](graphics_refinement_tests.blood)
+share an exact graph of **398 states and 2,740 transitions**. The 198 active states combine two
+text scopes, nine reachable saved/current font configurations and eleven pending shapes. These
+are zero through six numbers, a name, a name and number, a string, or two numbers and a string.
+Every active state offers a number (including overflow), `Q BT ET Tf cm Tm TD T* ' "` and EOF.
+Offer `q` below depth two, a name on empty, and a string on empty or two numbers. All 198 failures
+and both clean completions idle forever. Strong EOF fairness expresses finite input. No Release
+or stuttering is needed. Invariants check matrix shape and scope, font restoration, clean EOF,
+operand consumption, showing text and atomic rejection.
+
+Each edge calls the default assembler or checks EOF, except terminal idle. A fixed token bank
+provides distinct single-digit ranges and fixed name, string and keyword spans. As in the original
+refinement the caller supplies a new token per step, without modelling inter-instruction offsets.
+Snapshots save the complete assembler and terminal status. Projection reads the scope, font,
+saved frames, operand shape and status. The separate output check compares exact pending and
+emitted tokens and rejects stray state bits. A model fault keeps the current font on restore.
+An adapter fault exchanges the two translation operands of a six-number instruction.
+
+The proof assumes returning calls. It excludes a third save, numeric value restrictions, clipping,
+other pending shapes, other words, error subtypes and rendering. The [concrete tests](../specification/extended_instruction_tests.blood)
+and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries and the 32-frame limit.
+The independent traversal checks all 198 EOF requests. The original two-slot graph and witnesses
+remain separate.
 
 ## Page tree refinement
 
@@ -291,7 +318,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other twelve models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other twelve models require no fairness assumption.
 
 ## Independent checks
 
@@ -432,6 +459,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Escaped close ends a string | backslash, right parenthesis | `escaped-depth` |
 | Font operand leaks | name, number, `Tf` | `consume-all` |
 | Assembler adapter reverses emitted operands | name, number, `Tf` | `assemble` / `conform.output` |
+| Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |
+| Matrix translation spans reversed | six numbers, `cm` | `graphics-step` / `conform.output` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |
 | Flush bypasses the decoded budget | length 0, cap 0, LF, flush 1 | `output-cap` |

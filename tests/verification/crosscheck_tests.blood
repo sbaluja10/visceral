@@ -87,6 +87,10 @@ test "independent graph traversal" {
             { s => s.failed || s.complete },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
             { s => Dispatch { now: s.now } })?
+        export_graph<Graphics, GraphicsState, GraphicEvent>("graphics", Graphics {},
+            { s => s.status != .Reading },
+            { a => if a == .End { "end" } else { "step" } },
+            { s => s })?
         export_graph<Streams, StreamState, Part>("streams", Streams {},
             { s => s.now.phase is .Done | .Failed },
             { a => if a == .Release { "release" } else { "step" } },

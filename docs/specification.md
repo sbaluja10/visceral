@@ -20,6 +20,7 @@
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | [Four short zlib members](../tests/verification/stream_refinement_tests.blood), no DEFLATE proof |
 | 7.7.2–3 [Page tree](page-tree.md) | [Ordered traversal, inherited attributes, contents and malformed graphs](../tests/specification/page_tree_tests.blood) | [Two leaves, branch overrides and defects](../tests/verification/page_tree_model_tests.blood) | [192 complete walks](../tests/verification/README.md#page-tree-refinement) |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
+| 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
@@ -301,33 +302,63 @@ order, values, separators, byte mutations and output sizes.
 
 ## Text instructions
 
-Start with `visceral.instructions.State {}`. Pass each already delimited `Token` to
-[`step(mut state, source, token)`](../src/instructions.blood) in source order. Keep the same decoded
-source throughout. The caller owns the cursor and supplies the operand types. Only `Word` tokens
-are read as raw bytes. A name, number, byte string or validated text array occupies one slot.
-For example, in the [greeting](../tests/specification/content.json), the two numbers at
-`[13,15)` and `[16,19)` produce no output until `Td` at `[20,22)`. That step returns both
-number tokens in order along with the operator and its word token.
+### Content pipeline contract
+
+Start a logical content stream with `visceral.instructions.State {}`. Use one state and stable decoded
+byte buffer across a page's ordered Contents fragments. The caller owns the cursor, delimits the
+tokens in order and supplies validated types. Use `Number` for integer and real tokens, `Bytes` for
+literal or hex strings and `TextArray` only for validated `TJ` arrays. Keep the original half-open
+ranges in that buffer. Neither string contents nor font names are decoded here.
+
+[`identify(word)`](../src/instructions.blood) recognizes exact bytes without context. Pass each token,
+including every operator as a `Word`, to `step(mut state, source, token)`. Each operand returns
+`None`. A valid operator emits one `Instruction` with the original word and ordered operand spans
+and clears all slots. For example, `0 1 -1 0 +12 .75 cm` emits `Concat` at `[17,19)` with six numbers
+at `[0,1)`, `[2,3)`, `[4,6)`, `[7,8)`, `[9,12)` and `[13,16)`. The caller's next byte is 19.
+Retain these exact slices for numeric interpretation. Each quote also emits a single instruction.
 
 | Word | Operands in source order | Allowed context |
 | --- | --- | --- |
-| `BT` | None | Outside text |
-| `ET` | None | Inside text |
-| `Tf` | Name, Number | Either, selects a font until replaced |
-| `Td` | Number, Number | Inside text |
-| `Tj` | Bytes | Inside text with a selected font |
+| `q` / `Q` | None | Outside text, save / restore |
+| `cm` | Six numbers | Outside text |
+| `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
+| `ri` | Name | Either |
+| `BT` / `ET` | None | Outside / inside text |
+| `Tf` | Name, Number | Either, selects a font |
+| `Tc`, `Tw`, `Tz`, `TL`, `Tr`, `Ts` | One number | Either |
+| `Td`, `TD` | Number, Number | Inside text |
+| `Tm` | Six numbers | Inside text |
+| `T*` | None | Inside text |
+| `Tj`, `'` | Bytes | Inside text with a selected font |
+| `"` | Number, Number, Bytes | Inside text with a selected font |
 | `TJ` | TextArray | Inside text with a selected font |
 
-Every emitted instruction empties the slots. Stop on error. A rejected step leaves both slots
-and the text and font flags untouched. `InvalidSpan` rejects an empty or out-of-bounds range or
-overlap with pending operands. The caller maintains ordering across instructions. `Unsupported`
-covers every other spelling. `Operands` covers excess operands and signature errors. `TextScope`
-and `MissingFont` report context errors. At EOF require `complete(state)` after all steps succeed.
-It accepts empty input and rejects open text or leftover operands.
+ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 105–109 govern these signatures. The assembler rereads
+only constrained numeric parameters with the [exact number reader](#numeric-objects). It requires
+integer `J` and `j` in 0–2, integer `Tr` in 0–7, nonnegative `w` and `i` in 0–100 inclusive. This
+strict input policy rejects out-of-range values before rendering and sets a local minimum of 1 for
+`M`. Once a text object enters a clipping mode (4–7), it must stay in clipping modes until `ET`
+(§9.3.6). Font selection and the clipping flag persist across text objects. Each `q` saves both
+validation flags and `Q` restores them in reverse order. The local limit is 32 frames.
 
-The assembler does no tokenization, string decoding, array validation, compatibility handling,
-resource lookup, graphics-state restoration or rendering. [Fuzz cases](../tests/fuzz/instruction_tests.blood)
-vary keyword offsets, lengths and bytes independently of the finite proof.
+Stop on the first error. A rejected step emits nothing and preserves all pending tokens and state.
+`InvalidSpan` covers empty, reversed or out-of-buffer ranges and overlap with a pending operand.
+The caller maintains order across instructions. `Operands` covers a seventh operand and invalid
+signatures or constrained values. `TextScope`, `MissingFont`, `Underflow` and `StackLimit` report
+context and stack failures. At the end of all fragments require `complete(state)`. Empty input
+succeeds. Pending operands, open text or unmatched saves fail.
+
+Every other spelling returns `Unsupported`, including dash arrays (`d`), external graphics state
+(`gs`, which can change the font), path, colour, image, XObject, marked-content and compatibility
+operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
+Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
+operators, errors and `Three` through `Six` variants. Only `Three` and `Six` of those can be emitted.
+
+The assembler retains only state needed for validation. Consumers apply the emitted values, including
+matrix concatenation for `cm`, replacement for `Tm`, leading for `TD`, word then character spacing for
+`"`, and restoration of their own parameters at `Q`. Resource resolution, drawing and text extraction
+are outside this interface. [Generated cases](../tests/fuzz/graphics_tests.blood) vary number spellings,
+gaps, bad slots, font selection and clipping through the full stack limit.
 
 ## TJ arrays
 
@@ -509,7 +540,11 @@ whose ten encoded bytes are `A endobj B`. These are file syntax fragments, outsi
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 20 streams, including one decoded ToUnicode CMap. Nineteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
+The [reference suite](../tests/differential/reference.py) checks 24 streams, including one decoded ToUnicode CMap. Twenty-three agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
+
+The `saved-matrices`, `quarter-turn`, `saved-parameters` and `quote-lines` fragments are original
+synthetic programs redistributable with the tests. pypdf checks operator spelling, order and operands.
+Scope, resource limits and rejection policy are checked in Blood.
 
 The `numeric-objects` stream is a hand-written synthetic drawing fragment using the numeric spellings from §7.3.3 examples 1 and 2. It contains no copied PDF pages or assets and may be redistributed with the tests. The JSON comparison distinguishes `4.0` from `4`. The [Blood cases](../tests/specification/number_tests.blood) separately check precision and range beyond this example, all 256 possible bytes before and after `7`, and the two example formats that §7.3.3 excludes. [Generated cases](../tests/fuzz/number_tests.blood) vary the sign, decimal point and zero padding, append a forbidden suffix and probe both signed limits with 19 and 20 digits.
 

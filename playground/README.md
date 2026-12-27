@@ -37,9 +37,12 @@ is specific to these nonempty samples and treats zero output as a failed read. T
 The page preview is a pre-rendered detail from hello.pdf. The [lesson](tour.js) explains the meanings of its five commands.
 The [Wasm bridge](bridge/instructions.blood) feeds the scanner's marks to the [Blood assembler](../src/instructions.blood).
 The walkthrough highlights the emitted operands and keyword and shows their zero-based, inclusive byte
-positions. It stops on unexpected tokens or offsets. This bridge reuses the mark buffer for one-byte
-offsets and reserves 255 as a separator, so it accepts at most 255 bytes. The [restricted scanner](../docs/specification.md#plain-tokens)
-cannot supply arrays for `TJ`. The race still measures tokenization or classification alone.
+positions. It stops on unexpected tokens or offsets. A separate offset buffer allows even a
+one-byte `q` to emit its offset and the separator 255. The bridge accepts at most 255 input bytes.
+Expand **Explore a saved graphics state and two matrices** to select each instruction in a second
+synthetic example. Blood checks both six-operand matrices and balanced scopes. The interface
+highlights the emitted spans and supplies the explanations. The [restricted scanner](../docs/specification.md#plain-tokens)
+cannot supply signed or decimal operands, `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
 The parser does not locate arbitrary page streams, resolve fonts or render pages.
 
 To regenerate [the page preview](hello.png) from the original fixture, run from the repository root with pypdfium2 5.16.1 and Pillow installed.

@@ -25,7 +25,7 @@ impl verify.Named<Token> for InstructionDomain {
 
 @derive(Eq, Hash)
 priv struct Assembly {
-    state: visceral.instructions.State = .{},
+    state: visceral.instructions.State = .{ profile: .TextOnly },
     failed: bool = false,
     complete: bool = false,
 }
@@ -69,6 +69,7 @@ impl verify.Sut<Assembly, Token> for Assembler {
             .Value(v) => {
                 let slot = match sut.cursor.state.operands {
                     .Empty => 0u64, .One(_) => 1u64, .Two(_, _) => 2u64,
+                    _ => fail verify.Refused {},
                 }
                 let .Some(t) = value_token(v, slot) else { fail verify.Refused {} }
                 t

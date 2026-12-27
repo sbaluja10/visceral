@@ -225,6 +225,7 @@ function handleMessage({ data }) {
     if (data.error) return engineError(data.error);
     try {
       setupLesson(data);
+      setupMatrices(data.matrices);
     } catch (err) { return engineError(err.message); }
     ready = true;
     $("reference").disabled = false;
@@ -528,7 +529,7 @@ function boot() {
     engine.onmessage = handleMessage;
     engine.onerror = () => engineError();
     engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello),
-      escapedFont: decode(samples.escapedFont),
+      escapedFont: decode(samples.escapedFont), matrices: decode(samples.matrices),
       file: decode(samples.file), flate: decode(samples.flate) });
   } catch (err) { engineError(err.message); }
 }

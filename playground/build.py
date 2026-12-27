@@ -80,6 +80,7 @@ def samples():
         "signed": encode(inputs["signed-and-decimal-numbers"]),
         "ascii85": encode(next(c["encoded"] for c in cases if c["id"] == "ascii85").encode("ascii")),
         "tounicode": encode(inputs["tounicode"]),
+        "matrices": encode(inputs["saved-matrices"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "literal": encode(inputs["unescaped-crlf"]),
         "hexString": encode(inputs["odd-hex-digit-padded-on-right"]),

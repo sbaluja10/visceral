@@ -1,12 +1,10 @@
 namespace visceral.playground
 
-// Walkthrough only. Replace scan_plain marks with emitted token offsets
-// in operand order, then the keyword offset and 255 for each instruction.
-// Each token provides at least one byte and every keyword provides two,
-// so the output never overtakes the unread marks.
+// One start per token and 255 after each operator. A one-byte word
+// (including an initial q) can produce two bytes. Keep marks separate.
 @export("assemble")
-pub fn assemble(input: [u8], mut marks: [u8]) -> u32 {
-    if input.len() > 255 || marks.len() != input.len() { return 0 }
+pub fn assemble(input: [u8], marks: [u8], mut offsets: [u8]) -> u32 {
+    if input.len() > 255 || marks.len() != input.len() || offsets.len() < 2 * input.len() { return 0 }
     let state = visceral.instructions.State {}
     let end = 0u64
     let written = 0u64
@@ -25,17 +23,33 @@ pub fn assemble(input: [u8], mut marks: [u8]) -> u32 {
         match i.operands {
             .Empty => {},
             .One(a) => {
-                marks[written] = a.start.to_u8()
+                offsets[written] = a.start.to_u8()
                 written = written + 1
             },
             .Two(a, b) => {
-                marks[written] = a.start.to_u8()
-                marks[written + 1] = b.start.to_u8()
+                offsets[written] = a.start.to_u8()
+                offsets[written + 1] = b.start.to_u8()
                 written = written + 2
             },
+            .Three(a, b, c) => {
+                offsets[written] = a.start.to_u8()
+                offsets[written + 1] = b.start.to_u8()
+                offsets[written + 2] = c.start.to_u8()
+                written = written + 3
+            },
+            .Six(a, b, c, d, e, f) => {
+                offsets[written] = a.start.to_u8()
+                offsets[written + 1] = b.start.to_u8()
+                offsets[written + 2] = c.start.to_u8()
+                offsets[written + 3] = d.start.to_u8()
+                offsets[written + 4] = e.start.to_u8()
+                offsets[written + 5] = f.start.to_u8()
+                written = written + 6
+            },
+            _ => return 0,
         }
-        marks[written] = i.word.start.to_u8()
-        marks[written + 1] = 255
+        offsets[written] = i.word.start.to_u8()
+        offsets[written + 1] = 255
         written = written + 2
     }
     if visceral.instructions.complete(state) { written.to_u32() } else { 0 }

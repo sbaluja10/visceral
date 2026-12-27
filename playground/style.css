@@ -293,6 +293,13 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
 #plot { width: 100%; height: 130px; display: block; overflow: visible }
 #plot polyline { fill: none; stroke: var(--lane); stroke-width: 2.7; vector-effect: non-scaling-stroke }
 .gridlines { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke }
+#matrices { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--line) }
+#matrices summary { font-size: 15px; font-weight: 600 }
+#matrixOps { gap: 6px; margin: 14px 0 }
+#matrixOps button { font-family: var(--mono) }
+#matrixOps [aria-pressed=true], #matrixSource mark { color: white; background: var(--red) }
+#matrixSource { display: block; font: 14px/2 var(--mono); white-space: pre-wrap }
+#matrixSource mark { padding: 3px 0 }
 details { padding: 12px 0; font-size: 13px }
 summary { cursor: pointer; font-weight: 550; padding: 5px 0 }
 details p { margin: 6px 0 }

@@ -1,0 +1,43 @@
+namespace visceral.benchmarks
+
+// The saved-matrices stream. Typed spans are outside the timed loop.
+pub fn bench_graphics(mut b: std.perf.Bencher) -> u64 {
+    let source = b"q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q"
+    let tokens: Vec<visceral.instructions.Token> = [
+        .{ kind: .Word, start: 0, end: 1 },
+        .{ kind: .Number, start: 2, end: 3 }, .{ kind: .Number, start: 4, end: 5 },
+        .{ kind: .Number, start: 6, end: 7 }, .{ kind: .Number, start: 8, end: 9 },
+        .{ kind: .Number, start: 10, end: 12 }, .{ kind: .Number, start: 13, end: 14 },
+        .{ kind: .Word, start: 15, end: 17 }, .{ kind: .Word, start: 18, end: 20 },
+        .{ kind: .Number, start: 21, end: 22 }, .{ kind: .Number, start: 23, end: 24 },
+        .{ kind: .Number, start: 25, end: 26 }, .{ kind: .Number, start: 27, end: 28 },
+        .{ kind: .Number, start: 29, end: 30 }, .{ kind: .Number, start: 31, end: 32 },
+        .{ kind: .Word, start: 33, end: 35 }, .{ kind: .Number, start: 36, end: 38 },
+        .{ kind: .Word, start: 39, end: 41 }, .{ kind: .Word, start: 42, end: 44 },
+        .{ kind: .Word, start: 45, end: 46 },
+    ]
+    let ops = [visceral.instructions.Operator.Save, .Concat, .BT, .Tm, .TL, .ET, .Restore]
+    b.set_bytes_per_iter(12)
+    let total = 0u64
+    while b.step() {
+        let state = visceral.instructions.State {}
+        let count = 0u64
+        let sum = 0u64
+        for i in 0u64..tokens.len() {
+            let result = try visceral.instructions.step(mut state, source, tokens[i.black_box()])
+            assert result.is_ok()
+            if result is .Ok(.Some(command)) {
+                assert command.operator == ops[count]
+                count = count + 1
+                sum = sum + command.word.start + command.word.end
+                if command.operands is .One(a) { sum = sum + a.start }
+                if command.operands is .Six(a, v, c, d, e, f) {
+                    sum = sum + a.start + 2 * v.start + 3 * c.start + 4 * d.start + 5 * e.start + 6 * f.start
+                }
+            }
+        }
+        assert count == 7 && sum == 1201 && visceral.instructions.complete(state)
+        total = total.wrapping_add(sum)
+    }
+    total
+}

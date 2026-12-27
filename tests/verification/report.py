@@ -27,6 +27,7 @@ GRAPHS = {
     "names": (14916, 28958),
     "hex-strings": (11369, 22680),
     "operators": (1176, 2184),
+    "graphics": (398, 2740),
     "progress": (22, 38),
     "streams": (942, 1548),
     "tj-arrays": (937, 1872),
@@ -49,6 +50,7 @@ REFINEMENTS = {
     "resolver": (1, 480),
     "instructions": (170, 1178),
     "tj-arrays": (1, 936),
+    "graphics": (398, 2740),
 }
 CONTROLS = {
     "ignore-group-cap", "short-count",
@@ -65,6 +67,7 @@ CONTROLS = {
     "unchecked-flush", "extra-flate-byte", "swap-operands",
     "accept-name-nul", "consume-name-slash",
     "hex-left-pad", "hex-overread",
+    "leak-font", "swap-translation",
 }
 
 

@@ -61,12 +61,13 @@ function load(wasm) {
 
 // One allocation for a batch. Both scans write every byte. Neither scanner
 // allocates or grows memory during a call.
-function buffers(bytes, copies, js) {
+function buffers(bytes, copies, js, lesson = false) {
   const width = bytes.length, n = width * copies;
   if (!n) throw new Error("Provide at least one byte.");
-  const p = js ? 0 : api.blood_alloc(n * 2, 16) >>> 0;
+  const size = n * (lesson ? 4 : 2);
+  const p = js ? 0 : api.blood_alloc(size, 16) >>> 0;
   if (!js && !p) throw new Error("Couldn't allocate WebAssembly memory.");
-  const memory = js ? new ArrayBuffer(n * 2) : api.memory.buffer;
+  const memory = js ? new ArrayBuffer(size) : api.memory.buffer;
   const input = new Uint8Array(memory, p, n);
   const output = new Uint8Array(memory, p + n, n);
   for (let i = 0; i < n; i += width) input.set(bytes, i);
@@ -74,11 +75,16 @@ function buffers(bytes, copies, js) {
     input, output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
     resolveNumber: generation => api.resolveNumber(p, n, p + n, n, generation),
-    assemble: () => api.assemble(p, n, p + n, n),
+    assemble() {
+      if (!lesson) throw new Error("Missing instruction buffer.");
+      const length = api.assemble(p, n, p + n, n, p + 2 * n, 2 * n);
+      if (!length || length > 2 * n) throw new Error("Invalid text instructions.");
+      return new Uint8Array(api.memory.buffer, p + 2 * n, length).slice();
+    },
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
     name: start => api.read_name(p, n, p + n, n, start),
     readHex: start => api.readHex(p, n, p + n, n, start),
-    release() { if (!js) api.blood_free(p, n * 2); },
+    release() { if (!js) api.blood_free(p, size); },
   };
 }
 
@@ -112,14 +118,12 @@ function contentSpans(bytes) {
 }
 
 function read(bytes, lesson = false) {
-  const batch = buffers(bytes, 1, false);
+  const batch = buffers(bytes, 1, false, lesson);
   try {
     if (!(lesson ? batch.scan() : batch.classify())) throw new Error("Unsupported input.");
     const marks = batch.output.slice();
     if (!lesson) return marks;
-    const length = batch.assemble();
-    if (!length) throw new Error("Invalid text instructions.");
-    return { marks, offsets: batch.output.slice(0, length) };
+    return { marks, offsets: batch.assemble() };
   } finally {
     batch.release();
   }
@@ -244,7 +248,7 @@ self.onmessage = async ({ data }) => {
       const escaped = readName(data.escapedFont, 0);
       checkEqual(font.value, escaped.value);
       self.postMessage({ action, marks, offsets, classes: read(flate.decoded),
-        plain, flate, greeting, fonts: [font, escaped] });
+        plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped] });
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });
     } else if (action === "hexString") {

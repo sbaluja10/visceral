@@ -359,6 +359,24 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("Unexpected instruction offset.")
         expect(self.get("#play")).to_be_disabled()
 
+    def test_saved_matrices_follow_blood_offsets(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click("#matrices summary")
+        buttons = self.get("#matrixOps button")
+        expect(buttons).to_have_text(["q", "cm", "BT", "Tm", "TL", "ET", "Q"])
+        for index, span, source in [
+            (1, "Bytes 2–16", "2 0 0 3 17 9 cm"),
+            (3, "Bytes 21–34", "1 0 0 1 8 4 Tm"),
+            (0, "Byte 0", "q"), (4, "Bytes 36–40", "14 TL"), (6, "Byte 45", "Q"),
+        ]:
+            buttons.nth(index).click()
+            expect(self.get("#matrixSource mark")).to_have_text(source)
+            expect(self.get("#matrixReading")).to_contain_text(span + " ·")
+            self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.inject_fault("const groups = readInstructions(offsets, items);",
+                          "offsets[8] = 13; const groups = readInstructions(offsets, items);")
+        expect(self.get("#error")).to_contain_text("Unexpected instruction offset.")
+
     def test_file_input_and_limits(self):
         self.page.click('[data-view="explore"]')
         self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")

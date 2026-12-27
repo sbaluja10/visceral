@@ -57,6 +57,10 @@ all three end offsets and all nine decoded bytes. Run it alone with `blood --fro
 the five operators and a checksum of keyword and operand offsets. Throughput counts only the ten
 keyword bytes read by the assembler. Tokenization and operand validation happen outside this workload.
 
+[`bench_graphics`](features/graphics.blood) feeds the 20 typed tokens of `saved-matrices` through
+`q cm BT Tm TL ET Q` and checks EOF, operator order and a weighted checksum of the offsets.
+Throughput counts 12 keyword bytes per iteration. No tokenization or matrix arithmetic is timed.
+
 [`bench_tounicode`](features/tounicode.blood) parses a 180-byte synthetic decoded CMap and checks
 three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
