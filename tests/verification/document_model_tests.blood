@@ -1,10 +1,10 @@
 namespace visceral.proofs
 
 // §§7.5.4–6. An initial table has 0 free and 1, 2 live at generation
-// zero. An update replaces 1 and may replace or free 2. A size of 4
-// leaves object 3 unaccounted for. A short budget is one row short.
+// zero. An update replaces 1 and may replace or free 2. Size 4
+// requires a new object 3. A short budget is one row short.
 @derive(Copy, Eq, Hash, Show)
-pub enum DocChange { Keep, Replace, Delete }
+pub enum DocChange { Keep, Replace, Delete, Add }
 
 @derive(Copy, Eq, Hash, Show)
 pub struct DocUpdate {
@@ -17,7 +17,7 @@ pub struct DocUpdate {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum DocOutcome { Original, Replacement, Freed, BadRoot, Hole, Cycle, OverBudget }
+pub enum DocOutcome { Original, Replacement, Freed, BadGeneration, BadRoot, Hole, Cycle, OverBudget }
 
 @derive(Copy, Eq, Hash)
 pub enum DocState { Ready, Done(DocUpdate, DocOutcome) }
@@ -39,6 +39,9 @@ priv fn document_updates(mut out: Vec<DocAction>) {
             }
         }
     }
+    for generation in [0u64, 1u64, 42u64, 65534u64] {
+        out.push(.Load(DocUpdate { change: .Add, catalog: 3, generation, size: 4 }))
+    }
 }
 
 @derive(Copy)
@@ -47,9 +50,13 @@ pub struct Documents { pub resurrect: bool = false }
 priv fn merge_update(u: DocUpdate, resurrect: bool) -> DocOutcome {
     if u.cycle { return .Cycle }
     if u.short { return .OverBudget }
-    if u.size != 3 { return .Hole }
+    if u.change != .Add && u.size != 3 { return .Hole }
     let current: DocOutcome = match u.change {
         .Keep => .Original,
+        .Add => {
+            if u.generation > 0 { return .BadGeneration }
+            .Original
+        },
         .Replace => .Replacement,
         .Delete => if resurrect { .Original } else { .Freed },
     }
@@ -70,6 +77,11 @@ impl verify.Model<DocState, DocAction> for Documents {
     }
     fn check(_m: Self, s: DocState, mut broken: Vec<verify.FailureId>) {
         let .Done(u, result) = s else { return }
+        if u.change == .Add {
+            obligation((u.generation == 0 && result == .Original) ||
+                (u.generation != 0 && result == .BadGeneration), "initial-generation", mut broken)
+            return
+        }
         let reachable = !u.cycle && !u.short
         obligation((result == .Cycle) == u.cycle, "backward-only", mut broken)
         obligation((result == .OverBudget) == (!u.cycle && u.short), "aggregate-rows", mut broken)

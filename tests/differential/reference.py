@@ -264,6 +264,20 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(reader.trailer["/Prev"], 441)
         self.assertEqual(reader.xref[0], {6: 624, 1: 681, 2: 64, 3: 121, 4: 250, 5: 347})
 
+    def test_document_initial_generation(self):
+        # §7.5.4. pypdf checks header identity but also accepts generation
+        # 42 for a new number with no previous free entry. See document.md.
+        for g, offset in [(0, 673), (42, 674)]:
+            pdf = (PDFS / "hello.pdf").read_bytes()
+            pdf += b"6 %d obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" % g
+            self.assertEqual(len(pdf), offset)
+            pdf += (b"xref\n6 1\n0000000624 %05d n \ntrailer\n<< /Size 7 /Root 6 %d R /Prev 441 >>\n"
+                    b"startxref\n%d\n%%%%EOF\n" % (g, g, offset))
+            reader = PdfReader(BytesIO(pdf), strict=True)
+            self.assertEqual(reader.trailer.raw_get("/Root").generation, g)
+            self.assertEqual(reader.xref[g][6], 624)
+            self.assertEqual(reader.trailer["/Root"]["/Type"], "/Catalog")
+
     def test_document_deletion(self):
         # §§7.5.5–6. Add a number, then delete it and replace the catalog.
         pdf = (PDFS / "hello.pdf").read_bytes() + (

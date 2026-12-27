@@ -74,3 +74,20 @@ test "document generated histories match a forward replay" (seed: u64, mut t: st
         assert root.id == doc.root && root.location != .Free
     }
 }
+
+test "document added numbers cannot invent prior generations" (seed: u64, mut t: std.Tape) {
+    let pdf = small_file("/Size 2/Root 1 0 R")
+    let generation = if t.pick(2) == 0 { 0u64 } else { 1 + t.pick(65534) }
+    let start = pdf.len()
+    pdf.push_str("2 $generation obj\n42\nendobj\n")
+    let xref = pdf.len()
+    pdf.push_str("xref\n2 1\n")
+    padded(mut pdf, start, 10)
+    pdf.push_byte(' ')
+    padded(mut pdf, generation, 5)
+    pdf.push_str(" n \ntrailer\n<</Size 3/Root 1 0 R/Prev 29>>\nstartxref\n$xref\n%%EOF\n")
+    let result = try visceral.document.load(pdf, visceral.objects.Bare {}, .{})
+    if generation != 0 { assert result is .Err(.Identity); return }
+    let .Ok(doc) = result else { assert false; return }
+    assert doc.index.get(2)?.location == .InUse { offset: start }
+}

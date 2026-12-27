@@ -230,3 +230,22 @@ test "document a new catalog can replace a deleted historical root" {
     assert doc.index.get(1)?.location == .Free
     assert doc.index.get(2)?.location == .InUse { offset: address }
 }
+
+test "document an added object starts at generation zero" {
+    provide { std.sys.Host } {
+        let base = std.sys.Fs.read("fixtures/synthetic/hello.pdf")?
+        let valid = std.bytes.Bytes.new()
+        valid.push_bytes(base)
+        valid.push_str("6 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+        append_table(mut valid, "6 1\n0000000624 00000 n \n", " /Size 7 /Root 6 0 R /Prev 441 ")
+        let doc = visceral.document.load(valid, visceral.objects.Bare {}, .{})?
+        assert doc.root == .{ object: 6, generation: 0 } && doc.trailer_end == 745
+        assert doc.index.get(6)?.location == .InUse { offset: 624 }
+        let invalid = std.bytes.Bytes.new()
+        invalid.push_bytes(base)
+        invalid.push_str("6 42 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+        append_table(mut invalid, "6 1\n0000000624 00042 n \n", " /Size 7 /Root 6 42 R /Prev 441 ")
+        let result = try visceral.document.load(invalid, visceral.objects.Bare {}, .{})
+        assert result is .Err(.Identity)
+    }
+}

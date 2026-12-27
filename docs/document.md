@@ -37,7 +37,9 @@ points just past the newest trailer’s closing `>>`.
 5. Keep the first row seen for each number, even a free row. Check every revision’s root against
    its own live generation. Check the object number, generation and `obj` keyword at each in-use
    address with `visceral.resolver.header_end`. Deleting a live object increments its generation.
-   Replacements, reuse and relinking free rows retain the stored generation.
+   Replacements, reuse and relinking free rows retain the stored generation. An in-use number
+   added beyond the previous table must start at generation zero. Standalone tables have no
+   history against which to check previously reused numbers.
 
 **Local limits.** The defaults allow 128 revisions and 1,000,000 rows in total, counting
 superseded rows too. `nodes` (256) and `bytes` (4,096) cap the reusable trailer scratch space
@@ -64,6 +66,15 @@ at 784, 642 and 441, seven current entries, root `1 0 R` and trailer end 900.
 The [pypdf check](../tests/differential/reference.py) agrees on the new catalog and generation-one
 free entry. It also retains generation zero’s old address for 6. The current Visceral index
 returns `Null(Free)` for the old reference, as required by §§7.5.4 and 7.5.6.
+
+## Initial generation
+
+Adding a catalog as object 6 to the six-entry greeting yields a 766-byte file with
+`/Root 6 0 R`, an address of 624 and trailer end 745. Giving the header, row and root the
+same generation 42 instead produces a superficially consistent 768-byte file.
+The [reference check](../tests/differential/reference.py) records that pypdf 6.21.4 accepts
+both. Under §7.5.4 the new number has no preceding generation to reuse. The loader returns
+`Identity` for 42. A reused free entry is checked against its actual generation.
 
 The suffixes, [generated histories](../tests/fuzz/document_tests.blood), malformed layouts and
 [benchmark](../benchmarks/features/document.blood) are original synthetic inputs redistributable

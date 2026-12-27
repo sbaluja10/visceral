@@ -55,8 +55,8 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| [Classic documents](document_model_tests.blood) | 7.5.2–6 | 97 | 192 | [Two revisions](#document-refinement) |
-| **Model totals** | | **50,074** | **98,453** | |
+| [Classic documents](document_model_tests.blood) | 7.5.2–6 | 101 | 200 | [Two revisions](#document-refinement) |
+| **Model totals** | | **50,078** | **98,461** | |
 
 These are eighteen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -194,15 +194,16 @@ and proves nothing about tokenization, array contents, error subtypes, Wasm or J
 The [model](document_model_tests.blood) starts with object zero free and two live objects.
 An update replaces 1 and retains, replaces or frees 2. Cross those three choices with root
 number 1 or 2, generation 0 or 1, size 3 or 4, a valid link or self-link and a total row
-budget exact or one short. Each atomic action reaches a terminal observation with an idle
+budget exact or one short. Four more actions add a new catalog 3 with generation 0, 1,
+42 or 65,534. Only zero is legal. Each atomic action reaches a terminal observation with an idle
 loop. No fairness is required. Invariants check cycle rejection, the local budget, coverage,
 root identity and precedence of the newest row. In this domain those errors take priority
 in that order, including a stale root combined with a coverage gap.
 
-The [adapter](document_refinement_tests.blood) serializes all 96 updates, calls the Blood
-loader and checks exact errors or all three entries, root, version digit, counts and trailer end.
+The [adapter](document_refinement_tests.blood) serializes all 100 updates, calls the Blood
+loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-96 edges, zero stutter and no concrete idle call. The check assumes calls return.
+100 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.

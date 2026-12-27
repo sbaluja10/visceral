@@ -165,6 +165,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#rootOffset")).to_be_hidden()
         expect(self.get("#xrefOffset")).to_be_visible()
 
+    def test_document_rejects_new_catalog_with_nonzero_generation(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "file")
+        for generation in (0, 42):
+            pdf = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes()
+            pdf += b"6 %d obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" % generation
+            pdf += (b"xref\n6 1\n0000000624 %05d n \ntrailer\n<< /Size 7 /Root 6 %d R /Prev 441 >>\n"
+                    b"startxref\n%d\n%%%%EOF\n" % (generation, generation, len(pdf)))
+            self.page.fill("#source", pdf.hex(" "))
+            if generation == 0:
+                expect(self.get("#rootOffset")).to_have_text("Root 6 0 R · 624")
+            else:
+                expect(self.get("#indexStatus")).to_contain_text("index unavailable")
+                expect(self.get("#rootOffset")).to_be_hidden()
+
     def test_object_ranges_follow_edits(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "objects")
