@@ -1,0 +1,64 @@
+namespace visceral.page_tests
+
+// Synthetic index for tests and the playground fixture. Parse actual object
+// bodies. Stream identity is fixture metadata, independent of the dictionary.
+pub struct Index {
+    pub objects: Map<visceral.resolver.Reference, visceral.pages.Object> =
+        Map.new<visceral.resolver.Reference, visceral.pages.Object>(),
+    pub calls: u64 = 0,
+}
+
+impl visceral.pages.Lookup for Index {
+    fn lookup(mut source: Self, id: visceral.resolver.Reference)
+            -> Option<visceral.pages.Object> fails { visceral.pages.Error } {
+        source.calls = source.calls + 1
+        source.objects.lookup(id)
+    }
+}
+
+@derive(Copy)
+priv struct Names {}
+
+impl visceral.objects.Reader for Names {
+    fn read(_r: Self, format: visceral.objects.Format, input: [u8], start: u64, mut output: [u8])
+            -> visceral.objects.Decoded fails { visceral.objects.Error } {
+        if format != .Name { fail .Unavailable }
+        let .Ok(token) = try visceral.names.read(input, start, mut output) else { fail .Malformed }
+        .{ end: token.end, written: token.written }
+    }
+}
+
+pub fn Index.add(mut index: Index, object: u64, generation: u64, input: [u8], stream: bool)
+        fails { visceral.objects.Error } {
+    let id = visceral.resolver.Reference { object, generation }
+    let nodes = Vec.filled<visceral.objects.Node>(64, .{})
+    let bytes = Vec.filled<u8>(input.len(), 0)
+    let at = 0u64
+    let parsed = visceral.objects.read(input, mut at, mut nodes, mut bytes, Names {})?
+    if at != input.len() { fail .Unexpected }
+    nodes.truncate(parsed.count)
+    bytes.truncate(parsed.written)
+    index.objects.insert(id, .{ id, nodes, bytes, stream })
+}
+
+// One fragment per line in tests/specification/page_tree.txt.
+pub fn fixture(input: [u8]) -> Index fails { visceral.objects.Error } {
+    let index = Index {}
+    let at = 0u64
+    for (object, generation) in [(6u64, 4u64), (1, 0), (3, 0), (8, 0), (7, 0), (2, 3), (10, 0)] {
+        let header = "$object $generation obj "
+        if header.len() > input.len() - at || !std.bytes.eq(input[at..at + header.len()], header) {
+            fail .Unexpected
+        }
+        at = at + header.len()
+        let start = at
+        while at < input.len() && input[at] != 10 { at = at + 1 }
+        if at == input.len() { fail .Unexpected }
+        index.add(object, generation, input[start..at], false)?
+        at = at + 1
+    }
+    if at != input.len() { fail .Unexpected }
+    index.add(9, 1, b"<< /Length 4 >>", true)?
+    index.add(4, 0, b"<< /Length 2 >>", true)?
+    index
+}

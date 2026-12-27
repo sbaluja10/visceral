@@ -1,0 +1,30 @@
+namespace visceral.benchmarks
+
+// Start at a catalog with pre-parsed object bodies. The synthetic index
+// copies the node and byte vectors per lookup. Count one walk per iteration.
+pub fn bench_page_objects(mut b: std.perf.Bencher) -> u64 {
+    let index = visceral.page_tests.Index {}
+    assert (try index.add(1, 0, b"<</Type/Catalog/Pages 2 0 R>>", false)).is_ok()
+    assert (try index.add(2, 0, b"<</Type/Pages/Count 2/Kids[3 1 R 4 0 R]/Resources<<>>/MediaBox[0 0 100 100]>>", false)).is_ok()
+    assert (try index.add(3, 1, b"<</Type/Page/Parent 2 0 R/Contents 5 0 R/Rotate 90>>", false)).is_ok()
+    assert (try index.add(4, 0, b"<</Type/Page/Parent 2 0 R/Contents 6 0 R>>", false)).is_ok()
+    assert (try index.add(5, 0, b"[7 2 R 6 0 R]", false)).is_ok()
+    assert (try index.add(6, 0, b"<</Length 0>>", true)).is_ok()
+    assert (try index.add(7, 2, b"<</Length 0>>", true)).is_ok()
+    let adapter = visceral.pages.Adapter { source: index }
+    let sum = 0u64
+    while b.step() {
+        adapter.lookups = 8
+        let root = visceral.resolver.Reference { object: 1u64.black_box(), generation: 0 }
+        let result = try visceral.pages.from_catalog(root, mut adapter, .{})
+        let .Ok(pages) = result else { assert false; continue }
+        assert pages.len() == 2 && pages[0].degrees() == 90 && pages[1].resources.owner.number == 2
+        assert pages[1].contents == .Stream(.{ number: 6 })
+        let .Array { streams, via } = pages[0].contents else { assert false; continue }
+        assert via == .Some(.{ number: 5 }) && streams.len() == 2 && streams[0].generation == 2
+        let check = pages[0].id.number + 2 * pages[1].id.number + streams[0].number + 2 * streams[1].number
+        assert check == 30 && adapter.lookups == 0
+        sum = sum.wrapping_add(check)
+    }
+    sum
+}
