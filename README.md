@@ -63,7 +63,7 @@ make ci PYTHON=.venv/bin/python
 
 | Check | What passing means |
 | --- | --- |
-| `make test` | Blood checks, lint, all 256 byte classifications, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
+| `make test` | Blood checks, lint, all 256 byte classifications, token boundaries, the walkthrough trace, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges and decoder limits. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
 | `make reference` | Checks 16 examples, both PDFs, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |

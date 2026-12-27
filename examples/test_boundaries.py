@@ -26,6 +26,7 @@ def check(browser, width):
     expect(get(".discard")).to_have_text("% choose a font")
     page.clock.run_for(12000)
     expect(get(".keep")).to_have_text("(50% off)")
+    expect(get("#note")).to_contain_text("29→37")
     expect(get("#play")).to_contain_text("Replay")
     expect(get("#output code")).to_have_text([
         "BT0→2", "/2→3", "F13→5", "186→8", "Tf9→11", "(28→29", "Tj38→40", "ET41→43",

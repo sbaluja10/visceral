@@ -62,6 +62,7 @@ small { display: block; font: 12px/1.7 var(--mono); color: var(--soft) }
 <script>
 const source = <!--SOURCE-->;
 const marks = <!--MARKS-->;
+const literalEnd = <!--LITERAL_END-->;
 const $ = id => document.getElementById(id);
 const lessons = [
   ["Two percent signs", "One starts a comment. The other belongs to the text on the page. Press Play to follow the eight ranges Blood found.", marks.length],
@@ -93,8 +94,8 @@ function draw() {
   part(marks[2].end, comment, index === 2 ? "active" : "");
   part(comment, open - 2, index >= 3 ? "discard" : "");
   part(open - 2, open, "");
-  part(open, 37, index >= 4 ? "keep" : "");
-  part(37, source.length, index === 5 ? "active" : "");
+  part(open, literalEnd, index >= 4 ? "keep" : "");
+  part(literalEnd, source.length, index === 5 ? "active" : "");
   if (index === 0) {
     for (const span of $("source").children) {
       const offset = span.textContent.indexOf("%");
@@ -117,7 +118,7 @@ function draw() {
     $("output").append(chip);
   }
   $("note").textContent = index >= 4
-    ? "The caller handles bytes 29→37 of this known string. Blood resumes after the closing parenthesis."
+    ? `The caller handles bytes ${marks[5].end}→${literalEnd} of this known string. Blood resumes after the closing parenthesis.`
     : "Dashed outlines mark delimiters. Byte ranges start at zero and exclude the end.";
 }
 function move(to, playing = false) {

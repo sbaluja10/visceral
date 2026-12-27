@@ -71,3 +71,15 @@ test "boundaries · truncation flushes a final word or comment" {
     }
     expect_scan(input, [word(0, 2), punct(2), word(3, 5), word(9, 10)])
 }
+
+test "scanner step · EOF flushes once and stays terminal" {
+    let mode = visceral.lexer.ScanMode.Word
+    assert visceral.lexer.boundary_step(mut mode, .None) == visceral.lexer.Handoff { finish_word: true }
+    assert mode == .End
+    for byte in b"/%x" {
+        assert visceral.lexer.boundary_step(mut mode, .Some(byte)) == visceral.lexer.Handoff {}
+        assert mode == .End
+    }
+    assert visceral.lexer.boundary_step(mut mode, .None) == visceral.lexer.Handoff {}
+    assert mode == .End
+}

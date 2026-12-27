@@ -18,16 +18,19 @@ test "boundary walkthrough · two percent signs" {
         assert source == "BT/F1 18 Tf% choose a font\r\n(50% off) Tj ET"
         let input = std.bytes.of_str(source)
         let marks: Vec<Mark> = []
+        let literal_end = 0u64
         let at = 0u64
         while visceral.lexer.next_boundary(input, mut at) is .Some(span) {
             let kind = if span.kind == .Word { "word" } else { "delimiter" }
             marks.push(.{ kind, start: span.start, end: span.end })
             if input[span.start] == '(' {
-                assert at == 29 && std.bytes.cmp(input[at..37], b"50% off)") == .Equal
-                at = 37
+                let rest = b"50% off)"
+                literal_end = at + rest.len()
+                assert at == 29 && std.bytes.cmp(input[at..literal_end], rest) == .Equal
+                at = literal_end
             }
         }
-        assert at == input.len() && marks.len() == 8
+        assert at == input.len() && marks.len() == 8 && literal_end == 37
         let expected = ["BT", "/", "F1", "18", "Tf", "(", "Tj", "ET"]
         for i in 0u64..marks.len() {
             let mark = marks[i]
@@ -36,8 +39,10 @@ test "boundary walkthrough · two percent signs" {
         }
         let template = std.sys.Fs.read_text("examples/boundaries.html")?
         assert template.contains("<!--SOURCE-->") && template.contains("<!--MARKS-->")
+        assert template.contains("<!--LITERAL_END-->")
         let page = template.replace("<!--SOURCE-->", std.json.encode(source))
                            .replace("<!--MARKS-->", std.json.encode(marks))
+                           .replace("<!--LITERAL_END-->", std.json.encode(literal_end))
         std.sys.Fs.make_dir_all(".reports")?
         std.sys.write_text(".reports/boundaries.html", page)?
     }
