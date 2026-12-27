@@ -1,13 +1,16 @@
 # Visceral
 
-Keep the parser in Blood. The Python reference tools are for testing only.
-Use `blood guide` for language rules and `blood guide std` for signatures.
-Run `blood check`, `blood lint` and `blood test` after editing Blood code.
+Visceral targets ISO 32000-1:2008 (PDF 1.7). Keep the parser in Blood. Python is for reference checks, orchestration and measurement. Use `blood guide` and `blood guide std` with the pinned compiler.
 
-Start a new feature with an example tied to an ISO 32000 clause. Keep its
-expected output independent of the implementation under test. Record coverage
-in [the specification tracker](docs/specification.md). Add a failing example
-for each bug before fixing it.
+## For every parser feature
 
-Use [the benchmark skill](.agents/skills/pdf-benchmark/SKILL.md) for performance
-comparisons. Keep fixture data synthetic or cleared for redistribution.
+1. Start with a clause and a failing example. Record the expected output by hand and preserve raw string bytes. Keep redistribution rights clear for new fixtures.
+2. Add or extend an **independent** finite-state model in [tests/verification](tests/verification/README.md) wherever the feature has a meaningful finite abstraction. Derive its transitions from the standard. Keep it independent of parser helpers and fixture answers. If a property needs a different method, document why and how it will be checked.
+3. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Explore exact reachable states with deadlock checks. Require `assert_proved()` for every positive verification obligation. Never accept sampled, incomplete or unknown results as proofs.
+4. Add an intentional fault. Check the violation identity and exact trace or repeating cycle. Reproduce any newly found failure before fixing it. Review state and transition counts before adjusting [the coverage manifest](tests/verification/report.py).
+5. Once real parser code exists, test it separately using `Spec.try_refine_out` or equivalent and `assert_proved()`. Check both the projected state and per-step output. Track model proofs and implementation proofs separately in [the specification tracker](docs/specification.md).
+6. Add a focused benchmark, include the feature in the complete parser workload when available, and follow [the benchmark skill](.agents/skills/pdf-benchmark/SKILL.md) for comparisons.
+
+## Before publishing
+
+Run `blood pkg fetch` on a fresh checkout. Run `make test`, `make fuzz`, `make verify` and the independent reference suite as described in [README.md](README.md). Keep verification a distinct required CI job. Do not silently drop a failing test, raise an input bound or replace a baseline to make a change pass.

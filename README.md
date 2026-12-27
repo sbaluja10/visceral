@@ -55,5 +55,12 @@ make ci PYTHON=.venv/bin/python
 | `make verify` | The five finite models satisfy their stated properties. Six deliberate faults produce the expected counterexamples. |
 | `make bench` | Measures the Blood zlib decoder on a fixed payload. Whole-parser timings are pending. |
 
-See the [formal models](tests/verification/) for the exact proof obligations.
-**No parser implementation has been proved.**
+## Coverage
+
+- [Specification tracker](docs/specification.md) maps examples to ISO 32000-1 clauses.
+- [Formal verification](tests/verification/README.md) describes the five independent models, their assumptions and reproducible counterexamples. **No parser implementation has been proved.**
+- [Benchmarking](benchmarks/README.md) explains same-machine comparisons and the independent Python baseline.
+
+The formal verification job rejects incomplete, sampled and unknown results. Each successful run publishes state counts, transitions, runtimes and negative-control traces in the verification report.
+
+Cover artwork rendered with [Bloodshot](https://github.com/anomalyco/bloodshot).

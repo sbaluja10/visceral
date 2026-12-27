@@ -21,3 +21,12 @@ bench:
 	blood --frozen bench
 
 ci: test fuzz reference verify
+
+BASE ?= HEAD
+.PHONY: compare bench-reference
+
+compare:
+	$(PYTHON) benchmarks/compare.py "$(BASE)"
+
+bench-reference:
+	$(PYTHON) -m benchmarks.reference

@@ -1,0 +1,96 @@
+# Formal verification
+
+**Only the five finite models have proofs. No Visceral parser component has an implementation proof.**
+
+The models take their rules from [ISO 32000-1:2008, PDF 1.7](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf). They share no parser code, example outputs, pypdf calls or input files with the other tests. They answer a narrow question. Given these states, possible inputs and rules, can any reachable state or infinite execution break a stated property?
+
+## Reproduce a proof
+
+```sh
+blood pkg fetch
+make verify
+# Narrow a failure to one model
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k literal
+```
+
+The [runner](report.py) disables the verdict cache. It writes measurements to `.reports/verification/models.json` and the full output to `.reports/verification/witnesses.log`. GitHub Actions publishes both as **verification-report** for 30 days, including the log if an obligation fails. Per-model time measures safety exploration and liveness together using the monotonic clock. The command time also includes compilation, startup and negative controls.
+
+| Model | ISO 32000-1 clauses | Reachable states | Transitions | Implementation refinement |
+| --- | --- | ---: | ---: | --- |
+| [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | Pending |
+| [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
+| [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
+| [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
+| [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
+| **Sum of separate graphs** | | **7,645** | **14,318** | **None** |
+
+These are five separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+
+## Proof rules
+
+[Blood verify v0.0.25](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/verify) is pinned as a test dependency. The [shared driver](proof_tests.blood) builds a single-rooted, exact graph for each model.
+
+1. [Breadth-first exploration](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/space.blood) checks every reachable state and rejects deadlocks. There is no depth cutoff or symmetry folding. The 50,000-state guard is a resource limit. Hitting it before exhaustion fails the check.
+2. [Liveness](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/liveness.blood) checks that every admissible run eventually stays in a terminal state. Success and explicit rejection are both terminal. Terminal states have an idle self-loop. A `Release` action discards the previous edge's observation and preserves its result.
+3. Safety and liveness must each return `Proved` through [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood). `Bounded`, `Unknown`, `Sampled` and `Violated` all fail a positive obligation. The runner also checks graph sizes and the exact set of expected negative controls. Review any change to the input alphabet or state counts before updating the recorded sizes.
+4. Each negative control must produce a violation with the expected identity **and** the recorded action sequence. A timeout, unrelated failure or missing transition cannot satisfy the control.
+
+For lexical boundaries, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Progress and streams require no fairness assumption.
+
+## What the models cover
+
+### Lexical boundaries
+
+All 256 byte values and EOF are offered in each of gap, regular run and comment modes. The transition uses a byte table. The invariants independently classify numeric values. They check that the six whitespace bytes separate tokens, regular runs end exactly at a boundary or EOF, and the nine non-comment delimiters are handed off once. A percent sign starts a comment, which suppresses all output until CR, LF or EOF. CRLF leaves the reader in a gap.
+
+The model forgets spelling and length. It treats delimiter handoff as atomic. It does not assemble names, numbers, paired delimiters or nested objects. Use the [example suite](../specification/content.json) to check concrete spellings and byte offsets when those features exist.
+
+### Literal strings
+
+The initial state follows the opening parenthesis. Depths one through three are represented. A fourth level returns a resource error. Three is a model policy, not an ISO nesting limit. The alphabet contains both parentheses, backslash, all five named escape letters, CR, LF, octal digits 0–7 and ordinary byte X. Other ordinary bytes are represented by X. This abstraction does not establish equivalence for every omitted byte.
+
+The model checks the depth change and zero, one or two output bytes of each step. It handles escaped parentheses, escaped backslash, unknown escapes, normalized line endings, continued lines, one to three octal digits and discarded high bits. The first non-octal character after a short escape must still be processed. Only an unescaped outer close succeeds. EOF while open rejects, including after a backslash. The model retains no accumulated string. Use concrete long, binary and deeply nested inputs for memory, encoding and stack behaviour.
+
+### Operators
+
+Inputs are already separated into name, number, byte string, valid text array, two-byte keyword or EOF. The alphabet includes `BT`, `ET`, `Tf`, `Td`, `Tj`, `TJ`, `tj` and `??`. There are two operand slots, one text-object bit and one font-selected bit. The signature checks independently match raw keyword codes against operand shapes. They cover order, cardinality, type, complete consumption, rejection without partial effects and clean EOF.
+
+This fragment starts outside a text object without a font. It permits `Tf` outside text objects and carries font selection across them. It rejects nested text objects, showing text without a selected font, excess operands, and unknown keywords outside compatibility sections. Other operators, `BX`/`EX`, font resource lookup, graphics-state restoration and array internals are outside this model. Exercise them with focused examples and differential tests.
+
+### Progress
+
+The reader starts with capacity for four bytes. EOF can arrive at any scan point, covering lengths zero through four. A scan may consume a byte directly or use lookahead and dispatch. Invalid input can be skipped or rejected. The initial capacity is conserved between used and unused slots. No pending read may occur with zero remaining capacity. Exhaustion or an explicit rejection must eventually settle the reader, even under adversarial choices.
+
+This is a control-flow policy for future parser code. It cannot prove that a concrete loop returns from a single call. Use timeouts, truncation tests and fuzzing for actual loops, recursion, reference cycles and large inputs.
+
+### Stream boundaries
+
+The dictionary and indirect length are assumed resolved. Encoded length and decoded budget each range independently from zero through three. After `stream`, LF or CRLF is required. A lone CR is invalid. Each payload read advances one encoded byte and produces zero, one, two or four decoded bytes. A final flush uses the same choices. Early EOF, missing keywords and extra separators reject. At most one optional EOL precedes the atomic `endstream` token.
+
+The model checks exact encoded extent, no reads beyond it, preservation of counters on rejection and the decoded cap before releasing any burst. The cap is a local resource policy. Arbitrary bursts include combinations real filters may never produce. This proves neither DEFLATE correctness nor handling of large integer arithmetic, fragmented markers or document-wide budgets. Use independent compressed fixtures, boundary-value tests and fuzzing for those.
+
+## Counterexamples
+
+The tests preserve the complete witness as typed actions. The shorter descriptions below omit `Release` bookkeeping.
+
+| Fault | Reproducing input or execution | Expected violation |
+| --- | --- | --- |
+| Comment ends on space | percent, space | `ignore-comment-body` |
+| Escaped close ends a string | backslash, right parenthesis | `escaped-depth` |
+| Font operand leaks | name, number, `Tf` | `consume-all` |
+| Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
+| Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |
+| One extra output byte allowed | length 1, cap 0, LF, read producing 1 | `output-cap` |
+
+On a new failure, keep the action list, model revision and failure identity. For a liveness failure keep both the path into the cycle and the cycle. Rerun that model by name. Exhaustive graph witnesses are deterministic paths, distinct from the replay tokens for randomized Tape tests.
+
+## Adding implementation proofs
+
+When the corresponding Blood parser component exists, add a **separate** test for its real state transitions.
+
+1. Implement [`verify.Sut`, `verify.Snapshot` and `verify.Named`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/conform.blood). Start at the same single root. Preserve all concrete state needed to resume, including buffered input. Project concrete state to the documented abstraction.
+2. Run the real component on the offered actions. Keep the most recent output separate from snapshot identity and overwrite it on every accepted action. Map observation-only steps explicitly. Modelled error states are observable outcomes. Reserve `Refused` for genuinely illegal actions.
+3. Use `Spec.try_refine_out` with an exhausted exact graph and assert the result with `assert_proved()`. Check each output and the projected successor. Start with zero stutter. Justify any extra retries. Include a deliberately incorrect adapter and require its specific output or state violation.
+4. Report the input domain, projection, assumptions, concrete coverage and any nonterminating call risks separately. The library caps concrete realizations at 64 per abstract state and `max(16 × states, 4096)` overall. A budget failure is inconclusive. Split the domain or improve the abstraction and retain concrete tests.
+
+Finite exploration does not establish an unbounded theorem about arbitrary file sizes or recursive structures. A general result would need a separate inductive proof. No model here imports or simulates a future parser as a substitute for refinement.

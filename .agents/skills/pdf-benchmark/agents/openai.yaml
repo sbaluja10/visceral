@@ -1,0 +1,4 @@
+interface:
+  display_name: "Visceral PDF benchmarks"
+  short_description: "Compare PDF benchmarks against a local Git revision"
+  default_prompt: "Use $pdf-benchmark to check Visceral for performance regressions."
