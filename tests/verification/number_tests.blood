@@ -48,7 +48,10 @@ priv fn interpret(token: [u8]) -> NumericValue {
 pub enum NumericState { Ready, Read(str, NumericValue), Done(NumericValue) }
 
 @derive(Copy)
-pub struct Numbers { pub accept_prefix: bool = false }
+pub struct Numbers {
+    pub accept_prefix: bool = false,
+    pub lose_real_zero: bool = false,
+}
 
 impl verify.Model<NumericState, NumberAction> for Numbers {
     fn init(_m: Self, mut out: Vec<NumericState>) { out.push(.Ready) }
@@ -69,7 +72,11 @@ impl verify.Model<NumericState, NumberAction> for Numbers {
                 } else { interpret(word) }
                 .Some(.Read(word.clone(), value))
             },
-            .Release => if s is .Read(_, v) { .Some(.Done(v)) } else { .None },
+            .Release => {
+                let .Read(_, v) = s else { return .None }
+                if m.lose_real_zero && v == .TenThousandths(0) { return .Some(.Done(.Integer(0))) }
+                .Some(.Done(v))
+            },
             .Idle => .Some(s.clone()),
         }
     }
@@ -123,5 +130,7 @@ test "model numbers" {
         verify_releases<Numbers, NumericState, NumberAction>("numbers", Numbers {})
         assert_mutant<Numbers, NumericState, NumberAction>("number-prefix",
             Numbers { accept_prefix: true }, "complete-number", [.Read("0000x")])
+        assert_mutant<Numbers, NumericState, NumberAction>("lose-real-zero",
+            Numbers { lose_real_zero: true }, "release-preserves-state", [.Read("0000."), .Release])
     }
 }

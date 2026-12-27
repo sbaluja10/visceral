@@ -24,6 +24,12 @@ The slash ends `BT` even without a space. The first `%` starts a comment that di
 The second belongs to the text. At `(`, the scanner hands control to the caller, which steps over this
 [known string](docs/specification.md#token-boundaries-and-comments). General string decoding is still ahead.
 
+## Try a decimal point
+
+Run `make number-demo` and open `.reports/numbers.html`. Choose `4`, `4.` or `4.x` to see
+how one byte changes the result from an integer to a real or invalid input. The example
+shows the actual [scanner spans and numeric values](examples/numbers.blood) from Blood.
+
 ## One page, five instructions
 
 These instructions come from [a 624-byte PDF](fixtures/synthetic/hello.pdf).

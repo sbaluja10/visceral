@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One period changes the type · Visceral</title>
+<style>
+:root {
+  --ink: var(--foreground, #251c22);
+  --soft: var(--muted-foreground, #695c63);
+  --rule: var(--border, #ded6d2);
+  --mono: var(--font-mono, ui-monospace, monospace);
+}
+body { max-width: 44rem; margin: 1rem auto; color: var(--ink); font: 15px/1.5 var(--font-sans, system-ui, sans-serif) }
+p { margin: 10px 0 }
+#words { display: flex; gap: 6px; flex-wrap: wrap }
+button { font: 600 15px var(--mono); padding: 9px 12px; background: none; color: inherit;
+  border: 1px solid var(--rule); border-radius: var(--radius, 8px); cursor: pointer }
+button[aria-pressed=true] { color: var(--background, white); background: var(--ink); border-color: transparent }
+dl { display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 8px; margin: 18px 0 0;
+  border-block: 1px solid var(--rule); padding: 13px 0 }
+dt { color: var(--soft); font-size: 13px }
+sup { line-height: 0 }
+dd { font: 600 18px/1.5 var(--mono); margin: 5px 0 0 }
+#kind { color: var(--success, #12634b) }
+#kind.error { color: var(--destructive, #a1283c) }
+small { color: var(--soft) }
+@media (max-width: 480px) {
+  button { font-size: 13px; padding: 8px }
+  dd { font-size: 14px }
+}
+</style>
+<p>Choose a PDF word to see how Blood reads it.</p>
+<div id="words" role="group" aria-label="Number examples"></div>
+<div aria-live="polite">
+  <dl>
+    <div><dt>Byte span</dt><dd id="span"></dd></div>
+    <div><dt>Result</dt><dd id="kind"></dd></div>
+    <div><dt>Exact value</dt><dd id="value"></dd></div>
+  </dl>
+  <p id="note"></p>
+</div>
+<small>Each gap is one space. Byte positions start at zero and exclude the end.</small>
+<script>
+const rows = <!--READINGS-->;
+const notes = [
+  "The digit 4 alone gives an integer. Try adding a period.",
+  "The period makes this a real, even though its value is still four.",
+  "The 2 is three places after the point, so the exponent is −3.",
+  "Dropping trailing zeroes from the coefficient leaves 12 × 10¹.",
+  "The x invalidates the whole word. The reader cannot stop at the period."
+];
+const get = id => document.getElementById(id);
+function select(index) {
+  const row = rows[index];
+  Array.from(get("words").children).forEach((button, i) => button.setAttribute("aria-pressed", i === index));
+  get("span").textContent = `[${row.start}, ${row.end})`;
+  get("kind").textContent = row.kind;
+  get("kind").classList.toggle("error", row.kind === "Malformed");
+  const [value, exponent] = row.value.split("^");
+  get("value").textContent = value;
+  if (exponent !== undefined) {
+    const power = document.createElement("sup");
+    power.textContent = exponent;
+    get("value").append(power);
+  }
+  get("note").textContent = notes[index];
+}
+rows.forEach((row, i) => {
+  const button = document.createElement("button");
+  button.textContent = row.word;
+  button.onclick = () => select(i);
+  get("words").append(button);
+});
+select(2);
+</script>
+</html>

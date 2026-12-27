@@ -26,7 +26,7 @@ REQUIRED_CASES = {
     "comment-at-eof": ("7.2.3", b"% only"),
     "two-percent-signs": ("7.2.3", b"BT/F1 18 Tf% choose a font\r\n(50% off) Tj ET"),
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
-    "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c 0.0 w"),
+    "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "operator-in-string": ("7.3.4.2", b"(ET) Tj"),
     "balanced-parentheses": ("7.3.4.2", b"(a(b)c) Tj"),
     "escaped-parentheses-and-backslash": ("7.3.4.2", rb"(\(\)\\) Tj"),

@@ -27,19 +27,6 @@ test "number examples from PDF 1.7" {
     assert number("0.0") == .Ok(.Real { coefficient: 0, exponent: 0 })
 }
 
-@tag("demo")
-test "number kinds side by side" {
-    provide { std.sys.Host } {
-        for word in ["4", "4.", "-.002", "+120.00", "4.x"] {
-            let result = number(word)
-            std.sys.Stdio.eprintln("$word => $result")
-        }
-    }
-    assert number("4") == .Ok(.Integer(4))
-    assert number("+120.00") == .Ok(.Real { coefficient: 12, exponent: 1 })
-    assert number("4.x") == .Err(.Malformed)
-}
-
 test "number spans preserve neighbours and distinguish zero" {
     let input = b"9+007.09005"
     assert number(input[1..5]) == .Ok(.Integer(7))

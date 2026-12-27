@@ -26,7 +26,7 @@ REFINEMENTS = {"byte-classes": (1, 256), "boundary-step": (4, 772), "numbers": (
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
-    "omit-percent", "drop-before-percent", "number-prefix", "integer-for-real",
+    "omit-percent", "drop-before-percent", "number-prefix", "lose-real-zero", "integer-for-real",
 }
 
 
