@@ -30,7 +30,7 @@ pub struct Dispatch {
 }
 
 @derive(Copy)
-pub struct Operators { pub leak: bool = false }
+pub struct Operators { pub leak: bool = false, pub lose_font: bool = false }
 
 priv fn recognize(x: u8, y: u8) -> Op {
     match (x, y) {
@@ -93,7 +93,10 @@ impl verify.Model<Dispatch, Token> for Operators {
         let r = Dispatch { before: p, now: p, event: .Some(a) }
         match a {
             .Idle => return .Some(s),
-            .Release => return .Some(Dispatch { now: p }),
+            .Release => {
+                if m.lose_font && s.emitted == .End { p.font = false }
+                return .Some(Dispatch { now: p })
+            },
             .End => {
                 r.complete = !p.in_text && p.first == .Empty
                 r.failed = !r.complete
@@ -155,6 +158,16 @@ impl verify.Model<Dispatch, Token> for Operators {
     }
 }
 
+impl ReleaseRule<Token> for Dispatch {
+    fn valid(s: Self, a: Token, next: Option<Self>) -> bool {
+        if a != .Release { return true }
+        let .Some(t) = next else { return false }
+        s.event is .Some(_) && !s.failed && !s.complete && t.now == s.now &&
+            t.before == Pending {} && t.event is .None && t.emitted == .None &&
+            !t.failed && !t.complete
+    }
+}
+
 impl verify.Temporal<Dispatch, Token, Goal, Law> for Operators {
     fn holds(_m: Self, _p: Goal, s: Dispatch) -> bool { s.failed || s.complete }
     fn law(_m: Self, a: Token) -> Option<Law> {
@@ -168,8 +181,11 @@ impl verify.Temporal<Dispatch, Token, Goal, Law> for Operators {
 @tag("verification")
 test "model operators" {
     provide { std.sys.Host } {
-        verify_model<Operators, Dispatch, Token>("operators", Operators {})
+        verify_releases<Operators, Dispatch, Token>("operators", Operators {})
         assert_mutant<Operators, Dispatch, Token>("stale-operand", Operators { leak: true },
             "consume-all", [.Value(.Name), .Release, .Value(.Number), .Release, .Word('T', 'f')])
+        assert_mutant<Operators, Dispatch, Token>("lose-font", Operators { lose_font: true },
+            "release-preserves-state", [.Value(.Name), .Release, .Value(.Number), .Release,
+                .Word('T', 'f'), .Release, .Word('B', 'T'), .Release, .Word('E', 'T'), .Release])
     }
 }

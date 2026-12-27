@@ -48,6 +48,12 @@
     "expect": [["Tj", [{"bytes": "4142"}]]]
   },
   {
+    "id": "unescaped-crlf",
+    "clause": "7.3.4.2",
+    "stream": "(X\r\nY) Tj",
+    "expect": [["Tj", [{"bytes": "580a59"}]]]
+  },
+  {
     "id": "odd-hex-digit-padded-on-right",
     "clause": "7.3.4.3",
     "stream": "<41 4> Tj",

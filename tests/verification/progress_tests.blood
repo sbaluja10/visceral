@@ -72,13 +72,8 @@ test "model progress" {
         let sp = verify.spec<Progress, Cursor, Move>(Progress { retry: true })
         let walk = sp.try_explore(name: "retry", deadlock: true, max_states: .Some(50000))
         walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
         let bad: verify.Proof<Move> = sp.try_liveness(walk.space, name: "retry")
-        witness("retry", bad)
-        verify.breaks("retry", bad, op: .Some("<>[]"), kind: .Some(.Liveness)).assert_caught()
-        if bad is .Violated { witness: .Lasso { stem, cycle, .. }, .. } {
-            let expected: Vec<Move> = [.Byte, .Byte, .Byte, .Invalid]
-            assert stem == expected
-            assert cycle.len() == 1 && cycle[0] == Move.Skip
-        } else { assert false }
+        assert_lasso("retry", bad, [.Byte, .Byte, .Byte, .Invalid], [.Skip])
     }
 }

@@ -28,7 +28,11 @@ pub struct StreamState {
 }
 
 @derive(Copy)
-pub struct Streams { pub count_eol: bool = false, pub extra_byte: bool = false }
+pub struct Streams {
+    pub count_eol: bool = false,
+    pub extra_byte: bool = false,
+    pub reset_written: bool = false,
+}
 
 priv fn terminal(p: Phase) -> bool { p is .Failed | .Done }
 
@@ -65,7 +69,10 @@ impl verify.Model<StreamState, Part> for Streams {
         let p = s.now
         let q = p
         match a {
-            .Release => return .Some(StreamState { now: p }),
+            .Release => {
+                if m.reset_written { q.written = 0 }
+                return .Some(StreamState { now: q })
+            },
             .Idle => return .Some(s),
             .Open(length, limit) => q = Extent { phase: .Header, length, limit },
             .Lf | .CrLf => q.phase = .Payload,
@@ -137,6 +144,15 @@ impl verify.Model<StreamState, Part> for Streams {
     }
 }
 
+impl ReleaseRule<Part> for StreamState {
+    fn valid(s: Self, a: Part, next: Option<Self>) -> bool {
+        if a != .Release { return true }
+        let .Some(t) = next else { return false }
+        s.event is .Some(_) && !(s.now.phase is .Done | .Failed) &&
+            t.now == s.now && t.before == Extent {} && t.event is .None
+    }
+}
+
 impl verify.Temporal<StreamState, Part, Goal, Law> for Streams {
     fn holds(_m: Self, _p: Goal, s: StreamState) -> bool { terminal(s.now.phase) }
     fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
@@ -147,10 +163,12 @@ impl verify.Temporal<StreamState, Part, Goal, Law> for Streams {
 @tag("verification")
 test "model streams" {
     provide { std.sys.Host } {
-        verify_model<Streams, StreamState, Part>("streams", Streams {})
+        verify_releases<Streams, StreamState, Part>("streams", Streams {})
         assert_mutant<Streams, StreamState, Part>("count-eol", Streams { count_eol: true },
             "encoded-boundary", [.Open(0, 0), .Release, .Lf, .Release, .Flush(0), .Release, .OptionalEol])
         assert_mutant<Streams, StreamState, Part>("output-overrun", Streams { extra_byte: true },
             "output-cap", [.Open(1, 0), .Release, .Lf, .Release, .Read(1)])
+        assert_mutant<Streams, StreamState, Part>("reset-written", Streams { reset_written: true },
+            "release-preserves-state", [.Open(0, 1), .Release, .Lf, .Release, .Flush(1), .Release])
     }
 }

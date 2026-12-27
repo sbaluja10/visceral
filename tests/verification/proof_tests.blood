@@ -33,6 +33,62 @@ priv fn witness<A: std.Show>(name: str, verdict: verify.Proof<A>) needs { std.sy
     }
 }
 
+// A bad Release can land on an already reachable state. Check each actual
+// edge before deduplication. Only a broken edge reaches InvalidRelease, so
+// the witness includes Release and successful graphs keep their sizes.
+pub trait ReleaseRule<A> {
+    fn valid(s: Self, a: A, next: Option<Self>) -> bool;
+}
+
+@derive(Copy, Eq, Hash)
+priv enum Observed<S> { State(S), InvalidRelease }
+
+@derive(Copy)
+priv struct Checked<M> { model: M }
+
+impl<M: verify.Model<S, A>, S: ReleaseRule<A>, A> verify.Model<Observed<S>, A> for Checked<M> {
+    fn init(m: Self, mut out: Vec<Observed<S>>) {
+        let roots: Vec<S> = []
+        verify.Model.init(m.model, mut roots)
+        for s in move roots { out.push(.State(s)) }
+    }
+
+    fn actions(m: Self, state: Observed<S>, mut out: Vec<A>) {
+        if state is .State(s) { verify.Model.actions(m.model, s, mut out) }
+    }
+
+    fn step(m: Self, state: Observed<S>, a: A) -> Option<Observed<S>> {
+        let .State(s) = state else { return .None }
+        let next = verify.Model.step(m.model, s, a)
+        if !ReleaseRule.valid(s, a, next) { return .Some(.InvalidRelease) }
+        let .Some(t) = next else { return .None }
+        .Some(.State(t))
+    }
+
+    fn check(m: Self, state: Observed<S>, mut broken: Vec<verify.FailureId>) {
+        if state is .State(s) { verify.Model.check(m.model, s, mut broken) }
+        else { obligation(false, "release-preserves-state", mut broken) }
+    }
+}
+
+impl<M: verify.Temporal<S, A, Goal, Law>, S, A> verify.Temporal<Observed<S>, A, Goal, Law> for Checked<M> {
+    fn holds(m: Self, p: Goal, state: Observed<S>) -> bool {
+        if state is .State(s) { verify.Temporal.holds(m.model, p, s) } else { false }
+    }
+    fn law(m: Self, a: A) -> Option<Law> { verify.Temporal.law(m.model, a) }
+    fn law_bit(m: Self, law: Law) -> u8 { verify.Temporal.law_bit(m.model, law) }
+    fn properties(m: Self, mut p: Vec<verify.Property<Goal>>, mut f: Vec<verify.Fairness<Law>>) {
+        verify.Temporal.properties(m.model, mut p, mut f)
+    }
+}
+
+pub fn verify_releases<M: verify.Model<S, A> + verify.Temporal<S, A, Goal, Law>,
+                       S: ReleaseRule<A> + std.Clone + std.Eq + std.Hash, A: std.Clone + std.Show>(
+    name: str, move model: M,
+) needs { std.test.Asserts, std.sys.Stdio } {
+    verify_model<Checked<M>, Observed<S>, A>(name, Checked { model })
+}
+
 pub fn verify_model<M: verify.Model<S, A> + verify.Temporal<S, A, Goal, Law>,
              S: std.Clone + std.Eq + std.Hash, A: std.Clone + std.Show>(
     name: str, move model: M,
@@ -54,16 +110,29 @@ pub fn verify_model<M: verify.Model<S, A> + verify.Temporal<S, A, Goal, Law>,
 }
 
 // A truncated walk, wrong invariant or missing witness cannot kill a mutant.
-pub fn assert_mutant<M: verify.Model<S, A>, S: std.Clone + std.Eq + std.Hash,
+pub fn assert_mutant<M: verify.Model<S, A>, S: ReleaseRule<A> + std.Clone + std.Eq + std.Hash,
                     A: std.Clone + std.Eq + std.Show>(
     name: str, move mutant: M, target: str, trace: Vec<A>,
 ) needs { std.test.Asserts, std.sys.Stdio } {
-    let sp = verify.spec<M, S, A>(move mutant)
+    let sp = verify.spec<Checked<M>, Observed<S>, A>(Checked { model: mutant })
     let found = sp.try_explore(name: name.clone(), deadlock: true, max_states: .Some(50000))
     witness(name, found.verdict)
     verify.breaks(name, found.verdict, op: .Some(target.clone()), kind: .Some(.Custom("safety"))).assert_caught()
-    if found.verdict is .Violated { witness: .Trace { steps, .. }, .. } {
+    if found.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+        assert id.suite_name() == .Some(name.clone())
         assert steps == trace
+    } else { assert false }
+}
+
+pub fn assert_lasso<A: std.Eq + std.Show>(
+    name: str, bad: verify.Proof<A>, path: Vec<A>, loop_steps: Vec<A>,
+) needs { std.test.Asserts, std.sys.Stdio } {
+    witness(name, bad)
+    verify.breaks(name, bad, op: .Some("<>[]"), kind: .Some(.Liveness)).assert_caught()
+    if bad is .Violated { id, witness: .Lasso { stem, cycle, .. }, .. } {
+        assert id.suite_name() == .Some(name.clone())
+        assert stem == path
+        assert cycle == loop_steps
     } else { assert false }
 }
 

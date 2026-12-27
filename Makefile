@@ -1,20 +1,41 @@
 PYTHON ?= python3
 FUZZ_CASES ?= 1000
 
-.PHONY: test fuzz verify reference test-review-gate bench ci playground test-playground
+.PHONY: test fuzz verify reference test-review-gate bench bench-smoke ci exhaustive
+.PHONY: iso-tables test-classifiers check-standard verify-models verify-library reference-examples
+.PHONY: playground test-playground
 
-test: test-review-gate
+test: test-review-gate test-classifiers
 	blood --frozen check
 	blood --frozen lint
-	blood --frozen test --skip-tag verification
+	blood --frozen test --skip-tag verification --skip-tag assurance
 
-fuzz:
-	blood --frozen test --engine vm --fuzz $(FUZZ_CASES) --skip-tag verification
+fuzz: exhaustive
+	blood --frozen test --engine vm --fuzz $(FUZZ_CASES) --skip-tag verification --skip-tag assurance
 
-verify:
+exhaustive:
+	$(PYTHON) tests/fuzz/exhaustive.py
+
+verify: verify-models verify-library
+
+verify-models:
 	$(PYTHON) tests/verification/report.py
 
-reference:
+verify-library:
+	$(PYTHON) tests/verification/check_library.py
+
+# The two CI jobs check the same tables. Only the reference job needs pypdf.
+iso-tables: check-standard test-classifiers
+
+test-classifiers:
+	$(PYTHON) tests/specification/iso_tables.py classifiers
+
+check-standard:
+	$(PYTHON) tests/specification/iso_tables.py standard
+
+reference: reference-examples check-standard bench-reference
+
+reference-examples:
 	$(PYTHON) tests/differential/reference.py
 
 test-review-gate:
@@ -23,7 +44,10 @@ test-review-gate:
 bench:
 	blood --frozen bench
 
-ci: test fuzz reference verify
+bench-smoke:
+	blood --frozen bench --samples 8 --warmup-ms 30 --min-ms 60
+
+ci: test fuzz reference verify bench-smoke
 
 playground:
 	$(PYTHON) playground/build.py

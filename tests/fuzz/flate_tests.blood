@@ -1,5 +1,9 @@
 namespace visceral.tests
 
+priv fn decode_flate(encoded: [u8], limit: u64) -> Result<Vec<u8>, std.compress.deflate.Error> {
+    try std.compress.deflate.inflate_zlib(encoded, max_out: limit)
+}
+
 // A one-byte mutation may still be a valid stream. Any successful decode
 // must fit the caller's budget. A 52-byte input cannot reach the default
 // limit of one million deflate blocks.
@@ -8,10 +12,42 @@ test "FlateDecode mutations stay within budget" (seed: u64, mut t: std.Tape) {
     let i = t.pick(encoded.len())
     encoded[i] = t.pick(256).to_u8()
     let limit = t.pick(65)
-    let result = try std.compress.deflate.inflate_zlib(encoded, max_out: limit)
-    let valid = match result {
+    let valid = match decode_flate(encoded, limit) {
         .Ok(decoded) => decoded.len() <= limit,
         .Err(error) => error != .BlockLimit,
     }
     assert valid
+}
+
+// PDF 1.7 §7.4.4. exhaustive.py checks each input and result against zlib.
+// Each row starts with the actual 52 bytes, then one status per output limit.
+// D carries the decoded bytes, L means OutputTooLarge, E means a stream error.
+@tag("assurance")
+test "FlateDecode exhaustive replacements and budgets" {
+    provide { std.sys.Host } {
+        let rows = std.bytes.Bytes.new()
+        for i in 0u64..52u64 {
+            for replacement in 0u64..256u64 {
+                let encoded = visceral.samples.compressed_hello()
+                encoded[i] = replacement.to_u8()
+                rows.push_bytes(encoded)
+                for limit in 0u64..65u64 {
+                    match decode_flate(encoded, limit) {
+                        .Ok(decoded) => {
+                            assert decoded.len() == 44
+                            rows.push_byte('D')
+                            rows.push_bytes(decoded)
+                        },
+                        .Err(.OutputTooLarge) => rows.push_byte('L'),
+                        .Err(error) => {
+                            assert error != .BlockLimit
+                            rows.push_byte('E')
+                        },
+                    }
+                }
+            }
+        }
+        std.sys.Fs.make_dir_all(".reports/assurance")?
+        std.sys.Fs.write(".reports/assurance/flate-results.bin", std.bytes.Bytes.into_vec(move rows))?
+    }
 }

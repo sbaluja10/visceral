@@ -2,14 +2,60 @@
 
 import json
 import unittest
+from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
+import pypdf
 from pypdf import PdfReader
 from pypdf.generic import ContentStream, DecodedStreamObject
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
 PDFS = ROOT / "fixtures/synthetic"
+HELLO = b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
+
+# Review coverage independently of content.json. An ID alone cannot show that
+# a case still exercises its original spelling, delimiters and line endings.
+REQUIRED_CASES = {
+    "whitespace": ("7.2.2", b"1\x002\t3\n4\f5\r6 cm"),
+    "delimiters-without-spaces": ("7.2.2", b"BT/F1 12 Tf(A)Tj ET"),
+    "comment-ends-at-carriage-return": ("7.2.3", b"q % Q is a comment\rQ"),
+    "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
+    "operator-in-string": ("7.3.4.2", b"(ET) Tj"),
+    "balanced-parentheses": ("7.3.4.2", b"(a(b)c) Tj"),
+    "escaped-parentheses-and-backslash": ("7.3.4.2", rb"(\(\)\\) Tj"),
+    "octal-and-continued-line": ("7.3.4.2", b"(\\101\\\r\nB) Tj"),
+    "unescaped-crlf": ("7.3.4.2", b"(X\r\nY) Tj"),
+    "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
+    "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
+    "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
+    "hello": ("7.8.2", HELLO),
+}
+
+# §7.3.4.2 maps an unescaped CRLF to one LF. Preserve both observations
+# verbatim so a pypdf upgrade or a change in either answer requires review.
+CRLF_ISO = [["Tj", [{"bytes": "580a59"}]]]
+CRLF_PYPDF = [["Tj", [{"bytes": "580d0a59"}]]]
+
+# Object 5's dictionary and encoded bytes, then the whole-file identity.
+# These are the reviewed synthetic fixtures, independent of Blood's samples.
+REQUIRED_PDFS = {
+    "hello.pdf": (
+        b"<< /Length 44 >>",
+        HELLO,
+        "2742569e9f7656c82f56fcbe676cddb5efa51ed5c9b911eda8071b3ea64ee2b7",
+    ),
+    "hello-flate.pdf": (
+        b"<< /Length 52 /Filter /FlateDecode >>",
+        bytes.fromhex(
+            "789c730ae1d277335430b4500849e3323752303732500849e1d2"
+            "f048cdc9c9d75170cac9cf4f51d45408c9e2720d0100e2a30adb"
+        ),
+        "ce1ba8e79997be87b427fee2476945176fb5c74665c213cb1151b237e5f41489",
+    ),
+}
 
 
 def operand(value):
@@ -35,28 +81,129 @@ def page_bytes(pdf):
 
 
 class ReferenceTests(unittest.TestCase):
+    maxDiff = None
+
+    def check_inventory(self, cases):
+        actual = [(case["id"], (case["clause"], case["stream"].encode("latin-1"))) for case in cases]
+        self.assertCountEqual(actual, REQUIRED_CASES.items())
+
+    def check_answer(self, case, actual):
+        if case["id"] == "unescaped-crlf":
+            # check_inventory pins the exact clause and input bytes.
+            self.assertEqual(case["expect"], CRLF_ISO, "ISO 32000-1 §7.3.4.2")
+            self.assertEqual(pypdf.__version__, "6.21.4", "review the pypdf disagreement")
+            self.assertEqual(actual, CRLF_PYPDF, "pypdf 6.21.4 unescaped-crlf")
+            return
+        # Compare the JSON representations to distinguish 2 from 2.0.
+        self.assertEqual(json.dumps(actual), json.dumps(case["expect"]), case["id"])
+
     def test_content_streams(self):
-        self.assertTrue(CASES)
-        self.assertEqual(len({case["id"] for case in CASES}), len(CASES))
+        self.check_inventory(CASES)
         for case in CASES:
             with self.subTest(case=case["id"], clause=case["clause"]):
                 actual = instructions(case["stream"].encode("latin-1"))
-                # Compare the JSON representations to distinguish 2 from 2.0.
-                self.assertEqual(json.dumps(actual), json.dumps(case["expect"]))
+                self.check_answer(case, actual)
+
+    def test_rejects_missing_or_duplicate_cases(self):
+        for index, case in enumerate(CASES):
+            with self.subTest(missing=case["id"]), self.assertRaisesRegex(AssertionError, case["id"]):
+                self.check_inventory(CASES[:index] + CASES[index + 1:])
+            with self.subTest(duplicate=case["id"]), self.assertRaisesRegex(AssertionError, case["id"]):
+                self.check_inventory(CASES + [case])
+
+    def test_rejects_changed_clause_or_input(self):
+        for index, case in enumerate(CASES):
+            for change in ({"clause": "0"}, {"stream": "", "expect": []}):
+                changed = CASES.copy()
+                changed[index] = case | change
+                with self.subTest(case=case["id"], change=change):
+                    with self.assertRaisesRegex(AssertionError, case["id"]):
+                        self.check_inventory(changed)
+
+    def test_rejects_wrong_expected_bytes(self):
+        wrong = {"id": "operator-in-string", "expect": [["Tj", [{"bytes": "4555"}]]]}
+        with self.assertRaisesRegex(AssertionError, "4555"):
+            self.check_answer(wrong, instructions(b"(ET) Tj"))
+
+    def test_rejects_changed_crlf_disagreement(self):
+        case = {"id": "unescaped-crlf", "expect": CRLF_ISO}
+        with self.assertRaisesRegex(AssertionError, "ISO 32000-1"):
+            self.check_answer(case | {"expect": CRLF_PYPDF}, CRLF_PYPDF)
+        for result in (CRLF_ISO, [["Tj", [{"bytes": "580d59"}]]]):
+            with self.subTest(result=result), self.assertRaisesRegex(AssertionError, "pypdf"):
+                self.check_answer(case, result)
+        with patch.object(pypdf, "__version__", "6.21.5"), self.assertRaisesRegex(AssertionError, "review"):
+            self.check_answer(case, CRLF_PYPDF)
+
+    def test_rejects_same_disagreement_in_another_case(self):
+        case = {"id": "octal-and-continued-line", "expect": CRLF_ISO}
+        with self.assertRaisesRegex(AssertionError, case["id"]):
+            self.check_answer(case, CRLF_PYPDF)
+
+    def check_pdf(self, name, pdf):
+        # pypdf removes /Length when reading a stream and can decode a stream
+        # whose length wrongly includes the final LF (§7.3.8.2).
+        dictionary, encoded, digest = REQUIRED_PDFS[name]
+        header = b"5 0 obj\n" + dictionary + b"\nstream\n"
+        # Both synthetic files place object 5 at byte 347.
+        start = 347 + len(header)
+        self.assertEqual(pdf[347:start], header, f"{name} /Length and /Filter")
+        self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
+        self.assertTrue(pdf.startswith(b"\nendstream\nendobj\n", start + len(encoded)), name)
+        self.assertEqual(sha256(pdf).hexdigest(), digest, f"{name} file identity")
+
+    def check_pdf_inventory(self, cases, filenames):
+        links = [(case["id"], name) for case in cases for name in case.get("pdfs", [])]
+        self.assertCountEqual(links, [("hello", name) for name in REQUIRED_PDFS])
+        self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
 
     def test_complete_files(self):
-        covered = set()
-        for case in CASES:
-            for filename in case.get("pdfs", []):
-                with self.subTest(pdf=filename):
-                    data = page_bytes(PDFS / filename)
-                    self.assertEqual(data, case["stream"].encode("latin-1"))
-                    self.assertEqual(instructions(data), case["expect"])
-                    covered.add(filename)
-        self.assertTrue(covered)
-        self.assertEqual(covered, {pdf.name for pdf in PDFS.glob("*.pdf")})
+        self.check_pdf_inventory(CASES, [pdf.name for pdf in PDFS.glob("*.pdf")])
+        hello = next(case for case in CASES if case["id"] == "hello")
+        for name in REQUIRED_PDFS:
+            with self.subTest(pdf=name):
+                pdf = (PDFS / name).read_bytes()
+                self.check_pdf(name, pdf)
+                data = page_bytes(BytesIO(pdf))
+                self.assertEqual(data, hello["stream"].encode("latin-1"))
+                self.check_answer(hello, instructions(data))
+
+    def test_rejects_missing_pdf_even_if_link_removed(self):
+        plain_only = ["hello.pdf"]
+        with self.assertRaisesRegex(AssertionError, "hello-flate.pdf"):
+            self.check_pdf_inventory([{"id": "hello", "pdfs": plain_only}], plain_only)
+
+    def test_rejects_plain_pdf_as_flate(self):
+        with self.assertRaisesRegex(AssertionError, "/Length and /Filter"):
+            self.check_pdf("hello-flate.pdf", (PDFS / "hello.pdf").read_bytes())
+
+    def test_rejects_wrong_length_or_filter(self):
+        for name, old, new in (
+            ("hello.pdf", b"/Length 44", b"/Length 45"),
+            ("hello-flate.pdf", b"/Length 52", b"/Length 53"),
+            ("hello-flate.pdf", b"/FlateDecode", b"/Fl         "),
+        ):
+            changed = (PDFS / name).read_bytes().replace(old, new)
+            with self.subTest(pdf=name, field=old):
+                with self.assertRaisesRegex(AssertionError, "/Length and /Filter"):
+                    self.check_pdf(name, changed)
+
+    def test_rejects_equivalent_flate_encoding(self):
+        name = "hello-flate.pdf"
+        # Another valid zlib compression-level header. Same size and payload.
+        changed = (PDFS / name).read_bytes().replace(b"\x78\x9c", b"\x78\xda")
+        self.assertEqual(page_bytes(BytesIO(changed)), HELLO)
+        with self.assertRaisesRegex(AssertionError, "encoded bytes"):
+            self.check_pdf(name, changed)
+
+    def test_rejects_changes_outside_stream(self):
+        name = "hello.pdf"
+        changed = (PDFS / name).read_bytes().replace(b"/Helvetica", b"/Courier  ")
+        with self.assertRaisesRegex(AssertionError, "file identity"):
+            self.check_pdf(name, changed)
 
 
 if __name__ == "__main__":
     print(f"pypdf reference checks for {len(CASES)} streams and {len(list(PDFS.glob('*.pdf')))} PDFs")
+    print("Expected unescaped-crlf disagreement (§7.3.4.2 requires 580a59, pypdf 6.21.4 returns 580d0a59).")
     unittest.main()

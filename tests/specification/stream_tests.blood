@@ -5,8 +5,20 @@ test "fixture · PDF 1.7 §7.3.8 · Length counts the bytes before the final new
         let pdf = std.sys.Fs.read("fixtures/synthetic/hello.pdf")?
         let expected = visceral.samples.hello()
         assert pdf.len() == 624
+        assert std.bytes.cmp(pdf[347..379], b"5 0 obj\n<< /Length 44 >>\nstream\n") == .Equal
         assert std.bytes.cmp(pdf[379..423], expected) == .Equal
-        assert pdf[423] == '\n'
+        assert std.bytes.cmp(pdf[423..441], b"\nendstream\nendobj\n") == .Equal
+    }
+}
+
+test "fixture · PDF 1.7 §7.3.8.2 and §7.4.4 · Length counts the Flate-encoded bytes" {
+    provide { std.sys.Host } {
+        let pdf = std.sys.Fs.read("fixtures/synthetic/hello-flate.pdf")?
+        let expected = visceral.samples.compressed_hello()
+        assert pdf.len() == 653
+        assert std.bytes.cmp(pdf[347..400], b"5 0 obj\n<< /Length 52 /Filter /FlateDecode >>\nstream\n") == .Equal
+        assert std.bytes.cmp(pdf[400..452], expected) == .Equal
+        assert std.bytes.cmp(pdf[452..470], b"\nendstream\nendobj\n") == .Equal
     }
 }
 

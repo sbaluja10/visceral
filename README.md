@@ -41,7 +41,7 @@ make fuzz
 make verify
 ```
 
-The optional Python reference suite uses a pinned pypdf wheel. To run all CI checks locally, including the reference examples, use a virtual environment.
+The full suite uses a pinned pypdf wheel. Run it in a virtual environment.
 
 ```sh
 python3 -m venv .venv
@@ -52,10 +52,17 @@ make ci PYTHON=.venv/bin/python
 | Check | What passing means |
 | --- | --- |
 | `make test` | Blood checks, lint, all 256 byte classifications, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
-| `make fuzz` | 1,000 generated mutations exercise the decoder's output limit. |
-| `make reference` | pypdf agrees with our hand-written expectations for the examples. |
-| `make verify` | Five finite models satisfy their properties. The byte classifiers match the lexical model on all inputs. Seven deliberate faults produce the expected counterexamples. |
+| `make fuzz` | Runs the exhaustive check and 1,000 generated mutations against the decoder’s output limit. |
+| `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
+| `make reference` | Checks 13 examples, both PDFs, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
+| `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
+| `make verify` | Five finite models satisfy their properties. The byte classifiers match the lexical model on all inputs. An independent traversal checks termination and 5,597 cleanup steps. Includes the library tests. |
+| `make verify-library` | All 299 self-tests of the locked verification library pass. |
 | `make bench` | Measures byte classification and the Blood zlib decoder. Whole-parser timings are pending. |
+
+The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
+To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.
+For offline use, place that PDF at `.reports/standards/PDF32000_2008.pdf`. The check verifies its SHA-256 digest on each run.
 
 ## Coverage
 

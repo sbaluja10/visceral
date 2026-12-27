@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from time import monotonic
 
+from crosscheck import crosscheck
+
 ROOT = Path(__file__).resolve().parents[2]
 REPORT = ROOT / ".reports" / "verification"
 # Review changes to these exact graph sizes. Losing an input action can make
@@ -22,7 +24,8 @@ GRAPHS = {
 }
 REFINEMENTS = {"byte-classes": (1, 256), "plain-tokens": (7, 1287)}
 CONTROLS = {
-    "comment-space", "escaped-close", "stale-operand", "retry", "count-eol", "output-overrun",
+    "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
+    "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "split-space",
 }
 
@@ -48,7 +51,6 @@ def run():
         command, cwd=ROOT, env={**os.environ, "BLOOD_NO_VERDICT_CACHE": "1"},
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
-    elapsed = monotonic() - start
     log = result.stdout
     (REPORT / "witnesses.log").write_text(log, encoding="utf-8")
     print(log, end="")
@@ -61,9 +63,20 @@ def run():
     if sorted(controls) != sorted(CONTROLS):
         sys.exit(f"Unexpected counterexample set {controls}")
 
+    # An incomplete walk must be rejected, never counted as a counterexample.
+    refusals = re.findall(r"^REFUSED (.+)$", log, re.M)
+    if refusals != ["state-limit states=100 reason=MaxStates liveness=IncompleteSpace"]:
+        sys.exit(f"Unexpected proof refusals {refusals}")
+
+    faults = re.findall(r"^CLASSIFIER faulty-outputs=(\d+)$", log, re.M)
+    if faults != ["1792"]:
+        sys.exit(f"Unexpected classifier fault coverage {faults}")
+    releases = crosscheck(ROOT, GRAPHS)
+    elapsed = monotonic() - start
     report = {
         "scope": "models-and-refinements", "models": models, "refinements": refinements,
-        "controls": controls, "command_seconds": elapsed,
+        "classifier_faults": int(faults[0]), "release_checks": releases,
+        "controls": controls, "refusals": refusals, "command_seconds": elapsed,
     }
     metrics.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = [
@@ -75,7 +88,10 @@ def run():
         for name, stats in results.items():
             summary.append(f"| {scope} | {name} | {stats['states']} | {stats['transitions']} | "
                            f"{stats['runtime_ns'] / 1e6:.3f} |")
-    summary.extend(["", f"Detected {len(controls)} expected counterexamples. Full command took {elapsed:.2f} s."])
+    summary.extend(["", f"Matched {len(controls)} named counterexamples and rejected the incomplete "
+                    f"100-state walk. Detected all {faults[0]} incorrect classifier outputs, including the "
+                    f"named percent fault. Independent traversal checked {sum(releases.values())} "
+                    f"Release actions and termination. Full command took {elapsed:.2f} s."])
     text = "\n".join(summary) + "\n"
     print(text)
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):

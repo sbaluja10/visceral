@@ -1,0 +1,72 @@
+namespace visceral.proofs
+
+// Reconstruct the graph directly from the model, without verify.Space.
+// One row per state (root first), with a terminal flag and destination:kind
+// for each legal action. Python checks the graph using a separate algorithm.
+priv fn export_graph<M: verify.Model<S, A>, S: std.Clone + std.Eq + std.Hash, A: std.Clone>(
+    name: str, model: M, done: S -> bool, kind: A -> str, released: S -> S,
+) needs { std.test.Asserts, std.sys.Fs } fails { std.sys.IoError } {
+    let queue: Vec<S> = []
+    verify.Model.init(model, mut queue)
+    assert queue.len() == 1
+    let seen = std.Map.new<S, u64>()
+    seen.insert(queue[0].clone(), 0)
+    let rows = ""
+    let i = 0u64
+    while i < queue.len() {
+        let state = queue[i].clone()
+        rows.push(if done(state) { "terminal" } else { "active" })
+        let actions: Vec<A> = []
+        verify.Model.actions(model, state, mut actions)
+        for action in actions {
+            let .Some(next) = verify.Model.step(model, state, action) else { continue }
+            let label = kind(action)
+            if label == "release" { assert next == released(state) }
+            let destination = if seen.lookup(next) is .Some(id) { id } else {
+                let id = queue.len()
+                assert id < 50000
+                seen.insert(next.clone(), id)
+                queue.push(move next)
+                id
+            }
+            rows.push(" $destination:$label")
+        }
+        rows.push("\n")
+        i = i + 1
+    }
+    std.sys.write_text(".reports/verification/graphs/$name.txt", rows)?
+}
+
+@tag("assurance")
+test "independent graph traversal" {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all(".reports/verification/graphs")?
+        export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},
+            { s => s is .Complete | .Rejected },
+            { a => if a == .End { "end" } else { "step" } },
+            { s => s })?
+        export_graph<Lexical, Lexer, LexEvent>("lexical", Lexical {},
+            { s => s.mode == .Done && s.pending is .None },
+            { a => match a { .End => "end", .Release => "release", _ => "step" } },
+            { s => Lexer { mode: s.mode } })?
+        export_graph<Literal, LiteralState, Char>("literal", Literal {},
+            { s => (s.now.mode is .Closed | .TooDeep | .Truncated) && s.event is .None },
+            { a => match a { .End => "end", .Release => "release", _ => "step" } },
+            { s => LiteralState { now: s.now } })?
+        export_graph<Operators, Dispatch, Token>("operators", Operators {},
+            { s => s.failed || s.complete },
+            { a => match a { .End => "end", .Release => "release", _ => "step" } },
+            { s => Dispatch { now: s.now } })?
+        export_graph<Streams, StreamState, Part>("streams", Streams {},
+            { s => s.now.phase is .Done | .Failed },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => StreamState { now: s.now } })?
+        for retry in [false, true] {
+            let name = if retry { "retry" } else { "progress" }
+            export_graph<Progress, Cursor, Move>(name, Progress { retry },
+                { s => s.stage is .Done | .Failed },
+                { a => if a == .Skip { "skip" } else { "step" } },
+                { s => s })?
+        }
+    }
+}
