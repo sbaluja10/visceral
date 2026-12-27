@@ -14,15 +14,16 @@ REPORT = ROOT / ".reports" / "verification"
 # the remaining graph easier to prove while silently reducing coverage.
 GRAPHS = {
     "lexical": (775, 1543),
+    "plain-tokens": (7, 1287),
     "literal": (4730, 9005),
     "operators": (1176, 2184),
     "progress": (22, 38),
     "streams": (942, 1548),
 }
-REFINEMENTS = {"byte-classes": (1, 256)}
+REFINEMENTS = {"byte-classes": (1, 256), "plain-tokens": (7, 1287)}
 CONTROLS = {
     "comment-space", "escaped-close", "stale-operand", "retry", "count-eol", "output-overrun",
-    "omit-percent",
+    "omit-percent", "split-space",
 }
 
 

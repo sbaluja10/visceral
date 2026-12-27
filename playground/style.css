@@ -11,7 +11,7 @@
 body { margin: 0; color: var(--ink); background: var(--paper); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif }
 button, input, select, textarea { font: inherit; color: inherit }
 button, select { cursor: pointer; background: none; border: 0 }
-button, .top, nav, .brand, .intro, .bar, .status, .switch, .key, #legend, #transport, #pages, #seek, .runner, footer {
+button, .top, nav, .brand, .intro, .bar, .status, .switch, .key, #legend, #pages, #seek, footer {
   display: flex; align-items: center; gap: 8px;
 }
 button { font-weight: 550; justify-content: center; white-space: nowrap }
@@ -44,9 +44,7 @@ p { color: var(--muted); line-height: 1.55 }
 .panel { background: #fff; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; box-shadow: 0 3px 6px #34221604, 0 1px 1px #34221606 }
 .source, .map { grid-column: 1 }
 .map { grid-row: 2 }
-#inspector, .race { grid-column: 2; grid-row: 1 / 3; align-self: stretch }
-#method { grid-column: 1; grid-row: 2 }
-.layout.racing { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
+#inspector { grid-column: 2; grid-row: 1 / 3; align-self: stretch }
 .bar { padding: 13px 18px; min-height: 56px; font-size: 12px; border-bottom: 1px solid var(--line); color: var(--muted); flex-wrap: wrap }
 h2, .label { font-size: 15px; letter-spacing: -.02em; font-weight: 630; color: var(--ink) }
 .grow { flex: 1 }
@@ -82,7 +80,6 @@ textarea::selection { background: #ffe2bd }
 .cell { font: 600 17px/1 var(--mono); color: var(--color); background: var(--tint); border: 1px solid var(--rim); border-radius: 7px; height: 54px; padding: 4px 0; flex-direction: column; gap: 6px }
 .cell small { font: 11px/1 var(--mono); color: #565965 }
 .cell.long { font-size: 12px }
-.cell.unseen { color: #a39e9b; background: #f7f6f4; border-color: #edeae6 }
 .cell:hover { border-color: currentColor }
 .cell[aria-pressed=true] { color: white; background: var(--color); border-color: var(--color); box-shadow: 0 0 0 2px white, 0 0 0 3.5px var(--color) }
 .cell[aria-pressed=true] small { color: white }
@@ -102,20 +99,6 @@ dl div { display: flex; justify-content: space-between; align-items: baseline; p
 dt, footer { font-size: 12px; color: var(--muted) }
 dd { font: 14px var(--mono) }
 footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
-#transport { border-bottom: 1px solid var(--line); padding: 12px 18px; gap: 12px; font-size: 12px }
-#play { min-width: 77px; height: 33px }
-#scrub { min-width: 38px; flex: 1; accent-color: var(--red) }
-#progress { font-family: var(--mono); white-space: nowrap }
-#method .explain { padding-top: 2px }
-#method h3 { font-size: 15px; margin: 15px 0 3px }
-#method p { font-size: 13px }
-.runners { padding: 24px }
-.runner { justify-content: space-between; flex-wrap: wrap }
-.runner strong { font: 600 23px var(--mono); letter-spacing: -.05em }
-.track { margin: 10px 0 30px; height: 16px; background: #f2f1ef; border-radius: 4px }
-.track div { width: 0; height: 100%; background: var(--red); border-radius: inherit }
-#jsBar { background: #446bac }
-#verdict { margin-top: 14px; font-size: 13px }
 #error, noscript { display: block; padding: 10px 15px; color: #982228; background: #ffe9e6; margin-bottom: 15px; border-radius: 9px }
 #drop { position: fixed; inset: 10px; border: 2px dashed var(--red); border-radius: 14px; display: grid; place-content: center; color: var(--red); background: #fffcf7f5; font-size: 21px; font-weight: 600; pointer-events: none }
 @media(max-width: 1000px) {
@@ -142,7 +125,7 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
   #seek { gap: 4px }
 }
 @media(max-width: 670px) {
-  .layout, .layout.racing { display: flex; flex-direction: column }
+  .layout { display: flex; flex-direction: column }
   .wrap { width: calc(100% - 28px) }
   .panel { width: 100% }
   .top { height: auto; flex-wrap: wrap; padding-top: 12px }
@@ -171,8 +154,6 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
   dl div { padding: 4px 0 }
   .bar { padding: 10px 12px; min-height: 46px }
   .switch button { padding: 0 8px }
-  #transport { gap: 6px; padding: 10px; flex-wrap: wrap }
-  #speed, #progress { font-size: 11px }
   #legend { font-size: 11px }
   footer { gap: 3px }
 }
@@ -184,4 +165,171 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
   #legend { gap: 7px }
   #legend .key { gap: 3px }
   #seek label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+}
+
+/* The guided tour pairs the sample page with its five lines of source. */
+.tour { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(28px, 5vw, 78px); margin: 48px auto 26px; align-items: stretch }
+.sample { box-shadow: 0 12px 24px #44302a0a, 0 2px 3px #36211c08 }
+.sample .bar { min-height: 50px; padding-block: 11px }
+.sample .bar > svg { color: var(--red) }
+#download { display: flex; color: var(--muted); padding: 4px; border-radius: 6px }
+#download:hover { color: var(--red) }
+#paper { overflow: hidden; padding: 32px 9% 0; background-color: #eeece6; background-image: radial-gradient(#cec8c0 .75px, transparent .85px); background-size: 10px 10px }
+.sheet { width: 100%; position: relative; aspect-ratio: 2.4; background: #fff; border-radius: 3px 3px 0 0; box-shadow: 0 0 0 1px #4e433012, 0 2px 24px #2d25151a; overflow: hidden }
+.sheet img { position: absolute; width: 315%; max-width: none; left: -21%; top: -46% }
+.marker { position: absolute; height: 32%; width: 54%; top: 19%; left: 15.5%; border-radius: 4px }
+.pin .marker { border-left: 2px solid var(--red); border-radius: 0 }
+.pin .marker::after { content: ""; position: absolute; left: -5px; bottom: 0; width: 8px; height: 8px; background: var(--red); border-radius: 50% }
+.reveal .marker { background: #ffcf5a66; mix-blend-mode: multiply }
+.space .marker { left: 39.5%; width: 2.6%; background: #ffc5519c; border-bottom: 2px solid #cf8129; border-radius: 0 }
+.sample { display: flex; flex-direction: column }
+.stream { flex-grow: 1 }
+.stream { background: #222329; padding: 22px 0; color: #fbf9f6 }
+.streamHeader { display: flex; justify-content: space-between; align-items: center; color: #c6c5ce; font-size: 13px; padding: 0 26px 15px }
+#byteCount { font: 12px var(--mono); color: #acaab2 }
+#code { font: 16px/2.23 var(--mono); white-space: pre }
+.codeLine { border-left: 3px solid transparent }
+.lineNo { display: inline-block; width: 56px; padding-left: 25px; font-size: 12px; color: #8b8995; user-select: none }
+.codeLine.current { background: #ffffff0d; border-color: #f56860 }
+.current .lineNo { color: #fff }
+.part { border-radius: 4px }
+.part.w { color: #ff9c8c }
+.part.i { color: #ffd589 }
+.part.s { color: #8ee1c6 }
+.part.n { color: #b1cfff }
+.pointing .codeLine:not(.current) .part { color: #a6a6b0 }
+.part.lit { color: var(--token); background: var(--wash); box-shadow: 0 0 0 3px var(--wash) }
+.break { margin-left: 9px; color: #8ee1c6 }
+.w { --token: #af313b; --wash: #ffe4e0 }
+.n { --token: #36579e; --wash: #e2ecff }
+.i { --token: #875018; --wash: #ffedc8 }
+.s { --token: #0a705e; --wash: #d9f5ec }
+.lesson { display: flex; flex-direction: column; padding: 25px 0 14px; min-width: 0 }
+.lessonHead, .controlRow, #focus, .laneName, .raceMeta, .plotLabel { display: flex; align-items: center; gap: 12px }
+.lessonHead { font-size: 13px; font-weight: 600; color: var(--muted) }
+#stepNumber { color: var(--red) }
+#stage { position: relative; padding-left: 15px }
+#stage::before { position: absolute; left: 0; top: .55em; width: 3px; height: 3px; border-radius: 50%; background: #b7b1ad; content: "" }
+#headline { font-size: clamp(38px, 4.3vw, 56px); line-height: 1.06; margin: 19px 0 16px; text-wrap: balance }
+#caption { font-size: clamp(16px, 1.5vw, 18px); max-width: 44ch; color: #5b585c; text-wrap: pretty }
+#focus { flex: 1; padding: 26px 0; gap: 14px; flex-wrap: wrap; align-content: center }
+.piece { text-align: center; display: grid; justify-items: center; gap: 8px }
+.piece b { font: 600 21px/1.15 var(--mono); border-radius: 8px; padding: 11px 15px; min-width: 58px; color: var(--token, var(--color, var(--ink))); background: var(--wash, var(--tint, white)); box-shadow: 0 1px 3px #32251b0d, inset 0 0 0 1px #32251b12 }
+.piece small { font-size: 13px; color: var(--muted) }
+.flowArrow { font-size: 20px; color: #898285; padding-bottom: 25px }
+#steps { display: flex; gap: 5px; margin: 0 0 12px }
+#steps button { display: block; flex: 1; height: 26px; padding: 0 }
+#steps button::before { display: block; border-radius: 5px; height: 5px; background: #dedbd5; content: "" }
+#steps button.past::before { background: #ec9c98 }
+#steps button[aria-current=step]::before, #steps button:hover::before { background: var(--red) }
+#play, #start { height: 46px; padding: 0 19px; font-size: 15px; gap: 8px }
+#play svg { fill: currentColor; stroke: none }
+.controlRow .arrow { width: 40px; height: 40px; border-color: #d9d6d2; background: white }
+.controlRow .arrow svg { width: 22px; height: 22px }
+.controlRow .arrow:hover:enabled { border-color: #a39e9c }
+#speed { font-size: 14px; font-weight: 550; background: transparent }
+#tour:not([hidden]) ~ footer { border-top: 1px solid var(--line); margin-top: 40px }
+#error { margin-top: 14px }
+
+/* Parallel race. Counts, trace samples and chart points come from the workers. */
+#race { max-width: 980px; margin: auto }
+.racePanel { margin-top: 26px }
+.board { padding: 22px 26px 0 }
+.raceMeta { gap: 15px; font-size: 14px; font-weight: 550 }
+#clock { font: 600 16px var(--mono); color: var(--red) }
+.rail { height: 4px; border-radius: 6px; background: #ebe8e4; margin: 14px 0 25px }
+#raceTime { height: 100%; border-radius: 6px; background: var(--red) }
+#lanes { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-bottom: 24px }
+.blood { --lane: var(--red) }
+.js { --lane: #3766ac }
+.lane { min-width: 0 }
+.laneName { color: var(--muted); font-size: 12px; gap: 8px; flex-wrap: wrap }
+.laneName h2 { font-size: 18px; color: var(--lane) }
+.laneName::before { content: ""; width: 10px; height: 10px; border-radius: 100%; background: var(--lane) }
+.copies { display: block; font-size: clamp(25px, 3.4vw, 42px); line-height: 1.15; letter-spacing: -.045em; font-variant-numeric: tabular-nums; margin-top: 7px }
+.copies::after { content: " copies"; color: var(--muted); font-size: 13px; font-weight: 400; letter-spacing: 0 }
+.tokenTotal, .batch { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums }
+.batch { margin: 19px 0 8px; font-weight: 550 }
+.trace { display: flex; gap: 5px; flex-wrap: wrap; align-content: start; overflow: hidden; min-height: 65px }
+.trace code { font: 13px/1.7 var(--mono); white-space: pre-line; overflow-wrap: anywhere; color: var(--muted) }
+.tape { display: flex; flex: none; width: max-content; padding: 8px 0 }
+.sequence { display: flex; gap: 5px; padding-right: 18px }
+.trace span { font: 600 13px/1.3 var(--mono); color: var(--token); background: var(--wash); padding: 5px 7px; border-radius: 5px; white-space: pre }
+.plot { border-top: 1px solid var(--line); padding: 16px 26px 24px }
+.plotLabel { justify-content: space-between; margin-bottom: 12px; font-size: 12px; color: var(--muted) }
+#plot { width: 100%; height: 130px; display: block; overflow: visible }
+#plot polyline { fill: none; stroke: var(--lane); stroke-width: 2.7; vector-effect: non-scaling-stroke }
+.gridlines { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke }
+details { padding: 12px 0; font-size: 13px }
+summary { cursor: pointer; font-weight: 550; padding: 5px 0 }
+details p { margin: 6px 0 }
+@media(prefers-reduced-motion: no-preference) {
+  #focus .piece.w, .part.lit, .reveal .marker, #focus .piece.regular,
+  #focus .piece.whitespace, #focus .piece.s, #focus .piece.i, #focus .piece.n { animation: arrive .32s ease-out both }
+  #focus .piece:nth-child(2) { animation-delay: .18s }
+  #focus .piece:nth-child(n + 3) { animation-delay: .38s }
+  @keyframes arrive { from { transform: translateY(5px); opacity: 0 } }
+}
+@media(max-width: 950px) {
+  .tour { gap: 26px; margin-top: 28px }
+  .lesson { padding: 8px 0 }
+  #headline { font-size: 37px }
+  #focus { gap: 10px; padding: 18px 0 }
+  .piece b { font-size: 17px; min-width: 42px; padding: 9px }
+  .piece small { font-size: 12px }
+  #code { font-size: 15px }
+  #play { font-size: 14px; padding: 0 13px }
+  .controlRow { gap: 7px }
+  .controlRow .arrow { width: 34px; height: 36px }
+  .lineNo { width: 43px; padding-left: 16px }
+  .streamHeader { padding-inline: 19px }
+  #speed { font-size: 12px }
+}
+@media(max-width: 670px) {
+  .tour { display: flex; flex-direction: column; gap: 19px; margin-top: 18px; margin-bottom: 10px }
+  .sample .bar { min-height: 35px; padding: 6px 13px }
+  #paper { padding: 15px 14% 0 }
+  .sheet { max-width: 286px; margin: auto; aspect-ratio: 2.7 }
+  .sheet img { top: -53% }
+  .stream { padding: 12px 0 }
+  .streamHeader { padding-bottom: 5px; font-size: 12px }
+  #code { font-size: 14px; line-height: 1.65 }
+  .lesson { padding: 0 }
+  #headline { font-size: 30px; margin: 7px 0 9px }
+  #caption { font-size: 15px; line-height: 1.42 }
+  .lessonHead { font-size: 12px }
+  #steps { margin: 0 0 4px }
+  #focus { padding: 14px 0 6px; gap: 8px }
+  .piece { gap: 4px }
+  .piece b { padding: 8px; font-size: 16px }
+  #tour:not([hidden]) ~ footer { margin-top: 18px }
+  .controlRow { gap: 5px }
+  #play, #start { font-size: 13px; padding: 0 12px; height: 38px }
+  .board { padding: 14px 13px 0 }
+  #lanes { gap: 14px }
+  .laneName { gap: 4px; font-size: 11px }
+  .laneName h2 { font-size: 15px }
+  .laneName span { width: 100% }
+  .copies { font-size: clamp(20px, 5.3vw, 27px) }
+  .copies::after { display: block; font-size: 12px }
+  .batch, .tokenTotal { font-size: 11px }
+  .trace { gap: 3px; min-height: 120px }
+  .trace span { font-size: 11px; padding: 4px 3px }
+  .trace code { font-size: 11px }
+  .plot { padding: 12px }
+  #plot { height: 94px }
+  .raceMeta { font-size: 13px }
+  #race .intro { flex-direction: column; gap: 12px }
+  .racePanel { margin-top: 14px }
+  #race .intro p { max-width: 44ch }
+  #start { width: 100% }
+  .rail { margin: 10px 0 14px }
+}
+@media(max-width: 365px) {
+  nav button .icon { display: none }
+  .controlRow .arrow { width: 30px; height: 32px }
+  #play { padding: 0 10px }
+  .trace span { font-size: 10px }
+  #focus { gap: 6px }
+  .piece b { font-size: 15px }
 }

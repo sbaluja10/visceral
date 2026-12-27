@@ -1,0 +1,22 @@
+namespace visceral.tests
+
+// Vary both the stream and output capacity. Check the marks and the guard
+// bytes, including when the scanner rejects an unsupported mutation.
+test "plain token mutations respect the output slice" (seed: u64, mut t: std.Tape) {
+    let sample = visceral.samples.hello()
+    let size = t.pick(45)
+    let capacity = t.pick(46)
+    let at = t.pick(44)
+    sample[at] = t.pick(256).to_u8()
+    let marks = Vec.filled(47, 255u8)
+    let accepted = visceral.lexer.scan_plain(sample[0..size], mut marks[1..capacity + 1])
+    assert marks[0] == 255 && marks[capacity + 1] == 255
+    if accepted {
+        assert size <= capacity && marks[size + 1] == 255
+        for i in 1u64..size + 1 {
+            let mark = marks[i]
+            assert mark == 'w' || mark == 'i' || mark == 'n' || mark == 's' || mark == ' ' || mark == '+'
+            if mark == '+' { assert i > 1 && marks[i - 1] != ' ' }
+        }
+    }
+}

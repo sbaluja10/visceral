@@ -1,0 +1,29 @@
+namespace visceral.tests
+
+// §7.2.2, §7.3.3–5. One mark per source byte. A plus continues a token.
+priv fn check_marks(input: [u8], expected: [u8]) needs { std.test.Asserts } {
+    let marks = Vec.filled(input.len(), 0u8)
+    assert visceral.lexer.scan_plain(input, mut marks)
+    assert std.bytes.cmp(marks, expected) == .Equal
+}
+
+test "plain tokens · the greeting contains ten tokens including a single string" {
+    let stream = visceral.samples.hello()
+    check_marks(stream, b"w+ n++ i+ w+ i+ i++ w+ s++++++++++++++ w+ w+")
+    check_marks(b"BT/F1 12 Tf(A)Tj ET", b"w+n++ i+ w+s++w+ w+")
+    check_marks(b"(ET) Tj", b"s+++ w+")
+    check_marks(b"1\x002\t3\n4\x0c5\r6 cm", b"i i i i i i w+")
+    check_marks(b"//F1()(% )", b"nn++s+s+++")
+    check_marks(b"", b"")
+}
+
+test "plain tokens · reject unsupported syntax and truncated input" {
+    for sample in ["(x", "(x(y))", "(a\\)b)", "x)", "[1]", "%comment", "/A#42", "1.2", "-1", "A2", "1a", "(\r)"] {
+        let input = std.bytes.of_str(sample)
+        let marks = Vec.filled(input.len(), 0u8)
+        assert !visceral.lexer.scan_plain(input, mut marks)
+    }
+    let small: Vec<u8> = [99]
+    assert !visceral.lexer.scan_plain(b"BT", mut small)
+    assert small[0] == 99
+}

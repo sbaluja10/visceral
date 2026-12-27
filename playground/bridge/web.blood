@@ -12,3 +12,18 @@ pub fn classify(input: [u8], mut output: [u8]) -> u32 {
     }
     input.len().to_u32()
 }
+
+// One or more equal-width streams. Restart the scanner at each copy so
+// adjacent ET and BT words never merge across stream boundaries.
+@export("tokenize")
+pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
+    let n = width.to_u64()
+    if n == 0 || input.len() % n != 0 || output.len() < input.len() { return 0 }
+    let start = 0u64
+    while start < input.len() {
+        let end = start + n
+        if !visceral.lexer.scan_plain(input[start..end], mut output[start..end]) { return 0 }
+        start = end
+    }
+    input.len().to_u32()
+}

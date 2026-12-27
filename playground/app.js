@@ -4,11 +4,6 @@ const decode = encoded => Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0))
 const hexByte = b => b.toString(16).padStart(2, "0").toUpperCase();
 const encoder = new TextEncoder();
 const names = ["", "Whitespace", "Delimiter", "Regular"];
-const views = {
-  explore: ["Byte explorer", "Each square is one byte. Select one to see how Visceral reads it."],
-  replay: ["Byte replay", "Step through raw bytes in order. Each move reveals one classification."],
-  race: ["Byte race", "Compare classification speed on this device. Full PDF parsing is outside this test."],
-};
 const descriptions = {
   0: ["NUL", "Null byte", "PDF treats byte zero as whitespace, even though some languages use it to end a string."],
   9: ["TAB", "Horizontal tab", "A tab separates tokens in outer PDF syntax."],
@@ -42,41 +37,23 @@ function describe(b) {
 const PAGE = 48;
 const FILE_LIMIT = 8 * 1024 * 1024;
 const EDIT_LIMIT = 16 * 1024;
-let mode = "explore", format = "text", at = 0, timer;
+let mode = "tour", format = "text", at = 0;
 let bytes = new Uint8Array(), labels = new Uint8Array();
-let revision = 0, reading = 0, engine, ready = false, busy = false, result, failure;
+let revision = 0, reading = 0, engine, ready = false, failure;
 const editor = $("source");
 const highlight = $("highlight");
 let ranges = [];
 
+let inputError = "";
 function error(message) {
+  if (mode === "explore") inputError = message;
   message = failure || message;
   $("error").textContent = message;
   $("error").hidden = !message;
 }
 
-function pause() {
-  clearTimeout(timer);
-  timer = undefined;
-  $("play").textContent = at === labels.length - 1 ? "Restart" : "Play";
-}
-
-function paintRace() {
-  $("start").disabled = busy || !labels.length;
-  $("start").textContent = busy ? "Measuring…" : result ? "Run again" : "Run comparison";
-  for (const [i, name] of ["blood", "js"].entries()) {
-    $(name + "Rate").textContent = result ? result.median[i].toFixed(1) : "—";
-    $(name + "Bar").style.width = result ? (100 * result.median[i] / Math.max(...result.median)) + "%" : "0";
-  }
-  $("verdict").textContent = result
-    ? "Outputs match. Each pass classified " + result.size.toLocaleString() + " bytes (" +
-       result.copies.toLocaleString() + " × your input). Higher MB/s means more bytes per second."
-    : busy ? "Checking outputs and timing nine rounds…" : "Runs locally in a Web Worker.";
-}
-
 function paint(focus = false) {
   const size = labels.length;
-  const replay = mode === "replay";
   const page = Math.floor(at / PAGE) * PAGE;
   $("length").textContent = size.toLocaleString() + (size === 1 ? " byte" : " bytes");
   $("detail").hidden = !size;
@@ -86,17 +63,14 @@ function paint(focus = false) {
   $("pages").hidden = size <= PAGE;
   $("backPage").disabled = !page;
   $("nextPage").disabled = page + PAGE >= size;
-  $("offset").max = $("scrub").max = Math.max(0, size - 1);
-  $("scrub").disabled = $("play").disabled = size < 2;
-  $("progress").textContent = (size ? at + 1 : 0) + " / " + size;
-  $("offset").value = $("scrub").value = at;
-  if (!timer) pause();
+  $("offset").max = Math.max(0, size - 1);
+  $("offset").value = at;
   const cells = document.createDocumentFragment();
   for (let i = page; i < Math.min(page + PAGE, size); i++) {
     const button = document.createElement("button");
     const value = bytes[i];
     const glyph = describe(value)[0];
-    const label = replay && i > at ? "Unseen" : names[labels[i]];
+    const label = names[labels[i]];
     button.className = "cell " + label.toLowerCase() + (glyph.length > 1 ? " long" : "");
     button.textContent = glyph;
     const hex = document.createElement("small");
@@ -112,7 +86,7 @@ function paint(focus = false) {
   highlight.replaceChildren();
   if (!size) return;
   const b = bytes[at], label = names[labels[at]];
-  if (!$("editor").hidden && mode !== "race") markSource(label);
+  if (!$("editor").hidden && mode === "explore") markSource(label);
   const [symbol, title, detail] = describe(b);
   $("loupe").className = label.toLowerCase();
   $("position").textContent = "Byte " + at;
@@ -128,21 +102,16 @@ function paint(focus = false) {
 }
 
 function move(index, focus = false) {
-  pause();
   at = Math.max(0, Math.min(index, labels.length - 1));
   paint(focus);
 }
 
 function invalidate() {
-  pause();
   revision++;
   at = 0;
   labels = new Uint8Array();
-  busy = false;
-  result = undefined;
   for (const name of names.slice(1)) $(name.toLowerCase()).textContent = "0";
   paint();
-  paintRace();
 }
 
 function classify(input, index = 0) {
@@ -157,6 +126,9 @@ function classify(input, index = 0) {
 function handleMessage({ data }) {
   if (data.action === "init") {
     if (data.error) return engineError(data.error);
+    try {
+      setupLesson(data.marks, data.classes);
+    } catch (err) { return engineError(err.message); }
     ready = true;
     $("status").textContent = "Wasm ready";
     $("status").className = "status ok";
@@ -164,27 +136,19 @@ function handleMessage({ data }) {
     return;
   }
   if (data.id !== revision) return;
-  if (data.error) {
-    busy = false;
-    paintRace();
-    error(data.error);
-    return;
-  }
-  if (data.action === "race") {
-    result = data.result;
-    busy = false;
-  } else {
-    labels = data.result;
-    const counts = [0, 0, 0, 0];
-    for (const label of labels) counts[label]++;
-    for (let i = 1; i < 4; i++) $(names[i].toLowerCase()).textContent = counts[i].toLocaleString();
-    paint();
-  }
-  paintRace();
+  if (data.error) return error(data.error);
+  labels = data.result;
+  const counts = [0, 0, 0, 0];
+  for (const label of labels) counts[label]++;
+  for (let i = 1; i < 4; i++) $(names[i].toLowerCase()).textContent = counts[i].toLocaleString();
+  paint();
 }
 
 function engineError(message) {
   ready = false;
+  pauseTour();
+  stopRace();
+  for (const id of ["play", "nextStep", "previousStep", "start"]) $(id).disabled = true;
   failure = message || "Cannot start the worker. Enable JavaScript, WebAssembly and local workers.";
   invalidate();
   $("status").textContent = "Wasm unavailable";
@@ -193,20 +157,22 @@ function engineError(message) {
 }
 
 function show(modeName) {
-  pause();
+  if (mode === modeName) return;
+  pauseTour();
+  if (raceRunning) cancelRace();
   mode = modeName;
   document.querySelectorAll("[data-view]").forEach(button => {
-    button.setAttribute("aria-pressed", String(button.dataset.view === mode));
+    const id = button.dataset.view;
+    button.setAttribute("aria-pressed", String(id === mode));
+    $(id).hidden = id !== mode;
   });
-  [$("title").textContent, $("subtitle").textContent] = views[mode];
-  const race = mode === "race";
-  document.querySelector(".layout").classList.toggle("racing", race);
-  $("race").hidden = $("method").hidden = !race;
-  $("map").hidden = $("inspector").hidden = race;
-  $("transport").hidden = mode !== "replay";
-  if (mode === "replay") at = 0;
-  paint();
-  paintRace();
+  $("scope").textContent = {
+    tour: "Sample PDF · Page detail from hello.pdf",
+    race: "Tokenization only · 44 bytes per copy",
+    explore: "Raw byte classes · ISO 32000-1 §7.2.2",
+  }[mode];
+  error(mode === "explore" ? inputError : "");
+  if (mode === "explore") paint();
 }
 
 function setFormat(next) {
@@ -317,11 +283,12 @@ function loadSample(id) {
   $("editor").hidden = document.querySelector(".switch").hidden = false;
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");
-  classify(sample, id === "hello" && mode !== "replay" ? 3 : 0);
+  classify(sample, id === "hello" ? 3 : 0);
 }
 
 async function openFile(file) {
   if (!file) return;
+  show("explore");
   const token = ++reading;
   if (file.size > FILE_LIMIT || !file.size) return error("Choose a non-empty file up to 8 MiB. The current input is unchanged.");
   try {
@@ -385,34 +352,18 @@ $("next").onclick = () => move(at + 1);
 $("backPage").onclick = () => move(at - PAGE);
 $("nextPage").onclick = () => move(Math.min(labels.length - 1, at + PAGE));
 $("seek").onsubmit = e => { e.preventDefault(); move(Number($("offset").value)); };
-$("scrub").oninput = e => move(Number(e.target.value));
-$("play").onclick = () => {
-  if (timer) return pause();
-  if (at >= labels.length - 1) at = 0;
-  function tick() {
-    timer = undefined;
-    if (at >= labels.length - 1) { paint(); return; }
-    timer = setTimeout(() => { at++; tick(); }, Number($("speed").value));
-    $("play").textContent = "Pause";
-    paint();
-  }
-  tick();
-};
-$("start").onclick = () => {
-  if (!ready || busy || !labels.length) return;
-  result = undefined;
-  busy = true;
-  error("");
-  paintRace();
-  engine.postMessage({ id: revision, action: "race", bytes });
-};
-
-loadSample("hello");
-try {
+function spawnWorker() {
   const url = URL.createObjectURL(new Blob([$("engine").textContent], { type: "text/javascript" }));
-  engine = new Worker(url);
-  URL.revokeObjectURL(url);
-  engine.onmessage = handleMessage;
-  engine.onerror = () => engineError();
-  engine.postMessage({ action: "init", wasm: decode(wasm) });
-} catch (err) { engineError(err.message); }
+  try { return new Worker(url); }
+  finally { URL.revokeObjectURL(url); }
+}
+
+function boot() {
+  loadSample("hello");
+  try {
+    engine = spawnWorker();
+    engine.onmessage = handleMessage;
+    engine.onerror = () => engineError();
+    engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello) });
+  } catch (err) { engineError(err.message); }
+}

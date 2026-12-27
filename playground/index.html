@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; img-src data:; style-src 'unsafe-inline'">
   <meta name="color-scheme" content="light">
   <title>Visceral · PDF playground</title>
   <style><!--STYLE--></style>
@@ -16,19 +16,98 @@
         Visceral
       </div>
       <nav aria-label="View">
-        <button data-view="explore" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Explore</button>
-        <button data-view="replay" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M5 4v16l15-8z"/></svg>Replay</button>
-        <button data-view="race" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0M6 13h1M12 7v1m5 1-5 6"/><circle cx="12" cy="15" r="1"/></svg>Race</button>
+        <button data-view="tour" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7L15.5 12z"/></svg>Walkthrough</button>
+        <button data-view="race" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0M6 13h1M12 7v1m5 1-5 6"/><circle cx="12" cy="15" r="1"/></svg>Live race</button>
+        <button data-view="explore" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-5 2 2-16"/></svg>Inspect bytes</button>
       </nav>
       <div class="status" id="status" role="status">Starting Wasm</div>
     </div>
   </header>
-
   <main class="wrap">
+    <noscript>Enable JavaScript and WebAssembly to use the playground.</noscript>
+    <div id="error" role="alert" hidden></div>
+    <section id="tour" class="tour">
+      <div class="sample panel">
+        <div class="bar">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H5v20h14V7l-5-5v5h5M8 12h8M8 16h5"/></svg>
+          <h2>hello.pdf</h2>
+          <span>1 page</span><span class="grow"></span>
+          <a download="hello.pdf" id="download" aria-label="Download hello.pdf" title="Download hello.pdf">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+          </a>
+        </div>
+        <div id="paper">
+          <div class="sheet">
+            <img alt="Enlarged detail from the first page reading Hello, Blood!" src="data:image/png;base64,<!--PREVIEW-->">
+            <span class="marker"></span>
+          </div>
+        </div>
+        <div class="stream">
+          <div class="streamHeader">Inside the file <span id="byteCount"></span></div>
+          <div id="code" aria-label="Page content stream"></div>
+        </div>
+      </div>
+      <div class="lesson">
+        <div class="lessonHead"><span id="stepNumber"></span><span id="stage"></span></div>
+        <div class="narration" aria-live="polite">
+          <h1 id="headline">How a PDF says hello</h1>
+          <p id="caption">Loading the page and its instructions…</p>
+        </div>
+        <div id="focus" aria-label="Current example"></div>
+        <div class="controls">
+          <div id="steps" role="group" aria-label="Walkthrough steps"></div>
+          <div class="controlRow">
+            <button id="play" class="primary" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M6 4v16l14-8z"/></svg>
+              <span id="playText">Play walkthrough</span>
+            </button>
+            <button id="previousStep" class="arrow" aria-label="Previous step" disabled><svg class="icon" viewBox="0 0 20 20"><path d="m12 5-5 5 5 5"/></svg></button>
+            <button id="nextStep" class="arrow" aria-label="Next step" disabled><svg class="icon" viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></button>
+            <span class="grow"></span>
+            <select id="speed" aria-label="Playback speed">
+              <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+              <option value="1.5">1.5×</option><option value="2">2×</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="race" hidden>
+      <div class="intro">
+        <div><h1>Live token race</h1>
+          <p>Who can split more copies of the same page instructions into tokens in five seconds?</p>
+        </div>
+        <button id="start" class="primary" disabled>Start race</button>
+      </div>
+      <div class="racePanel panel">
+        <div class="board">
+          <div class="raceMeta">
+            <span id="clock">5.0s</span><span id="verdict" role="status">Ready to race</span>
+          </div>
+          <div class="rail"><div id="raceTime"></div></div>
+          <div id="lanes"></div>
+        </div>
+        <div class="plot" aria-label="Completed copies over five seconds">
+          <div class="plotLabel">Copies completed <span id="scale">5 seconds</span></div>
+          <svg id="plot" viewBox="0 0 900 130" preserveAspectRatio="none" aria-hidden="true">
+            <path class="gridlines" d="M0 1H900M0 44H900M0 87H900M0 129H900M180 0V130M360 0V130M540 0V130M720 0V130"/>
+            <polyline id="jsPath" class="js"></polyline>
+            <polyline id="bloodPath" class="blood"></polyline>
+          </svg>
+        </div>
+      </div>
+      <details>
+        <summary>What are we timing?</summary>
+        <p>One copy is the 44-byte content stream from hello.pdf. Both tokenizers identify the same 10 tokens, with one output mark per input byte. Each runs in its own worker. After warmup they share a five-second deadline. Only whole batches of 512 copies finished before the deadline count.</p>
+        <p>Each moving strip shows a sample of the completed tokens. It advances one sequence per 25 million copies. The chart uses actual counts. Both workers check the full batch before racing, at each update and at the finish. A mismatch cancels the result. Timing includes these checks and progress reports. It excludes file loading and drawing.</p>
+        <p>The JavaScript reference is a small independent tokenizer for this grammar. These results concern one repeated stream on this device. They say nothing about opening, parsing or rendering an entire PDF.</p>
+      </details>
+    </section>
+    <section id="explore" hidden>
     <div class="intro">
       <div>
         <h1 id="title">Byte explorer</h1>
-        <p id="subtitle">Each square is one byte. Select one to see how Visceral reads it.</p>
+        <p id="subtitle">Select a byte to see its class. Local files up to 8 MiB show raw bytes only.</p>
       </div>
       <button class="primary" id="open">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
@@ -36,8 +115,6 @@
       </button>
       <input id="upload" type="file" accept="application/pdf,.pdf" hidden>
     </div>
-    <noscript>Enable JavaScript and WebAssembly to use the playground.</noscript>
-    <div id="error" role="alert" hidden></div>
     <div class="layout">
       <section class="panel source">
         <div class="bar">
@@ -80,15 +157,6 @@
             <span class="key delimiter">Delimiter <b id="delimiter"></b></span>
           </div>
         </div>
-        <div id="transport" hidden>
-          <button id="play" class="primary">Play</button>
-          <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Replay position">
-          <output id="progress" for="scrub"></output>
-          <select id="speed" aria-label="Replay speed">
-            <option value="600">0.5×</option><option value="300" selected>1×</option>
-            <option value="100">3×</option><option value="30">10×</option>
-          </select>
-        </div>
         <div id="cells" role="group" aria-label="Byte map"></div>
         <div id="empty">Enter bytes above to explore them.</div>
         <div id="pages" hidden>
@@ -124,30 +192,9 @@
         <p id="noByte" hidden>Select a byte to inspect it.</p>
       </aside>
 
-      <section class="panel race" id="race" hidden>
-        <div class="bar"><h2>Classification speed</h2><span class="grow"></span><span>MB/s</span></div>
-        <div class="runners">
-          <div class="runner"><b>Visceral · Blood Wasm</b><strong id="bloodRate">—</strong></div>
-          <div class="track"><div id="bloodBar"></div></div>
-          <div class="runner"><b>JavaScript · lookup table</b><strong id="jsRate">—</strong></div>
-          <div class="track"><div id="jsBar"></div></div>
-          <button id="start" class="primary">Run comparison</button>
-          <p id="verdict" role="status"></p>
-        </div>
-      </section>
-      <aside id="method" class="panel" hidden>
-        <div class="bar"><h2>What’s measured</h2></div>
-        <div class="explain">
-          <h3>One job, two engines</h3>
-          <p>Both label each input byte. The JavaScript reference uses a table built from the PDF standard. Small inputs repeat to fill at least 256 KiB.</p>
-          <h3>Same bytes, same results</h3>
-          <p>We warm up both engines and check their outputs before timing and after each round. A mismatch stops the race.</p>
-          <h3>Median of nine rounds</h3>
-          <p>Order alternates. Timings include the Wasm function call and exclude file loading, setup, copies and drawing. Browser load affects the results.</p>
-        </div>
-      </aside>
     </div>
-    <footer><span>Raw byte classes · ISO 32000-1 §7.2.2</span><span>Files stay on this device · Up to 8 MiB</span></footer>
+    </section>
+    <footer><span id="scope">Sample PDF · 624 bytes</span><span>Runs locally in your browser</span></footer>
   </main>
   <div id="drop" hidden>Drop a PDF to inspect its bytes</div>
   <script id="engine" type="text/plain"><!--ENGINE--></script>
@@ -155,6 +202,9 @@
     const wasm = "<!--WASM-->";
     const samples = <!--SAMPLES-->;
     <!--APP-->
+    <!--TOUR-->
+    <!--RACE-->
+    boot();
   </script>
 </body>
 </html>

@@ -42,12 +42,18 @@ def build_wasm():
 def samples():
     cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
     inputs = {case["id"]: case["stream"].encode("latin-1") for case in cases}
+    # The fixture's uncompressed object 5 has a known byte range. This is
+    # fixture setup, not general PDF object resolution by the tokenizer.
+    pdf = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes()
+    stream = pdf[379:423]
+    if stream != inputs["hello"] or len(pdf) != 624:
+        raise ValueError("Review hello.pdf, its page preview and the walkthrough together")
     return {
-        "hello": encode(inputs["hello"]),
+        "hello": encode(stream),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),
         "all": encode(bytes(range(256))),
-        "file": encode((ROOT / "fixtures/synthetic/hello.pdf").read_bytes()),
+        "file": encode(pdf),
     }
 
 
@@ -56,8 +62,11 @@ def main():
     page = (HERE / "index.html").read_text(encoding="utf-8")
     for name, value in {
         "STYLE": (HERE / "style.css").read_text(encoding="utf-8"),
+        "PREVIEW": encode((HERE / "hello.png").read_bytes()),
         "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
+        "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
+        "RACE": (HERE / "race.js").read_text(encoding="utf-8"),
         "WASM": encode(wasm),
         "SAMPLES": json.dumps(samples()),
     }.items():

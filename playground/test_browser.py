@@ -33,6 +33,7 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual([], self.errors)
 
     def test_explore_all_bytes_and_keyboard(self):
+        self.page.click('[data-view="explore"]')
         expect(self.get("#highlight mark")).to_have_text("/")
         self.page.select_option("#examples", "all")
         expect(self.get("#length")).to_have_text("256 bytes")
@@ -56,6 +57,7 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#hex")).to_have_attribute("aria-pressed", "true")
 
     def test_editing_and_invalid_input(self):
+        self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")
         expect(self.get("#length")).to_have_text("7 bytes")
         self.page.click('[data-index="5"]')
@@ -74,31 +76,43 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#text")
         self.page.fill("#source", "x" * 16385)
         expect(self.get("#error")).to_contain_text("16 KiB")
-        self.page.click('[data-view="race"]')
-        expect(self.get("#start")).to_be_disabled()
+        expect(self.get(".cell")).to_have_count(0)
 
-    def test_replay_on_small_screen(self):
+    def test_guided_playback_on_small_screen(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
-        self.page.click('[data-view="replay"]')
-        expect(self.get(".unseen")).to_have_count(43)
-        self.page.click("#next")
-        expect(self.get("#progress")).to_have_text("2 / 44")
+        expect(self.get("#headline")).to_have_text("How a PDF says hello")
+        expect(self.get(".part")).to_have_text(
+            ["BT", "/F1", "18", "Tf", "72", "720", "Td", "(Hello, Blood!)", "Tj", "ET"]
+        )
+        self.assertTrue(self.get("#paper img").evaluate("img => img.naturalWidth > 0"))
+        self.page.select_option("#speed", "2")
         self.page.click("#play")
-        expect(self.get("#play")).to_have_text("Pause")
+        expect(self.get("#playText")).to_have_text("Pause")
+        expect(self.get("#stage")).to_have_text("Reading bytes", timeout=6000)
         self.page.click("#play")
-        expect(self.get("#play")).to_have_text("Play")
-        self.page.press("#scrub", "End")
-        expect(self.get("#play")).to_have_text("Restart")
-        expect(self.get(".unseen")).to_have_count(0)
-        self.page.select_option("#examples", "space")
-        expect(self.get("#whitespace")).to_have_text("6")
-        self.page.select_option("#speed", "30")
+        expect(self.get("#playText")).to_have_text("Play")
+        expect(self.get("#focus small")).to_have_text(["Regular", "Regular", "Whitespace"])
+        self.page.click("#nextStep")
+        expect(self.get("#focus b")).to_have_text(["B", "T", "BT"])
+        self.page.click("#previousStep")
+        expect(self.get("#stage")).to_have_text("Reading bytes")
+        for index in range(10):
+            self.get("#steps button").nth(index).click()
+            self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            if index == 4:
+                expect(self.get(".lit")).to_have_text(["/F1", "18", "Tf"])
+            if index == 6:
+                expect(self.get(".lit")).to_have_text(["(Hello, Blood!)"])
+        expect(self.get("#playText")).to_have_text("Replay")
+        expect(self.get("#nextStep")).to_be_disabled()
         self.page.click("#play")
-        expect(self.get("#play")).to_have_text("Restart")
-        expect(self.get("#name")).to_have_text("Vertical tab")
-        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        expect(self.get("#stepNumber")).to_have_text("Step 2 of 10")
+        self.page.click('[data-view="race"]')
+        self.page.click('[data-view="tour"]')
+        expect(self.get("#playText")).to_have_text("Play")
 
     def test_file_input_and_limits(self):
+        self.page.click('[data-view="explore"]')
         self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")
         expect(self.get("#length")).to_have_text("624 bytes")
         expect(self.get("#glyph")).to_have_text("%")
@@ -117,17 +131,35 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#clear")
         expect(self.get("#length")).to_have_text("44 bytes")
 
-    def test_race_and_stale_result(self):
+    def test_live_race(self):
         self.page.click('[data-view="race"]')
         self.page.click("#start")
-        expect(self.get("#verdict")).to_contain_text("Outputs match")
-        for rate in ("#bloodRate", "#jsRate"):
-            self.assertGreater(float(self.get(rate).inner_text()), 0)
+        for lane in (".blood", ".js"):
+            expect(self.get(lane + " .copies")).not_to_have_text("0")
+            expect(self.get(lane + " .trace span").first).to_have_text("BT")
+        expect(self.get("#verdict")).to_contain_text("Outputs matched", timeout=9000)
+        for lane in (".blood", ".js"):
+            value = int(self.get(lane + " .copies").inner_text().replace(",", ""))
+            self.assertGreater(value, 0)
+            self.assertEqual(value % 512, 0)
+            expect(self.get(lane + " .tokenTotal")).to_have_text(f"{value * 10:,} tokens")
+            expect(self.get(lane + " .trace span")).to_have_count(10)
+            points = self.get("polyline" + lane).get_attribute("points").split()
+            self.assertGreater(len(points), 2)
+            self.assertTrue(points[-1].startswith("900,"))
+        expect(self.get("#clock")).to_have_text("0.0s")
+
+    def test_cancel_and_restart(self):
+        self.page.click('[data-view="race"]')
         self.page.click("#start")
-        self.page.select_option("#examples", "adjacent")
-        expect(self.get("#length")).to_have_text("19 bytes")
-        expect(self.get("#bloodRate")).to_have_text("—")
-        expect(self.get("#start")).to_be_enabled()
+        expect(self.get(".copies").first).not_to_have_text("0")
+        self.page.click("#start")
+        expect(self.get(".copies")).to_have_text(["0", "0"])
+        self.page.click("#start")
+        self.page.click('[data-view="explore"]')
+        self.page.click('[data-view="race"]')
+        expect(self.get(".copies")).to_have_text(["0", "0"])
+        expect(self.get("#verdict")).to_contain_text("stopped")
 
     def inject_fault(self, original, replacement):
         html = OUTPUT.read_text(encoding="utf-8")
@@ -140,20 +172,24 @@ class PlaygroundTests(unittest.TestCase):
 
     def test_broken_reference_blocks_startup(self):
         self.inject_fault("reference[b] = 1", "reference[b] = 3")
-        expect(self.get("#error")).to_contain_text("Class mismatch at byte 0")
+        expect(self.get("#error")).to_contain_text("Mismatch at byte 0")
+        expect(self.get("#play")).to_be_disabled()
+        self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "all")
-        expect(self.get("#error")).to_contain_text("Class mismatch")
+        expect(self.get("#error")).to_contain_text("Mismatch")
         expect(self.get(".cell")).to_have_count(0)
         self.page.click('[data-view="race"]')
         expect(self.get("#start")).to_be_disabled()
 
-    def test_race_rejects_mismatched_output(self):
-        self.inject_fault("comparison[i] = reference[input[i]]", "comparison[i] = 0")
+    def test_mismatch_after_warmup_clears_both_lanes(self):
+        self.inject_fault("const done = stamp >= deadline;",
+                          "const done = stamp >= deadline; if (stamp > start + 250) runner.output[7] = 0;")
         self.page.click('[data-view="race"]')
         self.page.click("#start")
-        expect(self.get("#error")).to_contain_text("Class mismatch at byte 0")
-        expect(self.get("#bloodRate")).to_have_text("—")
-        expect(self.get("#jsRate")).to_have_text("—")
+        expect(self.get("#verdict")).to_contain_text("Mismatch at byte 7")
+        expect(self.get(".copies")).to_have_text(["0", "0"])
+        expect(self.get(".trace span")).to_have_count(0)
+        expect(self.get("#start")).to_have_text("Race again")
 
 
 if __name__ == "__main__":

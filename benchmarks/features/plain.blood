@@ -1,0 +1,15 @@
+namespace visceral.benchmarks
+
+// One preallocated mark per input byte, including whitespace.
+pub fn bench_plain_tokens(mut b: std.perf.Bencher) -> u64 {
+    let input = visceral.samples.hello()
+    let marks = Vec.filled(input.len(), 0u8)
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        input[0] = input[0].black_box()
+        assert visceral.lexer.scan_plain(input, mut marks)
+        total = total.wrapping_add(marks[23].black_box().to_u64())
+    }
+    total
+}

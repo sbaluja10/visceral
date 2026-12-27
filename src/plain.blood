@@ -1,0 +1,50 @@
+namespace visceral.lexer
+
+// A deliberately small content-stream grammar. See docs/specification.md.
+// ISO 32000-1 §§7.2.2, 7.3.3–5. No decoding or instruction interpretation.
+@derive(Copy, Eq, Hash)
+pub enum PlainState { Gap, Word, Name, Integer, Literal, Invalid }
+
+/// Consume exactly one byte. A token starts at w (letters), n (slash name),
+/// i (unsigned digits) or s (literal). '+' continues it, ' ' separates,
+/// and '!' rejects unsupported input.
+pub fn plain_step(state: PlainState, b: u8) -> (PlainState, u8) {
+    if state == .Invalid { return (.Invalid, '!') }
+    if state == .Literal {
+        if b == ')' { return (.Gap, '+') }
+        if b == '(' || b == '\\' || b < 32 || b > 126 { return (.Invalid, '!') }
+        return (.Literal, '+')
+    }
+    if is_whitespace(b) { return (.Gap, ' ') }
+    if b == '/' { return (.Name, 'n') }
+    if b == '(' { return (.Literal, 's') }
+    let digit = b >= '0' && b <= '9'
+    let letter = (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+    if state == .Name && (letter || digit) { return (.Name, '+') }
+    if digit {
+        if state == .Integer { return (.Integer, '+') }
+        if state == .Gap { return (.Integer, 'i') }
+    }
+    if letter {
+        if state == .Word { return (.Word, '+') }
+        if state == .Gap { return (.Word, 'w') }
+    }
+    (.Invalid, '!')
+}
+
+pub fn plain_complete(state: PlainState) -> bool {
+    state != .Literal && state != .Invalid
+}
+
+/// Write one mark per byte into the caller's buffer. Discard marks on false.
+pub fn scan_plain(input: [u8], mut marks: [u8]) -> bool {
+    if marks.len() < input.len() { return false }
+    let state = PlainState.Gap
+    for i in 0u64..input.len() {
+        let (next, mark) = plain_step(state, input[i])
+        if next == .Invalid { return false }
+        marks[i] = mark
+        state = next
+    }
+    plain_complete(state)
+}
