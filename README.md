@@ -5,10 +5,12 @@
 **A PDF parser written in [Blood](https://github.com/anomalyco/blood).**
 
 [![CI](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml/badge.svg)](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml)
+· [Compare your PDF](https://visceral-playground.vercel.app/#compare) · [Playground guide](playground/README.md)
 
 Visceral can [classify a byte](src/byte_class.blood) and [scan decoded page content](src/boundaries.blood)
-for regular words and delimiters. It can also [read a PDF number](docs/specification.md#numeric-objects)
-from a word. The goal is to turn these byte ranges into operators and typed operands.
+for regular words and delimiters. It can [read a PDF number](docs/specification.md#numeric-objects)
+from a word and [split simple instructions into tokens](docs/specification.md#plain-tokens).
+The goal is to turn those byte ranges into operators and typed operands.
 
 ## Try two percent signs
 
@@ -70,14 +72,14 @@ make ci PYTHON=.venv/bin/python
 
 | Check | What passing means |
 | --- | --- |
-| `make test` | Blood checks, lint, all 256 byte classifications, token boundaries, numeric values and errors, both walkthroughs, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
-| `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges, numeric values and decoder limits. |
+| `make test` | Blood checks, lint, all 256 byte classifications, token boundaries, plain tokens, numeric values and errors, both walkthroughs, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
+| `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges, plain tokens, numeric values and decoder limits. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
 | `make reference` | Checks 17 examples, both PDFs, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Six finite models satisfy their properties. The classifiers and scanner step match the lexical model. The number reader agrees with its model on 9,331 short tokens. Independent checks cover termination, 14,928 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Seven finite models satisfy their properties. The classifiers, scanner step and plain token transitions match their models. The number reader agrees with its model on 9,331 short tokens. Independent checks cover termination, 14,928 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, token boundaries, number reading and the Blood zlib decoder. Whole-parser timings are pending. |
+| `make bench` | Measures byte classification, token boundaries, plain tokens, number reading and the Blood zlib decoder. Whole-parser timings are pending. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.

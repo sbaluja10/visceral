@@ -1,0 +1,29 @@
+namespace visceral.playground
+
+@export("classify")
+pub fn classify(input: [u8], mut output: [u8]) -> u32 {
+    if output.len() < input.len() { return 0 }
+    for i in 0u64..input.len() {
+        let b = input[i]
+        if visceral.lexer.is_whitespace(b) { output[i] = 1 }
+        else if visceral.lexer.is_delimiter(b) { output[i] = 2 }
+        else if visceral.lexer.is_regular(b) { output[i] = 3 }
+        else { return 0 }
+    }
+    input.len().to_u32()
+}
+
+// One or more equal-width streams. Restart the scanner at each copy so
+// adjacent ET and BT words never merge across stream boundaries.
+@export("tokenize")
+pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
+    let n = width.to_u64()
+    if n == 0 || input.len() % n != 0 || output.len() < input.len() { return 0 }
+    let start = 0u64
+    while start < input.len() {
+        let end = start + n
+        if !visceral.lexer.scan_plain(input[start..end], mut output[start..end]) { return 0 }
+        start = end
+    }
+    input.len().to_u32()
+}

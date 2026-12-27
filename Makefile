@@ -3,6 +3,7 @@ FUZZ_CASES ?= 1000
 
 .PHONY: test fuzz verify reference test-review-gate bench bench-smoke ci exhaustive
 .PHONY: iso-tables test-classifiers check-standard verify-models verify-library reference-examples
+.PHONY: playground test-playground
 
 test: test-review-gate test-classifiers
 	blood --frozen check
@@ -47,6 +48,12 @@ bench-smoke:
 	blood --frozen bench --samples 8 --warmup-ms 30 --min-ms 60
 
 ci: test fuzz reference verify bench-smoke
+
+playground:
+	$(PYTHON) playground/build.py
+
+test-playground: playground
+	$(PYTHON) playground/test_browser.py
 
 BASE ?= HEAD
 .PHONY: compare bench-reference

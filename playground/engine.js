@@ -1,0 +1,152 @@
+// Each race lane runs in its own worker. The lesson and inspector use Blood.
+let api;
+const reference = new Uint8Array(256).fill(3);
+for (const b of [0, 9, 10, 12, 13, 32]) reference[b] = 1;
+for (const b of [40, 41, 60, 62, 91, 93, 123, 125, 47, 37]) reference[b] = 2;
+
+function checkEqual(actual, expected) {
+  if (!actual.length || actual.length !== expected.length) throw new Error("Incomplete output.");
+  for (let i = 0; i < actual.length; i++) {
+    if (actual[i] !== expected[i]) throw new Error("Mismatch at byte " + i);
+  }
+}
+
+// Independent JS reader for the same restricted grammar. Scan one complete
+// token at a time and write the same one-byte marks as src/plain.blood.
+const letters = new Uint8Array(256);
+for (let i = 65; i <= 90; i++) letters[i] = letters[i + 32] = 1;
+const digit = b => b >= 48 && b <= 57;
+function scanJS(input, out, width) {
+  let i = 0;
+  for (let end = width; end <= input.length; end += width) {
+    while (i < end) {
+      const b = input[i];
+      if (reference[b] === 1) { out[i++] = 32; continue; }
+      if (b === 40) {
+        out[i++] = 115; // s
+        while (i < end && input[i] !== 41) {
+          const c = input[i];
+          if (c < 32 || c > 126 || c === 40 || c === 92) return false;
+          out[i++] = 43;
+        }
+        if (i === end) return false;
+        out[i++] = 43;
+        continue;
+      }
+      if (b === 47) {
+        out[i++] = 110; // n
+        while (i < end && (letters[input[i]] || digit(input[i]))) out[i++] = 43;
+      } else if (digit(b)) {
+        out[i++] = 105; // i
+        while (i < end && digit(input[i])) out[i++] = 43;
+      } else if (letters[b]) {
+        out[i++] = 119; // w
+        while (i < end && letters[input[i]]) out[i++] = 43;
+      } else return false;
+      if (i < end && reference[input[i]] === 3) return false;
+    }
+  }
+  return true;
+}
+
+function classifyJS(input, output) {
+  for (let i = 0; i < input.length; i++) output[i] = reference[input[i]];
+  return true;
+}
+
+function load(wasm) {
+  api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
+  api.__wasm_call_ctors?.();
+}
+
+// One allocation for a batch. Both scans write every byte. Neither scanner
+// allocates or grows memory during a call.
+function buffers(bytes, copies, js) {
+  const width = bytes.length, n = width * copies;
+  if (!n) throw new Error("Provide at least one byte.");
+  const p = js ? 0 : api.blood_alloc(n * 2, 16) >>> 0;
+  if (!js && !p) throw new Error("Couldn't allocate WebAssembly memory.");
+  const memory = js ? new ArrayBuffer(n * 2) : api.memory.buffer;
+  const input = new Uint8Array(memory, p, n);
+  const output = new Uint8Array(memory, p + n, n);
+  for (let i = 0; i < n; i += width) input.set(bytes, i);
+  return {
+    output,
+    scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
+    classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
+    release() { if (!js) api.blood_free(p, n * 2); },
+  };
+}
+
+function read(bytes, tokens = false) {
+  const batch = buffers(bytes, 1, false);
+  try {
+    if (!(tokens ? batch.scan() : batch.classify())) throw new Error("Unsupported input.");
+    return batch.output.slice();
+  } finally {
+    batch.release();
+  }
+}
+
+const now = () => performance.timeOrigin + performance.now();
+let runner, expected, copies, run;
+
+function prepare(data) {
+  if (data.wasm) load(data.wasm);
+  copies = data.copies;
+  runner = buffers(data.bytes, copies, !data.wasm);
+  run = data.marks ? runner.scan : runner.classify;
+  expected = new Uint8Array(runner.output.length);
+  const marks = data.marks || data.bytes.map(b => reference[b]);
+  for (let i = 0; i < expected.length; i += marks.length) expected.set(marks, i);
+  const warm = now() + 60;
+  do {
+    if (!run()) throw new Error("Reader rejected this input.");
+  } while (now() < warm);
+  checkEqual(runner.output, expected);
+  self.postMessage({ action: "ready" });
+}
+
+function race(start, deadline) {
+  if (now() - start > 50) throw new Error("Missed the shared start. Try again in an active tab.");
+  let count = 0, next = start + 75;
+  for (;;) {
+    if (!run()) throw new Error("Incomplete scan.");
+    const stamp = now();
+    const done = stamp >= deadline;
+    if (!done) count += copies;
+    if (stamp < next && !done) continue;
+    checkEqual(runner.output, expected);
+    const marks = runner.output.slice(0, Math.min(96, expected.length / copies));
+    self.postMessage({ action: "progress", count, marks, done, stamp: Math.min(stamp, deadline) });
+    if (done) { runner.release(); return; }
+    next = stamp + 75;
+  }
+}
+
+self.onmessage = async ({ data }) => {
+  const { id, action, bytes } = data;
+  try {
+    if (action === "init") {
+      load(data.wasm);
+      checkEqual(read(Uint8Array.from({ length: 256 }, (_, i) => i)), reference);
+      const marks = read(bytes, true);
+      const other = new Uint8Array(bytes.length);
+      if (!scanJS(bytes, other, bytes.length)) throw new Error("Reference rejected the example.");
+      checkEqual(marks, other);
+      self.postMessage({ action, marks, classes: read(bytes) });
+    } else if (action === "prepare") {
+      prepare(data);
+    } else if (action === "go") {
+      const wait = data.start - now();
+      if (wait > 2) await new Promise(resolve => setTimeout(resolve, wait - 2));
+      while (now() < data.start) { /* Shared clock across workers. */ }
+      race(data.start, data.deadline);
+    } else {
+      const result = read(bytes);
+      self.postMessage({ action, id, result }, [result.buffer]);
+    }
+  } catch (error) {
+    self.postMessage({ action, id, error: error.message });
+  }
+};

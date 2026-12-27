@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; img-src data:; style-src 'unsafe-inline'">
+  <meta name="color-scheme" content="light">
+  <title>Visceral · PDF playground</title>
+  <style><!--STYLE--></style>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <div class="brand">
+        <svg viewBox="0 0 32 40" aria-hidden="true"><path fill="currentColor" d="M16 0C14 10 1 18 1 26a15 14 0 1 0 30 0C31 17 19 10 16 0Z"/><path d="M7 26q0 7 7 8" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"/></svg>
+        Visceral
+      </div>
+      <nav aria-label="View">
+        <button data-view="tour" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7L15.5 12z"/></svg>Walkthrough</button>
+        <button data-view="race" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0M6 13h1M12 7v1m5 1-5 6"/><circle cx="12" cy="15" r="1"/></svg>Live race</button>
+        <button data-view="explore" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-5 2 2-16"/></svg>Inspect bytes</button>
+      </nav>
+      <div class="tools">
+        <div class="status" id="status" role="status">Starting Wasm</div>
+        <button id="compare" class="quiet" disabled>Compare a PDF</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>Enable JavaScript and WebAssembly to use the playground.</noscript>
+    <div id="error" role="alert" hidden></div>
+    <section id="tour" class="tour">
+      <div class="sample panel">
+        <div class="bar">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M14 2H5v20h14V7l-5-5v5h5M8 12h8M8 16h5"/></svg>
+          <h2>hello.pdf</h2>
+          <span>1 page</span><span class="grow"></span>
+          <a download="hello.pdf" id="download" aria-label="Download hello.pdf" title="Download hello.pdf">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+          </a>
+        </div>
+        <div id="paper">
+          <div class="sheet">
+            <img alt="Enlarged detail from the first page reading Hello, Blood!" src="data:image/png;base64,<!--PREVIEW-->">
+            <span class="marker"></span>
+          </div>
+        </div>
+        <div class="stream">
+          <div class="streamHeader">Inside the file <span id="byteCount"></span></div>
+          <div id="code" aria-label="Page content stream"></div>
+        </div>
+      </div>
+      <div class="lesson">
+        <div class="lessonHead"><span id="stepNumber"></span><span id="stage"></span></div>
+        <div class="narration" aria-live="polite">
+          <h1 id="headline">How a PDF says hello</h1>
+          <p id="caption">Loading the page and its instructions…</p>
+        </div>
+        <div id="focus" aria-label="Current example"></div>
+        <div class="controls">
+          <div id="steps" role="group" aria-label="Walkthrough steps"></div>
+          <div class="controlRow">
+            <button id="play" class="primary" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M6 4v16l14-8z"/></svg>
+              <span id="playText">Play walkthrough</span>
+            </button>
+            <button id="previousStep" class="arrow" aria-label="Previous step" disabled><svg class="icon" viewBox="0 0 20 20"><path d="m12 5-5 5 5 5"/></svg></button>
+            <button id="nextStep" class="arrow" aria-label="Next step" disabled><svg class="icon" viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></button>
+            <span class="grow"></span>
+            <select id="speed" aria-label="Playback speed">
+              <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+              <option value="1.5">1.5×</option><option value="2">2×</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+    <input id="raceUpload" type="file" accept="application/pdf,.pdf" hidden>
+    <section id="race" hidden>
+      <div class="intro">
+        <div><h1>Live race</h1>
+          <p>Visceral vs. JavaScript on the same bytes for five seconds.</p>
+        </div>
+        <div class="tools">
+          <button id="choose" class="quiet" disabled>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
+            Choose PDF
+          </button>
+          <button id="start" class="primary" disabled>Start race</button>
+        </div>
+      </div>
+      <div class="racePanel panel">
+        <div class="raceInput">
+          <div class="inputRow">
+            <strong id="raceName">hello.pdf</strong>
+            <span id="workload"></span>
+            <span class="grow"></span>
+            <div id="pickMode" class="switch" role="group" aria-label="Compare" hidden>
+              <button id="pageTokens" aria-pressed="true">Page 1 tokens</button>
+              <button id="whole" aria-pressed="false">Whole file</button>
+            </div>
+            <button id="useSample" hidden>Use sample</button>
+          </div>
+          <p id="raceNote">Choose or drop a PDF up to 8 MiB. Your file stays on this device.</p>
+        </div>
+        <div class="board">
+          <div class="raceMeta">
+            <span id="clock">5.0s</span><span id="verdict" role="status">Ready to race</span>
+          </div>
+          <div class="rail"><div id="raceTime"></div></div>
+          <div id="lanes"></div>
+        </div>
+        <div class="plot" aria-label="Completed copies over five seconds">
+          <div class="plotLabel">Copies completed <span id="scale">5 seconds</span></div>
+          <svg id="plot" viewBox="0 0 900 130" preserveAspectRatio="none" aria-hidden="true">
+            <path class="gridlines" d="M0 1H900M0 44H900M0 87H900M0 129H900M180 0V130M360 0V130M540 0V130M720 0V130"/>
+            <polyline id="jsPath" class="js"></polyline>
+            <polyline id="bloodPath" class="blood"></polyline>
+          </svg>
+        </div>
+      </div>
+      <details>
+        <summary>What are we timing?</summary>
+        <p id="method"></p>
+        <p>For your PDF, pdf-lib locates the first page. If its decoded instructions fit the simple grammar, both readers tokenize them. Otherwise they classify every byte in the original file as whitespace, a delimiter or regular data. You can always compare whole-file bytes.</p>
+        <p>Each worker checks the full batch after warmup, at each update and at the finish. A mismatch cancels the result. Counts include only batches finished before the same deadline. MB/s counts input bytes in decimal megabytes per second. The strips show a short sample. File loading, page extraction and drawing are outside the timed loops.</p>
+        <p>This measures repeated scans on this device. Neither reader interprets the instructions or renders the document.</p>
+      </details>
+    </section>
+    <section id="explore" hidden>
+    <div class="intro">
+      <div>
+        <h1 id="title">Byte explorer</h1>
+        <p id="subtitle">Select a byte to see its class. Local files up to 8 MiB show raw bytes only.</p>
+      </div>
+      <button class="primary" id="open">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
+        Open PDF
+      </button>
+      <input id="upload" type="file" accept="application/pdf,.pdf" hidden>
+    </div>
+    <div class="layout">
+      <section class="panel source">
+        <div class="bar">
+          <label for="examples" class="label">Input</label>
+          <select id="examples" aria-label="Input sample">
+            <option value="hello">Hello, Blood!</option>
+            <option value="adjacent">Adjacent delimiters</option>
+            <option value="space">Whitespace traps</option>
+            <option value="all">All 256 bytes</option>
+            <option value="file">hello.pdf · raw file</option>
+            <option value="custom" disabled>Custom input</option>
+          </select>
+          <div id="formatSwitch" class="switch" aria-label="Input format" role="group">
+            <button id="text" aria-pressed="true">Text</button><button id="hex" aria-pressed="false">Hex</button>
+          </div>
+        </div>
+        <div id="editor">
+          <pre id="lines" aria-hidden="true"></pre>
+          <div class="code">
+            <pre id="highlight" aria-hidden="true"></pre>
+            <textarea id="source" rows="5" spellcheck="false" autocapitalize="off" autocorrect="off" wrap="off" aria-label="Edit input" placeholder="Type or paste PDF syntax"></textarea>
+          </div>
+        </div>
+        <div id="sourceNote" hidden></div>
+        <div id="file" hidden>
+          <strong id="filename"></strong>
+          <p id="filesize"></p>
+          <div class="tools">
+            <button class="quiet" id="raceFile" disabled>Compare this PDF</button>
+            <button class="quiet" id="clear">Return to sample</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel map" id="map">
+        <div class="bar">
+          <h2>Byte map</h2>
+          <span id="length"></span>
+          <span class="grow"></span>
+          <div id="legend" role="group" aria-label="Totals for the full input">
+            <span class="key regular">Regular <b id="regular"></b></span>
+            <span class="key whitespace">Whitespace <b id="whitespace"></b></span>
+            <span class="key delimiter">Delimiter <b id="delimiter"></b></span>
+          </div>
+        </div>
+        <div id="cells" role="group" aria-label="Byte map"></div>
+        <div id="empty">Enter bytes above to explore them.</div>
+        <div id="pages" hidden>
+          <button id="backPage" class="quiet" aria-label="Previous page">Prev</button>
+          <form id="seek"><label for="offset">Go to byte</label> <input id="offset" type="number" min="0" required><button class="quiet">Go</button></form>
+          <button id="nextPage" class="quiet" aria-label="Next page">Next</button>
+        </div>
+      </section>
+
+      <aside id="inspector" class="panel">
+        <div class="bar">
+          <h2>Inspector</h2>
+          <span class="grow"></span>
+          <button id="prev" class="arrow" aria-label="Previous byte"><svg class="icon" viewBox="0 0 20 20"><path d="m12 5-5 5 5 5"/></svg></button>
+          <button id="next" class="arrow" aria-label="Next byte"><svg class="icon" viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></button>
+        </div>
+        <div id="detail" hidden>
+          <div id="loupe">
+            <span id="position"></span>
+            <span id="glyph"></span>
+            <span id="category" class="key"></span>
+          </div>
+          <div class="explain">
+            <h3 id="name"></h3>
+            <p id="reason"></p>
+            <dl>
+              <div><dt>Hex</dt><dd id="hexValue"></dd></div>
+              <div><dt>Decimal</dt><dd id="decimal"></dd></div>
+              <div><dt>Binary</dt><dd id="binary"></dd></div>
+            </dl>
+          </div>
+        </div>
+        <p id="noByte" hidden>Select a byte to inspect it.</p>
+      </aside>
+
+    </div>
+    </section>
+    <footer><span id="scope">Sample PDF · 624 bytes</span><span>Runs locally in your browser</span></footer>
+  </main>
+  <div id="drop" hidden>Drop a PDF to compare</div>
+  <script id="pdf" type="text/plain"><!--PDF--></script>
+  <script id="engine" type="text/plain"><!--ENGINE--></script>
+  <script>
+    const wasm = "<!--WASM-->";
+    const samples = <!--SAMPLES-->;
+    <!--APP-->
+    <!--TOUR-->
+    <!--RACE-->
+    boot();
+    window.onhashchange = () => show(location.hash === "#compare" ? "race" : "tour");
+    window.onhashchange();
+  </script>
+</body>
+</html>

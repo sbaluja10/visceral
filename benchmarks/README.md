@@ -18,6 +18,11 @@ The [comparison script](compare.py) needs Python 3.12 or later. It exports the b
 
 Hosted CI checks benchmark execution only. The tiny fixtures establish repeatability, with no claim about throughput on a collection of real documents.
 
+The [plain token benchmark](features/plain.blood) scans the same 44-byte greeting into a preallocated output buffer.
+Each iteration starts between tokens, checks success and consumes the mark for the opening parenthesis.
+The [browser race](../playground/README.md#live-race) measures two workers contending for CPU on one device.
+Use the native comparison above for changes between commits.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

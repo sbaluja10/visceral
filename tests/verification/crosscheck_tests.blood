@@ -41,6 +41,10 @@ priv fn export_graph<M: verify.Model<S, A>, S: std.Clone + std.Eq + std.Hash, A:
 test "independent graph traversal" {
     provide { std.sys.Host } {
         std.sys.Fs.make_dir_all(".reports/verification/graphs")?
+        export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},
+            { s => s is .Complete | .Rejected },
+            { a => if a == .End { "end" } else { "step" } },
+            { s => s })?
         export_graph<Lexical, Lexer, LexEvent>("lexical", Lexical {},
             { s => s.mode == .Done && s.pending is .None },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },

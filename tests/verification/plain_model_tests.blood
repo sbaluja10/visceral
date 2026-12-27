@@ -1,0 +1,107 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§7.2.2, 7.3.3–5. Closed subset for simple text streams.
+// The model uses character sets and the grammar in docs/specification.md.
+// Omitted syntax is rejected. A word is not assumed to be a valid operator.
+@derive(Copy, Eq, Hash)
+pub enum Run { Between, Letters, SlashName, Digits, Quoted, Complete, Rejected }
+
+@derive(Copy)
+pub struct PlainGrammar { pub accept_unclosed: bool = false }
+
+pub fn plain_rule(m: PlainGrammar, s: Run, a: LexEvent) -> (Run, u8) {
+    if a == .Idle { return (s, 0) }
+    if a == .End {
+        if s == .Quoted && !m.accept_unclosed { return (.Rejected, '!') }
+        return (.Complete, 0)
+    }
+    let .Byte(b) = a else { return (.Rejected, '!') }
+    let number = member(b"0123456789", b)
+    let alpha = member(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", b)
+    if s == .Quoted {
+        if b == 41 { return (.Between, '+') }
+        if b >= 0x20 && b <= 0x7e && !member(b"(\\", b) { return (.Quoted, '+') }
+    } else if member(b"\x00\t\n\x0c\r ", b) { return (.Between, ' ') }
+    else if b == 40 { return (.Quoted, 's') }
+    else if b == 47 { return (.SlashName, 'n') }
+    else {
+        match s {
+            .Between if alpha => return (.Letters, 'w'),
+            .Between if number => return (.Digits, 'i'),
+            .Letters if alpha => return (.Letters, '+'),
+            .Digits if number => return (.Digits, '+'),
+            .SlashName if number || alpha => return (.SlashName, '+'),
+            _ => {},
+        }
+    }
+    (.Rejected, '!')
+}
+
+impl verify.Model<Run, LexEvent> for PlainGrammar {
+    fn init(_m: Self, mut out: Vec<Run>) { out.push(.Between) }
+    fn actions(_m: Self, s: Run, mut out: Vec<LexEvent>) {
+        if s is .Complete | .Rejected { out.push(.Idle); return }
+        for i in 0u64..256u64 { out.push(.Byte(i.to_u8())) }
+        out.push(.End)
+    }
+    fn step(m: Self, s: Run, a: LexEvent) -> Option<Run> {
+        let (next, _) = plain_rule(m, s, a)
+        .Some(next)
+    }
+    fn check(m: Self, s: Run, mut broken: Vec<verify.FailureId>) {
+        if s is .Complete | .Rejected { return }
+        let (stop, _) = plain_rule(m, s, .End)
+        obligation(stop == (if s == .Quoted { Run.Rejected } else { Run.Complete }),
+                   "closed-at-eof", mut broken)
+        for byte in 0u8..=255u8 {
+            let (next, mark) = plain_rule(m, s, .Byte(byte))
+            obligation((next == .Rejected) == (mark == '!') && next != .Complete,
+                       "reject-or-consume", mut broken)
+            obligation(mark != '+' || (s != .Between && (s == next || (s == .Quoted && byte == 41))),
+                       "continue-open-token", mut broken)
+            if s == .Quoted {
+                obligation(mark == '!' || (mark == '+' && (next == .Between) == (byte == 41)),
+                           "preserve-string", mut broken)
+            } else {
+                let white = byte == 0 || byte == 9 || byte == 10 || byte == 12 || byte == 13 || byte == 32
+                obligation((mark == ' ') == white && (mark == 's') == (byte == 40) &&
+                           (mark == 'n') == (byte == 47), "plain-boundary", mut broken)
+            }
+        }
+    }
+}
+
+impl verify.Named<LexEvent> for PlainGrammar {
+    fn action_name(_m: Self, _a: LexEvent) -> str { "mark" }
+}
+
+impl verify.Temporal<Run, LexEvent, Goal, Law> for PlainGrammar {
+    fn holds(_m: Self, _p: Goal, s: Run) -> bool { s is .Complete | .Rejected }
+    fn law(_m: Self, a: LexEvent) -> Option<Law> {
+        if a == .End { .Some(.EndOfInput) } else { .None }
+    }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut f: Vec<verify.Fairness<Law>>) {
+        finite_source(mut p, mut f)
+    }
+}
+
+@tag("verification")
+test "model plain tokens" {
+    provide { std.sys.Host } {
+        verify_model<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {})
+
+        // The invariant checks EOF at each reachable state. An opening
+        // parenthesis alone reaches the first state where the mutant differs.
+        let mutant = PlainGrammar { accept_unclosed: true }
+        let sp = verify.spec<PlainGrammar, Run, LexEvent>(mutant)
+        let bad = sp.try_explore(name: "accept-unclosed", deadlock: true, max_states: .Some(50000))
+        witness("accept-unclosed", bad.verdict)
+        verify.breaks("accept-unclosed", bad.verdict, op: .Some("closed-at-eof"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("accept-unclosed")
+            let expected: Vec<LexEvent> = [.Byte(40)]
+            assert steps == expected
+        } else { assert false }
+    }
+}

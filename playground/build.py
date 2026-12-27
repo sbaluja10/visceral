@@ -1,0 +1,108 @@
+"""Compile the checked-out parser into one self-contained, offline HTML file."""
+
+import base64
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+OUTPUT = ROOT / "build" / "playground" / "index.html"
+
+
+def encode(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def build_wasm():
+    env = os.environ.copy()
+    if "BLOOD_WASM_LD" not in env and not shutil.which("wasm-ld") and shutil.which("rustc"):
+        # LLVM's linker also ships with many Rust toolchains.
+        rust = subprocess.run(["rustc", "--print", "target-libdir"], capture_output=True, text=True)
+        if rust.returncode == 0:
+            linker = Path(rust.stdout.strip()).parent / "bin" / "gcc-ld" / "wasm-ld"
+            if linker.is_file():
+                env["BLOOD_WASM_LD"] = str(linker)
+    # Keep the web-only export and linker settings out of the native package.
+    with tempfile.TemporaryDirectory(prefix="visceral-web-") as directory:
+        target = Path(directory)
+        shutil.copytree(HERE / "bridge", target, dirs_exist_ok=True)
+        shutil.copytree(ROOT / "src", target / "src")
+        subprocess.run(
+            ["blood", "build", "visceral", "--target", "wasm32-unknown-unknown",
+             "--emit", "cdylib", "--release", "-o", "visceral.wasm"],
+            cwd=target, env=env, check=True,
+        )
+        return (target / "visceral.wasm").read_bytes()
+
+
+def pdf_library():
+    """Embed the pinned browser helper and its license. No network at runtime."""
+    cache = ROOT / "build" / "pdf-lib-1.17.1.tgz"
+    if cache.is_file():
+        archive = cache.read_bytes()
+    else:
+        archive = subprocess.check_output([
+            "curl", "-fsSL", "--max-time", "60", "--retry", "2",
+            "https://registry.npmjs.org/pdf-lib/-/pdf-lib-1.17.1.tgz",
+        ])
+    if hashlib.sha256(archive).hexdigest() != "a7cc1eaf12e41e612a7be581162a63b18118aefc01e90f6a1f35347b1f324a1c":
+        raise ValueError(f"Unexpected pdf-lib archive. Check or remove {cache}")
+    if not cache.exists():
+        cache.parent.mkdir(exist_ok=True)
+        cache.write_bytes(archive)
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as package:
+        license_text = package.extractfile("package/LICENSE.md").read().decode()
+        script = package.extractfile("package/dist/pdf-lib.min.js").read().decode()
+    return f"/* pdf-lib 1.17.1\n{license_text}*/\n" + script.split("//# sourceMappingURL=")[0]
+
+
+def samples():
+    cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+    inputs = {case["id"]: case["stream"].encode("latin-1") for case in cases}
+    # The fixture's uncompressed object 5 has a known byte range. This is
+    # fixture setup, not general PDF object resolution by the tokenizer.
+    pdf = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes()
+    stream = pdf[379:423]
+    if stream != inputs["hello"] or len(pdf) != 624:
+        raise ValueError("Review hello.pdf, its page preview and the walkthrough together")
+    return {
+        "hello": encode(stream),
+        "adjacent": encode(inputs["delimiters-without-spaces"]),
+        "space": encode(inputs["whitespace"] + b"\x0b"),
+        "all": encode(bytes(range(256))),
+        "file": encode(pdf),
+    }
+
+
+def main():
+    wasm = build_wasm()
+    page = (HERE / "index.html").read_text(encoding="utf-8")
+    for name, value in {
+        "STYLE": (HERE / "style.css").read_text(encoding="utf-8"),
+        "PREVIEW": encode((HERE / "hello.png").read_bytes()),
+        "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
+        "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
+        "APP": (HERE / "app.js").read_text(encoding="utf-8"),
+        "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
+        "RACE": (HERE / "race.js").read_text(encoding="utf-8"),
+        "WASM": encode(wasm),
+        "SAMPLES": json.dumps(samples()),
+    }.items():
+        marker = f"<!--{name}-->"
+        if page.count(marker) != 1:
+            raise ValueError(f"Expected one {marker} in the playground template")
+        page = page.replace(marker, value)
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text(page, encoding="utf-8")
+    print(f"{len(wasm):,} bytes of Blood WebAssembly in {OUTPUT}")
+
+
+if __name__ == "__main__":
+    main()

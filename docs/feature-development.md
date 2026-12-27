@@ -36,6 +36,10 @@ In an isolated copy, reintroduce the original bug. For a new feature, introduce 
 
 This edit is temporary. Keep the deliberate faults from the model and implementation proofs in the verification suite. Those checks pass only when they detect the expected violation.
 
+For observable behaviour, extend the [browser playground](../playground/README.md) in the same change.
+Show the real Blood output, link it back to the input bytes and add a browser test.
+Keep the reference and proof suites independent. Document any WebAssembly limitation.
+
 ## 7. Measure and publish
 
 For a parser change, add a [focused benchmark](../benchmarks/README.md#adding-workloads) and include the feature in the whole-parser workload when available. Follow the [benchmark skill](../.agents/skills/pdf-benchmark/SKILL.md) for comparisons.

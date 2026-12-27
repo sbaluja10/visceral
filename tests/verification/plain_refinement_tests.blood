@@ -1,0 +1,86 @@
+namespace visceral.proofs
+
+@derive(Copy, Eq, Hash)
+pub struct PlainSnapshot {
+    pub state: visceral.lexer.PlainState = .Gap,
+    pub finished: bool = false,
+}
+
+@derive(Copy)
+pub struct PlainReader {
+    pub cursor: PlainSnapshot = .{},
+    pub output: u8 = 0,
+    pub split_space: bool = false,
+}
+
+impl verify.Sut<Run, LexEvent> for PlainReader {
+    fn reset(mut sut: Self) { sut.cursor = .{}; sut.output = 0 }
+    fn observe(sut: Self) -> Run {
+        if sut.cursor.finished { return .Complete }
+        match sut.cursor.state {
+            .Gap => .Between,
+            .Name => .SlashName,
+            .Literal => .Quoted,
+            .Word => .Letters,
+            .Integer => .Digits,
+            .Invalid => .Rejected,
+        }
+    }
+    fn apply(mut sut: Self, a: LexEvent) fails { verify.Refused } {
+        sut.output = 0
+        if a is .Byte(b) {
+            let (state, mark) = visceral.lexer.plain_step(sut.cursor.state, b)
+            sut.output = mark
+            if sut.split_space && b == 32 && sut.cursor.state == .Literal { sut.output = ' ' }
+            sut.cursor.state = state
+        } else if a == .End {
+            if visceral.lexer.plain_complete(sut.cursor.state) {
+                sut.cursor = PlainSnapshot { finished: true }
+            } else {
+                sut.cursor.state = .Invalid
+                sut.output = '!'
+            }
+        }
+    }
+}
+
+impl verify.Snapshot<PlainSnapshot> for PlainReader {
+    fn save(sut: Self) -> PlainSnapshot { sut.cursor }
+    fn restore(mut sut: Self, move saved: PlainSnapshot) { sut.cursor = saved; sut.output = 0 }
+}
+
+priv fn matches_mark(s: Run, a: LexEvent, sut: PlainReader) -> bool {
+    let (_, expected) = plain_rule(PlainGrammar {}, s, a)
+    sut.output == expected
+}
+
+@tag("verification")
+test "refinement plain tokens" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<PlainGrammar, Run, LexEvent>(PlainGrammar {})
+        let walk = sp.try_explore(name: "plain-tokens", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = PlainReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "plain-tokens" },
+                                      { state: Run => state }, matches_mark)
+        witness("plain-tokens", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 7 && edges == 1287
+            std.sys.Stdio.eprintln("REFINEMENT plain-tokens states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = PlainReader { split_space: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "split-space" },
+                                    { state: Run => state }, matches_mark)
+        witness("split-space", bad)
+        verify.breaks("split-space", bad, op: .Some("mark"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("split-space")
+            let expected: Vec<LexEvent> = [.Byte(40), .Byte(32)]
+            assert steps == expected && stutters.len() == 0
+        } else { assert false }
+    }
+}

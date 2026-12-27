@@ -12,6 +12,9 @@ make ci PYTHON=.venv/bin/python
 
 The [Makefile](../Makefile) defines the checks included in `ci`. Save the revision, exit status and results. Report skipped or blocked checks explicitly. Keep [Formal verification](../.github/workflows/ci.yml) a separate required CI job.
 
+For the playground or parser code it uses, also run [the browser tests](../playground/README.md#test-the-page)
+with `make test-playground`. Include the result separately in the PR testing evidence.
+
 ## Investigate a failure
 
 Reproduce the failure with the affected Make target before fixing it. For a failed proof, use the [verification commands](verification/README.md#reproduce-a-proof) to isolate the model or implementation. Keep the failing case. Never silently drop a test, raise an input bound or replace a baseline to obtain a pass. Rerun the full suite after a fix.
