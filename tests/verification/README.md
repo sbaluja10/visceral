@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions and a bounded set of number tokens.**
+**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, bounded content dispatch and a bounded set of number tokens.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -29,14 +29,15 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | --- | --- | ---: | ---: | --- |
 | [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | [Byte classes](#byte-classification-refinement) and [scanner step](#scanner-refinement) |
 | [Plain tokens](plain_model_tests.blood) | 7.2.2, 7.3.3–5 | 7 | 1,287 | [Byte transition and EOF](#plain-token-refinement) |
+| [Content tokens](content_model_tests.blood) | 7.2–3, 7.8.2 | 1,168 | 1,638 | [Dispatch through handoff](#content-token-refinement) |
 | [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **17,099** | **34,382** | |
+| **Model totals** | | **18,267** | **36,020** | |
 
-These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -71,6 +72,23 @@ The scanner's only persistent state is its mode. The snapshot saves that mode an
 
 The proof concerns byte decisions. The [public range API](../../src/boundaries.blood) stops before a word's terminating byte, so a later call can hand off that delimiter or skip the comment. [Direct replays](../fuzz/boundary_tests.blood) check this loop independently of the adapter. Every byte pair is scanned by itself, after `w` and after `%` (196,608 inputs). They check offsets, output order, final position and repeated EOF against the model. VM fuzzing adds inputs of 0–96 bytes biased toward separators. These tests do not prove offset arithmetic or termination for arbitrary lengths. All inputs are outer syntax. [Concrete examples](../specification/boundary_tests.blood) check taking control at a literal opener.
 
+## Content token refinement
+
+The [model](content_model_tests.blood) loads one finite ASCII input. It offers every length from zero through
+two over 21 symbols (space, CR, all ten delimiters, `+ - . 2 x B I D E`) and eight longer inputs for reserved
+words, comments and adjacency. That gives 471 streams. Each Next must advance over a nonempty token,
+stop with the old cursor on rejection or reader handoff, or reach the end on EOF. The dictionary invariant
+requires two consecutive left angle brackets to form one opening token. Terminal states idle forever.
+Finite lengths need no fairness assumption. The model uses the independent number grammar for word values.
+
+The [adapter](content_refinement_tests.blood) runs the real tokenizer with `Pending {}` and empty scratch
+on the same graph. Load and Idle are bookkeeping. Each Next compares the complete token or typed failure
+and the successor including the absolute cursor, source and stop state. Snapshots preserve these fields,
+clear the last observation on restore and permit no stutter. Both exact graphs have 1,168 states and 1,638 edges.
+The proof assumes each call returns. Reader decoding, longer arbitrary inputs, range extremes and buffer
+writes are outside this bound. See the [separate integration and concrete cases](../../docs/specification.md#content-tokens)
+and [fuzz tests](../fuzz/content_tests.blood).
+
 ## Number refinement
 
 The [adapter](number_refinement_tests.blood) calls the [real number reader](../../src/number.blood) once on each spelling in the [number model](#numbers). Its stateless graph has **1 state and 9,331 transitions**. Every spelling is legal to offer. A malformed token produces an observed error. Each call overwrites its output and projects back to `Ready`. The snapshot has no buffered input or cursor. Model-only `Release` and `Idle` have no corresponding parser calls. There is no stuttering.
@@ -90,7 +108,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Numbers, progress and streams require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Content tokens, numbers, progress and streams require no fairness assumption.
 
 ## Independent checks
 
@@ -145,6 +163,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
+| Model sends `<<` to the hex reader | load `<<` | `dictionary-pair` |
+| Adapter emits a closing dictionary for `<<` | load `<<`, next | `next-token` / `conform.output` |
 | Plain model accepts EOF in an unfinished string | opening parenthesis | `closed-at-eof` |
 | Plain reader splits a space inside a string | opening parenthesis, space | `mark` / `conform.output` |
 | Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |

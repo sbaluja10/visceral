@@ -68,6 +68,12 @@ textarea { position: relative; resize: none; border: none; background: transpare
 textarea:focus { outline: 0 }
 #editor:focus-within { box-shadow: inset 3px 0 var(--red) }
 textarea::selection { background: #ffe2bd }
+#contentLesson { border-top: 1px solid var(--line); padding: 14px 18px }
+#contentLesson p { margin: 5px 0 12px; color: var(--muted); font-size: 13px }
+#contentTokens { display: flex; flex-wrap: wrap; gap: 6px }
+#contentTokens button { flex-direction: column; height: auto; padding: 7px 10px; font-family: var(--mono) }
+#contentTokens small { font: 12px/1.6 system-ui; color: var(--muted) }
+#contentTokens [aria-pressed=true] { border-color: currentColor; color: var(--red) }
 #sourceNote { padding: 9px 18px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line) }
 #file, #empty, #noByte { padding: 22px; overflow-wrap: anywhere }
 #file p { font-size: 13px; margin: 6px 0 14px }

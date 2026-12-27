@@ -17,6 +17,7 @@ REPORT = ROOT / ".reports" / "verification"
 GRAPHS = {
     "lexical": (775, 1543),
     "plain-tokens": (7, 1287),
+    "content": (1168, 1638),
     "literal": (4730, 9005),
     "numbers": (9447, 18777),
     "operators": (1176, 2184),
@@ -27,12 +28,14 @@ REFINEMENTS = {
     "byte-classes": (1, 256),
     "boundary-step": (4, 772),
     "plain-tokens": (7, 1287),
+    "content": (1168, 1638),
     "numbers": (1, 9331),
 }
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
+    "split-dictionary", "reverse-dictionary",
     "number-prefix", "lose-real-zero", "integer-for-real",
 }
 

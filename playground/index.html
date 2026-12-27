@@ -146,6 +146,7 @@
           <select id="examples" aria-label="Input sample">
             <option value="hello">Hello, Blood!</option>
             <option value="adjacent">Adjacent delimiters</option>
+            <option value="signed">Signed decimals · tokens</option>
             <option value="space">Whitespace traps</option>
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
@@ -163,6 +164,11 @@
           </div>
         </div>
         <div id="sourceNote" hidden></div>
+        <section id="contentLesson" hidden>
+          <h2>Content tokens</h2>
+          <p>Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.</p>
+          <div id="contentTokens"></div>
+        </section>
         <div id="file" hidden>
           <strong id="filename"></strong>
           <p id="filesize"></p>

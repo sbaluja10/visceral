@@ -83,6 +83,9 @@ function paint(focus = false) {
     cells.append(button);
   }
   $("cells").replaceChildren(cells);
+  for (const token of $("contentTokens").children) {
+    token.setAttribute("aria-pressed", String(at >= token.dataset.start && at < token.dataset.end));
+  }
   highlight.replaceChildren();
   if (!size) return;
   const b = bytes[at], label = names[labels[at]];
@@ -107,6 +110,8 @@ function move(index, focus = false) {
 }
 
 function invalidate() {
+  $("contentLesson").hidden = true;
+  $("contentTokens").replaceChildren();
   revision++;
   at = 0;
   labels = new Uint8Array();
@@ -120,7 +125,34 @@ function classify(input, index = 0) {
   bytes = input;
   if (!bytes.length) return;
   at = Math.min(index, bytes.length - 1);
-  if (ready) engine.postMessage({ id: revision, action: "classify", bytes });
+  if (ready) requestClasses();
+}
+
+function requestClasses() {
+  engine.postMessage({ id: revision, action: "classify", bytes, content: $("examples").value === "signed" });
+}
+
+function showContent(spans) {
+  const kinds = ["", "Integer", "Real", "Operator"];
+  const tokens = document.createDocumentFragment();
+  let previous = 0;
+  for (let i = 0; i < spans.length; i += 3) {
+    const kind = kinds[spans[i]], start = spans[i + 1], end = spans[i + 2];
+    if (!kind || start < previous || start >= end || end > bytes.length) return error("Invalid token span.");
+    const token = document.createElement("button");
+    token.className = "quiet";
+    token.dataset.start = start;
+    token.dataset.end = end;
+    token.textContent = new TextDecoder().decode(bytes.subarray(start, end));
+    const caption = document.createElement("small");
+    caption.textContent = kind + " [" + start + ", " + end + ")";
+    token.append(caption);
+    token.onclick = () => move(start);
+    tokens.append(token);
+    previous = end;
+  }
+  $("contentTokens").replaceChildren(tokens);
+  $("contentLesson").hidden = false;
 }
 
 function handleMessage({ data }) {
@@ -132,12 +164,13 @@ function handleMessage({ data }) {
     ready = true;
     $("status").textContent = "Wasm ready";
     $("status").className = "status ok";
-    if (bytes.length) engine.postMessage({ id: revision, action: "classify", bytes });
+    if (bytes.length) requestClasses();
     return;
   }
   if (data.id !== revision) return;
   if (data.error) return error(data.error);
   labels = data.result;
+  if (data.spans) showContent(data.spans);
   const counts = [0, 0, 0, 0];
   for (const label of labels) counts[label]++;
   for (let i = 1; i < 4; i++) $(names[i].toLowerCase()).textContent = counts[i].toLocaleString();

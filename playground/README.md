@@ -75,6 +75,11 @@ with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s li
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
 The inspector classifies every byte in isolation, including compressed bytes. Choose **Compare this PDF** to race the file without changing the inspector.
 
+Choose **Signed decimals · tokens** to see the [content tokenizer](../src/content.blood) in Blood WebAssembly.
+Each button shows the original spelling, kind and half-open byte span. Select one to jump to its first byte
+or select any byte to locate its token. Editing hides the lesson. This example exports only integers, reals
+and operator candidates with one-byte offsets for the fixed sample. The race still uses `scan_plain`.
+
 ## Test the page
 
 With Chrome installed, use [uv](https://docs.astral.sh/uv/) to run the browser tests in an isolated environment.

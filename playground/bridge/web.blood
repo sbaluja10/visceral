@@ -27,3 +27,29 @@ pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
     }
     input.len().to_u32()
 }
+
+// The signed-decimal lesson needs only kind, start and exclusive end.
+// Limit offsets to one byte and reject other syntax or incomplete output.
+@export("contentSpans")
+pub fn content_spans(input: [u8], mut output: [u8]) -> u32 {
+    if input.len() > 255 { return 0 }
+    let at = 0u64
+    let n = 0u64
+    let scratch = [0u8]
+    while true {
+        let result = try visceral.content.next_token(input, mut at, mut scratch, visceral.content.Pending {})
+        let .Ok(token) = result else { return 0 }
+        let .Some(t) = token else { break }
+        if n + 3 > output.len() { return 0 }
+        output[n] = match t.kind {
+            .Number(.Integer(_)) => 1,
+            .Number(.Real { .. }) => 2,
+            .Operator => 3,
+            _ => return 0,
+        }
+        output[n + 1] = t.start.to_u8()
+        output[n + 2] = t.end.to_u8()
+        n = n + 3
+    }
+    n.to_u32()
+}

@@ -7,6 +7,7 @@
 | 7.2.2 Tables 1–2, character classes | [All 256 bytes](../tests/specification/byte_class_tests.blood) | Lexical boundaries from a gap | [Proved for all three predicates](../tests/verification/byte_class_tests.blood) |
 | 7.2.2, 7.3.3–5, [plain tokens](#plain-tokens) | [Greeting, adjacent delimiters, binary separators and rejected inputs](../tests/specification/plain_tests.blood) | Plain token grammar | [Transition and EOF checks](../tests/verification/plain_refinement_tests.blood) |
 | 7.2.2–3 Token boundaries and comments | [Separators, adjacency, binary data, literal handoff, truncation](../tests/specification/boundary_tests.blood) | Lexical boundaries | [Proved for the scanner step](../tests/verification/README.md#scanner-refinement). [Replays and fuzzing](../tests/fuzz/boundary_tests.blood) check ranges. |
+| 7.2–3, 7.8.2 [Content tokens](#content-tokens) | [Spans, values, errors and EOF](../tests/specification/content_tests.blood) | [Bounded token sequences](../tests/verification/content_model_tests.blood) | [Dispatch through reader handoff](../tests/verification/README.md#content-token-refinement) |
 | 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
 | 7.3.4.2 Literal strings | Nested, escaped, continued, octal, [unescaped CRLF](../tests/specification/literal_tests.blood), operator as data | Literal strings | Pending |
 | 7.3.4.3 Hex strings | Odd trailing nibble | Outside current models | Pending |
@@ -63,6 +64,45 @@ The caller must take over after an opening parenthesis and resume after the matc
 The three new [synthetic fragments](../tests/specification/content.json) (`comment-touching-word`, `comment-at-eof` and `two-percent-signs`) were written for Visceral and may be redistributed with the project. [The Play example](../examples/boundaries.blood) records the real scanner ranges for the last fragment, checks the known literal bytes and advances the caller past them. It runs independently of [the playground](../playground/README.md).
 
 To check playback offline with Chrome installed, run `make boundary-demo` and then `uv run --no-project --with playwright==1.66.1 python examples/test_boundaries.py`. The browser check is separate from CI.
+
+## Content tokens
+
+Call [`visceral.content.next_token(input, mut at, mut scratch, reader)`](../src/content.blood)
+on a complete decoded content stream, starting at zero. The scanner skips outer whitespace and comments.
+A token covers `input[start..end]` in the original stream and advances `at` to `end`.
+EOF returns `.None` with `at == input.len()`, including after trailing comments and on repeated calls.
+A failure leaves the supplied cursor unchanged. `Error.at` identifies the offending opener or word after trivia,
+or the supplied cursor if it exceeds the length. Stop on error. A caller may retry with a reader or more space.
+
+| Syntax | Result |
+| --- | --- |
+| Word starting with an ASCII digit, sign or period | Entire word must pass the [exact number reader](#numeric-objects). Malformed and out-of-range results stay distinct. |
+| `true`, `false`, `null` | Boolean or null, case-sensitive |
+| `[`, `]`, `<<`, `>>` | Individual opening or closing tokens, without nesting checks |
+| `/`, `(`, single `<` | Reader request at the opener for a name, literal or hexadecimal string |
+| `)`, single `>`, `{`, `}` | Unexpected delimiter |
+| `BI`, `ID`, `EI`, `stream` | Unsupported inline image or stream. Never resume by scanning its payload. |
+| Other regular word | Operator candidate with its exact source spelling |
+
+The numeric prefix rule and binary stop policy are local choices. This layer does no operator lookup,
+operand assembly, stream extraction, font decoding or recovery. Use `scan_plain` for the restricted race.
+
+**Reader contract.** Implement `visceral.content.Reader` to decode one object from the original input.
+The reader owns the syntax and exact extent. The tokenizer checks progress, bounds, closing delimiters
+and scratch capacity. Only `Bytes(format, written)` makes `scratch[0..written]` valid. Copy bytes you need
+before the next call. Discard scratch on failure, including on a short buffer. An empty value needs no space.
+The built-in `Pending {}` returns `Reader(format, Unavailable)`. Default reader wiring awaits the three readers on main.
+
+For `[(A) -120 <42>] TJ` with readers, the tokens are `[ [0,1)`, literal `41 [1,4)`,
+integer `-120 [5,9)`, hex string `42 [10,14)`, `] [14,15)` and operator `TJ [16,18)`.
+The string values here are decoded bytes in hexadecimal. With `Pending {}` the second call stops at byte 1.
+
+CI uses [scripted reader responses](../tests/specification/content_reader_tests.blood) for the 17 existing
+synthetic fragments. To repeat the separate native integration with the pinned commits available locally,
+run `python3 tests/integration/content_readers.py`. The [runner](../tests/integration/content_readers.py)
+uses `git show` in a temporary package and substitutes [real reader adapters](../tests/integration/content_readers.blood.in)
+for the test double. It also exercises malformed and truncated objects, byte limits, binary data and scratch reuse.
+The extra test fragments are original synthetic examples redistributable with Visceral.
 
 ## Numeric objects
 

@@ -76,6 +76,23 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("losslessly")
         expect(self.get("#hex")).to_have_attribute("aria-pressed", "true")
 
+    def test_content_token_spans(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "signed")
+        expect(self.get("#source")).to_have_value("+2 -3 m .5 -1.25 l S")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "Integer [0, 2)", "Integer [3, 5)", "Operator [6, 7)", "Real [8, 10)",
+            "Real [11, 16)", "Operator [17, 18)", "Operator [19, 20)",
+        ])
+        self.get("#contentTokens button").nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        expect(self.get("#highlight mark")).to_have_text("-")
+        self.page.click("#hex")
+        self.page.click('[data-index="14"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("-1.25")
+        self.page.fill("#source", "2D 31")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")
