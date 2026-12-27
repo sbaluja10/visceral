@@ -1,0 +1,105 @@
+namespace visceral.proofs
+
+// Empty scratch and Pending make reader requests explicit, typed stops.
+// Save the entire input, cursor and termination status between calls.
+pub struct ContentReader {
+    state: ContentState = .Empty,
+    output: Option<Result<Option<visceral.content.Token>, visceral.content.Error>> = .None,
+    mislabel: bool = false,
+}
+
+impl verify.Sut<ContentState, ContentAction> for ContentReader {
+    fn reset(mut sut: Self) { sut.state = .Empty; sut.output = .None }
+    fn observe(sut: Self) -> ContentState { sut.state.clone() }
+    fn apply(mut sut: Self, a: ContentAction) fails { verify.Refused } {
+        sut.output = .None
+        if a is .Load(text) { sut.state = .At(text.clone(), 0); return }
+        if a == .Idle { return }
+        let .At(input, at) = sut.state else { fail verify.Refused {} }
+        let cursor = at
+        let scratch: Vec<u8> = []
+        let result = try visceral.content.next_token(input, mut cursor, mut scratch, visceral.content.Pending {})
+        if result is .Ok(.Some(t)) {
+            if sut.mislabel && t.kind == .DictOpen {
+                result = .Ok(.Some(.{ start: t.start, end: t.end, kind: .DictClose }))
+            }
+            sut.state = .At(input.clone(), cursor)
+        } else { sut.state = .Stopped(input.clone(), cursor) }
+        sut.output = .Some(result)
+    }
+}
+
+impl verify.Snapshot<ContentState> for ContentReader {
+    fn save(sut: Self) -> ContentState { sut.state.clone() }
+    fn restore(mut sut: Self, move saved: ContentState) { sut.state = move saved; sut.output = .None }
+}
+
+priv fn matches_content(s: ContentState, a: ContentAction, sut: ContentReader) -> bool {
+    if a != .Next { return sut.output is .None }
+    let .At(input, at) = s else { return false }
+    let .Some(result) = sut.output else { return false }
+    let d = decision(ContentGrammar {}, input, at)
+    if d.kind == .Eof { return result == .Ok(.None) }
+    if result is .Err(error) {
+        if error.at != d.start { return false }
+        return match d.kind {
+            .Name => error.reason == .Reader(.Name, .Unavailable),
+            .Hex => error.reason == .Reader(.Hex, .Unavailable),
+            .Literal => error.reason == .Reader(.Literal, .Unavailable),
+            .Image => error.reason == .InlineImage,
+            .Stream => error.reason == .Stream,
+            .Invalid => error.reason == .UnexpectedDelimiter,
+            .Numeric(.Invalid) => error.reason == .Number(.Malformed),
+            _ => false,
+        }
+    }
+    let .Ok(.Some(t)) = result else { return false }
+    if t.start != d.start || t.end != d.cursor { return false }
+    match d.kind {
+        .OpenArray => t.kind == .ArrayOpen,
+        .CloseArray => t.kind == .ArrayClose,
+        .OpenDict => t.kind == .DictOpen,
+        .CloseDict => t.kind == .DictClose,
+        .Boolean(v) => t.kind == .Boolean(v),
+        .Null => t.kind == .Null,
+        .Operator => t.kind == .Operator,
+        .Numeric(.Integer(n)) => t.kind == .Number(.Integer(n)),
+        // The only reals in the two-byte alphabet are .2 and 2.
+        .Numeric(.TenThousandths(n)) => {
+            let exponent = if n == 2000 { -1i8 } else { 0i8 }
+            (n == 2000 || n == 20000) && t.kind == .Number(.Real { coefficient: 2, exponent })
+        },
+        _ => false,
+    }
+}
+
+@tag("verification")
+test "refinement content dispatch" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<ContentGrammar, ContentState, ContentAction>(ContentGrammar {})
+        let walk = sp.try_explore(name: "content", deadlock: true, max_states: .Some(50000))
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = ContentReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "content" },
+                                      { state: ContentState => state.clone() }, matches_content)
+        witness("content", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1168 && edges == 1638
+            std.sys.Stdio.eprintln("REFINEMENT content states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = ContentReader { mislabel: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "reverse-dictionary" },
+                                    { state: ContentState => state.clone() }, matches_content)
+        witness("reverse-dictionary", bad)
+        verify.breaks("reverse-dictionary", bad, op: .Some("next-token"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("reverse-dictionary")
+            let expected: Vec<ContentAction> = [.Load("<<"), .Next]
+            assert steps == expected && stutters.len() == 0
+        } else { assert false }
+    }
+}

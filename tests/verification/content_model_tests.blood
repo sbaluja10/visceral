@@ -1,0 +1,116 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§7.2–3, 7.8. Offer a finite stream, then read until
+// EOF, an error, or a handoff to a missing byte object reader.
+@derive(Eq, Hash)
+pub enum ContentState { Empty, At(str, u64), Stopped(str, u64) }
+
+@derive(Eq, Show)
+pub enum ContentAction { Load(str), Next, Idle }
+
+@derive(Copy, Eq)
+pub enum Lexeme {
+    OpenArray, CloseArray, OpenDict, CloseDict, Operator, Boolean(bool), Null,
+    Numeric(NumericValue), Name, Literal, Hex, Invalid, Image, Stream, Eof,
+}
+
+@derive(Copy, Eq)
+pub struct Decision { pub start: u64, pub cursor: u64, pub kind: Lexeme }
+
+@derive(Copy)
+pub struct ContentGrammar { pub split_dict: bool = false }
+
+priv fn decision(m: ContentGrammar, input: str, at: u64) -> Decision {
+    let start = at
+    while start < input.len() {
+        if input.byte(start) == '%' {
+            while start < input.len() && !member("\r\n", input.byte(start)) { start = start + 1 }
+        } else if member(b"\x00\t\n\x0c\r ", input.byte(start)) { start = start + 1 }
+        else { break }
+    }
+    let rest = input[start..]
+    if rest.is_empty() { return .{ start, cursor: start, kind: .Eof } }
+    if rest.starts_with("<<") && !m.split_dict { return .{ start, cursor: start + 2, kind: .OpenDict } }
+    if rest.starts_with(">>") { return .{ start, cursor: start + 2, kind: .CloseDict } }
+    if rest.starts_with("[") { return .{ start, cursor: start + 1, kind: .OpenArray } }
+    if rest.starts_with("]") { return .{ start, cursor: start + 1, kind: .CloseArray } }
+    let n = 0u64
+    while n < rest.len() && !member(b"\x00\t\n\x0c\r ()<>[]{}/%", rest.byte(n)) { n = n + 1 }
+    let word = rest[..n]
+    let kind: Lexeme = if n == 0 {
+        match rest.byte(0) { '/' => .Name, '(' => .Literal, '<' => .Hex, _ => .Invalid }
+    } else if word == "true" || word == "false" { .Boolean(word == "true") }
+    else if word == "null" { .Null }
+    else if word == "BI" || word == "ID" || word == "EI" { .Image }
+    else if word == "stream" { .Stream }
+    else if member("0123456789+-.", word.byte(0)) { .Numeric(interpret(word)) }
+    else { .Operator }
+    let stop = n == 0 || (kind is .Image | .Stream | .Numeric(.Invalid))
+    .{ start, cursor: if stop { at } else { start + n }, kind }
+}
+
+impl verify.Model<ContentState, ContentAction> for ContentGrammar {
+    fn init(_m: Self, mut out: Vec<ContentState>) { out.push(.Empty) }
+    fn actions(_m: Self, s: ContentState, mut out: Vec<ContentAction>) {
+        if s is .Stopped(_, _) { out.push(.Idle); return }
+        if s is .At(_, _) { out.push(.Next); return }
+        let alphabet = [" ", "\r", "%", "(", ")", "<", ">", "[", "]", "{", "}", "/",
+                        "+", "-", ".", "2", "x", "B", "I", "D", "E"]
+        out.push(.Load(""))
+        for a in alphabet {
+            out.push(.Load(a.clone()))
+            for b in alphabet { out.push(.Load("$a$b")) }
+        }
+        for word in ["true", "false", "null", "truex", "stream", "x%<\n<<>>", "[2]ID", " BI"] {
+            out.push(.Load(word.clone()))
+        }
+    }
+    fn step(m: Self, s: ContentState, a: ContentAction) -> Option<ContentState> {
+        if a is .Load(input) { return .Some(.At(input.clone(), 0)) }
+        if a == .Idle { return .Some(s.clone()) }
+        let .At(input, at) = s else { return .None }
+        let d = decision(m, input, at)
+        if d.kind == .Eof || d.cursor == at { return .Some(.Stopped(input.clone(), d.cursor)) }
+        .Some(.At(input.clone(), d.cursor))
+    }
+    fn check(m: Self, s: ContentState, mut broken: Vec<verify.FailureId>) {
+        let .At(input, at) = s else { return }
+        let d = decision(m, input, at)
+        obligation(at <= d.start && d.start <= input.len() && d.cursor <= input.len(), "in-bounds", mut broken)
+        if d.kind is .Eof {
+            obligation(d.cursor == input.len() && d.start == d.cursor, "final-cursor", mut broken)
+        } else if d.kind is .Invalid | .Image | .Stream | .Name | .Literal | .Hex | .Numeric(.Invalid) {
+            obligation(d.cursor == at, "atomic-stop", mut broken)
+        } else { obligation(d.cursor > d.start, "nonempty-token", mut broken) }
+        if d.start + 1 < input.len() && input.byte(d.start) == 60 && input.byte(d.start + 1) == 60 {
+            obligation(d.kind == .OpenDict && d.cursor == d.start + 2, "dictionary-pair", mut broken)
+        }
+    }
+}
+
+impl verify.Temporal<ContentState, ContentAction, Goal, Law> for ContentGrammar {
+    fn holds(_m: Self, _p: Goal, s: ContentState) -> bool { s is .Stopped(_, _) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+impl verify.Named<ContentAction> for ContentGrammar {
+    fn action_name(_m: Self, _a: ContentAction) -> str { "next-token" }
+}
+
+@tag("verification")
+test "model content dispatch" {
+    provide { std.sys.Host } {
+        verify_model<ContentGrammar, ContentState, ContentAction>("content", ContentGrammar {})
+        let sp = verify.spec<ContentGrammar, ContentState, ContentAction>(ContentGrammar { split_dict: true })
+        let bad = sp.try_explore(name: "split-dictionary", deadlock: true, max_states: .Some(50000))
+        witness("split-dictionary", bad.verdict)
+        verify.breaks("split-dictionary", bad.verdict, op: .Some("dictionary-pair"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("split-dictionary")
+            assert steps == [ContentAction.Load("<<")]
+        } else { assert false }
+    }
+}

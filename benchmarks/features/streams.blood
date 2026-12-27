@@ -1,0 +1,28 @@
+namespace visceral.benchmarks
+
+// Count decoded bytes. Include the PDF envelope, allocation, decoding and
+// exact result check. Build the resolved input once, outside the timed loop.
+priv fn measure_stream(mut b: std.perf.Bencher, encoded: [u8], filter: visceral.streams.Filter) -> u64 {
+    let input = std.bytes.of_str(">>stream\n")
+    input.push_bytes(encoded)
+    input.push_bytes(b"\nendstream\nendobj")
+    let expected = visceral.samples.hello()
+    b.set_bytes_per_iter(expected.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.streams.read(input, 2, encoded.len().black_box(), filter, expected.len())
+        let .Ok(stream) = result else { assert false; return 0 }
+        assert stream.start == 9 && stream.end == 9 + encoded.len() && stream.next == input.len() - 7
+        assert std.bytes.cmp(stream.decoded, expected) == .Equal
+        total = total.wrapping_add(stream.next.black_box())
+    }
+    total
+}
+
+pub fn bench_stream_unfiltered(mut b: std.perf.Bencher) -> u64 {
+    measure_stream(mut b, visceral.samples.hello(), .Unfiltered)
+}
+
+pub fn bench_stream_flate(mut b: std.perf.Bencher) -> u64 {
+    measure_stream(mut b, visceral.samples.compressed_hello(), .FlateDecode)
+}

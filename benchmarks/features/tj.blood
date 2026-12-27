@@ -1,0 +1,30 @@
+namespace visceral.benchmarks
+
+// The two string events are available before timing. Charge only for the
+// array operand (including trivia), not for decoding strings or reading TJ.
+pub fn bench_tj_array(mut b: std.perf.Bencher) -> u64 {
+    let input = b"[(A) -120 <42> -.25]"
+    let empty = visceral.tj.Element { source: .{ start: 0, end: 0 }, value: .Adjustment(.Integer(0)) }
+    let items = Vec.filled(4, empty)
+    let bytes = Vec.filled(2, 0u8)
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.tj.read(input, 0u64.black_box(), mut items, mut bytes,
+            { _input, start, mut output =>
+                if output.len() == 0 { return .Err(.OutputTooSmall) }
+                if start == 1 { output[0] = 'A'; return .Ok(.{ end: 4, written: 1 }) }
+                if start != 10 { return .Err(.Malformed) }
+                output[0] = 'B'
+                .Ok(.{ end: 14, written: 1 })
+            })
+        let .Ok(array) = result else { assert false; return 0 }
+        assert array.count == 4 && array.written == 2 && array.source.end == input.len()
+        assert items[0].value == .Bytes(.{ start: 0, end: 1 }) && bytes[0] == 'A'
+        assert items[1].value == .Adjustment(.Integer(-120))
+        assert items[2].value == .Bytes(.{ start: 1, end: 2 }) && bytes[1] == 'B'
+        assert items[3].value == .Adjustment(.Real { coefficient: -25, exponent: -2 })
+        total = total.wrapping_add(array.source.end + bytes[0].to_u64() + bytes[1].to_u64())
+    }
+    total
+}

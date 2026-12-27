@@ -1,0 +1,17 @@
+namespace visceral.benchmarks
+
+// Count source bytes including delimiters. Reuse the output across calls.
+pub fn bench_literal(mut b: std.perf.Bencher) -> u64 {
+    let input = std.bytes.of_str("(a(b)c\\)\\101\\7X\\\r\nY\r\nZ)")
+    let expected = b"a(b)c)A\x07XY\nZ"
+    let output = Vec.filled(expected.len(), 0u8)
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.literals.read(input, 0u64.black_box(), mut output)
+        assert result == .Ok(.{ end: input.len(), written: expected.len() })
+        assert std.bytes.cmp(output, expected) == .Equal
+        total = total.wrapping_add(output[7].black_box().to_u64())
+    }
+    total
+}

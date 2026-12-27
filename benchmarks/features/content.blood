@@ -1,0 +1,28 @@
+namespace visceral.benchmarks
+
+// The signed-and-decimal-numbers stream, including whitespace and EOF.
+pub fn bench_content_tokens(mut b: std.perf.Bencher) -> u64 {
+    let input = b"+2 -3 m .5 -1.25 l S"
+    let scratch: Vec<u8> = []
+    let expected: Vec<visceral.content.Kind> = [
+        .Number(.Integer(2)), .Number(.Integer(-3)), .Operator,
+        .Number(.Real { coefficient: 5, exponent: -1 }),
+        .Number(.Real { coefficient: -125, exponent: -2 }), .Operator, .Operator,
+    ]
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let at = 0u64.black_box()
+        let sum = 0u64
+        for kind in expected {
+            let result = try visceral.content.next_token(input, mut at, mut scratch, visceral.content.Pending {})
+            let .Ok(.Some(t)) = result else { assert false; break }
+            assert t.kind == kind && at == t.end
+            sum = sum + t.start + t.end
+        }
+        let eof = try visceral.content.next_token(input, mut at, mut scratch, visceral.content.Pending {})
+        assert eof == .Ok(.None) && at == input.len() && sum == 142
+        total = total.wrapping_add(sum)
+    }
+    total
+}
