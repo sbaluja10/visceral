@@ -208,10 +208,44 @@ class PlaygroundTests(unittest.TestCase):
     def test_mismatch_beyond_preview_in_whole_file(self):
         self.inject_fault("const done = stamp >= deadline;",
                           "const done = stamp >= deadline; runner.output[500] = 0;")
+        expect(self.get("#choose")).to_be_enabled()
         self.page.set_input_files("#raceUpload", ROOT / "fixtures/synthetic/hello.pdf")
         self.page.click("#whole")
         expect(self.get("#verdict")).to_contain_text("Mismatch at byte 500")
         expect(self.get(".copies")).to_have_text(["0", "0"])
+
+    def test_inspector_and_race_switches_are_independent(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "space")
+        self.page.click('[data-view="race"]')
+        expect(self.get("#pickMode")).to_be_hidden(timeout=750)
+        self.page.set_input_files("#raceUpload", ROOT / "fixtures/synthetic/hello.pdf")
+        expect(self.get("#pickMode")).to_be_visible()
+        self.page.click('[data-view="explore"]')
+        self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello-flate.pdf")
+        expect(self.get("#length")).to_have_text("653 bytes")
+        expect(self.get("#hex")).to_be_hidden()
+        self.page.click('[data-view="race"]')
+        self.page.click("#whole")
+        expect(self.get("#workload")).to_contain_text("624 bytes")
+        self.page.click('[data-view="explore"]')
+        self.page.click("#clear")
+        expect(self.get("#hex")).to_be_visible()
+        self.page.click('[data-view="race"]')
+        self.page.click("#pageTokens")
+        expect(self.get(".js .trace .s")).to_have_text("(Hello, Blood!)")
+
+    def test_external_stream_does_not_use_embedded_instructions(self):
+        # Derived in memory from the project's synthetic greeting. Object 5 is
+        # the last object, so only the offset of the xref table changes.
+        raw = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes()
+        raw = raw.replace(b"/Length 44", b"/Length 44 /F (external.txt)")
+        raw = raw.split(b"startxref")[0] + b"startxref\n%d\n%%%%EOF\n" % raw.index(b"xref")
+        self.page.set_input_files("#raceUpload", {"name": "external.pdf", "mimeType": "application/pdf",
+                                                  "buffer": raw})
+        expect(self.get("#workload")).to_contain_text("Whole file", timeout=2000)
+        expect(self.get("#pickMode")).to_be_hidden()
+        expect(self.get(".blood .trace span").first).to_have_text("25")
 
     def test_live_race(self):
         self.page.click('[data-view="race"]')

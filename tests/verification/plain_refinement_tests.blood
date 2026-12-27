@@ -50,7 +50,7 @@ impl verify.Snapshot<PlainSnapshot> for PlainReader {
 }
 
 priv fn matches_mark(s: Run, a: LexEvent, sut: PlainReader) -> bool {
-    let (_, expected) = plain_rule(s, a)
+    let (_, expected) = plain_rule(PlainGrammar {}, s, a)
     sut.output == expected
 }
 
@@ -77,7 +77,8 @@ test "refinement plain tokens" {
                                     { state: Run => state }, matches_mark)
         witness("split-space", bad)
         verify.breaks("split-space", bad, op: .Some("mark"), kind: .Some(.ConformOutput)).assert_caught()
-        if bad is .Violated { witness: .Edge { steps, stutters, .. }, .. } {
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("split-space")
             let expected: Vec<LexEvent> = [.Byte(40), .Byte(32)]
             assert steps == expected && stutters.len() == 0
         } else { assert false }

@@ -282,7 +282,7 @@ function loadSample(id) {
   reading++;
   const sample = decode(samples[id]);
   $("examples").value = id;
-  $("editor").hidden = document.querySelector(".switch").hidden = false;
+  $("editor").hidden = $("formatSwitch").hidden = false;
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");
   classify(sample, id === "hello" ? 3 : 0);
@@ -296,7 +296,7 @@ async function openFile(file) {
   try {
     const raw = new Uint8Array(await file.arrayBuffer());
     if (token !== reading) return;
-    $("editor").hidden = $("sourceNote").hidden = document.querySelector(".switch").hidden = true;
+    $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
     $("file").hidden = false;
     $("examples").value = "custom";
     $("filename").textContent = file.name;

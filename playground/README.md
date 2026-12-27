@@ -42,8 +42,11 @@ Visceral in Blood WebAssembly and an independent JavaScript reader run in separa
 Each writes a mark for every input byte. The live score shows copies processed and the two output previews.
 
 - **Page 1 tokens** runs automatically if both readers accept the full first page under the [simple grammar](../docs/specification.md#plain-tokens).
-  The [page helper](page.js) uses pdf-lib to locate the page and joins its content streams in order.
+  The [page helper](page.js) uses pdf-lib to locate the page and concatenates its decoded streams in order.
+  ISO 32000-1 §7.7.3.3 requires breaks at token boundaries. The helper adds no separator bytes.
   It supports up to 64 unfiltered or FlateDecode streams without decode parameters, up to 1 MiB total decoded page content.
+  Streams with an external file specification (`/F`) go straight to whole-file classification.
+  The browser never loads external content.
   A separate worker has five seconds to prepare the page. The readers must agree on acceptance and every mark.
 - **Whole file** compares classification of the original bytes, including metadata and compressed data.
   This runs automatically if the helper cannot extract the page, it has no tokens, or both tokenizers reject the syntax.

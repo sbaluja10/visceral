@@ -26,7 +26,7 @@ REFINEMENTS = {"byte-classes": (1, 256), "boundary-step": (4, 772), "plain-token
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
-    "omit-percent", "drop-before-percent", "split-space",
+    "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
 }
 
 

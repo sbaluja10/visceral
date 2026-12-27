@@ -11,6 +11,9 @@ async function firstPage(raw) {
   let size = 0;
   for (const ref of parts) {
     const stream = pdf.context.lookup(ref, PDFRawStream);
+    // ISO 32000-1 §7.3.8. With /F the embedded stream must be ignored.
+    // Never resolve an external file in the playground.
+    if (stream.dict.lookup(PDFName.of("F"))) return null;
     let filter = stream.dict.lookup(PDFName.of("Filter"));
     if (filter instanceof PDFArray && filter.size() === 1) filter = filter.lookup(0);
     let data = new Blob([stream.getContents()]).stream();

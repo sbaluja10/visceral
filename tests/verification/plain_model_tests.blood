@@ -7,12 +7,12 @@ namespace visceral.proofs
 pub enum Run { Between, Letters, SlashName, Digits, Quoted, Complete, Rejected }
 
 @derive(Copy)
-pub struct PlainGrammar {}
+pub struct PlainGrammar { pub accept_unclosed: bool = false }
 
-pub fn plain_rule(s: Run, a: LexEvent) -> (Run, u8) {
+pub fn plain_rule(m: PlainGrammar, s: Run, a: LexEvent) -> (Run, u8) {
     if a == .Idle { return (s, 0) }
     if a == .End {
-        if s == .Quoted { return (.Rejected, '!') }
+        if s == .Quoted && !m.accept_unclosed { return (.Rejected, '!') }
         return (.Complete, 0)
     }
     let .Byte(b) = a else { return (.Rejected, '!') }
@@ -44,17 +44,17 @@ impl verify.Model<Run, LexEvent> for PlainGrammar {
         for i in 0u64..256u64 { out.push(.Byte(i.to_u8())) }
         out.push(.End)
     }
-    fn step(_m: Self, s: Run, a: LexEvent) -> Option<Run> {
-        let (next, _) = plain_rule(s, a)
+    fn step(m: Self, s: Run, a: LexEvent) -> Option<Run> {
+        let (next, _) = plain_rule(m, s, a)
         .Some(next)
     }
-    fn check(_m: Self, s: Run, mut broken: Vec<verify.FailureId>) {
+    fn check(m: Self, s: Run, mut broken: Vec<verify.FailureId>) {
         if s is .Complete | .Rejected { return }
-        let (stop, _) = plain_rule(s, .End)
+        let (stop, _) = plain_rule(m, s, .End)
         obligation(stop == (if s == .Quoted { Run.Rejected } else { Run.Complete }),
                    "closed-at-eof", mut broken)
         for byte in 0u8..=255u8 {
-            let (next, mark) = plain_rule(s, .Byte(byte))
+            let (next, mark) = plain_rule(m, s, .Byte(byte))
             obligation((next == .Rejected) == (mark == '!') && next != .Complete,
                        "reject-or-consume", mut broken)
             obligation(mark != '+' || (s != .Between && (s == next || (s == .Quoted && byte == 41))),
@@ -89,5 +89,19 @@ impl verify.Temporal<Run, LexEvent, Goal, Law> for PlainGrammar {
 test "model plain tokens" {
     provide { std.sys.Host } {
         verify_model<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {})
+
+        // The invariant checks EOF at each reachable state. An opening
+        // parenthesis alone reaches the first state where the mutant differs.
+        let mutant = PlainGrammar { accept_unclosed: true }
+        let sp = verify.spec<PlainGrammar, Run, LexEvent>(mutant)
+        let bad = sp.try_explore(name: "accept-unclosed", deadlock: true, max_states: .Some(50000))
+        witness("accept-unclosed", bad.verdict)
+        verify.breaks("accept-unclosed", bad.verdict, op: .Some("closed-at-eof"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("accept-unclosed")
+            let expected: Vec<LexEvent> = [.Byte(40)]
+            assert steps == expected
+        } else { assert false }
     }
 }

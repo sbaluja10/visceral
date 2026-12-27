@@ -49,6 +49,8 @@ The [independent grammar](plain_model_tests.blood) defines the [restricted langu
 using character sets. Five active states represent gaps, words, names, digits and quoted text. Each admits all 256 bytes and EOF.
 The two terminal states each have an idle self-loop, giving 5 × 257 + 2 edges. No cleanup step is needed.
 Invariants check boundaries, continuation, string integrity, rejection and closure at EOF. Strong fairness for EOF models a finite source.
+A deliberate grammar fault accepts EOF inside a string. The invariant checks EOF in each reachable state,
+so just the opening parenthesis reaches the failing state.
 The [second traversal](crosscheck_tests.blood) independently checks the five EOF requests and terminal states.
 
 The [refinement](plain_refinement_tests.blood) drives the real `plain_step` and `plain_complete` on this exact graph,
@@ -126,6 +128,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
+| Plain model accepts EOF in an unfinished string | opening parenthesis | `closed-at-eof` |
 | Plain reader splits a space inside a string | opening parenthesis, space | `mark` / `conform.output` |
 | Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |
 | Comment ends on space | percent, space | `ignore-comment-body` |
