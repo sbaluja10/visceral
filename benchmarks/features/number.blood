@@ -1,0 +1,28 @@
+namespace visceral.benchmarks
+
+// Seven complete §7.3.3 words. Count token bytes once, without separators.
+pub fn bench_numbers(mut b: std.perf.Bencher) -> u64 {
+    let cases: Vec<(str, visceral.numbers.Number)> = [
+        ("+17", .Integer(17)),
+        ("-98", .Integer(-98)),
+        ("34.5", .Real { coefficient: 345, exponent: -1 }),
+        ("+123.6", .Real { coefficient: 1236, exponent: -1 }),
+        ("4.", .Real { coefficient: 4, exponent: 0 }),
+        ("-.002", .Real { coefficient: -2, exponent: -3 }),
+        ("0.0", .Real { coefficient: 0, exponent: 0 }),
+    ]
+    let bytes = 0u64
+    for sample in cases { bytes = bytes + sample.0.len() }
+    b.set_bytes_per_iter(bytes)
+    let total = 0u64
+    while b.step() {
+        let hits = 0u64
+        for i in 0u64..cases.len() {
+            let result = try visceral.numbers.read(cases[i.black_box()].0)
+            if result == .Ok(cases[i].1) { hits = hits + 1 }
+        }
+        assert hits == cases.len()
+        total = total.wrapping_add(hits)
+    }
+    total
+}
