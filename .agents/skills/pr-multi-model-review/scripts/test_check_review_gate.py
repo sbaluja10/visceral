@@ -269,6 +269,22 @@ class CheckReviewGateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate._validate_pr_ref(bad_pr)
 
+    def test_cli_checks_pr_identity_even_on_the_same_commit(self) -> None:
+        expected = "https://github.com/sbaluja10/visceral/pull/3"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "reviews.json"
+            for ref, should_pass in ((expected, True), (expected + "0", False), (None, False)):
+                with self.subTest(ref=ref):
+                    payload = {"round": 1, "reviews": make_passing_panel()}
+                    if ref is not None:
+                        payload["pr"] = ref
+                    path.write_text(json.dumps(payload), encoding="utf-8")
+                    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+                        code = gate.main(["--input", str(path), "--head-sha", HEAD_SHA, "--pr", expected])
+                    self.assertEqual(code, 0 if should_pass else 2)
+                    if not should_pass:
+                        self.assertIn("does not match --pr", err.getvalue())
+
     def test_cli_json_handles_decimals_in_findings_and_numeric_verdict(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             inp = Path(tmp) / "decimal_fields.json"
@@ -317,7 +333,8 @@ class CheckReviewGateTests(unittest.TestCase):
             self.assertIn("`codex` / `gpt-6.3-astra`", md)
             self.assertIn("`antigravity` / `gemini-4-neon`", md)
             self.assertIn("2 required models", md)
-            self.assertIn("`task-astra-1`", md)
+            self.assertNotIn("task-astra-1", md)
+            self.assertEqual(gate.evaluate_gate(panel, HEAD_SHA, round_num=1)["reviews"][0]["task_id"], "task-astra-1")
 
             # Exit 1 + --json
             inp_fail = tmp_path / "fail.json"

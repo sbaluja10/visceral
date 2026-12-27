@@ -470,11 +470,10 @@ def render_markdown(
     lines.append("")
     for r in result["reviews"]:
         summary = _escape_md_inline(r["summary"]) if r["summary"] else "No summary provided."
-        task_suffix = f" [task {_md_code_span(r['task_id'])}]" if r.get("task_id") else ""
         seat_id = f"{r['provider']}/{r['model']}"
         lines.append(
             f"- **{_escape_md_inline(str(r['label']))}** "
-            f"({_md_code_span(seat_id)}){task_suffix}: {summary}"
+            f"({_md_code_span(seat_id)}) — {summary}"
         )
         for finding in r["blocking_findings"]:
             if isinstance(finding, dict):
@@ -513,6 +512,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Exact 40-character git commit SHA currently pushed to the PR branch.",
     )
     parser.add_argument(
+        "--pr",
+        help="Require the report's 'pr' field to match this exact PR URL or '#number'.",
+    )
+    parser.add_argument(
         "--input",
         required=True,
         type=Path,
@@ -533,6 +536,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         reviews, round_num, pr_ref = _load_payload(args.input)
+        if args.pr is not None and pr_ref != _validate_pr_ref(args.pr):
+            raise ValueError("Review report is missing 'pr' or does not match --pr.")
         result = evaluate_gate(reviews, args.head_sha, round_num=round_num)
         markdown = render_markdown(result, round_num=round_num, pr_ref=pr_ref)
         if args.markdown_out is not None:
