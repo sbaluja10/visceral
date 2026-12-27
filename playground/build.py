@@ -34,7 +34,7 @@ def build_wasm():
         target = Path(directory)
         shutil.copytree(HERE / "bridge", target, dirs_exist_ok=True)
         shutil.copytree(ROOT / "src", target / "src")
-        shutil.copyfile(ROOT / "examples/page_tree.blood", target / "src/page_tree_example.blood")
+        shutil.copyfile(ROOT / "tests/integration/page_index.blood", target / "src/page_index.blood")
         subprocess.run(
             ["blood", "build", "visceral", "--target", "wasm32-unknown-unknown",
              "--emit", "cdylib", "--release", "-o", "visceral.wasm"],

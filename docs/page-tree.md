@@ -6,6 +6,52 @@ Call [`visceral.pages.walk`](../src/page_tree.blood) with the catalog's indirect
 vector of page descriptors. There is no byte cursor. On failure the caller
 gets an error and no pages. Resolver side effects, such as cache fills, remain.
 
+## From a catalog
+
+Pass the trailer’s `/Root` identity and an object lookup for the same revision to the
+[adapter](../src/page_objects.blood). For example, given a `visceral.resolver.Reference`
+named `root` and a `visceral.pages.Lookup` named `source`, call
+
+```blood
+let adapter = visceral.pages.Adapter { source }
+let pages = visceral.pages.from_catalog(root, mut adapter, .{})?
+```
+
+This returns the same `Vec<visceral.pages.Page>` as `walk`. Use `id.reference()` on
+each stream to get the loader’s reference. For inline resources, reload the defining
+`page.resources.owner` and look up its `Resources` entry. For indirect resources,
+`Dictionary(id)` identifies the dictionary itself. No payload bytes enter the adapter.
+
+Implement `Lookup.lookup(mut source, id)` with one bounded object read per call.
+Return `Some(Object { id, nodes, bytes, stream })` with the **actual** resolved identity,
+the successful [object parse](specification.md#dictionaries-and-references) trimmed to
+`count` and `written`, and a Boolean indicating a validated stream. Node zero is the
+root value or the stream dictionary. Move both vectors from the loader. Byte spans index
+the decoded buffer. Absolute source positions do not affect traversal. Leave references
+unresolved. Map absent, free and stale rows to `None` and propagate loader errors as
+page errors, including `Unsupported` for unsupported locations. The provider owns byte,
+node and decoding bounds within a call. A [synthetic index](../tests/integration/page_index.blood)
+exercises this contract while file-level integration is pending.
+
+The catalog, its `/Pages` and every child reference must name the respective dictionary
+directly. A child’s `Parent` back-link must match the immediate parent including its
+generation. The walker already knows this identity. It sets `Budget.root` only for
+the root, where an indirect `Parent` must be resolved under the same hop and lookup
+limits. A null or undefined target is equivalent to an omitted key (§7.3.9).
+Any actual parent at the root fails.
+Decoded names determine the keys and types. The adapter resolves indirect values of
+`Type`, `Kids`, `Count`, resources, both boxes and their coordinates, rotation, contents
+and stream array elements. It retains terminal identities for `via`, resources and
+streams. A missing or null dictionary value is absent, including an undefined optional
+reference. Required values must exist. Null and non-stream array members fail.
+
+Each adapter starts with a local allowance of 1,000,000 lookups, including catalog,
+node and repeated stream requests. Each indirect value allows 32 hops by default.
+`LookupLimit` and `HopLimit` stop before the next call. Neither budget relies on
+`Count`. A repeated identity within a chain fails with `Repeat`. The entire chain is
+discarded before the next value. A mismatched lookup fails with `WrongObject`.
+As with `walk`, errors return no pages and spent lookups remain spent.
+
 ## Resolver contract
 
 Implement `resolve` for a single document revision. The [example](../examples/page_tree.blood)
@@ -75,4 +121,7 @@ rejection. The [independent reference](../tests/differential/page_tree.py) pins 
 adds streams and a file envelope in memory and checks pypdf's page order, attribute values,
 resource references and contents. [Generated cases](../tests/fuzz/page_tree_tests.blood)
 split arbitrary leaves, track order separately, walk parent links upwards and corrupt counts.
-The [finite proof](../tests/verification/README.md#page-tree-refinement) covers a smaller domain.
+The [catalog tests](../tests/specification/page_objects_tests.blood) parse the same fragments,
+check each body’s exclusive end and exercise indirect values and failures.
+[Generated arrays](../tests/fuzz/page_objects_tests.blood) check ordering, generations and
+the exact content budget. The [finite proof](../tests/verification/README.md#page-tree-refinement) covers a smaller domain.

@@ -1,0 +1,219 @@
+namespace visceral.pages
+
+/// One successful objects.read result, trimmed to count and written.
+/// For a stream supply its dictionary and mark stream, without the payload.
+pub struct Object {
+    pub id: visceral.resolver.Reference,
+    pub nodes: Vec<visceral.objects.Node>,
+    pub bytes: Vec<u8>,
+    pub stream: bool = false,
+}
+
+/// Resolve exactly one hop. Return None for an undefined object (§7.3.9).
+/// Malformed objects and loader failures must be errors, never None.
+pub trait Lookup {
+    fn lookup(mut source: Self, id: visceral.resolver.Reference) -> Option<Object> fails { Error };
+}
+
+@derive(Copy)
+pub struct Adapter<L> {
+    pub source: L,
+    pub hops: u64 = 32,
+    pub lookups: u64 = 1000000,
+}
+
+/// Convert a page identity back to the loader's reference for later reads.
+pub fn Ref.reference(id: Ref) -> visceral.resolver.Reference {
+    .{ object: id.number, generation: id.generation.to_u64() }
+}
+
+priv fn page_ref(id: visceral.resolver.Reference) -> Ref fails { Error } {
+    if id.object == 0 || id.object > std.i64.MAX.to_u64() || id.generation > 65535 { fail .InvalidRef }
+    .{ number: id.object, generation: id.generation.to_u16() }
+}
+
+priv fn target(value: visceral.objects.Value) -> Ref fails { Error } {
+    let .Reference { object, generation } = value else { fail .Malformed }
+    if object <= 0 { fail .InvalidRef }
+    .{ number: object.to_u64(), generation }
+}
+
+priv fn fetch<L: Lookup>(mut adapter: Adapter<L>, id: Ref) -> Option<Object> fails { Error } {
+    if id.number == 0 || id.number > std.i64.MAX.to_u64() { fail .InvalidRef }
+    if adapter.lookups == 0 { fail .LookupLimit }
+    adapter.lookups = adapter.lookups - 1
+    let key = id.reference()
+    let .Some(obj) = Lookup.lookup(mut adapter.source, key)? else { return .None }
+    if obj.id != key { fail .WrongObject }
+    if key.generation == 65535 { fail .InvalidRef }
+    if obj.nodes.is_empty() || obj.nodes[0].next != obj.nodes.len() { fail .Malformed }
+    if obj.stream && obj.nodes[0].value != .Dictionary { fail .Malformed }
+    .Some(move obj)
+}
+
+// Only the active chain participates in the cycle test. A second use of
+// the same resources, coordinate or stream on another path is legitimate.
+priv fn follow<L: Lookup>(mut adapter: Adapter<L>, first: Ref) -> Option<Object> fails { Error } {
+    let seen = Set.new<Ref>()
+    let id = first
+    loop {
+        if seen.len() >= adapter.hops { fail .HopLimit }
+        let .Some(obj) = fetch(mut adapter, id)? else { return .None }
+        let value = obj.nodes[0].value
+        if value == .Null { return .None }
+        if !(value is .Reference { .. }) { return .Some(move obj) }
+        seen.insert(id)
+        id = target(value)?
+        if seen.contains(id) { fail .Repeat }
+    }
+}
+
+// Direct values borrow the defining object. Only an indirect value needs
+// to own another parse while the adapter resolves its elements.
+priv struct Field {
+    at: u64,
+    indirect: Option<Object> = .None,
+}
+
+priv fn Field.body(field: Field, owner: Object) -> view Object {
+    if field.indirect is .Some(obj) { return obj }
+    owner
+}
+
+priv fn Field.via(field: Field) -> Option<Ref> fails { Error } {
+    if field.indirect is .Some(obj) { return .Some(page_ref(obj.id)?) }
+    .None
+}
+
+priv fn entry<L: Lookup>(mut adapter: Adapter<L>, owner: Object, key: [u8])
+        -> Option<Field> fails { Error } {
+    let .Some(at) = visceral.objects.lookup(owner.nodes, owner.bytes, 0, key) else { return .None }
+    let value = owner.nodes[at].value
+    if !(value is .Reference { .. }) { return .Some(.{ at }) }
+    let .Some(obj) = follow(mut adapter, target(value)?)? else { return .None }
+    .Some(.{ at: 0, indirect: .Some(move obj) })
+}
+
+priv fn link(owner: Object, key: [u8]) -> Option<Ref> fails { Error } {
+    let .Some(i) = visceral.objects.lookup(owner.nodes, owner.bytes, 0, key) else { return .None }
+    .Some(target(owner.nodes[i].value)?)
+}
+
+@derive(Copy)
+priv enum Role { Catalog, Pages, Page }
+
+priv fn role<L: Lookup>(mut adapter: Adapter<L>, owner: Object) -> Role fails { Error } {
+    if owner.stream || owner.nodes[0].value != .Dictionary { fail .Malformed }
+    let .Some(field) = entry(mut adapter, owner, b"Type")? else { fail .Malformed }
+    let obj = field.body(owner)
+    let .Bytes(.Name, span) = obj.nodes[field.at].value else { fail .Malformed }
+    if span.start > span.end || span.end > obj.bytes.len() { fail .Malformed }
+    let name = obj.bytes[span.start..span.end]
+    if std.bytes.eq(name, "Page") { return .Page }
+    if std.bytes.eq(name, "Pages") { return .Pages }
+    if std.bytes.eq(name, "Catalog") { return .Catalog }
+    fail .Malformed
+}
+
+priv fn integer(field: Field, owner: Object) -> i64 fails { Error } {
+    let .Number(.Integer(n)) = field.body(owner).nodes[field.at].value else { fail .Malformed }
+    n
+}
+
+// Every legal element of Kids, Contents and a rectangle occupies one
+// node. Check the extent and budget before allocating or following links.
+priv fn elements(obj: Object, at: u64) -> [visceral.objects.Node] fails { Error } {
+    let array = obj.nodes[at]
+    if array.value != .Array || array.next <= at || array.next > obj.nodes.len() { fail .Malformed }
+    obj.nodes[at + 1..array.next]
+}
+
+priv fn rectangle<L: Lookup>(mut adapter: Adapter<L>, owner: Object, key: [u8])
+        -> Option<Rectangle> fails { Error } {
+    let .Some(field) = entry(mut adapter, owner, key)? else { return .None }
+    let items = elements(field.body(owner), field.at)?
+    if items.len() != 4 { fail .Malformed }
+    let corners: [visceral.numbers.Number; 4] = [.Integer(0), .Integer(0), .Integer(0), .Integer(0)]
+    for i in 0u64..4u64 {
+        let value = items[i].value
+        if value is .Reference { .. } {
+            let .Some(obj) = follow(mut adapter, target(value)?)? else { fail .Missing }
+            value = obj.nodes[0].value
+        }
+        let .Number(n) = value else { fail .Malformed }
+        corners[i] = n
+    }
+    .Some(.{ corners, via: field.via()? })
+}
+
+priv fn attributes<L: Lookup>(mut adapter: Adapter<L>, owner: Object) -> Attributes fails { Error } {
+    let attrs = Attributes {}
+    if entry(mut adapter, owner, b"Resources")? is .Some(field) {
+        let obj = field.body(owner)
+        if obj.stream || obj.nodes[field.at].value != .Dictionary { fail .Malformed }
+        attrs.resources = .Some(if field.via()? is .Some(id) { Resource.Dictionary(id) } else { Resource.Inline })
+    }
+    attrs.media_box = rectangle(mut adapter, owner, b"MediaBox")?
+    attrs.crop_box = rectangle(mut adapter, owner, b"CropBox")?
+    if entry(mut adapter, owner, b"Rotate")? is .Some(field) {
+        attrs.rotate = .Some(.{ degrees: integer(field, owner)?, via: field.via()? })
+    }
+    attrs
+}
+
+priv fn branch<L: Lookup>(mut adapter: Adapter<L>, owner: Object, budget: Budget) -> Kind fails { Error } {
+    let .Some(size) = entry(mut adapter, owner, b"Count")? else { fail .Malformed }
+    let count = integer(size, owner)?
+    let .Some(field) = entry(mut adapter, owner, b"Kids")? else { fail .Malformed }
+    let items = elements(field.body(owner), field.at)?
+    if items.len() > budget.kids { fail .NodeLimit }
+    let kids = Vec.with_capacity<Ref>(items.len())
+    for item in items { kids.push(target(item.value)?) }
+    .Pages { kids, count }
+}
+
+priv fn contents<L: Lookup>(mut adapter: Adapter<L>, owner: Object, budget: Budget) -> Contents fails { Error } {
+    let .Some(field) = entry(mut adapter, owner, b"Contents")? else { return .Absent }
+    let obj = field.body(owner)
+    if obj.stream {
+        if budget.streams == 0 { fail .StreamLimit }
+        return .Stream(page_ref(obj.id)?)
+    }
+    let items = elements(obj, field.at)?
+    if items.len() > budget.streams { fail .StreamLimit }
+    let streams = Vec.with_capacity<Ref>(items.len())
+    for item in items {
+        let .Some(stream) = follow(mut adapter, target(item.value)?)? else { fail .Missing }
+        if !stream.stream { fail .Malformed }
+        streams.push(page_ref(stream.id)?)
+    }
+    .Array { streams, via: field.via()? }
+}
+
+impl<L: Lookup> Resolver for Adapter<L> {
+    fn resolve(mut adapter: Self, id: Ref, remaining: Budget) -> Node fails { Error } {
+        let .Some(owner) = fetch(mut adapter, id)? else { fail .Missing }
+        let kind: Kind = match role(mut adapter, owner)? {
+            .Pages => branch(mut adapter, owner, remaining)?,
+            .Page => .Page(contents(mut adapter, owner, remaining)?),
+            .Catalog => fail .Malformed,
+        }
+        // A child's back-link must name the known parent exactly. Only
+        // the root needs a lookup to distinguish an indirect null (§7.3.9).
+        let parent = link(owner, b"Parent")?
+        if remaining.root && parent is .Some(up) {
+            if follow(mut adapter, up)?.is_none() { parent = .None }
+        }
+        .{ id, parent, attrs: attributes(mut adapter, owner)?, kind }
+    }
+}
+
+/// ISO 32000-1 §§7.7.2–3. Pass the trailer's /Root identity. The adapter
+/// spends its remaining lookup budget even if the walk fails.
+pub fn from_catalog<L: Lookup>(root: visceral.resolver.Reference, mut adapter: Adapter<L>,
+                               limits: Limits) -> Vec<Page> fails { Error } {
+    let .Some(catalog) = fetch(mut adapter, page_ref(root)?)? else { fail .Missing }
+    let .Catalog = role(mut adapter, catalog)? else { fail .Malformed }
+    let .Some(pages) = link(catalog, b"Pages")? else { fail .Malformed }
+    walk(pages, mut adapter, limits)?
+}
