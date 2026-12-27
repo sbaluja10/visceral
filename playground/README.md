@@ -20,6 +20,7 @@ Flate pages use the browser’s DecompressionStream. No server is required.
 Pause or step through the 44 bytes behind the greeting in [hello.pdf](../fixtures/synthetic/hello.pdf).
 The slash in `/F1` starts a name. The space in `(Hello, Blood!)` belongs to the same string.
 The [Blood scanner](../src/plain.blood) produces ten tokens. Each highlighted piece comes from its actual byte marks.
+The string step shows the [literal reader](../src/literal.blood) output as ASCII for this greeting.
 
 The [builder](build.py) selects bytes 379 through 422 of the known, uncompressed fixture and checks them against the example.
 The page preview is a pre-rendered detail from that file. The [lesson](tour.js) explains the meanings of its five commands.
@@ -75,6 +76,14 @@ with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s li
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
 The inspector classifies every byte in isolation, including compressed bytes. Choose **Compare this PDF** to race the file without changing the inspector.
 
+Select **Literal with CRLF** or click an opening parenthesis in the editor’s byte map.
+The [Blood reader](../src/literal.blood) starts at that offset. The inspector marks the visible input range
+and shows the exclusive end, decoded byte count and first 48 bytes in hex. Try changing `0D 0A` to
+`5C 0D 0A` to turn a line break into a continuation. An unfinished string has no preview.
+This treats the selected byte as an opener regardless of context. Uploaded files stay in raw inspection mode.
+The WebAssembly bridge packs two 32-bit offsets in one 64-bit result and always supplies a full-size
+buffer. The live race still uses only the two original workloads.
+
 ## Test the page
 
 With Chrome installed, use [uv](https://docs.astral.sh/uv/) to run the browser tests in an isolated environment.
@@ -86,7 +95,7 @@ uv run --no-project --with playwright==1.66.1 make test-playground PYTHON=python
 Alternatively, install `playwright==1.66.1` in a virtual environment and run `make test-playground PYTHON=.venv/bin/python`.
 For Playwright’s bundled Chromium, install it with `python -m playwright install chromium` in that environment and set
 `PLAYGROUND_BROWSER=chromium`. The browser checks run offline against the freshly built HTML, separately from `make ci`.
-They compare both tokenizers on 2,560 fragments spanning the byte domain. They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
+They check the five §7.3.4.2 examples against the hand-written bytes and compare both tokenizers on 2,560 fragments spanning the byte domain. They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
 Faults corrupt a reference class at startup and race results after warmup, including a byte beyond the visible preview. No test requires a particular winner.
 
 ## Publish on Vercel

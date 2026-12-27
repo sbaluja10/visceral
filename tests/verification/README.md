@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions and a bounded set of number tokens.**
+**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, literal string and plain token transitions and a bounded set of number tokens.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -30,7 +30,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | [Byte classes](#byte-classification-refinement) and [scanner step](#scanner-refinement) |
 | [Plain tokens](plain_model_tests.blood) | 7.2.2, 7.3.3–5 | 7 | 1,287 | [Byte transition and EOF](#plain-token-refinement) |
 | [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
-| [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
+| [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | [Bounded step](#literal-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
@@ -70,6 +70,27 @@ The [second refinement](boundary_tests.blood) calls [`boundary_step`](../../src/
 The scanner's only persistent state is its mode. The snapshot saves that mode and the projection maps `End` to `Done` and the other three modes to their namesakes. There is no buffered input. The adapter overwrites the last output on each input and clears it on idle or restore. `Spec.try_refine_out` checks the successor and both output flags against the independent model before release. No stutter is allowed. Exact exploration and refinement must each pass `assert_proved()`. Time covers both, excluding the deliberate fault.
 
 The proof concerns byte decisions. The [public range API](../../src/boundaries.blood) stops before a word's terminating byte, so a later call can hand off that delimiter or skip the comment. [Direct replays](../fuzz/boundary_tests.blood) check this loop independently of the adapter. Every byte pair is scanned by itself, after `w` and after `%` (196,608 inputs). They check offsets, output order, final position and repeated EOF against the model. VM fuzzing adds inputs of 0–96 bytes biased toward separators. These tests do not prove offset arithmetic or termination for arbitrary lengths. All inputs are outer syntax. [Concrete examples](../specification/boundary_tests.blood) check taking control at a literal opener.
+
+## Literal refinement
+
+The [adapter](literal_refinement_tests.blood) starts immediately after the opener and calls the
+[real step](../../src/literal.blood) with the [model’s](#literal-strings) depth limit of three.
+The graph has **230 states and 4,505 transitions**. At each of three depths, the reader can be in the
+body, after backslash, after CR, or holding one of 8 single-digit or 64 two-digit octal prefixes.
+Each of those 225 states admits 19 bytes and EOF. The five terminal states (closed, too deep and
+unfinished at three depths) each have one idle edge.
+
+A snapshot stores the entire concrete state, including the octal prefix or pending LF decision.
+Projection retains depth and maps the mode and pending digits to the model. Each byte or EOF edge
+includes the model’s observation-only `Release`. `try_refine_out` compares both output positions in order
+and the successor with zero stutter. Idle clears output without calling the parser. Input after a terminal
+state and idle before termination are disabled. A deliberate fault repeats LF after CR.
+
+The proof assumes calls return. It covers the reduced alphabet and bounded counter, excluding the
+opener check, source indexes, buffers and Wasm. The whole-slice reader uses the full `u64` range.
+[Concrete tests](../specification/literal_tests.blood) include 4,096 levels, all 512 three-digit
+octal values and every split of a mixed string. [VM fuzzing](../fuzz/literal_tests.blood) constructs
+balanced strings with known values and varies truncation and output capacity.
 
 ## Number refinement
 
@@ -157,6 +178,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Cleanup retains the last literal byte | open parenthesis, release | `release-preserves-state` |
 | Cleanup loses the selected font | name, number, `Tf`, `BT`, `ET`, release | `release-preserves-state` |
 | Cleanup resets the decoded count | length 0, cap 1, LF, flush 1, release | `release-preserves-state` |
+| Literal adapter repeats LF after CR | bytes 13, 10 | `decode` / `conform.output` |
 | Escaped close ends a string | backslash, right parenthesis | `escaped-depth` |
 | Font operand leaks | name, number, `Tf` | `consume-all` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |

@@ -10,6 +10,8 @@ The [byte benchmarks](features/byte_class.blood) time each predicate separately 
 
 [`bench_boundaries`](features/boundaries.blood) scans `BT/F1 18 Tf% choose a font\r\nET` through EOF. Throughput counts all 30 decoded bytes once, including the comment and CRLF. The timed loop checks the final cursor and a checksum of all six ranges and their kinds. Run it alone with `blood --frozen bench -k bench_boundaries`. It measures outer scanning without literal or operator handling.
 
+[`bench_literal`](features/literal.blood) decodes one 23-byte literal with nested parentheses, an escaped close, three-digit and short octal escapes, a continuation and an unescaped CRLF. Throughput counts source bytes including both outer delimiters. Each iteration reuses a 12-byte output buffer and checks the exclusive end, count and every decoded byte. It excludes scanning and operator processing.
+
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
 
 The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.

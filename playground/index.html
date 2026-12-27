@@ -146,6 +146,7 @@
           <select id="examples" aria-label="Input sample">
             <option value="hello">Hello, Blood!</option>
             <option value="adjacent">Adjacent delimiters</option>
+            <option value="literal">Literal with CRLF</option>
             <option value="space">Whitespace traps</option>
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
@@ -217,6 +218,11 @@
           </div>
         </div>
         <p id="noByte" hidden>Select a byte to inspect it.</p>
+        <section id="literal" aria-live="polite" hidden>
+          <h3>Literal string</h3>
+          <p id="literalSpan"></p>
+          <code id="literalBytes"></code>
+        </section>
       </aside>
 
     </div>

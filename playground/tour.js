@@ -17,7 +17,7 @@ const steps = [
   ["Reading numbers", "Move to the starting point",
     "Td moves the text position. Starting at the bottom left, go 72 points right and 720 points up. That puts the greeting near the top of the page.", [4, 5, 6]],
   ["Reading a string", "Keep the space",
-    "Parentheses wrap a string. The space after the comma belongs to the greeting. Visceral keeps the whole string together as one token.", [7]],
+    "The parentheses mark the edges of the string. Visceral removes them and keeps the space after the comma. Here we can read the decoded bytes as ASCII.", [7]],
   ["Reading the command", "Show the greeting",
     "The string gives the viewer the text. Tj is the command to show it, using the font, size and position we just saw.", [7, 8]],
   ["Closing the text", "Finish the text block",
@@ -25,7 +25,7 @@ const steps = [
   ["The result", "Ten tokens, five commands",
     "Visceral found the tokens. A viewer uses the commands they form to draw the page. Try timing this same tokenization in two languages.", []],
 ];
-let tokens, tokenMarks, byteClasses;
+let tokens, tokenMarks, byteClasses, greeting;
 let step = 0, timer;
 
 function element(tag, cls, value) {
@@ -48,7 +48,7 @@ function readTokens(marks, text = sourceText) {
   return items;
 }
 
-function setupLesson(marks, classes) {
+function setupLesson(marks, classes, decoded) {
   tokenMarks = marks;
   tokens = readTokens(marks);
   byteClasses = classes;
@@ -57,6 +57,12 @@ function setupLesson(marks, classes) {
       tokens.map(t => t.kind).join("") !== "wniwiiwsww" || classes.length !== stream.length) {
     throw new Error("Unexpected tokens. Review the lesson for this sample.");
   }
+  if (!decoded || decoded.end !== tokens[7].start + tokens[7].text.length ||
+      decoded.written !== decoded.preview.length ||
+      String.fromCharCode(...decoded.preview) !== tokens[7].text.slice(1, -1)) {
+    throw new Error("Unexpected literal value in the greeting.");
+  }
+  greeting = decoded;
   $("byteCount").textContent = stream.length + " bytes";
   $("download").href = URL.createObjectURL(new Blob([decode(samples.file)], { type: "application/pdf" }));
   steps.forEach(([,title], i) => {
@@ -133,11 +139,12 @@ function diagram(active) {
     for (const char of tokens[0].text) chip(char, "Byte", "regular");
     arrow();
     chip(tokens[0].text, "One token", "w");
+  } else if (step === 6) {
+    chip(String.fromCharCode(...greeting.preview), greeting.written + " decoded bytes", "s");
   } else {
     const roles = {
       4: ["Font name", "Size", "Set font"],
       5: ["Right", "Up", "Move"],
-      6: ["One string token"],
       7: ["Text", "Show"],
       8: ["End text"],
     }[step];

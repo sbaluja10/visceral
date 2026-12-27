@@ -1,5 +1,6 @@
 """Exercise the generated file in an offline browser. Run with make test-playground."""
 
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -76,6 +77,39 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("losslessly")
         expect(self.get("#hex")).to_have_attribute("aria-pressed", "true")
 
+    def test_literal_source_and_decoded_bytes(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "literal")
+        expect(self.get("#literalSpan")).to_have_text("Source [0, 6) · 3 decoded bytes")
+        expect(self.get("#literalBytes")).to_have_text("58 0A 59")
+        expect(self.get(".inLiteral")).to_have_count(6)
+        expect(self.get('[data-index="5"].inLiteral')).to_have_text(")29")
+        self.page.click('[data-index="6"]')
+        expect(self.get("#literal")).to_be_hidden()
+        expect(self.get(".inLiteral")).to_have_count(0)
+
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text())
+        for case in cases:
+            if case["clause"] != "7.3.4.2":
+                continue
+            with self.subTest(case=case["id"]):
+                source = b"q " + case["stream"].encode("latin-1")
+                expected = bytes.fromhex(case["expect"][0][1][0]["bytes"])
+                self.page.fill("#source", source.hex(" "))
+                self.page.click('[data-index="2"]')
+                expect(self.get("#literalBytes")).to_have_text(expected.hex(" ").upper())
+                expect(self.get("#literalSpan")).to_contain_text(f"Source [2, {source.index(b' Tj')})")
+
+        for raw, result in [(b"(\\7X\\777)Tj", "07 58 FF"), (b"(\x00\xff)", "00 FF"), (b"()", "")]:
+            self.page.fill("#source", raw.hex(" "))
+            self.page.click('[data-index="0"]')
+            expect(self.get("#literalSpan")).to_contain_text("Source [0,")
+            expect(self.get("#literalBytes")).to_have_text(result)
+        self.page.fill("#source", "28 41 5C 29")
+        self.page.click('[data-index="0"]')
+        expect(self.get("#literalSpan")).to_have_text("Unfinished string starting at byte 0.")
+        expect(self.get("#literalBytes")).to_be_empty()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")
@@ -123,6 +157,8 @@ class PlaygroundTests(unittest.TestCase):
                 expect(self.get(".lit")).to_have_text(["/F1", "18", "Tf"])
             if index == 6:
                 expect(self.get(".lit")).to_have_text(["(Hello, Blood!)"])
+                expect(self.get("#focus b")).to_have_text("Hello, Blood!")
+                expect(self.get("#focus small")).to_have_text("13 decoded bytes")
         expect(self.get("#playText")).to_have_text("Replay")
         expect(self.get("#nextStep")).to_be_disabled()
         self.page.click("#play")

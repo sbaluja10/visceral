@@ -87,6 +87,10 @@ textarea::selection { background: #ffe2bd }
 .cell:hover { border-color: currentColor }
 .cell[aria-pressed=true] { color: white; background: var(--color); border-color: var(--color); box-shadow: 0 0 0 2px white, 0 0 0 3.5px var(--color) }
 .cell[aria-pressed=true] small { color: white }
+.cell.inLiteral { border-bottom: 3px solid var(--red) }
+#literal { padding: 16px 20px; border-top: 1px solid var(--line) }
+#literal p { margin: 6px 0; color: var(--muted) }
+#literalBytes { font: 14px/1.6 var(--mono) }
 #pages { border-top: 1px solid var(--line); justify-content: space-between; padding: 11px 16px; flex-wrap: wrap; font-size: 12px }
 #pages button, #file button { font-size: 12px; height: 30px; padding: 0 9px }
 #offset { width: 87px; border: 1px solid var(--line); border-radius: 5px; padding: 5px; font-family: var(--mono) }

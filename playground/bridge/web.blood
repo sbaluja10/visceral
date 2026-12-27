@@ -27,3 +27,12 @@ pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
     }
     input.len().to_u32()
 }
+
+// The inspector supplies an editor buffer and selects an opening '('.
+// Pack the two wasm32 offsets in one result. Zero means no complete value.
+@export("literal")
+pub fn literal(input: [u8], mut output: [u8], start: u32) -> u64 {
+    let result = try visceral.literals.read(input, start.to_u64(), mut output)
+    let .Ok(value) = result else { return 0 }
+    (value.end << 32) | value.written
+}

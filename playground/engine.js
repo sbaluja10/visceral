@@ -71,7 +71,7 @@ function buffers(bytes, copies, js) {
   const output = new Uint8Array(memory, p + n, n);
   for (let i = 0; i < n; i += width) input.set(bytes, i);
   return {
-    output,
+    input, output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
     release() { if (!js) api.blood_free(p, n * 2); },
@@ -83,6 +83,24 @@ function read(bytes, tokens = false) {
   try {
     if (!(tokens ? batch.scan() : batch.classify())) throw new Error("Unsupported input.");
     return batch.output.slice();
+  } finally {
+    batch.release();
+  }
+}
+
+// The output buffer is as large as the source, so a valid opener can
+// only fail if the string is unfinished. Copy the preview before release.
+function readLiteral(bytes, start) {
+  if (bytes[start] !== 40) throw new Error("Select an opening parenthesis.");
+  const batch = buffers(bytes, 1, false);
+  try {
+    const n = bytes.length;
+    const packed = api.literal(batch.input.byteOffset, n, batch.output.byteOffset, n, start);
+    if (!packed) return null;
+    const end = Number(packed >> 32n), written = Number(packed & 0xffffffffn);
+    if (end > n || end < start + 2 || bytes[end - 1] !== 41 || written > end - start - 2)
+      throw new Error("Invalid literal bounds.");
+    return { end, written, preview: batch.output.slice(0, Math.min(48, written)) };
   } finally {
     batch.release();
   }
@@ -134,7 +152,10 @@ self.onmessage = async ({ data }) => {
       const other = new Uint8Array(bytes.length);
       if (!scanJS(bytes, other, bytes.length)) throw new Error("Reference rejected the example.");
       checkEqual(marks, other);
-      self.postMessage({ action, marks, classes: read(bytes) });
+      const greeting = readLiteral(bytes, marks.indexOf(115)); // First 's' mark in the lesson.
+      self.postMessage({ action, marks, classes: read(bytes), greeting });
+    } else if (action === "literal") {
+      self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });
     } else if (action === "prepare") {
       prepare(data);
     } else if (action === "go") {
@@ -147,6 +168,6 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ action, id, result }, [result.buffer]);
     }
   } catch (error) {
-    self.postMessage({ action, id, error: error.message });
+    self.postMessage({ action, id, start: data.start, error: error.message });
   }
 };

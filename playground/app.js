@@ -13,7 +13,7 @@ const descriptions = {
   13: ["CR", "Carriage return", "CR is whitespace. A later tokenizer can pair it with LF as a single line ending."],
   32: ["␣", "Space", "In outer syntax a space separates tokens. Inside a literal string it can be data."],
   37: ["%", "Percent sign", "In outer syntax this starts a comment. In a literal string it can be part of the text."],
-  40: ["(", "Opening parenthesis", "This delimiter can open a literal string. Matching its closing parenthesis is a later step."],
+  40: ["(", "Opening parenthesis", "This delimiter can open a literal string. Balanced parentheses inside it are part of the value."],
   41: [")", "Closing parenthesis", "An unescaped closing parenthesis can end a literal string."],
   47: ["/", "Forward slash", "A slash introduces a PDF name. For example, /F1 can refer to a font."],
   60: ["<", "Left angle bracket", "One opens a hexadecimal string. Two can open a dictionary."],
@@ -84,8 +84,12 @@ function paint(focus = false) {
   }
   $("cells").replaceChildren(cells);
   highlight.replaceChildren();
+  $("literal").hidden = true;
   if (!size) return;
   const b = bytes[at], label = names[labels[at]];
+  if (b === 40 && !$("editor").hidden && mode === "explore") {
+    engine.postMessage({ id: revision, action: "literal", bytes, start: at });
+  }
   if (!$("editor").hidden && mode === "explore") markSource(label);
   const [symbol, title, detail] = describe(b);
   $("loupe").className = label.toLowerCase();
@@ -127,7 +131,7 @@ function handleMessage({ data }) {
   if (data.action === "init") {
     if (data.error) return engineError(data.error);
     try {
-      setupLesson(data.marks, data.classes);
+      setupLesson(data.marks, data.classes, data.greeting);
     } catch (err) { return engineError(err.message); }
     ready = true;
     $("status").textContent = "Wasm ready";
@@ -136,6 +140,24 @@ function handleMessage({ data }) {
     return;
   }
   if (data.id !== revision) return;
+  if (data.action === "literal") {
+    if (at !== data.start) return;
+    const value = data.result;
+    $("literalSpan").textContent = data.error || (value
+      ? "Source [" + at + ", " + value.end + ") · " + value.written + " decoded " +
+        (value.written === 1 ? "byte" : "bytes")
+      : "Unfinished string starting at byte " + at + ".");
+    $("literalBytes").textContent = value
+      ? Array.from(value.preview, hexByte).join(" ") + (value.written > value.preview.length ? " …" : "")
+      : "";
+    if (value) {
+      for (const cell of $("cells").children) {
+        if (+cell.dataset.index >= at && +cell.dataset.index < value.end) cell.classList.add("inLiteral");
+      }
+    }
+    $("literal").hidden = false;
+    return;
+  }
   if (data.error) return error(data.error);
   labels = data.result;
   const counts = [0, 0, 0, 0];

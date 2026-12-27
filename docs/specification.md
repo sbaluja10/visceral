@@ -8,7 +8,7 @@
 | 7.2.2, 7.3.3–5, [plain tokens](#plain-tokens) | [Greeting, adjacent delimiters, binary separators and rejected inputs](../tests/specification/plain_tests.blood) | Plain token grammar | [Transition and EOF checks](../tests/verification/plain_refinement_tests.blood) |
 | 7.2.2–3 Token boundaries and comments | [Separators, adjacency, binary data, literal handoff, truncation](../tests/specification/boundary_tests.blood) | Lexical boundaries | [Proved for the scanner step](../tests/verification/README.md#scanner-refinement). [Replays and fuzzing](../tests/fuzz/boundary_tests.blood) check ranges. |
 | 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
-| 7.3.4.2 Literal strings | Nested, escaped, continued, octal, [unescaped CRLF](../tests/specification/literal_tests.blood), operator as data | Literal strings | Pending |
+| 7.3.4.2 Literal strings | [Nested, escaped, binary, CRLF, continued and octal](../tests/specification/literal_tests.blood) | [Literal strings](../tests/verification/README.md#literal-strings) | [Byte and EOF transitions at depths 1–3](../tests/verification/README.md#literal-refinement) |
 | 7.3.4.3 Hex strings | Odd trailing nibble | Outside current models | Pending |
 | 7.3.5 Names | Escaped character in a font name | Only an operand category | Pending |
 | 7.3.6 Arrays | Mixed `TJ` elements | Prevalidated array only | Pending |
@@ -60,9 +60,38 @@ The scanner skips the six whitespace bytes and comments. In `q%ignore this\rQ`, 
 
 The caller must take over after an opening parenthesis and resume after the matching close. Otherwise an outer scan would treat the percent sign in `(50% off)` as a comment. Do not run this scanner over arbitrary file, image, stream or string data. It does not validate objects, decode literals or interpret operators.
 
-The three new [synthetic fragments](../tests/specification/content.json) (`comment-touching-word`, `comment-at-eof` and `two-percent-signs`) were written for Visceral and may be redistributed with the project. [The Play example](../examples/boundaries.blood) records the real scanner ranges for the last fragment, checks the known literal bytes and advances the caller past them. It runs independently of [the playground](../playground/README.md).
+The three new [synthetic fragments](../tests/specification/content.json) (`comment-touching-word`, `comment-at-eof` and `two-percent-signs`) were written for Visceral and may be redistributed with the project. [The Play example](../examples/boundaries.blood) records the real scanner ranges for the last fragment, decodes the literal and resumes scanning at the returned offset. It runs independently of [the playground](../playground/README.md).
 
 To check playback offline with Chrome installed, run `make boundary-demo` and then `uv run --no-project --with playwright==1.66.1 python examples/test_boundaries.py`. The browser check is separate from CI.
+
+## Literal strings
+
+Pass the opening parenthesis offset to [`visceral.literals.read(input, start, mut output)`](../src/literal.blood).
+When [the scanner](#token-boundaries-and-comments) returns `(`, use the delimiter’s `start`. On success,
+`output[0..written]` contains the raw decoded bytes. Resume at `end`, the exclusive absolute source offset.
+In `BT(a(b)c)Tj` the call at 2 writes `a(b)c` and returns 9, the position of `T`. No font decoding occurs.
+
+Unescaped inner parentheses balance and remain data. Backslash quotes parentheses and backslash,
+maps `\n \r \t \b \f` according to Table 3 and otherwise leaves an unknown escaped byte unchanged.
+An octal escape consumes one to three digits and keeps the low eight bits. Thus `\7778` gives `ff 38`.
+CR, LF and CRLF each become one LF, or disappear after a backslash.
+
+| Failure | First condition encountered |
+| --- | --- |
+| `Malformed` | The offset is outside the slice or the byte there is not `(`. No trivia is skipped. |
+| `Unfinished` | The input ends before the matching close, including during an escape. |
+| `OutputTooSmall` | The next decoded byte would exceed the supplied buffer. |
+
+Discard the result on failure. The reader clears any prefix it wrote. It uses a single pass and constant
+extra space. The nesting counter is a `u64`, so a single input slice cannot overflow it. The
+[finite model](../tests/verification/README.md#literal-refinement) sets a separate depth limit of three.
+
+For fragmented input, initialize `visceral.literals.State {}` after consuming the opener.
+Call `step(mut state, .Some(b))` for each additional byte, appending `prefix` then `byte` when present.
+A short octal escape followed by an ordinary byte can produce both. Keep the state at a chunk boundary.
+Only final EOF uses `.None`. Stop on `Closed` and discard accumulated bytes on `Unfinished` or `TooDeep`.
+The [split tests](../tests/specification/literal_tests.blood) and [generated strings](../tests/fuzz/literal_tests.blood)
+exercise the caller and buffer contract separately from the step proof.
 
 ## Numeric objects
 
@@ -99,7 +128,7 @@ The optional [offline Chrome check](../examples/test_numbers.py) runs separately
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 17 streams. Sixteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
+The [reference suite](../tests/differential/reference.py) checks 17 streams. Sixteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 
 The `numeric-objects` stream is a hand-written synthetic drawing fragment using the numeric spellings from §7.3.3 examples 1 and 2. It contains no copied PDF pages or assets and may be redistributed with the tests. The JSON comparison distinguishes `4.0` from `4`. The [Blood cases](../tests/specification/number_tests.blood) separately check precision and range beyond this example, all 256 possible bytes before and after `7`, and the two example formats that §7.3.3 excludes. [Generated cases](../tests/fuzz/number_tests.blood) vary the sign, decimal point and zero padding, append a forbidden suffix and probe both signed limits with 19 and 20 digits.
 

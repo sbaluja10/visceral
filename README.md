@@ -23,8 +23,8 @@ BT/F1 18 Tf% choose a font
 ```
 
 The slash ends `BT` even without a space. The first `%` starts a comment that disappears at the line break.
-The second belongs to the text. At `(`, the scanner hands control to the caller, which steps over this
-[known string](docs/specification.md#token-boundaries-and-comments). General string decoding is still ahead.
+The second belongs to the text. At `(`, the caller passes the opening offset to the
+[literal string reader](docs/specification.md#literal-strings). It returns `50% off` as bytes and the offset just after `)`.
 
 ## Try a decimal point
 
@@ -72,14 +72,14 @@ make ci PYTHON=.venv/bin/python
 
 | Check | What passing means |
 | --- | --- |
-| `make test` | Blood checks, lint, all 256 byte classifications, token boundaries, plain tokens, numeric values and errors, both walkthroughs, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
-| `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges, plain tokens, numeric values and decoder limits. |
+| `make test` | Blood checks, lint, all 256 byte classifications, token boundaries, plain tokens, literal strings, numeric values and errors, both walkthroughs, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
+| `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges, plain tokens, literal strings, numeric values and decoder limits. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
 | `make reference` | Checks 17 examples, both PDFs, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Seven finite models satisfy their properties. The classifiers, scanner step and plain token transitions match their models. The number reader agrees with its model on 9,331 short tokens. Independent checks cover termination, 14,928 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Seven finite models satisfy their properties. The classifiers, scanner step, literal string and plain token transitions match their models. The number reader agrees with its model on 9,331 short tokens. Independent checks cover termination, 14,928 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, token boundaries, plain tokens, number reading and the Blood zlib decoder. Whole-parser timings are pending. |
+| `make bench` | Measures byte classification, token boundaries, plain tokens, literal decoding, number reading and the Blood zlib decoder. Whole-parser timings are pending. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.
