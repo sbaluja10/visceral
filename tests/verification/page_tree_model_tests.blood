@@ -1,0 +1,103 @@
+namespace visceral.proofs
+
+// §§7.7.2–3. A root with a branch containing A and a sibling B. Model
+// the entire request atomically, by ancestor paths, without a DFS stack.
+@derive(Copy, Eq, Hash, Show)
+pub enum Defect { Sound, RootCount, BranchCount, Duplicate, Cycle, TooDeep }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct TreeInput {
+    pub defect: Defect = .Sound,
+    pub reverse: bool = false,
+    pub root: bool = false,
+    pub branch: bool = false,
+    pub leaf: bool = false,
+    pub stream: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub enum TreeAction { Walk(TreeInput), Idle }
+
+@derive(Copy, Eq, Hash)
+pub struct Leaf { pub a: bool, pub degrees: i64, pub stream: bool }
+
+@derive(Copy, Eq, Hash)
+pub enum TreeOutput { Pair(Leaf, Leaf), Count, Repeat, Depth }
+
+@derive(Copy, Eq, Hash)
+pub enum TreeState { Ready, Done(TreeInput, TreeOutput) }
+
+@derive(Copy)
+pub struct PageTrees { pub leak: bool = false }
+
+priv fn trees(mut out: Vec<TreeAction>) {
+    for defect in [Defect.Sound, .RootCount, .BranchCount, .Duplicate, .Cycle, .TooDeep] {
+        for mask in 0u64..32u64 {
+            out.push(.Walk(.{ defect, reverse: mask & 1 != 0, root: mask & 2 != 0,
+                             branch: mask & 4 != 0, leaf: mask & 8 != 0, stream: mask & 16 != 0 }))
+        }
+    }
+}
+
+priv fn tree_answer(m: PageTrees, t: TreeInput) -> TreeOutput {
+    match t.defect {
+        .RootCount | .BranchCount => return .Count,
+        .Duplicate | .Cycle => return .Repeat,
+        .TooDeep => return .Depth,
+        .Sound => {},
+    }
+    let inherited = if t.root { 90i64 } else { 0i64 }
+    let inner = if t.branch { -90i64 } else { inherited }
+    let a = Leaf { a: true, degrees: if t.leaf { 0 } else { inner }, stream: t.stream }
+    let b = Leaf { a: false, degrees: if m.leak { inner } else { inherited }, stream: false }
+    if t.reverse { .Pair(b, a) } else { .Pair(a, b) }
+}
+
+impl verify.Model<TreeState, TreeAction> for PageTrees {
+    fn init(_m: Self, mut out: Vec<TreeState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: TreeState, mut out: Vec<TreeAction>) {
+        if s == .Ready { trees(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: TreeState, a: TreeAction) -> Option<TreeState> {
+        if a is .Walk(t) { return .Some(.Done(t, tree_answer(m, t))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: TreeState, mut broken: Vec<verify.FailureId>) {
+        let .Done(t, answer) = s else { return }
+        obligation((answer == .Count) == (t.defect is .BranchCount | .RootCount), "leaf-count", mut broken)
+        obligation((answer == .Repeat) == (t.defect is .Duplicate | .Cycle), "unique-nodes", mut broken)
+        obligation((answer == .Depth) == (t.defect == .TooDeep), "depth-limit", mut broken)
+        if answer is .Pair(x, y) {
+            obligation(t.defect == .Sound && x.a != y.a && y.a == t.reverse, "kids-order", mut broken)
+            for item in [x, y] {
+                let expected = if item.a && t.leaf { 0i64 } else if item.a && t.branch { -90i64 }
+                               else if t.root { 90i64 } else { 0i64 }
+                obligation(item.degrees == expected, "nearest-rotation", mut broken)
+                obligation(item.stream == (item.a && t.stream), "local-contents", mut broken)
+            }
+        }
+    }
+}
+
+impl verify.Temporal<TreeState, TreeAction, Goal, Law> for PageTrees {
+    fn holds(_m: Self, _p: Goal, s: TreeState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model page tree" {
+    provide { std.sys.Host } {
+        verify_model<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {})
+        let sp = verify.spec<PageTrees, TreeState, TreeAction>(PageTrees { leak: true })
+        let bad = sp.try_explore(name: "leak-rotation", deadlock: true, max_states: .Some(50000))
+        witness("leak-rotation", bad.verdict)
+        verify.breaks("leak-rotation", bad.verdict, op: .Some("nearest-rotation"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("leak-rotation")
+            assert steps == [TreeAction.Walk(.{ branch: true })]
+        } else { assert false }
+    }
+}

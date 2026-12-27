@@ -1,0 +1,73 @@
+namespace visceral.tests
+
+priv fn hex_code(mut data: std.bytes.Bytes, value: u64, width: u64) {
+    data.push_byte('<')
+    data.push_hex(value, width * 2, .Lower)
+    data.push_byte('>')
+}
+
+// Generate a whole map from a known list of scalars. Compare all three
+// spellings of the same function on every code, plus neighbours and a
+// changed byte. Build UTF-16 by encoding scalars, independently of decode.
+test "ToUnicode equivalent declarations and arbitrary damage" (seed: u64, mut t: std.Tape) {
+    let width = 1 + t.pick(4)
+    let prefix = 0u64
+    for _ in 1u64..width { prefix = prefix * 256 + t.pick(256) }
+    let size = 1 + t.pick(12)
+    let first = prefix * 256 + 1 + t.pick(255 - size)
+    let page = t.pick(4352)
+    if page >= 216 && page <= 223 { page = 0 }
+    let base = page * 256 + t.pick(257 - size)
+    let gap = if t.pick(2) == 0 { " " } else { "%skip\r\n\t" }
+    let split = 1 + t.pick(size)
+    for form in 0u64..3 {
+        let data = std.bytes.Bytes.new()
+        data.push_str("begincmap${gap}1 begincodespacerange")
+        hex_code(mut data, prefix * 256, width)
+        hex_code(mut data, prefix * 256 + 255, width)
+        data.push_str("endcodespacerange$gap")
+        let start = 0u64
+        while start < size {
+            let end = if start == 0 { split } else { size }
+            if form == 0 { data.push_str("${end - start} beginbfchar$gap") }
+            else {
+                data.push_str("1 beginbfrange$gap")
+                hex_code(mut data, first + start, width)
+                hex_code(mut data, first + end - 1, width)
+                if form == 2 { data.push_byte('[') }
+            }
+            for i in start..end {
+                if form == 0 { hex_code(mut data, first + i, width) }
+                let u = base + i
+                if u < 65536 { hex_code(mut data, u, 2) }
+                else {
+                    let high = 0xd800 + (u - 65536) / 1024
+                    let low = 0xdc00 + u % 1024
+                    hex_code(mut data, high * 65536 + low, 4)
+                }
+                if form == 1 { break }
+                data.push_str(gap)
+            }
+            if form == 2 { data.push_byte(']') }
+            data.push_str(if form == 0 { "endbfchar " } else { "endbfrange " })
+            start = end
+        }
+        data.push_str("endcmap")
+        let map = visceral.tounicode.read(data)?
+        assert map.end == data.len()
+        for value in (first - 1)..=(first + size) {
+            let code = std.bytes.Bytes.new()
+            code.push_u32_be(value.to_u32())
+            let result = visceral.tounicode.lookup(map, code.view_of()[(4 - width)..4])
+            if value < first || value >= first + size { assert result == .Unmapped }
+            else if result is .Mapped { scalars, start, end } {
+                assert scalars == [(base + (value - first)).to_u32()]
+                assert start < end && end <= data.len()
+            } else { assert false }
+        }
+        let damaged = std.bytes.Bytes.into_vec(move data)
+        damaged[t.pick(damaged.len())] = t.pick(256).to_u8()
+        let parsed = try visceral.tounicode.read(damaged)
+        if parsed is .Ok(other) { assert other.end == damaged.len() }
+    }
+}

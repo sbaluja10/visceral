@@ -34,6 +34,7 @@ def build_wasm():
         target = Path(directory)
         shutil.copytree(HERE / "bridge", target, dirs_exist_ok=True)
         shutil.copytree(ROOT / "src", target / "src")
+        shutil.copyfile(ROOT / "examples/page_tree.blood", target / "src/page_tree_example.blood")
         subprocess.run(
             ["blood", "build", "visceral", "--target", "wasm32-unknown-unknown",
              "--emit", "cdylib", "--release", "-o", "visceral.wasm"],
@@ -77,13 +78,17 @@ def samples():
         "escapedFont": encode(inputs["escaped-font-name"]),
         "tj": encode(inputs["mixed-text-array"]),
         "signed": encode(inputs["signed-and-decimal-numbers"]),
+        "ascii85": encode(next(c["encoded"] for c in cases if c["id"] == "ascii85").encode("ascii")),
+        "tounicode": encode(inputs["tounicode"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "literal": encode(inputs["unescaped-crlf"]),
         "hexString": encode(inputs["odd-hex-digit-padded-on-right"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),
+        "objects": encode(b"<</Parts[4 9 2 R<</Flag true>>]>>"),
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
         "flate": encode((ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()),
+        "pageTree": encode((ROOT / "tests/specification/page_tree.txt").read_bytes()),
     }
 
 
@@ -96,6 +101,8 @@ def main():
         "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
         "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
+        "CMAP": (HERE / "tounicode.js").read_text(encoding="utf-8"),
+        "PAGE_TREE": (HERE / "page_tree.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
         "RACE": (HERE / "race.js").read_text(encoding="utf-8"),
         "WASM": encode(wasm),

@@ -1,0 +1,129 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct TreeDomain {}
+
+impl verify.Model<Ready, TreeAction> for TreeDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<TreeAction>) { trees(mut out) }
+    fn step(_m: Self, s: Ready, a: TreeAction) -> Option<Ready> {
+        if a is .Walk(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<TreeAction> for TreeDomain {
+    fn action_name(_m: Self, _a: TreeAction) -> str { "walk-pages" }
+}
+
+priv fn turn(present: bool, degrees: i64) -> Option<visceral.pages.Rotation> {
+    if present { .Some(.{ degrees }) } else { .None }
+}
+
+impl visceral.pages.Resolver for TreeInput {
+    fn resolve(mut t: Self, id: visceral.pages.Ref, _budget: visceral.pages.Budget)
+            -> visceral.pages.Node fails { visceral.pages.Error } {
+        let root = visceral.pages.Ref { number: 5 }
+        let branch = visceral.pages.Ref { number: 1 }
+        let a = visceral.pages.Ref { number: 8, generation: 1 }
+        let b = visceral.pages.Ref { number: 4 }
+        if id == root {
+            let kids: Vec<visceral.pages.Ref> = if t.reverse { [b, branch] } else { [branch, b] }
+            if t.defect == .Duplicate { kids.push(b) }
+            let count = if t.defect == .RootCount { 1i64 } else { 2i64 }
+            return .{ id, kind: .Pages { kids, count }, attrs: .{
+                rotate: turn(t.root, 90), resources: .Some(.Inline),
+                media_box: .Some(.{ corners: [.Integer(0), .Integer(0), .Integer(80), .Integer(40)] }),
+            } }
+        }
+        if id == branch {
+            let child = if t.defect == .Cycle { root } else { a }
+            let count = if t.defect == .BranchCount { 2i64 } else { 1i64 }
+            return .{ id, parent: .Some(root), kind: .Pages { kids: [child], count },
+                      attrs: .{ rotate: turn(t.branch, -90) } }
+        }
+        if id == a {
+            let streams: visceral.pages.Contents = if t.stream { .Stream(.{ number: 12 }) } else { .Absent }
+            return .{ id, parent: .Some(branch), kind: .Page(streams), attrs: .{ rotate: turn(t.leaf, 0) } }
+        }
+        if id == b { return .{ id, parent: .Some(root), kind: .Page(.Absent) } }
+        fail .Missing
+    }
+}
+
+@derive(Copy)
+pub struct TreeReader {
+    pub output: Option<TreeOutput> = .None,
+    pub swap: bool = false,
+}
+
+priv fn observed_leaf(page: visceral.pages.Page) -> Option<Leaf> {
+    let a = page.id == visceral.pages.Ref { number: 8, generation: 1 }
+    if !a && page.id != (visceral.pages.Ref { number: 4 }) { return .None }
+    let stream = page.contents == .Stream(.{ number: 12 })
+    if !stream && page.contents != .Absent { return .None }
+    .Some(.{ a, stream, degrees: page.degrees() })
+}
+
+impl verify.Sut<Ready, TreeAction> for TreeReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, action: TreeAction) fails { verify.Refused } {
+        let .Walk(t) = action else { fail verify.Refused {} }
+        let graph = t
+        let depth = if t.defect == .TooDeep { 2u64 } else { 3u64 }
+        let actual = try visceral.pages.walk(.{ number: 5 }, mut graph, .{ depth })
+        sut.output = .None
+        match actual {
+            .Err(.Count) => sut.output = .Some(.Count),
+            .Err(.Repeat) => sut.output = .Some(.Repeat),
+            .Err(.DepthLimit) => sut.output = .Some(.Depth),
+            .Ok(pages) if pages.len() == 2 => {
+                let .Some(x) = observed_leaf(pages[0]) else { return }
+                let .Some(y) = observed_leaf(pages[1]) else { return }
+                sut.output = .Some(if sut.swap { TreeOutput.Pair(y, x) } else { TreeOutput.Pair(x, y) })
+            },
+            _ => {},
+        }
+    }
+}
+
+impl verify.Snapshot<Ready> for TreeReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_tree(_s: Ready, a: TreeAction, sut: TreeReader) -> bool {
+    let .Walk(t) = a else { return false }
+    sut.output == .Some(tree_answer(PageTrees {}, t))
+}
+
+@tag("verification")
+test "refinement page tree" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<TreeDomain, Ready, TreeAction>(TreeDomain {})
+        let walk = sp.try_explore(name: "page-tree", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = TreeReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "page-tree" },
+                                      { state: Ready => state }, matches_tree)
+        witness("page-tree", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 192
+            std.sys.Stdio.eprintln("REFINEMENT page-tree states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = TreeReader { swap: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "swap-pages" },
+                                    { state: Ready => state }, matches_tree)
+        witness("swap-pages", bad)
+        verify.breaks("swap-pages", bad, op: .Some("walk-pages"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("swap-pages")
+            assert steps == [TreeAction.Walk(.{})] && stutters.len() == 0
+        } else { assert false }
+    }
+}

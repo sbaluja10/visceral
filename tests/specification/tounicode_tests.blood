@@ -1,0 +1,175 @@
+namespace visceral.tests
+
+// Original, redistributable §9.10.3 CMap. Supply the entire decoded stream.
+test "ToUnicode reads a decoded map" {
+    let input = "begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n<0007> <D83DDE80>\nendbfchar\n2 beginbfrange\n<0021> <0023> <03B1>\n<0040> <0041> [<0915> <00650301>]\nendbfrange\nendcmap\n"
+    let map = visceral.tounicode.read(input)?
+    assert map.end == 195
+    let result = visceral.tounicode.lookup(map, b"\x00\x22")
+    std.test.assert_eq("0022 => $result", result, .Mapped { scalars: [946], start: 121, end: 141 })
+    assert visceral.tounicode.lookup(map, b"\x00\x07") is .Mapped { scalars: rocket, .. } && rocket == [128640u32]
+    assert visceral.tounicode.lookup(map, b"\x00A") is .Mapped { scalars: acute, .. } && acute == [101u32, 769u32]
+    assert visceral.tounicode.lookup(map, b"\x00B") == .Unmapped
+    assert visceral.tounicode.lookup(map, b"A") == .OutsideCodespace
+}
+
+priv fn rejected(data: [u8], reason: visceral.tounicode.Error) needs { std.test.Asserts } {
+    let parsed = try visceral.tounicode.read(data)
+    if parsed is .Err(e) { std.test.assert_eq("ToUnicode error", e, reason) }
+    else { assert false }
+}
+
+priv fn hit(map: visceral.tounicode.CMap, code: [u8], want: Vec<u32>) needs { std.test.Asserts } {
+    let result = visceral.tounicode.lookup(map, code)
+    if result is .Mapped { scalars, .. } { std.test.assert_eq("Unicode sequence", scalars, want) }
+    else { assert false }
+}
+
+test "ToUnicode preserves widths across blocks and treats metadata as data" {
+    let input = r#"%!PS
+/CIDInit/ProcSet findresource begin 17 dict begin
+begincmap /CIDSystemInfo <</Registry (x\) (y))/Ordering (usecmap endcmap)/Supplement 0>> def
+/CMapName/Whatever def /CMapType 2 def /WMode 1 def
+2 begincodespacerange <20><7f><00 20><00 70> endcodespacerange
+2 begincodespacerange <814020><824170><ff000000><ffffffff> endcodespacerange
+1 beginbfchar <002a><0 6 2 8> endbfchar
+1 beginbfrange <fffffffe><ffffffff><0041D83DDEFE> endbfrange
+1 beginbfchar% endbfchar
+<2A><0000FEFF> endbfchar
+1 beginbfrange<824029><82402a>[<d800dc00>% next
+<dbffDFFF0308>]endbfrange
+endcmap CMapName currentdict /CMap defineresource pop end end % trailing"#
+    let map = visceral.tounicode.read(input)?
+    assert map.end == input.len()
+    hit(map, b"*", [0, 0xfeff])
+    hit(map, b"\x00*", [0x628])
+    hit(map, b"\x82@)", [65536])
+    hit(map, b"\x82@*", [0x10ffff, 0x308])
+    hit(map, b"\xff\xff\xff\xff", [65, 0x1f6ff])
+    hit(map, b"\xff\xff\xff\xfe", [65, 0x1f6fe])
+    assert visceral.tounicode.lookup(map, b"\x81\x42*") == .OutsideCodespace
+    assert visceral.tounicode.lookup(map, b"\x81@*") == .Unmapped
+    assert visceral.tounicode.lookup(map, b"") == .OutsideCodespace
+    assert visceral.tounicode.lookup(map, b"abcde") == .OutsideCodespace
+}
+
+test "ToUnicode exact counts and one complete declarative stream" {
+    let head = "begincmap 1 begincodespacerange<00><ff>endcodespacerange "
+    let good = "1 beginbfchar<0a><0041>endbfchar "
+    for body in ["0 beginbfchar endbfchar", "-1 beginbfchar <10><0020>endbfchar",
+                 "2 beginbfchar<01><0001>endbfchar", "1 beginbfchar<10><0000><11><0000>endbfchar",
+                 "1 beginbfchar<10><0000>endbfrange", "1 beginbfchar<10><z000>endbfchar",
+                 "1 beginbfrange<10><11>[<0061>]endbfrange",
+                 "1 beginbfrange<10><10>[<1234><1235>]endbfrange",
+                 "1 beginbfrange<10><10>[<1234>endbfrange"] {
+        rejected("$head$body endcmap", .Malformed)
+    }
+    rejected("${head}1 beginbfchar<><0000>endbfchar endcmap", .Range)
+    rejected("begincmap 2 begincodespacerange<00><ff>endcodespacerange $good endcmap", .Malformed)
+    rejected("begincmap $good endcmap", .Missing)
+    rejected("${head}endcmap", .Missing)
+    rejected("$head$good 1 beginbfchar <0b><d800>endbfchar endcmap", .Utf16)
+    rejected("$head$good 1 begincodespacerange<00><ff>endcodespacerange endcmap", .Malformed)
+    rejected("$head$good endcmap exec", .Unsupported)
+    rejected("$head$good /Other usecmap endcmap", .Unsupported)
+    rejected("$head$good /UseCMap /Other def endcmap", .Unsupported)
+    rejected("$head$good 1 begincidrange<01><02>0 endcidrange endcmap", .Unsupported)
+    rejected("{ begincmap } exec", .Unsupported)
+    rejected("begincmap /CIDSystemInfo <</Registry (unfinished", .Malformed)
+    let stream = "$head$good endcmap"
+    for i in 0u64..stream.len() {
+        let result = try visceral.tounicode.read(stream[..i])
+        assert result is .Err(_)
+    }
+}
+
+test "ToUnicode disjoint codespaces and mapping intervals" {
+    let head = "begincmap 2 begincodespacerange<1010><1120><1121><1123>endcodespacerange "
+    let first = "1 beginbfrange<111f><1122><20fc>endbfrange "
+    let map = visceral.tounicode.read("$head$first endcmap")?
+    hit(map, b"\x11\x22", [0x20ff])
+    for code in ["1021", "110f", "1124", "11"] {
+        rejected("${head}1 beginbfchar<$code><0041>endbfchar endcmap", .Range)
+    }
+    for bounds in ["<10><1010>", "<1120><111f>", "<1020><1110>"] {
+        rejected("${head}1 beginbfrange$bounds<0041>endbfrange endcmap", .Range)
+    }
+    for spaces in ["<11><11><1100><11ff>", "<1100><11ff><10><12>", "<1010><2020><1515><3030>"] {
+        rejected("begincmap 2 begincodespacerange$spaces endcodespacerange endcmap", .Overlap)
+    }
+    for bounds in ["<10><01>", "<11><1112>", "<1011><1110>"] {
+        rejected("begincmap 1 begincodespacerange$bounds endcodespacerange endcmap", .Range)
+    }
+    rejected("$head$first 1 beginbfchar<1122><0042>endbfchar endcmap", .Overlap)
+    rejected("$head$first$first endcmap", .Overlap)
+    rejected("$head$first 1 beginbfrange<111e><111f>[<0010><0011>]endbfrange endcmap", .Overlap)
+    rejected("begincmap 1 begincodespacerange<00000000><ffffffff>endcodespacerange 1 beginbfrange<00000000><ffffffff><0000>endbfrange endcmap", .Range)
+}
+
+test "ToUnicode UTF16 and byte limits" {
+    let head = "begincmap\x00 1 begincodespacerange<0><ff>endcodespacerange\r"
+    for bad in ["", "00", "0041AA", "d800", "dfff", "d8000062", "0041D800D800", "dc00d800"] {
+        rejected("${head}1 beginbfchar<11><$bad>endbfchar endcmap", .Utf16)
+    }
+    for bad in ["00ff", "D800DCFF", "004109FF"] {
+        rejected("${head}1 beginbfrange<11><12><$bad>endbfrange endcmap", .Overflow)
+    }
+    rejected("${head}1 beginbfchar<1234567890><0000>endbfchar endcmap", .Limit)
+    rejected("${head}101 beginbfchar", .Limit)
+    rejected("${head}9999999999999999999999999999999 beginbfchar", .Limit)
+    let long = ""
+    for _ in 0u64..256 { long.push("0061") }
+    let map = visceral.tounicode.read("${head}1 beginbfchar<2><$long>endbfchar endcmap")?
+    hit(map, b" ", Vec.filled<u32>(256, 97))
+    rejected("${head}1 beginbfchar<2><${long}0000>endbfchar endcmap", .Limit)
+    let small = "${head}1 beginbfchar<2><006>endbfchar endcmap"
+    let padded = Vec.filled<u8>(4194304, ' ')
+    for i in 0u64..small.len() { padded[i] = small.byte(i) }
+    let exact = visceral.tounicode.read(padded)?
+    hit(exact, b" ", [96])
+    padded.push(' ')
+    rejected(padded, .Limit)
+}
+
+test "ToUnicode caps stored destinations without expanding sequential runs" {
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap 1 begincodespacerange<000000><FFFFFF>endcodespacerange ")
+    for i in 0u64..256 {
+        data.push_str("1 beginbfrange<")
+        data.push_hex(i, 4, .Lower)
+        data.push_str("00><")
+        data.push_hex(i, 4, .Upper)
+        data.push_str("ff>[")
+        for _ in 0u64..256 { data.push_str("<0300>") }
+        data.push_str("]endbfrange ")
+    }
+    let exact = data.clone()
+    exact.push_str("endcmap")
+    let map = visceral.tounicode.read(exact)?
+    hit(map, b"\x00\xff\xff", [768])
+    data.push_str("1 beginbfchar<010000><0200>endbfchar endcmap")
+    rejected(data, .Limit)
+}
+
+test "ToUnicode codespace and block count limits across blocks" {
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap /CIDSystemInfo 3 dict dup begin /Ordering (UCS) def /Registry (Example) def /Supplement 1 def end def ")
+    for first in [0u64, 100, 200] {
+        let count = if first == 200 { 56u64 } else { 100u64 }
+        data.push_str("$count begincodespacerange ")
+        for i in first..(first + count) {
+            data.push_str("<00")
+            data.push_hex(i, 2, .Upper)
+            data.push_str("><00")
+            data.push_hex(i, 2, .Lower)
+            data.push_byte('>')
+        }
+        data.push_str("endcodespacerange ")
+    }
+    let exact = data.clone()
+    exact.push_str("1 beginbfrange<0000><00ff><0400>endbfrange endcmap")
+    let map = visceral.tounicode.read(exact)?
+    hit(map, b"\x00\xff", [1279])
+    data.push_str("1 begincodespacerange<0100><0100>endcodespacerange 1 beginbfchar<0000><0042>endbfchar endcmap")
+    rejected(data, .Limit)
+}

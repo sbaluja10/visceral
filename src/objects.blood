@@ -1,0 +1,208 @@
+namespace visceral.objects
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub start: u64, pub end: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Format { Name, Literal, Hex }
+
+@derive(Copy, Eq, Show)
+pub enum Value {
+    Array, Dictionary, Bytes(Format, Span), Number(visceral.numbers.Number),
+    Boolean(bool), Null, Reference { object: i64, generation: u16 },
+}
+
+@derive(Copy, Eq, Show)
+pub struct Node {
+    pub source: Span = .{ start: 0, end: 0 },
+    pub value: Value = .Null,
+    pub next: u64 = 0,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Parsed { pub count: u64, pub written: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidCursor, Unfinished, Unexpected, ExpectedName, DuplicateKey, InvalidReference,
+    Number(visceral.numbers.Error), DepthLimit, EntryLimit, NodesFull, OutputTooSmall,
+    Unavailable, Malformed, InvalidToken,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Decoded { pub end: u64, pub written: u64 }
+
+/// Supply one validated byte token at its opener, using the original input.
+/// The decoded bytes go in output[0..written]. end is absolute and exclusive.
+pub trait Reader {
+    fn read(reader: Self, format: Format, input: [u8], start: u64, mut output: [u8]) -> Decoded fails { Error };
+}
+
+/// No decoding. Expose only names whose regular bytes are already literal.
+/// Escapes and strings require a linked reader.
+@derive(Copy)
+pub struct Bare {}
+
+impl Reader for Bare {
+    fn read(_reader: Self, format: Format, input: [u8], start: u64, mut output: [u8]) -> Decoded fails { Error } {
+        if format != .Name { fail .Unavailable }
+        if start >= input.len() || input[start] != '/' { fail .Malformed }
+        let first = start + 1
+        let end = first
+        while end < input.len() && visceral.lexer.is_regular(input[end]) {
+            if input[end] == '#' { fail .Unavailable }
+            if end - first == output.len() { fail .OutputTooSmall }
+            output[end - first] = input[end]
+            end = end + 1
+        }
+        .{ end, written: end - first }
+    }
+}
+
+priv fn byte_token<R: Reader>(reader: R, format: Format, input: [u8], start: u64,
+                              mut output: [u8]) -> Decoded fails { Error } {
+    let token = Reader.read(reader, format, input, start, mut output)?
+    let end = token.end
+    let n = token.written
+    if end <= start || end > input.len() || n > output.len() { fail .InvalidToken }
+    if format == .Name {
+        let body = end - start - 1
+        // A decoded name byte consumes one raw byte or three (#xx).
+        if n > body || (body - n) % 2 != 0 || (body - n) / 2 > n { fail .InvalidToken }
+        if end < input.len() && visceral.lexer.is_regular(input[end]) {
+            fail .InvalidToken
+        }
+        for b in input[start + 1..end] { if !visceral.lexer.is_regular(b) { fail .InvalidToken } }
+        for b in output[0..n] { if b == 0 { fail .InvalidToken } }
+    } else {
+        let close = if format == .Hex { '>' } else { ')' }
+        if end - start < 2 || input[end - 1] != close { fail .InvalidToken }
+        let body = end - start - 2
+        if n > (if format == .Hex { (body + 1) / 2 } else { body }) { fail .InvalidToken }
+    }
+    token
+}
+
+priv fn numeric_lead(b: u8) -> bool {
+    b == '+' || b == '-' || b == '.' || (b >= '0' && b <= '9')
+}
+
+// Look ahead on a private cursor. Only an entire R word commits the two
+// extra words. A following delimiter may open a string owned by the reader.
+priv fn word(input: [u8], start: u64, mut at: u64) -> Value fails { Error } {
+    let token = input[start..at]
+    if std.bytes.eq(token, "true") { return .Boolean(true) }
+    if std.bytes.eq(token, "false") { return .Boolean(false) }
+    if std.bytes.eq(token, "null") { return .Null }
+    if !numeric_lead(token[0]) { fail .Unexpected }
+    let number = match try visceral.numbers.read(token) {
+        .Ok(value) => value,
+        .Err(e) => fail .Number(e),
+    }
+    let look = at
+    let .Some(field) = visceral.lexer.next_boundary(input, mut look) else { return .Number(number) }
+    if field.kind != .Word || !numeric_lead(input[field.start]) { return .Number(number) }
+    let .Some(mark) = visceral.lexer.next_boundary(input, mut look) else { return .Number(number) }
+    if !std.bytes.eq(input[mark.start..look], "R") { return .Number(number) }
+    let .Integer(object) = number else { fail .InvalidReference }
+    let parsed = try visceral.numbers.read(input[field.start..field.end])
+    let .Ok(.Integer(generation)) = parsed else { fail .InvalidReference }
+    if object <= 0 || generation < 0 || generation > 65535 { fail .InvalidReference }
+    at = look
+    .Reference { object, generation: generation.to_u16() }
+}
+
+// Search only direct keys, including those paired with null. The entry cap
+// bounds repeated comparisons without allocating a second copy of each key.
+priv fn find_key(nodes: [Node], bytes: [u8], first: u64, end: u64, key: [u8]) -> Option<u64> fails { Error } {
+    let i = first
+    let entries = 0u64
+    while i < end {
+        let .Bytes(.Name, span) = nodes[i].value else { fail .InvalidToken }
+        if span.start > span.end || span.end > bytes.len() || i + 1 >= end { fail .InvalidToken }
+        if std.bytes.eq(bytes[span.start..span.end], key) { return .Some(i + 1) }
+        let next = nodes[i + 1].next
+        if next <= i + 1 || next > end { fail .InvalidToken }
+        i = next
+        entries = entries + 1
+    }
+    if entries >= 4095 { fail .EntryLimit }
+    .None
+}
+
+/// Find a value by decoded name (without slash) in a successful parse.
+/// A direct null is absent. Indirect references remain unresolved.
+pub fn lookup(nodes: [Node], bytes: [u8], dictionary: u64, key: [u8]) -> Option<u64> {
+    if dictionary >= nodes.len() || nodes[dictionary].value != .Dictionary { return .None }
+    let end = nodes[dictionary].next
+    if end > nodes.len() { return .None }
+    let found = try find_key(nodes, bytes, dictionary + 1, end, key)
+    let .Ok(.Some(i)) = found else { return .None }
+    if nodes[i].value == .Null { .None } else { .Some(i) }
+}
+
+/// Read one PDF object at an outer boundary (§§7.3.6–7, 7.3.9–10).
+/// Nodes are preorder, including keys. next skips the whole subtree. Source
+/// spans are absolute, Bytes spans index bytes. On error discard both
+/// scratch buffers. The caller's cursor changes only on complete success.
+pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [u8],
+                       reader: R) -> Parsed fails { Error } {
+    if at > input.len() { fail .InvalidCursor }
+    let cursor = at
+    let count = 0u64
+    let written = 0u64
+    let depth = 0u64
+    let open = nodes.len()
+    let want_key = false
+    while count == 0 || depth != 0 {
+        let .Some(boundary) = visceral.lexer.next_boundary(input, mut cursor) else { fail .Unfinished }
+        let start = boundary.start
+        let b = input[start]
+        let paired = (b == '<' || b == '>') && cursor < input.len() && input[cursor] == b
+        if paired { cursor = cursor + 1 }
+        if b == ']' || b == '>' {
+            if depth == 0 { fail .Unexpected }
+            if b == ']' {
+                if nodes[open].value != .Array { fail .Unexpected }
+            } else if !paired || !want_key { fail .Unexpected }
+            let parent = nodes[open].next
+            nodes[open].source.end = cursor
+            nodes[open].next = count
+            open = parent
+            depth = depth - 1
+            want_key = depth != 0 && nodes[open].value == .Dictionary
+            continue
+        }
+        if want_key && b != '/' { fail .ExpectedName }
+        if count == nodes.len() { fail .NodesFull }
+        if b == '[' || paired {
+            if depth == 64 { fail .DepthLimit }
+            // An unfinished container's next links to its parent until close.
+            nodes[count] = .{ source: .{ start, end: cursor }, next: open,
+                              value: if paired { .Dictionary } else { .Array } }
+            open = count
+            depth = depth + 1
+            want_key = paired
+        } else {
+            let value: Value = if boundary.kind == .Word { word(input, start, mut cursor)? } else {
+                let format: Format = match b {
+                    '/' => .Name, '(' => .Literal, '<' => .Hex, _ => fail .Unexpected,
+                }
+                let decoded = byte_token(reader, format, input, start, mut bytes[written..])?
+                let span = Span { start: written, end: written + decoded.written }
+                if want_key {
+                    let key = bytes[written..span.end]
+                    if find_key(nodes, bytes, open + 1, count, key)?.is_some() { fail .DuplicateKey }
+                }
+                cursor = decoded.end
+                written = span.end
+                .Bytes(format, span)
+            }
+            nodes[count] = .{ source: .{ start, end: cursor }, value, next: count + 1 }
+            want_key = !want_key && depth != 0 && nodes[open].value == .Dictionary
+        }
+        count = count + 1
+    }
+    at = cursor
+    .{ count, written }
+}

@@ -1,0 +1,17 @@
+namespace visceral.benchmarks
+
+// Complete tuples, whitespace, z and one partial tail. Time the encoded
+// extent including the end marker. Allocate both slices before the loop.
+pub fn bench_ascii85(mut b: std.perf.Bencher) -> u64 {
+    let input = std.bytes.of_str("z87cUR s8W-! 5sdp^ !<7R8 5sb~>")
+    let output = Vec.filled(22, 0u8)
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        input[0] = input[0].black_box()
+        let r = visceral.ascii85.decode(input, mut output)
+        assert r.status == .Complete && r.consumed == input.len() && r.written == output.len()
+        total = total.wrapping_add(output[21].black_box().to_u64())
+    }
+    total
+}
