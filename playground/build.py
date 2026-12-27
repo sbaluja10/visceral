@@ -75,6 +75,7 @@ def samples():
     return {
         "hello": encode(stream),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
+        "hexString": encode(inputs["odd-hex-digit-padded-on-right"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),
         "all": encode(bytes(range(256))),
         "file": encode(pdf),

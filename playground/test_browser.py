@@ -76,6 +76,33 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("losslessly")
         expect(self.get("#hex")).to_have_attribute("aria-pressed", "true")
 
+    def test_hex_string_at_selected_opener(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "hexString")
+        expect(self.get("#source")).to_have_value("<41 4> Tj")
+        expect(self.get("#hexSpan")).to_have_text("Source [0, 6) · 2 decoded")
+        expect(self.get("#hexBytes")).to_have_text("41 40")
+        expect(self.get(".hex-source")).to_have_count(6)
+        expect(self.get('.hex-source[data-index="5"]')).to_be_visible()
+        self.page.click('[data-index="6"]')
+        expect(self.get("#hexResult")).to_be_hidden()
+        expect(self.get(".hex-source")).to_have_count(0)
+
+        self.page.click("#hex")
+        self.page.fill("#source", "71 3C 30 00 30 66 46 3E 3E")
+        expect(self.get("#position")).to_have_text("Byte 8")
+        self.page.click('[data-index="1"]')
+        expect(self.get("#hexSpan")).to_have_text("Source [1, 8) · 2 decoded")
+        expect(self.get("#hexBytes")).to_have_text("00 FF")
+        expect(self.get("#highlight mark")).to_have_text("3C")
+        for source, result in [("3C 3E", "Empty string"), ("3C 3C", "Dictionary opener (<<)"),
+                               ("3C 0B 3E", "Invalid hex digit"), ("3C 41", "Missing closing >")]:
+            self.page.fill("#source", source)
+            self.page.click('[data-index="0"]')
+            expect(self.get("#hexBytes")).to_have_text(result)
+        self.page.fill("#source", "")
+        expect(self.get("#hexResult")).to_be_hidden()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")

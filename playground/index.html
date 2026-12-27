@@ -146,6 +146,7 @@
           <select id="examples" aria-label="Input sample">
             <option value="hello">Hello, Blood!</option>
             <option value="adjacent">Adjacent delimiters</option>
+            <option value="hexString">Hex string · odd digit</option>
             <option value="space">Whitespace traps</option>
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
@@ -163,6 +164,12 @@
           </div>
         </div>
         <div id="sourceNote" hidden></div>
+        <div id="hexResult" hidden aria-live="polite">
+          <strong>Hex string · Blood</strong>
+          <span id="hexSpan"></span>
+          <code id="hexBytes"></code>
+          <p>Each digit pair makes one byte. Blood skips PDF whitespace and adds a zero on the right of a lone final digit.</p>
+        </div>
         <div id="file" hidden>
           <strong id="filename"></strong>
           <p id="filesize"></p>

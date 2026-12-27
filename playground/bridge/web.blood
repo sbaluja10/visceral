@@ -27,3 +27,18 @@ pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
     }
     input.len().to_u32()
 }
+
+// The inspector accepts 16 KiB. Pack end and written into two 16-bit
+// fields. A zero end is impossible on success and reserves error codes.
+@export("readHex")
+pub fn read_hex(input: [u8], mut output: [u8], start: u32) -> u32 {
+    if input.len() > 16384 { return 0 }
+    let result = try visceral.hex_strings.read(input, start.to_u64(), mut output)
+    match result {
+        .Ok(value) => value.end.to_u32() * 65536 + value.written.to_u32(),
+        .Err(.Malformed) => 1,
+        .Err(.Dictionary) => 2,
+        .Err(.Unfinished) => 3,
+        .Err(.OutputTooSmall) => 4,
+    }
+}

@@ -19,6 +19,7 @@ GRAPHS = {
     "plain-tokens": (7, 1287),
     "literal": (4730, 9005),
     "numbers": (9447, 18777),
+    "hex-strings": (11369, 22680),
     "operators": (1176, 2184),
     "progress": (22, 38),
     "streams": (942, 1548),
@@ -28,12 +29,14 @@ REFINEMENTS = {
     "boundary-step": (4, 772),
     "plain-tokens": (7, 1287),
     "numbers": (1, 9331),
+    "hex-strings": (1, 11312),
 }
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
     "number-prefix", "lose-real-zero", "integer-for-real",
+    "hex-left-pad", "hex-overread",
 }
 
 

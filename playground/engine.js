@@ -74,6 +74,7 @@ function buffers(bytes, copies, js) {
     output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
+    readHex: start => api.readHex(p, n, p + n, n, start),
     release() { if (!js) api.blood_free(p, n * 2); },
   };
 }
@@ -135,6 +136,14 @@ self.onmessage = async ({ data }) => {
       if (!scanJS(bytes, other, bytes.length)) throw new Error("Reference rejected the example.");
       checkEqual(marks, other);
       self.postMessage({ action, marks, classes: read(bytes) });
+    } else if (action === "hexString") {
+      const batch = buffers(bytes, 1, false);
+      try {
+        const code = batch.readHex(data.start);
+        const end = code >>> 16;
+        const decoded = end ? batch.output.slice(0, code & 0xffff) : null;
+        self.postMessage({ action, id, start: data.start, end, decoded, code });
+      } finally { batch.release(); }
     } else if (action === "prepare") {
       prepare(data);
     } else if (action === "go") {
@@ -147,6 +156,6 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ action, id, result }, [result.buffer]);
     }
   } catch (error) {
-    self.postMessage({ action, id, error: error.message });
+    self.postMessage({ action, id, start: data.start, error: error.message });
   }
 };

@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions and a bounded set of number tokens.**
+**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions and bounded sets of number tokens and hexadecimal strings.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -21,6 +21,8 @@ BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native 
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'boundary'
 # Check the number model and actual reader on the same short spellings
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k numbers
+# Check hexadecimal syntax, output, errors and guards
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'hex strings'
 ```
 
 The [runner](report.py) disables the verdict cache. It writes measurements to `.reports/verification/models.json` and the full output to `.reports/verification/witnesses.log`. GitHub Actions publishes both as **verification-report** for 30 days, including the log if an obligation fails. Per-model time measures safety exploration and liveness together using the monotonic clock. The command time also includes compilation, startup, negative controls and the independent traversal.
@@ -31,12 +33,13 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Plain tokens](plain_model_tests.blood) | 7.2.2, 7.3.3–5 | 7 | 1,287 | [Byte transition and EOF](#plain-token-refinement) |
 | [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
+| [Hexadecimal strings](hex_string_tests.blood) | 7.3.4.3 | 11,369 | 22,680 | [Bounded calls](#hexadecimal-string-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **17,099** | **34,382** | |
+| **Model totals** | | **28,468** | **57,062** | |
 
-These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -79,6 +82,18 @@ The [adapter](number_refinement_tests.blood) calls the [real number reader](../.
 
 The domain excludes other byte values, longer spellings and all out-of-range values. [Boundary cases](../specification/number_tests.blood) and [fuzzing](../fuzz/number_tests.blood) exercise those separately. A complete token is supplied by the caller. No scanning, integration with operators or termination of arbitrary implementation calls is proved.
 
+## Hexadecimal string refinement
+
+The [adapter](hex_string_refinement_tests.blood) calls [`read`](../../src/hex_strings.blood) at offset 1
+on every input and capacity in the [model](#hexadecimal-strings). The exact graph has one `Ready` state
+and 11,312 self-loops. Each action overwrites the result and buffer. There is no persistent state to save.
+The projection is always `Ready`, with no stuttering. `Release` and `Idle` have no implementation actions.
+
+`try_refine_out` compares the absolute end, written count, output bytes or error, unused space and two guard bytes.
+The adapter fault advances one byte too far on success. The proof assumes each call returns and covers only
+this domain. [Direct tests](../specification/hex_string_tests.blood) and [fuzzing](../fuzz/hex_string_tests.blood)
+exercise other offsets, bytes and lengths. Tokenizer dispatch and the Wasm wrapper are outside the proof.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -90,13 +105,13 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Numbers, progress and streams require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Numbers, hexadecimal strings, progress and streams require no fairness assumption.
 
 ## Independent checks
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 14,928 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 26,240 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
@@ -119,6 +134,20 @@ An atomic `Read` offers every string of zero through five bytes drawn from `0`, 
 The initial state follows the opening parenthesis. Depths one through three are represented. A fourth level returns a resource error. Three is a model policy, not an ISO nesting limit. The alphabet contains both parentheses, backslash, all five named escape letters, CR, LF, octal digits 0–7 and ordinary byte X. Other ordinary bytes are represented by X. This abstraction does not establish equivalence for every omitted byte.
 
 The model checks the depth change and zero, one or two output bytes of each step. It handles escaped parentheses, escaped backslash, unknown escapes, normalized line endings, continued lines, one to three octal digits and discarded high bits. The first non-octal character after a short escape must still be processed. Only an unescaped outer close succeeds. EOF while open rejects, including after a backslash. The model retains no accumulated string. Use concrete long, binary and deeply nested inputs for memory, encoding and stack behaviour.
+
+### Hexadecimal strings
+
+Each `Read` offers `P<` followed by zero to three bytes from `a`, `F`, `0`, all six PDF whitespace bytes,
+`<`, `>` and `%`. Each body appears both alone and followed by `>Q`, with capacities 0, 1 and 2.
+Two calls at capacity 2 supply `P` and `P <>` to check absent and misplaced openers.
+This gives 2 + 6 × (1 + 12 + 144 + 1,728) = 11,312 calls. The model strips whitespace up to the first
+close and pairs digits with right padding. An independent invariant compares the positional base-16 value
+with the base-256 result, including its length and exclusive end. It checks dictionary recognition, malformed
+input, truncation and the local policy of reporting insufficient space only after syntax succeeds.
+
+The graph has one root, one observation per call and 56 terminal results. `Release` discards the source
+and capacity and preserves the value or error. Every path reaches a terminal self-loop in two actions
+without fairness. This bound limits the proof only.
 
 ### Operators
 
@@ -151,6 +180,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Number model accepts a numeric prefix before `x` | `Read("0000x")` | `complete-number` |
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
+| Hex model pads on the left | `Read("P<a>Q", 1)` | `hex-place-value` |
+| Hex reader adapter consumes an extra byte | `Read("P<>Q", 0)` | `read-hex` / `conform.output` |
 | Comment ends on space | percent, space | `ignore-comment-body` |
 | Cleanup resumes a comment | percent, CR, release | `release-preserves-state` |
 | Remove the finite-source assumption | repeat NUL and release from the root | liveness, a repeating cycle |

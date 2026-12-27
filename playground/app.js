@@ -84,9 +84,13 @@ function paint(focus = false) {
   }
   $("cells").replaceChildren(cells);
   highlight.replaceChildren();
+  $("hexResult").hidden = true;
   if (!size) return;
   const b = bytes[at], label = names[labels[at]];
-  if (!$("editor").hidden && mode === "explore") markSource(label);
+  if (!$("editor").hidden && mode === "explore") {
+    markSource(label);
+    if (b === 60) engine.postMessage({ action: "hexString", id: revision, start: at, bytes });
+  }
   const [symbol, title, detail] = describe(b);
   $("loupe").className = label.toLowerCase();
   $("position").textContent = "Byte " + at;
@@ -136,6 +140,22 @@ function handleMessage({ data }) {
     return;
   }
   if (data.id !== revision) return;
+  if (data.action === "hexString") {
+    if (data.start !== at || mode !== "explore") return;
+    const errors = ["Input too long", "Invalid hex digit", "Dictionary opener (<<)", "Missing closing >", "Output too small"];
+    $("hexResult").hidden = false;
+    $("hexSpan").textContent = data.end
+      ? `Source [${at}, ${data.end}) · ${data.decoded.length} decoded`
+      : `From byte ${at}`;
+    $("hexBytes").textContent = data.end
+      ? Array.from(data.decoded, hexByte).join(" ") || "Empty string"
+      : data.error || errors[data.code];
+    for (const cell of $("cells").children) {
+      const i = Number(cell.dataset.index);
+      cell.classList.toggle("hex-source", i >= at && i < data.end);
+    }
+    return;
+  }
   if (data.error) return error(data.error);
   labels = data.result;
   const counts = [0, 0, 0, 0];

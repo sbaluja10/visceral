@@ -9,7 +9,7 @@
 | 7.2.2–3 Token boundaries and comments | [Separators, adjacency, binary data, literal handoff, truncation](../tests/specification/boundary_tests.blood) | Lexical boundaries | [Proved for the scanner step](../tests/verification/README.md#scanner-refinement). [Replays and fuzzing](../tests/fuzz/boundary_tests.blood) check ranges. |
 | 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
 | 7.3.4.2 Literal strings | Nested, escaped, continued, octal, [unescaped CRLF](../tests/specification/literal_tests.blood), operator as data | Literal strings | Pending |
-| 7.3.4.3 Hex strings | Odd trailing nibble | Outside current models | Pending |
+| 7.3.4.3 [Hexadecimal strings](#hexadecimal-strings) | [Odd digit, whitespace, binary data, offsets and errors](../tests/specification/hex_string_tests.blood) | [Bodies up to three bytes](../tests/verification/hex_string_tests.blood) | [11,312 calls](../tests/verification/hex_string_refinement_tests.blood) |
 | 7.3.5 Names | Escaped character in a font name | Only an operand category | Pending |
 | 7.3.6 Arrays | Mixed `TJ` elements | Prevalidated array only | Pending |
 | 7.3.8 Streams | Pinned lengths, filters and encoded bytes in two one-page files | Encoded extent and decoded budget | Pending |
@@ -96,6 +96,28 @@ The optional [offline Chrome check](../examples/test_numbers.py) runs separately
 **Limits.** Section 7.3.3 permits implementation limits. Annex C, Table C.1 gives typical values for 32-bit systems. Visceral uses a signed 64-bit integer or an exact decimal `coefficient × 10^exponent`. For a real, remove trailing coefficient zeroes before applying the signed 64-bit coefficient and signed 8-bit exponent limits (−128 through 127). Real zero is always `(0, 0)`. Integer zero is `0`. This representation loses spelling, including a minus sign on zero. Keep the original span if you need it.
 
 `Error.Malformed` covers an empty token, missing digits, extra punctuation, embedded whitespace, radix and exponential syntax, and any other invalid byte. Syntax takes precedence over range, including for a very long numeric prefix. `Error.OutOfRange` means the complete spelling is legal but its exact normalised value does not fit. The reader uses linear time and constant extra space. It never rounds, wraps or substitutes zero on underflow.
+
+## Hexadecimal strings
+
+Pass the absolute offset of `<` to [`visceral.hex_strings.read(input, start, mut output)`](../src/hex_strings.blood).
+It returns the exclusive absolute `end` just after the first `>` and the number of bytes `written`.
+The caller supplies the opening delimiter and resumes at `end`. The plain tokenizer and outer scanner are unchanged.
+
+The [`odd-hex-digit-padded-on-right` example](../tests/specification/content.json) uses `<41 4> Tj`.
+At offset 0 the reader writes `41 40`, returns `end = 6` and leaves the space and `Tj` for the caller.
+Digits are ASCII, in either case. The six [PDF whitespace bytes](#byte-classification) can occur anywhere between the brackets.
+A final unpaired digit becomes the high half of a byte with a zero low half. Empty strings and arbitrary binary results are valid.
+
+| Error | Meaning |
+| --- | --- |
+| `Malformed` | Offset out of bounds, wrong opener or invalid body byte, including percent and vertical tab |
+| `Dictionary` | The two bytes at the opener are `<<` |
+| `Unfinished` | Input ended after a valid prefix without a closing bracket |
+| `OutputTooSmall` | A valid string needs more room than the caller supplied |
+
+The reader validates syntax and counts digits before writing. On error the output stays unchanged.
+It uses linear time and constant extra space. [Fuzz cases](../tests/fuzz/hex_string_tests.blood) start with binary values,
+vary their spellings and check offsets, truncation, bad bytes and output bounds.
 
 ## Reference checks
 

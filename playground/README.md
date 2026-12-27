@@ -75,6 +75,12 @@ with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s li
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
 The inspector classifies every byte in isolation, including compressed bytes. Choose **Compare this PDF** to race the file without changing the inspector.
 
+Choose **Hex string · odd digit** to see Blood decode `<41 4>` as `41 40`. Select a `<` in the byte map
+for any editor input to try the [hexadecimal string reader](../docs/specification.md#hexadecimal-strings) at that offset.
+The underlined bytes and half-open range show what it consumed. The result is raw bytes displayed in hex.
+The Wasm bridge packs the end offset and output length into two 16-bit fields within the 16 KiB editor limit.
+This exercise is separate from local file classification, the walkthrough and both race workloads.
+
 ## Test the page
 
 With Chrome installed, use [uv](https://docs.astral.sh/uv/) to run the browser tests in an isolated environment.
