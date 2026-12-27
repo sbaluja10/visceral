@@ -177,3 +177,21 @@ test "catalog objects validate identities before narrowing or inspecting values"
     adapter.source.objects.insert(root, move obj)
     assert (try visceral.pages.from_catalog(root, mut adapter, .{})) == .Err(.WrongObject)
 }
+
+test "catalog objects keep invalid stream metadata and stale targets distinct" {
+    let source = basic()?
+    source.add(3, 0, b"<</Type/Page/Parent 2 1 R/Contents 4 2 R>>", false)?
+    source.add(4, 1, b"<<>>", true)?
+    let stale = read_pages(source.clone())?
+    assert stale[0].contents == .Absent
+    source.add(4, 2, b"null", true)?
+    assert (try read_pages(source.clone())) == .Err(.Malformed)
+    source.add(4, 2, b"<<>>", true)?
+    let adapter = visceral.pages.Adapter { source, lookups: 3 }
+    let root = visceral.resolver.Reference { object: 1, generation: 0 }
+    assert (try visceral.pages.from_catalog(root, mut adapter, .{})) == .Err(.LookupLimit)
+    assert adapter.source.calls == 3 && adapter.lookups == 0
+    adapter.lookups = 4
+    assert (try visceral.pages.from_catalog(root, mut adapter, .{ streams: 0 })) == .Err(.StreamLimit)
+    assert adapter.source.calls == 7 && adapter.lookups == 0
+}
