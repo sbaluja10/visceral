@@ -1,0 +1,84 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§7.2 and 7.8.2 provide sequential input. The progress
+// contract is ours. A lookahead may require a dispatch or a recovery step.
+@derive(Copy, Eq, Hash)
+pub enum Stage { Scan, Dispatch, Recover, Done, Failed }
+
+@derive(Copy, Eq, Hash)
+pub struct Cursor {
+    pub left: u8 = 4,
+    pub used: u8 = 0,
+    pub stage: Stage = .Scan,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Move { Byte, Lookahead, Invalid, Commit, Skip, Reject, Eof, Idle }
+
+@derive(Copy)
+pub struct Progress { pub retry: bool = false }
+
+impl verify.Model<Cursor, Move> for Progress {
+    fn init(_m: Self, mut out: Vec<Cursor>) { out.push(.{}) }
+
+    fn actions(_m: Self, s: Cursor, mut out: Vec<Move>) {
+        match s.stage {
+            .Done | .Failed => out.push(.Idle),
+            .Scan => {
+                out.push(.Eof)
+                if s.left > 0 {
+                    out.push(.Byte)
+                    out.push(.Lookahead)
+                    out.push(.Invalid)
+                }
+            },
+            .Dispatch => out.push(.Commit),
+            .Recover => { out.push(.Skip); out.push(.Reject) },
+        }
+    }
+
+    fn step(m: Self, s: Cursor, a: Move) -> Option<Cursor> {
+        match a {
+            .Byte | .Commit | .Skip => {
+                if m.retry && s.left == 1 && a == .Skip { return .Some(s) }
+                .Some(Cursor { left: s.left - 1, used: s.used + 1, stage: .Scan })
+            },
+            .Eof => .Some(Cursor { stage: .Done, ..s }),
+            .Lookahead => .Some(Cursor { stage: .Dispatch, ..s }),
+            .Invalid => .Some(Cursor { stage: .Recover, ..s }),
+            .Reject => .Some(Cursor { stage: .Failed, ..s }),
+            .Idle => .Some(s),
+        }
+    }
+
+    fn check(_m: Self, s: Cursor, mut broken: Vec<verify.FailureId>) {
+        obligation(s.used + s.left == 4, "cursor-conservation", mut broken)
+        obligation(s.left > 0 || !(s.stage is .Recover | .Dispatch), "no-peek-at-end", mut broken)
+    }
+}
+
+impl verify.Temporal<Cursor, Move, Goal, Law> for Progress {
+    fn holds(_m: Self, _p: Goal, s: Cursor) -> bool { s.stage is .Done | .Failed }
+
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model progress" {
+    provide { std.sys.Host } {
+        verify_model<Progress, Cursor, Move>("progress", Progress {})
+        let sp = verify.spec<Progress, Cursor, Move>(Progress { retry: true })
+        let walk = sp.try_explore(name: "retry", deadlock: true, max_states: .Some(50000))
+        walk.verdict.assert_proved()
+        let bad: verify.Proof<Move> = sp.try_liveness(walk.space, name: "retry")
+        witness("retry", bad)
+        verify.breaks("retry", bad, op: .Some("<>[]"), kind: .Some(.Liveness)).assert_caught()
+        if bad is .Violated { witness: .Lasso { stem, cycle, .. }, .. } {
+            let expected: Vec<Move> = [.Byte, .Byte, .Byte, .Invalid]
+            assert stem == expected
+            assert cycle.len() == 1 && cycle[0] == Move.Skip
+        } else { assert false }
+    }
+}

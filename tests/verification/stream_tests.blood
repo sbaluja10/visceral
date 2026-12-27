@@ -1,0 +1,156 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§7.3.8.1–2, Table 5 and §7.4. A filter is an
+// adversarial source of output bursts. The output cap is a local policy.
+@derive(Copy, Eq, Hash)
+pub enum Phase { Start, Header, Payload, Marker, AfterEol, Done, Failed }
+
+@derive(Copy, Eq, Hash)
+pub struct Extent {
+    pub phase: Phase = .Start,
+    pub length: u8 = 0,
+    pub limit: u8 = 0,
+    pub read: u8 = 0,
+    pub written: u8 = 0,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Part {
+    Open(u8, u8), Lf, CrLf, Cr, Read(u8), Flush(u8),
+    OptionalEol, Endstream, Junk, Eof, Release, Idle,
+}
+
+@derive(Copy, Eq, Hash)
+pub struct StreamState {
+    pub before: Extent = .{},
+    pub now: Extent = .{},
+    pub event: Option<Part> = .None,
+}
+
+@derive(Copy)
+pub struct Streams { pub count_eol: bool = false, pub extra_byte: bool = false }
+
+priv fn terminal(p: Phase) -> bool { p is .Failed | .Done }
+
+impl verify.Model<StreamState, Part> for Streams {
+    fn init(_m: Self, mut out: Vec<StreamState>) { out.push(.{}) }
+
+    fn actions(_m: Self, s: StreamState, mut out: Vec<Part>) {
+        if terminal(s.now.phase) { out.push(.Idle); return }
+        if s.event is .Some(_) { out.push(.Release); return }
+        match s.now.phase {
+            .Start => {
+                for length in 0u8..=3u8 {
+                    for limit in 0u8..=3u8 { out.push(.Open(length, limit)) }
+                }
+            },
+            .Header => { out.push(.Lf); out.push(.CrLf); out.push(.Cr); out.push(.Junk) },
+            .Payload => {
+                for n in [0u8, 1u8, 2u8, 4u8] {
+                    if s.now.read < s.now.length { out.push(.Read(n)) }
+                    else { out.push(.Flush(n)) }
+                }
+            },
+            .Marker | .AfterEol => {
+                out.push(.OptionalEol)
+                out.push(.Endstream)
+                out.push(.Junk)
+            },
+            .Failed | .Done => return,
+        }
+        out.push(.Eof)
+    }
+
+    fn step(m: Self, s: StreamState, a: Part) -> Option<StreamState> {
+        let p = s.now
+        let q = p
+        match a {
+            .Release => return .Some(StreamState { now: p }),
+            .Idle => return .Some(s),
+            .Open(length, limit) => q = Extent { phase: .Header, length, limit },
+            .Lf | .CrLf => q.phase = .Payload,
+            .Read(n) => {
+                let slack = if m.extra_byte { 1u8 } else { 0u8 }
+                if n > p.limit - p.written + slack { q.phase = .Failed }
+                else { q.read = p.read + 1; q.written = p.written + n }
+            },
+            .Flush(n) => {
+                if n > p.limit - p.written { q.phase = .Failed }
+                else { q.written = p.written + n; q.phase = .Marker }
+            },
+            .OptionalEol => {
+                if p.phase == .AfterEol { q.phase = .Failed }
+                else {
+                    q.phase = .AfterEol
+                    if m.count_eol { q.read = p.read + 1 }
+                }
+            },
+            .Endstream => q.phase = .Done,
+            .Junk | .Eof | .Cr => q.phase = .Failed,
+        }
+        .Some(StreamState { before: p, now: q, event: .Some(a) })
+    }
+
+    fn check(_m: Self, s: StreamState, mut broken: Vec<verify.FailureId>) {
+        let p = s.before
+        let q = s.now
+        obligation(q.read <= q.length, "encoded-boundary", mut broken)
+        obligation(q.written <= q.limit, "output-cap", mut broken)
+        if q.phase is .Marker | .AfterEol | .Done {
+            obligation(q.read == q.length, "exact-extent", mut broken)
+        }
+        let .Some(a) = s.event else { return }
+        if q.phase == .Failed {
+            obligation(q == Extent { phase: .Failed, ..p }, "no-partial-burst", mut broken)
+        }
+        match a {
+            .Read(n) | .Flush(n) => {
+                let reading = a is .Read(_)
+                obligation((p.read < p.length) == reading, "flush-at-length", mut broken)
+                let expected = p.written + n
+                if expected > p.limit {
+                    obligation(q.phase == .Failed, "reject-expansion", mut broken)
+                } else {
+                    let delta = if reading { 1u8 } else { 0u8 }
+                    let stage = if reading { Phase.Payload } else { Phase.Marker }
+                    obligation(q == Extent { read: p.read + delta, written: expected, phase: stage, ..p },
+                               "count-actual-output", mut broken)
+                }
+            },
+            .Open(length, limit) => {
+                obligation(q == Extent { phase: .Header, length, limit }, "declared-budget", mut broken)
+            },
+            .Lf | .CrLf => {
+                obligation(q == Extent { phase: .Payload, ..p }, "start-eol", mut broken)
+            },
+            .OptionalEol => {
+                let phase = if p.phase == .Marker { Phase.AfterEol } else { Phase.Failed }
+                obligation(q == Extent { phase, ..p }, "optional-eol-once", mut broken)
+            },
+            .Endstream => {
+                obligation((p.phase is .Marker | .AfterEol) && q == Extent { phase: .Done, ..p },
+                           "require-endstream", mut broken)
+            },
+            .Cr | .Eof | .Junk => obligation(q.phase == .Failed, "reject-malformed", mut broken),
+            .Idle | .Release => obligation(false, "internal-event", mut broken),
+        }
+    }
+}
+
+impl verify.Temporal<StreamState, Part, Goal, Law> for Streams {
+    fn holds(_m: Self, _p: Goal, s: StreamState) -> bool { terminal(s.now.phase) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model streams" {
+    provide { std.sys.Host } {
+        verify_model<Streams, StreamState, Part>("streams", Streams {})
+        assert_mutant<Streams, StreamState, Part>("count-eol", Streams { count_eol: true },
+            "encoded-boundary", [.Open(0, 0), .Release, .Lf, .Release, .Flush(0), .Release, .OptionalEol])
+        assert_mutant<Streams, StreamState, Part>("output-overrun", Streams { extra_byte: true },
+            "output-cap", [.Open(1, 0), .Release, .Lf, .Release, .Read(1)])
+    }
+}

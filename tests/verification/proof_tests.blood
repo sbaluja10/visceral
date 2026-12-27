@@ -1,0 +1,75 @@
+namespace visceral.proofs
+
+// Exact spaces only. A finite input environment supplies EOF if a reader
+// requests bytes infinitely often. Internal actions have no fairness grant.
+@derive(Copy, Eq)
+pub enum Goal { Terminal }
+
+@derive(Copy, Eq)
+pub enum Law { EndOfInput }
+
+pub fn obligation(ok: bool, label: str, mut broken: Vec<verify.FailureId>) {
+    if !ok {
+        broken.push(verify.FailureId.invariant(label, .Custom("safety")))
+    }
+}
+
+priv fn witness<A: std.Show>(name: str, verdict: verify.Proof<A>) needs { std.sys.Stdio } {
+    if verdict is .Violated { id, witness: path, .. } {
+        std.sys.Stdio.eprintln("WITNESS $name ${id.text()}")
+        match path {
+            .Trace { steps, .. } => {
+                for action in steps { std.sys.Stdio.eprintln("  step $action") }
+            },
+            .Lasso { stem, cycle, .. } => {
+                for action in stem { std.sys.Stdio.eprintln("  stem $action") }
+                for action in cycle { std.sys.Stdio.eprintln("  loop $action") }
+            },
+            .Edge { steps, .. } => {
+                for action in steps { std.sys.Stdio.eprintln("  edge $action") }
+            },
+            .Tape { .. } => std.sys.Stdio.eprintln("  tape witness"),
+        }
+    }
+}
+
+pub fn verify_model<M: verify.Model<S, A> + verify.Temporal<S, A, Goal, Law>,
+             S: std.Clone + std.Eq + std.Hash, A: std.Clone + std.Show>(
+    name: str, move model: M,
+) needs { std.test.Asserts, std.sys.Stdio } {
+    let sp = verify.spec<M, S, A>(move model)
+    let begin = std.perf.now_ns()
+    let found = sp.try_explore(name: name.clone(), deadlock: true, max_states: .Some(50000))
+    witness(name, found.verdict)
+    found.verdict.assert_proved()
+    assert found.space.is_exhausted()
+    let live: verify.Proof<A> = sp.try_liveness(found.space, name: name.clone())
+    witness(name, live)
+    live.assert_proved()
+    let elapsed = std.perf.now_ns() - begin
+    let states = found.space.states_len()
+    let transitions = found.space.generated_edges()
+    assert states > 1 && transitions >= states
+    std.sys.Stdio.eprintln("MODEL $name states=$states transitions=$transitions ns=$elapsed")
+}
+
+// A truncated walk, wrong invariant or missing witness cannot kill a mutant.
+pub fn assert_mutant<M: verify.Model<S, A>, S: std.Clone + std.Eq + std.Hash,
+                    A: std.Clone + std.Eq + std.Show>(
+    name: str, move mutant: M, target: str, trace: Vec<A>,
+) needs { std.test.Asserts, std.sys.Stdio } {
+    let sp = verify.spec<M, S, A>(move mutant)
+    let found = sp.try_explore(name: name.clone(), deadlock: true, max_states: .Some(50000))
+    witness(name, found.verdict)
+    verify.breaks(name, found.verdict, op: .Some(target.clone()), kind: .Some(.Custom("safety"))).assert_caught()
+    if found.verdict is .Violated { witness: .Trace { steps, .. }, .. } {
+        assert steps == trace
+    } else { assert false }
+}
+
+// When input is requested infinitely often, EOF must eventually be chosen.
+// Unlike a wall clock bound this does not rule out an internal spinning cycle.
+pub fn finite_source(mut props: Vec<verify.Property<Goal>>, mut fair: Vec<verify.Fairness<Law>>) {
+    props.push(.EventuallyAlways { pred: .Terminal })
+    fair.push(.Strong { law: .EndOfInput })
+}

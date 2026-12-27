@@ -1,0 +1,175 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§7.8.2, 9.3.1 and 9.4.1–3. Tokens have already been
+// delimited. This fragment has one font selection bit and no BX/EX regions.
+@derive(Copy, Eq, Hash, Show)
+pub enum Operand { Empty, Name, Number, Bytes, TextArray }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Token { Value(Operand), Word(u8, u8), End, Release, Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum Op { None, Begin, End, Font, Position, Text, Adjusted }
+
+@derive(Copy, Eq, Hash)
+pub struct Pending {
+    pub first: Operand = .Empty,
+    pub second: Operand = .Empty,
+    pub in_text: bool = false,
+    pub font: bool = false,
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Dispatch {
+    pub before: Pending = .{},
+    pub now: Pending = .{},
+    pub event: Option<Token> = .None,
+    pub emitted: Op = .None,
+    pub failed: bool = false,
+    pub complete: bool = false,
+}
+
+@derive(Copy)
+pub struct Operators { pub leak: bool = false }
+
+priv fn recognize(x: u8, y: u8) -> Op {
+    match (x, y) {
+        ('B', 'T') => .Begin, ('E', 'T') => .End,
+        ('T', 'f') => .Font, ('T', 'd') => .Position,
+        ('T', 'j') => .Text, ('T', 'J') => .Adjusted,
+        _ => .None,
+    }
+}
+
+priv fn permits(op: Op, p: Pending) -> bool {
+    let empty = p.first == .Empty
+    let one = !empty && p.second == .Empty
+    match op {
+        .Begin => !p.in_text && empty,
+        .End => p.in_text && empty,
+        .Font => p.first == .Name && p.second == .Number,
+        .Position => p.in_text && p.first == .Number && p.second == .Number,
+        .Text => p.in_text && p.font && one && p.first == .Bytes,
+        .Adjusted => p.in_text && p.font && one && p.first == .TextArray,
+        .None => false,
+    }
+}
+
+// Invert the signature relation. Derive the admissible output from the
+// operand shape and raw two-byte spelling independently of permits().
+priv fn required(p: Pending, x: u8, y: u8) -> Op {
+    let code = x.to_u16() * 256 + y.to_u16()
+    match (p.first, p.second) {
+        (.Empty, .Empty) if code == 0x4254 && !p.in_text => .Begin,
+        (.Empty, .Empty) if code == 0x4554 && p.in_text => .End,
+        (.Name, .Number) if code == 0x5466 => .Font,
+        (.Number, .Number) if code == 0x5464 && p.in_text => .Position,
+        (.Bytes, .Empty) if code == 0x546a && p.in_text && p.font => .Text,
+        (.TextArray, .Empty) if code == 0x544a && p.in_text && p.font => .Adjusted,
+        _ => .None,
+    }
+}
+
+impl verify.Model<Dispatch, Token> for Operators {
+    fn init(_m: Self, mut out: Vec<Dispatch>) { out.push(.{}) }
+
+    fn actions(_m: Self, s: Dispatch, mut out: Vec<Token>) {
+        if s.failed || s.complete { out.push(.Idle); return }
+        if s.event is .Some(_) { out.push(.Release); return }
+        out.push(.Value(.Name))
+        out.push(.Value(.Number))
+        out.push(.Value(.Bytes))
+        out.push(.Value(.TextArray))
+        out.push(.Word('B', 'T'))
+        out.push(.Word('E', 'T'))
+        for y in b"fdjJ" { out.push(.Word('T', y)) }
+        out.push(.Word('t', 'j'))
+        out.push(.Word('?', '?'))
+        out.push(.End)
+    }
+
+    fn step(m: Self, s: Dispatch, a: Token) -> Option<Dispatch> {
+        let p = s.now
+        let r = Dispatch { before: p, now: p, event: .Some(a) }
+        match a {
+            .Idle => return .Some(s),
+            .Release => return .Some(Dispatch { now: p }),
+            .End => {
+                r.complete = !p.in_text && p.first == .Empty
+                r.failed = !r.complete
+            },
+            .Value(v) => {
+                if p.first == .Empty { r.now.first = v }
+                else if p.second == .Empty { r.now.second = v }
+                else { r.failed = true }
+            },
+            .Word(x, y) => {
+                let op = recognize(x, y)
+                if !permits(op, p) { r.failed = true }
+                else {
+                    r.emitted = op
+                    r.now.first = .Empty
+                    r.now.second = .Empty
+                    if op == .Begin { r.now.in_text = true }
+                    if op == .End { r.now.in_text = false }
+                    if op == .Font { r.now.font = true }
+                    if m.leak && op == .Font { r.now.first = p.first }
+                }
+            },
+        }
+        .Some(r)
+    }
+
+    fn check(_m: Self, s: Dispatch, mut broken: Vec<verify.FailureId>) {
+        let p = s.before
+        let q = s.now
+        let .Some(event) = s.event else { return }
+        obligation(!(s.complete && s.failed), "unambiguous-result", mut broken)
+        if event != .End { obligation(!s.complete, "no-early-eof", mut broken) }
+        if s.failed { obligation(s.emitted == .None && q == p, "reject-atomically", mut broken) }
+        match event {
+            .Word(x, y) => {
+                let op = required(p, x, y)
+                obligation(s.emitted == op && s.failed == (op == .None), "operator-signature", mut broken)
+                if !s.failed {
+                    obligation(q.first == .Empty && q.second == .Empty, "consume-all", mut broken)
+                    obligation(q.font == (p.font || op == .Font) &&
+                        q.in_text == (op == .Begin || (p.in_text && op != .End)), "text-scope", mut broken)
+                }
+            },
+            .Value(v) => {
+                obligation(s.emitted == .None && s.failed == (p.second != .Empty), "arity", mut broken)
+                if !s.failed {
+                    let expected = if p.first == .Empty { Pending { first: v, ..p } }
+                                   else { Pending { second: v, ..p } }
+                    obligation(q == expected, "operand-order", mut broken)
+                }
+            },
+            .End => {
+                let clean = !p.in_text && p.first == .Empty && p.second == .Empty
+                obligation(s.complete == clean && s.failed != clean && s.emitted == .None,
+                           "complete-instructions", mut broken)
+            },
+            .Release | .Idle => obligation(false, "internal-event", mut broken),
+        }
+    }
+}
+
+impl verify.Temporal<Dispatch, Token, Goal, Law> for Operators {
+    fn holds(_m: Self, _p: Goal, s: Dispatch) -> bool { s.failed || s.complete }
+    fn law(_m: Self, a: Token) -> Option<Law> {
+        if a == .End { .Some(.EndOfInput) } else { .None }
+    }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut f: Vec<verify.Fairness<Law>>) {
+        finite_source(mut p, mut f)
+    }
+}
+
+@tag("verification")
+test "model operators" {
+    provide { std.sys.Host } {
+        verify_model<Operators, Dispatch, Token>("operators", Operators {})
+        assert_mutant<Operators, Dispatch, Token>("stale-operand", Operators { leak: true },
+            "consume-all", [.Value(.Name), .Release, .Value(.Number), .Release, .Word('T', 'f')])
+    }
+}

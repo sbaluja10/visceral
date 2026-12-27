@@ -1,0 +1,169 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §7.3.4.2. Start just after the outer '('. Depth three
+// is an explicit resource policy, not a PDF syntax limit.
+@derive(Copy, Eq, Hash)
+pub enum Escape {
+    Plain, Quoted, AfterCr, Octal { digits: u8, prefix: u8 },
+    Closed, Truncated, TooDeep,
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Body { pub depth: u8 = 1, pub mode: Escape = .Plain }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Char { Byte(u8), End, Release, Idle }
+
+@derive(Copy, Eq, Hash)
+pub struct LiteralState {
+    pub now: Body = .{},
+    pub before: Body = .{},
+    pub event: Option<Char> = .None,
+    // A non-digit may flush an octal prefix AND produce its own byte.
+    pub flush: Option<u8> = .None,
+    pub emit: Option<u8> = .None,
+}
+
+@derive(Copy)
+pub struct Literal { pub close_quoted: bool = false }
+
+priv fn stop_literal(s: Body) -> bool { s.mode is .Closed | .Truncated | .TooDeep }
+
+priv fn consume(m: Literal, old: Body, b: u8) -> LiteralState {
+    let r = LiteralState { before: old, event: .Some(.Byte(b)), now: Body { depth: old.depth } }
+    let digit = b >= 48 && b <= 55
+    if old.mode is .Octal { digits, prefix } {
+        if digit {
+            let value = (prefix.to_u16() * 8 + (b - 48).to_u16()).to_u8()
+            if digits == 2 { r.emit = .Some(value) }
+            else { r.now.mode = .Octal { digits: 2, prefix: value } }
+            return r
+        }
+        r.flush = .Some(prefix)
+    }
+    if old.mode == .AfterCr && b == 10 { return r }
+    if old.mode == .Quoted && !(m.close_quoted && b == 41) {
+        if digit { r.now.mode = .Octal { digits: 1, prefix: b - 48 } }
+        else if b == 13 { r.now.mode = .AfterCr }
+        else if b != 10 {
+            let value: u8 = match b {
+                110 => 10, 114 => 13, 116 => 9, 98 => 8, 102 => 12, _ => b,
+            }
+            r.emit = .Some(value)
+        }
+        return r
+    }
+    if b == 92 { r.now.mode = .Quoted }
+    else if b == 13 { r.now.mode = .AfterCr; r.emit = .Some(10) }
+    else if b == 40 && old.depth == 3 { r.now.mode = .TooDeep }
+    else if b == 41 && old.depth == 1 { r.now = Body { mode: .Closed, depth: 0 } }
+    else {
+        if b == 40 { r.now.depth = old.depth + 1 }
+        if b == 41 { r.now.depth = old.depth - 1 }
+        r.emit = .Some(b)
+    }
+    r
+}
+
+priv fn check_quoted(s: LiteralState, b: u8, mut broken: Vec<verify.FailureId>) {
+    obligation(s.now.depth == s.before.depth && s.flush is .None, "escaped-depth", mut broken)
+    if b == 10 || b == 13 {
+        let next = if b == 13 { Escape.AfterCr } else { Escape.Plain }
+        obligation(s.emit is .None && s.now.mode == next, "line-continuation", mut broken)
+    } else if b >= 48 && b <= 55 {
+        let oct = Escape.Octal { digits: 1, prefix: b - 48 }
+        obligation(s.emit is .None && s.now.mode == oct, "octal-start", mut broken)
+    } else {
+        let pos = std.bytes.find_byte(b"nrtbf", 0, 5, b)
+        let table = b"\n\r\t\x08\x0c"
+        let expected = if pos < 5 { table[pos] } else { b }
+        obligation(s.now.mode == .Plain && s.emit == .Some(expected), "escaped-output", mut broken)
+    }
+}
+
+priv fn check_body(s: LiteralState, b: u8, mut broken: Vec<verify.FailureId>) {
+    let d = s.before.depth
+    if s.before.mode == .AfterCr && b == 10 {
+        obligation(s.emit is .None && s.now == Body { depth: d }, "crlf-once", mut broken)
+    } else if b == 40 && d == 3 {
+        obligation(s.now.mode == .TooDeep && s.emit is .None && s.now.depth == d,
+                   "nesting-limit", mut broken)
+    } else if b == 41 && d == 1 {
+        obligation(s.now.mode == .Closed && s.emit is .None && s.now.depth == 0,
+                   "outer-termination", mut broken)
+    } else if b == 92 {
+        obligation(s.now.mode == .Quoted && s.emit is .None && s.now.depth == d,
+                   "backslash", mut broken)
+    } else {
+        let open = if b == 40 { 1u8 } else { 0u8 }
+        let close = if b == 41 { 1u8 } else { 0u8 }
+        obligation(s.now.depth + close == d + open, "balanced-depth", mut broken)
+        let expected = if b == 13 { 10u8 } else { b }
+        let mode = if b == 13 { Escape.AfterCr } else { Escape.Plain }
+        obligation(s.now.mode == mode && s.emit == .Some(expected), "literal-byte", mut broken)
+    }
+}
+
+impl verify.Model<LiteralState, Char> for Literal {
+    fn init(_m: Self, mut out: Vec<LiteralState>) { out.push(.{}) }
+
+    fn actions(_m: Self, s: LiteralState, mut out: Vec<Char>) {
+        if s.event is .Some(_) { out.push(.Release); return }
+        if stop_literal(s.now) { out.push(.Idle); return }
+        for byte in b"()\\nrtbf\r\nX01234567" { out.push(.Byte(byte)) }
+        out.push(.End)
+    }
+
+    fn step(m: Self, s: LiteralState, a: Char) -> Option<LiteralState> {
+        match a {
+            .Idle => .Some(s),
+            .Release => .Some(LiteralState { now: s.now }),
+            .Byte(b) => .Some(consume(m, s.now, b)),
+            .End => .Some(LiteralState { before: s.now, event: .Some(a),
+                                       now: Body { mode: .Truncated, depth: s.now.depth } }),
+        }
+    }
+
+    fn check(_m: Self, s: LiteralState, mut broken: Vec<verify.FailureId>) {
+        if s.event is .Some(.End) {
+            obligation(s.now.mode == .Truncated && s.now.depth != 0 && s.emit is .None &&
+                       s.flush is .None, "unfinished-string", mut broken)
+        }
+        let .Some(.Byte(b)) = s.event else { return }
+        if s.before.mode == .Quoted { check_quoted(s, b, mut broken); return }
+        if s.before.mode is .Octal { digits, prefix } {
+            if b >= 48 && b <= 55 {
+                let expected = ((prefix.to_u16() << 3) | (b.to_u16() & 7)) & 255
+                let oct = Escape.Octal { digits: 2, prefix: expected.to_u8() }
+                let valid = if digits == 1 { s.now.mode == oct && s.emit is .None }
+                    else { s.now.mode == .Plain && s.emit == .Some(expected.to_u8()) }
+                obligation(valid && s.now.depth == s.before.depth && s.flush is .None,
+                           "octal-accumulation", mut broken)
+                return
+            }
+            obligation(s.flush == .Some(prefix), "octal-flush", mut broken)
+        } else { obligation(s.flush is .None, "no-phantom-byte", mut broken) }
+        check_body(s, b, mut broken)
+    }
+}
+
+impl verify.Temporal<LiteralState, Char, Goal, Law> for Literal {
+    fn holds(_m: Self, _p: Goal, s: LiteralState) -> bool {
+        stop_literal(s.now) && s.event is .None
+    }
+    fn law(_m: Self, a: Char) -> Option<Law> {
+        if a == .End { .Some(.EndOfInput) } else { .None }
+    }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut f: Vec<verify.Fairness<Law>>) {
+        finite_source(mut p, mut f)
+    }
+}
+
+@tag("verification")
+test "model literal" {
+    provide { std.sys.Host } {
+        verify_model<Literal, LiteralState, Char>("literal", Literal {})
+        assert_mutant<Literal, LiteralState, Char>("escaped-close",
+            Literal { close_quoted: true }, "escaped-depth", [.Byte(92), .Release, .Byte(41)])
+    }
+}

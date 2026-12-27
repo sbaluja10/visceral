@@ -1,0 +1,102 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§7.2.2–7.2.3, Tables 1 and 2. Only the outer lexical
+// context is active. A delimiter is handed to the next grammar layer.
+@derive(Copy, Eq, Hash)
+pub enum Mode { Gap, Word, Comment, Done }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum LexEvent { Byte(u8), End, Release, Idle }
+
+@derive(Copy, Eq, Hash)
+pub struct Lexer {
+    pub mode: Mode = .Gap,
+    pub before: Mode = .Gap,
+    pub pending: Option<LexEvent> = .None,
+    pub finish_word: bool = false,
+    pub delimiter: bool = false,
+}
+
+@derive(Copy)
+pub struct Lexical { pub space_ends_comment: bool = false }
+
+priv fn member(table: [u8], b: u8) -> bool {
+    std.bytes.find_byte(table, 0, table.len(), b) != table.len()
+}
+
+impl verify.Model<Lexer, LexEvent> for Lexical {
+    fn init(_m: Self, mut out: Vec<Lexer>) { out.push(.{}) }
+
+    fn actions(_m: Self, s: Lexer, mut out: Vec<LexEvent>) {
+        if s.pending is .Some(_) { out.push(.Release); return }
+        if s.mode == .Done { out.push(.Idle); return }
+        for i in 0u64..256u64 { out.push(.Byte(i.to_u8())) }
+        out.push(.End)
+    }
+
+    fn step(m: Self, s: Lexer, a: LexEvent) -> Option<Lexer> {
+        // Retain a one-step observation for Model.check, then forget it.
+        if a == .Release { return .Some(Lexer { mode: s.mode }) }
+        if a == .Idle { return .Some(s) }
+        let next = Lexer { before: s.mode, pending: .Some(a) }
+        if a is .Byte(b) {
+            if s.mode == .Comment {
+                if b != 10 && b != 13 && !(m.space_ends_comment && b == 32) {
+                    next.mode = .Comment
+                }
+            } else if b == 37 {
+                next.mode = .Comment
+            } else if member(b"()<>[]{}/", b) {
+                next.delimiter = true
+            } else if !member(b"\x00\t\n\x0c\r ", b) {
+                next.mode = .Word
+            }
+        } else { next.mode = .Done }
+        next.finish_word = s.mode == .Word && next.mode != .Word
+        .Some(next)
+    }
+
+    fn check(_m: Self, s: Lexer, mut broken: Vec<verify.FailureId>) {
+        if s.pending is .Some(.End) {
+            obligation(s.mode == .Done && s.finish_word == (s.before == .Word) && !s.delimiter,
+                       "flush-at-eof", mut broken)
+        }
+        let .Some(.Byte(b)) = s.pending else { return }
+        // Numeric partitions independently state the tables' boundary rules.
+        let eol = b == 10 || b == 13
+        if s.before == .Comment {
+            obligation(s.mode == (if eol { Mode.Gap } else { Mode.Comment }) &&
+                       !s.delimiter && !s.finish_word, "ignore-comment-body", mut broken)
+            return
+        }
+        let white = b == 0 || b == 9 || eol || b == 12 || b == 32
+        let punct = b == 40 || b == 41 || b == 47 || b == 60 || b == 62 ||
+                    b == 91 || b == 93 || b == 123 || b == 125
+        let boundary = white || punct || b == 37
+        obligation(s.finish_word == (s.before == .Word && boundary), "token-boundary", mut broken)
+        obligation(s.delimiter == punct && (s.mode == .Gap) == (white || punct),
+                   "delimiter-once", mut broken)
+        obligation((s.mode == .Word) == !boundary && (s.mode == .Comment) == (b == 37),
+                   "word-or-comment", mut broken)
+    }
+}
+
+impl verify.Temporal<Lexer, LexEvent, Goal, Law> for Lexical {
+    fn holds(_m: Self, _p: Goal, s: Lexer) -> bool { s.mode == .Done && s.pending is .None }
+    fn law(_m: Self, a: LexEvent) -> Option<Law> {
+        if a == .End { .Some(.EndOfInput) } else { .None }
+    }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut f: Vec<verify.Fairness<Law>>) {
+        finite_source(mut p, mut f)
+    }
+}
+
+@tag("verification")
+test "model lexical" {
+    provide { std.sys.Host } {
+        verify_model<Lexical, Lexer, LexEvent>("lexical", Lexical {})
+        assert_mutant<Lexical, Lexer, LexEvent>("comment-space",
+            Lexical { space_ends_comment: true }, "ignore-comment-body",
+            [.Byte(37), .Release, .Byte(32)])
+    }
+}
