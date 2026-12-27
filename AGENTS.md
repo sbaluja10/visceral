@@ -14,3 +14,15 @@ Visceral targets ISO 32000-1:2008 (PDF 1.7). Keep the parser in Blood. Python is
 ## Before publishing
 
 Run `blood pkg fetch` on a fresh checkout. Run `make test`, `make fuzz`, `make verify` and the independent reference suite as described in [README.md](README.md). Keep verification a distinct required CI job. Do not silently drop a failing test, raise an input bound or replace a baseline to make a change pass.
+
+## Pull request review gate
+
+Every pull request on Visceral must pass an independent 3-model review panel before it is finalized or marked ready for review. Follow [the multi-model PR review skill](.agents/skills/pr-multi-model-review/SKILL.md).
+
+- **Required panel** (always run all 3 seats as fresh, independent read-only review delegates via `delegate_task`, guaranteeing at least 2 distinct other models plus an unbiased fresh review of the owning model's seat):
+  - **Astra**: `providerInstanceId: "codex"`, `model: "gpt-6.3-astra"` (`options: { "reasoningEffort": "high" }`)
+  - **Neon**: `providerInstanceId: "antigravity"`, `model: "gemini-4-neon"` (`options: { "thought_level": "high" }`)
+  - **Opus**: `providerInstanceId: "antigravity"`, `model: "claude-opus-5-5"` (`options: { "thought_level": "high" }`) — always route Opus through `antigravity`, never `claudeAgent`.
+- **Draft first**: Open every PR as a Draft (`draft: true` / `gh pr create --draft`). The thread owning the PR must not mark the PR ready for review, classify it as ready, or merge it until the gate passes.
+- **Pass criteria**: All 3 panel models must independently review the exact current pushed `HEAD` commit SHA and return `verdict: "approve"`, `confidence >= 9.5` (out of `10.0`), and zero `blocking_findings`, validated by `.agents/skills/pr-multi-model-review/scripts/check_review_gate.py`, with all required CI checks passing.
+- **Fixes and re-reviews**: If any model scores below `9.5`, requests changes, or reports a blocking finding, address the issues (or document concrete spec/code evidence for any false positive), push the new commit, and re-run fresh reviews against the new `HEAD` SHA (all 3 models whenever code changes). Cap automatic cycles at 3 rounds; if consensus is still not reached, keep the PR as Draft and escalate to the user. Never lower the `9.5` threshold, skip a reviewer, or silently substitute another model.
