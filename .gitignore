@@ -1,0 +1,7 @@
+.blood/
+.benchmarks/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+/visceral

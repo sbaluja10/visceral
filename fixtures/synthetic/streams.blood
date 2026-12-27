@@ -1,0 +1,16 @@
+namespace visceral.samples
+
+// The 44 bytes of object 5 in hello.pdf. No trailing newline.
+pub fn hello() -> [u8; 44] {
+    b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
+}
+
+// Compressed independently with zlib. Keep encoding outside the timed loop.
+pub fn compressed_hello() -> [u8; 52] {
+    [
+        120, 156, 115, 10, 225, 210, 119, 51, 84, 48, 180, 80, 8,
+        73, 227, 50, 55, 82, 48, 55, 50, 80, 8, 73, 225, 210,
+        240, 72, 205, 201, 201, 215, 81, 112, 202, 201, 207, 79, 81,
+        212, 84, 8, 201, 226, 114, 13, 1, 0, 226, 163, 10, 219,
+    ]
+}
