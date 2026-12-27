@@ -28,11 +28,11 @@ Rules:
 
 ## Step-by-Step Workflow
 
-1. **Run local checks and push the branch.**
-   Run `blood pkg fetch`, `make test`, `make fuzz`, `make verify`, `make test-review-gate`, and the reference suite (`make ci PYTHON=.venv/bin/python`), then push the branch.
-2. **Open the PR as Draft (or return an existing ready PR to Draft).**
+1. **Ensure Draft status before pushing updates, run local checks, and push the branch.**
+   - If updating an existing PR that is currently marked Ready, convert it back to **Draft** (`pull_request_update` with `ready: false`, or `gh pr ready --undo`) and confirm the conversion succeeded **before** pushing any new commits, so an unreviewed commit is never exposed as Ready.
+   - Run `blood pkg fetch`, `make test`, `make fuzz`, `make verify`, `make test-review-gate`, and the reference suite (`make ci PYTHON=.venv/bin/python`), then push the branch.
+2. **Open a new PR as Draft and record exact target metadata.**
    - For a new PR, create it as a Draft (`pull_request_create` with `draft: true`, or `gh pr create --draft`).
-   - If pushing updates to a PR that was previously marked Ready, convert it back to Draft (`pull_request_update` with `ready: false`, or `gh pr ready --undo`) before running the new review cycle.
    - Ensure the working tree is clean (`git status --porcelain` is empty) and record:
      - `PR_URL` (HTTPS URL) and `PR_NUMBER`
      - `BASE_REF` (typically `origin/main`)

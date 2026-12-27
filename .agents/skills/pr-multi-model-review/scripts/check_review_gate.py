@@ -17,6 +17,8 @@ THRESHOLD = Decimal("9.5")
 MIN_CONFIDENCE = Decimal("0.0")
 MAX_CONFIDENCE = Decimal("10.0")
 MAX_ROUNDS = 3
+MAX_SAFE_ROUND_VALUE = Decimal("1000000")
+MAX_SAFE_JSON_INT = Decimal("1000000000000000000")
 
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 PR_NUM_RE = re.compile(r"^#[1-9][0-9]*$")
@@ -67,9 +69,11 @@ def _escape_md_inline(text: str) -> str:
 def _md_code_span(text: str, *, in_table: bool = False) -> str:
     """Wrap untrusted single-line text in a CommonMark/GFM-safe inline code span."""
     single = _neutralize_mentions(_collapse_single_line(text))
+    if not single:
+        return "`(empty)`"
     if in_table:
-        # In GFM tables, unescaped '|' splits columns even inside code spans,
-        # and a trailing backslash before '|' would escape the pipe.
+        # In GFM tables, unescaped '|' splits columns even inside code spans;
+        # doubling backslashes guarantees an odd number of backslashes precedes every '|'.
         single = single.replace("\\", "\\\\").replace("|", "\\|")
     runs = BACKTICK_RUN_RE.findall(single)
     fence = "`" * (max((len(r) for r in runs), default=0) + 1)
@@ -109,11 +113,71 @@ def _reject_non_finite_constant(token: str) -> Any:
     raise ValueError(f"Non-finite JSON constant is not allowed: {token!r}.")
 
 
-def _format_decimal_for_error(value: Decimal) -> str:
-    text = format(value, "f") if abs(value.adjusted()) <= 9 else format(value, ".3e")
-    if len(text) > 32:
-        return text[:29] + "..."
+def _is_exact_multiple_of_power10(value: Decimal, min_exponent: int) -> bool:
+    """Return True iff finite Decimal `value` has no nonzero digits below 10**min_exponent.
+
+    Uses `as_tuple()` directly so the check is exact and independent of the active
+    Decimal context precision (never rounds inputs with >28 significant digits).
+    """
+    if not value.is_finite():
+        return False
+    t = value.as_tuple()
+    exp = t.exponent
+    assert isinstance(exp, int)
+    if exp >= min_exponent:
+        return True
+    extra_digits = min_exponent - exp
+    digits = t.digits
+    if extra_digits >= len(digits):
+        return all(d == 0 for d in digits)
+    return all(d == 0 for d in digits[-extra_digits:])
+
+
+def _is_exact_integer(value: Decimal) -> bool:
+    return _is_exact_multiple_of_power10(value, 0)
+
+
+def _is_one_decimal_place(value: Decimal) -> bool:
+    return _is_exact_multiple_of_power10(value, -1)
+
+
+def _format_decimal_exact(value: Decimal) -> str:
+    if not value.is_finite():
+        return str(value)
+    if abs(value.adjusted()) <= 9:
+        text = format(value, "f")
+    else:
+        text = format(value, ".3e")
+    if len(text) > 36:
+        return text[:33] + "..."
     return text
+
+
+def _to_json_safe(value: Any) -> Any:
+    """Recursively normalize parsed values (including Decimals) for json.dumps()."""
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, int):
+        if -10**18 <= value <= 10**18:
+            return value
+        return str(value)
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            return str(value)
+        if _is_exact_integer(value) and -MAX_SAFE_JSON_INT <= value <= MAX_SAFE_JSON_INT:
+            return int(value)
+        if MIN_CONFIDENCE <= value <= MAX_CONFIDENCE and _is_one_decimal_place(value):
+            return float(value)
+        return _format_decimal_exact(value)
+    if isinstance(value, list):
+        return [_to_json_safe(item) for item in value]
+    if isinstance(value, tuple):
+        return [_to_json_safe(item) for item in value]
+    if isinstance(value, dict):
+        return {str(k): _to_json_safe(v) for k, v in value.items()}
+    return str(value)
 
 
 def _parse_confidence(value: Any) -> tuple[Decimal | None, list[str]]:
@@ -137,14 +201,13 @@ def _parse_confidence(value: Any) -> tuple[Decimal | None, list[str]]:
         return None, [f"invalid confidence {value!r}"]
 
     if dec < MIN_CONFIDENCE or dec > MAX_CONFIDENCE:
-        return None, [f"confidence {_format_decimal_for_error(dec)} out of [0.0, 10.0]"]
+        return None, [f"confidence {_format_decimal_exact(dec)} out of [0.0, 10.0]"]
 
-    # Exact one-decimal-place check (0 <= dec <= 10 guarantees no overflow).
-    scaled = dec * Decimal("10")
-    if scaled != scaled.to_integral_value():
-        errs = [f"confidence {_format_decimal_for_error(dec)} must have at most one decimal place"]
+    if not _is_one_decimal_place(dec):
+        exact = _format_decimal_exact(dec)
+        errs = [f"confidence {exact} must have at most one decimal place"]
         if dec < THRESHOLD:
-            errs.append(f"confidence {_format_decimal_for_error(dec)} < {THRESHOLD:.1f}")
+            errs.append(f"confidence {exact} < {THRESHOLD:.1f}")
         return dec, errs
 
     if dec < THRESHOLD:
@@ -156,13 +219,32 @@ def _parse_confidence(value: Any) -> tuple[Decimal | None, list[str]]:
 def _format_confidence_cell(value: Decimal | None) -> str:
     if value is None:
         return "invalid"
-    scaled = value * Decimal("10")
-    if value >= MIN_CONFIDENCE and value <= MAX_CONFIDENCE and scaled == scaled.to_integral_value():
+    if MIN_CONFIDENCE <= value <= MAX_CONFIDENCE and _is_one_decimal_place(value):
         return f"{value:.1f} / 10"
-    return f"{_format_decimal_for_error(value)} / 10"
+    return f"{_format_decimal_exact(value)} / 10"
 
 
-def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int | None, str | None]:
+def _parse_round_value(round_raw: Any) -> int:
+    if round_raw is None or isinstance(round_raw, bool):
+        raise ValueError("'round' is required and must be a positive integer (1..3).")
+    if isinstance(round_raw, Decimal):
+        if not round_raw.is_finite() or not _is_exact_integer(round_raw) or round_raw < Decimal("1"):
+            raise ValueError("'round' must be a positive integer (1..3).")
+        if round_raw > MAX_SAFE_ROUND_VALUE:
+            raise ValueError(
+                f"'round' ({_format_decimal_exact(round_raw)}) exceeds safe bounds; expected integer 1..{MAX_ROUNDS}."
+            )
+        return int(round_raw)
+    if isinstance(round_raw, int):
+        if round_raw < 1:
+            raise ValueError("'round' must be a positive integer (1..3).")
+        if round_raw > int(MAX_SAFE_ROUND_VALUE):
+            raise ValueError(f"'round' exceeds safe bounds; expected integer 1..{MAX_ROUNDS}.")
+        return round_raw
+    raise ValueError("'round' must be a positive integer (1..3).")
+
+
+def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int, str | None]:
     raw = json.loads(
         path.read_text(encoding="utf-8"),
         object_pairs_hook=_reject_duplicate_keys,
@@ -170,28 +252,12 @@ def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int | None, str | N
         parse_int=Decimal,
         parse_constant=_reject_non_finite_constant,
     )
-    if isinstance(raw, list):
-        reviews = raw
-        round_num = None
-        pr_ref = None
-    elif isinstance(raw, dict):
-        reviews = raw.get("reviews")
-        round_raw = raw.get("round")
-        if round_raw is None:
-            round_num = None
-        elif isinstance(round_raw, bool):
-            raise ValueError("'round' must be a positive integer when provided.")
-        elif isinstance(round_raw, Decimal):
-            if not round_raw.is_finite() or round_raw != round_raw.to_integral_value() or round_raw < 1:
-                raise ValueError("'round' must be a positive integer when provided.")
-            round_num = int(round_raw)
-        elif isinstance(round_raw, int) and round_raw >= 1:
-            round_num = round_raw
-        else:
-            raise ValueError("'round' must be a positive integer when provided.")
-        pr_ref = _validate_pr_ref(raw.get("pr"))
-    else:
-        raise ValueError("Input JSON must be a list of reviews or an object with 'reviews'.")
+    if not isinstance(raw, dict):
+        raise ValueError("Input JSON must be an object with required 'round' and 'reviews' fields.")
+
+    round_num = _parse_round_value(raw.get("round"))
+    pr_ref = _validate_pr_ref(raw.get("pr"))
+    reviews = raw.get("reviews")
 
     if not isinstance(reviews, list) or not all(isinstance(r, dict) for r in reviews):
         raise ValueError("'reviews' must be a list of JSON objects.")
@@ -203,24 +269,21 @@ def evaluate_gate(
     reviews: list[dict[str, Any]],
     expected_head_sha: str,
     *,
-    round_num: int | None = None,
+    round_num: int,
 ) -> dict[str, Any]:
     """Validate all reviewer verdicts against Visceral's PR review gate."""
     if not _is_valid_sha40(expected_head_sha):
         raise ValueError(f"Expected a 40-character hex commit SHA for --head-sha, got: {expected_head_sha!r}")
 
-    if round_num is not None:
-        if isinstance(round_num, bool) or not isinstance(round_num, int) or round_num < 1:
-            raise ValueError("'round_num' must be a positive integer when provided.")
-
+    validated_round = _parse_round_value(round_num)
     target_sha = _normalize_sha(expected_head_sha)
     errors: list[str] = []
     seen: dict[tuple[str, str], dict[str, Any]] = {}
     evaluated: list[dict[str, Any]] = []
 
-    if round_num is not None and round_num > MAX_ROUNDS:
+    if validated_round > MAX_ROUNDS:
         errors.append(
-            f"Round {round_num} exceeds the maximum allowed {MAX_ROUNDS} rounds; "
+            f"Round {validated_round} exceeds the maximum allowed {MAX_ROUNDS} rounds; "
             "keep the PR as Draft and escalate to the user."
         )
 
@@ -270,7 +333,7 @@ def evaluate_gate(
             review_errors.append("'blocking_findings' must be a list")
             blocking_list: list[Any] = []
         else:
-            blocking_list = review["blocking_findings"]
+            blocking_list = _to_json_safe(review["blocking_findings"])
             if len(blocking_list) > 0:
                 review_errors.append(f"{len(blocking_list)} blocking finding(s)")
 
@@ -305,14 +368,13 @@ def evaluate_gate(
         if review_errors:
             errors.append(f"{label} ({provider}/{model}): " + "; ".join(review_errors))
 
-        confidence_json: float | None
-        if confidence_dec is not None:
-            try:
-                confidence_json = float(confidence_dec)
-            except (OverflowError, InvalidOperation):
-                confidence_json = None
-        else:
+        confidence_json: float | str | None
+        if confidence_dec is None:
             confidence_json = None
+        elif _is_one_decimal_place(confidence_dec):
+            confidence_json = float(confidence_dec)
+        else:
+            confidence_json = _format_decimal_exact(confidence_dec)
 
         evaluated.append(
             {
@@ -321,7 +383,7 @@ def evaluate_gate(
                 "model": model,
                 "required": key in REQUIRED_PANEL,
                 "head_sha": _normalize_sha(head_sha) if _is_valid_sha40(head_sha) else str(head_sha),
-                "verdict": verdict,
+                "verdict": _to_json_safe(verdict),
                 "confidence": confidence_json,
                 "confidence_display": _format_confidence_cell(confidence_dec),
                 "blocking_findings": blocking_list,
@@ -356,7 +418,7 @@ def evaluate_gate(
         "passed": len(errors) == 0,
         "threshold": float(THRESHOLD),
         "max_rounds": MAX_ROUNDS,
-        "round": round_num,
+        "round": validated_round,
         "head_sha": target_sha,
         "required_panel_size": len(REQUIRED_PANEL),
         "reviews": evaluated,
@@ -423,7 +485,9 @@ def render_markdown(
         )
         for finding in r["blocking_findings"]:
             if isinstance(finding, dict):
-                loc = _md_code_span(str(finding.get("location", "unknown")))
+                raw_loc = finding.get("location")
+                loc_text = str(raw_loc).strip() if raw_loc is not None else ""
+                loc = _md_code_span(loc_text or "unknown")
                 sev = _escape_md_inline(str(finding.get("severity", "unspecified")))
                 issue = _escape_md_inline(str(finding.get("issue", "")))
                 fix_raw = finding.get("suggested_fix", "")
@@ -481,7 +545,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.markdown_out is not None:
             args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
             args.markdown_out.write_text(markdown, encoding="utf-8")
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, InvalidOperation, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
