@@ -1,0 +1,4 @@
+interface:
+  display_name: "Visceral PR description"
+  short_description: "Write PRs with test and AI review evidence"
+  default_prompt: "Use $pr-description to draft or refresh this Visceral PR with context, the solution, test results and AI review evidence."

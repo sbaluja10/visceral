@@ -50,7 +50,7 @@ make ci PYTHON=.venv/bin/python
 
 | Check | What passing means |
 | --- | --- |
-| `make test` | Blood checks, lint, all 256 byte classifications, fixture integrity and standard library zlib tests pass. |
+| `make test` | Blood checks, lint, all 256 byte classifications, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
 | `make fuzz` | 1,000 generated mutations exercise the decoder's output limit. |
 | `make reference` | pypdf agrees with our hand-written expectations for the examples. |
 | `make verify` | Five finite models satisfy their properties. The byte classifiers match the lexical model on all inputs. Seven deliberate faults produce the expected counterexamples. |
