@@ -1,0 +1,9 @@
+// build.py supplies the live parser sources. Only this build exposes a C ABI.
+Package {
+    name: "visceral"
+    toolchain: "0.0.25"
+    ffi: Ffi {
+        symbols: ["classify"]
+        common: Link { ld_flags: ["--export-memory"] }
+    }
+}

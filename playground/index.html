@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'">
+  <meta name="color-scheme" content="light">
+  <title>Visceral · PDF playground</title>
+  <style><!--STYLE--></style>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <div class="brand">
+        <svg viewBox="0 0 32 40" aria-hidden="true"><path fill="currentColor" d="M16 0C14 10 1 18 1 26a15 14 0 1 0 30 0C31 17 19 10 16 0Z"/><path d="M7 26q0 7 7 8" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"/></svg>
+        Visceral
+      </div>
+      <nav aria-label="View">
+        <button data-view="explore" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Explore</button>
+        <button data-view="replay" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M5 4v16l15-8z"/></svg>Replay</button>
+        <button data-view="race" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0M6 13h1M12 7v1m5 1-5 6"/><circle cx="12" cy="15" r="1"/></svg>Race</button>
+      </nav>
+      <div class="status" id="status" role="status">Starting Wasm</div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <h1 id="title">Byte explorer</h1>
+        <p id="subtitle">Each square is one byte. Select one to see how Visceral reads it.</p>
+      </div>
+      <button class="primary" id="open">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
+        Open PDF
+      </button>
+      <input id="upload" type="file" accept="application/pdf,.pdf" hidden>
+    </div>
+    <noscript>Enable JavaScript and WebAssembly to use the playground.</noscript>
+    <div id="error" role="alert" hidden></div>
+    <div class="layout">
+      <section class="panel source">
+        <div class="bar">
+          <label for="examples" class="label">Input</label>
+          <select id="examples" aria-label="Input sample">
+            <option value="hello">Hello, Blood!</option>
+            <option value="adjacent">Adjacent delimiters</option>
+            <option value="space">Whitespace traps</option>
+            <option value="all">All 256 bytes</option>
+            <option value="file">hello.pdf · raw file</option>
+            <option value="custom" disabled>Custom input</option>
+          </select>
+          <div class="switch" aria-label="Input format" role="group">
+            <button id="text" aria-pressed="true">Text</button><button id="hex" aria-pressed="false">Hex</button>
+          </div>
+        </div>
+        <div id="editor">
+          <pre id="lines" aria-hidden="true"></pre>
+          <div class="code">
+            <pre id="highlight" aria-hidden="true"></pre>
+            <textarea id="source" rows="5" spellcheck="false" autocapitalize="off" autocorrect="off" wrap="off" aria-label="Edit input" placeholder="Type or paste PDF syntax"></textarea>
+          </div>
+        </div>
+        <div id="sourceNote" hidden></div>
+        <div id="file" hidden>
+          <strong id="filename"></strong>
+          <p id="filesize"></p>
+          <button class="quiet" id="clear">Return to sample</button>
+        </div>
+      </section>
+
+      <section class="panel map" id="map">
+        <div class="bar">
+          <h2>Byte map</h2>
+          <span id="length"></span>
+          <span class="grow"></span>
+          <div id="legend" role="group" aria-label="Totals for the full input">
+            <span class="key regular">Regular <b id="regular"></b></span>
+            <span class="key whitespace">Whitespace <b id="whitespace"></b></span>
+            <span class="key delimiter">Delimiter <b id="delimiter"></b></span>
+          </div>
+        </div>
+        <div id="transport" hidden>
+          <button id="play" class="primary">Play</button>
+          <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Replay position">
+          <output id="progress" for="scrub"></output>
+          <select id="speed" aria-label="Replay speed">
+            <option value="600">0.5×</option><option value="300" selected>1×</option>
+            <option value="100">3×</option><option value="30">10×</option>
+          </select>
+        </div>
+        <div id="cells" role="group" aria-label="Byte map"></div>
+        <div id="empty">Enter bytes above to explore them.</div>
+        <div id="pages" hidden>
+          <button id="backPage" class="quiet" aria-label="Previous page">Prev</button>
+          <form id="seek"><label for="offset">Go to byte</label> <input id="offset" type="number" min="0" required><button class="quiet">Go</button></form>
+          <button id="nextPage" class="quiet" aria-label="Next page">Next</button>
+        </div>
+      </section>
+
+      <aside id="inspector" class="panel">
+        <div class="bar">
+          <h2>Inspector</h2>
+          <span class="grow"></span>
+          <button id="prev" class="arrow" aria-label="Previous byte"><svg class="icon" viewBox="0 0 20 20"><path d="m12 5-5 5 5 5"/></svg></button>
+          <button id="next" class="arrow" aria-label="Next byte"><svg class="icon" viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg></button>
+        </div>
+        <div id="detail" hidden>
+          <div id="loupe">
+            <span id="position"></span>
+            <span id="glyph"></span>
+            <span id="category" class="key"></span>
+          </div>
+          <div class="explain">
+            <h3 id="name"></h3>
+            <p id="reason"></p>
+            <dl>
+              <div><dt>Hex</dt><dd id="hexValue"></dd></div>
+              <div><dt>Decimal</dt><dd id="decimal"></dd></div>
+              <div><dt>Binary</dt><dd id="binary"></dd></div>
+            </dl>
+          </div>
+        </div>
+        <p id="noByte" hidden>Select a byte to inspect it.</p>
+      </aside>
+
+      <section class="panel race" id="race" hidden>
+        <div class="bar"><h2>Classification speed</h2><span class="grow"></span><span>MB/s</span></div>
+        <div class="runners">
+          <div class="runner"><b>Visceral · Blood Wasm</b><strong id="bloodRate">—</strong></div>
+          <div class="track"><div id="bloodBar"></div></div>
+          <div class="runner"><b>JavaScript · lookup table</b><strong id="jsRate">—</strong></div>
+          <div class="track"><div id="jsBar"></div></div>
+          <button id="start" class="primary">Run comparison</button>
+          <p id="verdict" role="status"></p>
+        </div>
+      </section>
+      <aside id="method" class="panel" hidden>
+        <div class="bar"><h2>What’s measured</h2></div>
+        <div class="explain">
+          <h3>One job, two engines</h3>
+          <p>Both label each input byte. The JavaScript reference uses a table built from the PDF standard. Small inputs repeat to fill at least 256 KiB.</p>
+          <h3>Same bytes, same results</h3>
+          <p>We warm up both engines and check their outputs before timing and after each round. A mismatch stops the race.</p>
+          <h3>Median of nine rounds</h3>
+          <p>Order alternates. Timings include the Wasm function call and exclude file loading, setup, copies and drawing. Browser load affects the results.</p>
+        </div>
+      </aside>
+    </div>
+    <footer><span>Raw byte classes · ISO 32000-1 §7.2.2</span><span>Files stay on this device · Up to 8 MiB</span></footer>
+  </main>
+  <div id="drop" hidden>Drop a PDF to inspect its bytes</div>
+  <script id="engine" type="text/plain"><!--ENGINE--></script>
+  <script>
+    const wasm = "<!--WASM-->";
+    const samples = <!--SAMPLES-->;
+    <!--APP-->
+  </script>
+</body>
+</html>

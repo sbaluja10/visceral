@@ -10,10 +10,13 @@ Visceral targets ISO 32000-1:2008 (PDF 1.7). Keep the parser in Blood. Python is
 4. Add an intentional fault. Check the violation identity and exact trace or repeating cycle. Reproduce any newly found failure before fixing it. Review state and transition counts before adjusting [the coverage manifest](tests/verification/report.py).
 5. Once real parser code exists, test it separately using `Spec.try_refine_out` or equivalent and `assert_proved()`. Check both the projected state and per-step output. Track model proofs and implementation proofs separately in [the specification tracker](docs/specification.md).
 6. Add a focused benchmark, include the feature in the complete parser workload when available, and follow [the benchmark skill](.agents/skills/pdf-benchmark/SKILL.md) for comparisons.
+7. For observable behavior, extend the [browser playground](playground/README.md) in the same change. Show the real Blood output on an example, link it back to the input bytes and add a browser test. Keep the reference and proof suites independent. If the feature cannot run in WebAssembly, document the limitation.
 
 ## Before publishing
 
 Run `blood pkg fetch` on a fresh checkout. Run `make test`, `make fuzz`, `make verify` and the independent reference suite as described in [README.md](README.md). Keep verification a distinct required CI job. Do not silently drop a failing test, raise an input bound or replace a baseline to make a change pass.
+
+Run `make test-playground` for changes to the playground or the parser code it uses. Include the result separately in the PR testing evidence.
 
 ## Pull requests
 

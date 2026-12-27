@@ -5,6 +5,7 @@
 **A PDF parser written in [Blood](https://github.com/anomalyco/blood).**
 
 [![CI](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml/badge.svg)](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml)
+· [Explore PDF bytes in your browser](playground/README.md)
 
 Visceral can [classify a byte](src/byte_class.blood) as whitespace, a delimiter or a regular character.
 The goal is to turn PDF page content into an ordered sequence of operators and typed operands.

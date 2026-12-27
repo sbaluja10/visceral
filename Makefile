@@ -1,7 +1,7 @@
 PYTHON ?= python3
 FUZZ_CASES ?= 1000
 
-.PHONY: test fuzz verify reference test-review-gate bench ci
+.PHONY: test fuzz verify reference test-review-gate bench ci playground test-playground
 
 test: test-review-gate
 	blood --frozen check
@@ -24,6 +24,12 @@ bench:
 	blood --frozen bench
 
 ci: test fuzz reference verify
+
+playground:
+	$(PYTHON) playground/build.py
+
+test-playground: playground
+	$(PYTHON) playground/test_browser.py
 
 BASE ?= HEAD
 .PHONY: compare bench-reference

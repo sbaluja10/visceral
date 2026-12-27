@@ -1,0 +1,74 @@
+"""Compile the checked-out parser into one self-contained, offline HTML file."""
+
+import base64
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+OUTPUT = ROOT / "build" / "playground" / "index.html"
+
+
+def encode(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def build_wasm():
+    env = os.environ.copy()
+    if "BLOOD_WASM_LD" not in env and not shutil.which("wasm-ld") and shutil.which("rustc"):
+        # LLVM's linker also ships with many Rust toolchains.
+        rust = subprocess.run(["rustc", "--print", "target-libdir"], capture_output=True, text=True)
+        if rust.returncode == 0:
+            linker = Path(rust.stdout.strip()).parent / "bin" / "gcc-ld" / "wasm-ld"
+            if linker.is_file():
+                env["BLOOD_WASM_LD"] = str(linker)
+    # Keep the web-only export and linker settings out of the native package.
+    with tempfile.TemporaryDirectory(prefix="visceral-web-") as directory:
+        target = Path(directory)
+        shutil.copytree(HERE / "bridge", target, dirs_exist_ok=True)
+        shutil.copytree(ROOT / "src", target / "src")
+        subprocess.run(
+            ["blood", "build", "visceral", "--target", "wasm32-unknown-unknown",
+             "--emit", "cdylib", "--release", "-o", "visceral.wasm"],
+            cwd=target, env=env, check=True,
+        )
+        return (target / "visceral.wasm").read_bytes()
+
+
+def samples():
+    cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+    inputs = {case["id"]: case["stream"].encode("latin-1") for case in cases}
+    return {
+        "hello": encode(inputs["hello"]),
+        "adjacent": encode(inputs["delimiters-without-spaces"]),
+        "space": encode(inputs["whitespace"] + b"\x0b"),
+        "all": encode(bytes(range(256))),
+        "file": encode((ROOT / "fixtures/synthetic/hello.pdf").read_bytes()),
+    }
+
+
+def main():
+    wasm = build_wasm()
+    page = (HERE / "index.html").read_text(encoding="utf-8")
+    for name, value in {
+        "STYLE": (HERE / "style.css").read_text(encoding="utf-8"),
+        "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
+        "APP": (HERE / "app.js").read_text(encoding="utf-8"),
+        "WASM": encode(wasm),
+        "SAMPLES": json.dumps(samples()),
+    }.items():
+        marker = f"<!--{name}-->"
+        if page.count(marker) != 1:
+            raise ValueError(f"Expected one {marker} in the playground template")
+        page = page.replace(marker, value)
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text(page, encoding="utf-8")
+    print(f"{len(wasm):,} bytes of Blood WebAssembly in {OUTPUT}")
+
+
+if __name__ == "__main__":
+    main()
