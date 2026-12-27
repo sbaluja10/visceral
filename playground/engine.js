@@ -79,11 +79,13 @@ function buffers(bytes, copies, js) {
     // Only the inspector asks for a section, after copying the byte marks.
     // Wasm may grow memory while collecting rows, so refresh the view.
     section() {
-      if (js || n < 8) return null;
-      const count = api.xref(p, n, p + n, 8);
+      if (js || n < 28) return null;
+      const count = api.xref(p, n, p + n, 28);
       if (!count) return null;
-      const view = new DataView(api.memory.buffer, p + n, 8);
-      return { count, offset: view.getUint32(0, true), dictionary: view.getUint32(4, true) };
+      const view = new DataView(api.memory.buffer, p + n, 28);
+      const word = i => view.getUint32(i * 4, true);
+      return { count, offset: word(0), dictionary: word(1), revisions: word(2), size: word(3),
+        root: word(4), generation: word(5), address: word(6) };
     },
     name: start => api.read_name(p, n, p + n, n, start),
     readHex: start => api.readHex(p, n, p + n, n, start),

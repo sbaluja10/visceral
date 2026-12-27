@@ -1,0 +1,218 @@
+namespace visceral.tests
+
+test "document newest free and replacement win" {
+    provide { std.sys.Host } {
+        let file = std.bytes.Bytes.new()
+        file.push_bytes(std.sys.Fs.read("fixtures/synthetic/hello.pdf")?)
+        file.push_str("6 0 obj\n42\nendobj\nxref\n6 1\n0000000624 00000 n \n")
+        file.push_str("trailer\n<< /Size 7 /Root 1 0 R /Prev 441 >>\nstartxref\n642\n%%EOF\n")
+        file.push_str("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+        file.push_str("xref\n0 2\n0000000006 65535 f \n0000000735 00000 n \n6 1\n0000000000 00001 f \n")
+        file.push_str("trailer\n<< /Size 7 /Root 1 0 R /Prev 642 >>\nstartxref\n784\n%%EOF\n")
+        assert file.len() == 921
+        let reader = visceral.objects.Bare {}
+        let opened = try visceral.document.load(file, reader, .{ entries: 10, revisions: 3 })
+        if opened is .Err(e) { std.sys.Stdio.eprintln("Expected an index, got $e") }
+        let .Ok(doc) = opened else { assert false; return }
+        assert doc.header_minor == 7 && doc.trailer_end == 900
+        assert doc.size == 7 && doc.revisions == 3 && doc.index.len() == 7
+        assert doc.root == .{ object: 1, generation: 0 }
+        let root = visceral.resolver.Index.lookup(doc.index, doc.root.object)?
+        let .Some(entry) = root else { assert false; return }
+        assert entry.id == doc.root
+        let .InUse { offset } = entry.location else { assert false; return }
+        std.test.assert_eq("latest catalog address", offset, 735)
+        assert doc.index.get(2)?.location == .InUse { offset: 64 }
+        let deleted = doc.index.get(6)?
+        assert deleted.id.generation == 1 && deleted.location == .Free
+        let old = visceral.resolver.Reference { object: 6, generation: 0 }
+        let result = visceral.resolver.resolve(file, doc.index, old, visceral.resolver.Numbers {}, 64)?
+        assert result == .Null(.Free)
+        assert (try visceral.document.load(file, reader, .{ entries: 9 })) is .Err(.Limit)
+        assert (try visceral.document.load(file, reader, .{ revisions: 2 })) is .Err(.Limit)
+    }
+}
+
+priv fn small_file(fields: str) -> std.bytes.Bytes {
+    let pdf = std.bytes.Bytes.new()
+    pdf.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\nxref\n0 2\n")
+    pdf.push_str("0000000000 65535 f \n0000000009 00000 n \n")
+    pdf.push_str("trailer\n<<$fields>>\nstartxref\n29\n%%EOF\n")
+    pdf
+}
+
+priv fn document_error(pdf: [u8], expected: visceral.document.Error) needs { std.test.Asserts } {
+    let .Err(error) = try visceral.document.load(pdf, visceral.objects.Bare {}, .{}) else {
+        assert false
+        return
+    }
+    std.test.assert_eq("document error", error, expected)
+}
+
+test "document header, budgets and exact indexed identity" {
+    let reader = visceral.objects.Bare {}
+    let pdf = std.bytes.Bytes.into_vec(small_file("/Size 2/Root 1 0 R"))
+    for i in 0u8..8 {
+        pdf[7] = '0' + i
+        let doc = visceral.document.load(pdf, reader, .{ nodes: 5, bytes: 8, entries: 2, header_bytes: 8 })?
+        assert doc.header_minor == i && doc.index.len() == 2 && doc.revisions == 1
+        assert doc.index.get(0)?.location == .Free
+    }
+    for i in 0u64..9 {
+        document_error(pdf[..i], .Header)
+        let original = pdf[i]
+        pdf[i] = '8'
+        document_error(pdf, .Header)
+        pdf[i] = original
+    }
+    assert (try visceral.document.load(pdf, reader, .{ nodes: 4 })) is .Err(.Limit)
+    assert (try visceral.document.load(pdf, reader, .{ bytes: 7 })) is .Err(.Limit)
+    assert (try visceral.document.load(pdf, reader, .{ revisions: 0 })) is .Err(.Limit)
+    assert (try visceral.document.load(pdf, reader, .{ header_bytes: 7 })) is .Err(.Limit)
+    for i in [9u64, 11u64, 15u64, 67u64] {
+        let original = pdf[i]
+        pdf[i] = '2'
+        document_error(pdf, .Identity)
+        pdf[i] = original
+    }
+    pdf[8] = '\r'
+    let cr = visceral.document.load(pdf, reader, .{})?
+    assert cr.header_minor == 7
+    document_error(b"%PDF-1.7\n% 1 0 obj\n<<>>\nendobj\nxref\n0 2\n0000000000 65535 f \n0000000011 00000 n \ntrailer\n<</Size 2/Root 1 0 R>>\nstartxref\n31\n%%EOF", .Identity)
+}
+
+test "document required direct size, indirect root, previous offsets and decoded keys" {
+    for fields in ["/Root 1 0 R", "/Size 0/Root 1 0 R", "/Size -2/Root 1 0 R",
+                   "/Size 2.0/Root 1 0 R", "/Size 1 0 R/Root 1 0 R",
+                   "/Size 9223372036854775807/Root 1 0 R"] {
+        document_error(small_file(fields), .Size)
+    }
+    for fields in ["/Size 2", "/Size 2/Root <<>>", "/Size 2/Root null",
+                   "/Size 2/Root 2 0 R", "/Size 2/Root 1 1 R", "/Size 2/Root 1 65535 R"] {
+        document_error(small_file(fields), .Root)
+    }
+    for p in ["0", "-1", "29", "30", "1.0", "9 0 R"] {
+        document_error(small_file("/Size 2/Root 1 0 R/Prev $p"), .Prev)
+    }
+    document_error(small_file("/Size 2/Root 1 0 R/Prev 10"), .Malformed)
+    document_error(small_file("/Size 2/Root 1 0 R/Size 2"), .Trailer)
+    document_error(small_file("/Size 2/Root 1 0 R/Bad ["), .Trailer)
+    document_error(small_file("/Size 2/Root 1 0 R/Encrypt 1 0 R"), .UnsupportedEncrypted)
+    document_error(small_file("/Size 2/Root 1 0 R/XRefStm 9"), .UnsupportedHybrid)
+    document_error(small_file("/S#69ze 2/Root 1 0 R"), .ReaderUnavailable)
+    let plain = small_file("/Size 2/Root 1 0 R/Prev null/Encrypt null/Other <</XRefStm 4/Prev 29>>")
+    assert visceral.document.load(plain, visceral.objects.Bare {}, .{})?.size == 2
+    let escaped = small_file("/S#69ze 2/Ro#6ft 1 %/Encrypt 3\n0 R/ID [<0011><ff>]")
+    assert visceral.document.load(escaped, TrailerTokens {}, .{})?.root.object == 1
+    let hybrid = small_file("/Size 2/Root 1 0 R/XRef#53tm 9")
+    assert (try visceral.document.load(hybrid, TrailerTokens {}, .{})) is .Err(.UnsupportedHybrid)
+    let duplicate = small_file("/Size 2/Root 1 0 R/R#6fot 1 0 R")
+    assert (try visceral.document.load(duplicate, TrailerTokens {}, .{})) is .Err(.Trailer)
+}
+
+// Exercise the supplied Reader seam with real name and hex decoders.
+@derive(Copy)
+priv struct TrailerTokens {}
+
+impl visceral.objects.Reader for TrailerTokens {
+    fn read(_reader: Self, format: visceral.objects.Format, input: [u8], start: u64,
+            mut output: [u8]) -> visceral.objects.Decoded fails { visceral.objects.Error } {
+        if format == .Name {
+            let .Ok(d) = try visceral.names.read(input, start, mut output) else { fail .Malformed }
+            return .{ end: d.end, written: d.written }
+        }
+        if format != .Hex { fail .Unavailable }
+        let .Ok(d) = try visceral.hex_strings.read(input, start, mut output) else { fail .Malformed }
+        .{ end: d.end, written: d.written }
+    }
+}
+
+test "document distinguishes streams, non-xref targets and stale suffixes" {
+    document_error(b"%PDF-1.7\n3 0 obj\n<</Type /XRef/Length 0>>\nstream\r\n\nendstream\nendobj\nstartxref\n9\n%%EOF", .UnsupportedStream)
+    document_error(b"%PDF-1.7\n3 0 obj\n<</Type /XRef>>\nendobj\nstartxref\n9\n%%EOF", .Malformed)
+    document_error(b"%PDF-1.7\n3 0 obj\n<</Type /Page>>\nstream\n\nendstream\nendobj\nstartxref\n9\n%%EOF", .Malformed)
+    let stale = small_file("/Size 2/Root 1 0 R")
+    stale.push_str("startxref\n29\n%%EOF\n")
+    document_error(stale, .Malformed)
+}
+
+priv fn append_table(mut pdf: std.bytes.Bytes, rows: str, fields: str) {
+    let offset = pdf.len()
+    pdf.push_str("xref\n$rows")
+    pdf.push_str("trailer\n<<$fields>>\nstartxref\n$offset\n%%EOF\n")
+}
+
+test "document sparse growth needs every new number in its own revision" {
+    let fields = "/Size 2/Root 1 0 R"
+    let update = "/Size 4/Root 1 0 R/Prev 29"
+    let both = "3 1\n0000000002 00000 f \n0 1\n0000000003 65535 f \n2 1\n0000000000 00000 f \n"
+    let pdf = small_file(fields)
+    append_table(mut pdf, both, update)
+    let doc = visceral.document.load(pdf, visceral.objects.Bare {}, .{})?
+    assert doc.index.len() == 4 && doc.size == 4 && doc.revisions == 2
+    assert doc.index.get(3)?.location == .Free
+    let gap = small_file(fields)
+    append_table(mut gap, "3 1\n0000000000 00000 f \n", update)
+    document_error(gap, .Size)
+    let missing = small_file("/Size 3/Root 1 0 R")
+    append_table(mut missing, both, update)
+    document_error(missing, .Size)
+    let shrink = small_file("/Size 3/Root 1 0 R")
+    append_table(mut shrink, "0 1\n0000000000 65535 f \n", "/Size 2/Root 1 0 R/Prev 29")
+    document_error(shrink, .Size)
+    let huge = small_file(fields)
+    append_table(mut huge, "9223372036854775806 1\n0000000000 00000 f \n",
+                 "/Size 9223372036854775807/Root 1 0 R/Prev 29")
+    document_error(huge, .Size)
+    let split = std.bytes.Bytes.new()
+    split.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n")
+    append_table(mut split, "0 1\n0000000000 65535 f \n1 1\n0000000009 00000 n \n", fields)
+    document_error(split, .Size)
+}
+
+test "document older revisions keep their own trailer, boundaries and root" {
+    let fields = "/Size 2/Root 1 0 R"
+    let update = "/Size 2/Root 1 0 R/Prev 29"
+    let free = "0 1\n0000000000 65535 f \n"
+    let wrong = small_file("/Size 2/Root 1 1 R")
+    append_table(mut wrong, free, update)
+    document_error(wrong, .Root)
+    let encrypted = small_file("/Size 2/Root 1 0 R/Encrypt <<>>")
+    append_table(mut encrypted, free, update)
+    document_error(encrypted, .UnsupportedEncrypted)
+    let backlink = small_file("/Size 2/Root 1 0 R/Prev 120")
+    append_table(mut backlink, free, update)
+    document_error(backlink, .Prev)
+    let old = small_file(fields)
+    append_table(mut old, "1 1\n0000000009 00000 n \n", update)
+    document_error(old, .Identity)
+    let damaged = small_file(fields)
+    let end = damaged.len()
+    append_table(mut damaged, free, update)
+    let raw = std.bytes.Bytes.into_vec(move damaged)
+    raw[end - 2] = 'X'
+    document_error(raw, .Malformed)
+    raw[end - 2] = 'F'
+    raw[end - 8] = '1'
+    document_error(raw, .Malformed)
+}
+
+test "document retirement and reuse require the indexed generation" {
+    for generation in ["00000", "00001", "65535"] {
+        let pdf = std.bytes.Bytes.new()
+        pdf.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n")
+        let base = "0 3\n0000000002 65535 f \n0000000009 00000 n \n0000000000 $generation f \n"
+        append_table(mut pdf, base, "/Size 3/Root 1 0 R")
+        let offset = pdf.len()
+        pdf.push_str("2 1 obj\n42\nendobj\n")
+        append_table(mut pdf, "0 1\n0000000000 65535 f \n2 1\n0000000$offset 00001 n \n",
+                     "/Size 3/Root 1 0 R/Prev 29")
+        if generation != "00001" { document_error(pdf, .Identity); continue }
+        let doc = visceral.document.load(pdf, visceral.objects.Bare {}, .{})?
+        let target = visceral.resolver.Reference { object: 2, generation: 1 }
+        assert doc.index.get(2)?.id == target
+        let result = visceral.resolver.resolve(pdf, doc.index, target, visceral.resolver.Numbers {}, 64)?
+        let .Found { start, value, .. } = result else { assert false; return }
+        assert start == offset && value == .Integer(42)
+    }
+}

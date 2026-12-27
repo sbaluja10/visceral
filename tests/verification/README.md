@@ -1,8 +1,8 @@
 # Formal verification
 
-**Seventeen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**Eighteen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokenization, literal transitions and bounded inputs for numbers,
-names, hexadecimal strings, `TJ` arrays, text instructions, classic cross-reference sections, streams, ASCII85 groups, objects,
+names, hexadecimal strings, `TJ` arrays, text instructions, classic sections, document revisions, streams, ASCII85 groups, objects,
 reference resolution, page traversal and ToUnicode lookup.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
@@ -55,9 +55,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| **Model totals** | | **49,977** | **98,261** | |
+| [Classic documents](document_model_tests.blood) | 7.5.2–6 | 97 | 192 | [Two revisions](#document-refinement) |
+| **Model totals** | | **50,074** | **98,453** | |
 
-These are seventeen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eighteen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -188,6 +189,24 @@ overflow. It checks a step at a time and assumes each call returns. Other offset
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
 
+## Document refinement
+
+The [model](document_model_tests.blood) starts with object zero free and two live objects.
+An update replaces 1 and retains, replaces or frees 2. Cross those three choices with root
+number 1 or 2, generation 0 or 1, size 3 or 4, a valid link or self-link and a total row
+budget exact or one short. Each atomic action reaches a terminal observation with an idle
+loop. No fairness is required. Invariants check cycle rejection, the local budget, coverage,
+root identity and precedence of the newest row. In this domain those errors take priority
+in that order, including a stale root combined with a coverage gap.
+
+The [adapter](document_refinement_tests.blood) serializes all 96 updates, calls the Blood
+loader and checks exact errors or all three entries, root, version digit, counts and trailer end.
+Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
+96 edges, zero stutter and no concrete idle call. The check assumes calls return.
+It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
+[File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
+cover additional layouts.
+
 ## Cross-reference refinement
 
 The [adapter](xref_refinement_tests.blood) serializes each of the [360 row choices](#cross-reference-entries), calls the real `read_at` at byte 9 with a one-entry budget and supplies a known four-byte dictionary extent to `finish` on success. It checks the section offset, row position, dictionary handoff, absence of a final footer, object number, generation, typed field and rejection class. The graph has one `Ready` state and 360 edges. Each call overwrites the previous observation. The snapshot and successor carry no state, with no stuttering. The model's terminal idle loop needs no concrete call.
@@ -300,7 +319,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other thirteen models require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other fourteen models require no fairness assumption.
 
 ## Independent checks
 
@@ -429,6 +448,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Number model accepts a numeric prefix before `x` | `Read("0000x")` | `complete-number` |
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
+| Document model revives deleted object 2 | Delete, root 1 0, size 3, backward link, exact budget | `deletion-wins` |
+| Loader adapter returns the old address of 2 | Replace, root 1 0, size 3, backward link, exact budget | `load-document` / `conform.output` |
 | Model permits reuse of a retired generation | object 8, field 1, generation 65535, n, SP LF | `in-use-address` |
 | Adapter drops a free link | object 0, field 1, generation 65535, f, SP LF | `read-xref` / `conform.output` |
 | Name model accepts NUL | `Read("q/#00", 4)` | `name-no-nul` |

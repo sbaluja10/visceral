@@ -87,19 +87,9 @@ priv fn field(input: [u8], mut at: u64, clipped: bool) -> i64 fails { Error } {
     n
 }
 
-/// Resolve one hop at the indexed offset. Positions are absolute and
-/// half-open. max_bytes bounds the object window, excluding one byte of
-/// lookaround on each side for token boundaries. No search or repair.
-pub fn resolve<T, I: Index, R: BodyReader<T>>(
-    file: [u8], index: I, id: Reference, reader: R, max_bytes: u64,
-) -> Resolution<T> fails { Error } {
-    if !valid(id) { fail .InvalidReference }
-    let .Some(entry) = Index.lookup(index, id.object)? else { return .Null(.Absent) }
-    if entry.id.object != id.object || !valid(entry.id) { fail .InvalidEntry }
-    let .InUse { offset } = entry.location else { return .Null(.Free) }
-    if entry.id.generation == 65535 { fail .InvalidEntry }
-    if entry.id.generation != id.generation { return .Null(.Stale) }
-
+/// Check an indexed indirect header without loading its body. Return the
+/// exclusive end of obj. The window must include its token boundary.
+pub fn header_end(file: [u8], offset: u64, id: Reference, max_bytes: u64) -> u64 fails { Error } {
     if offset >= file.len() || (offset > 0 && !visceral.lexer.is_whitespace(file[offset - 1])) {
         fail .Offset
     }
@@ -117,7 +107,26 @@ pub fn resolve<T, I: Index, R: BodyReader<T>>(
     if clipped && at == limit { fail .Limit }
     if std.bytes.cmp(input[opener.start..at], b"obj") != .Equal { fail .Header }
     if actual != id { fail .Identity }
+    at
+}
 
+/// Resolve one hop at the indexed offset. Positions are absolute and
+/// half-open. max_bytes bounds the object window, excluding one byte of
+/// lookaround on each side for token boundaries. No search or repair.
+pub fn resolve<T, I: Index, R: BodyReader<T>>(
+    file: [u8], index: I, id: Reference, reader: R, max_bytes: u64,
+) -> Resolution<T> fails { Error } {
+    if !valid(id) { fail .InvalidReference }
+    let .Some(entry) = Index.lookup(index, id.object)? else { return .Null(.Absent) }
+    if entry.id.object != id.object || !valid(entry.id) { fail .InvalidEntry }
+    let .InUse { offset } = entry.location else { return .Null(.Free) }
+    if entry.id.generation == 65535 { fail .InvalidEntry }
+    if entry.id.generation != id.generation { return .Null(.Stale) }
+
+    let at = header_end(file, offset, id, max_bytes)?
+    let clipped = max_bytes < file.len() - offset
+    let limit = if clipped { offset + max_bytes } else { file.len() }
+    let input = file[..limit]
     let first = token(input, mut at, clipped, .Body)?
     if clipped && at == limit { fail .Limit }
     let start = first.start

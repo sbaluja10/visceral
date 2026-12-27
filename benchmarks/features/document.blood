@@ -1,0 +1,27 @@
+namespace visceral.benchmarks
+
+pub fn bench_document(mut b: std.perf.Bencher) -> u64 {
+    let input = std.bytes.Bytes.new()
+    input.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n2 0 obj\n17\nendobj\n")
+    input.push_str("xref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000029 00000 n \n")
+    input.push_str("trailer\n<</Size 3/Root 1 0 R>>\nstartxref\n47\n%%EOF\n")
+    input.push_str("1 0 obj\n<<>>\nendobj\nxref\n0 3\n")
+    input.push_str("0000000002 65535 f \n0000000166 00000 n \n0000000000 00001 f \n")
+    input.push_str("trailer\n<</Size 3/Root 1 0 R/Prev 47>>\nstartxref\n186\n%%EOF\n")
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(doc) = try visceral.document.load(input, visceral.objects.Bare {}, .{ entries: 6u64.black_box() }) else {
+            assert false
+            return 0
+        }
+        assert doc.index.len() == 3 && doc.revisions == 2
+        let .Some(one) = doc.index.lookup(doc.root.object) else { assert false; return 0 }
+        let .Some(two) = doc.index.lookup(2) else { assert false; return 0 }
+        assert one.location == .InUse { offset: 166 } && one.id == doc.root
+        assert two.location == .Free && two.id.generation == 1
+        assert doc.trailer_end + 21 == input.len()
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}

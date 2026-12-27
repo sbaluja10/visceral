@@ -75,6 +75,11 @@ inheritance, identity and count checks, descriptor allocation and a result check
 The input has no byte cursor. Report time per tree or trees per second, with no
 byte throughput. It excludes dictionary parsing, file lookup and stream decoding.
 
+[`bench_document`](features/document.blood) loads two complete classic sections from memory,
+including both dictionaries, header checks, replacement, deletion and index construction.
+One iteration counts the file length once and checks the current rows, revision count and trailer end.
+It excludes disk I/O, body parsing, page traversal and decoding.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

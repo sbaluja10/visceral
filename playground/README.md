@@ -148,7 +148,10 @@ and operator candidates with one-byte offsets for the fixed sample. The race sti
 Choose **hello.pdf · raw file** to see the latest [classic cross-reference section](../docs/specification.md#classic-cross-reference-sections).
 The Blood worker reports the entry count. Select **xref** or **Trailer dictionary** to inspect the keyword or the first `<` at its original byte position.
 The same controls appear on other inputs with a readable, nonempty classic section of up to 4,096 entries.
-This view stops at the dictionary opener. It cannot validate the trailer, identify hybrids or merge revisions.
+When [document loading](../docs/document.md) also succeeds, the inspector shows the revision count,
+current index size and a **Root** button. Select it to visit the current catalog header, including
+after an incremental update. The WebAssembly inspector uses plain names, up to 32 revisions and
+4,096 rows in total. A missing index leaves the provisional section controls available.
 The [offline test](test_browser.py) also changes the layout and damages a row to check that the controls update and disappear.
 
 Select **ASCII85Decode** to pass the editor bytes to the [Blood filter](../src/ascii85.blood).

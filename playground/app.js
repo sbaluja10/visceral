@@ -302,6 +302,13 @@ function handleMessage({ data }) {
     $("xrefOffset").onclick = () => move(offset);
     $("dictionaryOffset").textContent = "Trailer dictionary · " + dictionary;
     $("dictionaryOffset").onclick = () => move(dictionary);
+    const { revisions, size, root, generation, address } = data.section;
+    $("indexStatus").textContent = revisions
+      ? revisions + (revisions === 1 ? " revision" : " revisions") + " · " + size + " indexed"
+      : "Latest section only. Document index unavailable.";
+    $("rootOffset").hidden = !revisions;
+    $("rootOffset").textContent = revisions ? "Root " + root + " " + generation + " R · " + address : "";
+    $("rootOffset").onclick = revisions ? () => move(address) : null;
     $("xref").hidden = false;
   }
   if ($("examples").value === "tj") showTj(bytes);

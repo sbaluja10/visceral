@@ -25,6 +25,7 @@ GRAPHS = {
     "literal": (4730, 9005),
     "numbers": (9447, 18777),
     "xref": (361, 720),
+    "document": (97, 192),
     "names": (14916, 28958),
     "hex-strings": (11369, 22680),
     "operators": (1176, 2184),
@@ -50,6 +51,7 @@ REFINEMENTS = {
     "resolver": (1, 480),
     "instructions": (170, 1178),
     "xref": (1, 360),
+    "document": (1, 96),
     "tj-arrays": (1, 936),
 }
 CONTROLS = {
@@ -68,6 +70,7 @@ CONTROLS = {
     "accept-name-nul", "consume-name-slash",
     "hex-left-pad", "hex-overread",
     "reuse-retired", "drop-free-link",
+    "resurrect", "old-address",
 }
 
 

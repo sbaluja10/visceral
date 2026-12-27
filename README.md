@@ -16,7 +16,7 @@ Callers supply readers for names and strings. A [simpler tokenizer](docs/specifi
 With a string decoder, Visceral [assembles the array operand of `TJ`](docs/specification.md#tj-arrays).
 Given typed operands and keyword ranges, it can [assemble six text instructions](docs/specification.md#text-instructions).
 It also [reads a classic cross-reference section](docs/specification.md#classic-cross-reference-sections)
-and locates its trailer dictionary.
+and [loads a classic file](docs/document.md) into a current index and catalog reference.
 It can [decode a bounded ASCII85 stream](docs/specification.md#ascii85decode) and
 [map a character code to Unicode](docs/specification.md#tounicode-cmaps) using a decoded ToUnicode CMap.
 
@@ -86,13 +86,13 @@ make ci PYTHON=.venv/bin/python
 | Check | What passing means |
 | --- | --- |
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, object lookup, page traversal, ToUnicode mappings, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
-| `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, instructions, streams, cross-reference sections, object lookup, page trees and ToUnicode mappings. |
+| `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, instructions, streams, cross-reference sections, revisions, object lookup, page trees and ToUnicode mappings. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
 | `make reference` | Checks 20 streams, a standalone dictionary, three indirect object fragments, both PDFs, a synthetic page tree, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Checks seventeen finite models and seventeen implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks eighteen finite models and eighteen implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, bounded streams, cross-reference sections, ASCII85, zlib, object parsing and lookup, page traversal and ToUnicode lookup. Whole-parser timings are pending. |
+| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, bounded streams, cross-reference sections, document loading, ASCII85, zlib, object parsing and lookup, page traversal and ToUnicode lookup. Whole-parser timings are pending. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.

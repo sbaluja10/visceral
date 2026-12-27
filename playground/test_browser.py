@@ -145,6 +145,26 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#length")).to_have_text(f"{len(pdf)} bytes")
         expect(self.get("#xref")).to_be_hidden()
 
+    def test_document_root_follows_revision(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "file")
+        expect(self.get("#indexStatus")).to_have_text("1 revision · 6 indexed")
+        expect(self.get("#rootOffset")).to_have_text("Root 1 0 R · 15")
+        pdf = split_page(b"/Length 2")
+        previous, address = pdf.index(b"xref"), len(pdf)
+        pdf += b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        pdf += (b"xref\n1 1\n%010d 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R /Prev %d >>\n"
+                b"startxref\n%d\n%%%%EOF\n" % (address, previous, len(pdf)))
+        self.page.fill("#source", pdf.hex(" "))
+        expect(self.get("#indexStatus")).to_have_text("2 revisions · 7 indexed")
+        self.page.click("#rootOffset")
+        expect(self.get("#position")).to_have_text(f"Byte {address}")
+        expect(self.get("#highlight mark")).to_have_text("31")
+        self.page.fill("#source", pdf.replace(b"/Root 1", b"/Root 8").hex(" "))
+        expect(self.get("#indexStatus")).to_contain_text("index unavailable")
+        expect(self.get("#rootOffset")).to_be_hidden()
+        expect(self.get("#xrefOffset")).to_be_visible()
+
     def test_object_ranges_follow_edits(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "objects")

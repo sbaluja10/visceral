@@ -264,6 +264,24 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(reader.trailer["/Prev"], 441)
         self.assertEqual(reader.xref[0], {6: 624, 1: 681, 2: 64, 3: 121, 4: 250, 5: 347})
 
+    def test_document_deletion(self):
+        # §§7.5.5–6. Add a number, then delete it and replace the catalog.
+        pdf = (PDFS / "hello.pdf").read_bytes() + (
+            b"6 0 obj\n42\nendobj\nxref\n6 1\n0000000624 00000 n \n"
+            b"trailer\n<< /Size 7 /Root 1 0 R /Prev 441 >>\nstartxref\n642\n%%EOF\n"
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            b"xref\n0 2\n0000000006 65535 f \n0000000735 00000 n \n6 1\n0000000000 00001 f \n"
+            b"trailer\n<< /Size 7 /Root 1 0 R /Prev 642 >>\nstartxref\n784\n%%EOF\n"
+        )
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual((len(pdf), reader._startxref, pdf.index(b">>", 784) + 2), (921, 784, 900))
+        root = reader.trailer.raw_get("/Root")
+        self.assertEqual((reader.trailer["/Size"], root.idnum, root.generation), (7, 1, 0))
+        self.assertEqual((reader.xref[0][1], reader.xref[0][2]), (735, 64))
+        self.assertTrue(reader.xref_free_entry[1][6])
+        # pypdf keeps historical generations. Visceral exposes only current rows.
+        self.assertEqual(reader.xref[0][6], 624)
+
     def test_complete_files(self):
         self.check_pdf_inventory(CASES, [pdf.name for pdf in PDFS.glob("*.pdf")])
         hello = next(case for case in CASES if case["id"] == "hello")

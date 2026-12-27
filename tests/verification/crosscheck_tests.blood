@@ -77,6 +77,8 @@ test "independent graph traversal" {
             { s => if s is .Read(_, value) { NumericState.Done(value) } else { NumericState.Ready } })?
         export_graph<Xrefs, XrefState, XrefAction>("xref", Xrefs {},
             { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
+        export_graph<Documents, DocState, DocAction>("document", Documents {},
+            { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
         export_graph<Names, NameState, NameAction>("names", Names {},
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },

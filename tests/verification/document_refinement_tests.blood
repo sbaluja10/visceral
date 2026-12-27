@@ -1,0 +1,123 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct DocDomain {}
+
+impl verify.Model<Ready, DocAction> for DocDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<DocAction>) { updates(mut out) }
+    fn step(_m: Self, s: Ready, a: DocAction) -> Option<Ready> {
+        if a is .Load(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<DocAction> for DocDomain {
+    fn action_name(_m: Self, _a: DocAction) -> str { "load-document" }
+}
+
+@derive(Copy)
+pub struct DocLoader {
+    pub observed: Option<Merged> = .None,
+    pub stale: bool = false,
+}
+
+priv fn observe_update(u: Update, stale: bool) -> Option<Merged> {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n2 0 obj\n17\nendobj\n")
+    file.push_str("xref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000029 00000 n \n")
+    file.push_str("trailer\n<</Size 3/Root 1 0 R>>\nstartxref\n47\n%%EOF\n")
+    file.push_str("1 0 obj\n<<>>\nendobj\n")
+    if u.change == .Replace { file.push_str("2 0 obj\n99\nendobj\n") }
+    let offset = file.len()
+    let prev = if u.cycle { offset } else { 47 }
+    file.push_str("xref\n")
+    if u.change == .Delete { file.push_str("0 1\n0000000002 65535 f \n") }
+    file.push_str("1 1\n0000000166 00000 n \n")
+    let rows = match u.change {
+        .Keep => 4u64,
+        .Replace => { file.push_str("2 1\n0000000186 00000 n \n"); 5 },
+        .Delete => { file.push_str("2 1\n0000000000 00001 f \n"); 6 },
+    }
+    file.push_str("trailer\n<</Size ${u.size}/Root ${u.catalog} ${u.generation} R/Prev $prev>>")
+    let end = file.len()
+    file.push_str("\nstartxref\n$offset\n%%EOF\n")
+    let entries = if u.short { rows - 1 } else { rows }
+    let result = try visceral.document.load(file, visceral.objects.Bare {}, .{ entries })
+    let doc = match result {
+        .Err(.Size) => return .Some(.Hole),
+        .Err(.Root) => return .Some(.BadRoot),
+        .Err(.Prev) => return .Some(.Cycle),
+        .Err(.Limit) => return .Some(.OverBudget),
+        .Err(_) => return .None,
+        .Ok(d) => d,
+    }
+    if doc.root != .{ object: u.catalog, generation: u.generation } || doc.size != 3 ||
+       doc.index.len() != 3 || doc.header_minor != 7 || doc.revisions != 2 || doc.trailer_end != end {
+        return .None
+    }
+    let .Some(zero) = doc.index.lookup(0) else { return .None }
+    if zero != .{ id: .{ object: 0, generation: 65535 }, location: .Free } { return .None }
+    let .Some(one) = doc.index.lookup(1) else { return .None }
+    if one != .{ id: .{ object: 1, generation: 0 }, location: .InUse { offset: 166 } } { return .None }
+    let .Some(two) = doc.index.lookup(2) else { return .None }
+    if two.id.object != 2 { return .None }
+    if two.location == .Free && two.id.generation == 1 { return .Some(.Freed) }
+    if two.id.generation != 0 { return .None }
+    if two.location == (.InUse { offset: 29 }) { return .Some(.Original) }
+    if two.location == (.InUse { offset: 186 }) {
+        if stale { return .Some(.Original) }
+        return .Some(.Replacement)
+    }
+    .None
+}
+
+impl verify.Sut<Ready, DocAction> for DocLoader {
+    fn reset(mut sut: Self) { sut.observed = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: DocAction) fails { verify.Refused } {
+        let .Load(u) = a else { fail verify.Refused {} }
+        sut.observed = observe_update(u, sut.stale)
+    }
+}
+
+impl verify.Snapshot<Ready> for DocLoader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.observed = .None }
+}
+
+priv fn matches_update(_s: Ready, a: DocAction, sut: DocLoader) -> bool {
+    let .Some(.Done(_, expected)) = verify.Model.step(Documents {}, DocState.Ready, a) else { return false }
+    sut.observed == .Some(expected)
+}
+
+@tag("verification")
+test "refinement document" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let spec = verify.spec<DocDomain, Ready, DocAction>(DocDomain {})
+        let walk = spec.try_explore(name: "document", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = DocLoader {}
+        let proof = spec.try_refine_out(walk.space, mut sut, .{ name: "document" },
+                                        { state: Ready => state }, matches_update)
+        witness("document", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 96
+            std.sys.Stdio.eprintln("REFINEMENT document states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = DocLoader { stale: true }
+        let bad = spec.try_refine_out(walk.space, mut mutant, .{ name: "old-address" },
+                                       { state: Ready => state }, matches_update)
+        witness("old-address", bad)
+        verify.breaks("old-address", bad, op: .Some("load-document"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("old-address")
+            assert steps == [DocAction.Load(Update { change: .Replace })]
+            assert stutters.len() == 0
+        } else { assert false }
+    }
+}
