@@ -1,9 +1,9 @@
 # Formal verification
 
-**Seventeen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**Eighteen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokenization, literal transitions and bounded inputs for numbers,
 names, hexadecimal strings, `TJ` arrays, graphics and text instructions, streams, ASCII85 groups, objects,
-reference resolution, page traversal and ToUnicode lookup.
+reference resolution, catalog dictionaries, page traversal and ToUnicode lookup.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -52,10 +52,11 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
+| [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| **Model totals** | | **50,446** | **103,209** | |
+| **Model totals** | | **50,591** | **103,497** | |
 
-These are seventeen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eighteen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -216,6 +217,25 @@ and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries
 The independent traversal checks all 414 EOF requests. The original two-slot graph and witnesses
 remain separate.
 
+## Catalog refinement
+
+The [model](page_objects_model_tests.blood) offers one page with two streams.
+Four bits select direct or indirect contents array, stream order, local rotation
+zero or inherited −90, and inline or inherited resources. Each of the 16 inputs
+is offered with an omitted, indirectly null or undefined root parent and with six
+separate faults. These are a non-null root parent, a wrong child parent generation,
+a rotation alias cycle, a non-stream, a lookup generation mismatch and a local limit
+of one stream. Safety checks order, array identity, rotation, resource ownership and
+the exact rejection. The 144 terminal states idle forever. No fairness is needed.
+
+The [implementation proof](page_objects_refinement_tests.blood) constructs fresh bytes,
+parses them with the Blood object reader and invokes the catalog adapter and walker
+on each action. It checks the above observations plus page, parent and stream identities.
+One Ready snapshot and projection suffice because every call uses a fresh index and
+overwrites the observation. All 144 edges are checked with zero stutter. This assumes
+atomic termination. It excludes arbitrary dictionaries, other tree shapes, file lookup,
+payloads, general budget exhaustion and the browser bridge.
+
 ## Page tree refinement
 
 The [model](page_tree_model_tests.blood) offers one complete graph per action. A root has
@@ -322,7 +342,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other twelve models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other thirteen models require no fairness assumption.
 
 ## Independent checks
 
@@ -432,6 +452,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
 | CMap model ignores source width | singleton 11, query 0011 | `width-and-value` |
 | CMap adapter drops a leading zero | singleton 11, query 0011 | `read-cmap` / `conform.output` |
+| Catalog model drops the array identity | Valid indirect array, original order and inherited fields | `array-origin` |
+| Catalog adapter swaps streams | Valid direct array, original order and inherited fields | `read-catalog` / `conform.output` |
 | Page model leaks branch rotation to B | Sound tree, only branch rotation present, A first | `nearest-rotation` |
 | Walker adapter swaps leaves | Sound tree, no rotations or streams, A first | `walk-pages` / `conform.output` |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
