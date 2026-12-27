@@ -1,0 +1,92 @@
+namespace visceral.proofs
+
+// Each complete call is a self-loop. Release and Idle are model-only.
+@derive(Copy)
+pub struct HexDomain {}
+
+impl verify.Model<Ready, HexAction> for HexDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<HexAction>) { hex_calls(mut out) }
+    fn step(_m: Self, s: Ready, a: HexAction) -> Option<Ready> {
+        if a is .Read(_, _) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<HexAction> for HexDomain {
+    fn action_name(_m: Self, _a: HexAction) -> str { "read-hex" }
+}
+
+pub struct HexReader {
+    pub result: Option<Result<visceral.hex_strings.Decoded, visceral.hex_strings.Error>> = .None,
+    pub buffer: Vec<u8> = [],
+    pub skip_next: bool = false,
+}
+
+impl verify.Sut<Ready, HexAction> for HexReader {
+    fn reset(mut sut: Self) { sut.result = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: HexAction) fails { verify.Refused } {
+        let .Read(source, cap) = a else { fail verify.Refused {} }
+        let out = Vec.filled(cap + 2, 0x55u8)
+        let actual = try visceral.hex_strings.read(source, 1, mut out[1..cap + 1])
+        if sut.skip_next && actual is .Ok(v) {
+            actual = .Ok(visceral.hex_strings.Decoded { end: v.end + 1, written: v.written })
+        }
+        sut.result = .Some(actual)
+        sut.buffer = move out
+    }
+}
+
+impl verify.Snapshot<Ready> for HexReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.result = .None }
+}
+
+priv fn matches_hex(_s: Ready, a: HexAction, sut: HexReader) -> bool {
+    let .Some(.Read(_, cap, value)) = verify.Model.step(HexStrings {}, HexState.Ready, a)
+        else { return false }
+    let .Some(actual) = sut.result else { return false }
+    let expected = Vec.filled(cap + 2, 0x55u8)
+    let agrees = match value {
+        .Bad => actual == .Err(.Malformed),
+        .Dictionary => actual == .Err(.Dictionary),
+        .Open => actual == .Err(.Unfinished),
+        .Short => actual == .Err(.OutputTooSmall),
+        .Bytes(end, bytes) => {
+            for i in 0u64..bytes.len() { expected[1 + i] = bytes[i] }
+            actual == .Ok(visceral.hex_strings.Decoded { end, written: bytes.len() })
+        },
+    }
+    agrees && sut.buffer == expected
+}
+
+@tag("verification")
+test "refinement hex strings" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<HexDomain, Ready, HexAction>(HexDomain {})
+        let walk = sp.try_explore(name: "hex-strings", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = HexReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "hex-strings" },
+                                      { state: Ready => state }, matches_hex)
+        witness("hex-strings", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 11312
+            std.sys.Stdio.eprintln("REFINEMENT hex-strings states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = HexReader { skip_next: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "hex-overread" },
+                                    { state: Ready => state }, matches_hex)
+        witness("hex-overread", bad)
+        verify.breaks("hex-overread", bad, op: .Some("read-hex"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("hex-overread")
+            assert steps == [HexAction.Read("P<>Q", 0)] && stutters.len() == 0
+        } else { assert false }
+    }
+}

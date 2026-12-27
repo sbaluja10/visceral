@@ -1,0 +1,60 @@
+namespace visceral.playground
+
+// Fixed mixed-text-array lesson. pdf-lib supplies two validated, one-byte
+// string events as (start, end, byte). Blood owns the array and its spans.
+@export("tj_sample")
+pub fn tj_sample(input: [u8], events: [u8], mut output: [u8]) -> u32 {
+    if events.len() != 6 { return 0 }
+    let empty = visceral.tj.Element { source: .{ start: 0, end: 0 }, value: .Adjustment(.Integer(0)) }
+    let items = Vec.filled(3, empty)
+    let bytes = Vec.filled(2, 0u8)
+    let result = try visceral.tj.read(input, 0, mut items, mut bytes,
+        { _input, start, mut dest =>
+            if dest.len() == 0 { return .Err(.OutputTooSmall) }
+            for i in [0u64, 3] {
+                if start == events[i].to_u64() {
+                    dest[0] = events[i + 2]
+                    return .Ok(.{ end: events[i + 1].to_u64(), written: 1 })
+                }
+            }
+            .Err(.Malformed)
+        })
+    let .Ok(array) = result else { return 0 }
+
+    // Return decimal numbers as text so JavaScript never rounds them.
+    let text = std.bytes.Bytes.new()
+    text.push_str("[[")
+    text.push_u64(array.source.start)
+    text.push_byte(',')
+    text.push_u64(array.source.end)
+    text.push_str(",\"TJ array\"]")
+    for i in 0u64..array.count {
+        let item = items[i]
+        text.push_str(",[")
+        text.push_u64(item.source.start)
+        text.push_byte(',')
+        text.push_u64(item.source.end)
+        text.push_str(",\"")
+        match item.value {
+            .Bytes(span) => {
+                text.push_str("Bytes")
+                for byte in bytes[span.start..span.end] {
+                    text.push_byte(' ')
+                    text.push_hex(byte.to_u64(), 2, .Upper)
+                }
+            },
+            .Adjustment(.Integer(n)) => { text.push_str("Integer "); text.push_i64(n) },
+            .Adjustment(.Real { coefficient, exponent }) => {
+                text.push_str("Real ")
+                text.push_i64(coefficient)
+                text.push_byte('e')
+                text.push_i64(exponent.to_i64())
+            },
+        }
+        text.push_str("\"]")
+    }
+    text.push_byte(']')
+    if text.len() > output.len() { return 0 }
+    for i in 0u64..text.len() { output[i] = text.view_of()[i] }
+    text.len().to_u32()
+}

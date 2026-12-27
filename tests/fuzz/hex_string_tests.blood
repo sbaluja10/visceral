@@ -1,0 +1,42 @@
+namespace visceral.tests
+
+// Start from binary bytes and encode them. Vary the absolute opener, digit
+// case, whitespace, right padding, capacity, truncation and trailing bytes.
+test "hex strings round trip binary output and reject damaged input" (seed: u64, mut t: std.Tape) {
+    let input: Vec<u8> = []
+    let expected: Vec<u8> = []
+    let start = t.pick(10)
+    for _ in 0u64..start { input.push(t.pick(256).to_u8()) }
+    input.push('<')
+    let spaces = [0u8, 9, 10, 12, 13, 32]
+    let size = t.pick(65)
+    let odd = t.pick(2) == 1
+    for i in 0u64..size {
+        let byte = t.pick(256).to_u8()
+        let pad = odd && i + 1 == size
+        expected.push(if pad { byte - byte % 16 } else { byte })
+        for n in [byte / 16, byte % 16] {
+            for _ in 0u64..t.pick(3) { input.push(spaces[t.pick(6)]) }
+            let table = if t.pick(2) == 1 { b"0123456789abcdef" } else { b"0123456789ABCDEF" }
+            input.push(table[n.to_u64()])
+            if pad { break }
+        }
+    }
+    input.push(spaces[t.pick(6)])
+    input.push('>')
+    let end = input.len()
+    input.push(t.pick(256).to_u8())
+    let original = input.clone()
+    let out = Vec.filled(size + 3, 0x55u8)
+    let result = visceral.hex_strings.read(input, start, mut out[1..size + 2])?
+    assert result.end == end && result.written == size
+    assert out.slice(1, size + 1) == expected
+    assert out[0] == 0x55 && out[size + 1] == 0x55 && out[size + 2] == 0x55
+    if size > 0 { hex_error(input, start, t.pick(size), .OutputTooSmall) }
+    let stop = start + 1 + t.pick(end - start - 1)
+    hex_error(input[..stop], start, size, .Unfinished)
+    assert input == original
+    let invalid = [11u8, 37, 47, 58, 71, 103, 128, 255]
+    input[start + 1 + t.pick(end - start - 2)] = invalid[t.pick(invalid.len())]
+    hex_error(input, start, size, .Malformed)
+}

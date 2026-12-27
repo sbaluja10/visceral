@@ -1,0 +1,142 @@
+namespace visceral.proofs
+
+// The public reader has no persistent state. Idle is model bookkeeping.
+@derive(Copy)
+pub struct TjDomain {}
+
+impl verify.Model<Ready, TjAction> for TjDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<TjAction>) { offers([], mut out) }
+    fn step(_m: Self, s: Ready, a: TjAction) -> Option<Ready> {
+        if a is .Read(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<TjAction> for TjDomain {
+    fn action_name(_m: Self, _a: TjAction) -> str { "read-tj" }
+}
+
+pub struct TjObservation {
+    pub result: Result<visceral.tj.Array, visceral.tj.Error>,
+    pub items: Vec<visceral.tj.Element>,
+    pub bytes: Vec<u8>,
+}
+
+pub struct TjReader {
+    pub output: Option<TjObservation> = .None,
+    pub skip_close: bool = false,
+}
+
+// Supply only the two prevalidated string events in the abstraction.
+priv fn event(input: [u8], start: u64, mut output: [u8]) -> Result<visceral.tj.Decoded, visceral.tj.Error> {
+    let literal = input[start] == '('
+    let spelling = if literal { "(p)" } else { "<71>" }
+    let end = start + spelling.len()
+    if end > input.len() || std.bytes.cmp(input[start..end], spelling) != .Equal { return .Err(.Malformed) }
+    if output.len() == 0 { return .Err(.OutputTooSmall) }
+    output[0] = if literal { 'p' } else { 'q' }
+    .Ok(.{ end, written: 1 })
+}
+
+impl verify.Sut<Ready, TjAction> for TjReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: TjAction) fails { verify.Refused } {
+        let .Read(offer) = a else { fail verify.Refused {} }
+        let input = "q["
+        for item in offer.items {
+            input.push(match item {
+                .Literal => "(p) ", .Hex => "<71> ", .Fraction => ".5 ",
+                .Negative => "-7 ", .Other => "x ",
+            })
+        }
+        if offer.closed { input.push("]TJ") }
+        let empty = visceral.tj.Element { source: .{ start: 0, end: 0 }, value: .Adjustment(.Integer(0)) }
+        let items = Vec.filled(offer.slots, empty)
+        let bytes = Vec.filled(offer.bytes, 0u8)
+        let result = try visceral.tj.read(input, 1, mut items, mut bytes, event)
+        if sut.skip_close && result is .Ok(array) {
+            let wrong = array
+            wrong.source.end = wrong.source.end - 1
+            result = .Ok(wrong)
+        }
+        sut.output = .Some(.{ result, items: move items, bytes: move bytes })
+    }
+}
+
+impl verify.Snapshot<Ready> for TjReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_tj(_s: Ready, a: TjAction, sut: TjReader) -> bool {
+    let .Some(.Done(_, expected)) = verify.Model.step(TextArrays {}, TjState.Ready, a) else { return false }
+    let .Some(actual) = sut.output else { return false }
+    match expected {
+        .Invalid => actual.result == .Err(.Malformed),
+        .Truncated => actual.result == .Err(.Unfinished),
+        .Slots => actual.result == .Err(.ElementsFull),
+        .Bytes => actual.result == .Err(.OutputTooSmall),
+        .Array(values) => {
+            let .Ok(array) = actual.result else { return false }
+            if array.count != values.len() || array.source.start != 1 { return false }
+            let at = 2u64
+            let offset = 0u64
+            for i in 0u64..values.len() {
+                let item = actual.items[i]
+                if item.source.start != at { return false }
+                match values[i] {
+                    .Byte(b) => {
+                        if item.value != .Bytes(.{ start: offset, end: offset + 1 }) || actual.bytes[offset] != b {
+                            return false
+                        }
+                        offset = offset + 1
+                        at = at + (if b == 'p' { 3 } else { 4 })
+                    },
+                    .Whole(n) => {
+                        if item.value != .Adjustment(.Integer(n)) { return false }
+                        at = at + 2
+                    },
+                    .Tenths(n) => {
+                        if item.value != .Adjustment(.Real { coefficient: n, exponent: -1 }) { return false }
+                        at = at + 2
+                    },
+                }
+                if item.source.end != at { return false }
+                at = at + 1
+            }
+            array.source.end == at + 1 && array.written == offset
+        },
+    }
+}
+
+@tag("verification")
+test "refinement TJ arrays" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<TjDomain, Ready, TjAction>(TjDomain {})
+        let walk = sp.try_explore(name: "tj-arrays", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = TjReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "tj-arrays" },
+                                      { state: Ready => state }, matches_tj)
+        witness("tj-arrays", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 936
+            std.sys.Stdio.eprintln("REFINEMENT tj-arrays states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = TjReader { skip_close: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "skip-bracket" },
+                                    { state: Ready => state }, matches_tj)
+        witness("skip-bracket", bad)
+        verify.breaks("skip-bracket", bad, op: .Some("read-tj"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("skip-bracket")
+            assert steps == [TjAction.Read(.{ items: [] })] && stutters.len() == 0
+        } else { assert false }
+    }
+}

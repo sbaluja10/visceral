@@ -46,9 +46,9 @@ For a parser change, add a [focused benchmark](../benchmarks/README.md#adding-wo
 
 For both parser and model changes, use the [PR review and publication workflow](../.agents/skills/pr-multi-model-review/SKILL.md) for final validation, the draft PR and independent reviews.
 
-## Worked example for a future literal string reader
+## Worked example for the literal string reader
 
-ISO 32000-1 §7.3.4.2 requires one LF for an unescaped CRLF inside a literal string. In `(X\r\nY)`, the notation `\r\n` represents an actual carriage return and line feed. The input bytes are `28 58 0d 0a 59 29`. The [reference discrepancy](specification.md#reference-checks) and model already exist. The reader and implementation proof are pending.
+ISO 32000-1 §7.3.4.2 requires one LF for an unescaped CRLF inside a literal string. In `(X\r\nY)`, the notation `\r\n` represents an actual carriage return and line feed. The input bytes are `28 58 0d 0a 59 29`. See the [reference discrepancy](specification.md#reference-checks), [reader test](../tests/specification/literal_tests.blood) and [implementation proof](../tests/verification/README.md#literal-refinement).
 
 | Run | Expected observation |
 | --- | --- |

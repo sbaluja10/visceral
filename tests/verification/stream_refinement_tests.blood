@@ -1,0 +1,167 @@
+namespace visceral.proofs
+
+// One edge is a complete call, including a potentially failing final burst.
+// A compressed member is one opaque encoded unit in the existing graph.
+// The concrete byte lengths and cursors are checked separately below.
+@derive(Copy, Eq, Show)
+pub enum Ending { Direct, Lf, Cr, CrLf, Twice, Joined }
+
+@derive(Copy, Eq, Show)
+pub struct StreamCall {
+    pub header: Part,
+    pub ending: Ending,
+    pub flate: bool,
+    pub size: u8,
+    pub limit: u8,
+}
+
+@derive(Copy)
+pub struct StreamDomain {}
+
+impl verify.Model<Ready, StreamCall> for StreamDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<StreamCall>) {
+        for header in [Part.Lf, Part.CrLf, Part.Cr] {
+            for ending in [Ending.Direct, Ending.Lf, Ending.Cr, Ending.CrLf, Ending.Twice, Ending.Joined] {
+                for limit in 0u8..=3u8 {
+                    for size in 0u8..=3u8 {
+                        out.push(.{ header, ending, flate: false, size, limit })
+                    }
+                    for size in [0u8, 1u8, 2u8, 4u8] {
+                        out.push(.{ header, ending, flate: true, size, limit })
+                    }
+                }
+            }
+        }
+    }
+    fn step(_m: Self, s: Ready, _a: StreamCall) -> Option<Ready> { .Some(s) }
+}
+
+impl verify.Named<StreamCall> for StreamDomain {
+    fn action_name(_m: Self, _a: StreamCall) -> str { "read-stream" }
+}
+
+pub struct StreamReader {
+    pub output: Option<Result<visceral.streams.Stream, visceral.streams.Error>> = .None,
+    pub extra: bool = false,
+}
+
+impl verify.Sut<Ready, StreamCall> for StreamReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: StreamCall) fails { verify.Refused } {
+        let input = std.bytes.of_str(">>stream")
+        match a.header {
+            .Lf => input.push('\n'),
+            .CrLf => input.push_bytes(b"\r\n"),
+            .Cr => input.push_bytes(b"\r!"),
+            _ => fail verify.Refused {},
+        }
+        let start = input.len()
+        if a.flate {
+            // Python zlib.compress(b"X" * n), independent of Blood.
+            match a.size {
+                0 => input.push_bytes(b"\x78\x9c\x03\x00\x00\x00\x00\x01"),
+                1 => input.push_bytes(b"\x78\x9c\x8b\x00\x00\x00\x59\x00\x59"),
+                2 => input.push_bytes(b"\x78\x9c\x8b\x88\x00\x00\x01\x0a\x00\xb1"),
+                4 => input.push_bytes(b"\x78\x9c\x8b\x88\x88\x88\x00\x00\x03\x74\x01\x61"),
+                _ => fail verify.Refused {},
+            }
+        } else {
+            input.push_bytes(b"%\x00\n"[0..a.size.to_u64()])
+        }
+        let length = input.len() - start
+        match a.ending {
+            .Direct | .Joined => {},
+            .Lf => input.push('\n'),
+            .Cr => input.push('\r'),
+            .CrLf => input.push_bytes(b"\r\n"),
+            .Twice => input.push_bytes(b"\n\n"),
+        }
+        input.push_bytes(b"endstream")
+        if a.ending == .Joined { input.push('X') }
+        input.push_bytes(b"\nendobj")
+        let filter = if a.flate { visceral.streams.Filter.FlateDecode } else { visceral.streams.Filter.Unfiltered }
+        let limit = a.limit.to_u64()
+        if sut.extra && a.flate { limit = limit + 1 }
+        sut.output = .Some(try visceral.streams.read(input, 2, length, filter, limit))
+    }
+}
+
+impl verify.Snapshot<Ready> for StreamReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+// Replay legal model actions until the first terminal observation. A
+// Release between observations has no corresponding public API call.
+priv fn matches_stream(_s: Ready, a: StreamCall, sut: StreamReader) -> bool {
+    let length = if a.flate { 1u8 } else { a.size }
+    let parts: Vec<Part> = [Part.Open(length, a.limit), a.header]
+    for _ in 0u8..length { parts.push(.Read(if a.flate { 0 } else { 1 })) }
+    parts.push(.Flush(if a.flate { a.size } else { 0 }))
+    if a.ending is .Lf | .Cr | .CrLf | .Twice { parts.push(.OptionalEol) }
+    if a.ending == .Twice { parts.push(.OptionalEol) }
+    parts.push(if a.ending == .Joined { Part.Junk } else { Part.Endstream })
+
+    let state = StreamState {}
+    for part in parts {
+        let .Some(step) = verify.Model.step(Streams {}, state, part) else { return false }
+        if step.now.phase == .Failed {
+            // The reader validates framing before decoding. A bad frame
+            // and an over-budget body can coincide. Both must reject.
+            if a.header == .Cr { return sut.output is .Some(.Err(.InvalidEol)) }
+            if a.ending is .Twice | .Joined { return sut.output is .Some(.Err(.InvalidEnd)) }
+            return sut.output is .Some(.Err(.OutputTooLarge))
+        }
+        if step.now.phase == .Done {
+            let .Some(.Ok(stream)) = sut.output else { return false }
+            let start = if a.header == .Lf { 9u64 } else { 10u64 }
+            let encoded = if a.flate { 8 + a.size.to_u64() } else { step.now.read.to_u64() }
+            let separator = match a.ending { .Direct => 0u64, .CrLf => 2u64, _ => 1u64 }
+            if stream.start != start || stream.end != start + encoded ||
+                stream.next != start + encoded + separator + 9 { return false }
+            if stream.decoded.len() != step.now.written.to_u64() { return false }
+            for i in 0u64..stream.decoded.len() {
+                let expected = if a.flate { 'X' } else { [37u8, 0u8, 10u8][i] }
+                if stream.decoded[i] != expected { return false }
+            }
+            return true
+        }
+        let .Some(next) = verify.Model.step(Streams {}, step, Part.Release) else { return false }
+        state = next
+    }
+    false
+}
+
+@tag("verification")
+test "refinement streams" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<StreamDomain, Ready, StreamCall>(StreamDomain {})
+        let walk = sp.try_explore(name: "streams", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = StreamReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "streams" },
+                                      { state: Ready => state }, matches_stream)
+        witness("streams", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 576
+            std.sys.Stdio.eprintln("REFINEMENT streams states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = StreamReader { extra: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "extra-flate-byte" },
+                                    { state: Ready => state }, matches_stream)
+        witness("extra-flate-byte", bad)
+        verify.breaks("extra-flate-byte", bad, op: .Some("read-stream"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("extra-flate-byte")
+            let offer = StreamCall { header: .Lf, ending: .Direct, flate: true, size: 1, limit: 0 }
+            assert steps == [offer] && stutters.len() == 0
+        } else { assert false }
+    }
+}

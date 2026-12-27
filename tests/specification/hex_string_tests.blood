@@ -1,0 +1,98 @@
+namespace visceral.tests
+
+// §7.3.4.3, odd-hex-digit-padded-on-right in content.json.
+test "hex string pads the final digit on the right" {
+    let input = b"<41 4> Tj"
+    let output = Vec.filled(2, 0xffu8)
+    let result = try visceral.hex_strings.read(input, 0, mut output)
+    std.test.assert_eq("hex span => $result", result, .Ok(visceral.hex_strings.Decoded { end: 6, written: 2 }))
+    std.test.assert_eq("hex bytes => $output", output, [0x41u8, 0x40u8])
+    assert input[6] == ' '
+}
+
+priv fn hex_error(source: [u8], start: u64, capacity: u64, expected: visceral.hex_strings.Error)
+    needs { std.test.Asserts } {
+    let out = Vec.filled(capacity + 2, 0x55u8)
+    let actual = try visceral.hex_strings.read(source, start, mut out[1..capacity + 1])
+    assert actual == .Err(expected)
+    assert out == Vec.filled(capacity + 2, 0x55u8)
+}
+
+test "hex string starts at the opener and stops at the first close" {
+    let source = b"q<\x00\t0\n0\x0cF\rf 8>><>Q"
+    let out = Vec.filled(5, 0x55u8)
+    let result = visceral.hex_strings.read(source, 1, mut out[1..4])?
+    assert result.end == 14 && result.written == 3
+    assert out == [0x55u8, 0, 255, 128, 0x55]
+    assert source[result.end] == '>'
+    let empty = visceral.hex_strings.read(source, result.end + 1, mut out[0..0])?
+    assert empty.end == 17 && empty.written == 0
+    let spaces = visceral.hex_strings.read("< \t\n>", 0, mut out[0..0])?
+    assert spaces.end == 5 && spaces.written == 0
+    assert out == [0x55u8, 0, 255, 128, 0x55]
+}
+
+test "hex string distinguishes dictionaries and rejects errors before writing" {
+    hex_error("", 0, 0, .Malformed)
+    hex_error(" <>", 0, 0, .Malformed)
+    hex_error("<>", 2, 0, .Malformed)
+    hex_error("<>", std.u64.MAX, 0, .Malformed)
+    hex_error("<<", 0, 0, .Dictionary)
+    hex_error("q<</Name 1>>", 1, 2, .Dictionary)
+    for bad in ["< <>", "<0<0>", "<00%FF\n>", "<00G>", "<aag", "<ff\x0b>"] {
+        hex_error(bad, 0, 2, .Malformed)
+        hex_error(bad, 0, 0, .Malformed)
+    }
+    let input = b"<901fA >"
+    for n in 1u64..input.len() {
+        hex_error(input[..n], 0, 3, .Unfinished)
+        hex_error(input[..n], 0, 0, .Unfinished)
+    }
+    hex_error(input, 0, 2, .OutputTooSmall)
+    hex_error("<F>", 0, 0, .OutputTooSmall)
+    hex_error("<FE01>", 0, 1, .OutputTooSmall)
+    let out = Vec.filled(4, 0x55u8)
+    let result = visceral.hex_strings.read(input, 0, mut out)?
+    assert result.written == 3 && result.end == input.len()
+    assert out == [0x90u8, 0x1f, 0xa0, 0x55]
+}
+
+test "hex string classifies every byte between two digits" {
+    let alphabet = std.bytes.of_str("0123456789abcdefABCDEF")
+    let spaces: Vec<u8> = [0, 9, 10, 12, 13, 32]
+    for byte in 0u8..=255u8 {
+        let source = [60u8, 52, byte, 49, 62]
+        let out = Vec.filled(2, 0x55u8)
+        let pos = alphabet.view_of().find_byte(0, alphabet.len(), byte)
+        if pos < alphabet.len() {
+            let result = visceral.hex_strings.read(source, 0, mut out)?
+            let digit = if pos < 16 { pos } else { pos - 6 }
+            assert result.end == 5 && result.written == 2
+            assert out == [0x40u8 + digit.to_u8(), 0x10]
+        } else if byte == '>' {
+            let result = visceral.hex_strings.read(source, 0, mut out)?
+            assert result.end == 3 && result.written == 1
+            assert out == [0x40u8, 0x55]
+        } else if spaces.contains(byte) {
+            let result = visceral.hex_strings.read(source, 0, mut out)?
+            assert result.end == 5 && result.written == 1
+            assert out == [0x41u8, 0x55]
+        } else { hex_error(source, 0, 2, .Malformed) }
+    }
+}
+
+test "hex string preserves every binary value across long whitespace" {
+    let input = std.bytes.of_str("<")
+    let alphabet = b"0123456789ABCDEF"
+    for n in 0u64..256u64 {
+        input.push(alphabet[n / 16])
+        for _ in 0u64..16u64 { input.push(0) }
+        input.push(alphabet[n % 16])
+    }
+    input.push('>')
+    hex_error(input, 0, 255, .OutputTooSmall)
+    let out = Vec.filled(256, 0u8)
+    let result = visceral.hex_strings.read(input, 0, mut out)?
+    assert result.end == input.len() && result.written == 256
+    for n in 0u64..256u64 { assert out[n] == n.to_u8() }
+}

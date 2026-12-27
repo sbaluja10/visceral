@@ -1,0 +1,48 @@
+namespace visceral.tests
+
+// Generate the decoded bytes first. Quote every separator and optionally
+// quote regular bytes. Append a boundary and junk, or stop exactly at EOF.
+test "name round trips binary data and respects the output slice" (seed: u64, mut t: std.Tape) {
+    let start = t.pick(9)
+    let input = Vec.filled(start, 0u8)
+    input.push('/')
+    let expected: Vec<u8> = []
+    let boundaries = std.bytes.of_str("\x00\t\n\x0c\r ()<>[]{}/%")
+    let length = t.pick(97)
+    for _ in 0u64..length {
+        let b = (1 + t.pick(255)).to_u8()
+        expected.push(b)
+        if b == '#' || boundaries.contains(b) || t.pick(2) == 0 {
+            let hex = if t.pick(2) == 0 { b"0123456789abcdef" } else { b"0123456789ABCDEF" }
+            input.push('#')
+            input.push(hex[b.to_u64() / 16])
+            input.push(hex[b.to_u64() % 16])
+        } else { input.push(b) }
+    }
+    let end = input.len()
+    if t.pick(2) == 0 {
+        input.push(boundaries[t.pick(boundaries.len())])
+        input.push('#')
+    }
+    let original = input.clone()
+    let output = Vec.filled(length + 2, 0u8)
+    if length > 0 {
+        let cap = t.pick(length)
+        assert (try visceral.names.read(input, start, mut output[1..cap + 1])) == .Err(.OutputTooSmall)
+        assert output == Vec.filled(length + 2, 0u8)
+    }
+    let result = visceral.names.read(input, start, mut output[1..length + 1])?
+    assert result == .{ end, written: length }
+    assert output[1..length + 1] == expected
+    assert output[0] == 0 && output[length + 1] == 0
+    assert input == original
+
+    // Corrupt the last escape after a valid prefix.
+    let bad = input.slice(0, end)
+    bad.push('#')
+    if t.pick(2) == 0 { bad.push('A') }
+    assert (try visceral.names.read(bad, start, mut output)) == .Err(.Unfinished)
+    bad.push('G')
+    assert (try visceral.names.read(bad, start, mut output)) == .Err(.Malformed)
+    assert output[0] == 0 && output[length + 1] == 0 && output[1..length + 1] == expected
+}

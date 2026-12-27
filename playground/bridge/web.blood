@@ -27,3 +27,77 @@ pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
     }
     input.len().to_u32()
 }
+
+// The inspector supplies an editor buffer and selects an opening '('.
+// Pack the two wasm32 offsets in one result. Zero means no complete value.
+@export("literal")
+pub fn literal(input: [u8], mut output: [u8], start: u32) -> u64 {
+    let result = try visceral.literals.read(input, start.to_u64(), mut output)
+    let .Ok(value) = result else { return 0 }
+    (value.end << 32) | value.written
+}
+
+// The lesson supplies known name openers. Return the exclusive end in the
+// high word and the decoded length in the low word. Zero signals failure.
+@export("read_name")
+pub fn read_name(input: [u8], mut output: [u8], start: u32) -> u64 {
+    let .Ok(name) = try visceral.names.read(input, start.to_u64(), mut output) else { return 0 }
+    (name.end << 32) | name.written
+}
+
+// The inspector accepts 16 KiB. Pack end and written into two 16-bit
+// fields. A zero end is impossible on success and reserves error codes.
+@export("readHex")
+pub fn read_hex(input: [u8], mut output: [u8], start: u32) -> u32 {
+    if input.len() > 16384 { return 0 }
+    let result = try visceral.hex_strings.read(input, start.to_u64(), mut output)
+    match result {
+        .Ok(value) => value.end.to_u32() * 65536 + value.written.to_u32(),
+        .Err(.Malformed) => 1,
+        .Err(.Dictionary) => 2,
+        .Err(.Unfinished) => 3,
+        .Err(.OutputTooSmall) => 4,
+    }
+}
+
+// Object 5 in the two walkthrough fixtures. The caller supplies the
+// resolved dictionary, the start of the keyword and the decoded buffer.
+@export("read_stream")
+pub fn read_stream(input: [u8], at: u32, length: u32, flate: u32,
+                   mut decoded: [u8], mut offsets: [u32]) -> u32 {
+    if offsets.len() < 3 || flate > 1 { return 0 }
+    let filter = if flate == 1 { visceral.streams.Filter.FlateDecode } else { visceral.streams.Filter.Unfiltered }
+    let result = try visceral.streams.read(input, at.to_u64(), length.to_u64(), filter, decoded.len())
+    let .Ok(stream) = result else { return 0 }
+    offsets[0] = stream.start.to_u32()
+    offsets[1] = stream.end.to_u32()
+    offsets[2] = stream.next.to_u32()
+    for i in 0u64..stream.decoded.len() { decoded[i] = stream.decoded[i] }
+    stream.decoded.len().to_u32()
+}
+
+// The signed-decimal lesson needs only kind, start and exclusive end.
+// Limit offsets to one byte and reject other syntax or incomplete output.
+@export("contentSpans")
+pub fn content_spans(input: [u8], mut output: [u8]) -> u32 {
+    if input.len() > 255 { return 0 }
+    let at = 0u64
+    let n = 0u64
+    let scratch = [0u8]
+    while true {
+        let result = try visceral.content.next_token(input, mut at, mut scratch, visceral.content.Pending {})
+        let .Ok(token) = result else { return 0 }
+        let .Some(t) = token else { break }
+        if n + 3 > output.len() { return 0 }
+        output[n] = match t.kind {
+            .Number(.Integer(_)) => 1,
+            .Number(.Real { .. }) => 2,
+            .Operator => 3,
+            _ => return 0,
+        }
+        output[n + 1] = t.start.to_u8()
+        output[n + 2] = t.end.to_u8()
+        n = n + 3
+    }
+    n.to_u32()
+}
