@@ -27,6 +27,12 @@ Use the native comparison above for changes between commits.
 the five operators and a checksum of keyword and operand offsets. Throughput counts only the ten
 keyword bytes read by the assembler. Tokenization and operand validation happen outside this workload.
 
+[`bench_page_tree`](features/page_tree.blood) walks a five-node typed graph with
+three leaves. Each iteration includes the example callback, vector construction,
+inheritance, identity and count checks, descriptor allocation and a result checksum.
+The input has no byte cursor. Report time per tree or trees per second, with no
+byte throughput. It excludes dictionary parsing, file lookup and stream decoding.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

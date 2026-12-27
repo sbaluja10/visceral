@@ -1,0 +1,196 @@
+namespace visceral.pages
+
+test "page tree nested order and inheritance" {
+    let source = Example {}
+    let root = Ref { number: 8 }
+    let branch = Ref { number: 2, generation: 3 }
+    let result = try walk(root, mut source, .{})
+    assert result.is_ok()
+    let .Ok(pages) = result else { return }
+    assert pages.len() == 3
+    let first = pages[0]
+    assert first.id == Ref { number: 6, generation: 4 } && first.parent == branch
+    assert first.degrees() == -90
+    assert first.resources == Located { owner: root, value: Resource.Dictionary(.{ number: 10 }) }
+    assert first.media_box.owner == root && first.media_box.value.corners[0] == .Real { coefficient: -15, exponent: -1 }
+    assert first.crop_box.owner == branch && first.crop_box.value.corners[2] == .Integer(300)
+    assert first.contents == .Array { streams: [.{ number: 9, generation: 1 }, .{ number: 4 }], via: .None }
+
+    let second = pages[1]
+    assert second.id == Ref { number: 7 } && second.parent == branch
+    assert second.resources.owner == second.id && second.resources.value == .Inline
+    assert second.media_box.owner == second.id && second.media_box.value.corners[3] == .Integer(700)
+    assert second.crop_box == first.crop_box && second.degrees() == 0 && second.contents == .Absent
+
+    let last = pages[2]
+    assert last.id == Ref { number: 3 } && last.parent == root
+    assert last.media_box == first.media_box && last.crop_box == last.media_box
+    assert last.degrees() == 90 && last.resources == first.resources
+    assert last.contents == .Stream(.{ number: 4 })
+}
+
+// Destructive test double. A second lookup of the same reference would
+// return Missing, making an accidental retry distinguishable from Repeat.
+priv struct Graph {
+    nodes: Map<Ref, Node> = Map.new<Ref, Node>(),
+    calls: Vec<(Ref, Budget)> = [],
+}
+
+impl Resolver for Graph {
+    fn resolve(mut g: Self, id: Ref, remaining: Budget) -> Node fails { Error } {
+        g.calls.push((id, remaining))
+        let .Some(node) = g.nodes.remove(id) else { fail .Missing }
+        node
+    }
+}
+
+priv fn key(n: u64) -> Ref { .{ number: n } }
+
+priv fn single() -> Graph {
+    let g = Graph {}
+    g.nodes.insert(key(1), .{ id: key(1), kind: .Pages { kids: [key(2)], count: 1 },
+        attrs: .{ resources: .Some(.Inline), media_box: .Some(example_media()) } })
+    g.nodes.insert(key(2), .{ id: key(2), parent: .Some(key(1)), kind: .Page(.Absent) })
+    g
+}
+
+priv fn reject(move replacement: Node, expected: Error) needs { std.test.Asserts } {
+    let g = single()
+    let id = replacement.id
+    g.nodes.insert(id, move replacement)
+    let result = try walk(key(1), mut g, .{})
+    assert result == .Err(expected)
+}
+
+test "page tree strict node and parent checks" {
+    reject(.{ id: key(1), kind: .Page(.Absent) }, .RootPage)
+    reject(.{ id: key(1), parent: .Some(key(2)), kind: .Pages { kids: [], count: 0 } }, .Parent)
+    reject(.{ id: key(2), kind: .Page(.Absent) }, .Parent)
+    reject(.{ id: key(2), parent: .Some(.{ number: 1, generation: 1 }), kind: .Page(.Absent) }, .Parent)
+    reject(.{ id: key(1), kind: .Pages { kids: [key(0)], count: 1 } }, .InvalidRef)
+    reject(.{ id: key(1), kind: .Pages { kids: [key(99)], count: 1 } }, .Missing)
+    reject(.{ id: key(1), kind: .Pages { kids: [key(1)], count: 0 } }, .Repeat)
+    reject(.{ id: key(2), parent: .Some(key(1)), kind: .Pages { kids: [key(1)], count: 1 } }, .Repeat)
+    let g = single()
+    g.nodes.insert(key(2), .{ id: .{ number: 2, generation: 1 }, parent: .Some(key(1)), kind: .Page(.Absent) })
+    assert (try walk(key(0), mut g, .{})) == .Err(.InvalidRef) && g.calls.is_empty()
+    assert (try walk(key(1), mut g, .{})) == .Err(.WrongObject)
+}
+
+test "page tree leaf requirements, invalid entries and counts" {
+    reject(.{ id: key(1), kind: .Pages { kids: [key(2)], count: 1 },
+              attrs: .{ media_box: .Some(example_media()) } }, .NoResources)
+    reject(.{ id: key(1), kind: .Pages { kids: [key(2)], count: 1 },
+              attrs: .{ resources: .Some(.Inline) } }, .NoMediaBox)
+    reject(.{ id: key(1), kind: .Pages { kids: [], count: 0 },
+              attrs: .{ rotate: .Some(.{ degrees: 91 }) } }, .Rotation)
+    reject(.{ id: key(2), parent: .Some(key(1)), kind: .Page(.Absent),
+              attrs: .{ resources: .Some(.Dictionary(key(0))) } }, .InvalidRef)
+    reject(.{ id: key(2), parent: .Some(key(1)), kind: .Page(.Array { streams: [], via: .None }) }, .EmptyContents)
+    reject(.{ id: key(2), parent: .Some(key(1)), kind: .Page(.Stream(key(0))) }, .InvalidRef)
+    reject(.{ id: key(2), parent: .Some(key(1)),
+              kind: .Page(.Array { streams: [key(3), key(0)], via: .None }) }, .InvalidRef)
+    for count in [std.i64.MIN, -1i64, 0i64, 2i64, std.i64.MAX] {
+        reject(.{ id: key(1), kind: .Pages { kids: [key(2)], count },
+                  attrs: .{ resources: .Some(.Inline), media_box: .Some(example_media()) } }, .Count)
+    }
+    let g = Graph {}
+    g.nodes.insert(key(1), .{ id: key(1), kind: .Pages { kids: [], count: 0 } })
+    assert walk(key(1), mut g, .{ depth: 1, nodes: 1, streams: 0 })?.is_empty()
+}
+
+test "page tree generation, source and default crop follow the leaf" {
+    let g = single()
+    let other = Ref { number: 2, generation: 12 }
+    let media = example_media()
+    media.via = .Some(key(13))
+    g.nodes.insert(key(1), .{ id: key(1), kind: .Pages { kids: [other, key(2)], count: 2 },
+        attrs: .{ media_box: .Some(example_media()), resources: .Some(.Inline) } })
+    g.nodes.insert(other, .{ id: other, parent: .Some(key(1)),
+        kind: .Page(.Array { streams: [key(4), key(4)], via: .Some(key(8)) }),
+        attrs: .{ media_box: .Some(media), rotate: .Some(.{ degrees: 450, via: .Some(key(7)) }) } })
+    let pages = walk(key(1), mut g, .{ nodes: 3, streams: 2, depth: 2 })?
+    assert pages.len() == 2 && pages[0].id == other && pages[1].id == key(2)
+    assert pages[0].media_box.owner == other && pages[0].media_box.value.via == .Some(key(13))
+    assert pages[0].crop_box == pages[0].media_box && pages[1].crop_box.owner == key(1)
+    assert pages[0].rotate == .Some(.{ owner: other, value: .{ degrees: 450, via: .Some(key(7)) } })
+    assert pages[1].rotate == .None && pages[1].degrees() == 0
+    assert pages[0].contents == .Array { streams: [key(4), key(4)], via: .Some(key(8)) }
+    assert g.calls[1].1.kids == 0 && g.calls[2].1.streams == 0
+}
+
+test "page tree budgets before next lookup, repeated children and shared subtrees" {
+    let g = single()
+    assert (try walk(key(1), mut g, .{ nodes: 0 })) == .Err(.NodeLimit)
+    assert (try walk(key(1), mut g, .{ depth: 0 })) == .Err(.DepthLimit)
+    assert g.calls.is_empty()
+    assert (try walk(key(1), mut g, .{ depth: 1 })) == .Err(.DepthLimit)
+    assert g.calls.len() == 1
+    let wide = single()
+    wide.nodes.insert(key(1), .{ id: key(1), kind: .Pages { kids: Vec.filled(4096, key(2)), count: 0 } })
+    assert (try walk(key(1), mut wide, .{ nodes: 4096 })) == .Err(.NodeLimit)
+    assert wide.calls.len() == 1
+    for shared in [false, true] {
+        let duplicate = single()
+        duplicate.nodes.insert(key(1), .{ id: key(1), kind: .Pages { kids: [key(2), key(2)], count: 2 },
+            attrs: .{ media_box: .Some(example_media()), resources: .Some(.Inline) } })
+        if shared {
+            duplicate.nodes.insert(key(2), .{ id: key(2), parent: .Some(key(1)), kind: .Pages { kids: [], count: 0 } })
+        }
+        assert (try walk(key(1), mut duplicate, .{})) == .Err(.Repeat)
+        assert duplicate.calls.len() == 2
+    }
+    let source = Example {}
+    assert (try walk(key(8), mut source, .{ streams: 1 })) == .Err(.StreamLimit)
+    assert (try walk(key(8), mut source, .{ streams: 2 })) == .Err(.StreamLimit)
+    assert (try walk(key(8), mut source, .{ nodes: 4 })) == .Err(.NodeLimit)
+    assert walk(key(8), mut source, .{ streams: 3, nodes: 5, depth: 3 })?.len() == 3
+}
+
+@derive(Copy)
+priv struct Chain { length: u64, calls: u64 = 0 }
+
+impl Resolver for Chain {
+    fn resolve(mut source: Self, id: Ref, _remaining: Budget) -> Node fails { Error } {
+        source.calls = source.calls + 1
+        if id.number > source.length { fail .Malformed }
+        let parent: Option<Ref> = if id.number == 1 { .None } else { .Some(key(id.number - 1)) }
+        if id.number == source.length {
+            return .{ id, parent, kind: .Page(.Absent),
+                      attrs: .{ media_box: .Some(example_media()), resources: .Some(.Inline) } }
+        }
+        .{ id, parent, kind: .Pages { kids: [key(id.number + 1)], count: 1 } }
+    }
+}
+
+test "page tree deep path is iterative and resolver errors propagate" {
+    let chain = Chain { length: 4096 }
+    assert (try walk(key(1), mut chain, .{})) == .Err(.DepthLimit)
+    assert chain.calls == 128
+    let pages = walk(key(1), mut chain, .{ depth: 4096, nodes: 4096 })?
+    assert pages.len() == 1 && pages[0].id == key(4096)
+    assert (try walk(key(4097), mut chain, .{})) == .Err(.Malformed)
+}
+
+test "page tree branch overrides are independent and end with the branch" {
+    let g = Graph {}
+    let root = key(70)
+    let branch = key(25)
+    let outer = Attributes { resources: .Some(.Dictionary(key(2))), media_box: .Some(example_media()),
+        crop_box: .Some(.{ corners: [.Integer(1), .Integer(1), .Integer(90), .Integer(90)] }) }
+    let inner = Attributes { resources: .Some(.Inline),
+        media_box: .Some(.{ corners: [.Integer(0), .Integer(0), .Integer(200), .Integer(200)] }),
+        crop_box: .Some(.{ corners: [.Integer(0), .Integer(0), .Integer(150), .Integer(150)], via: .Some(key(12)) }) }
+    g.nodes.insert(root, .{ id: root, attrs: outer, kind: .Pages { kids: [branch, key(8)], count: 2 } })
+    g.nodes.insert(branch, .{ id: branch, parent: .Some(root), attrs: inner,
+                              kind: .Pages { kids: [key(19)], count: 1 } })
+    g.nodes.insert(key(19), .{ id: key(19), parent: .Some(branch), kind: .Page(.Absent) })
+    g.nodes.insert(key(8), .{ id: key(8), parent: .Some(root), kind: .Page(.Absent) })
+    let pages = walk(root, mut g, .{})?
+    assert pages[0].resources == .{ owner: branch, value: .Inline }
+    assert pages[0].media_box.owner == branch && pages[0].media_box.value.corners[2] == .Integer(200)
+    assert pages[0].crop_box.owner == branch && pages[0].crop_box.value.via == .Some(key(12))
+    assert pages[1].resources == .{ owner: root, value: .Dictionary(key(2)) }
+    assert pages[1].media_box.owner == root && pages[1].media_box.value == example_media()
+    assert pages[1].crop_box.owner == root && pages[1].crop_box.value.corners[2] == .Integer(90)
+}

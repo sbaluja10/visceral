@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens and typed instruction assembly.**
+**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens, typed instruction assembly and bounded page trees.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -34,9 +34,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **17,099** | **34,382** | |
+| [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
+| **Model totals** | | **17,292** | **34,766** | |
 
-These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -96,6 +97,24 @@ The proof uses fixed, distinct two-byte ranges per kind and slot, including a th
 overflow. It checks a step at a time and assumes each call returns. Other offsets, other spellings,
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
+
+## Page tree refinement
+
+The [model](page_tree_model_tests.blood) offers one complete graph per action. A root has
+a branch containing A and a direct leaf B. Five independent bits choose child order,
+rotation on the root (90), branch (−90) and A (0), and a stream on A. Each combination
+is run intact, with either count wrong, with B duplicated, with a back edge to the root,
+and with a two-level cap instead of three. The 192 actions lead to distinct terminal
+records with idle loops. No fairness is needed. Invariants check order, nearest rotation,
+page-local streams and the rejection category. The model assumes atomic termination.
+
+The [adapter](page_tree_refinement_tests.blood) invokes the entire Blood walker with a fresh
+typed resolver. Its exact graph has one Ready state and 192 edges. The call has no persistent
+state. The snapshot and projection are Ready, the observation is overwritten per call,
+and there is no stuttering or model idle call. Refinement compares both page identities in
+order, rotations and stream identity or absence, or the exact count, repeat or depth error.
+This excludes other shapes, attributes, array contents, arbitrary sizes and termination
+inside calls. Concrete tests and generated trees cover additional cases.
 
 ## Proof rules
 
@@ -162,6 +181,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
+| Page model leaks branch rotation to B | Sound tree, only branch rotation present, A first | `nearest-rotation` |
+| Walker adapter swaps leaves | Sound tree, no rotations or streams, A first | `walk-pages` / `conform.output` |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
 | Plain model accepts EOF in an unfinished string | opening parenthesis | `closed-at-eof` |
 | Plain reader splits a space inside a string | opening parenthesis, space | `mark` / `conform.output` |

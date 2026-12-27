@@ -37,6 +37,7 @@ reference: reference-examples check-standard bench-reference
 
 reference-examples:
 	$(PYTHON) tests/differential/reference.py
+	$(PYTHON) tests/differential/page_tree.py
 
 test-review-gate:
 	$(PYTHON) -m unittest discover -s .agents/skills/pr-multi-model-review/scripts -p 'test_*.py' -v

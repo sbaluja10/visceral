@@ -74,6 +74,14 @@
           </div>
         </div>
       </div>
+      <details id="pageTree" class="panel">
+        <summary>How does a PDF set page order?</summary>
+        <p>This separate three-page example starts at the catalog’s <code>/Pages 8 0 R</code>.
+          Blood walks a typed copy of the dictionaries. Select a reference to see its source bytes.</p>
+        <label><input type="checkbox" id="reverseKids"> Reverse the root’s <code>/Kids</code> array</label>
+        <ol id="treeResults"></ol>
+        <pre id="treeSource" aria-live="polite"></pre>
+      </details>
     </section>
     <input id="raceUpload" type="file" accept="application/pdf,.pdf" hidden>
     <section id="race" hidden>
@@ -231,6 +239,7 @@
     const samples = <!--SAMPLES-->;
     <!--APP-->
     <!--TOUR-->
+    <!--PAGE_TREE-->
     <!--RACE-->
     boot();
     window.onhashchange = () => show(location.hash === "#compare" ? "race" : "tour");

@@ -358,3 +358,13 @@ details p { margin: 6px 0 }
 @media (min-width: 671px) and (max-width: 830px), (max-width: 410px) {
   .tools:has(#compare:not([hidden])) .status.ok { display: none }
 }
+
+#pageTree { grid-column: 1 / -1; min-width: 0; padding: 13px 20px; font-size: 15px }
+#pageTree p { color: var(--muted); max-width: 72ch; margin: 12px 0 }
+#pageTree label { display: block; margin: 18px 0; cursor: pointer }
+#treeResults { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr)); gap: 12px; list-style: none; padding: 0 }
+#treeResults li { padding: 16px; border-radius: 9px; background: var(--paper); line-height: 2 }
+#treeResults strong { display: block; margin-bottom: 5px }
+#treeResults button { display: inline-block; color: var(--red); font: 600 14px var(--mono); border-radius: 5px; padding: 4px 6px; text-decoration: underline }
+#treeResults button[aria-pressed=true] { background: var(--red); color: white; text-decoration: none }
+#treeSource { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 var(--mono); margin-bottom: 4px }

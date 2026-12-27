@@ -52,6 +52,27 @@ class PlaygroundTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual([], self.errors)
 
+    def test_page_tree_order_and_sources(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#pageTree summary")
+        pages = self.get("#treeResults li")
+        expect(pages).to_have_count(3)
+        expect(pages.nth(0)).to_contain_text("-90° from 2 3 R")
+        expect(pages.nth(0)).to_contain_text("2 streams")
+        expect(pages.nth(1)).to_contain_text("Resources from 7 0 R")
+        expect(pages.nth(1)).to_contain_text("0 streams")
+        expect(pages.nth(2)).to_contain_text("90° from 8 0 R")
+        expect(pages.nth(2)).to_contain_text("1 stream")
+        expect(self.get("#treeSource")).to_contain_text("Bytes [0, 63)")
+        expect(self.get("#treeSource")).to_contain_text("/Contents [9 1 R 4 0 R]")
+        pages.first.locator("button").nth(2).click()
+        expect(self.get("#treeSource")).to_contain_text("/Rotate -90")
+        self.page.check("#reverseKids")
+        expect(self.get("#treeResults strong")).to_have_text(["Page 3 0 R", "Page 6 4 R", "Page 7 0 R"])
+        pages.first.locator("button").nth(1).click()
+        expect(self.get("#treeSource")).to_contain_text("/Kids[3 0 R 2 3 R]")
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+
     def test_explore_all_bytes_and_keyboard(self):
         self.page.click('[data-view="explore"]')
         expect(self.get("#highlight mark")).to_have_text("/")

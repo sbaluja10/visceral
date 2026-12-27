@@ -41,6 +41,8 @@ priv fn export_graph<M: verify.Model<S, A>, S: std.Clone + std.Eq + std.Hash, A:
 test "independent graph traversal" {
     provide { std.sys.Host } {
         std.sys.Fs.make_dir_all(".reports/verification/graphs")?
+        export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},
             { s => s is .Complete | .Rejected },
             { a => if a == .End { "end" } else { "step" } },

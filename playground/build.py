@@ -34,6 +34,7 @@ def build_wasm():
         target = Path(directory)
         shutil.copytree(HERE / "bridge", target, dirs_exist_ok=True)
         shutil.copytree(ROOT / "src", target / "src")
+        shutil.copyfile(ROOT / "examples/page_tree.blood", target / "src/page_tree_example.blood")
         subprocess.run(
             ["blood", "build", "visceral", "--target", "wasm32-unknown-unknown",
              "--emit", "cdylib", "--release", "-o", "visceral.wasm"],
@@ -78,6 +79,7 @@ def samples():
         "space": encode(inputs["whitespace"] + b"\x0b"),
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
+        "pageTree": encode((ROOT / "tests/specification/page_tree.txt").read_bytes()),
     }
 
 
@@ -90,6 +92,7 @@ def main():
         "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
         "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
+        "PAGE_TREE": (HERE / "page_tree.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
         "RACE": (HERE / "race.js").read_text(encoding="utf-8"),
         "WASM": encode(wasm),

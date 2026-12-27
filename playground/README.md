@@ -39,6 +39,19 @@ pdf = pypdfium2.PdfDocument("fixtures/synthetic/hello.pdf")
 pdf[0].render(scale=4).to_pil().convert("L").save("playground/hello.png", optimize=True)
 ```
 
+## Page order
+
+Open **How does a PDF set page order?** below the walkthrough. This separate
+[three-page example](../tests/specification/page_tree.txt) has a nested branch.
+Reverse the root’s children to move the last page to the front. Select any
+reference to inspect the defining dictionary and its half-open byte range
+in the displayed variant of the ASCII fragments.
+
+The [Wasm bridge](bridge/page_tree.blood) runs the real [walker](../src/page_tree.blood)
+on a [typed transcription](../examples/page_tree.blood) of the fragments. The bridge
+only encodes this example’s three descriptors, small references, turns and stream counts.
+Uploaded documents still use the independent page helper for the race.
+
 ## Live race
 
 Press **Start race** to run the sample, or **Choose PDF** to compare your own file (up to 8 MiB).
