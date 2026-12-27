@@ -23,6 +23,10 @@ Each iteration starts between tokens, checks success and consumes the mark for t
 The [browser race](../playground/README.md#live-race) measures two workers contending for CPU on one device.
 Use the native comparison above for changes between commits.
 
+[`bench_instructions`](features/instructions.blood) assembles ten typed greeting tokens and checks EOF,
+the five operators and a checksum of keyword and operand offsets. Throughput counts only the ten
+keyword bytes read by the assembler. Tokenization and operand validation happen outside this workload.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.

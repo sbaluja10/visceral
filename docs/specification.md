@@ -14,7 +14,7 @@
 | 7.3.6 Arrays | Mixed `TJ` elements | Prevalidated array only | Pending |
 | 7.3.8 Streams | Pinned lengths, filters and encoded bytes in two one-page files | Encoded extent and decoded budget | Pending |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | Pending |
-| 7.8.2, 9.3–4 Instructions | Ordered page operators and typed operands | Six operator spellings, ordering, text scope | Pending |
+| 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
 The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. File-level cross-reference parsing, object resolution, font interpretation and rendering remain outside this suite.
@@ -96,6 +96,36 @@ The optional [offline Chrome check](../examples/test_numbers.py) runs separately
 **Limits.** Section 7.3.3 permits implementation limits. Annex C, Table C.1 gives typical values for 32-bit systems. Visceral uses a signed 64-bit integer or an exact decimal `coefficient × 10^exponent`. For a real, remove trailing coefficient zeroes before applying the signed 64-bit coefficient and signed 8-bit exponent limits (−128 through 127). Real zero is always `(0, 0)`. Integer zero is `0`. This representation loses spelling, including a minus sign on zero. Keep the original span if you need it.
 
 `Error.Malformed` covers an empty token, missing digits, extra punctuation, embedded whitespace, radix and exponential syntax, and any other invalid byte. Syntax takes precedence over range, including for a very long numeric prefix. `Error.OutOfRange` means the complete spelling is legal but its exact normalised value does not fit. The reader uses linear time and constant extra space. It never rounds, wraps or substitutes zero on underflow.
+
+## Text instructions
+
+Start with `visceral.instructions.State {}`. Pass each already delimited `Token` to
+[`step(mut state, source, token)`](../src/instructions.blood) in source order. Keep the same decoded
+source throughout. The caller owns the cursor and supplies the operand types. Only `Word` tokens
+are read as raw bytes. A name, number, byte string or validated text array occupies one slot.
+For example, in the [greeting](../tests/specification/content.json), the two numbers at
+`[13,15)` and `[16,19)` produce no output until `Td` at `[20,22)`. That step returns both
+number tokens in order along with the operator and its word token.
+
+| Word | Operands in source order | Allowed context |
+| --- | --- | --- |
+| `BT` | None | Outside text |
+| `ET` | None | Inside text |
+| `Tf` | Name, Number | Either, selects a font until replaced |
+| `Td` | Number, Number | Inside text |
+| `Tj` | Bytes | Inside text with a selected font |
+| `TJ` | TextArray | Inside text with a selected font |
+
+Every emitted instruction empties the slots. Stop on error. A rejected step leaves both slots
+and the text and font flags untouched. `InvalidSpan` rejects an empty or out-of-bounds range or
+overlap with pending operands. The caller maintains ordering across instructions. `Unsupported`
+covers every other spelling. `Operands` covers excess operands and signature errors. `TextScope`
+and `MissingFont` report context errors. At EOF require `complete(state)` after all steps succeed.
+It accepts empty input and rejects open text or leftover operands.
+
+The assembler does no tokenization, string decoding, array validation, compatibility handling,
+resource lookup, graphics-state restoration or rendering. [Fuzz cases](../tests/fuzz/instruction_tests.blood)
+vary keyword offsets, lengths and bytes independently of the finite proof.
 
 ## Reference checks
 

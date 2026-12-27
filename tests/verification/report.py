@@ -28,12 +28,13 @@ REFINEMENTS = {
     "boundary-step": (4, 772),
     "plain-tokens": (7, 1287),
     "numbers": (1, 9331),
+    "instructions": (170, 1178),
 }
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
-    "number-prefix", "lose-real-zero", "integer-for-real",
+    "number-prefix", "lose-real-zero", "integer-for-real", "swap-operands",
 }
 
 

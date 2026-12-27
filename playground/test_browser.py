@@ -131,6 +131,25 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click('[data-view="tour"]')
         expect(self.get("#playText")).to_have_text("Play")
 
+    def test_assembled_instructions_highlight_their_source(self):
+        for step, parts, span in [
+            (3, ["BT"], "0–1"),
+            (4, ["/F1", "18", "Tf"], "3–11"),
+            (5, ["72", "720", "Td"], "13–21"),
+            (7, ["(Hello, Blood!)", "Tj"], "23–40"),
+            (8, ["ET"], "42–43"),
+        ]:
+            self.get("#steps button").nth(step).click()
+            expect(self.get(".lit")).to_have_text(parts)
+            expect(self.get("#byteCount")).to_have_text("Bytes " + span)
+
+        # Swapping the emitted name and size must stop the lesson even
+        # when the original scanner marks are still correct.
+        self.inject_fault("instructions = readInstructions(offsets);",
+                          "offsets[2] = 7; offsets[3] = 3; instructions = readInstructions(offsets);")
+        expect(self.get("#error")).to_contain_text("Unexpected instruction offset.")
+        expect(self.get("#play")).to_be_disabled()
+
     def test_file_input_and_limits(self):
         self.page.click('[data-view="explore"]')
         self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")

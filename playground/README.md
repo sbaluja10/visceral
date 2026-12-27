@@ -23,8 +23,12 @@ The [Blood scanner](../src/plain.blood) produces ten tokens. Each highlighted pi
 
 The [builder](build.py) selects bytes 379 through 422 of the known, uncompressed fixture and checks them against the example.
 The page preview is a pre-rendered detail from that file. The [lesson](tour.js) explains the meanings of its five commands.
-Visceral currently handles the [restricted token grammar](../docs/specification.md#plain-tokens). Locating page streams in arbitrary files,
-interpreting operators and rendering pages are outside this implementation. The lesson stops on an unexpected token sequence.
+The [Wasm bridge](bridge/instructions.blood) feeds the scanner's marks to the [Blood assembler](../src/instructions.blood).
+The walkthrough highlights the emitted operands and keyword and shows their zero-based, inclusive byte
+positions. It stops on unexpected tokens or offsets. This bridge reuses the mark buffer for one-byte
+offsets and reserves 255 as a separator, so it accepts at most 255 bytes. The [restricted scanner](../docs/specification.md#plain-tokens)
+cannot supply arrays for `TJ`. The race still measures tokenization or classification alone.
+The parser does not locate arbitrary page streams, resolve fonts or render pages.
 
 To regenerate [the page preview](hello.png) from the original fixture, run from the repository root with pypdfium2 5.16.1 and Pillow installed.
 
