@@ -1,0 +1,199 @@
+namespace visceral.pages
+
+/// Identity within one document. The resolver must match both components.
+@derive(Copy, Eq, Hash, Show)
+pub struct Ref { pub number: u64, pub generation: u16 = 0 }
+
+@derive(Copy, Eq, Show)
+pub enum Resource { Inline, Dictionary(Ref) }
+
+/// Preserve exact numbers, original corner order and any indirect array.
+@derive(Eq, Show)
+pub struct Rectangle {
+    pub corners: [visceral.numbers.Number; 4],
+    pub via: Option<Ref> = .None,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Rotation { pub degrees: i64, pub via: Option<Ref> = .None }
+
+pub struct Attributes {
+    pub resources: Option<Resource> = .None,
+    pub media_box: Option<Rectangle> = .None,
+    pub crop_box: Option<Rectangle> = .None,
+    pub rotate: Option<Rotation> = .None,
+}
+
+@derive(Eq, Show)
+pub enum Contents { Absent, Stream(Ref), Array { streams: Vec<Ref>, via: Option<Ref> } }
+
+pub enum Kind { Pages { kids: Vec<Ref>, count: i64 }, Page(Contents) }
+
+pub struct Node {
+    pub id: Ref,
+    pub parent: Option<Ref> = .None,
+    pub attrs: Attributes = .{},
+    pub kind: Kind,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    Missing, Malformed, InvalidRef, WrongObject, RootPage, Parent,
+    Repeat, Count, NoResources, NoMediaBox, Rotation, EmptyContents,
+    DepthLimit, NodeLimit, StreamLimit,
+}
+
+@derive(Copy)
+pub struct Limits {
+    pub depth: u64 = 128,
+    pub nodes: u64 = 100000,
+    pub streams: u64 = 100000,
+}
+
+/// Remaining array capacity across the document. Check before allocating.
+@derive(Copy)
+pub struct Budget { pub kids: u64, pub streams: u64 }
+
+/// Supply typed, resolved entries. Report missing objects or invalid types
+/// here, including non-stream Contents entries. Never read stream payloads.
+pub trait Resolver {
+    fn resolve(mut source: Self, id: Ref, remaining: Budget) -> Node fails { Error };
+}
+
+/// Dictionary defining this entry, including for inline dictionaries.
+@derive(Copy, Eq, Show)
+pub struct Located<T> { pub owner: Ref, pub value: T }
+
+@derive(Eq, Show)
+pub struct Page {
+    pub id: Ref,
+    pub parent: Ref,
+    pub resources: Located<Resource>,
+    pub media_box: Located<Rectangle>,
+    pub crop_box: Located<Rectangle>,
+    pub rotate: Option<Located<Rotation>>,
+    pub contents: Contents,
+}
+
+pub fn Page.degrees(page: Page) -> i64 {
+    if page.rotate is .Some(field) { field.value.degrees } else { 0 }
+}
+
+priv struct Inherited {
+    resources: Option<Located<Resource>> = .None,
+    media_box: Option<Located<Rectangle>> = .None,
+    crop_box: Option<Located<Rectangle>> = .None,
+    rotate: Option<Located<Rotation>> = .None,
+}
+
+priv fn validate(id: Ref) fails { Error } {
+    if id.number == 0 { fail .InvalidRef }
+}
+
+priv fn check_target(target: Option<Ref>) fails { Error } {
+    if target is .Some(id) { validate(id)? }
+}
+
+// Defaults apply only at a leaf. In particular the fallback for CropBox
+// must follow a MediaBox override anywhere below this node.
+priv fn overlay(mut path: Inherited, owner: Ref, attrs: Attributes) fails { Error } {
+    if attrs.resources is .Some(value) {
+        if value is .Dictionary(id) { validate(id)? }
+        path.resources = .Some(.{ owner, value })
+    }
+    if attrs.media_box is .Some(value) {
+        check_target(value.via)?
+        path.media_box = .Some(.{ owner, value: value.clone() })
+    }
+    if attrs.crop_box is .Some(value) {
+        check_target(value.via)?
+        path.crop_box = .Some(.{ owner, value: value.clone() })
+    }
+    if attrs.rotate is .Some(value) {
+        check_target(value.via)?
+        if value.degrees % 90 != 0 { fail .Rotation }
+        path.rotate = .Some(.{ owner, value })
+    }
+}
+
+priv fn check_contents(contents: Contents, mut budget: Budget) fails { Error } {
+    match contents {
+        .Absent => {},
+        .Stream(id) => {
+            if budget.streams == 0 { fail .StreamLimit }
+            validate(id)?
+            budget.streams = budget.streams - 1
+        },
+        .Array { streams, via } => {
+            if streams.is_empty() { fail .EmptyContents }
+            if streams.len() > budget.streams { fail .StreamLimit }
+            check_target(via)?
+            for id in streams { validate(id)? }
+            budget.streams = budget.streams - streams.len()
+        },
+    }
+}
+
+priv struct Frame {
+    id: Ref,
+    path: Inherited,
+    kids: Vec<Ref>,
+    next: u64 = 0,
+    start: u64,
+    count: u64,
+}
+
+/// ISO 32000-1 §§7.7.2–3. Pass the catalog's /Pages reference.
+/// Depth counts nodes including the root. Errors discard all descriptors.
+pub fn walk<R: Resolver>(root: Ref, mut source: R, limits: Limits) -> Vec<Page> fails { Error } {
+    if limits.nodes == 0 { fail .NodeLimit }
+    let budget = Budget { kids: limits.nodes - 1, streams: limits.streams }
+    let seen = Set.new<Ref>()
+    let stack: Vec<Frame> = []
+    let pages: Vec<Page> = []
+    let id = root
+    loop {
+        let parent: Option<Ref> = .None
+        let path = Inherited {}
+        if !stack.is_empty() {
+            let top = stack.len() - 1
+            let index = stack[top].next
+            if index == stack[top].kids.len() {
+                // Compare actual leaves on exit. Never sum or allocate from Count.
+                if pages.len() - stack[top].start != stack[top].count { fail .Count }
+                stack.truncate(top)
+                if stack.is_empty() { break }
+                continue
+            }
+            id = stack[top].kids[index]
+            parent = .Some(stack[top].id)
+            path = stack[top].path.clone()
+            stack[top].next = index + 1
+        }
+        if stack.len() >= limits.depth { fail .DepthLimit }
+        validate(id)?
+        if !seen.insert(id) { fail .Repeat }
+        let node = Resolver.resolve(mut source, id, budget)?
+        if node.id != id { fail .WrongObject }
+        if node.parent != parent { fail .Parent }
+        overlay(mut path, id, node.attrs)?
+        match move node.kind {
+            .Pages { kids, count } => {
+                if count < 0 { fail .Count }
+                // Reserve all siblings before descending, including pending subtrees.
+                if kids.len() > budget.kids { fail .NodeLimit }
+                budget.kids = budget.kids - kids.len()
+                stack.push(.{ id, path, kids, start: pages.len(), count: count.to_u64() })
+            },
+            .Page(contents) => {
+                let .Some(up) = parent else { fail .RootPage }
+                let .Some(resources) = path.resources else { fail .NoResources }
+                let .Some(media_box) = move path.media_box else { fail .NoMediaBox }
+                check_contents(contents, mut budget)?
+                let crop_box = move path.crop_box ?? media_box.clone()
+                pages.push(.{ id, parent: up, resources, media_box, crop_box, rotate: path.rotate, contents })
+            },
+        }
+    }
+    pages
+}

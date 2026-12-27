@@ -124,6 +124,13 @@ test "pipeline preserves stream failures before tokenization" {
     assert open is .Err(.Content(.Incomplete(2)))
 }
 
+test "pipeline NUL after escaped font name separates the size" {
+    let scratch = [0u8, 0u8]
+    let actual = decoded(b"/#4E1\x001 Tf", mut scratch)
+    let expected = op(.Tf, 8, 10, [arg(0, 5, .Name([78, 49])), arg(6, 7, .Number(.Integer(1)))])
+    std.test.assert_eq("NUL between font and size", actual, .Ok([expected]))
+}
+
 test "pipeline generated text arrays vary names trivia adjustments and offsets" {
     let gaps = [" ", "\x00", "\t", "% ] ET\r", "\r\n"]
     for i in 0i64..125 {
@@ -163,4 +170,18 @@ test "pipeline no nonempty strict prefix of a text object completes" {
         assert decoded(input[..end], mut scratch) is .Err(_)
     }
     assert decoded(input, mut scratch) is .Ok(_)
+}
+
+// Python base64.a85encode(zlib.compress(input)) followed by the PDF marker.
+// The caller chooses the filter order and sets an exact limit at each stage.
+test "pipeline independently encoded filter sequence" {
+    let file = b">>stream\r\nGarg^d19,52H\x24bY#YELDcj\\%%0hJe]abnY?eC6?2YV@l<1Y+A4LbUS@e;Ok,;K*(Bc-HRo>%8!r~>endstream "
+    let raw = visceral.streams.read(file, 2, 77, .Unfiltered, 77)?
+    assert raw.start == 10 && raw.end == 87 && raw.next == file.len() - 1
+    let compressed = Vec.filled(60, 0u8)
+    let report = visceral.ascii85.decode(raw.decoded, mut compressed)
+    assert report.status == .Complete && report.consumed == 77 && report.written == 60
+    let data = std.compress.deflate.inflate_zlib(compressed, max_out: 52)?
+    assert std.bytes.eq(data, b"BT/R#32 9 Tf(x)Tj<4c>Tj[(a)-20<42>3.5(\\051)]TJ ET%ok")
+    shows(data)
 }

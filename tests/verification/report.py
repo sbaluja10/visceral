@@ -15,6 +15,10 @@ REPORT = ROOT / ".reports" / "verification"
 # Review changes to these exact graph sizes. Losing an input action can make
 # the remaining graph easier to prove while silently reducing coverage.
 GRAPHS = {
+    "ascii85": (2634, 5058),
+    "objects": (217, 432),
+    "tounicode": (592, 1167),
+    "page-tree": (193, 384),
     "lexical": (775, 1543),
     "plain-tokens": (7, 1287),
     "content": (1168, 1638),
@@ -27,8 +31,13 @@ GRAPHS = {
     "progress": (22, 38),
     "streams": (942, 1548),
     "tj-arrays": (937, 1872),
+    "resolver": (491, 970),
 }
 REFINEMENTS = {
+    "ascii85": (1, 2425),
+    "objects": (1, 216),
+    "tounicode": (1, 576),
+    "page-tree": (1, 192),
     "byte-classes": (1, 256),
     "boundary-step": (4, 772),
     "plain-tokens": (7, 1287),
@@ -39,13 +48,19 @@ REFINEMENTS = {
     "names": (1, 14043),
     "hex-strings": (1, 11312),
     "streams": (1, 576),
+    "resolver": (1, 480),
     "instructions": (170, 1178),
     "tj-arrays": (1, 936),
 }
 CONTROLS = {
+    "ignore-group-cap", "short-count",
+    "forget-null-key", "split-reference",
+    "erase-width", "strip-zero",
+    "leak-rotation", "swap-pages",
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
+    "reuse-generation", "short-object",
     "drop-adjustment", "skip-bracket",
     "split-dictionary", "reverse-dictionary", "drop-first", "reverse-operands",
     "number-prefix", "lose-real-zero", "integer-for-real", "repeat-lf",

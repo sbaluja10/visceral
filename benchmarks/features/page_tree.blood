@@ -1,0 +1,19 @@
+namespace visceral.benchmarks
+
+// The input is a typed graph. Report time per tree, with no byte rate.
+pub fn bench_page_tree(mut b: std.perf.Bencher) -> u64 {
+    let source = visceral.pages.Example {}
+    let root = 8u64
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.pages.walk(.{ number: root.black_box() }, mut source, .{})
+        let .Ok(pages) = result else { assert false; continue }
+        assert pages.len() == 3
+        assert pages[0].degrees() == -90 && pages[1].resources.value == .Inline
+        assert pages[2].degrees() == 90 && pages[2].contents == .Stream(.{ number: 4 })
+        let sum = pages[0].id.number + 2 * pages[1].id.number + 3 * pages[2].id.number
+        assert sum == 29
+        total = total.wrapping_add(sum)
+    }
+    total
+}

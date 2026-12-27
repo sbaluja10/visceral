@@ -1,0 +1,24 @@
+namespace visceral.playground
+
+// A supplied single-row index for the synthetic lesson. All four
+// range coordinates fit in a byte. A stale reference returns no marks.
+@export("resolveNumber")
+pub fn resolve_number(input: [u8], mut output: [u8], generation: u32) -> u32 {
+    if input.len() > 255 || output.len() < 4 { return 0 }
+    let entry = visceral.resolver.Entry {
+        id: .{ object: 29, generation: 4 }, location: .InUse { offset: 9 },
+    }
+    let id = visceral.resolver.Reference { object: 29, generation: generation.to_u64() }
+    let result = try visceral.resolver.resolve(input, entry, id, visceral.resolver.Numbers {}, input.len())
+    match result {
+        .Ok(.Found { start, body_start, body_end, end, .. }) => {
+            output[0] = start.to_u8()
+            output[1] = body_start.to_u8()
+            output[2] = body_end.to_u8()
+            output[3] = end.to_u8()
+            1
+        },
+        .Ok(.Null(.Stale)) => 2,
+        _ => 0,
+    }
+}

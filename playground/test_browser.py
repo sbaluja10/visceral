@@ -53,6 +53,53 @@ class PlaygroundTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual([], self.errors)
 
+    def test_ascii85_live_decode(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "ascii85")
+        expect(self.get("#source")).to_have_value('E?I"Z1E^NW;#~>')
+        output = self.get("#decoded")
+        expect(output).to_have_text("Input [0, 14) → 9 bytes 71 20 32 20 33 20 6D 20 51 q 2 3 m Q")
+        self.page.fill("#source", "zzrr~>")
+        expect(output).to_contain_text("Input [0, 6) → 9 bytes 00 00 00 00 00 00 00 00 FF")
+        self.page.fill("#source", "~>z")
+        expect(output).to_have_text("Rejected after 3 input bytes.")
+        self.page.fill("#source", "~>")
+        expect(output).to_have_text("Input [0, 2) → 0 bytes")
+        self.page.select_option("#examples", "space")
+        expect(output).to_be_hidden()
+
+    def test_indirect_reference_uses_the_indexed_generation(self):
+        self.page.click("#lookup summary")
+        expect(self.get("#resolved")).to_have_text("Object [9, 37) · body [19, 22)")
+        expect(self.get("#objectSource mark")).to_have_text("-76")
+        self.assertEqual(self.get("#objectSource").text_content(), "%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n")
+        self.page.select_option("#reference", "3")
+        expect(self.get("#resolved")).to_have_text("Null · stale generation")
+        expect(self.get("#objectSource mark")).to_have_count(0)
+        self.page.select_option("#reference", "4")
+        expect(self.get("#objectSource mark")).to_have_text("-76")
+
+    def test_page_tree_order_and_sources(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#pageTree summary")
+        pages = self.get("#treeResults li")
+        expect(pages).to_have_count(3)
+        expect(pages.nth(0)).to_contain_text("-90° from 2 3 R")
+        expect(pages.nth(0)).to_contain_text("2 streams")
+        expect(pages.nth(1)).to_contain_text("Resources from 7 0 R")
+        expect(pages.nth(1)).to_contain_text("0 streams")
+        expect(pages.nth(2)).to_contain_text("90° from 8 0 R")
+        expect(pages.nth(2)).to_contain_text("1 stream")
+        expect(self.get("#treeSource")).to_contain_text("Bytes [0, 63)")
+        expect(self.get("#treeSource")).to_contain_text("/Contents [9 1 R 4 0 R]")
+        pages.first.locator("button").nth(2).click()
+        expect(self.get("#treeSource")).to_contain_text("/Rotate -90")
+        self.page.check("#reverseKids")
+        expect(self.get("#treeResults strong")).to_have_text(["Page 3 0 R", "Page 6 4 R", "Page 7 0 R"])
+        pages.first.locator("button").nth(1).click()
+        expect(self.get("#treeSource")).to_contain_text("/Kids[3 0 R 2 3 R]")
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+
     def test_explore_all_bytes_and_keyboard(self):
         self.page.click('[data-view="explore"]')
         expect(self.get("#highlight mark")).to_have_text("/")
@@ -76,6 +123,21 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#text")
         expect(self.get("#error")).to_contain_text("losslessly")
         expect(self.get("#hex")).to_have_attribute("aria-pressed", "true")
+
+    def test_object_ranges_follow_edits(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "objects")
+        nodes = self.get("#objectNodes button")
+        expect(nodes).to_have_count(8)
+        expect(nodes.nth(4)).to_have_text("Reference 9 2 R [11, 16)")
+        nodes.nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        expect(self.get("#highlight mark")).to_have_text("9")
+        self.page.fill("#source", "[6 124%gap\n7 R]")
+        expect(nodes).to_have_text(["Array [0, 15)", "Integer 6 [1, 2)", "Reference 124 7 R [3, 14)"])
+        self.page.fill("#source", "<</A null/A false>>")
+        expect(self.get("#objects")).to_be_hidden()
+        expect(nodes).to_have_count(0)
 
     def test_hex_string_at_selected_opener(self):
         self.page.click('[data-view="explore"]')
@@ -240,6 +302,25 @@ class PlaygroundTests(unittest.TestCase):
         self.page.fill("#source", "x" * 16385)
         expect(self.get("#error")).to_contain_text("16 KiB")
         expect(self.get(".cell")).to_have_count(0)
+
+    def test_tounicode_wasm_lookups(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        expect(result).to_have_text("β · U+03B2 · bytes [121, 141)")
+        expect(mark).to_have_text("<0021> <0023> <03B1>")
+        self.page.fill("#cmapCode", "0041")
+        expect(result).to_contain_text("e\u0301 · U+0065 U+0301")
+        expect(mark).to_have_text("<00650301>")
+        self.page.fill("#cmapCode", "0007")
+        expect(result).to_contain_text("🚀 · U+1F680")
+        expect(mark).to_have_text("<0007> <D83DDE80>")
+        for code, message in [("00a1", "Unmapped"), ("07", "Outside codespace"), ("x", "Enter")]:
+            self.page.fill("#cmapCode", code)
+            expect(result).to_contain_text(message)
+            expect(mark).to_have_count(0)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_guided_playback_on_small_screen(self):
         self.page.set_viewport_size({"width": 320, "height": 720})

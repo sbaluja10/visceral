@@ -1,0 +1,188 @@
+namespace visceral.resolver
+
+test "resolver brackets the indexed object" {
+    let file = b"%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n"
+    let id = Reference { object: 29, generation: 4 }
+    let entry = Entry { id, location: .InUse { offset: 9 } }
+    let result = try resolve(file, entry, id, Numbers {}, 28)
+    std.test.assert_eq("resolve 29 4 R => $result", result, .Ok(.Found {
+        id, start: 9, body_start: 19, body_end: 22, end: 37, value: .Integer(-76),
+    }))
+}
+
+priv fn numeric(file: [u8], offset: u64 = 0, limit: u64 = std.u64.MAX)
+        -> Result<Resolution<visceral.numbers.Number>, Error> {
+    let id = Reference { object: 2, generation: 0 }
+    try resolve(file, Entry { id, location: .InUse { offset } }, id, Numbers {}, limit)
+}
+
+test "resolver sparse index and replacement select exactly the supplied offset" {
+    let file = b"9 0 obj 4 endobj\n2 0 obj 81 endobj\n9 0 obj -3 endobj"
+    let index = std.Map.new<u64, Entry>()
+    let two = reference(2, 0)?
+    let nine = reference(9, 0)?
+    index.insert(2, .{ id: two, location: .InUse { offset: 17 } })
+    index.insert(9, .{ id: nine, location: .InUse { offset: 35 } })
+    for _ in 0u64..2 {
+        assert resolve(file, index, nine, Numbers {}, 17)? == .Found {
+            id: nine, start: 35, body_start: 43, body_end: 45, end: 52, value: .Integer(-3),
+        }
+        assert resolve(file, index, two, Numbers {}, 17)? == .Found {
+            id: two, start: 17, body_start: 25, body_end: 27, end: 34, value: .Integer(81),
+        }
+    }
+    // An aliased offset is corruption, even though there is a valid 2 elsewhere.
+    index.insert(2, .{ id: two, location: .InUse { offset: 0 } })
+    assert (try resolve(file, index, two, Numbers {}, 30)) == .Err(.Identity)
+    index.insert(2, .{ id: nine, location: .InUse { offset: 0 } })
+    assert (try resolve(file, index, two, Numbers {}, 30)) == .Err(.InvalidEntry)
+}
+
+test "resolver null reasons and checked generations" {
+    let index = std.Map.new<u64, Entry>()
+    let id = reference(2, 65534)?
+    assert resolve("", index, id, Numbers {}, 0)? == .Null(.Absent)
+    index.insert(2, .{ id: reference(2, 65535)?, location: .Free })
+    assert resolve("", index, id, Numbers {}, 0)? == .Null(.Free)
+    index.insert(2, .{ id, location: .InUse { offset: 0 } })
+    let file = b"2 65534 obj 4 endobj"
+    assert resolve(file, index, reference(2, 0)?, Numbers {}, 0)? == .Null(.Stale)
+    assert resolve(file, index, id, Numbers {}, file.len())? is .Found { .. }
+    for generation in [65535u64, 65536, std.u64.MAX] {
+        index.insert(2, .{ id: .{ object: 2, generation }, location: .InUse { offset: 0 } })
+        assert (try resolve(file, index, id, Numbers {}, 20)) == .Err(.InvalidEntry)
+    }
+    for bad in [Reference { object: 0, generation: 0 }, .{ object: 2, generation: 65536 },
+                .{ object: std.u64.MAX, generation: 0 }] {
+        assert (try resolve("", index, bad, Numbers {}, 0)) == .Err(.InvalidReference)
+    }
+    assert (try reference(0, 0)) == .Err(.InvalidReference)
+    assert (try reference(7, -1)) == .Err(.InvalidReference)
+    assert (try reference(-1, 7)) == .Err(.InvalidReference)
+    assert (try reference(7, 65536)) == .Err(.InvalidReference)
+    let large = reference(std.i64.MAX, 0)?
+    let entry = Entry { id: large, location: .InUse { offset: 0 } }
+    assert resolve("9223372036854775807 0 obj 1 endobj", entry, large, Numbers {}, std.u64.MAX)? is .Found { .. }
+}
+
+test "resolver rejects corrupt offsets headers and endings without repair" {
+    for offset in [0u64, 1, 2, 3, 4, 22, std.u64.MAX] {
+        assert numeric("  %x\n2 0 obj 7 endobj", offset) is .Err(_)
+    }
+    for prefix in ["1", "%", "/", "x", "+", "("] {
+        assert numeric("${prefix}2 0 obj 7 endobj", 1) == .Err(.Offset)
+    }
+    for header in ["2.0 0 obj", "2 0.0 obj", "-2 0 obj", "0 0 obj", "2 -1 obj", "2 65536 obj",
+                   "9223372036854775808 0 obj", "2 18446744073709551616 obj", "2 0obj", "2/0 obj",
+                   "2 0 OBJ", "2 0 objX", "2 0", "2 0 ob"] {
+        assert numeric("$header 7 endobj") == .Err(.Header)
+    }
+    assert numeric("2 1 obj 4 endobj") == .Err(.Identity)
+    for tail in ["", " endob", " ENDOBJ", " endobj0", " 4 endobj", " %endobj", "/endobj"] {
+        assert numeric("2 0 obj 7$tail") == .Err(.Ending)
+    }
+    for body in ["", "endobj", "!", "7endobj", "1.2.3"] {
+        assert numeric("2 0 obj $body endobj") == .Err(.Body)
+    }
+    assert numeric("2 0 obj 7 endobjX", 0, 16) == .Err(.Ending)
+}
+
+test "resolver respects the exact window comments and separators" {
+    let file = b"%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n"
+    let id = reference(29, 4)?
+    let entry = Entry { id, location: .InUse { offset: 9 } }
+    for n in 0u64..28 {
+        assert (try resolve(file, entry, id, Numbers {}, n)) == .Err(.Limit)
+        assert (try resolve(file[..9 + n], entry, id, Numbers {}, std.u64.MAX)) is .Err(_)
+    }
+    for gap in ["\x00", "\t", "\n", "\r", "\x0c", " ", "%xyz\r\n"] {
+        let sample = "+002${gap}0${gap}obj${gap}7${gap}endobj%..."
+        assert numeric(sample) is .Ok(.Found { value: .Integer(7), .. })
+    }
+}
+
+// Trusted synthetic provider. Only the previously verified bytes may be
+// returned. No scan for string, dictionary or stream delimiters.
+priv struct Verified { bytes: str, target: Reference }
+
+impl BodyReader<Reference> for Verified {
+    fn read(r: Self, input: [u8]) -> Body<Reference> fails { Error } {
+        if input.len() < r.bytes.len() || std.bytes.cmp(input[..r.bytes.len()], r.bytes) != .Equal {
+            fail .Body
+        }
+        Body { value: r.target, length: r.bytes.len() }
+    }
+}
+
+test "resolver returns one hop including cyclic references and dictionary back edges" {
+    let a = reference(8, 2)?
+    let b = reference(5, 1)?
+    let file = b"8 2 obj 5 1 R endobj\n5 1 obj 8 2 R endobj"
+    let index = std.Map.new<u64, Entry>()
+    index.insert(8, .{ id: a, location: .InUse { offset: 0 } })
+    index.insert(5, .{ id: b, location: .InUse { offset: 21 } })
+    let ab = Verified { bytes: "5 1 R", target: b }
+    let ba = Verified { bytes: "8 2 R", target: a }
+    let .Found { value: next, .. } = resolve(file, index, a, ab, 20)? else {
+        assert false
+        return
+    }
+    assert next == b
+    let .Found { value: back, .. } = resolve(file, index, next, ba, 20)? else {
+        assert false
+        return
+    }
+    assert back == a
+    assert resolve("8 2 obj 8 2 R endobj", index, a, ba, 20)? is .Found { .. }
+    let parent = Verified { bytes: "<</Parent 8 2 R>>", target: a }
+    assert resolve("5 1 obj<</Parent 8 2 R>>endobj", Entry { id: b, location: .InUse { offset: 0 } },
+                   b, parent, 32)? is .Found { .. }
+}
+
+priv struct Opaque { bytes: str }
+
+impl BodyReader<str> for Opaque {
+    fn read(r: Self, input: [u8]) -> Body<str> fails { Error } {
+        if input.len() < r.bytes.len() || !std.bytes.eq(input[..r.bytes.len()], r.bytes) { fail .Body }
+        Body { value: r.bytes.clone(), length: r.bytes.len() }
+    }
+}
+
+@derive(Copy)
+priv struct Extent { length: u64 }
+
+impl BodyReader<u64> for Extent {
+    fn read(r: Self, _input: [u8]) -> Body<u64> fails { Error } {
+        Body { value: r.length, length: r.length }
+    }
+}
+
+test "resolver rejects invalid reader extents and brackets opaque bodies" {
+    let id = reference(7, 3)?
+    let entry = Entry { id, location: .InUse { offset: 0 } }
+    let null_reader = Opaque { bytes: "null" }
+    assert resolve("7 3 obj null endobj", entry, id, null_reader, 19)? is .Found { .. }
+    for length in [0u64, 1, 3, 100, std.u64.MAX] {
+        assert (try resolve("7 3 obj 12 endobj", entry, id, Extent { length }, 17)) == .Err(.Body)
+    }
+    assert (try resolve("7 3 obj/endobj", entry, id, Extent { length: 1 }, 14)) == .Err(.Body)
+    for bytes in ["(x endobj y)", "<</Length 10>>\nstream\nA endobj B\nendstream"] {
+        let reader = Opaque { bytes: bytes.clone() }
+        let file = "7 3 obj$bytes\nendobj%"
+        assert resolve(file, entry, id, reader, file.len())? == .Found {
+            id, start: 0, body_start: 7, body_end: 7 + bytes.len(), end: file.len() - 1, value: bytes.clone(),
+        }
+        assert (try resolve("7 3 obj$bytes", entry, id, reader, file.len())) == .Err(.Ending)
+    }
+}
+
+@derive(Copy)
+priv struct Compressed {}
+
+impl Index for Compressed {
+    fn lookup(_index: Self, _object: u64) -> Option<Entry> fails { Error } { fail .Unsupported }
+}
+
+test "resolver propagates unavailable locations instead of returning null" {
+    assert (try resolve("", Compressed {}, reference(7, 0)?, Numbers {}, 32)) == .Err(.Unsupported)
+}

@@ -51,6 +51,36 @@ pdf = pypdfium2.PdfDocument("fixtures/synthetic/hello.pdf")
 pdf[0].render(scale=4).to_pil().convert("L").save("playground/hello.png", optimize=True)
 ```
 
+## ToUnicode example
+
+In the walkthrough, expand **How a character code becomes Unicode**. This standalone decoded stream
+is separate from the greeting. Enter one to four hex bytes. Blood WebAssembly reads the sample and
+returns either a miss, an out-of-codespace result or the Unicode scalars and a highlighted byte span.
+Try `0022` and `22` to see why width matters. The UI uses the browser's fonts to display the scalars.
+It does not extract fonts or CMaps from uploaded files. The [offline check](test_browser.py) covers
+a sequential interval, an explicit array, a surrogate pair and missing or invalid codes.
+
+## Follow an indirect reference
+
+Expand **Follow an indirect reference** below the walkthrough. A separate synthetic fragment and a
+[supplied index entry](bridge/resolver.blood) exercise the [Blood resolver](../src/resolver.blood).
+Switch from `29 4 R` to `29 3 R` to see why an old reference gives null. Blood returns the byte ranges
+used for highlighting or the stale-generation result. This Wasm example accepts a numeric body and at
+most 255 bytes so its four offsets fit in bytes. It does not read the xref table of uploaded files.
+
+## Page order
+
+Open **How does a PDF set page order?** below the walkthrough. This separate
+[three-page example](../tests/specification/page_tree.txt) has a nested branch.
+Reverse the root’s children to move the last page to the front. Select any
+reference to inspect the defining dictionary and its half-open byte range
+in the displayed variant of the ASCII fragments.
+
+The [Wasm bridge](bridge/page_tree.blood) runs the real [walker](../src/page_tree.blood)
+on a [typed transcription](../examples/page_tree.blood) of the fragments. The bridge
+only encodes this example’s three descriptors, small references, turns and stream counts.
+Uploaded documents still use the independent page helper for the race.
+
 ## Live race
 
 Press **Start race** to run the sample, or **Choose PDF** to compare your own file (up to 8 MiB).
@@ -115,6 +145,19 @@ Each button shows the original spelling, kind and half-open byte span. Select on
 or select any byte to locate its token. Editing hides the lesson. This example exports only integers, reals
 and operator candidates with one-byte offsets for the fixed sample. The race still uses `scan_plain`.
 
+Select **ASCII85Decode** to pass the editor bytes to the [Blood filter](../src/ascii85.blood).
+The byte map covers the encoded input. The preview shows the input range and decoded size, then the first
+32 output bytes in hex and printable ASCII (a dot marks other bytes). Edit the sample to try another stream.
+For example, `zz~>` expands to eight zero bytes. On rejection the preview shows how many input bytes Blood examined.
+The WebAssembly bridge uses up to four output bytes per input byte and omits the detailed native error code.
+Selecting another example or opening a file closes the preview. The race's PDF extraction rules are unchanged.
+
+Choose **Dictionary and reference** in **Inspect bytes**. Blood reads the editable object and
+returns each node's type and half-open source range. Select a range to jump to its first byte.
+Try changing `9 2 R` to `9 2` to see two integers. This view appears for one complete dictionary
+or array up to 255 input bytes and 32 nodes, using [unescaped names](../docs/specification.md#dictionaries-and-references).
+Unsupported syntax or larger inputs still get byte classification. The view never resolves references.
+
 Choose **Text moves · operand groups** or **Text shows · operand groups** for the
 [Blood text pipeline](bridge/pipeline.blood). The moves example uses hex to preserve the CR
 that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
@@ -133,8 +176,9 @@ uv run --no-project --with playwright==1.66.1 make test-playground PYTHON=python
 Alternatively, install `playwright==1.66.1` in a virtual environment and run `make test-playground PYTHON=.venv/bin/python`.
 For Playwright’s bundled Chromium, install it with `python -m playwright install chromium` in that environment and set
 `PLAYGROUND_BROWSER=chromium`. The browser checks run offline against the freshly built HTML, separately from `make ci`.
-They check the five §7.3.4.2 examples against the hand-written bytes, inspect hexadecimal strings, arrays
-and signed decimals, and compare both race tokenizers on 2,560 fragments spanning the byte domain.
+They check the five §7.3.4.2 examples against the hand-written bytes and inspect hexadecimal strings,
+arrays, signed decimals, ASCII85 data and dictionary references. The walkthrough checks cover ToUnicode
+lookups, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
 They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
 Faults change the stream budget, font name, instruction offsets and a reference class at startup.
 Other faults corrupt race results after warmup, including a byte beyond the visible preview. No test requires a particular winner.
@@ -148,8 +192,8 @@ The default route starts the walkthrough.
 
 ## Extend it with the parser
 
-1. Keep implementation code in [src](../src/). The builder copies those sources into a temporary package with
-   [web-only exports](bridge/web.blood). This keeps browser-specific FFI out of the native package.
+1. Keep implementation code in [src](../src/). The builder copies those sources and the [page tree example](../examples/page_tree.blood)
+   into a temporary package with [web-only exports](bridge/). This keeps browser-specific FFI out of the native package.
 2. Expose the smallest useful result with source byte offsets. Show the output in the lesson. Explain any interpretation or preview supplied by the interface.
 3. Add a small example and a [browser check](test_browser.py). For specification examples, embed just the [input bytes](../tests/specification/content.json) and keep expected answers independent. The inspector also includes a generated byte range, an extra vertical tab and both raw PDFs.
 4. Compare speed only for equivalent work. Check output before displaying results.

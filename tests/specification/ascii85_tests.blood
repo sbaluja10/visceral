@@ -1,0 +1,145 @@
+namespace visceral.tests
+
+// ISO 32000-1 §7.4.3. The surrounding bytes are outside the encoded extent.
+test "ASCII85 bounded mixed groups" {
+    let input = b"Xz87cURD Z~>Y"
+    let output = Vec.filled(11, 255u8)
+    let result = visceral.ascii85.decode(input[1..12], mut output[1..10])
+    std.test.assert_eq("mixed groups => $result", result,
+        visceral.ascii85.Report { status: .Complete, consumed: 11, written: 9 })
+    assert output == [255u8, 0, 0, 0, 0, 72, 101, 108, 108, 111, 255]
+}
+
+priv fn ascii85_example(input: [u8], expected: [u8]) needs { std.test.Asserts } {
+    let output = Vec.filled(expected.len() + 1, 91u8)
+    let result = visceral.ascii85.decode(input, mut output[0..expected.len()])
+    assert result.status == .Complete && result.consumed == input.len()
+    assert result.written == expected.len()
+    assert std.bytes.cmp(output[0..result.written], expected) == .Equal
+    assert output[result.written] == 91
+    if expected.len() > 0 {
+        output = Vec.filled(expected.len(), 91u8)
+        let small = visceral.ascii85.decode(input, mut output[0..expected.len() - 1])
+        assert small.status == .OutputLimit && small.written < expected.len()
+        for i in small.written..output.len() { assert output[i] == 91 }
+    }
+}
+
+test "ASCII85 PDF alphabet and every final group length" {
+    ascii85_example("~>", b"")
+    ascii85_example("5l~>", b"A")
+    ascii85_example("5sb~>", b"AB")
+    ascii85_example("5sdp~>", b"ABC")
+    ascii85_example("5sdp^~>", b"ABC!")
+    ascii85_example("s8W-!~>", b"\xff\xff\xff\xff")
+    ascii85_example("s8W*~>", b"\xff\xff\xff")
+    ascii85_example("s8N~>", b"\xff\xff")
+    ascii85_example("rr~>", b"\xff")
+    ascii85_example("!<7R8~>", b"\x00\xff\x80A")
+    ascii85_example("E?I\"Z1E^NW;#~>", b"q 2 3 m Q")
+    ascii85_example("zz!!!!!~>", Vec.filled(12, 0u8))
+    ascii85_example("z!!~>", Vec.filled(5, 0u8))
+    ascii85_example("!!!~>", Vec.filled(2, 0u8))
+    ascii85_example("!!!!~>", Vec.filled(3, 0u8))
+    ascii85_example(b"\x005\ts\nd\x0cp\r^ ~>\r\n", b"ABC!")
+}
+
+priv fn ascii85_reject(input: [u8], status: visceral.ascii85.Status, consumed: u64)
+    needs { std.test.Asserts } {
+    let output = Vec.filled(8, 61u8)
+    let result = visceral.ascii85.decode(input, mut output)
+    assert result == visceral.ascii85.Report { status, consumed, written: 0 }
+    assert output == Vec.filled(8, 61u8)
+}
+
+test "ASCII85 rejects malformed markers, impossible groups and other dialects" {
+    ascii85_reject("", .MissingEod, 0)
+    ascii85_reject("5l", .MissingEod, 2)
+    ascii85_reject("5l~", .BadEod, 3)
+    ascii85_reject("~ >", .BadEod, 2)
+    ascii85_reject("~!", .BadEod, 2)
+    ascii85_reject("~> \tz", .TrailingData, 5)
+    ascii85_reject("~>~>", .TrailingData, 3)
+    ascii85_reject("!~>", .ShortGroup, 3)
+    ascii85_reject("! z~>", .MisplacedZero, 3)
+    ascii85_reject("!!!!z~>", .MisplacedZero, 5)
+    ascii85_reject("s8W-\"~>", .Overflow, 5)
+    ascii85_reject("uuuuu~>", .Overflow, 5)
+    ascii85_reject("uu~>", .Overflow, 4)
+    ascii85_reject("s8W-~>", .InvalidPadding, 6)
+    ascii85_reject("!\"~>", .InvalidPadding, 4)
+    ascii85_reject("<~z~>", .BadEod, 3)
+    ascii85_reject("y~>", .InvalidByte, 1)
+    ascii85_reject("v~>", .InvalidByte, 1)
+    ascii85_reject(b"\x0b~>", .InvalidByte, 1)
+    ascii85_reject(b"\xff~>", .InvalidByte, 1)
+}
+
+test "ASCII85 exact failure cursor, bounded reads and atomic writes" {
+    let input = b"z5l~>more"
+    let output = Vec.filled(7, 77u8)
+    assert visceral.ascii85.decode(input[0..4], mut output) ==
+        visceral.ascii85.Report { status: .BadEod, consumed: 4, written: 4 }
+    assert visceral.ascii85.decode(input, mut output) ==
+        visceral.ascii85.Report { status: .TrailingData, consumed: 6, written: 5 }
+    assert visceral.ascii85.decode("z", mut output) ==
+        visceral.ascii85.Report { status: .MissingEod, consumed: 1, written: 4 }
+    output = Vec.filled(7, 77u8)
+    assert visceral.ascii85.decode("zz~>", mut output) ==
+        visceral.ascii85.Report { status: .OutputLimit, consumed: 2, written: 4 }
+    assert visceral.ascii85.decode("z5sb~>", mut output[0..5]) ==
+        visceral.ascii85.Report { status: .OutputLimit, consumed: 6, written: 4 }
+    assert output == [0u8, 0, 0, 0, 77, 77, 77]
+}
+
+// Synthetic zlib payload with a zero run and non-text bytes. Only this
+// caller chooses a filter order. Each stage has its own exact output cap.
+test "ASCII85 output feeds the Blood zlib inflater" {
+    let compressed = Vec.filled(17, 0u8)
+    let result = visceral.ascii85.decode("Gar8O?srce^s9_(!!aJEM?~>", mut compressed)
+    assert result.status == .Complete && result.written == 17
+    let bytes = std.compress.deflate.inflate_zlib(compressed, max_out: 9)?
+    assert bytes == [0u8, 0, 0, 0, 255, 128, 7, 0, 3]
+}
+
+// Every possible first byte immediately followed by the PDF marker.
+test "ASCII85 distinguishes every byte from PDF whitespace" {
+    let input = [0u8, 126, 62]
+    let output = Vec.filled(4, 0u8)
+    for i in 0u64..256u64 {
+        input[0] = i.to_u8()
+        let result = visceral.ascii85.decode(input, mut output)
+        match i {
+            0 | 9 | 10 | 12 | 13 | 32 => assert result.status == .Complete && result.written == 0,
+            122 => assert result.status == .Complete && result.written == 4,
+            126 => assert result.status == .BadEod,
+            _ => {
+                if i >= 33 && i <= 117 { assert result.status == .ShortGroup }
+                else { assert result.status == .InvalidByte }
+            },
+        }
+    }
+}
+
+// Exactly one encoding of each single byte among the 85² possible pairs.
+// A permissive decoder that discards nonzero padding would accept aliases.
+test "ASCII85 two digits have exactly 256 valid spellings" {
+    let input = [33u8, 33, 126, 62]
+    let output = [0u8]
+    let accepted = 0u64
+    for i in 0u64..7225u64 {
+        input[0] = (33 + i / 85).to_u8()
+        input[1] = (33 + i % 85).to_u8()
+        let result = visceral.ascii85.decode(input, mut output)
+        if result.status == .Complete {
+            assert result.written == 1 && output[0].to_u64() == accepted
+            // Encode one byte by appending three zeros, then drop three digits.
+            assert accepted * (256 * 256 * 256) / (85 * 85 * 85) == i
+            accepted = accepted + 1
+        } else {
+            assert result.status is .Overflow | .InvalidPadding
+            assert result.written == 0
+        }
+    }
+    assert accepted == 256
+}

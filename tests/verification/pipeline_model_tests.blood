@@ -6,9 +6,9 @@ namespace visceral.proofs
 pub struct Grouping { pub drop_first: bool = false }
 
 @derive(Eq)
-priv enum Outcome { Word(Vec<u64>, u64), Excess(u64), Invalid(u64), Dangling, End }
+priv enum GroupingOutcome { Word(Vec<u64>, u64), Excess(u64), Invalid(u64), Dangling, End }
 
-priv fn group_rule(m: Grouping, input: str, at: u64) -> Outcome {
+priv fn group_rule(m: Grouping, input: str, at: u64) -> GroupingOutcome {
     let operands: Vec<u64> = []
     for i in (at + 1) / 2..input.len() / 2 {
         let offset = i * 2

@@ -32,7 +32,7 @@ impl verify.Snapshot<ContentState> for GroupReader {
     fn restore(mut sut: Self, move saved: ContentState) { sut.state = move saved; sut.output = .None }
 }
 
-priv fn matches_group(s: ContentState, a: ContentAction, sut: GroupReader) -> bool {
+priv fn matches_pipeline_group(s: ContentState, a: ContentAction, sut: GroupReader) -> bool {
     if a != .Next { return sut.output is .None }
     let .At(input, at) = s else { return false }
     let .Some(result) = sut.output else { return false }
@@ -68,7 +68,7 @@ test "refinement pipeline grouping" {
         assert walk.space.is_exhausted()
         let sut = GroupReader {}
         let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "pipeline" },
-                                      { state: ContentState => state.clone() }, matches_group)
+                                      { state: ContentState => state.clone() }, matches_pipeline_group)
         witness("pipeline", proof)
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
@@ -78,7 +78,7 @@ test "refinement pipeline grouping" {
         } else { assert false }
         let mutant = GroupReader { shift: true }
         let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "reverse-operands" },
-                                    { state: ContentState => state.clone() }, matches_group)
+                                    { state: ContentState => state.clone() }, matches_pipeline_group)
         witness("reverse-operands", bad)
         verify.breaks("reverse-operands", bad, op: .Some("next-group"), kind: .Some(.ConformOutput)).assert_caught()
         if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {

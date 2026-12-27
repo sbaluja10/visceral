@@ -73,6 +73,7 @@ function buffers(bytes, copies, js) {
   return {
     input, output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
+    resolveNumber: generation => api.resolveNumber(p, n, p + n, n, generation),
     assemble: () => api.assemble(p, n, p + n, n),
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
     name: start => api.read_name(p, n, p + n, n, start),
@@ -158,6 +159,37 @@ function readName(bytes, start) {
   }
 }
 
+// Only the editable ASCII85 example uses this path. Even all z bytes
+// cannot produce more than four times the bounded editor input.
+function readAscii85(bytes) {
+  const n = bytes.length;
+  if (!n || n > 16384) throw new Error("ASCII85 input outside the editor limit.");
+  const p = api.blood_alloc(n * 5, 16) >>> 0;
+  if (!p) throw new Error("Could not allocate ASCII85 buffers.");
+  try {
+    new Uint8Array(api.memory.buffer, p, n).set(bytes);
+    const size = api.ascii85(p, n, p + n, n * 4);
+    if (size < 0) return { rejected: -size };
+    return { size, preview: new Uint8Array(api.memory.buffer, p + n, Math.min(size, 32)).slice() };
+  } finally {
+    api.blood_free(p, n * 5);
+  }
+}
+
+function objectTree(bytes) {
+  const n = bytes.length, capacity = 2048;
+  if (n > 255) return "";
+  const p = api.blood_alloc(n + capacity, 16) >>> 0;
+  if (!p) return "";
+  try {
+    new Uint8Array(api.memory.buffer, p, n).set(bytes);
+    const size = api.inspect_object(p, n, p + n, capacity);
+    return new TextDecoder().decode(new Uint8Array(api.memory.buffer, p + n, size));
+  } finally {
+    api.blood_free(p, n + capacity);
+  }
+}
+
 const now = () => performance.timeOrigin + performance.now();
 let runner, expected, copies, run;
 
@@ -224,6 +256,14 @@ self.onmessage = async ({ data }) => {
         const decoded = end ? batch.output.slice(0, code & 0xffff) : null;
         self.postMessage({ action, id, start: data.start, end, decoded, code });
       } finally { batch.release(); }
+    } else if (action === "resolve") {
+      const batch = buffers(bytes, 1, false);
+      try {
+        const status = batch.resolveNumber(data.generation);
+        self.postMessage({ action, status, span: batch.output.slice(0, 4) });
+      } finally {
+        batch.release();
+      }
     } else if (action === "prepare") {
       prepare(data);
     } else if (action === "go") {
@@ -234,7 +274,9 @@ self.onmessage = async ({ data }) => {
     } else {
       const result = read(bytes);
       const spans = data.content ? contentSpans(bytes, data.content !== "signed") : null;
-      self.postMessage({ action, id, result, spans }, [result.buffer]);
+      const ascii85 = data.ascii85 ? readAscii85(bytes) : null;
+      const tree = data.objects ? objectTree(bytes) : null;
+      self.postMessage({ action, id, result, spans, ascii85, tree }, [result.buffer]);
     }
   } catch (error) {
     self.postMessage({ action, id, start: data.start, error: error.message });
