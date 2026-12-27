@@ -1,6 +1,6 @@
 # Formal verification
 
-**Five finite models have safety and liveness proofs. Only the three byte classification functions have an implementation proof.**
+**Five finite models have safety and liveness proofs. The byte classifiers and outer scanner step have implementation proofs.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -17,13 +17,15 @@ make verify-models
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k literal
 # Compare the actual byte predicates with the lexical model
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'refinement byte classes'
+# Compare scanner outputs and state, then replay byte pairs through the range API
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'boundary'
 ```
 
 The [runner](report.py) disables the verdict cache. It writes measurements to `.reports/verification/models.json` and the full output to `.reports/verification/witnesses.log`. GitHub Actions publishes both as **verification-report** for 30 days, including the log if an obligation fails. Per-model time measures safety exploration and liveness together using the monotonic clock. The command time also includes compilation, startup, negative controls and the independent traversal.
 
 | Model | ISO 32000-1 clauses | Reachable states | Transitions | Implementation refinement |
 | --- | --- | ---: | ---: | --- |
-| [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | [Byte classes only](#byte-classification-refinement) |
+| [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | [Byte classes](#byte-classification-refinement) and [scanner step](#scanner-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
@@ -39,6 +41,14 @@ The [refinement test](byte_class_tests.blood) calls the [three real predicates](
 For each byte, `Spec.try_refine_out` compares those bits with one independent lexical model step starting between tokens. Remaining in a gap without emitting a delimiter means whitespace. A delimiter handoff or entry into comment mode means a delimiter, including `%`. Entering a word means a regular byte. Exploration and refinement must both pass `assert_proved()`. The reported time includes both phases and excludes fault injection.
 
 This covers the entire single-byte domain. It establishes no result about scanning sequences, skipping comments, or interpreting bytes inside strings or streams. Each call must return for the check to complete. Blood cannot prove that an arbitrary implementation call terminates.
+
+## Scanner refinement
+
+The [second refinement](boundary_tests.blood) calls [`boundary_step`](../../src/boundaries.blood). Its exact graph has **4 states and 772 transitions**. The model offers all 256 bytes and EOF from each of gap, word and comment. One terminal idle loop remains. Each model input and its observation-only `Release` form one edge. The separate lexical proof checks every such release and finite-source liveness.
+
+The scanner's only persistent state is its mode. The snapshot saves that mode and the projection maps `End` to `Done` and the other three modes to their namesakes. There is no buffered input. The adapter overwrites the last output on each input and clears it on idle or restore. `Spec.try_refine_out` checks the successor and both output flags against the independent model before release. No stutter is allowed. Exact exploration and refinement must each pass `assert_proved()`. Time covers both, excluding the deliberate fault.
+
+The proof concerns byte decisions. The [public range API](../../src/boundaries.blood) stops before a word's terminating byte, so a later call can hand off that delimiter or skip the comment. [Direct replays](../fuzz/boundary_tests.blood) check this loop independently of the adapter. Every byte pair is scanned by itself, after `w` and after `%` (196,608 inputs). They check offsets, output order, final position and repeated EOF against the model. VM fuzzing adds inputs of 0–96 bytes biased toward separators. These tests do not prove offset arithmetic or termination for arbitrary lengths. All inputs are outer syntax. [Concrete examples](../specification/boundary_tests.blood) check taking control at a literal opener.
 
 ## Proof rules
 
@@ -67,7 +77,7 @@ Both traversals share the model definitions. Neither establishes that all PDF ru
 
 All 256 byte values and EOF are offered in each of gap, regular run and comment modes. The transition uses a byte table. The invariants independently classify numeric values. They check that the six whitespace bytes separate tokens, regular runs end exactly at a boundary or EOF, and the nine non-comment delimiters are handed off once. A percent sign starts a comment, which suppresses all output until CR, LF or EOF. CRLF leaves the reader in a gap.
 
-The model forgets spelling and length. It treats delimiter handoff as atomic. It does not assemble names, numbers, paired delimiters or nested objects. Use the [example suite](../specification/content.json) to check concrete spellings and byte offsets when those features exist.
+The model forgets spelling and length. It treats delimiter handoff as atomic. It does not assemble names, numbers, paired delimiters or nested objects.
 
 ### Literal strings
 
@@ -100,6 +110,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
+| Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |
 | Comment ends on space | percent, space | `ignore-comment-body` |
 | Cleanup resumes a comment | percent, CR, release | `release-preserves-state` |
 | Remove the finite-source assumption | repeat NUL and release from the root | liveness, a repeating cycle |

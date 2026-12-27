@@ -1,0 +1,101 @@
+namespace visceral.proofs
+
+// Each scanner call corresponds to a lexical edge and its observation-only
+// Release. Keep the model's Idle loop at EOF.
+@derive(Copy)
+priv struct BoundaryDomain {}
+
+impl verify.Model<Lexer, LexEvent> for BoundaryDomain {
+    fn init(_m: Self, mut out: Vec<Lexer>) { verify.Model.init(Lexical {}, mut out) }
+    fn actions(_m: Self, s: Lexer, mut out: Vec<LexEvent>) {
+        verify.Model.actions(Lexical {}, s, mut out)
+    }
+    fn step(_m: Self, s: Lexer, a: LexEvent) -> Option<Lexer> {
+        let .Some(t) = verify.Model.step(Lexical {}, s, a) else { return .None }
+        if a == .Idle { return .Some(t) }
+        verify.Model.step(Lexical {}, t, LexEvent.Release)
+    }
+}
+
+impl verify.Named<LexEvent> for BoundaryDomain {
+    fn action_name(_m: Self, _a: LexEvent) -> str { "scan" }
+}
+
+@derive(Copy)
+priv struct Scanner {
+    mode: visceral.lexer.ScanMode = .Gap,
+    output: Option<visceral.lexer.Handoff> = .None,
+    drop_word: bool = false,
+}
+
+impl verify.Sut<visceral.lexer.ScanMode, LexEvent> for Scanner {
+    fn reset(mut sut: Self) { sut.mode = .Gap; sut.output = .None }
+    fn observe(sut: Self) -> visceral.lexer.ScanMode { sut.mode }
+    fn apply(mut sut: Self, a: LexEvent) fails { verify.Refused } {
+        let byte: Option<u8> = match a {
+            .Byte(b) => .Some(b),
+            .End => .None,
+            .Idle => { sut.output = .None; return },
+            .Release => fail verify.Refused {},
+        }
+        let result = visceral.lexer.boundary_step(mut sut.mode, byte)
+        if sut.drop_word && byte == .Some('%') { result.finish_word = false }
+        sut.output = .Some(result)
+    }
+}
+
+impl verify.Snapshot<visceral.lexer.ScanMode> for Scanner {
+    fn save(sut: Self) -> visceral.lexer.ScanMode { sut.mode }
+    fn restore(mut sut: Self, move snap: visceral.lexer.ScanMode) {
+        sut.mode = snap
+        sut.output = .None
+    }
+}
+
+priv fn project_mode(mode: visceral.lexer.ScanMode) -> Lexer {
+    Lexer { mode: match mode {
+        .Gap => .Gap,
+        .Word => .Word,
+        .Comment => .Comment,
+        .End => .Done,
+    } }
+}
+
+priv fn matches_handoff(s: Lexer, a: LexEvent, sut: Scanner) -> bool {
+    if a == .Idle { return sut.output is .None }
+    let .Some(want) = verify.Model.step(Lexical {}, s, a) else { return false }
+    let .Some(got) = sut.output else { return false }
+    got.finish_word == want.finish_word && got.delimiter == want.delimiter
+}
+
+@tag("verification")
+test "refinement boundary step" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<BoundaryDomain, Lexer, LexEvent>(BoundaryDomain {})
+        let walk = sp.try_explore(name: "boundary-step", deadlock: true, max_states: .Some(50000))
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = Scanner {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "boundary-step" },
+                                      project_mode, matches_handoff)
+        witness("boundary-step", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 4 && edges == 772
+            std.sys.Stdio.eprintln("REFINEMENT boundary-step states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = Scanner { drop_word: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "drop-before-percent" },
+                                    project_mode, matches_handoff)
+        witness("drop-before-percent", bad)
+        verify.breaks("drop-before-percent", bad, op: .Some("scan"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-before-percent")
+            let trace: Vec<LexEvent> = [.Byte(1), .Byte(37)]
+            assert steps == trace && stutters.len() == 0
+        } else { assert false }
+    }
+}

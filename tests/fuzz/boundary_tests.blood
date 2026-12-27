@@ -1,0 +1,56 @@
+namespace visceral.proofs
+
+// Replay the model directly, independent of the refinement adapter. It can
+// emit two events at a byte. The public cursor must yield them in order.
+priv fn compare_scan(input: [u8]) needs { std.test.Asserts } {
+    let state = Lexer {}
+    let start = 0u64
+    let at = 0u64
+    for i in 0u64..=input.len() {
+        let event = if i == input.len() { LexEvent.End } else { LexEvent.Byte(input[i]) }
+        let .Some(t) = verify.Model.step(Lexical {}, state, event) else { assert false; return }
+        if state.mode != .Word && t.mode == .Word { start = i }
+        if t.finish_word {
+            let expected = visceral.lexer.Boundary { kind: .Word, start, end: i }
+            assert visceral.lexer.next_boundary(input, mut at) == .Some(expected)
+            assert at == i && start < i
+        }
+        if t.delimiter {
+            let expected = visceral.lexer.Boundary { kind: .Delimiter, start: i, end: i + 1 }
+            assert visceral.lexer.next_boundary(input, mut at) == .Some(expected)
+            assert at == i + 1
+        }
+        let .Some(next) = verify.Model.step(Lexical {}, t, LexEvent.Release) else { assert false; return }
+        state = next
+    }
+    assert state.mode == .Done
+    assert visceral.lexer.next_boundary(input, mut at) is .None && at == input.len()
+    assert visceral.lexer.next_boundary(input, mut at) is .None && at == input.len()
+}
+
+@tag("verification")
+test "boundary ranges · every byte pair from gap, word and comment" {
+    provide { std.sys.Host } {
+        let count = 0u64
+        for a in 0u8..=255u8 {
+            for b in 0u8..=255u8 {
+                compare_scan([a, b])
+                compare_scan(['w', a, b])
+                compare_scan(['%', a, b])
+                count = count + 3
+            }
+        }
+        assert count == 196608
+        std.sys.Stdio.eprintln("SCANNER pair-replays=$count")
+    }
+}
+
+test "outer scanner offsets match lexical replay" (seed: u64, mut t: std.Tape) {
+    let input: Vec<u8> = []
+    let special = b"\x00\t\n\x0c\r ()<>[]{}/%%"
+    for _ in 0u64..t.pick(97) {
+        if t.pick(2) == 0 { input.push(t.pick(256).to_u8()) }
+        else { input.push(special[t.pick(special.len())]) }
+    }
+    compare_scan(input)
+}

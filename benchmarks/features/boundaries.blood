@@ -1,0 +1,20 @@
+namespace visceral.benchmarks
+
+// Decoded outer syntax only. Count each byte once, including the skipped
+// comment and CRLF. Include the final EOF request in each iteration.
+pub fn bench_boundaries(mut b: std.perf.Bencher) -> u64 {
+    let input = b"BT/F1 18 Tf% choose a font\r\nET"
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let at = 0u64.black_box()
+        let sum = 0u64
+        while visceral.lexer.next_boundary(input, mut at) is .Some(span) {
+            sum = sum + span.start + span.end
+            if span.kind == .Delimiter { sum = sum + 1 }
+        }
+        assert sum == 108 && at == input.len()
+        total = total.wrapping_add(sum)
+    }
+    total
+}
