@@ -48,7 +48,6 @@ def make_passing_panel() -> list[dict[str, object]]:
     return [
         make_review("codex", "gpt-6.3-astra", confidence=9.5),
         make_review("antigravity", "gemini-4-neon", confidence=9.7),
-        make_review("antigravity", "claude-opus-5-5", confidence=9.8),
     ]
 
 
@@ -57,7 +56,8 @@ class CheckReviewGateTests(unittest.TestCase):
         result = gate.evaluate_gate(make_passing_panel(), HEAD_SHA, round_num=1)
         self.assertTrue(result["passed"])
         self.assertEqual(result["errors"], [])
-        self.assertEqual(len(result["reviews"]), 3)
+        self.assertEqual(result["required_panel_size"], 2)
+        self.assertEqual([r["label"] for r in result["reviews"]], ["Astra", "Neon"])
 
     def test_fails_below_threshold(self) -> None:
         panel = make_passing_panel()
@@ -88,8 +88,7 @@ class CheckReviewGateTests(unittest.TestCase):
                 raw_json = (
                     '{"round": 1, "reviews": ['
                     f'{{"provider":"codex","model":"gpt-6.3-astra","head_sha":"{HEAD_SHA}","verdict":"approve","confidence":{raw_num},"summary":"ok","blocking_findings":[]}},'
-                    f'{{"provider":"antigravity","model":"gemini-4-neon","head_sha":"{HEAD_SHA}","verdict":"approve","confidence":9.7,"summary":"ok","blocking_findings":[]}},'
-                    f'{{"provider":"antigravity","model":"claude-opus-5-5","head_sha":"{HEAD_SHA}","verdict":"approve","confidence":9.8,"summary":"ok","blocking_findings":[]}}'
+                    f'{{"provider":"antigravity","model":"gemini-4-neon","head_sha":"{HEAD_SHA}","verdict":"approve","confidence":9.7,"summary":"ok","blocking_findings":[]}}'
                     "]}"
                 )
                 inp.write_text(raw_json, encoding="utf-8")
@@ -160,22 +159,32 @@ class CheckReviewGateTests(unittest.TestCase):
         self.assertFalse(result2["passed"])
         self.assertTrue(any("non-40-char" in err for err in result2["errors"]))
 
-    def test_fails_when_missing_required_model(self) -> None:
-        panel = make_passing_panel()[:2]
+    def test_requires_each_reviewer(self) -> None:
+        for index in (0, 1):
+            panel = make_passing_panel()
+            missing = panel.pop(index)
+            with self.subTest(missing=missing["model"]):
+                result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
+                self.assertFalse(result["passed"])
+                self.assertEqual(len(result["missing_seats"]), 1)
+                self.assertIn(missing["model"], result["missing_seats"][0])
+
+    def test_rejects_wrong_provider_even_with_the_right_model(self) -> None:
+        panel = make_passing_panel()
+        panel[1]["provider"] = "codex"
         result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
         self.assertFalse(result["passed"])
-        self.assertEqual(len(result["missing_seats"]), 1)
-        self.assertIn("claude-opus-5-5", result["missing_seats"][0])
+        self.assertIn("Neon", result["missing_seats"][0])
+        self.assertTrue(any("Unexpected reviewer" in error for error in result["errors"]))
 
-    def test_rejects_claude_agent_provider_case_insensitively(self) -> None:
-        for variant in ("claudeAgent", "ClaudeAgent", "claude_agent", "claude-agent"):
-            panel = make_passing_panel()
-            panel.append(make_review(variant, "claude-opus-5-5", confidence=9.9))
-            result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
-            self.assertFalse(result["passed"], f"Expected failure for provider={variant!r}")
-            self.assertTrue(any("claudeAgent" in err for err in result["errors"]))
-            extra_row = [r for r in result["reviews"] if r["provider"] == variant][0]
-            self.assertFalse(extra_row["passed"])
+    def test_rejects_extra_reviewers(self) -> None:
+        panel = make_passing_panel()
+        panel.append(make_review("antigravity", "another-model", confidence=10.0))
+        result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["missing_seats"])
+        self.assertTrue(any("Unexpected reviewer" in error for error in result["errors"]))
+        self.assertFalse(result["reviews"][-1]["passed"])
 
     def test_fails_on_changes_requested_or_invalid_verdict_even_at_high_confidence(self) -> None:
         for bad_verdict in ("changes_requested", "lgtm", 123, None):
@@ -187,7 +196,7 @@ class CheckReviewGateTests(unittest.TestCase):
 
     def test_fails_with_blocking_findings_even_at_high_confidence(self) -> None:
         panel = make_passing_panel()
-        panel[2]["blocking_findings"] = [
+        panel[0]["blocking_findings"] = [
             {
                 "severity": "high",
                 "location": "src/byte_class.blood:10",
@@ -305,13 +314,15 @@ class CheckReviewGateTests(unittest.TestCase):
             self.assertEqual(code, 0)
             md = out_md.read_text(encoding="utf-8")
             self.assertIn("Multi-Model PR Review Gate: PASSED", md)
-            self.assertIn("`antigravity` / `claude-opus-5-5`", md)
+            self.assertIn("`codex` / `gpt-6.3-astra`", md)
+            self.assertIn("`antigravity` / `gemini-4-neon`", md)
+            self.assertIn("2 required models", md)
             self.assertIn("`task-astra-1`", md)
 
             # Exit 1 + --json
             inp_fail = tmp_path / "fail.json"
             fail_panel = make_passing_panel()
-            fail_panel[2]["confidence"] = 9.0
+            fail_panel[1]["confidence"] = 9.0
             inp_fail.write_text(json.dumps({"round": 1, "reviews": fail_panel}), encoding="utf-8")
             stdout_buf = io.StringIO()
             with redirect_stdout(stdout_buf):

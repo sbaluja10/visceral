@@ -3,7 +3,7 @@ FUZZ_CASES ?= 1000
 
 .PHONY: test fuzz verify reference test-review-gate bench ci
 
-test:
+test: test-review-gate
 	blood --frozen check
 	blood --frozen lint
 	blood --frozen test --skip-tag verification
@@ -23,7 +23,7 @@ test-review-gate:
 bench:
 	blood --frozen bench
 
-ci: test fuzz reference test-review-gate verify
+ci: test fuzz reference verify
 
 BASE ?= HEAD
 .PHONY: compare bench-reference

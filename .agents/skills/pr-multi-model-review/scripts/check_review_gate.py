@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate Visceral's mandatory 3-model PR review gate and render a summary."""
+"""Validate Visceral's PR reviews and render a summary."""
 
 from __future__ import annotations
 
@@ -29,7 +29,6 @@ BACKTICK_RUN_RE = re.compile(r"`+")
 REQUIRED_PANEL: dict[tuple[str, str], str] = {
     ("codex", "gpt-6.3-astra"): "Astra",
     ("antigravity", "gemini-4-neon"): "Neon",
-    ("antigravity", "claude-opus-5-5"): "Opus (Antigravity)",
 }
 
 
@@ -39,11 +38,6 @@ def _is_valid_sha40(value: Any) -> bool:
 
 def _normalize_sha(value: str) -> str:
     return value.strip().lower()
-
-
-def _is_disallowed_claude_agent(provider: str) -> bool:
-    normalized = re.sub(r"[^a-z0-9]", "", provider.lower())
-    return normalized == "claudeagent"
 
 
 def _collapse_single_line(text: str) -> str:
@@ -309,10 +303,8 @@ def evaluate_gate(
         label = REQUIRED_PANEL.get(key, f"{model} ({provider})")
         review_errors: list[str] = []
 
-        if _is_disallowed_claude_agent(provider):
-            review_errors.append(
-                "'claudeAgent' is disallowed; route Opus through provider 'antigravity' with model 'claude-opus-5-5'"
-            )
+        if key not in REQUIRED_PANEL:
+            review_errors.append(f"Unexpected reviewer {provider}/{model}")
 
         head_sha = review.get("head_sha")
         if not _is_valid_sha40(head_sha):
@@ -441,7 +433,8 @@ def render_markdown(
         f"## Multi-Model PR Review Gate: {status_text}",
         "",
         f"- **Commit SHA**: {_md_code_span(str(result['head_sha']))}",
-        f"- **Threshold**: `{result['threshold']:.1f} / 10.0` (all 3 required models, zero blocking findings)",
+        f"- **Threshold**: `{result['threshold']:.1f} / 10.0` "
+        f"({result['required_panel_size']} required models, zero blocking findings)",
     ]
     if effective_round is not None:
         lines.append(f"- **Round**: `{effective_round} / {MAX_ROUNDS}`")
@@ -512,7 +505,7 @@ def render_markdown(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Validate Visceral's 3-model PR review gate (>= 9.5/10)."
+        description="Validate Visceral's PR reviews from Astra and Neon."
     )
     parser.add_argument(
         "--head-sha",

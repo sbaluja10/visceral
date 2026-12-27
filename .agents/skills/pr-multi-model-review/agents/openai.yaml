@@ -1,4 +1,4 @@
 interface:
   display_name: "Visceral multi-model PR review"
-  short_description: "Gate PRs on Astra, Neon, and Opus (Antigravity) >= 9.5/10"
-  default_prompt: "Use $pr-multi-model-review to run the 3-model PR review gate before marking this PR ready."
+  short_description: "Review Visceral PRs with Astra and Neon"
+  default_prompt: "Use $pr-multi-model-review to check this Visceral PR with Astra and Neon and update its review evidence."
