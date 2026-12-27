@@ -113,6 +113,15 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#treeResults li")).to_have_count(0)
         expect(self.get("#treeSource")).to_have_text("Walk failed.")
 
+    def test_root_parent_uses_pdf_null_semantics(self):
+        self.page.evaluate('samples.pageTree = btoa(atob(samples.pageTree).replace("/Count 3", "/Count 3 /Parent 10 1 R"))')
+        self.page.click("#pageTree summary")
+        expect(self.get("#treeResults li")).to_have_count(3)
+        self.page.evaluate('samples.pageTree = btoa(atob(samples.pageTree).replace("/Parent 10 1 R", "/Parent 10 0 R"))')
+        self.page.check("#reverseKids")
+        expect(self.get("#treeResults li")).to_have_count(0)
+        expect(self.get("#treeSource")).to_have_text("Walk failed.")
+
     def test_explore_all_bytes_and_keyboard(self):
         self.page.click('[data-view="explore"]')
         expect(self.get("#highlight mark")).to_have_text("/")

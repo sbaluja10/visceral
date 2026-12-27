@@ -3,11 +3,13 @@ namespace visceral.proofs
 // §§7.7.2–3. One page with inherited resources, an optional local rotation
 // and two streams. Decide from the path and object roles, without a parser.
 @derive(Copy, Eq, Hash, Show)
-pub enum CatalogFault { Valid, Parent, AliasCycle, NonStream, WrongIdentity, ShortBudget }
+pub enum CatalogVariant {
+    Valid, RootNull, RootMissing, RootParent, Parent, AliasCycle, NonStream, WrongIdentity, ShortBudget,
+}
 
 @derive(Copy, Eq, Hash, Show)
 pub struct CatalogCase {
-    pub fault: CatalogFault = .Valid,
+    pub variant: CatalogVariant = .Valid,
     pub indirect: bool = false,
     pub reverse: bool = false,
     pub override_turn: bool = false,
@@ -30,24 +32,27 @@ pub enum CatalogState { Ready, Done(CatalogCase, CatalogResult) }
 pub struct CatalogModel { pub drop_array: bool = false }
 
 priv fn catalog_actions(mut out: Vec<CatalogAction>) {
-    for fault in [CatalogFault.Valid, .Parent, .AliasCycle, .NonStream, .WrongIdentity, .ShortBudget] {
+    for variant in [CatalogVariant.Valid, .RootNull, .RootMissing, .RootParent, .Parent,
+                    .AliasCycle, .NonStream, .WrongIdentity, .ShortBudget] {
         for mask in 0u64..16u64 {
-            out.push(.Read(.{ fault, indirect: mask & 1 != 0, reverse: mask & 2 != 0,
+            out.push(.Read(.{ variant, indirect: mask & 1 != 0, reverse: mask & 2 != 0,
                               override_turn: mask & 4 != 0, inline: mask & 8 != 0 }))
         }
     }
 }
 
 priv fn catalog_result(c: CatalogCase, drop_array: bool) -> CatalogResult {
-    match c.fault {
-        .Parent => .Parent,
+    match c.variant {
+        .RootParent | .Parent => .Parent,
         .AliasCycle => .Repeat,
         .NonStream => .Malformed,
         .WrongIdentity => .WrongObject,
         .ShortBudget => .StreamLimit,
-        .Valid => .Page { first: if c.reverse { 7 } else { 6 }, second: if c.reverse { 6 } else { 7 },
-                          array: c.indirect && !drop_array, degrees: if c.override_turn { 0 } else { -90 },
-                          resource_owner: if c.inline { 3 } else { 2 } },
+        .Valid | .RootNull | .RootMissing => .Page {
+            first: if c.reverse { 7 } else { 6 }, second: if c.reverse { 6 } else { 7 },
+            array: c.indirect && !drop_array, degrees: if c.override_turn { 0 } else { -90 },
+            resource_owner: if c.inline { 3 } else { 2 },
+        },
     }
 }
 
@@ -62,12 +67,12 @@ impl verify.Model<CatalogState, CatalogAction> for CatalogModel {
     }
     fn check(_m: Self, s: CatalogState, mut broken: Vec<verify.FailureId>) {
         let .Done(c, result) = s else { return }
-        obligation((result is .Page { .. }) == (c.fault == .Valid), "catalog-valid", mut broken)
-        obligation((result == .Parent) == (c.fault == .Parent), "catalog-parent", mut broken)
-        obligation((result == .Repeat) == (c.fault == .AliasCycle), "catalog-cycle", mut broken)
-        obligation((result == .Malformed) == (c.fault == .NonStream), "stream-type", mut broken)
-        obligation((result == .WrongObject) == (c.fault == .WrongIdentity), "stream-id", mut broken)
-        obligation((result == .StreamLimit) == (c.fault == .ShortBudget), "stream-cap", mut broken)
+        obligation((result is .Page { .. }) == (c.variant is .Valid | .RootNull | .RootMissing), "catalog-valid", mut broken)
+        obligation((result == .Parent) == (c.variant is .Parent | .RootParent), "catalog-parent", mut broken)
+        obligation((result == .Repeat) == (c.variant == .AliasCycle), "catalog-cycle", mut broken)
+        obligation((result == .Malformed) == (c.variant == .NonStream), "stream-type", mut broken)
+        obligation((result == .WrongObject) == (c.variant == .WrongIdentity), "stream-id", mut broken)
+        obligation((result == .StreamLimit) == (c.variant == .ShortBudget), "stream-cap", mut broken)
         if result is .Page { first, second, array, degrees, resource_owner } {
             obligation(first + second == 13 && (first == 7) == c.reverse && (first == 6) != c.reverse,
                        "stream-order", mut broken)

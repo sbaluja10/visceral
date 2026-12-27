@@ -192,15 +192,19 @@ priv fn contents<L: Lookup>(mut adapter: Adapter<L>, owner: Object, budget: Budg
 
 impl<L: Lookup> Resolver for Adapter<L> {
     fn resolve(mut adapter: Self, id: Ref, remaining: Budget) -> Node fails { Error } {
-        // Structural references must name the node itself. Parent is a
-        // back-link checked by walk, never a recursive request to the loader.
         let .Some(owner) = fetch(mut adapter, id)? else { fail .Missing }
         let kind: Kind = match role(mut adapter, owner)? {
             .Pages => branch(mut adapter, owner, remaining)?,
             .Page => .Page(contents(mut adapter, owner, remaining)?),
             .Catalog => fail .Malformed,
         }
-        .{ id, parent: link(owner, b"Parent")?, attrs: attributes(mut adapter, owner)?, kind }
+        // A child's back-link must name the known parent exactly. Only
+        // the root needs a lookup to distinguish an indirect null (§7.3.9).
+        let parent = link(owner, b"Parent")?
+        if remaining.root && parent is .Some(up) {
+            if follow(mut adapter, up)?.is_none() { parent = .None }
+        }
+        .{ id, parent, attrs: attributes(mut adapter, owner)?, kind }
     }
 }
 

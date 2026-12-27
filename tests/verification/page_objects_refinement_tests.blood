@@ -18,8 +18,15 @@ impl verify.Named<CatalogAction> for CatalogDomain {
 priv fn catalog_index(c: CatalogCase) -> visceral.page_tests.Index fails { visceral.objects.Error } {
     let index = visceral.page_tests.Index {}
     index.add(1, 0, b"<</Type/Catalog/Pages 2 0 R>>", false)?
-    index.add(2, 0, b"<</Type/Pages/Kids 8 0 R/Count 9 0 R/Resources 4 0 R/MediaBox[0 0 20 40]/Rotate 10 0 R>>", false)?
-    let parent = if c.fault == .Parent { "2 1 R" } else { "2 0 R" }
+    let up = match c.variant {
+        .RootNull => "/Parent 11 0 R",
+        .RootMissing => "/Parent 11 1 R",
+        .RootParent => "/Parent 4 0 R",
+        _ => "",
+    }
+    index.add(11, 0, b"null", false)?
+    index.add(2, 0, "<</Type/Pages$up/Kids 8 0 R/Count 9 0 R/Resources 4 0 R/MediaBox[0 0 20 40]/Rotate 10 0 R>>", false)?
+    let parent = if c.variant == .Parent { "2 1 R" } else { "2 0 R" }
     let rotate = if c.override_turn { "/Rotate 0" } else { "" }
     let resources = if c.inline { "/Resources<<>>" } else { "" }
     let order = if c.reverse { "[7 0 R 6 1 R]" } else { "[6 1 R 7 0 R]" }
@@ -27,12 +34,12 @@ priv fn catalog_index(c: CatalogCase) -> visceral.page_tests.Index fails { visce
     index.add(3, 0, "<</Type/Page/Parent $parent$rotate$resources/Contents $contents>>", false)?
     index.add(4, 0, b"<<>>", false)?
     index.add(5, 0, order, false)?
-    index.add(6, 1, b"<</Length 0>>", c.fault != .NonStream)?
+    index.add(6, 1, b"<</Length 0>>", c.variant != .NonStream)?
     index.add(7, 0, b"<</Length 0>>", true)?
     index.add(8, 0, b"[3 0 R]", false)?
     index.add(9, 0, b"1", false)?
-    index.add(10, 0, if c.fault == .AliasCycle { "10 0 R" } else { "-90" }, false)?
-    if c.fault == .WrongIdentity {
+    index.add(10, 0, if c.variant == .AliasCycle { "10 0 R" } else { "-90" }, false)?
+    if c.variant == .WrongIdentity {
         let id = visceral.resolver.Reference { object: 6, generation: 1 }
         let .Some(obj) = index.objects.remove(id) else { fail .Unexpected }
         obj.id.generation = 0
@@ -55,7 +62,7 @@ impl verify.Sut<Ready, CatalogAction> for CatalogReader {
         sut.output = .None
         let .Ok(source) = try catalog_index(c) else { return }
         let adapter = visceral.pages.Adapter { source }
-        let limit = if c.fault == .ShortBudget { 1u64 } else { 2u64 }
+        let limit = if c.variant == .ShortBudget { 1u64 } else { 2u64 }
         let result = try visceral.pages.from_catalog(.{ object: 1, generation: 0 }, mut adapter, .{ streams: limit })
         match result {
             .Err(.Parent) => sut.output = .Some(.Parent),
@@ -105,7 +112,7 @@ test "refinement catalog objects" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 96
+            assert states == 1 && edges == 144
             std.sys.Stdio.eprintln("REFINEMENT page-objects states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = CatalogReader { swap: true }

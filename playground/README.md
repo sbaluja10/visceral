@@ -72,9 +72,9 @@ most 255 bytes so its four offsets fit in bytes. It does not read the xref table
 
 Open **How does a PDF set page order?** below the walkthrough. This separate
 [three-page example](../tests/specification/page_tree.txt) has a nested branch.
-Reverse the root’s children to move the last page to the front. Select any
-reference to inspect the defining dictionary and its half-open byte range
-in the displayed variant of the ASCII fragments.
+Reverse the root’s children to move the last page to the front. Select a page, parent,
+rotation owner or resource owner to inspect its dictionary and half-open byte range
+in the displayed ASCII fragments. Stream references appear as text.
 
 The [Wasm bridge](bridge/page_tree.blood) parses the selected dictionary bytes and calls
 [the catalog adapter](../src/page_objects.blood) and walker. The [test index](../tests/integration/page_index.blood)

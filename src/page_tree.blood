@@ -51,8 +51,9 @@ pub struct Limits {
 }
 
 /// Remaining array capacity across the document. Check before allocating.
+/// The root has no parent whose identity can establish a valid back-link.
 @derive(Copy)
-pub struct Budget { pub kids: u64, pub streams: u64 }
+pub struct Budget { pub kids: u64, pub streams: u64, pub root: bool = false }
 
 /// Supply typed, resolved entries. Report missing objects or invalid types
 /// here, including non-stream Contents entries. Never read stream payloads.
@@ -173,7 +174,7 @@ pub fn walk<R: Resolver>(root: Ref, mut source: R, limits: Limits) -> Vec<Page> 
         if stack.len() >= limits.depth { fail .DepthLimit }
         validate(id)?
         if !seen.insert(id) { fail .Repeat }
-        let node = Resolver.resolve(mut source, id, budget)?
+        let node = Resolver.resolve(mut source, id, .{ root: parent.is_none(), ..budget })?
         if node.id != id { fail .WrongObject }
         if node.parent != parent { fail .Parent }
         overlay(mut path, id, node.attrs)?

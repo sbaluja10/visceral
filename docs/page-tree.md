@@ -34,8 +34,11 @@ node and decoding bounds within a call. A [synthetic index](../tests/integration
 exercises this contract while file-level integration is pending.
 
 The catalog, its `/Pages` and every child reference must name the respective dictionary
-directly. A `Parent` back-link must match the immediate parent including its generation.
-The walker already knows that identity. Following it again would re-enter the tree.
+directly. A child’s `Parent` back-link must match the immediate parent including its
+generation. The walker already knows this identity. It sets `Budget.root` only for
+the root, where an indirect `Parent` must be resolved under the same hop and lookup
+limits. A null or undefined target is equivalent to an omitted key (§7.3.9).
+Any actual parent at the root fails.
 Decoded names determine the keys and types. The adapter resolves indirect values of
 `Type`, `Kids`, `Count`, resources, both boxes and their coordinates, rotation, contents
 and stream array elements. It retains terminal identities for `via`, resources and

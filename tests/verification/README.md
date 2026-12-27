@@ -51,9 +51,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
-| [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 97 | 192 | [Parsed page dictionaries](#catalog-refinement) |
+| [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| **Model totals** | | **49,713** | **97,733** | |
+| **Model totals** | | **49,761** | **97,829** | |
 
 These are seventeen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -191,16 +191,17 @@ and proves nothing about tokenization, array contents, error subtypes, Wasm or J
 The [model](page_objects_model_tests.blood) offers one page with two streams.
 Four bits select direct or indirect contents array, stream order, local rotation
 zero or inherited −90, and inline or inherited resources. Each of the 16 inputs
-is offered intact and with five separate faults. These are a wrong parent generation,
+is offered with an omitted, indirectly null or undefined root parent and with six
+separate faults. These are a non-null root parent, a wrong child parent generation,
 a rotation alias cycle, a non-stream, a lookup generation mismatch and a local limit
 of one stream. Safety checks order, array identity, rotation, resource ownership and
-the exact rejection. The 96 terminal states idle forever. No fairness is needed.
+the exact rejection. The 144 terminal states idle forever. No fairness is needed.
 
 The [implementation proof](page_objects_refinement_tests.blood) constructs fresh bytes,
 parses them with the Blood object reader and invokes the catalog adapter and walker
 on each action. It checks the above observations plus page, parent and stream identities.
 One Ready snapshot and projection suffice because every call uses a fresh index and
-overwrites the observation. All 96 edges are checked with zero stutter. This assumes
+overwrites the observation. All 144 edges are checked with zero stutter. This assumes
 atomic termination. It excludes arbitrary dictionaries, other tree shapes, file lookup,
 payloads, general budget exhaustion and the browser bridge.
 

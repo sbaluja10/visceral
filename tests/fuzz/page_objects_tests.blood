@@ -33,3 +33,25 @@ test "catalog objects generated contents and budgets" (seed: u64, mut t: std.Tap
     assert (try visceral.pages.from_catalog(root, mut adapter, .{ streams: count - 1 })) == .Err(.StreamLimit)
     assert adapter.source.calls == calls + (if indirect { 5u64 } else { 3u64 })
 }
+
+// The same parent identity is forbidden at the root and required below it.
+// Follow a chain only to decide whether the root entry is effectively absent.
+test "catalog root null parent chains and hop budgets" (seed: u64, mut t: std.Tape) {
+    let source = basic()?
+    let hops = 1 + t.pick(6)
+    let generation = t.pick(65535)
+    source.add(2, 1, "<</Type/Pages/Kids[3 0 R]/Count 1/Parent 10 $generation R/Resources<<>>/MediaBox[0 0 20 40]>>", false)?
+    for i in 1u64..hops {
+        source.add(9 + i, generation, "${10 + i} $generation R", false)?
+    }
+    if t.pick(2) == 0 { source.add(9 + hops, generation, b"null", false)? }
+    let adapter = visceral.pages.Adapter { source, hops }
+    let root = visceral.resolver.Reference { object: 1, generation: 0 }
+    let pages = visceral.pages.from_catalog(root, mut adapter, .{})?
+    assert pages.len() == 1 && adapter.source.calls == hops + 3
+    adapter.hops = hops - 1
+    assert (try visceral.pages.from_catalog(root, mut adapter, .{})) == .Err(.HopLimit)
+    adapter.hops = hops
+    adapter.source.add(9 + hops, generation, b"<<>>", false)?
+    assert (try visceral.pages.from_catalog(root, mut adapter, .{})) == .Err(.Parent)
+}
