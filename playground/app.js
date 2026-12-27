@@ -171,6 +171,7 @@ function requestClasses() {
     id: revision, action: "classify", bytes,
     content: $("examples").value === "signed",
     ascii85: !$("ascii85").hidden,
+    chain: !$("chainHint").hidden,
     objects: !$("editor").hidden,
   });
 }
@@ -273,7 +274,9 @@ function handleMessage({ data }) {
   if (data.error) return error(data.error);
   if (data.ascii85) {
     const { rejected, size, preview } = data.ascii85;
-    if (rejected) {
+    if (data.ascii85.chainError) {
+      $("decoded").textContent = "Chain rejected the input. Check the encoding and the 64 KiB limits.";
+    } else if (rejected) {
       $("decoded").textContent = `Rejected after ${rejected} input bytes.`;
     } else {
       const hex = Array.from(preview, hexByte).join(" ");
@@ -440,7 +443,11 @@ function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
   const sample = decode(samples[id]);
   $("examples").value = id;
-  $("ascii85").hidden = id !== "ascii85";
+  const chain = id === "chain";
+  $("ascii85").hidden = id !== "ascii85" && !chain;
+  $("filterLabel").textContent = chain ? "ASCII85Decode → FlateDecode · Blood" : "ASCII85Decode · Blood";
+  $("chainHint").hidden = !chain;
+  $("asciiHint").hidden = chain;
   $("editor").hidden = $("formatSwitch").hidden = false;
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");

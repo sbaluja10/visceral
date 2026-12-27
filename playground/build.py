@@ -79,6 +79,7 @@ def samples():
         "tj": encode(inputs["mixed-text-array"]),
         "signed": encode(inputs["signed-and-decimal-numbers"]),
         "ascii85": encode(next(c["encoded"] for c in cases if c["id"] == "ascii85").encode("ascii")),
+        "chain": encode(next(c["encoded"] for c in cases if c["id"] == "filter-chain").encode("ascii")),
         "tounicode": encode(inputs["tounicode"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "literal": encode(inputs["unescaped-crlf"]),

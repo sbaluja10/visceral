@@ -1,8 +1,8 @@
 # Formal verification
 
-**Sixteen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**Seventeen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokenization, literal transitions and bounded inputs for numbers,
-names, hexadecimal strings, `TJ` arrays, text instructions, streams, ASCII85 groups, objects,
+names, hexadecimal strings, `TJ` arrays, text instructions, streams, filter chains, ASCII85 groups, objects,
 reference resolution, page traversal and ToUnicode lookup.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
@@ -47,14 +47,15 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
+| [Filter chains](filter_chain_model_tests.blood) | 7.3.8, 7.4.1 and local budget policy | 271 | 540 | [Ordered decoding](#filter-chain-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| **Model totals** | | **49,616** | **97,541** | |
+| **Model totals** | | **49,887** | **98,081** | |
 
-These are sixteen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are seventeen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -152,6 +153,23 @@ An adapter granting an extra byte to Flate fails on a single X at budget zero.
 The general model uses arbitrary bursts. The refinement covers only these complete calls and assumes they terminate.
 It proves no property of DEFLATE internals, arbitrary lengths or Wasm. [Exhaustive substitutions](../fuzz/exhaustive.py),
 [binary fuzzing](../fuzz/stream_tests.blood) and [boundary cases](../specification/stream_tests.blood) exercise those byte and length limits separately.
+
+## Filter chain refinement
+
+The [model](filter_chain_model_tests.blood) offers nine Table 5 declarations against three filter
+limits (0–2), five intermediate limits (0, 3, 4, 8, 9) and two final limits (0, 1).
+A call carries an opaque one-byte payload. The declarations cover absent and empty filters, single ASCII85
+or Flate, both two-stage orders, an unknown name, a short parameter array and an unsupported predictor.
+The intermediate size is the encoded length of the inner stage, nine bytes for Flate or four for ASCII85.
+Count rejection precedes declaration checks, then intermediate and final limits apply in order.
+These are local policies. Each call reaches a terminal state that only idles. No fairness is required.
+
+The [adapter](filter_chain_refinement_tests.blood) reads each dictionary, looks up both entries and
+calls the [real filters](../../src/filters.blood) with fixed Python encodings of X. It compares the entire
+payload or the specific error on all 270 offers. A call retains no cursor or scratch data. Both the snapshot
+and successor are Ready, with zero stutter. Results are replaced on each call.
+This assumes each call terminates and covers neither arbitrary metadata nor codec internals.
+[Longer chains and binary inputs](../../docs/specification.md#filter-chains) have separate differential tests.
 
 ## Object refinement
 
@@ -291,7 +309,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other twelve models require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other thirteen models require no fairness assumption.
 
 ## Independent checks
 
@@ -397,6 +415,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
+| Ignore the intermediate limit | ASCII85 then Flate, two filters allowed, both byte caps zero | `intermediate-budget` |
+| Reverse filter declarations | Same two-stage request | `decode-chain` / `conform.output` |
 | Ignore the ASCII85 output cap | `Decode("z", 0)` | `group-budget` |
 | Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
 | CMap model ignores source width | singleton 11, query 0011 | `width-and-value` |

@@ -26,6 +26,11 @@ The [stream benchmarks](features/streams.blood) call the bounded PDF reader on t
 Throughput counts 44 decoded bytes in both cases. Each iteration checks the framing, range, cursor and every output byte, including allocation and decoding.
 Fixture setup and dictionary resolution are outside the timed work. Run both with `blood --frozen bench -k bench_stream`.
 
+[`bench_filter_chain`](features/filter_chains.blood) plans ASCII85Decode followed by FlateDecode
+from parsed dictionary values. Each iteration decodes 21 encoded bytes through a 15-byte zlib member
+and checks all seven output bytes. Throughput counts the 21 input bytes once. The measurement includes
+allocations and excludes dictionary parsing, lookup and stream framing.
+
 The [TJ benchmark](features/tj.blood) reads the 20 bytes of `[(A) -120 <42> -.25]` into preallocated element and byte buffers. It includes outer scanning, both exact adjustments, copying two prevalidated one-byte strings and checking the output. It excludes string decoding and operator processing. Run `blood --frozen bench -k bench_tj_array`.
 
 The [ASCII85 benchmark](features/ascii85.blood) decodes 30 encoded bytes into 22 preallocated bytes.

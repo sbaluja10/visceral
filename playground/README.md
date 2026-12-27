@@ -152,6 +152,11 @@ For example, `zz~>` expands to eight zero bytes. On rejection the preview shows 
 The WebAssembly bridge uses up to four output bytes per input byte and omits the detailed native error code.
 Selecting another example or opening a file closes the preview. The race's PDF extraction rules are unchanged.
 
+Choose **ASCII85Decode → FlateDecode** to decode the editable input with a fixed two-filter dictionary.
+The [Blood bridge](bridge/filter_chains.blood) limits each stage to 64 KiB. The preview shows the encoded
+range, final byte count and up to 32 bytes. A failed stage produces a single rejection message.
+For example, `z~>` succeeds as ASCII85 but the four zero bytes fail Flate decoding.
+
 Choose **Dictionary and reference** in **Inspect bytes**. Blood reads the editable object and
 returns each node's type and half-open source range. Select a range to jump to its first byte.
 Try changing `9 2 R` to `9 2` to see two integers. This view appears for one complete dictionary

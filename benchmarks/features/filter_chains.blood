@@ -1,0 +1,25 @@
+namespace visceral.benchmarks
+
+// Resolve dictionary entries once. Include planning, both decoders,
+// ownership of the result and comparison of every output byte.
+pub fn bench_filter_chain(mut b: std.perf.Bencher) -> u64 {
+    let dictionary = b"<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 1>>]>>"
+    let nodes = Vec.filled<visceral.objects.Node>(16, .{})
+    let bytes = Vec.filled<u8>(64, 0)
+    let at = 0u64
+    let parsed = try visceral.objects.read(dictionary, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    assert parsed.is_ok() && at == dictionary.len()
+    let filter = visceral.objects.lookup(nodes, bytes, 0, b"Filter")
+    let parms = visceral.objects.lookup(nodes, bytes, 0, b"DecodeParms")
+    let encoded = b"GapQj0N#nk#R184M?/M~>"
+    b.set_bytes_per_iter(encoded.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.filters.decode(encoded, nodes, bytes, filter, parms,
+            .{ filters: 2, intermediate: 15, output: 7u64.black_box() })
+        let .Ok(decoded) = result else { assert false; return 0 }
+        assert std.bytes.eq(decoded, "3 4 m S")
+        total = total.wrapping_add(decoded[6].to_u64().black_box())
+    }
+    total
+}

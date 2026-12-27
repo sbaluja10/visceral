@@ -103,6 +103,13 @@
     "expect": [["q", []], ["m", [2, 3]], ["Q", []]]
   },
   {
+    "id": "filter-chain",
+    "clause": "7.4.1",
+    "encoded": "GapQj0N#nk#R184M?/M~>",
+    "stream": "3 4 m S",
+    "expect": [["m", [3, 4]], ["S", []]]
+  },
+  {
     "id": "dictionary-operand",
     "clause": "7.3.7",
     "stream": "/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC",

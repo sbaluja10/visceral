@@ -158,20 +158,22 @@ function readName(bytes, start) {
   }
 }
 
-// Only the editable ASCII85 example uses this path. Even all z bytes
-// cannot produce more than four times the bounded editor input.
-function readAscii85(bytes) {
+// A single ASCII85 stage produces at most four bytes per input byte.
+// The chain bridge owns its bounded output and exports only a preview.
+function readAscii85(bytes, chain) {
   const n = bytes.length;
   if (!n || n > 16384) throw new Error("ASCII85 input outside the editor limit.");
-  const p = api.blood_alloc(n * 5, 16) >>> 0;
+  const capacity = chain ? 32 : n * 4;
+  const p = api.blood_alloc(n + capacity, 16) >>> 0;
   if (!p) throw new Error("Could not allocate ASCII85 buffers.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const size = api.ascii85(p, n, p + n, n * 4);
-    if (size < 0) return { rejected: -size };
+    const decode = chain ? api.filter_chain : api.ascii85;
+    const size = decode(p, n, p + n, capacity);
+    if (size < 0) return chain ? { chainError: true } : { rejected: -size };
     return { size, preview: new Uint8Array(api.memory.buffer, p + n, Math.min(size, 32)).slice() };
   } finally {
-    api.blood_free(p, n * 5);
+    api.blood_free(p, n + capacity);
   }
 }
 
@@ -273,7 +275,7 @@ self.onmessage = async ({ data }) => {
     } else {
       const result = read(bytes);
       const spans = data.content ? contentSpans(bytes) : null;
-      const ascii85 = data.ascii85 ? readAscii85(bytes) : null;
+      const ascii85 = data.ascii85 ? readAscii85(bytes, data.chain) : null;
       const tree = data.objects ? objectTree(bytes) : null;
       self.postMessage({ action, id, result, spans, ascii85, tree }, [result.buffer]);
     }

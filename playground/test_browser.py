@@ -53,6 +53,19 @@ class PlaygroundTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual([], self.errors)
 
+    def test_filter_chain_live_decode(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "chain")
+        expect(self.get("#source")).to_have_value("GapQj0N#nk#R184M?/M~>")
+        output = self.get("#decoded")
+        expect(output).to_have_text("Input [0, 21) → 7 bytes 33 20 34 20 6D 20 53 3 4 m S")
+        self.page.fill("#source", "z~>")
+        expect(output).to_contain_text("Chain rejected")
+        self.page.fill("#source", 'Ganj9!!!!"~>')
+        expect(output).to_have_text("Input [0, 12) → 0 bytes")
+        self.page.select_option("#examples", "ascii85")
+        expect(output).to_contain_text("q 2 3 m Q")
+
     def test_ascii85_live_decode(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "ascii85")

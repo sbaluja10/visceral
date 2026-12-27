@@ -16,6 +16,7 @@ REPORT = ROOT / ".reports" / "verification"
 # the remaining graph easier to prove while silently reducing coverage.
 GRAPHS = {
     "ascii85": (2634, 5058),
+    "filter-chains": (271, 540),
     "objects": (217, 432),
     "tounicode": (592, 1167),
     "page-tree": (193, 384),
@@ -34,6 +35,7 @@ GRAPHS = {
 }
 REFINEMENTS = {
     "ascii85": (1, 2425),
+    "filter-chains": (1, 270),
     "objects": (1, 216),
     "tounicode": (1, 576),
     "page-tree": (1, 192),
@@ -52,6 +54,7 @@ REFINEMENTS = {
 }
 CONTROLS = {
     "ignore-group-cap", "short-count",
+    "uncapped-intermediate", "reverse-filters",
     "forget-null-key", "split-reference",
     "erase-width", "strip-zero",
     "leak-rotation", "swap-pages",

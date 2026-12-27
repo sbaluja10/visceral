@@ -1,0 +1,56 @@
+namespace visceral.tests
+
+@derive(std.Json)
+priv struct ChainTrial {
+    dictionary: str,
+    count: u64,
+    intermediate: u64,
+    encoded: Vec<u8>,
+    raw: Vec<u8>,
+}
+
+@tag("assurance")
+test "filter chain Python round trips" {
+    provide { std.sys.Host } {
+        let data = std.sys.Fs.read_text(".reports/assurance/filter_chains.json")?
+        let cases = std.json.decode<Vec<ChainTrial>>(data)?
+        assert cases.len() == 315
+        for c in cases {
+            let limits = visceral.filters.Limits { filters: c.count, intermediate: c.intermediate, output: c.raw.len() }
+            let result = filter_example(c.dictionary, c.encoded, limits)?
+            assert std.bytes.cmp(result, c.raw) == .Equal
+            if c.count > 1 {
+                limits.intermediate = c.intermediate - 1
+                assert (try filter_example(c.dictionary, c.encoded, limits)) is .Err(.IntermediateLimit)
+                limits.intermediate = c.intermediate
+            }
+            if c.raw.len() > 0 {
+                limits.output = c.raw.len() - 1
+                assert (try filter_example(c.dictionary, c.encoded, limits)) is .Err(.OutputLimit)
+            }
+        }
+    }
+}
+
+// Replace or truncate a byte in a real two-stage input. Every successful
+// result must replay identically at the exact final cap and fail one below.
+test "filter chain mutations and budget replay" (seed: u64, mut t: std.Tape) {
+    let input = std.bytes.of_str("GapQj0N#nk#R184M?/M~>")
+    if t.pick(2) == 0 { input[t.pick(input.len())] = t.pick(256).to_u8() }
+    let size = if t.pick(2) == 0 { t.pick(input.len() + 1) } else { input.len() }
+    let dictionary = b"<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <<>>]>>"
+    let limits = visceral.filters.Limits { filters: 2, intermediate: t.pick(33), output: t.pick(33) }
+    let result = try filter_example(dictionary, input[0..size], limits)
+    if result is .Ok(decoded) {
+        assert decoded.len() <= limits.output
+        limits.output = decoded.len()
+        let exact = filter_example(dictionary, input[0..size], limits)?
+        assert std.bytes.cmp(exact, decoded) == .Equal
+        if limits.output > 0 {
+            limits.output = limits.output - 1
+            assert (try filter_example(dictionary, input[0..size], limits)) is .Err(.OutputLimit)
+        }
+    } else {
+        assert result is .Err(.Ascii85(_)) | .Err(.Flate(_)) | .Err(.IntermediateLimit) | .Err(.OutputLimit)
+    }
+}

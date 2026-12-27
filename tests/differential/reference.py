@@ -53,6 +53,7 @@ REQUIRED_CASES = {
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
+    "filter-chain": ("7.4.1", b"3 4 m S"),
     "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
     "hello": ("7.8.2", HELLO),
 }
@@ -174,6 +175,20 @@ class ReferenceTests(unittest.TestCase):
                     continue
                 actual = instructions(data)
                 self.check_answer(case, actual)
+
+    def test_filter_chain(self):
+        case = next(c for c in CASES if c["id"] == "filter-chain")
+        drawing = case["stream"].encode("ascii")
+        encoded = case["encoded"].encode("ascii")
+        self.assertEqual(encoded, b"GapQj0N#nk#R184M?/M~>")
+        self.assertEqual(zlib.decompress(base64.a85decode(encoded[:-2])), drawing)
+        for filters, data in [
+            (b"[/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 1>>]", encoded),
+            (b"[/FlateDecode /ASCII85Decode]", bytes.fromhex("789c33748df1297651374aacb303001319034c")),
+        ]:
+            source = b"<</Length %d /Filter " % len(data) + filters + b">>\nstream\n" + data + b"\nendstream"
+            stream = read_object(BytesIO(source), SimpleNamespace(strict=True))
+            self.assertEqual(stream.get_data(), drawing)
 
     def test_ascii85(self):
         example = next(c for c in CASES if c["id"] == "ascii85")

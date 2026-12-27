@@ -16,6 +16,7 @@
 | 7.3.6–7, 7.3.9–10 [Dictionaries and references](#dictionaries-and-references) | [Heterogeneous arrays, keys, nulls, identities, truncation and limits](../tests/specification/object_tests.blood) | [Two entries and a numeric array](../tests/verification/object_model_tests.blood) | [216 calls](../tests/verification/README.md#object-refinement) |
 | 7.3.8 [Streams](#bounded-streams) | [Two files, binary data, offsets and malformed framing](../tests/specification/stream_tests.blood) | Encoded extent and decoded budget | [576 complete calls](../tests/verification/README.md#stream-refinement) |
 | 7.3.9–10, 7.5.4 [Indirect objects](#indirect-objects) | [Identity, spans, undefined references, cycles and limits](../tests/specification/resolver_tests.blood) | [Indexed lookup](../tests/verification/resolver_tests.blood) | [480 numeric lookups](../tests/verification/README.md#resolver-refinement) |
+| 7.3.8, 7.4.1 [Filter chains](#filter-chains) | [Order, parameters, errors and limits](../tests/specification/filter_chain_tests.blood) | [Nine declarations](../tests/verification/filter_chain_model_tests.blood) | [270 complete calls](../tests/verification/README.md#filter-chain-refinement) |
 | 7.4.3 [ASCII85Decode](#ascii85decode) | [Groups, budgets, markers, exhaustive pairs and composition](../tests/specification/ascii85_tests.blood) | [Single groups](../tests/verification/ascii85_tests.blood) | [2,425 bounded calls](../tests/verification/ascii85_refinement_tests.blood) |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | [Four short zlib members](../tests/verification/stream_refinement_tests.blood), no DEFLATE proof |
 | 7.7.2–3 [Page tree](page-tree.md) | [Ordered traversal, inherited attributes, contents and malformed graphs](../tests/specification/page_tree_tests.blood) | [Two leaves, branch overrides and defects](../tests/verification/page_tree_model_tests.blood) | [192 complete walks](../tests/verification/README.md#page-tree-refinement) |
@@ -243,7 +244,7 @@ For example, `>>stream\r\n\x00\nendstream\n%X\r\nendstream\nendobj` at offset 2 
 | `Flate(error)` | Blood's zlib error, including malformed data, invalid checksum or block limit |
 
 Framing is checked first. Failure returns no bytes or next cursor. Use `.Unfiltered` for raw bytes or `.FlateDecode` for exactly one zlib member with default parameters (§7.4.4).
-The caller must resolve the dictionary, exclude external streams and handle encryption before calling. No reference lookup, predictors or filter chains are implemented.
+The caller must resolve the dictionary, exclude external streams and handle encryption before calling. For multiple filters use the [chain decoder](#filter-chains) on the encoded extent.
 The output limit is per call. It bounds the decoded length and does not account for decoder workspace or other objects.
 
 ## Dictionaries and references
@@ -368,6 +369,48 @@ pub fn strings(input: [u8], start: u64, mut output: [u8]) -> Result<Decoded, Err
     }
 }
 ```
+
+## Filter chains
+
+[Chain decoding](../src/filters.blood) takes an exact encoded slice and the two resolved values from
+one successful [object parse](#dictionaries-and-references). The optional indices use the same node and decoded
+byte buffers as `objects.lookup`. Pass the returned indices directly for a dictionary with direct values.
+
+```blood
+let filter = visceral.objects.lookup(nodes, bytes, root, b"Filter")
+let parms = visceral.objects.lookup(nodes, bytes, root, b"DecodeParms")
+let decoded = visceral.filters.decode(file[start..end], nodes, bytes, filter, parms,
+    .{ filters: 8, intermediate: 1048576, output: 1048576 })?
+```
+
+For `/Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 1>>]`,
+the [21 bytes](../tests/specification/filter_chain_tests.blood) `GapQj0N#nk#R184M?/M~>` decode
+to a 15-byte zlib member, then to `33 20 34 20 6d 20 53` (`3 4 m S`).
+The caller owns the cursor, resolves references and the encoded extent, excludes external data and
+handles encryption. No framing bytes are consumed. The legacy single-filter APIs are unchanged.
+
+- Table 5 permits absent or null entries and zero, one or more filter names. No filters means an owned copy.
+  Apply full names in declared order, including repetitions. Inline image abbreviations are unsupported.
+- Omit default parameters or supply a dictionary for one filter. A parameter array requires a filter
+  array of equal length. Each entry is null or a dictionary. An empty dictionary works for either filter.
+  As elsewhere, a dictionary entry whose value is null is absent.
+- Flate accepts no prediction (absent or integer `/Predictor 1`). Tables 8 and 10 reserve `Colors`,
+  `BitsPerComponent` and `Columns` for prediction. TIFF and PNG predictors are unsupported.
+  Unknown filters and unsupported parameter dictionaries yield `UnsupportedFilter` and `UnsupportedParms`.
+  Invalid types, counts and predictor values yield `MalformedFilter` or `MalformedParms`. Resolve
+  `Unresolved` references before retrying.
+- Planning checks the count (`FilterLimit`) and declarations before running either decoder.
+  Each nonfinal stage has its own `intermediate` limit (`IntermediateLimit`).
+  Identity and the final stage use `output` (`OutputLimit`). Limits count produced bytes.
+  The borrowed input, plan, spare vector capacity and decoder workspace are separate.
+  Two owned buffers alternate, so stages never copy the previous result. A decoder error
+  (`Ascii85(status)` or `Flate(error)`) discards all output, even after successful earlier stages.
+
+The drawing and binary inputs are original synthetic data redistributable with Visceral.
+The [independent reference](../tests/differential/reference.py) checks both orders with pypdf.
+[Python](../tests/differential/filter_chains.py) also encodes five payloads for each of the 63 orders
+of length zero through five with `base64.a85encode` and `zlib.compress`. Run `make fuzz` to replay
+[315 comparisons](../tests/fuzz/filter_chain_tests.blood), exact and short budgets, and byte mutations.
 
 ## ASCII85Decode
 
@@ -509,7 +552,7 @@ whose ten encoded bytes are `A endobj B`. These are file syntax fragments, outsi
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 20 streams, including one decoded ToUnicode CMap. Nineteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
+The [reference suite](../tests/differential/reference.py) checks 21 streams, including one decoded ToUnicode CMap. Twenty agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 
 The `numeric-objects` stream is a hand-written synthetic drawing fragment using the numeric spellings from §7.3.3 examples 1 and 2. It contains no copied PDF pages or assets and may be redistributed with the tests. The JSON comparison distinguishes `4.0` from `4`. The [Blood cases](../tests/specification/number_tests.blood) separately check precision and range beyond this example, all 256 possible bytes before and after `7`, and the two example formats that §7.3.3 excludes. [Generated cases](../tests/fuzz/number_tests.blood) vary the sign, decimal point and zero padding, append a forbidden suffix and probe both signed limits with 19 and 20 digits.
 
