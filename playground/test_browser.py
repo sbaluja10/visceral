@@ -10,6 +10,26 @@ from playwright.sync_api import expect, sync_playwright
 from build import OUTPUT, ROOT
 
 
+def split_page(length, separator=b""):
+    """Original synthetic page for the browser tests, redistributable with Visceral."""
+    # The LF is part of the first stream. A separate EOL before endstream
+    # is optional. The two decoded streams must concatenate to BT LF ET.
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources <<>> /Contents [4 0 R 5 0 R] >>",
+        b"<< " + length + b" >>\nstream\nBT\n" + separator + b"endstream",
+        b"<< /Length 2 >>\nstream\nET\nendstream",
+        b"3",
+    ]
+    pdf = b"%PDF-1.7\n"
+    xref = b"xref\n0 7\n0000000000 65535 f \n"
+    for i, obj in enumerate(objects, 1):
+        xref += b"%010d 00000 n \n" % len(pdf)
+        pdf += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
+    return pdf + xref + b"trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % len(pdf)
+
+
 class PlaygroundTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -246,6 +266,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#workload")).to_contain_text("Whole file", timeout=2000)
         expect(self.get("#pickMode")).to_be_hidden()
         expect(self.get(".blood .trace span").first).to_have_text("25")
+
+    def test_stream_lengths_before_concatenation(self):
+        # pdf-lib 1.17.1 strips the LF when it searches for endstream
+        # without a direct length. Never compare "BTET" as a single token.
+        for length, separator, exact in [
+            (b"/Length 3", b"", True),
+            (b"/Length 6 0 R", b"\n", True),
+            (b"/Length 6 0 R", b"", False),
+            (b"/Length -1", b"", False),
+            (b"", b"", False),
+        ]:
+            with self.subTest(length=length, separator=separator):
+                raw = split_page(length, separator)
+                self.page.set_input_files("#raceUpload", {"name": "split.pdf", "mimeType": "application/pdf",
+                                                          "buffer": raw})
+                if exact:
+                    expect(self.get("#workload")).to_have_text("Page 1 · 2 tokens · 5 bytes")
+                    expect(self.get(".blood .trace span")).to_have_text(["BT", "ET"])
+                else:
+                    expect(self.get("#workload")).to_contain_text("Whole file", timeout=3000)
+                    expect(self.get("#pickMode")).to_be_hidden()
+                self.page.click("#useSample")
 
     def test_live_race(self):
         self.page.click('[data-view="race"]')

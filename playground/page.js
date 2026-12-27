@@ -2,7 +2,7 @@
 // Document lookup and decompression never contribute to either score.
 const pageLimit = 1024 * 1024;
 async function firstPage(raw) {
-  const { PDFDocument, PDFArray, PDFName, PDFRawStream } = PDFLib;
+  const { PDFDocument, PDFArray, PDFName, PDFNumber, PDFRawStream } = PDFLib;
   const pdf = await PDFDocument.load(raw, { updateMetadata: false, throwOnInvalidObject: true });
   const contents = pdf.getPage(0).node.Contents();
   const parts = contents instanceof PDFArray ? contents.asArray() : [contents];
@@ -14,9 +14,14 @@ async function firstPage(raw) {
     // ISO 32000-1 §7.3.8. With /F the embedded stream must be ignored.
     // Never resolve an external file in the playground.
     if (stream.dict.lookup(PDFName.of("F"))) return null;
+    // pdf-lib can locate endstream heuristically for an indirect /Length,
+    // dropping a final data byte. Verify the encoded extent before decoding.
+    const length = stream.dict.lookup(PDFName.of("Length"));
+    const encoded = stream.getContents();
+    if (!(length instanceof PDFNumber) || length.asNumber() !== encoded.byteLength) return null;
     let filter = stream.dict.lookup(PDFName.of("Filter"));
     if (filter instanceof PDFArray && filter.size() === 1) filter = filter.lookup(0);
-    let data = new Blob([stream.getContents()]).stream();
+    let data = new Blob([encoded]).stream();
     if (filter) {
       if (filter !== PDFName.of("FlateDecode") || stream.dict.lookup(PDFName.of("DecodeParms"))) return null;
       data = data.pipeThrough(new DecompressionStream("deflate"));

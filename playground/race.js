@@ -14,7 +14,7 @@ function setRaceInput(input, note) {
   const width = input.bytes.length;
   input.copies = Math.max(1, Math.min(512, Math.floor(32768 / width)));
   $("raceName").textContent = customFile ? customFile.name : "hello.pdf";
-  $("workload").textContent = (input.marks ? "Page 1 · " + input.total.toLocaleString() + " tokens" :
+  $("workload").textContent = (input.marks ? "Page 1 · " + input.total.toLocaleString() + (input.total === 1 ? " token" : " tokens") :
     "Whole file · byte classes") + " · " + width.toLocaleString() + " bytes";
   if (mode === "race") $("scope").textContent = $("workload").textContent;
   $("pickMode").hidden = !customFile?.page;
