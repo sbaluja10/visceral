@@ -33,7 +33,7 @@ The parser package has no runtime dependencies. Blood fetches the test-only
 [`verify` library](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/verify) at the revision in `package.lock`.
 
 ```sh
-blood --frozen pkg fetch
+blood pkg fetch
 make test
 make fuzz
 make verify
