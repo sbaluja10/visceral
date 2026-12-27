@@ -5,7 +5,7 @@
 **A PDF parser written in [Blood](https://github.com/anomalyco/blood).**
 
 [![CI](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml/badge.svg)](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml)
-· [Play the PDF walkthrough and live token race](playground/README.md)
+· [Compare your PDF](https://visceral-playground.vercel.app/#compare) · [Playground guide](playground/README.md)
 
 Visceral can [classify a byte](src/byte_class.blood) and [scan decoded page content](src/boundaries.blood)
 for regular words and delimiters. It can also [split simple instructions into tokens](docs/specification.md#plain-tokens).

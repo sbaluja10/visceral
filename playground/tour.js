@@ -35,15 +35,15 @@ function element(tag, cls, value) {
   return node;
 }
 
-function readTokens(marks) {
+function readTokens(marks, text = sourceText) {
   const items = [];
-  if (marks.length !== stream.length) throw new Error("Incomplete token marks.");
+  if (marks.length !== text.length) throw new Error("Incomplete token marks.");
   for (let i = 0; i < marks.length; i++) {
     const kind = String.fromCharCode(marks[i]);
     if (kind === " ") continue;
     if (types[kind]) items.push({ kind, start: i, text: "" });
     else if (kind !== "+" || !items.length || marks[i - 1] === 32) throw new Error("Invalid token mark.");
-    items[items.length - 1].text += sourceText[i];
+    items[items.length - 1].text += text[i];
   }
   return items;
 }
@@ -66,9 +66,9 @@ function setupLesson(marks, classes) {
     button.onclick = () => jump(i);
     $("steps").append(button);
   });
-  $("start").disabled = $("play").disabled = false;
+  for (const id of ["play", "compare", "raceFile", "choose"]) $(id).disabled = false;
   drawLesson();
-  resetScores();
+  useSample();
 }
 
 function showStream(active) {
@@ -110,7 +110,7 @@ function diagram(active) {
   const arrow = () => area.append(element("span", "flowArrow", "→"));
   if (step === steps.length - 1) {
     const button = element("button", "quiet", "Try the live race →");
-    button.onclick = () => show("race");
+    button.onclick = () => { useSample(); show("race"); };
     area.append(button);
   } else if (!step) {
     chip(stream.length, "bytes");

@@ -5,6 +5,94 @@ const lanes = [
 ];
 let raceRunning = false, raceStart, watchdog;
 
+// Keep the walkthrough, byte editor and race inputs independent.
+let raceInput, customFile, pending;
+
+function setRaceInput(input, note) {
+  stopRace();
+  raceInput = input;
+  const width = input.bytes.length;
+  input.copies = Math.max(1, Math.min(512, Math.floor(32768 / width)));
+  $("raceName").textContent = customFile ? customFile.name : "hello.pdf";
+  $("workload").textContent = (input.marks ? "Page 1 · " + input.total.toLocaleString() + " tokens" :
+    "Whole file · byte classes") + " · " + width.toLocaleString() + " bytes";
+  if (mode === "race") $("scope").textContent = $("workload").textContent;
+  $("pickMode").hidden = !customFile?.page;
+  $("whole").setAttribute("aria-pressed", String(!input.marks));
+  $("pageTokens").setAttribute("aria-pressed", String(!!input.marks));
+  $("useSample").hidden = !customFile;
+  $("raceNote").textContent = note;
+  $("method").textContent = (input.marks ? "Each copy is the decoded content of page 1." :
+    "Each copy includes every original byte, including headers and compressed data.") +
+    " One batch contains " + input.copies + (input.copies === 1 ? " copy." : " copies.");
+  $("verdict").textContent = "Ready to race";
+  $("start").textContent = "Start race";
+  $("start").disabled = !!failure;
+  resetScores();
+}
+
+function useSample() {
+  customFile = null;
+  setRaceInput({ bytes: stream, marks: tokenMarks, total: tokens.length },
+    "Choose or drop a PDF up to 8 MiB. Your file stays on this device.");
+}
+
+function selectInput(page) {
+  const note = page ? "Both readers tokenize the decoded instructions on the first page." :
+    (customFile.note || "") + " Both readers classify every byte of the original file.";
+  setRaceInput(page ? customFile.page : { bytes: customFile.raw }, note.trim());
+  toggleRace();
+}
+
+function fileError(message) {
+  useSample();
+  error(message);
+}
+
+async function compareFile(file) {
+  if (!file || !ready) return;
+  show("race");
+  error("");
+  if (!file.size || file.size > FILE_LIMIT) return fileError("Choose a non-empty PDF up to 8 MiB.");
+  useSample();
+  const job = pending = {};
+  raceRunning = true;
+  $("start").textContent = "Stop";
+  $("raceName").textContent = file.name;
+  $("workload").textContent = $("scope").textContent = file.size.toLocaleString() + " bytes";
+  $("raceNote").textContent = "Checking page 1 on this device…";
+  $("verdict").textContent = "Reading PDF…";
+  $("lanes").replaceChildren();
+  $("method").textContent = "";
+  try {
+    const raw = new Uint8Array(await file.arrayBuffer());
+    if (pending !== job) return;
+    if (!new TextDecoder().decode(raw.subarray(0, 1024)).includes("%PDF-")) {
+      return fileError("No PDF header found. Choose a PDF file.");
+    }
+    const worker = job.worker = spawnWorker($("pdf").textContent);
+    function finish(data) {
+      if (pending !== job) return;
+      if (data.error) return fileError(data.error + " No result.");
+      customFile = { name: file.name, raw, page: data.bytes ? data : null, note: data.note };
+      selectInput(!!customFile.page);
+    }
+    worker.onmessage = e => finish(e.data);
+    worker.onerror = () => finish({ error: "Couldn’t start the page reader." });
+    watchdog = setTimeout(() => finish({ note: "Page 1 took too long to decode." }), 5000);
+    worker.postMessage({ raw, wasm: decode(wasm) });
+  } catch {
+    if (pending === job) fileError("Couldn’t read that PDF.");
+  }
+}
+
+$("raceUpload").onchange = e => { compareFile(e.target.files[0]); e.target.value = ""; };
+$("choose").onclick = $("compare").onclick = () => $("raceUpload").click();
+$("raceFile").onclick = () => compareFile(new File([bytes], $("filename").textContent));
+$("useSample").onclick = useSample;
+$("whole").onclick = () => selectInput(false);
+$("pageTokens").onclick = () => selectInput(true);
+
 function resetScores() {
   $("lanes").replaceChildren();
   $("clock").textContent = "5.0s";
@@ -19,10 +107,12 @@ function resetScores() {
     const title = element("div", "laneName", "");
     title.append(element("h2", "", lane.title), element("span", "", lane.language));
     lane.copies = element("strong", "copies", "0");
-    lane.total = element("div", "tokenTotal", "0 tokens");
-    lane.batch = element("div", "batch", "Input from hello.pdf");
+    lane.total = element("div", "tokenTotal", raceInput.marks ? "0 tokens" : "0 bytes");
+    lane.batch = element("div", "batch", "Input preview");
     lane.trace = element("div", "trace", "");
-    lane.trace.append(element("code", "", sourceText.replaceAll("\n", " ")));
+    const preview = raceInput.bytes.subarray(0, 64);
+    lane.trace.append(element("code", "", raceInput.marks ?
+      new TextDecoder().decode(preview).replace(/\s/g, " ") : Array.from(preview.subarray(0, 16), hexByte).join(" ")));
     slot.append(title, lane.copies, lane.total, lane.batch, lane.trace);
     $("lanes").append(slot);
   }
@@ -30,6 +120,8 @@ function resetScores() {
 
 function stopRace() {
   clearTimeout(watchdog);
+  pending?.worker?.terminate();
+  pending = null;
   raceRunning = false;
   for (const lane of lanes) {
     lane.worker?.terminate();
@@ -39,15 +131,15 @@ function stopRace() {
 }
 
 function cancelRace(reason = "Race stopped. Start again when you’re ready.") {
-  stopRace();
-  resetScores();
+  if (pending) useSample();
+  else { stopRace(); resetScores(); }
   $("verdict").textContent = reason;
 }
 
 function drawScores(elapsed) {
   const high = Math.max(...lanes.map(l => l.count));
-  const top = Math.max(1, Math.ceil(high * duration / elapsed / 1000000)) * 1000000;
-  $("scale").textContent = "0 – " + (top / 1000000) + "M copies · 5 seconds";
+  const top = Math.max(1, Math.ceil(high * duration / Math.max(1, elapsed)));
+  $("scale").textContent = "0 – " + top.toLocaleString() + " copies · 5 seconds";
   for (const lane of lanes) {
     $(lane.id + "Path").setAttribute("points", lane.points
       .map(([time, count]) => (900 * time / duration) + "," + (128 - 124 * count / top)).join(" "));
@@ -57,9 +149,13 @@ function drawScores(elapsed) {
 }
 
 function showOutput(lane, output, previous) {
-  const chips = output.map(t => element("span", t.kind, t.text));
-  if (lane.done || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    lane.batch.textContent = "Tokens from the latest copy";
+  const chips = output.map(t => {
+    const chip = element("span", t.kind, t.text);
+    chip.title = types[t.kind] || t.kind;
+    return chip;
+  });
+  if (customFile || lane.done || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    lane.batch.textContent = raceInput.marks ? "Token preview" : "First bytes · hex by class";
     lane.trace.replaceChildren(...chips);
     return;
   }
@@ -81,13 +177,22 @@ function showOutput(lane, output, previous) {
 function progress(lane, data) {
   if (!data.count && data.done) return cancelRace("No complete batches. Please retry.");
   const elapsed = data.stamp - raceStart;
-  const output = readTokens(data.marks);
+  const preview = raceInput.bytes.subarray(0, data.marks.length);
+  const output = raceInput.marks ?
+    readTokens(data.marks, new TextDecoder().decode(preview)).slice(0, 12) :
+    Array.from(data.marks.subarray(0, 12), (mark, i) => ({
+      kind: names[mark].toLowerCase(), text: hexByte(preview[i])
+    }));
   const previous = lane.count;
   lane.count = data.count;
   lane.done = data.done;
   lane.points.push([elapsed, lane.count]);
   lane.copies.textContent = lane.count.toLocaleString();
-  lane.total.textContent = (lane.count * output.length).toLocaleString() + " tokens";
+  const size = raceInput.bytes.length;
+  const total = raceInput.marks ? (lane.count * raceInput.total).toLocaleString() + " tokens" :
+    (lane.count * size).toLocaleString() + " bytes";
+  const rate = (lane.count * size / (elapsed * 1000)).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  lane.total.textContent = customFile ? total + " · " + rate + " MB/s" : total;
   showOutput(lane, output, previous);
   drawScores(Math.max(...lanes.map(l => l.points.at(-1)[0])));
   if (!lanes.every(l => l.done)) return;
@@ -103,7 +208,8 @@ function startRace() {
   if (raceRunning) return cancelRace();
   resetScores();
   raceRunning = true;
-  $("verdict").textContent = "Warming up both tokenizers…";
+  error("");
+  $("verdict").textContent = "Warming up both readers…";
   $("start").textContent = "Stop";
   watchdog = setTimeout(() => cancelRace("Race timed out. Please retry."), 12000);
   let waiting = lanes.length;
@@ -120,18 +226,19 @@ function startRace() {
         for (const other of lanes) {
           other.worker.postMessage({ action: "go", start: raceStart, deadline: raceStart + duration });
         }
-        $("verdict").textContent = "Tokenizing the same 44 bytes…";
+        $("verdict").textContent = raceInput.marks ? "Tokenizing page 1…" : "Classifying the whole file…";
       } else if (data.action === "progress") {
         try { progress(lane, data); }
         catch (err) { cancelRace(err.message); }
       }
     };
     worker.postMessage({ action: "prepare", wasm: lane.id === "blood" ? decode(wasm) : null,
-      bytes: stream, marks: tokenMarks });
+      bytes: raceInput.bytes, marks: raceInput.marks, copies: raceInput.copies });
   }
 }
 
-$("start").onclick = () => {
+function toggleRace() {
   try { startRace(); }
   catch (err) { cancelRace(err.message); }
-};
+}
+$("start").onclick = toggleRace;

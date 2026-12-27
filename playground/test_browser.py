@@ -131,6 +131,88 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#clear")
         expect(self.get("#length")).to_have_text("44 bytes")
 
+    def test_race_custom_page_and_whole_file(self):
+        self.page.goto(OUTPUT.as_uri() + "#compare")
+        expect(self.get("#race")).to_be_visible(timeout=1500)
+        # Keep the fixture's offsets and lengths. The race must use these new bytes.
+        raw = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes().replace(b"Hello, Blood!", b"Another file!")
+        self.page.set_input_files("#raceUpload", {"name": "example.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(self.get("#raceName")).to_have_text("example.pdf")
+        expect(self.get("#workload")).to_contain_text("44 bytes")
+        for lane in (".blood", ".js"):
+            expect(self.get(lane + " .trace span").nth(7)).to_have_text("(Another file!)")
+        expect(self.get("#verdict")).to_contain_text("Outputs matched", timeout=9000)
+        self.page.click("#whole")
+        expect(self.get("#workload")).to_contain_text("624 bytes")
+        expect(self.get("#verdict")).to_contain_text("Outputs matched", timeout=9000)
+        for lane in (".blood", ".js"):
+            count = int(self.get(lane + " .copies").inner_text().replace(",", ""))
+            self.assertGreater(count, 0)
+            expect(self.get(lane + " .tokenTotal")).to_contain_text(f"{count * 624:,} bytes")
+        self.page.click("#useSample")
+        expect(self.get("#raceName")).to_have_text("hello.pdf")
+        expect(self.get(".copies")).to_have_text(["0", "0"])
+
+    def test_compare_compressed_pdf_from_inspector(self):
+        self.page.click('[data-view="explore"]')
+        self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello-flate.pdf")
+        expect(self.get("#length")).to_have_text("653 bytes")
+        self.page.click("#raceFile")
+        expect(self.get("#raceName")).to_have_text("hello-flate.pdf")
+        expect(self.get("#workload")).to_have_text("Page 1 · 10 tokens · 44 bytes")
+        expect(self.get(".blood .trace .s")).to_have_text("(Hello, Blood!)")
+        self.page.click('[data-view="explore"]')
+        expect(self.get("#length")).to_have_text("653 bytes")
+
+    def test_drop_unsupported_syntax_and_replace_file(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        # A signed number is legal in a PDF but outside the plain grammar.
+        self.page.evaluate("""() => {
+          const transfer = new DataTransfer();
+          const raw = decode(samples.file);
+          raw.set(encoder.encode("-1"), 379 + 7);
+          transfer.items.add(new File([raw], "decimal.pdf", { type: "application/pdf" }));
+          document.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer }));
+        }""")
+        expect(self.get("#workload")).to_have_text("Whole file · byte classes · 624 bytes")
+        expect(self.get("#raceNote")).to_contain_text("syntax outside")
+        expect(self.get("#pickMode")).to_be_hidden()
+        for lane in (".blood", ".js"):
+            expect(self.get(lane + " .trace span").first).to_have_text("25")
+            expect(self.get(lane + " .trace span").first).to_have_class("delimiter")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.page.set_input_files("#raceUpload", ROOT / "fixtures/synthetic/hello-flate.pdf")
+        expect(self.get("#raceName")).to_have_text("hello-flate.pdf")
+        expect(self.get("#workload")).to_contain_text("10 tokens")
+        expect(self.get(".js .trace .s")).to_have_text("(Hello, Blood!)")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.page.click("#useSample")
+        expect(self.get("#pickMode")).to_be_hidden()
+        expect(self.get("#verdict")).to_have_text("Ready to race")
+
+    def test_bad_files_and_cancel_during_preparation(self):
+        for content, warning in [(b"", "non-empty"), (b"not a PDF", "header"), (bytes(8388609), "8 MiB")]:
+            self.page.set_input_files("#raceUpload", {"name": "bad.pdf", "mimeType": "application/pdf",
+                                                       "buffer": content})
+            expect(self.get("#error")).to_contain_text(warning)
+            expect(self.get(".copies")).to_have_text(["0", "0"])
+        self.page.evaluate("""() => {
+          compareFile(new File([decode(samples.file)], "cancel.pdf"));
+          show("tour");
+        }""")
+        self.page.click('[data-view="race"]')
+        expect(self.get("#raceName")).to_have_text("hello.pdf")
+        expect(self.get("#verdict")).to_contain_text("stopped")
+        expect(self.get(".copies")).to_have_text(["0", "0"])
+
+    def test_mismatch_beyond_preview_in_whole_file(self):
+        self.inject_fault("const done = stamp >= deadline;",
+                          "const done = stamp >= deadline; runner.output[500] = 0;")
+        self.page.set_input_files("#raceUpload", ROOT / "fixtures/synthetic/hello.pdf")
+        self.page.click("#whole")
+        expect(self.get("#verdict")).to_contain_text("Mismatch at byte 500")
+        expect(self.get(".copies")).to_have_text(["0", "0"])
+
     def test_live_race(self):
         self.page.click('[data-view="race"]')
         self.page.click("#start")

@@ -1,0 +1,61 @@
+// Runs only in a disposable worker, with pdf-lib and the two scanners.
+// Document lookup and decompression never contribute to either score.
+const pageLimit = 1024 * 1024;
+async function firstPage(raw) {
+  const { PDFDocument, PDFArray, PDFName, PDFRawStream } = PDFLib;
+  const pdf = await PDFDocument.load(raw, { updateMetadata: false, throwOnInvalidObject: true });
+  const contents = pdf.getPage(0).node.Contents();
+  const parts = contents instanceof PDFArray ? contents.asArray() : [contents];
+  if (parts.length > 64) return null;
+  const result = new Uint8Array(pageLimit);
+  let size = 0;
+  for (const ref of parts) {
+    const stream = pdf.context.lookup(ref, PDFRawStream);
+    let filter = stream.dict.lookup(PDFName.of("Filter"));
+    if (filter instanceof PDFArray && filter.size() === 1) filter = filter.lookup(0);
+    let data = new Blob([stream.getContents()]).stream();
+    if (filter) {
+      if (filter !== PDFName.of("FlateDecode") || stream.dict.lookup(PDFName.of("DecodeParms"))) return null;
+      data = data.pipeThrough(new DecompressionStream("deflate"));
+    }
+    // A /Contents array represents one concatenation. Never add separators,
+    // trim whitespace or time only the prefix of an oversized page.
+    const reader = data.getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (size + value.length > pageLimit) {
+        await reader.cancel();
+        return null;
+      }
+      result.set(value, size);
+      size += value.length;
+    }
+  }
+  return size ? result.slice(0, size) : null;
+}
+
+self.onmessage = async ({ data }) => {
+  let bytes;
+  try {
+    bytes = await firstPage(data.raw);
+  } catch {
+    // Unreadable, encrypted or unsupported PDFs still have raw bytes.
+  }
+  if (!bytes) return self.postMessage({ note: "Couldn’t decode page 1 within the playground limits." });
+  try {
+    load(data.wasm);
+    const batch = buffers(bytes, 1, false);
+    const marks = new Uint8Array(bytes.length);
+    const accepted = batch.scan();
+    if (accepted !== scanJS(bytes, marks, bytes.length)) throw Error("Tokenizers disagree on page 1.");
+    if (!accepted) return self.postMessage({ note: "Page 1 uses syntax outside the simple tokenizer." });
+    checkEqual(batch.output, marks);
+    let total = 0;
+    for (const mark of marks) if (mark !== 32 && mark !== 43) total++;
+    if (!total) return self.postMessage({ note: "Page 1 has no tokens." });
+    self.postMessage({ bytes, marks, total }, [bytes.buffer, marks.buffer]);
+  } catch (error) {
+    self.postMessage({ error: error.message });
+  }
+};

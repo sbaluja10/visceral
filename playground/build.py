@@ -1,11 +1,14 @@
 """Compile the checked-out parser into one self-contained, offline HTML file."""
 
 import base64
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -39,6 +42,27 @@ def build_wasm():
         return (target / "visceral.wasm").read_bytes()
 
 
+def pdf_library():
+    """Embed the pinned browser helper and its license. No network at runtime."""
+    cache = ROOT / "build" / "pdf-lib-1.17.1.tgz"
+    if cache.is_file():
+        archive = cache.read_bytes()
+    else:
+        archive = subprocess.check_output([
+            "curl", "-fsSL", "--max-time", "60", "--retry", "2",
+            "https://registry.npmjs.org/pdf-lib/-/pdf-lib-1.17.1.tgz",
+        ])
+    if hashlib.sha256(archive).hexdigest() != "a7cc1eaf12e41e612a7be581162a63b18118aefc01e90f6a1f35347b1f324a1c":
+        raise ValueError(f"Unexpected pdf-lib archive. Check or remove {cache}")
+    if not cache.exists():
+        cache.parent.mkdir(exist_ok=True)
+        cache.write_bytes(archive)
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as package:
+        license_text = package.extractfile("package/LICENSE.md").read().decode()
+        script = package.extractfile("package/dist/pdf-lib.min.js").read().decode()
+    return f"/* pdf-lib 1.17.1\n{license_text}*/\n" + script.split("//# sourceMappingURL=")[0]
+
+
 def samples():
     cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
     inputs = {case["id"]: case["stream"].encode("latin-1") for case in cases}
@@ -64,6 +88,7 @@ def main():
         "STYLE": (HERE / "style.css").read_text(encoding="utf-8"),
         "PREVIEW": encode((HERE / "hello.png").read_bytes()),
         "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
+        "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
         "RACE": (HERE / "race.js").read_text(encoding="utf-8"),

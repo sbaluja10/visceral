@@ -49,6 +49,11 @@ function scanJS(input, out, width) {
   return true;
 }
 
+function classifyJS(input, output) {
+  for (let i = 0; i < input.length; i++) output[i] = reference[input[i]];
+  return true;
+}
+
 function load(wasm) {
   api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
   api.__wasm_call_ctors?.();
@@ -68,7 +73,7 @@ function buffers(bytes, copies, js) {
   return {
     output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
-    classify: () => api.classify(p, n, p + n, n) === n,
+    classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
     release() { if (!js) api.blood_free(p, n * 2); },
   };
 }
@@ -84,17 +89,19 @@ function read(bytes, tokens = false) {
 }
 
 const now = () => performance.timeOrigin + performance.now();
-const copies = 512;
-let runner, expected;
+let runner, expected, copies, run;
 
 function prepare(data) {
   if (data.wasm) load(data.wasm);
+  copies = data.copies;
   runner = buffers(data.bytes, copies, !data.wasm);
+  run = data.marks ? runner.scan : runner.classify;
   expected = new Uint8Array(runner.output.length);
-  for (let i = 0; i < expected.length; i += data.bytes.length) expected.set(data.marks, i);
+  const marks = data.marks || data.bytes.map(b => reference[b]);
+  for (let i = 0; i < expected.length; i += marks.length) expected.set(marks, i);
   const warm = now() + 60;
   do {
-    if (!runner.scan()) throw new Error("A tokenizer rejected the sample.");
+    if (!run()) throw new Error("Reader rejected this input.");
   } while (now() < warm);
   checkEqual(runner.output, expected);
   self.postMessage({ action: "ready" });
@@ -104,13 +111,13 @@ function race(start, deadline) {
   if (now() - start > 50) throw new Error("Missed the shared start. Try again in an active tab.");
   let count = 0, next = start + 75;
   for (;;) {
-    if (!runner.scan()) throw new Error("Incomplete tokenization.");
+    if (!run()) throw new Error("Incomplete scan.");
     const stamp = now();
     const done = stamp >= deadline;
     if (!done) count += copies;
     if (stamp < next && !done) continue;
     checkEqual(runner.output, expected);
-    const marks = runner.output.slice(-expected.length / copies);
+    const marks = runner.output.slice(0, Math.min(96, expected.length / copies));
     self.postMessage({ action: "progress", count, marks, done, stamp: Math.min(stamp, deadline) });
     if (done) { runner.release(); return; }
     next = stamp + 75;

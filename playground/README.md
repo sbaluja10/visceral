@@ -1,11 +1,19 @@
 # Visceral playground
 
+Open the [live race](https://visceral-playground.vercel.app/#compare) and choose or drop a PDF to start a comparison.
+Files stay in browser memory. There is no upload endpoint or analytics.
+
+## Build offline HTML
+
 Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes the sample PDF, its preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
 
 The build needs Python 3.12+, [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 and LLVM’s `wasm-ld`. Set `BLOOD_WASM_LD` to the linker path if necessary.
 The builder also checks for the linker bundled with Rust when `rustc` is available.
-The browser needs WebAssembly and Web Workers. No server is required.
+The first build also uses curl to fetch [pdf-lib 1.17.1](https://www.npmjs.com/package/pdf-lib/v/1.17.1).
+The builder checks the npm archive against its pinned SHA-256, caches it under `build/` and embeds
+the library with its MIT license. The browser needs WebAssembly and Web Workers.
+Flate pages use the browser’s DecompressionStream. No server is required.
 
 ## Walkthrough
 
@@ -29,23 +37,39 @@ pdf[0].render(scale=4).to_pil().convert("L").save("playground/hello.png", optimi
 
 ## Live race
 
-Press **Start race**. Visceral in Blood WebAssembly and a separate JavaScript tokenizer process the same
-44 bytes repeatedly. The JavaScript reader scans whole runs using its own character tables. Both readers mark each
-source byte and restart at each copy. Both run in separate [workers](engine.js) with a common clock.
+Press **Start race** to run the sample, or **Choose PDF** to compare your own file (up to 8 MiB).
+Visceral in Blood WebAssembly and an independent JavaScript reader run in separate [workers](engine.js).
+Each writes a mark for every input byte. The live score shows copies processed and the two output previews.
 
-- Each worker warms up for at least 60 ms, then checks all output marks against the agreed sample. Both must be ready to race.
-- The score counts whole batches of 512 copies completed before a shared five-second deadline. At approximately 75 ms intervals and at the finish, each worker checks the current batch and sends its count and a sample of its tokens. A mismatch clears both scores. Leaving the tab or changing views stops a running race.
-- The chart plots reported counts against elapsed time. To keep the output readable, the animated strips move one token sequence per 25 million completed copies. Reduced motion shows a static sequence. The finish shows both complete sequences. No winner is preset.
-- The race includes calls into Wasm, progress reports and live output checks. File I/O, module loading, buffer setup and rendering are outside the timed loops. Scheduling, CPU contention, power settings and caching affect the result.
+- **Page 1 tokens** runs automatically if both readers accept the full first page under the [simple grammar](../docs/specification.md#plain-tokens).
+  The [page helper](page.js) uses pdf-lib to locate the page and joins its content streams in order.
+  It supports up to 64 unfiltered or FlateDecode streams without decode parameters, up to 1 MiB total decoded page content.
+  A separate worker has five seconds to prepare the page. The readers must agree on acceptance and every mark.
+- **Whole file** compares classification of the original bytes, including metadata and compressed data.
+  This runs automatically if the helper cannot extract the page, it has no tokens, or both tokenizers reject the syntax.
+  You can also select it directly after a page race. A mismatch cancels the result in either mode.
+  A PDF header is required for file races. A matching classification does not establish PDF validity.
+- **Use sample** drops the comparison input and restores the 44-byte greeting. The walkthrough always uses this fixture.
 
-This is a live demonstration of tokenization on one repeated input. It cannot predict full-document performance or establish a speedup over a general PDF engine. Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
+Each worker warms up for at least 60 ms, then checks all marks before a shared five-second race.
+A batch fits as many copies as possible in 32 KiB, with a minimum of one copy and a maximum of 512.
+Only batches completed before the deadline count. Every 75 ms or so and at the finish, each worker
+checks its full batch and sends its count and a short preview. The chart uses those counts.
+The sample’s strips move one sequence per 25 million copies unless reduced motion is enabled.
+Custom previews show up to 12 tokens from the first 96 bytes or 12 raw bytes in hex.
+Leaving the tab, changing views or replacing a file stops the current race.
+
+Rates use decimal MB/s of input. Timing includes Wasm calls, progress reports and live output checks.
+It excludes file I/O, extraction, decompression, module loading, buffer setup and drawing.
+Results reflect repeated scans on this device and cannot predict full-document parsing or rendering speed.
+Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
 
 ## Inspect bytes
 
 Use the arrow keys or select a byte. Try **Whitespace traps** to compare a null byte (`00`, whitespace)
 with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s line endings. Use Hex for exact bytes.
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
-The inspector classifies every byte in isolation, including compressed bytes. The walkthrough and race always use the built-in sample.
+The inspector classifies every byte in isolation, including compressed bytes. Choose **Compare this PDF** to race the file without changing the inspector.
 
 ## Test the page
 
@@ -58,7 +82,15 @@ uv run --no-project --with playwright==1.66.1 make test-playground PYTHON=python
 Alternatively, install `playwright==1.66.1` in a virtual environment and run `make test-playground PYTHON=.venv/bin/python`.
 For Playwright’s bundled Chromium, install it with `python -m playwright install chromium` in that environment and set
 `PLAYGROUND_BROWSER=chromium`. The browser checks run offline against the freshly built HTML, separately from `make ci`.
-They compare both tokenizers on 2,560 fragments spanning the byte domain. Separate tests deliberately corrupt a reference class at startup and a race result after warmup. No test requires a particular winner.
+They compare both tokenizers on 2,560 fragments spanning the byte domain. They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
+Faults corrupt a reference class at startup and race results after warmup, including a byte beyond the visible preview. No test requires a particular winner.
+
+## Publish on Vercel
+
+The hosted version is a manual static deployment. After validation, deploy just the generated page
+from the repository root with `vercel deploy build/playground --project visceral-playground --prod`.
+Check that the public page matches the tested HTML. Use `/#compare` to open the race directly.
+The default route starts the walkthrough.
 
 ## Extend it with the parser
 

@@ -148,7 +148,7 @@ function engineError(message) {
   ready = false;
   pauseTour();
   stopRace();
-  for (const id of ["play", "nextStep", "previousStep", "start"]) $(id).disabled = true;
+  for (const id of ["play", "nextStep", "previousStep", "start", "compare", "choose", "raceFile"]) $(id).disabled = true;
   failure = message || "Cannot start the worker. Enable JavaScript, WebAssembly and local workers.";
   invalidate();
   $("status").textContent = "Wasm unavailable";
@@ -168,9 +168,11 @@ function show(modeName) {
   });
   $("scope").textContent = {
     tour: "Sample PDF · 624 bytes",
-    race: "Tokenization only · 44 bytes per copy",
+    race: $("workload").textContent,
     explore: "Raw byte classes · ISO 32000-1 §7.2.2",
   }[mode];
+  $("compare").hidden = mode === "race";
+  $("drop").textContent = mode === "explore" ? "Drop a PDF to inspect its bytes" : "Drop a PDF to compare";
   error(mode === "explore" ? inputError : "");
   if (mode === "explore") paint();
 }
@@ -318,7 +320,8 @@ document.ondrop = e => {
   if (!e.dataTransfer.files.length) return;
   e.preventDefault();
   $("drop").hidden = true;
-  openFile(e.dataTransfer.files[0]);
+  if (mode === "explore") openFile(e.dataTransfer.files[0]);
+  else compareFile(e.dataTransfer.files[0]);
 };
 
 editor.oninput = edit;
@@ -352,8 +355,8 @@ $("next").onclick = () => move(at + 1);
 $("backPage").onclick = () => move(at - PAGE);
 $("nextPage").onclick = () => move(Math.min(labels.length - 1, at + PAGE));
 $("seek").onsubmit = e => { e.preventDefault(); move(Number($("offset").value)); };
-function spawnWorker() {
-  const url = URL.createObjectURL(new Blob([$("engine").textContent], { type: "text/javascript" }));
+function spawnWorker(extra = "") {
+  const url = URL.createObjectURL(new Blob([$("engine").textContent, "\n", extra], { type: "text/javascript" }));
   try { return new Worker(url); }
   finally { URL.revokeObjectURL(url); }
 }
