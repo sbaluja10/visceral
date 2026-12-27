@@ -9,7 +9,7 @@ description: >-
 # Visceral Multi-Model PR Review Gate
 
 Use this skill whenever opening, updating, or finalizing a pull request on Visceral.
-The thread owning the PR must keep the PR in **Draft** until all 3 panel models independently approve the exact current `HEAD` commit SHA with confidence **>= 9.5 / 10**, zero blocking findings, and green CI.
+The thread owning the PR must keep the PR in **Draft** until all 3 panel models independently approve the exact live remote PR `HEAD` commit SHA with confidence **>= 9.5 / 10** (one decimal place), zero blocking findings, and green CI on that exact commit.
 
 ## Required Review Panel
 
@@ -23,43 +23,58 @@ Launch **all 3** seats as fresh, independent read-only review delegates in paral
 
 Rules:
 - Always route **Opus** through `antigravity` (`claude-opus-5-5`), never `claudeAgent`.
-- Running all 3 seats as fresh delegates guarantees at least 2 distinct other models review the PR and eliminates author bias on the owning model's own seat.
+- Running all 3 seats as fresh delegates guarantees at least 2 distinct other models review the PR and reduces shared-context author bias on the owning model's seat.
 - Call `orchestrator_capabilities` once per thread before the first `delegate_task` call to verify `codex` and `antigravity` and all 3 models are available. If any required provider or model is unavailable, stop, keep the PR in Draft, and ask the user — never skip a seat or silently substitute another model.
 
 ## Step-by-Step Workflow
 
 1. **Run local checks and push the branch.**
-   Run `blood pkg fetch`, `make test`, `make fuzz`, `make verify`, and the reference suite (`make reference PYTHON=.venv/bin/python` or `make ci PYTHON=.venv/bin/python`), then push the branch.
-2. **Open the PR as Draft.**
-   Create the PR with `draft: true` (`pull_request_create` with `draft: true`, or `gh pr create --draft`). Record:
-   - `PR_URL` and `PR_NUMBER`
-   - `BASE_REF` (typically `origin/main`)
-   - `HEAD_SHA=$(git rev-parse HEAD)` (full 40-character commit SHA)
+   Run `blood pkg fetch`, `make test`, `make fuzz`, `make verify`, `make test-review-gate`, and the reference suite (`make ci PYTHON=.venv/bin/python`), then push the branch.
+2. **Open the PR as Draft (or return an existing ready PR to Draft).**
+   - For a new PR, create it as a Draft (`pull_request_create` with `draft: true`, or `gh pr create --draft`).
+   - If pushing updates to a PR that was previously marked Ready, convert it back to Draft (`pull_request_update` with `ready: false`, or `gh pr ready --undo`) before running the new review cycle.
+   - Ensure the working tree is clean (`git status --porcelain` is empty) and record:
+     - `PR_URL` (HTTPS URL) and `PR_NUMBER`
+     - `BASE_REF` (typically `origin/main`)
+     - `HEAD_SHA=$(git rev-parse HEAD)` (full 40-character commit SHA matching the pushed remote PR head)
 3. **Launch all 3 review delegates in parallel.**
    Send 3 async `delegate_task` calls (Astra, Neon, Opus) using the prompt template below. Do not edit files in the shared checkout while the reviews are running. Wait for all 3 delegates to complete (do not poll in a loop).
 4. **Validate the gate deterministically.**
-   Collect the 3 reviewer JSON objects into a file (e.g. `.reports/pr-review-round-1.json`) using the schema `{"round": 1, "pr": "<PR_URL>", "reviews": [...]}` and run:
+   Collect the 3 reviewer JSON objects into a file (e.g. `.reports/pr-review-round-1.json`) using the schema `{"round": 1, "pr": "<PR_URL>", "reviews": [...]}` (optionally recording each delegate's `task_id` on its review object for auditability) and run:
    ```sh
    python3 .agents/skills/pr-multi-model-review/scripts/check_review_gate.py \
      --head-sha "$HEAD_SHA" \
      --input .reports/pr-review-round-1.json \
      --markdown-out .reports/pr-review-summary.md
    ```
-   The script enforces all 3 required `(provider, model)` seats, exact 40-char `head_sha` match, `verdict == "approve"`, `confidence >= 9.5`, and empty `blocking_findings`, and exits `0` only if the gate passes.
+   The script rejects duplicate JSON keys, enforces all 3 required `(provider, model)` seats (rejecting any case/punctuation variant of `claudeAgent`), exact 40-char `head_sha` match, exact Decimal one-decimal-place `confidence >= 9.5`, `verdict == "approve"`, non-empty `summary`, valid string `non_blocking_notes`, empty `blocking_findings`, and `round <= 3`. It exits `0` only if the gate passes.
 5. **Handle failures (fix and re-review).**
    If the gate exits non-zero:
    - Inspect every blocking finding across all 3 models.
    - Fix valid issues, re-run local checks, commit, and push a new `HEAD_SHA`.
    - If you believe a finding is a false positive, gather concrete code/ISO 32000-1 evidence rather than ignoring it.
    - Launch fresh `delegate_task` re-reviews including the original PR brief, prior findings, summary of fixes (and any evidence-backed objections), and the new `HEAD_SHA`. Whenever commits changed, re-run **all 3** models on the new `HEAD_SHA` so every model signs off on the exact final commit. If no commits changed (rebuttal only), re-run the dissenting model(s) and keep the approving reviews from the same `HEAD_SHA`.
-   - **Maximum 3 rounds** (Round 1 initial + up to 2 fix rounds). If consensus `>= 9.5/10` is still not achieved after Round 3, leave the PR as **Draft**, post the summary and unresolved disagreements on the PR, and escalate to the user.
-6. **Finalize the PR (Draft -> Ready).**
-   Only after `check_review_gate.py` exits `0` for the exact current pushed `HEAD_SHA` **and** all required GitHub CI checks (`Blood tests`, `Reference examples`, `Formal verification`) are green:
-   - Post `.reports/pr-review-summary.md` as a comment on the PR (`pull_request_respond` or `gh pr comment`).
-   - Mark the PR **Ready for review** (`pull_request_update` with `ready: true`, or `gh pr ready`).
-   - Classify the PR as ready in your reply to the user. Never merge unless the user explicitly asked to merge.
+   - **Maximum 3 total rounds** (Round 1 initial + up to 2 re-review rounds; every review or rebuttal-only re-review cycle increments `round`). If consensus `>= 9.5/10` is still not achieved after Round 3, leave the PR as **Draft**, post the summary and unresolved disagreements on the PR, and escalate to the user.
+6. **Verify live remote state and finalize the PR (Draft -> Ready).**
+   Immediately before posting the final summary and marking the PR ready:
+   - Fetch the live remote PR state (`pull_request_read` with `include: ["checks"]`, or `gh pr view <PR_NUMBER> --json headRefOid,statusCheckRollup,isDraft`).
+   - Verify that the live remote `headRefOid` **equals** `$HEAD_SHA` (the exact SHA validated by `check_review_gate.py`) and that all required GitHub CI checks (`Blood tests`, `Reference examples`, `Formal verification`) succeeded on that exact `headRefOid`.
+   - If the remote PR head advanced (e.g., due to a concurrent push), **do not finalize** — sync locally and restart all 3 reviews against the new `headRefOid`.
+   - Once the live remote SHA, CI checks, and `check_review_gate.py` (exit `0`) all match:
+     - Post `.reports/pr-review-summary.md` as a comment on the PR (`pull_request_respond` or `gh pr comment`).
+     - Mark the PR **Ready for review** (`pull_request_update` with `ready: true`, or `gh pr ready`).
+     - Classify the PR as ready in your reply to the user. Never merge unless the user explicitly asked to merge.
 
-## Confidence Scoring Rubric (`0.0` to `10.0`)
+## Testing the Gate Script
+
+Run the validator unit tests with:
+```sh
+make test-review-gate
+# or directly:
+python3 -m unittest discover -s .agents/skills/pr-multi-model-review/scripts -p 'test_*.py' -v
+```
+
+## Confidence Scoring Rubric (`0.0` to `10.0`, one decimal place)
 
 - **`9.5 – 10.0` (PASS / READY)**: No correctness bugs, no ISO 32000-1 specification violations, no formal-verification shortcuts (models remain independent of parser helpers, bounds/baselines are intact, negative controls and `assert_proved()` hold), no security/DoS/bounds hazards, and tests/benchmarks/docs accurately reflect the diff. Only trivial non-blocking polish notes (if any) remain.
 - **`8.5 – 9.4` (CHANGES REQUESTED — localized gaps)**: Small edge case, missing test or proof obligation, imprecise specification/doc claim, or maintainability defect that should be fixed before marking ready.
@@ -85,7 +100,7 @@ Target:
 - Context / prior round findings & fixes (if round > 1): <PRIOR_CONTEXT_OR_NONE>
 
 Instructions:
-1. Verify `git -C <REPO_PATH> rev-parse HEAD` equals `<HEAD_SHA>`.
+1. Verify `git -C <REPO_PATH> rev-parse HEAD` equals `<HEAD_SHA>` and `git -C <REPO_PATH> status --porcelain` is empty so files on disk match `<HEAD_SHA>`.
 2. Inspect the full diff (`git -C <REPO_PATH> diff <BASE_REF>...<HEAD_SHA>`) and read every modified/added file in full (plus relevant neighbors like `AGENTS.md`, `docs/specification.md`, and CI workflows).
 3. Review strictly for:
    - Correctness, edge cases, and Blood semantics (if Blood code changed)
@@ -93,7 +108,7 @@ Instructions:
    - Formal verification integrity: independent models, `assert_proved()`, negative controls, no relaxed bounds or dropped tests (if verification changed)
    - Tests, fuzzing, benchmarks, scripts, CI, and documentation accuracy
    - Security, safety, and policy enforcement holes
-4. Score your confidence that this exact commit is ready for review on a 0.0–10.0 scale (one decimal place). Pass threshold is 9.5/10 with zero blocking findings. Do not inflate scores to pass, and do not withhold 9.5+ for purely subjective nits.
+4. Score your confidence that this exact commit is ready for review on a 0.0–10.0 scale with at most one decimal place. Pass threshold is 9.5/10 with zero blocking findings. Do not inflate scores to pass, and do not withhold 9.5+ for purely subjective nits.
 
 Return ONLY a single JSON object (inside a ```json fenced block) with this exact schema:
 {

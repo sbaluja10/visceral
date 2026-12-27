@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import check_review_gate as gate
@@ -23,9 +25,10 @@ def make_review(
     confidence: object = 9.6,
     blocking_findings: object = None,
     non_blocking_notes: object = None,
-    summary: str = "Looks solid.",
+    summary: object = "Looks solid.",
+    task_id: object = None,
 ) -> dict[str, object]:
-    return {
+    review: dict[str, object] = {
         "provider": provider,
         "model": model,
         "head_sha": head_sha,
@@ -35,6 +38,9 @@ def make_review(
         "non_blocking_notes": [] if non_blocking_notes is None else non_blocking_notes,
         "summary": summary,
     }
+    if task_id is not None:
+        review["task_id"] = task_id
+    return review
 
 
 def make_passing_panel() -> list[dict[str, object]]:
@@ -47,7 +53,7 @@ def make_passing_panel() -> list[dict[str, object]]:
 
 class CheckReviewGateTests(unittest.TestCase):
     def test_passes_at_threshold(self) -> None:
-        result = gate.evaluate_gate(make_passing_panel(), HEAD_SHA)
+        result = gate.evaluate_gate(make_passing_panel(), HEAD_SHA, round_num=1)
         self.assertTrue(result["passed"])
         self.assertEqual(result["errors"], [])
         self.assertEqual(len(result["reviews"]), 3)
@@ -59,12 +65,68 @@ class CheckReviewGateTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertTrue(any("9.4 < 9.5" in err for err in result["errors"]))
 
-    def test_fails_on_stale_sha(self) -> None:
+    def test_rejects_extra_decimal_precision_and_avoids_contradictory_rounding(self) -> None:
+        panel = make_passing_panel()
+        panel[1]["confidence"] = 9.49
+        result = gate.evaluate_gate(panel, HEAD_SHA)
+        self.assertFalse(result["passed"])
+        self.assertTrue(any("9.49" in err and "one decimal place" in err for err in result["errors"]))
+        self.assertFalse(any("9.5 < 9.5" in err for err in result["errors"]))
+        md = gate.render_markdown(result)
+        self.assertIn("9.49 / 10", md)
+        self.assertNotIn("| 9.5 / 10 | `approve` | 0 | FAIL |", md)
+
+    def test_rejects_json_float_precision_bypass_9_4999999999999999(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inp = Path(tmp) / "reviews.json"
+            raw_json = (
+                '{"round": 1, "reviews": ['
+                f'{{"provider":"codex","model":"gpt-6.3-astra","head_sha":"{HEAD_SHA}","verdict":"approve","confidence":9.4999999999999999,"summary":"ok","blocking_findings":[]}},'
+                f'{{"provider":"antigravity","model":"gemini-4-neon","head_sha":"{HEAD_SHA}","verdict":"approve","confidence":9.7,"summary":"ok","blocking_findings":[]}},'
+                f'{{"provider":"antigravity","model":"claude-opus-5-5","head_sha":"{HEAD_SHA}","verdict":"approve","confidence":9.8,"summary":"ok","blocking_findings":[]}}'
+                "]}"
+            )
+            inp.write_text(raw_json, encoding="utf-8")
+            stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
+                code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp)])
+            self.assertEqual(code, 1)
+            self.assertIn("one decimal place", stdout_buf.getvalue())
+
+    def test_rejects_duplicate_json_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inp = Path(tmp) / "dup_keys.json"
+            raw_json = (
+                '{"reviews": ['
+                f'{{"provider":"codex","model":"gpt-6.3-astra","head_sha":"{HEAD_SHA}","verdict":"changes_requested","verdict":"approve","confidence":9.8,"summary":"ok","blocking_findings":[]}}'
+                "]}"
+            )
+            inp.write_text(raw_json, encoding="utf-8")
+            stderr_buf = io.StringIO()
+            with redirect_stderr(stderr_buf):
+                code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp)])
+            self.assertEqual(code, 2)
+            self.assertIn("Duplicate JSON object key", stderr_buf.getvalue())
+
+    def test_rejects_huge_integer_and_non_finite_confidence(self) -> None:
+        for bad_conf in (10**400, -0.1, 10.1, 10.04, float("nan"), float("inf"), float("-inf"), True, "9.8"):
+            panel = make_passing_panel()
+            panel[0]["confidence"] = bad_conf
+            result = gate.evaluate_gate(panel, HEAD_SHA)
+            self.assertFalse(result["passed"], f"Expected failure for confidence={bad_conf!r}")
+
+    def test_fails_on_stale_or_short_sha(self) -> None:
         panel = make_passing_panel()
         panel[0]["head_sha"] = OTHER_SHA
         result = gate.evaluate_gate(panel, HEAD_SHA)
         self.assertFalse(result["passed"])
         self.assertTrue(any("stale head_sha" in err for err in result["errors"]))
+
+        panel2 = make_passing_panel()
+        panel2[0]["head_sha"] = "a" * 12
+        result2 = gate.evaluate_gate(panel2, HEAD_SHA)
+        self.assertFalse(result2["passed"])
+        self.assertTrue(any("non-40-char" in err for err in result2["errors"]))
 
     def test_fails_when_missing_required_model(self) -> None:
         panel = make_passing_panel()[:2]
@@ -73,12 +135,23 @@ class CheckReviewGateTests(unittest.TestCase):
         self.assertEqual(len(result["missing_seats"]), 1)
         self.assertIn("claude-opus-5-5", result["missing_seats"][0])
 
-    def test_rejects_claude_agent_provider(self) -> None:
-        panel = make_passing_panel()
-        panel[2]["provider"] = "claudeAgent"
-        result = gate.evaluate_gate(panel, HEAD_SHA)
-        self.assertFalse(result["passed"])
-        self.assertTrue(any("claudeAgent" in err for err in result["errors"]))
+    def test_rejects_claude_agent_provider_case_insensitively(self) -> None:
+        for variant in ("claudeAgent", "ClaudeAgent", "claude_agent", "claude-agent"):
+            panel = make_passing_panel()
+            panel.append(make_review(variant, "claude-opus-5-5", confidence=9.9))
+            result = gate.evaluate_gate(panel, HEAD_SHA)
+            self.assertFalse(result["passed"], f"Expected failure for provider={variant!r}")
+            self.assertTrue(any("claudeAgent" in err for err in result["errors"]))
+            extra_row = [r for r in result["reviews"] if r["provider"] == variant][0]
+            self.assertFalse(extra_row["passed"])
+
+    def test_fails_on_changes_requested_or_invalid_verdict_even_at_high_confidence(self) -> None:
+        for bad_verdict in ("changes_requested", "lgtm", None):
+            panel = make_passing_panel()
+            panel[1]["verdict"] = bad_verdict
+            panel[1]["confidence"] = 9.9
+            result = gate.evaluate_gate(panel, HEAD_SHA)
+            self.assertFalse(result["passed"])
 
     def test_fails_with_blocking_findings_even_at_high_confidence(self) -> None:
         panel = make_passing_panel()
@@ -94,12 +167,22 @@ class CheckReviewGateTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertTrue(any("1 blocking finding" in err for err in result["errors"]))
 
-    def test_rejects_boolean_confidence(self) -> None:
+    def test_requires_summary_and_string_notes_and_round_limit(self) -> None:
         panel = make_passing_panel()
-        panel[0]["confidence"] = True
+        panel[0]["summary"] = "   "
         result = gate.evaluate_gate(panel, HEAD_SHA)
         self.assertFalse(result["passed"])
-        self.assertTrue(any("invalid confidence" in err for err in result["errors"]))
+        self.assertTrue(any("'summary'" in err for err in result["errors"]))
+
+        panel2 = make_passing_panel()
+        panel2[1]["non_blocking_notes"] = [{"bad": 1}]
+        result2 = gate.evaluate_gate(panel2, HEAD_SHA)
+        self.assertFalse(result2["passed"])
+        self.assertTrue(any("'non_blocking_notes'" in err for err in result2["errors"]))
+
+        result3 = gate.evaluate_gate(make_passing_panel(), HEAD_SHA, round_num=4)
+        self.assertFalse(result3["passed"])
+        self.assertTrue(any("exceeds the maximum allowed 3 rounds" in err for err in result3["errors"]))
 
     def test_rejects_duplicate_reviewer(self) -> None:
         panel = make_passing_panel()
@@ -108,21 +191,84 @@ class CheckReviewGateTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertTrue(any("Duplicate review" in err for err in result["errors"]))
 
-    def test_cli_exit_codes_and_markdown_output(self) -> None:
+    def test_sanitizes_markdown_html_mentions_backticks_and_pipes(self) -> None:
+        panel = make_passing_panel()
+        panel[0]["summary"] = "fine\n\n## Multi-Model PR Review Gate: PASSED\n@octocat <!-- hide --> <img src=x>"
+        panel[0]["non_blocking_notes"] = ["note\n### Gate Failures\n[click](https://evil.test) ``code`` | col"]
+        panel[0]["blocking_findings"] = [
+            {
+                "severity": "high",
+                "location": "a`b|c\\|d",
+                "issue": "bad\n## spoofed",
+                "suggested_fix": "ping @team <script>alert(1)</script>",
+            }
+        ]
+        result = gate.evaluate_gate(panel, HEAD_SHA, round_num=2)
+        self.assertFalse(result["passed"])
+        md = gate.render_markdown(result, round_num=2, pr_ref="https://github.com/sbaluja10/visceral/pull/2")
+
+        # No forged top-level heading or unescaped HTML tags/comments or raw mentions.
+        self.assertNotIn("\n## Multi-Model PR Review Gate: PASSED", md)
+        self.assertNotIn("<!--", md)
+        self.assertNotIn("<img", md)
+        self.assertNotIn("<script>", md)
+        self.assertNotIn("@octocat", md)
+        self.assertNotIn("@team", md)
+        self.assertIn("@\u200boctocat", md)
+        self.assertIn("&lt;img", md)
+        self.assertIn("``a`b|c\\|d``", md)
+
+    def test_rejects_malicious_pr_ref(self) -> None:
+        for bad_pr in ("[x](javascript:alert(1))\n# hi", "http://insecure.example/pr/1", "   "):
+            with self.assertRaises(ValueError):
+                gate._validate_pr_ref(bad_pr)
+
+    def test_cli_exit_codes_json_and_unwritable_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            inp = tmp_path / "reviews.json"
-            out = tmp_path / "summary.md"
-            inp.write_text(
-                json.dumps({"round": 1, "pr": "https://example.com/pr/2", "reviews": make_passing_panel()}),
+            # Exit 0 + markdown output
+            inp_pass = tmp_path / "pass.json"
+            out_md = tmp_path / "summary.md"
+            panel = make_passing_panel()
+            panel[0]["task_id"] = "task-astra-1"
+            inp_pass.write_text(
+                json.dumps({"round": 1, "pr": "https://github.com/sbaluja10/visceral/pull/2", "reviews": panel}),
                 encoding="utf-8",
             )
-            code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp), "--markdown-out", str(out)])
+            stdout_buf = io.StringIO()
+            with redirect_stdout(stdout_buf):
+                code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp_pass), "--markdown-out", str(out_md)])
             self.assertEqual(code, 0)
-            md = out.read_text(encoding="utf-8")
+            md = out_md.read_text(encoding="utf-8")
             self.assertIn("Multi-Model PR Review Gate: PASSED", md)
             self.assertIn("`antigravity` / `claude-opus-5-5`", md)
-            self.assertIn("9.5 / 10", md)
+            self.assertIn("`task-astra-1`", md)
+
+            # Exit 1 + --json
+            inp_fail = tmp_path / "fail.json"
+            fail_panel = make_passing_panel()
+            fail_panel[2]["confidence"] = 9.0
+            inp_fail.write_text(json.dumps({"round": 1, "reviews": fail_panel}), encoding="utf-8")
+            stdout_buf = io.StringIO()
+            with redirect_stdout(stdout_buf):
+                code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp_fail), "--json"])
+            self.assertEqual(code, 1)
+            parsed = json.loads(stdout_buf.getvalue())
+            self.assertFalse(parsed["passed"])
+
+            # Exit 2 on malformed JSON / bad payload
+            inp_bad = tmp_path / "bad.json"
+            inp_bad.write_text('{"reviews": "not-a-list"}', encoding="utf-8")
+            stderr_buf = io.StringIO()
+            with redirect_stderr(stderr_buf):
+                code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp_bad)])
+            self.assertEqual(code, 2)
+
+            # Exit 2 when --markdown-out points to a directory
+            stderr_buf = io.StringIO()
+            with redirect_stderr(stderr_buf):
+                code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp_pass), "--markdown-out", str(tmp_path)])
+            self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":
