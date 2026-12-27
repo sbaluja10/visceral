@@ -2,6 +2,13 @@
 
 Run `make bench` from the repository root for the native workloads below. For comparisons, reference measurements and regression investigations, follow the [benchmark skill](../.agents/skills/pdf-benchmark/SKILL.md).
 
+## Whole documents
+
+The [native document harness](documents/README.md) checks MuPDF and PDFium on the same
+in-memory synthetic files. It separates opening, page geometry, source operations and
+PDFium text objects. The default run checks outputs without timing. Visceral's whole-file
+adapter is pending. The feature workloads below remain independent.
+
 ## Workloads
 
 The [byte benchmarks](features/byte_class.blood) time each predicate separately over bytes 0 through 255 in order. One iteration checks 256 inputs. `black_box` keeps the inputs opaque to the compiler. The timed work includes the loop and a check of the hit count.
@@ -77,4 +84,4 @@ byte throughput. It excludes dictionary parsing, file lookup and stream decoding
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.
 
-Once the parser exists, add a whole-document benchmark that produces all page operations from fixed in-memory file bytes. Check the results against the hand-written expectations before timing. Keep the microbenchmarks for detecting local cost changes. The comparison script discovers new workloads through `blood bench`.
+Use the [document adapter contract](documents/README.md#visceral-integration) for whole-file work. Keep the microbenchmarks for detecting local cost changes. The comparison script discovers new feature workloads through `blood bench`.

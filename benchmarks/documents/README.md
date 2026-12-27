@@ -1,0 +1,107 @@
+# Native document benchmarks
+
+Run from the repository root. The default smoke run checks every supported result once
+without collecting timings. Visceral currently has no whole-file adapter. The runner reports
+it as unavailable and never substitutes a feature benchmark.
+
+## Setup
+
+Use the [project environment](../../README.md#run-the-checks) with Python 3.12,
+Blood 0.0.25, a C11 compiler (`CC` defaults to `cc`) and Git. The optional
+[wheel pins](requirements.txt) cover macOS 13+ arm64 and glibc Linux x86-64
+(2.28+, with /proc). Run these commands explicitly to add both engines locally.
+
+```sh
+.venv/bin/python -m pip install --only-binary=:all: --require-hashes -r benchmarks/documents/requirements.txt
+.venv/bin/python -m benchmarks.documents.headers
+.venv/bin/python -m unittest benchmarks.documents.test_adapter benchmarks.documents.test_workloads
+make bench-documents-smoke PYTHON=.venv/bin/python
+```
+
+PyMuPDF 1.26.7 supplies MuPDF 1.26.12 and its headers. pypdfium2 5.16.1 supplies
+PDFium 161.0.8216.0. The [header setup](headers.py) downloads four public headers
+from that exact PDFium revision into the ignored `.benchmarks` directory.
+Their SHA-256 hashes are checked at setup and build. The worker loads the C libraries
+directly. The wheels and headers stay outside Git. Review upstream licensing
+([MuPDF](https://mupdf.com/licensing), [PDFium](https://pdfium.googlesource.com/pdfium/+/main/LICENSE))
+before distributing a build.
+
+An absent engine or missing headers produce an unavailable entry. With no adapters,
+or if a required adapter is missing, the command exits unsuccessfully. A version mismatch,
+build error, failed native call or output mismatch fails the run. Use only successful reports.
+The smoke target saves `.benchmarks/documents-smoke.json` and checks that a changed character
+on the last page fails content validation even though geometry still matches. It requires
+both engines. CI runs the Blood ABI and pypdf workload tests without these optional dependencies.
+
+## Inputs and output contracts
+
+The only inputs are original, redistributable synthetic PDF 1.7 documents.
+[Workloads](workloads.py) pins whole-file digests. The existing [greeting pair](../../fixtures/synthetic/)
+has one page with five operations showing one string. The generated ledger pair has 24 pages
+with 120 operations and 24 text objects each (2,880 operations, 576 objects). Its two branches
+order pages opposite to physical object order. Each page has distinct geometry, inherited
+resources and two content streams with comments, escaped names and alternating literal and
+hex strings. Each pair has a plain and a FlateDecode form. These are bounded text workloads
+with classic cross-reference tables, no external assets and no claim of corpus coverage.
+The [reference test](test_workloads.py) independently decodes the streams with pypdf and checks
+every instruction and operand against the expected lines.
+
+Each stage starts with the same resident file bytes and ends after closing a fresh document.
+Only compare the same stage, input digest and output digest. The stages are cumulative.
+
+| Stage | Required output | MuPDF | PDFium |
+| --- | --- | --- | --- |
+| `open` | Header version and page count, rejecting repaired cross-reference tables | Open memory stream and count pages | Load memory document and count pages |
+| `pages` | Open plus width and height of every page in document order | Look up each page and apply the page transform | `FPDF_GetPageSizeByIndexF` without loading page contents |
+| `operations` | Pages plus the complete ordered operation sequence per page, including counts, decoded names and string bytes, sizes and positions | `pdf_process_contents` with recording callbacks, including font lookup | Unsupported. Public page objects lose source operators |
+| `objects` | Pages plus every text object's type, font size, origin and UTF-16 text in object order, with per-page counts | Unsupported by this adapter | `FPDF_LoadPage`, text-page creation, object enumeration and text extraction using built-in font substitutes |
+
+An open can defer work and a page count alone says nothing about decoded content.
+PDFium's object stage includes Unicode conversion. It cannot establish an operations time.
+No stage renders pixels. The two reference adapters support only the listed corpus vocabulary.
+The operations recorder handles `BT`, `Tf`, `Td`, `Tj` and `ET`. Extend the contract, callbacks,
+input hashes and independent tests together before adding operators.
+
+## Measurement
+
+Complete [validation](../../tests/README.md) first. Reserve this command for an idle machine.
+
+```sh
+.venv/bin/python -m benchmarks.documents --require mupdf pdfium --measure > .benchmarks/documents.json
+```
+
+Each engine, input and stage gets a separate native process. Processes run sequentially.
+The worker reads the input and oracle once, initializes the library, validates one untimed
+parse, warms up ten times, then saves 100 individual wall times with `CLOCK_MONOTONIC_RAW`.
+This measures warm library and memory conditions with a new document each time. It excludes
+cold process startup, disk reads, fixture generation, compilation and library initialization.
+Each interval includes the native adapter call, parser allocations, writing all records into
+a reusable caller buffer and document disposal. The worker poisons this buffer before each call
+and checks its length and every word afterwards, outside the interval. A mismatch in preflight,
+warmup or any sample aborts the run.
+
+Reports include raw nanoseconds, median, nearest-rank p95 and rates based on the median.
+Throughput counts one document or all encoded input bytes once per call, even when an open
+reads only part of the file. Peak RSS covers the entire worker, including libraries, setup,
+oracle and output buffers (macOS `ru_maxrss` or Linux `VmHWM`, normalized to bytes).
+Allocation counts are null because the engines lack a common allocation counter.
+Record the report's compiler, engine identities, machine, Git revision and load alongside results.
+Repeat on the same quiet host before drawing conclusions. CI checks correctness only.
+
+## Visceral integration
+
+Supply a trusted native shared library with `--visceral PATH --visceral-build "REVISION, BLOOD VERSION, FLAGS"`.
+The [ABI](adapter.h) accepts the stage, immutable input slice and a disjoint mutable u32 slice.
+Build with `blood build PACKAGE --release --emit cdylib` and export these symbols.
+
+| Export | Blood signature | Result |
+| --- | --- | --- |
+| `document_init_v1` | `() -> u32` | Supported stage bits, zero on error |
+| `document_run_v1` | `(stage: u32, input: [u8], mut output: [u32]) -> u64` | Written word count, zero on error |
+| `document_drop_v1` | `()` | Release library state |
+
+Advertise only complete stages. Parse the supplied bytes on every call, retain no document,
+never infer counts from buffer capacity and return zero on overflow or partial work.
+The [test-only Blood probe](probe/echo.blood) widens bytes to verify the ABI and timer.
+It cannot parse a PDF. The remaining work is to wire a real whole-file Blood entry point
+to the documented records and validate it with these inputs.

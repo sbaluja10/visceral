@@ -1,0 +1,19 @@
+namespace probe
+
+// ABI test only. Widen arbitrary bytes into words. No PDF parsing.
+@export("document_init_v1")
+pub fn init() -> u32 { 7 }
+
+@export("document_run_v1")
+pub fn run(stage: u32, input: [u8], mut output: [u32]) -> u64 {
+    if input.len() == 0 || input[0].to_u32() != stage { return 0 }
+    let count = input.len() - 1
+    if count > output.len() { return 0 }
+    for i in 0u64..count {
+        output[i] = input[i + 1].to_u32()
+    }
+    count
+}
+
+@export("document_drop_v1")
+pub fn drop() {}
