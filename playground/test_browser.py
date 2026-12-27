@@ -52,6 +52,21 @@ class PlaygroundTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual([], self.errors)
 
+    def test_ascii85_live_decode(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "ascii85")
+        expect(self.get("#source")).to_have_value('E?I"Z1E^NW;#~>')
+        output = self.get("#decoded")
+        expect(output).to_have_text("Input [0, 14) → 9 bytes 71 20 32 20 33 20 6D 20 51 q 2 3 m Q")
+        self.page.fill("#source", "zzrr~>")
+        expect(output).to_contain_text("Input [0, 6) → 9 bytes 00 00 00 00 00 00 00 00 FF")
+        self.page.fill("#source", "~>z")
+        expect(output).to_have_text("Rejected after 3 input bytes.")
+        self.page.fill("#source", "~>")
+        expect(output).to_have_text("Input [0, 2) → 0 bytes")
+        self.page.select_option("#examples", "space")
+        expect(output).to_be_hidden()
+
     def test_explore_all_bytes_and_keyboard(self):
         self.page.click('[data-view="explore"]')
         expect(self.get("#highlight mark")).to_have_text("/")

@@ -15,6 +15,7 @@ REPORT = ROOT / ".reports" / "verification"
 # Review changes to these exact graph sizes. Losing an input action can make
 # the remaining graph easier to prove while silently reducing coverage.
 GRAPHS = {
+    "ascii85": (2634, 5058),
     "lexical": (775, 1543),
     "plain-tokens": (7, 1287),
     "literal": (4730, 9005),
@@ -24,6 +25,7 @@ GRAPHS = {
     "streams": (942, 1548),
 }
 REFINEMENTS = {
+    "ascii85": (1, 2425),
     "byte-classes": (1, 256),
     "boundary-step": (4, 772),
     "plain-tokens": (7, 1287),
@@ -31,6 +33,7 @@ REFINEMENTS = {
     "instructions": (170, 1178),
 }
 CONTROLS = {
+    "ignore-group-cap", "short-count",
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",

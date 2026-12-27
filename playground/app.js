@@ -108,10 +108,15 @@ function move(index, focus = false) {
 
 function invalidate() {
   revision++;
+  $("decoded").textContent = "";
   at = 0;
   labels = new Uint8Array();
   for (const name of names.slice(1)) $(name.toLowerCase()).textContent = "0";
   paint();
+}
+
+function requestClasses() {
+  engine.postMessage({ id: revision, action: "classify", bytes, ascii85: !$("ascii85").hidden });
 }
 
 function classify(input, index = 0) {
@@ -120,7 +125,7 @@ function classify(input, index = 0) {
   bytes = input;
   if (!bytes.length) return;
   at = Math.min(index, bytes.length - 1);
-  if (ready) engine.postMessage({ id: revision, action: "classify", bytes });
+  if (ready) requestClasses();
 }
 
 function handleMessage({ data }) {
@@ -132,11 +137,22 @@ function handleMessage({ data }) {
     ready = true;
     $("status").textContent = "Wasm ready";
     $("status").className = "status ok";
-    if (bytes.length) engine.postMessage({ id: revision, action: "classify", bytes });
+    if (bytes.length) requestClasses();
     return;
   }
   if (data.id !== revision) return;
   if (data.error) return error(data.error);
+  if (data.decoded) {
+    const { rejected, size, preview } = data.decoded;
+    if (rejected) {
+      $("decoded").textContent = `Rejected after ${rejected} input bytes.`;
+    } else {
+      const hex = Array.from(preview, hexByte).join(" ");
+      const text = Array.from(preview, b => b >= 32 && b < 127 ? String.fromCharCode(b) : "·").join("");
+      const more = size > preview.length ? " …" : "";
+      $("decoded").textContent = `Input [0, ${bytes.length}) → ${size} bytes\n${hex}${more}\n${text}${more}`;
+    }
+  }
   labels = data.result;
   const counts = [0, 0, 0, 0];
   for (const label of labels) counts[label]++;
@@ -282,6 +298,7 @@ function loadSample(id) {
   reading++;
   const sample = decode(samples[id]);
   $("examples").value = id;
+  $("ascii85").hidden = id !== "ascii85";
   $("editor").hidden = $("formatSwitch").hidden = false;
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");
@@ -297,6 +314,7 @@ async function openFile(file) {
     const raw = new Uint8Array(await file.arrayBuffer());
     if (token !== reading) return;
     $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
+    $("ascii85").hidden = true;
     $("file").hidden = false;
     $("examples").value = "custom";
     $("filename").textContent = file.name;

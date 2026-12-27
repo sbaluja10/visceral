@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens and typed instruction assembly.**
+**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, typed instruction assembly and bounded sets of number tokens and ASCII85 groups.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -34,9 +34,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **17,099** | **34,382** | |
+| [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
+| **Model totals** | | **19,733** | **39,440** | |
 
-These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -97,6 +98,17 @@ overflow. It checks a step at a time and assumes each call returns. Other offset
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
 
+## ASCII85 refinement
+
+The [adapter](ascii85_refinement_tests.blood) calls the [decoder](../../src/ascii85.blood) once per
+[model action](#ascii85-groups) with the final marker and a guarded destination of the specified size.
+Every candidate is a legal call. Compare status, consumed and written counts, every output byte and both guards.
+Failures on a completed tuple or a misplaced `z` precede EOD. A partial group needs both marker bytes.
+Each call overwrites its observation and returns to the single stateless snapshot. Release and Idle are
+model-only steps. The graph has **1 state and 2,425 transitions** with zero stutter.
+The proof assumes terminating calls. It excludes arbitrary lengths, other digits, multiple groups,
+whitespace and damaged framing. See the [concrete checks](../../docs/specification.md#ascii85decode).
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -108,13 +120,13 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Numbers, progress and streams require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. ASCII85, numbers, progress and streams require no fairness assumption.
 
 ## Independent checks
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 14,928 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 17,353 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
@@ -156,12 +168,23 @@ The dictionary and indirect length are assumed resolved. Encoded length and deco
 
 The model checks exact encoded extent, no reads beyond it, preservation of counters on rejection and the decoded cap before releasing any burst. The cap is a local resource policy. Arbitrary bursts include combinations real filters may never produce. This proves neither DEFLATE correctness nor handling of large integer arithmetic, fragmented markers or document-wide budgets. Use independent compressed fixtures, boundary-value tests and fuzzing for those.
 
+### ASCII85 groups
+
+Generate every string of zero through five digits over `!`, `r` and `u`. For prefixes shorter than five,
+also offer the prefix followed by `z`. Cross these 485 inputs with budgets 0 through 4 and assume a final
+`~>`. The model sums positional weights from the right and rounds the least possible word **up** to the
+first multiple of the required binary padding unit. Check accepted words by re-encoding via repeated division.
+Check group length, the zero abbreviation, rejection of single digits and embedded `z`, and the local cap.
+Release preserves the result. Every path reaches success or rejection and remains terminal without fairness.
+
 ## Counterexamples
 
 The tests preserve the complete witness as typed actions. The shorter descriptions below omit `Release` bookkeeping.
 
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
+| Ignore the ASCII85 output cap | `Decode("z", 0)` | `group-budget` |
+| Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
 | Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
 | Plain model accepts EOF in an unfinished string | opening parenthesis | `closed-at-eof` |
 | Plain reader splits a space inside a string | opening parenthesis, space | `mark` / `conform.output` |

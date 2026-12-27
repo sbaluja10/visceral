@@ -79,6 +79,13 @@ with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s li
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
 The inspector classifies every byte in isolation, including compressed bytes. Choose **Compare this PDF** to race the file without changing the inspector.
 
+Select **ASCII85Decode** to pass the editor bytes to the [Blood filter](../src/ascii85.blood).
+The byte map covers the encoded input. The preview shows the input range and decoded size, then the first
+32 output bytes in hex and printable ASCII (a dot marks other bytes). Edit the sample to try another stream.
+For example, `zz~>` expands to eight zero bytes. On rejection the preview shows how many input bytes Blood examined.
+The WebAssembly bridge uses up to four output bytes per input byte and omits the detailed native error code.
+Selecting another example or opening a file closes the preview. The race's PDF extraction rules are unchanged.
+
 ## Test the page
 
 With Chrome installed, use [uv](https://docs.astral.sh/uv/) to run the browser tests in an isolated environment.

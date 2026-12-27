@@ -93,6 +93,23 @@ function read(bytes, lesson = false) {
   }
 }
 
+// Only the editable ASCII85 example uses this path. Even all z bytes
+// cannot produce more than four times the bounded editor input.
+function readAscii85(bytes) {
+  const n = bytes.length;
+  if (!n || n > 16384) throw new Error("ASCII85 input outside the editor limit.");
+  const p = api.blood_alloc(n * 5, 16) >>> 0;
+  if (!p) throw new Error("Could not allocate ASCII85 buffers.");
+  try {
+    new Uint8Array(api.memory.buffer, p, n).set(bytes);
+    const size = api.ascii85(p, n, p + n, n * 4);
+    if (size < 0) return { rejected: -size };
+    return { size, preview: new Uint8Array(api.memory.buffer, p + n, Math.min(size, 32)).slice() };
+  } finally {
+    api.blood_free(p, n * 5);
+  }
+}
+
 const now = () => performance.timeOrigin + performance.now();
 let runner, expected, copies, run;
 
@@ -149,7 +166,8 @@ self.onmessage = async ({ data }) => {
       race(data.start, data.deadline);
     } else {
       const result = read(bytes);
-      self.postMessage({ action, id, result }, [result.buffer]);
+      const decoded = data.ascii85 ? readAscii85(bytes) : null;
+      self.postMessage({ action, id, result, decoded }, [result.buffer]);
     }
   } catch (error) {
     self.postMessage({ action, id, error: error.message });

@@ -74,6 +74,7 @@ def samples():
         raise ValueError("Review hello.pdf, its page preview and the walkthrough together")
     return {
         "hello": encode(stream),
+        "ascii85": encode(next(c["encoded"] for c in cases if c["id"] == "ascii85").encode("ascii")),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),
         "all": encode(bytes(range(256))),

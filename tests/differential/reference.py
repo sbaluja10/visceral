@@ -1,7 +1,9 @@
 """Check the hand-written examples against pypdf, independently of Visceral."""
 
+import base64
 import json
 import unittest
+import zlib
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -9,6 +11,7 @@ from unittest.mock import patch
 
 import pypdf
 from pypdf import PdfReader
+from pypdf.filters import ASCII85Decode
 from pypdf.generic import ContentStream, DecodedStreamObject
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +38,7 @@ REQUIRED_CASES = {
     "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
+    "ascii85": ("7.4.3", b"q 2 3 m Q"),
     "hello": ("7.8.2", HELLO),
 }
 
@@ -107,6 +111,15 @@ class ReferenceTests(unittest.TestCase):
             with self.subTest(case=case["id"], clause=case["clause"]):
                 actual = instructions(case["stream"].encode("latin-1"))
                 self.check_answer(case, actual)
+
+    def test_ascii85(self):
+        example = next(c for c in CASES if c["id"] == "ascii85")
+        encoded = example["encoded"].encode("ascii")
+        self.assertEqual(encoded, b'E?I"Z1E^NW;#~>')
+        self.assertEqual(ASCII85Decode.decode(encoded), example["stream"].encode("ascii"))
+        self.assertEqual(ASCII85Decode.decode(b"z87cURD Z~>"), bytes(4) + b"Hello")
+        compressed = base64.a85decode(b"Gar8O?srce^s9_(!!aJEM?")
+        self.assertEqual(zlib.decompress(compressed), bytes.fromhex("00000000ff80070003"))
 
     def test_rejects_missing_or_duplicate_cases(self):
         for index, case in enumerate(CASES):

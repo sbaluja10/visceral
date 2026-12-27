@@ -68,6 +68,9 @@ textarea { position: relative; resize: none; border: none; background: transpare
 textarea:focus { outline: 0 }
 #editor:focus-within { box-shadow: inset 3px 0 var(--red) }
 textarea::selection { background: #ffe2bd }
+#ascii85 { padding: 12px 18px; border-top: 1px solid var(--line); font-size: 13px }
+#decoded { display: block; margin: 7px 0; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
+#ascii85 p { margin: 0 }
 #sourceNote { padding: 9px 18px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line) }
 #file, #empty, #noByte { padding: 22px; overflow-wrap: anywhere }
 #file p { font-size: 13px; margin: 6px 0 14px }

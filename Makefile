@@ -11,6 +11,7 @@ test: test-review-gate test-classifiers
 	blood --frozen test --skip-tag verification --skip-tag assurance
 
 fuzz: exhaustive
+	$(PYTHON) tests/differential/ascii85.py
 	blood --frozen test --engine vm --fuzz $(FUZZ_CASES) --skip-tag verification --skip-tag assurance
 
 exhaustive:

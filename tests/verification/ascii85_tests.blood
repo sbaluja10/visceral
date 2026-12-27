@@ -1,0 +1,122 @@
+namespace visceral.proofs
+
+// §7.4.3. One candidate group followed by ~>. Every digit prefix
+// shorter than five can also be followed by the zero abbreviation.
+@derive(Eq, Show)
+pub enum GroupAction { Decode(str, u64), Release, Idle }
+
+priv fn groups(prefix: str, mut out: Vec<GroupAction>) {
+    for cap in 0u64..5u64 {
+        out.push(.Decode(prefix.clone(), cap))
+        if prefix.len() < 5 { out.push(.Decode("${prefix}z", cap)) }
+    }
+    if prefix.len() < 5 {
+        for digit in ["!", "r", "u"] { groups("$prefix$digit", mut out) }
+    }
+}
+
+@derive(Copy, Eq, Hash)
+pub enum GroupValue { Bytes(u64, u64), Misplaced, Single, Overflow, Impossible, Limit }
+
+// Find the first zero-padded binary word in the interval of integers with
+// this prefix. Every such interval is narrower than one binary padding unit
+// (or contains a single word for a full group).
+priv fn candidate(group: str) -> GroupValue {
+    if group.is_empty() { return .Bytes(0, 0) }
+    if group == "z" { return .Bytes(0, 4) }
+    if group.ends_with("z") { return .Misplaced }
+    if group.len() == 1 { return .Single }
+    let width = 1u64
+    let unit = 1u64
+    for _ in group.len()..5u64 {
+        width = width * 85
+        unit = unit * 256
+    }
+    let weight = width
+    let low = 0u64
+    for i in 0u64..group.len() {
+        let digit = group.byte(group.len() - 1 - i) - 33
+        low = low + digit.to_u64() * weight
+        weight = weight * 85
+    }
+    if low >= 4294967296 { return .Overflow }
+    let first = (low + unit - 1) / unit
+    if first * unit >= low + width || first * unit >= 4294967296 { return .Impossible }
+    .Bytes(first, group.len() - 1)
+}
+
+@derive(Eq, Hash)
+pub enum GroupState { Ready, Read(str, u64, GroupValue), Done(GroupValue) }
+
+@derive(Copy)
+pub struct Ascii85 { pub ignore_cap: bool = false }
+
+impl verify.Model<GroupState, GroupAction> for Ascii85 {
+    fn init(_m: Self, mut out: Vec<GroupState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: GroupState, mut out: Vec<GroupAction>) {
+        match s {
+            .Ready => groups("", mut out),
+            .Read(_, _, _) => out.push(.Release),
+            .Done(_) => out.push(.Idle),
+        }
+    }
+    fn step(m: Self, s: GroupState, a: GroupAction) -> Option<GroupState> {
+        match a {
+            .Decode(group, cap) => {
+                let v = candidate(group)
+                if v is .Bytes(_, count) && count > cap && !m.ignore_cap { v = .Limit }
+                .Some(.Read(group.clone(), cap, v))
+            },
+            .Release => if s is .Read(_, _, v) { .Some(.Done(v)) } else { .None },
+            .Idle => .Some(s.clone()),
+        }
+    }
+    fn check(_m: Self, s: GroupState, mut broken: Vec<verify.FailureId>) {
+        let .Read(group, cap, v) = s else { return }
+        if group.ends_with("z") && group != "z" {
+            obligation(v == .Misplaced, "whole-zero", mut broken)
+        } else if group.len() == 1 && group != "z" {
+            obligation(v == .Single, "short-group", mut broken)
+        }
+        if v is .Bytes(value, n) {
+            obligation(n <= cap, "group-budget", mut broken)
+            if group == "z" {
+                obligation(n == 4 && value == 0, "zero-tuple", mut broken)
+            } else if !group.is_empty() {
+                // Re-encode via §7.4.3 repeated division and compare the prefix.
+                obligation(n + 1 == group.len(), "group-length", mut broken)
+                let word = value
+                for _ in n..4u64 { word = word * 256 }
+                for i in 0u64..5u64 {
+                    if 4 - i < group.len() {
+                        obligation(word % 85 + 33 == group.byte(4 - i).to_u64(), "inverse", mut broken)
+                    }
+                    word = word / 85
+                }
+            } else { obligation(n == 0, "empty", mut broken) }
+        }
+    }
+}
+
+impl ReleaseRule<GroupAction> for GroupState {
+    fn valid(s: Self, a: GroupAction, next: Option<Self>) -> bool {
+        if a != .Release { return true }
+        if s is .Read(_, _, v) { next == .Some(.Done(v)) } else { false }
+    }
+}
+
+impl verify.Temporal<GroupState, GroupAction, Goal, Law> for Ascii85 {
+    fn holds(_m: Self, _p: Goal, s: GroupState) -> bool { s is .Done(_) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model ASCII85" {
+    provide { std.sys.Host } {
+        verify_releases<Ascii85, GroupState, GroupAction>("ascii85", Ascii85 {})
+        assert_mutant<Ascii85, GroupState, GroupAction>("ignore-group-cap",
+            Ascii85 { ignore_cap: true }, "group-budget", [.Decode("z", 0)])
+    }
+}

@@ -13,6 +13,7 @@
 | 7.3.5 Names | Escaped character in a font name | Only an operand category | Pending |
 | 7.3.6 Arrays | Mixed `TJ` elements | Prevalidated array only | Pending |
 | 7.3.8 Streams | Pinned lengths, filters and encoded bytes in two one-page files | Encoded extent and decoded budget | Pending |
+| 7.4.3 [ASCII85Decode](#ascii85decode) | [Groups, budgets, markers, exhaustive pairs and composition](../tests/specification/ascii85_tests.blood) | [Single groups](../tests/verification/ascii85_tests.blood) | [2,425 bounded calls](../tests/verification/ascii85_refinement_tests.blood) |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | Pending |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
@@ -127,9 +128,47 @@ The assembler does no tokenization, string decoding, array validation, compatibi
 resource lookup, graphics-state restoration or rendering. [Fuzz cases](../tests/fuzz/instruction_tests.blood)
 vary keyword offsets, lengths and bytes independently of the finite proof.
 
+## ASCII85Decode
+
+Pass one encoded slice and a mutable destination to [`visceral.ascii85.decode`](../src/ascii85.blood).
+The destination length is the caller's decoded budget. The decoder allocates nothing, scans once and uses constant space.
+Each group produces at most four bytes. Its largest intermediate is 85⁵ − 1, which fits in a `u64`.
+It checks the 32-bit word range and remaining destination space before writing a group.
+
+- `Complete` means the entire input was consumed. Use the first `written` bytes as binary data.
+  For example, `z87cURD Z~>` consumes 11 bytes and writes `00 00 00 00 48 65 6c 6c 6f`.
+- On failure, `consumed` includes the last byte examined. `written` counts only completed groups.
+  Discard the prefix. The first error wins, so `OutputLimit` can precede a later syntax error.
+- The caller resolves the encoded extent (§7.3.8.2), excludes any framing EOL outside that extent,
+  checks any required decoded size and chooses the next filter (§7.4.1). A budget is an upper bound.
+  The decoder cannot infer an image size or detect an incorrectly short supplied extent ending in a valid marker.
+  There is no stream discovery, dictionary dispatch, recovery or document-wide budget here.
+
+Section 7.4.3 uses `!` through `u` and `z` at a group boundary. Encoders use `z` for a full zero word.
+The reader also accepts the numerical spelling `!!!!!`. A single `>` is an ordinary digit.
+Require an adjacent `~>` pair. Ignore all six §7.2.2 whitespace bytes around groups and between digits,
+including whitespace after the marker. Reject any other trailing byte as excess data, even a second marker.
+An absent marker gives `MissingEod`, a dangling or malformed tilde gives `BadEod`.
+Adobe's opening frame `<~`, btoa's `y`, RFC 1924 and Z85 have no special interpretation.
+
+A final group of *k* digits (two through four) yields *k*−1 bytes. A prefix of length *k* denotes an interval
+of 85^(5−*k*) integers. Only a word ending in 5−*k* zero bytes can have come from the required binary
+padding. Since 85 is smaller than 256, at most one such word fits. Clear the low bytes of the interval's
+upper endpoint and check that the result is still in range. Reject impossible padding, one trailing digit,
+overflow, misplaced `z` and illegal bytes separately.
+
+The new drawing fragment, binary groups, zlib composition and generated data are original synthetic examples
+redistributable with Visceral. The [reference runner](../tests/differential/reference.py) pins the encoded
+drawing and checks pypdf's decoded bytes separately from the instruction comparison.
+[`make fuzz`](../tests/differential/ascii85.py) also uses Python's `base64.a85encode` and `a85decode`
+with PDF whitespace and no framing, folding or binary padding. Append PDF EOD for Blood only.
+Python 3.12 accepts some impossible tails (for example `!"` maps to zero) and does not require PDF EOD in this mode.
+Use it for valid data only. Replay with `python3 tests/differential/ascii85.py --seed 743`, or vary the seed.
+The [mutation test](../tests/fuzz/ascii85_tests.blood) checks truncation, guarded slices and exact limits.
+
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 17 streams. Sixteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
+The [reference suite](../tests/differential/reference.py) checks 18 streams. Seventeen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
 
 The `numeric-objects` stream is a hand-written synthetic drawing fragment using the numeric spellings from §7.3.3 examples 1 and 2. It contains no copied PDF pages or assets and may be redistributed with the tests. The JSON comparison distinguishes `4.0` from `4`. The [Blood cases](../tests/specification/number_tests.blood) separately check precision and range beyond this example, all 256 possible bytes before and after `7`, and the two example formats that §7.3.3 excludes. [Generated cases](../tests/fuzz/number_tests.blood) vary the sign, decimal point and zero padding, append a forbidden suffix and probe both signed limits with 19 and 20 digits.
 

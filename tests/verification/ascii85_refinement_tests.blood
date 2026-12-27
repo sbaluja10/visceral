@@ -1,0 +1,102 @@
+namespace visceral.proofs
+
+// One action = one call. There is no buffered state across calls.
+@derive(Copy)
+pub struct GroupDomain {}
+
+impl verify.Model<Ready, GroupAction> for GroupDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<GroupAction>) { groups("", mut out) }
+    fn step(_m: Self, s: Ready, a: GroupAction) -> Option<Ready> {
+        if a is .Decode(_, _) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<GroupAction> for GroupDomain {
+    fn action_name(_m: Self, _a: GroupAction) -> str { "decode-group" }
+}
+
+pub struct GroupDecoder {
+    pub result: Option<visceral.ascii85.Report> = .None,
+    pub buffer: Vec<u8> = [],
+    pub undercount: bool = false,
+}
+
+impl verify.Sut<Ready, GroupAction> for GroupDecoder {
+    fn reset(mut sut: Self) {
+        sut.result = .None
+        sut.buffer.clear()
+    }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: GroupAction) fails { verify.Refused } {
+        let .Decode(group, cap) = a else { fail verify.Refused {} }
+        sut.buffer = Vec.filled(cap + 2, 171u8)
+        let result = visceral.ascii85.decode("${group}~>", mut sut.buffer[1..cap + 1])
+        if sut.undercount && result.written > 0 { result.written = result.written - 1 }
+        sut.result = .Some(result)
+    }
+}
+
+impl verify.Snapshot<Ready> for GroupDecoder {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { verify.Sut.reset(mut sut) }
+}
+
+priv fn matches_group(_s: Ready, a: GroupAction, sut: GroupDecoder) -> bool {
+    let .Some(.Read(group, cap, value)) = verify.Model.step(Ascii85 {}, GroupState.Ready, a)
+        else { return false }
+    let output = Vec.filled(cap + 2, 171u8)
+    let written = 0u64
+    let status: visceral.ascii85.Status = match value {
+        .Bytes(v, n) => {
+            written = n
+            let x = v
+            for i in 0u64..n {
+                output[n - i] = (x % 256).to_u8()
+                x = x / 256
+            }
+            .Complete
+        },
+        .Misplaced => .MisplacedZero,
+        .Single => .ShortGroup,
+        .Overflow => .Overflow,
+        .Impossible => .InvalidPadding,
+        .Limit => .OutputLimit,
+    }
+    // A partial group becomes known only at EOD. Failures on z or
+    // the fifth digit are observable before either marker byte.
+    let early = group.ends_with("z") || group.len() == 5
+    let consumed = if early && status != .Complete { group.len() } else { group.len() + 2 }
+    sut.result == .Some(.{ status, consumed, written }) && sut.buffer == output
+}
+
+@tag("verification")
+test "refinement ASCII85" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<GroupDomain, Ready, GroupAction>(GroupDomain {})
+        let walk = sp.try_explore(name: "ascii85", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = GroupDecoder {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "ascii85" },
+                                      { state: Ready => state }, matches_group)
+        witness("ascii85", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 2425
+            std.sys.Stdio.eprintln("REFINEMENT ascii85 states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = GroupDecoder { undercount: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "short-count" },
+                                    { state: Ready => state }, matches_group)
+        witness("short-count", bad)
+        verify.breaks("short-count", bad, op: .Some("decode-group"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("short-count")
+            assert steps == [GroupAction.Decode("z", 4)] && stutters.len() == 0
+        } else { assert false }
+    }
+}

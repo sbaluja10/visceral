@@ -96,6 +96,13 @@
     "expect": [["TJ", [[{"bytes": "41"}, -120, {"bytes": "42"}]]]]
   },
   {
+    "id": "ascii85",
+    "clause": "7.4.3",
+    "encoded": "E?I\"Z1E^NW;#~>",
+    "stream": "q 2 3 m Q",
+    "expect": [["q", []], ["m", [2, 3]], ["Q", []]]
+  },
+  {
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",

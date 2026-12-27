@@ -53,6 +53,10 @@ test "independent graph traversal" {
             { s => (s.now.mode is .Closed | .TooDeep | .Truncated) && s.event is .None },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
             { s => LiteralState { now: s.now } })?
+        export_graph<Ascii85, GroupState, GroupAction>("ascii85", Ascii85 {},
+            { s => s is .Done(_) },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => if s is .Read(_, _, v) { GroupState.Done(v) } else { GroupState.Ready } })?
         export_graph<Numbers, NumericState, NumberAction>("numbers", Numbers {},
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },

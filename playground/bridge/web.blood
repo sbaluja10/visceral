@@ -27,3 +27,12 @@ pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
     }
     input.len().to_u32()
 }
+
+// The editor sends 1..16384 bytes. A negative return encodes the number
+// examined before rejection. Zero is a valid decoded size for an empty body.
+@export("ascii85")
+pub fn ascii85(input: [u8], mut output: [u8]) -> i32 {
+    let result = visceral.ascii85.decode(input, mut output)
+    if result.status != .Complete { return -result.consumed.to_i32() }
+    result.written.to_i32()
+}
