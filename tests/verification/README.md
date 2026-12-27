@@ -330,7 +330,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other thirteen models require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other fourteen models require no fairness assumption.
 
 ## Independent checks
 

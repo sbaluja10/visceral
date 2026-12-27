@@ -33,6 +33,10 @@ test "PDF 1.7 §7.2.2 Table 2 · delimiters" {
 test "PDF 1.7 §7.2.2 · every byte belongs to exactly one class" {
     let regular = 0u64
     for byte in 0u8..=255u8 {
+        let kind = visceral.lexer.byte_class(byte)
+        assert (kind == .Whitespace) == visceral.lexer.is_whitespace(byte)
+        assert (kind == .Delimiter) == visceral.lexer.is_delimiter(byte)
+        assert (kind == .Regular) == visceral.lexer.is_regular(byte)
         let count = 0u8
         if visceral.lexer.is_whitespace(byte) { count = count + 1 }
         if visceral.lexer.is_delimiter(byte) { count = count + 1 }
