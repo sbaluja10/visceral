@@ -10,6 +10,8 @@ The [byte benchmarks](features/byte_class.blood) time each predicate separately 
 
 [`bench_boundaries`](features/boundaries.blood) scans `BT/F1 18 Tf% choose a font\r\nET` through EOF. Throughput counts all 30 decoded bytes once, including the comment and CRLF. The timed loop checks the final cursor and a checksum of all six ranges and their kinds. Run it alone with `blood --frozen bench -k bench_boundaries`. It measures outer scanning without literal or operator handling.
 
+[`bench_literal`](features/literal.blood) decodes one 23-byte literal with nested parentheses, an escaped close, three-digit and short octal escapes, a continuation and an unescaped CRLF. Throughput counts source bytes including both outer delimiters. Each iteration reuses a 12-byte output buffer and checks the exclusive end, count and every decoded byte. It excludes scanning and operator processing.
+
 [`bench_content_tokens`](features/content.blood) scans all 20 bytes of `+2 -3 m .5 -1.25 l S` through EOF.
 Each iteration checks the seven kinds and exact numbers, the span checksum and final cursor.
 This isolates dispatch with whitespace, regular words and numeric conversion. No byte object reader runs.
@@ -19,7 +21,22 @@ This isolates dispatch with whitespace, regular words and numeric conversion. No
 collection and EOF. The timed loop checks four word ends, a range checksum and the final cursor.
 No stream decoder or operator validator runs.
 
+[`bench_pipeline_flate`](features/pipeline.blood) takes a framed Flate stream through bounded
+decoding, tokenization, owned operands, operator validation and EOF. Throughput counts the 44
+decoded bytes. The timed loop checks the end of the frame, instruction count, show range and
+raw greeting bytes. It excludes file and page lookup.
+
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
+
+The [hexadecimal string benchmark](features/hex_strings.blood) decodes `<00fF 41\n4>` with an actual LF.
+Each iteration counts the 11 encoded bytes once, including brackets and whitespace. It checks the end offset, decoded length and four bytes
+`00 ff 41 40` in a preallocated buffer. Run it alone with `blood --frozen bench -k bench_hex_strings`.
+
+The [stream benchmarks](features/streams.blood) call the bounded PDF reader on the greeting with a resolved length of 44 (unfiltered) or 52 (FlateDecode).
+Throughput counts 44 decoded bytes in both cases. Each iteration checks the framing, range, cursor and every output byte, including allocation and decoding.
+Fixture setup and dictionary resolution are outside the timed work. Run both with `blood --frozen bench -k bench_stream`.
+
+The [TJ benchmark](features/tj.blood) reads the 20 bytes of `[(A) -120 <42> -.25]` into preallocated element and byte buffers. It includes outer scanning, both exact adjustments, copying two prevalidated one-byte strings and checking the output. It excludes string decoding and operator processing. Run `blood --frozen bench -k bench_tj_array`.
 
 The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.
 
@@ -31,6 +48,14 @@ The [plain token benchmark](features/plain.blood) scans the same 44-byte greetin
 Each iteration starts between tokens, checks success and consumes the mark for the opening parenthesis.
 The [browser race](../playground/README.md#live-race) measures two workers contending for CPU on one device.
 Use the native comparison above for changes between commits.
+
+The [name benchmark](features/name.blood) reads the three adjacent names in `/F2+0/F#31/#2F#20#ff`.
+Each iteration counts 20 encoded bytes including the slashes, reuses a four-byte destination and checks
+all three end offsets and all nine decoded bytes. Run it alone with `blood --frozen bench -k bench_names`.
+
+[`bench_instructions`](features/instructions.blood) assembles ten typed greeting tokens and checks EOF,
+the five operators and a checksum of keyword and operand offsets. Throughput counts only the ten
+keyword bytes read by the assembler. Tokenization and operand validation happen outside this workload.
 
 ## Adding workloads
 

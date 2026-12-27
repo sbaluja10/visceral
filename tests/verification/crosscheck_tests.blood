@@ -61,6 +61,14 @@ test "independent graph traversal" {
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },
             { s => if s is .Read(_, value) { NumericState.Done(value) } else { NumericState.Ready } })?
+        export_graph<Names, NameState, NameAction>("names", Names {},
+            { s => s is .Done(_) },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => if s is .Read(_, _, v) { NameState.Done(v.clone()) } else { NameState.Ready } })?
+        export_graph<HexStrings, HexState, HexAction>("hex-strings", HexStrings {},
+            { s => s is .Done(_) },
+            { a => if a == .Release { "release" } else { "step" } },
+            { s => if s is .Read(_, _, value) { HexState.Done(value.clone()) } else { HexState.Ready } })?
         export_graph<Operators, Dispatch, Token>("operators", Operators {},
             { s => s.failed || s.complete },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
@@ -69,6 +77,8 @@ test "independent graph traversal" {
             { s => s.now.phase is .Done | .Failed },
             { a => if a == .Release { "release" } else { "step" } },
             { s => StreamState { now: s.now } })?
+        export_graph<TextArrays, TjState, TjAction>("tj-arrays", TextArrays {},
+            { s => s is .Done(_, _) }, { _a => "step" }, { s => s.clone() })?
         for retry in [false, true] {
             let name = if retry { "retry" } else { "progress" }
             export_graph<Progress, Cursor, Move>(name, Progress { retry },

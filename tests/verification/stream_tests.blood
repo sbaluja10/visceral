@@ -31,6 +31,7 @@ pub struct StreamState {
 pub struct Streams {
     pub count_eol: bool = false,
     pub extra_byte: bool = false,
+    pub unchecked_flush: bool = false,
     pub reset_written: bool = false,
 }
 
@@ -82,7 +83,7 @@ impl verify.Model<StreamState, Part> for Streams {
                 else { q.read = p.read + 1; q.written = p.written + n }
             },
             .Flush(n) => {
-                if n > p.limit - p.written { q.phase = .Failed }
+                if !m.unchecked_flush && n > p.limit - p.written { q.phase = .Failed }
                 else { q.written = p.written + n; q.phase = .Marker }
             },
             .OptionalEol => {
@@ -168,6 +169,8 @@ test "model streams" {
             "encoded-boundary", [.Open(0, 0), .Release, .Lf, .Release, .Flush(0), .Release, .OptionalEol])
         assert_mutant<Streams, StreamState, Part>("output-overrun", Streams { extra_byte: true },
             "output-cap", [.Open(1, 0), .Release, .Lf, .Release, .Read(1)])
+        assert_mutant<Streams, StreamState, Part>("unchecked-flush", Streams { unchecked_flush: true },
+            "output-cap", [.Open(0, 0), .Release, .Lf, .Release, .Flush(1)])
         assert_mutant<Streams, StreamState, Part>("reset-written", Streams { reset_written: true },
             "release-preserves-state", [.Open(0, 1), .Release, .Lf, .Release, .Flush(1), .Release])
     }

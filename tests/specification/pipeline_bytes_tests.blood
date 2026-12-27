@@ -1,18 +1,12 @@
 namespace visceral.content
 
-// Reuse the tokenizer's per-object examples to check the lifetime contract
-// in CI. The separate native run uses the committed decoders.
 test "content tokens · pipeline owns decoded values after scratch is overwritten" {
     let input = b"/F#31 18 Tf(A)Tj<41 4>Tj"
     let scratch = [0u8, 0u8]
     let at = 0u64
-    let options = visceral.pipeline.Options { max_operands: 2 }
-    let a = bytes(0, .Name, "/F#31", "F1")
-    let b = bytes(11, .Literal, "(A)", "A")
-    let c = bytes(16, .Hex, "<41 4>", "A@")
-    let .Some(font) = visceral.pipeline.next_group(input, mut at, mut scratch, a, options)? else { assert false; return }
-    let .Some(first) = visceral.pipeline.next_group(input, mut at, mut scratch, b, options)? else { assert false; return }
-    let .Some(last) = visceral.pipeline.next_group(input, mut at, mut scratch, c, options)? else { assert false; return }
+    let .Some(font) = visceral.pipeline.next_group(input, mut at, mut scratch, 2)? else { assert false; return }
+    let .Some(first) = visceral.pipeline.next_group(input, mut at, mut scratch, 2)? else { assert false; return }
+    let .Some(last) = visceral.pipeline.next_group(input, mut at, mut scratch, 2)? else { assert false; return }
     scratch[0] = 0
     scratch[1] = 0
     assert at == input.len()

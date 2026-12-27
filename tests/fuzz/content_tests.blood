@@ -37,11 +37,11 @@ test "content scratch bounds and retry" (seed: u64, mut t: std.Tape) {
     let cap = t.pick(n + 2)
     let storage = Vec.filled(n + 3, 255u8)
     let at = 1u64
-    let result = try next_token(input, mut at, mut storage[1..cap + 1], e)
+    let result = try next_token(input, mut at, mut storage[1..cap + 1], Objects {})
     assert storage[0] == 255 && storage[cap + 1] == 255
     if cap < n {
         assert result == .Err(.{ at: 2, reason: .Reader(format, .OutputTooSmall) }) && at == 1
-        result = try next_token(input, mut at, mut storage[1..n + 1], e)
+        result = try next_token(input, mut at, mut storage[1..n + 1], Objects {})
     }
     assert result == .Ok(.Some(e.token)) && at == e.token.end
     assert std.bytes.eq(storage[1..n + 1], e.value) && storage[n + 1] == 255

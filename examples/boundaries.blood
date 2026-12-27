@@ -6,8 +6,7 @@ priv struct Example { id: str, stream: str }
 @derive(std.Json)
 priv struct Mark { kind: str, start: u64, end: u64 }
 
-// Export only a checked trace of this specific sample. The lesson's caller
-// takes over at '(' and consumes a known literal, without decoding it.
+// The caller hands the opening delimiter to the literal reader.
 test "boundary walkthrough · two percent signs" {
     provide { std.sys.Host } {
         let cases = std.json.decode<Vec<Example>>(std.sys.Fs.read_text("tests/specification/content.json")?)?
@@ -24,9 +23,10 @@ test "boundary walkthrough · two percent signs" {
             let kind = if span.kind == .Word { "word" } else { "delimiter" }
             marks.push(.{ kind, start: span.start, end: span.end })
             if input[span.start] == '(' {
-                let rest = b"50% off)"
-                literal_end = at + rest.len()
-                assert at == 29 && std.bytes.cmp(input[at..literal_end], rest) == .Equal
+                let output = Vec.filled(7, 0u8)
+                let decoded = visceral.literals.read(input, span.start, mut output)?
+                assert decoded.written == 7 && std.bytes.cmp(output, b"50% off") == .Equal
+                literal_end = decoded.end
                 at = literal_end
             }
         }

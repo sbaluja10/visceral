@@ -13,7 +13,7 @@ const descriptions = {
   13: ["CR", "Carriage return", "CR is whitespace. A later tokenizer can pair it with LF as a single line ending."],
   32: ["␣", "Space", "In outer syntax a space separates tokens. Inside a literal string it can be data."],
   37: ["%", "Percent sign", "In outer syntax this starts a comment. In a literal string it can be part of the text."],
-  40: ["(", "Opening parenthesis", "This delimiter can open a literal string. Matching its closing parenthesis is a later step."],
+  40: ["(", "Opening parenthesis", "This delimiter can open a literal string. Balanced parentheses inside it are part of the value."],
   41: [")", "Closing parenthesis", "An unescaped closing parenthesis can end a literal string."],
   47: ["/", "Forward slash", "A slash introduces a PDF name. For example, /F1 can refer to a font."],
   60: ["<", "Left angle bracket", "One opens a hexadecimal string. Two can open a dictionary."],
@@ -87,9 +87,15 @@ function paint(focus = false) {
     token.setAttribute("aria-pressed", String(at >= token.dataset.start && at < token.dataset.end));
   }
   highlight.replaceChildren();
+  $("literal").hidden = true;
+  $("hexResult").hidden = true;
   if (!size) return;
   const b = bytes[at], label = names[labels[at]];
-  if (!$("editor").hidden && mode === "explore") markSource(label);
+  if (!$("editor").hidden && mode === "explore") {
+    markSource(label);
+    if (b === 40) engine.postMessage({ action: "literal", id: revision, start: at, bytes });
+    if (b === 60) engine.postMessage({ action: "hexString", id: revision, start: at, bytes });
+  }
   const [symbol, title, detail] = describe(b);
   $("loupe").className = label.toLowerCase();
   $("position").textContent = "Byte " + at;
@@ -109,7 +115,36 @@ function move(index, focus = false) {
   paint(focus);
 }
 
+let tjWorker;
+function showTj(input) {
+  const worker = tjWorker = spawnWorker($("pdf").textContent);
+  worker.onerror = () => {
+    if (worker !== tjWorker) return;
+    worker.terminate();
+    tjWorker = null;
+    error("Cannot start the TJ example.");
+  };
+  worker.onmessage = ({ data }) => {
+    if (worker !== tjWorker) return;
+    worker.terminate();
+    tjWorker = null;
+    if (data.error) return error(data.error);
+    $("tjItems").replaceChildren(...data.rows.map(([start, end, value]) => {
+      const button = document.createElement("button");
+      button.className = "quiet";
+      button.textContent = value + " [" + start + ", " + end + ")";
+      button.onclick = () => move(start, true);
+      return button;
+    }));
+    $("tjLesson").hidden = false;
+  };
+  worker.postMessage({ action: "tj", input, wasm: decode(wasm) });
+}
+
 function invalidate() {
+  tjWorker?.terminate();
+  tjWorker = null;
+  $("tjLesson").hidden = true;
   $("contentLesson").hidden = true;
   $("contentTokens").replaceChildren();
   revision++;
@@ -130,15 +165,15 @@ function classify(input, index = 0) {
 
 function requestClasses() {
   const sample = $("examples").value;
-  const content = ["signed", "moves"].includes(sample) ? sample : null;
+  const content = ["signed", "moves", "shows"].includes(sample) ? sample : null;
   engine.postMessage({ id: revision, action: "classify", bytes, content });
 }
 
 function showContent(spans) {
-  const groups = $("examples").value === "moves";
+  const groups = ["moves", "shows"].includes($("examples").value);
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
   $("spanHint").textContent = groups
-    ? "Blood groups each word with its preceding operands. The comment between moves ends at CR. Select a group to see its first byte. This step does not check operator rules."
+    ? "Blood checks each instruction and groups the operator with its operands. Select a group to see its first byte. The end offset is exclusive."
     : "Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.";
   const kinds = groups ? ["0 operands", "1 operand", "2 operands"] : ["", "Integer", "Real", "Operator"];
   const tokens = document.createDocumentFragment();
@@ -166,7 +201,7 @@ function handleMessage({ data }) {
   if (data.action === "init") {
     if (data.error) return engineError(data.error);
     try {
-      setupLesson(data.marks, data.classes);
+      setupLesson(data);
     } catch (err) { return engineError(err.message); }
     ready = true;
     $("status").textContent = "Wasm ready";
@@ -175,8 +210,43 @@ function handleMessage({ data }) {
     return;
   }
   if (data.id !== revision) return;
+  if (data.action === "literal") {
+    if (data.start !== at || mode !== "explore") return;
+    const value = data.result;
+    $("literalSpan").textContent = data.error || (value
+      ? "Source [" + at + ", " + value.end + ") · " + value.written + " decoded " +
+        (value.written === 1 ? "byte" : "bytes")
+      : "Unfinished string starting at byte " + at + ".");
+    $("literalBytes").textContent = value
+      ? Array.from(value.preview, hexByte).join(" ") + (value.written > value.preview.length ? " …" : "")
+      : "";
+    if (value) {
+      for (const cell of $("cells").children) {
+        if (+cell.dataset.index >= at && +cell.dataset.index < value.end) cell.classList.add("inLiteral");
+      }
+    }
+    $("literal").hidden = false;
+    return;
+  }
+  if (data.action === "hexString") {
+    if (data.start !== at || mode !== "explore") return;
+    const errors = ["Input too long", "Invalid hex digit", "Dictionary opener (<<)", "Missing closing >", "Output too small"];
+    $("hexResult").hidden = false;
+    $("hexSpan").textContent = data.end
+      ? `Source [${at}, ${data.end}) · ${data.decoded.length} decoded`
+      : `From byte ${at}`;
+    $("hexBytes").textContent = data.end
+      ? Array.from(data.decoded, hexByte).join(" ") || "Empty string"
+      : data.error || errors[data.code];
+    for (const cell of $("cells").children) {
+      const i = Number(cell.dataset.index);
+      cell.classList.toggle("hex-source", i >= at && i < data.end);
+    }
+    return;
+  }
   if (data.error) return error(data.error);
   labels = data.result;
+  if ($("examples").value === "tj") showTj(bytes);
   if (data.spans) showContent(data.spans);
   const counts = [0, 0, 0, 0];
   for (const label of labels) counts[label]++;
@@ -318,14 +388,14 @@ function edit() {
   }
 }
 
-function loadSample(id) {
+function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
   const sample = decode(samples[id]);
   $("examples").value = id;
   $("editor").hidden = $("formatSwitch").hidden = false;
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");
-  classify(sample, id === "hello" ? 3 : 0);
+  classify(sample, index);
 }
 
 async function openFile(file) {
@@ -407,6 +477,8 @@ function boot() {
     engine = spawnWorker();
     engine.onmessage = handleMessage;
     engine.onerror = () => engineError();
-    engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello) });
+    engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello),
+      escapedFont: decode(samples.escapedFont),
+      file: decode(samples.file), flate: decode(samples.flate) });
   } catch (err) { engineError(err.message); }
 }

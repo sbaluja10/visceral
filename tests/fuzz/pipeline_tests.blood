@@ -24,17 +24,15 @@ test "pipeline generated word boundaries and operand order" (seed: u64, mut t: s
     input.push("% omitted")
     let at = 0u64
     let scratch: Vec<u8> = []
-    let reader = visceral.content.Pending {}
-    let options = Options { max_operands: 6 }
     for g in move expected {
         let end = g.word.end
-        assert next_group(input, mut at, mut scratch, reader, options)? == .Some(g)
+        assert next_group(input, mut at, mut scratch, 6)? == .Some(g)
         assert at == end
     }
     assert at <= before_tail
     let before = at
     for _ in 0..2 {
-        let result = try next_group(input, mut at, mut scratch, reader, options)
+        let result = try next_group(input, mut at, mut scratch, 6)
         if dangling { assert result == .Err(.{ at: input.len(), reason: .MissingOperator }) && at == before }
         else { assert result == .Ok(.None) && at == input.len() }
     }

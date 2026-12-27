@@ -1,0 +1,158 @@
+namespace visceral.proofs
+
+// Fold the model's observation and Release into one call. Retain the
+// pending state on failure, and keep the terminal Idle loops.
+@derive(Copy)
+priv struct InstructionDomain {}
+
+impl verify.Model<Dispatch, Token> for InstructionDomain {
+    fn init(_m: Self, mut out: Vec<Dispatch>) { out.push(.{}) }
+    fn actions(_m: Self, s: Dispatch, mut out: Vec<Token>) {
+        verify.Model.actions(Operators {}, s, mut out)
+    }
+    fn step(_m: Self, s: Dispatch, a: Token) -> Option<Dispatch> {
+        let .Some(t) = verify.Model.step(Operators {}, s, a) else { return .None }
+        if t.failed || t.complete {
+            return .Some(.{ now: t.now, failed: t.failed, complete: t.complete })
+        }
+        verify.Model.step(Operators {}, t, Token.Release)
+    }
+}
+
+impl verify.Named<Token> for InstructionDomain {
+    fn action_name(_m: Self, _a: Token) -> str { "assemble" }
+}
+
+@derive(Eq, Hash)
+priv struct Assembly {
+    state: visceral.instructions.State = .{},
+    failed: bool = false,
+    complete: bool = false,
+}
+
+priv struct Assembler {
+    cursor: Assembly = .{},
+    output: Option<visceral.instructions.Instruction> = .None,
+    swap: bool = false,
+}
+
+// Each offered operand has its own two-byte span in a 12-byte slot.
+// A third slot lets the implementation see a well-delimited excess operand.
+priv fn value_token(value: Operand, slot: u64) -> Option<visceral.instructions.Token> {
+    let (kind, offset) = match value {
+        .Name => (visceral.instructions.Kind.Name, 0u64),
+        .Number => (visceral.instructions.Kind.Number, 3u64),
+        .Bytes => (visceral.instructions.Kind.Bytes, 6u64),
+        .TextArray => (visceral.instructions.Kind.TextArray, 9u64),
+        .Empty => return .None,
+    }
+    let start = 12 * slot + offset
+    .Some(.{ kind, start, end: start + 2 })
+}
+
+impl verify.Sut<Assembly, Token> for Assembler {
+    fn reset(mut sut: Self) { sut.cursor = .{}; sut.output = .None }
+    fn observe(sut: Self) -> Assembly { sut.cursor.clone() }
+    fn apply(mut sut: Self, a: Token) fails { verify.Refused } {
+        sut.output = .None
+        if sut.cursor.failed || sut.cursor.complete {
+            if a == .Idle { return }
+            fail verify.Refused {}
+        }
+        let source = b"/F 42 () [] /F 42 () [] /F 42 () [] ??"
+        let token: visceral.instructions.Token = match a {
+            .End => {
+                sut.cursor.complete = visceral.instructions.complete(sut.cursor.state)
+                sut.cursor.failed = !sut.cursor.complete
+                return
+            },
+            .Value(v) => {
+                let slot = match sut.cursor.state.operands {
+                    .Empty => 0u64, .One(_) => 1u64, .Two(_, _) => 2u64,
+                }
+                let .Some(t) = value_token(v, slot) else { fail verify.Refused {} }
+                t
+            },
+            .Word(x, y) => {
+                source[36] = x
+                source[37] = y
+                .{ kind: .Word, start: 36, end: 38 }
+            },
+            .Release | .Idle => fail verify.Refused {},
+        }
+        let result = try visceral.instructions.step(mut sut.cursor.state, source, token)
+        if result is .Ok(output) { sut.output = output }
+        else { sut.cursor.failed = true }
+        if sut.swap && sut.output is .Some(i) && i.operands is .Two(x, y) {
+            sut.output = .Some(.{ operands: .Two(y, x), ..i })
+        }
+    }
+}
+
+impl verify.Snapshot<Assembly> for Assembler {
+    fn save(sut: Self) -> Assembly { sut.cursor.clone() }
+    fn restore(mut sut: Self, move saved: Assembly) { sut.cursor = saved; sut.output = .None }
+}
+
+priv fn category(t: visceral.instructions.Token) -> Operand {
+    match t.kind {
+        .Name => .Name, .Number => .Number, .Bytes => .Bytes, .TextArray => .TextArray,
+        .Word => .Empty, // The separate exact span check rejects any buffered Word.
+    }
+}
+
+priv fn project_assembly(c: Assembly) -> Dispatch {
+    let p = Pending { font: c.state.font, in_text: c.state.in_text }
+    if c.state.operands is .One(a) { p.first = category(a) }
+    if c.state.operands is .Two(a, b) { p.first = category(a); p.second = category(b) }
+    Dispatch { now: p, failed: c.failed, complete: c.complete }
+}
+
+priv fn expected_args(p: Pending) -> visceral.instructions.Operands {
+    let .Some(first) = value_token(p.first, 0) else { return .Empty }
+    let .Some(second) = value_token(p.second, 1) else { return .One(first) }
+    .Two(first, second)
+}
+
+priv fn matches_instruction(s: Dispatch, a: Token, sut: Assembler) -> bool {
+    let .Some(t) = verify.Model.step(Operators {}, s, a) else { return false }
+    if sut.cursor.state.operands != expected_args(t.now) { return false }
+    let op: visceral.instructions.Operator = match t.emitted {
+        .None => return sut.output is .None,
+        .Begin => .BT, .End => .ET, .Font => .Tf, .Position => .Td, .Text => .Tj, .Adjusted => .TJ,
+    }
+    sut.output == .Some(.{ operator: op, word: .{ kind: .Word, start: 36, end: 38 },
+                          operands: expected_args(s.now) })
+}
+
+@tag("verification")
+test "refinement instructions" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<InstructionDomain, Dispatch, Token>(InstructionDomain {})
+        let walk = sp.try_explore(name: "instructions", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = Assembler {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "instructions" },
+                                      project_assembly, matches_instruction)
+        witness("instructions", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 170 && edges == 1178
+            std.sys.Stdio.eprintln("REFINEMENT instructions states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = Assembler { swap: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "swap-operands" },
+                                    project_assembly, matches_instruction)
+        witness("swap-operands", bad)
+        verify.breaks("swap-operands", bad, op: .Some("assemble"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("swap-operands")
+            let trace: Vec<Token> = [.Value(.Name), .Value(.Number), .Word('T', 'f')]
+            assert steps == trace && stutters.len() == 0
+        } else { assert false }
+    }
+}

@@ -1,18 +1,16 @@
 namespace visceral.playground
 
-// A numeric example needs no string or array decoder. Each record holds
-// an operand count and the range from the first operand through the word.
+// Validate the complete text object before returning any ranges. Each
+// record holds the operand count and the span through the operator word.
 @export("groupSpans")
 pub fn group_spans(input: [u8], mut output: [u8]) -> u32 {
     if input.len() > 255 { return 0 }
-    let at = 0u64
+    let scratch = Vec.filled(input.len(), 0u8)
+    let result = visceral.pipeline.decoded(input, mut scratch)
+    let .Ok(steps) = result else { return 0 }
     let used = 0u64
-    let scratch = [0u8]
-    let options = visceral.pipeline.Options { max_operands: 2 }
-    while true {
-        let next = try visceral.pipeline.next_group(input, mut at, mut scratch, visceral.content.Pending {}, options)
-        let .Ok(value) = next else { return 0 }
-        let .Some(g) = value else { break }
+    for step in steps {
+        let g = step.group
         if used + 3 > output.len() { return 0 }
         output[used] = g.operands.len().to_u8()
         output[used + 1] = if g.operands.is_empty() { g.word.start.to_u8() }

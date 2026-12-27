@@ -1,0 +1,40 @@
+namespace visceral.instructions
+
+// Each operand shape and scope admits exactly one keyword. Vary its
+// location, length and spelling, including bytes outside the ASCII range.
+test "instructions match complete words and preserve operand ranges" (seed: u64, mut t: std.Tape) {
+    let index = t.pick(6)
+    let ops = [Operator.BT, .ET, .Tf, .Td, .Tj, .TJ]
+    let words = ["BT", "ET", "Tf", "Td", "Tj", "TJ"]
+    let source = std.bytes.of_str("/F 1 2 () [] ")
+    let state = State { in_text: index != 0, font: index >= 4 }
+    let args: Operands = match index {
+        2 => .Two(at(.Name, 0, 2), at(.Number, 3, 4)),
+        3 => .Two(at(.Number, 3, 4), at(.Number, 5, 6)),
+        4 => .One(at(.Bytes, 7, 9)),
+        5 => .One(at(.TextArray, 10, 12)),
+        _ => .Empty,
+    }
+    if args is .One(a) { assert step(mut state, source, a)? == .None }
+    if args is .Two(a, b) {
+        assert step(mut state, source, a)? == .None
+        assert step(mut state, source, b)? == .None
+    }
+    let before = state
+    for _ in 0u64..t.pick(65) { source.push(' ') }
+    let start = source.len()
+    let word = words[index]
+    let length = if t.pick(2) == 0 { 2u64 } else { t.pick(16) }
+    for i in 0u64..length {
+        source.push(if i < 2 && t.pick(3) != 0 { word.byte(i) } else { t.pick(256).to_u8() })
+    }
+    let token = at(.Word, start, source.len())
+    source.push(t.pick(256).to_u8())
+    let result = try step(mut state, source, token)
+    if std.bytes.cmp(source[start..token.end], word) == .Equal {
+        assert result == .Ok(.Some(.{ operator: ops[index], word: token, operands: args }))
+        assert state.operands == .Empty
+    } else {
+        assert result.is_err() && state == before
+    }
+}

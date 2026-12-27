@@ -7,12 +7,15 @@
 [![CI](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml/badge.svg)](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml)
 · [Compare your PDF](https://visceral-playground.vercel.app/#compare) · [Playground guide](playground/README.md)
 
-Visceral can [classify a byte](src/byte_class.blood) and [scan decoded page content](src/boundaries.blood)
-for regular words and delimiters. It can [read a PDF number](docs/specification.md#numeric-objects)
-from a word and [split simple instructions into tokens](docs/specification.md#plain-tokens).
+Visceral [scans decoded page content](src/boundaries.blood) and reads [numbers](docs/specification.md#numeric-objects),
+[names](docs/specification.md#name-objects), [literal strings](docs/specification.md#literal-strings)
+and [hexadecimal strings](docs/specification.md#hexadecimal-strings).
 The [content tokenizer](docs/specification.md#content-tokens) returns one typed token at a time.
-The [content pipeline](docs/specification.md#content-pipeline) groups typed operands and dispatches
-each word to a supplied operator reader. Run the isolated integration to try both synthetic PDFs.
+Use `visceral.content.Objects {}` to read names and strings. A [simpler tokenizer](docs/specification.md#plain-tokens) drives the playground race.
+
+Given a resolved stream offset, length and filter, the [content pipeline](docs/specification.md#content-pipeline)
+reads unfiltered or Flate data and returns [typed text instructions](docs/specification.md#text-instructions)
+with byte ranges and ordered [`TJ` adjustments](docs/specification.md#tj-arrays).
 
 ## Try two percent signs
 
@@ -25,8 +28,8 @@ BT/F1 18 Tf% choose a font
 ```
 
 The slash ends `BT` even without a space. The first `%` starts a comment that disappears at the line break.
-The second belongs to the text. At `(`, the scanner hands control to the caller, which steps over this
-[known string](docs/specification.md#token-boundaries-and-comments). General string decoding is still ahead.
+The second belongs to the text. At `(`, the caller passes the opening offset to the
+[literal string reader](docs/specification.md#literal-strings). It returns `50% off` as bytes and the offset just after `)`.
 
 ## Try a decimal point
 
@@ -38,6 +41,7 @@ shows the actual [scanner spans and numeric values](examples/numbers.blood) from
 
 These instructions come from [a 624-byte PDF](fixtures/synthetic/hello.pdf).
 [Its compressed twin](fixtures/synthetic/hello-flate.pdf) contains exactly the same drawing commands.
+The [bounded stream reader](docs/specification.md#bounded-streams) decodes either one given the stream offset, resolved length, filter and output limit.
 
 ```text
 BT
@@ -74,14 +78,14 @@ make ci PYTHON=.venv/bin/python
 
 | Check | What passing means |
 | --- | --- |
-| `make test` | Blood checks, lint, all 256 byte classifications, token boundaries, plain and content tokens, operand groups, numeric values and errors, both walkthroughs, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
-| `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges, plain tokens, content progress and scratch bounds, generated operand groups, numeric values and decoder limits. |
+| `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
+| `make fuzz` | Runs the exhaustive Flate check and 1,000 generated cases per fuzz test for scanning, tokenization, byte readers, numbers, arrays, operand grouping, instructions and streams. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
 | `make reference` | Checks 19 examples, both PDFs, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Nine finite models satisfy their properties. The classifiers, scanner step, plain token transitions, bounded content dispatch and operand grouping match their models. The number reader agrees with its model on 9,331 short tokens. Independent checks cover termination, 14,928 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks twelve finite models and twelve implementation refinements. Independent checks cover termination, 40,283 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, token boundaries, plain and content tokens, operand grouping, number reading and the Blood zlib decoder. Whole-parser timings are pending. |
+| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, bounded streams, the content pipeline and zlib. Whole-parser timings are pending. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.

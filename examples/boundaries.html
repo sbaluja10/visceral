@@ -69,7 +69,7 @@ const lessons = [
   ["A slash is enough", "BT ends just before the slash. Blood hands / to the next reader as a delimiter, then finds F1. No space is needed.", 3],
   ["The first % ends Tf", "Blood keeps 18 and Tf as separate words. At byte 11 the first percent sign ends Tf and starts a comment.", 5],
   ["The note disappears", "Blood skips % choose a font. The carriage return and line feed together end the line. Scanning resumes at byte 28.", 5],
-  ["The second % stays", "Blood hands over the opening parenthesis. The sample caller reads through the closing one, keeping 50% off intact.", 6],
+  ["The second % stays", "Blood hands over the opening parenthesis. The literal reader decodes through the closing one, keeping 50% off intact.", 6],
   ["Back to the scanner", "Blood picks up Tj and ET. The note is gone, the text still says 50% off, and every range points into the original bytes.", 8],
 ];
 let index = 0, timer;
@@ -118,7 +118,7 @@ function draw() {
     $("output").append(chip);
   }
   $("note").textContent = index >= 4
-    ? `The caller handles bytes ${marks[5].end}→${literalEnd} of this known string. Blood resumes after the closing parenthesis.`
+    ? `The literal reader consumes bytes ${marks[5].end}→${literalEnd} after the opener. Blood resumes after the closing parenthesis.`
     : "Dashed outlines mark delimiters. Byte ranges start at zero and exclude the end.";
 }
 function move(to, playing = false) {

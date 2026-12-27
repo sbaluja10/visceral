@@ -22,3 +22,117 @@ test "literal example · unescaped CRLF emits one LF" {
     assert state.now.mode == .Closed
     assert std.bytes.cmp(output, b"X\nY") == .Equal
 }
+
+test "literal reader normalizes CRLF" {
+    let output = Vec.filled(4, 0u8)
+    let result = try visceral.literals.read(b"(X\r\nY)", 0, mut output)
+    std.test.assert_eq("expected one LF in X CR LF Y, got $result and $output",
+                       result, .Ok(.{ end: 6, written: 3 }))
+    assert std.bytes.cmp(output[0..3], b"X\nY") == .Equal
+}
+
+priv fn literal(input: [u8], expected: [u8], end: u64) needs { std.test.Asserts } {
+    let out = Vec.filled(expected.len() + 2, 204u8)
+    let got = try visceral.literals.read(input, 0, mut out[1..expected.len() + 1])
+    std.test.assert_eq("literal end $end, got $got", got, .Ok(.{ end, written: expected.len() }))
+    assert std.bytes.cmp(out[1..expected.len() + 1], expected) == .Equal
+    assert out[0] == 204 && out[expected.len() + 1] == 204
+}
+
+test "literal reader · hand-written §7.3.4.2 streams" {
+    literal(b"(ET) Tj", b"ET", 4)
+    literal(b"(a(b)c) Tj", b"a(b)c", 7)
+    literal(b"(\\(\\)\\\\) Tj", b"()\\", 8)
+    literal(b"(\\101\\\r\nB) Tj", b"AB", 10)
+    literal(b"(X\r\nY) Tj", b"X\nY", 6)
+}
+
+test "literal reader · Table 3, unknown escapes and raw binary" {
+    literal(b"())", b"", 2)
+    literal(b"(\\n\\r\\t\\b\\f)", b"\n\r\t\x08\x0c", 12)
+    literal(b"(\\q\\8\\9\\\x00\\\xff)", b"q89\x00\xff", 12)
+    literal(b"(\x00%[]\x80\xff)", b"\x00%[]\x80\xff", 8)
+    literal(b"(\r\\n)", b"\n\n", 5)
+    literal(b"(\rX\n\r\r\n)", b"\nX\n\n\n", 8)
+    literal(b"(\\\rX\\\n\\\r\n)", b"X", 10)
+    literal(b"(\\r\n\\015\n)", b"\r\n\r\n", 10)
+    for b in 0u8..=255u8 {
+        if b == '(' || b == ')' || b == '\\' { continue }
+        let expected = if b == '\r' { 10u8 } else { b }
+        literal(['(', b, ')'], [expected], 3)
+    }
+}
+
+test "literal reader · octal stops at three digits and reprocesses non-digits" {
+    literal(b"(\\0053\\053\\53)", b"\x053++", 14)
+    literal(b"(\\18\\779\\7)", b"\x018?9\x07", 11)
+    literal(b"(\\0(\\12)\\1\\n)", b"\x00(\n)\x01\n", 13)
+    literal(b"(\\7\r\n\\77)", b"\x07\n?", 9)
+    for value in 0u64..512u64 {
+        let a = '0' + (value / 64).to_u8()
+        let b = '0' + ((value / 8) % 8).to_u8()
+        let c = '0' + (value % 8).to_u8()
+        literal(['(', '\\', a, b, c, ')'], [(value % 256).to_u8()], 6)
+    }
+}
+
+test "literal reader · only a matching close succeeds" {
+    let out = Vec.filled(16, 99u8)
+    let missing = try visceral.literals.read(b"", 0, mut out)
+    assert missing == .Err(.Malformed) && out[0] == 99
+    for start in [0u64, 1u64, 4u64, std.u64.MAX] {
+        let result = try visceral.literals.read(b"  ()", start, mut out)
+        assert result == .Err(.Malformed)
+    }
+    for text in ["(", "(a", "(a\\", "(a\\)", "(a\\0", "(a\\01", "(a\\101",
+                 "(a\r", "(a\\\r\n", "(a(b)", "(a\\\\"] {
+        let result = try visceral.literals.read(text, 0, mut out)
+        assert result == .Err(.Unfinished)
+        if text.len() > 1 { assert out[0] == 0 }
+    }
+    for n in 0u64..3u64 {
+        let buffer = Vec.filled(5, 99u8)
+        let result = try visceral.literals.read(b"(A\\7!)", 0, mut buffer[1..1 + n])
+        assert result == .Err(.OutputTooSmall)
+        assert buffer[0] == 99 && buffer[1 + n] == 99
+        for i in 1u64..1 + n { assert buffer[i] == 0 }
+    }
+    let short = try visceral.literals.read(b"(X", 0, mut out[0..0])
+    assert short == .Err(.OutputTooSmall)
+}
+
+test "literal reader · deep input uses a counter" {
+    let input = Vec.filled(4096, 40u8)
+    for _ in 0u64..4096u64 { input.push(')') }
+    literal(input, input[1..8191], 8192)
+    let state = visceral.literals.State { depth: std.u64.MAX }
+    assert visceral.literals.step(mut state, .Some('(')) == visceral.literals.Emission {}
+    assert state.mode == .TooDeep && state.depth == std.u64.MAX
+}
+
+priv fn feed(mut state: visceral.literals.State, chunk: [u8], mut bytes: Vec<u8>) {
+    for b in chunk {
+        let out = visceral.literals.step(mut state, .Some(b))
+        if out.prefix is .Some(p) { bytes.push(p) }
+        if out.byte is .Some(c) { bytes.push(c) }
+    }
+}
+
+test "literal reader · resume after every split, including CRLF and octal prefixes" {
+    let body = b"X\r\nY\\\r\n(\\777\\12Z)\\)\\7)"
+    for split in 0u64..=body.len() {
+        let state = visceral.literals.State {}
+        let bytes: Vec<u8> = []
+        feed(mut state, body[0..split], mut bytes)
+        if split < body.len() {
+            let early = state
+            assert visceral.literals.step(mut early, .None) == visceral.literals.Emission {}
+            assert early.mode == .Unfinished
+        }
+        feed(mut state, body[split..body.len()], mut bytes)
+        assert state.mode == .Closed && state.depth == 0
+        assert std.bytes.cmp(bytes, b"X\nY(\xff\nZ))\x07") == .Equal
+        assert visceral.literals.step(mut state, .None) == visceral.literals.Emission {}
+        assert state.mode == .Closed
+    }
+}

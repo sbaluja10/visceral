@@ -21,9 +21,12 @@ GRAPHS = {
     "pipeline": (1995, 2775),
     "literal": (4730, 9005),
     "numbers": (9447, 18777),
+    "names": (14916, 28958),
+    "hex-strings": (11369, 22680),
     "operators": (1176, 2184),
     "progress": (22, 38),
     "streams": (942, 1548),
+    "tj-arrays": (937, 1872),
 }
 REFINEMENTS = {
     "byte-classes": (1, 256),
@@ -32,13 +35,23 @@ REFINEMENTS = {
     "content": (1168, 1638),
     "pipeline": (1995, 2775),
     "numbers": (1, 9331),
+    "literal-step": (230, 4505),
+    "names": (1, 14043),
+    "hex-strings": (1, 11312),
+    "streams": (1, 576),
+    "instructions": (170, 1178),
+    "tj-arrays": (1, 936),
 }
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
+    "drop-adjustment", "skip-bracket",
     "split-dictionary", "reverse-dictionary", "drop-first", "reverse-operands",
-    "number-prefix", "lose-real-zero", "integer-for-real",
+    "number-prefix", "lose-real-zero", "integer-for-real", "repeat-lf",
+    "unchecked-flush", "extra-flate-byte", "swap-operands",
+    "accept-name-nul", "consume-name-slash",
+    "hex-left-pad", "hex-overread",
 }
 
 

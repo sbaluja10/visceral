@@ -1,0 +1,42 @@
+namespace visceral.playground
+
+// Walkthrough only. Replace scan_plain marks with emitted token offsets
+// in operand order, then the keyword offset and 255 for each instruction.
+// Each token provides at least one byte and every keyword provides two,
+// so the output never overtakes the unread marks.
+@export("assemble")
+pub fn assemble(input: [u8], mut marks: [u8]) -> u32 {
+    if input.len() > 255 || marks.len() != input.len() { return 0 }
+    let state = visceral.instructions.State {}
+    let end = 0u64
+    let written = 0u64
+    while end < input.len() {
+        let start = end
+        end = start + 1
+        let kind: visceral.instructions.Kind = match marks[start] {
+            ' ' => continue,
+            'w' => .Word, 'n' => .Name, 'i' => .Number, 's' => .Bytes,
+            _ => return 0,
+        }
+        while end < input.len() && marks[end] == '+' { end = end + 1 }
+        let result = try visceral.instructions.step(mut state, input, .{ kind, start, end })
+        let .Ok(output) = result else { return 0 }
+        let .Some(i) = output else { continue }
+        match i.operands {
+            .Empty => {},
+            .One(a) => {
+                marks[written] = a.start.to_u8()
+                written = written + 1
+            },
+            .Two(a, b) => {
+                marks[written] = a.start.to_u8()
+                marks[written + 1] = b.start.to_u8()
+                written = written + 2
+            },
+        }
+        marks[written] = i.word.start.to_u8()
+        marks[written + 1] = 255
+        written = written + 2
+    }
+    if visceral.instructions.complete(state) { written.to_u32() } else { 0 }
+}

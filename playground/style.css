@@ -75,6 +75,10 @@ textarea::selection { background: #ffe2bd }
 #contentTokens small { font: 12px/1.6 system-ui; color: var(--muted) }
 #contentTokens [aria-pressed=true] { border-color: currentColor; color: var(--red) }
 #sourceNote { padding: 9px 18px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line) }
+#hexResult { padding: 12px 18px; border-top: 1px solid var(--line); font-size: 13px }
+#hexSpan { margin-left: 8px; color: var(--muted) }
+#hexBytes { display: block; margin: 6px 0; font: 600 15px/1.5 var(--mono); max-height: 7.5em; overflow: auto }
+.cell.hex-source { border-bottom: 3px solid var(--color) }
 #file, #empty, #noByte { padding: 22px; overflow-wrap: anywhere }
 #file p { font-size: 13px; margin: 6px 0 14px }
 #length { font: 12px var(--mono) }
@@ -93,6 +97,10 @@ textarea::selection { background: #ffe2bd }
 .cell:hover { border-color: currentColor }
 .cell[aria-pressed=true] { color: white; background: var(--color); border-color: var(--color); box-shadow: 0 0 0 2px white, 0 0 0 3.5px var(--color) }
 .cell[aria-pressed=true] small { color: white }
+.cell.inLiteral { border-bottom: 3px solid var(--red) }
+#literal { padding: 16px 20px; border-top: 1px solid var(--line) }
+#literal p { margin: 6px 0; color: var(--muted) }
+#literalBytes { font: 14px/1.6 var(--mono) }
 #pages { border-top: 1px solid var(--line); justify-content: space-between; padding: 11px 16px; flex-wrap: wrap; font-size: 12px }
 #pages button, #file button { font-size: 12px; height: 30px; padding: 0 9px }
 #offset { width: 87px; border: 1px solid var(--line); border-radius: 5px; padding: 5px; font-family: var(--mono) }
@@ -194,6 +202,9 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
 .space .marker { left: 39.5%; width: 2.6%; background: #ffc5519c; border-bottom: 2px solid #cf8129; border-radius: 0 }
 .stream { flex-grow: 1; background: #222329; padding: 22px 0; color: #fbf9f6 }
 .streamHeader { display: flex; justify-content: space-between; align-items: center; color: #c6c5ce; font-size: 13px; padding: 0 26px 15px }
+#sources { margin: 12px 6% 0; border-top: 1px solid #44454d; color: #d7d6dd; padding: 8px 0 0 }
+#sources p { color: inherit }
+#sources button { white-space: normal; text-align: left; padding: 6px 0; color: #8ee1c6; text-decoration: underline; text-underline-offset: 3px }
 #byteCount { font: 12px var(--mono); color: #acaab2 }
 #code { font: 16px/2.23 var(--mono); white-space: pre }
 .codeLine { border-left: 3px solid transparent }

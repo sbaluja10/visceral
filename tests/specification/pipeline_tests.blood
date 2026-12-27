@@ -4,7 +4,6 @@ test "pipeline groups adjacent moves without carrying operands" {
     let input = b"BT 12 -.5 Td%up\r3 4 Td ET"
     let at = 0u64
     let scratch: Vec<u8> = []
-    let options = Options { max_operands: 2 }
     let want: Vec<Group> = [
         .{ operands: [], word: .{ start: 0, end: 2 } },
         .{ operands: [
@@ -19,50 +18,20 @@ test "pipeline groups adjacent moves without carrying operands" {
     ]
     for group in move want {
         let end = group.word.end
-        let actual = try next_group(input, mut at, mut scratch, visceral.content.Pending {}, options)
+        let actual = try next_group(input, mut at, mut scratch, 2)
         std.test.assert_eq("expected $group, got $actual", actual, .Ok(.Some(group)))
         assert at == end
     }
     for _ in 0..2 {
-        assert next_group(input, mut at, mut scratch, visceral.content.Pending {}, options)? is .None
+        assert next_group(input, mut at, mut scratch, 2)? is .None
         assert at == 25
     }
-}
-
-// Observe dispatch, refusal and EOF without reproducing operator semantics.
-@derive(Copy)
-priv struct Trace { count: u64 = 0, stop: u64, expected: u64 }
-
-impl Operators<u64, u64> for Trace {
-    fn accept(mut state: Self, _input: [u8], group: Group) -> Result<u64, u64> {
-        if state.count == state.stop { return .Err(group.operands.len()) }
-        state.count = state.count + 1
-        .Ok(state.count)
-    }
-    fn complete(state: Self) -> bool { state.expected == state.count }
-}
-
-priv fn trace(input: [u8], stop: u64, expected: u64) -> Result<Vec<Instruction<u64>>, Failure<u64>> {
-    let scratch: Vec<u8> = []
-    read(input, mut scratch, visceral.content.Pending {}, Options { max_operands: 2 }, Trace { stop, expected })
-}
-
-test "pipeline dispatch fails closed and checks complete after trivia" {
-    let result = trace("BT 4 5 Td ET%done", 3, 3)
-    let .Ok(steps) = result else { assert false; return }
-    assert steps.len() == 3 && steps[0].operator == 1 && steps[2].operator == 3
-    assert steps[1].operator == 2 && steps[1].group.operands.len() == 2
-    assert steps[1].group.word == Span { start: 7, end: 9 }
-    assert trace("BT 4 5 XX (", 1, 1) == .Err(.Operator(.{ start: 7, end: 9 }, 2))
-    assert trace("BT%end", 1, 2) == .Err(.Incomplete(6))
-    assert trace("BT 5 ", 1, 1) == .Err(.Syntax(.{ at: 5, reason: .MissingOperator }))
-    assert trace("% end", 0, 0) == .Ok([])
 }
 
 priv fn stopped(input: [u8], start: u64, where: u64, reason: Reason) needs { std.test.Asserts } {
     let at = start
     let scratch: Vec<u8> = []
-    let result = try next_group(input, mut at, mut scratch, visceral.content.Pending {}, .{ max_operands: 2 })
+    let result = try next_group(input, mut at, mut scratch, 2)
     assert result == .Err(.{ at: where, reason }) && at == start
 }
 
@@ -70,11 +39,11 @@ test "pipeline leaves cursor at prior group on failure" {
     stopped("q 1 2 3 TT", 1, 6, .TooManyOperands)
     stopped("7 7 %\r] ", 0, 6, .UnsupportedOperand)
     stopped("q 1%end", 1, 7, .MissingOperator)
-    stopped("q 1 /F", 1, 4, .Token(.Reader(.Name, .Unavailable)))
+    stopped("q 1 /F", 1, 4, .Token(.Reader(.Name, .OutputTooSmall)))
     stopped("q BI", 1, 2, .Token(.InlineImage))
     stopped("q 1 7x", 1, 4, .Token(.Number(.Malformed)))
     stopped("", std.u64.MAX, std.u64.MAX, .Token(.InvalidCursor))
-    for value in ["true", "false", "null", "[", "]", "<<", ">>"] {
+    for value in ["true", "false", "null", "]", "<<", ">>"] {
         stopped("q $value", 1, 2, .UnsupportedOperand)
     }
 }
@@ -91,4 +60,36 @@ test "pipeline checks array handoff before advancing over a closing bracket" {
     for span in [Span { start: 0, end: 2 }, Span { start: 2, end: 2 }, Span { start: 3, end: 5 }] {
         assert !valid_array(input, 1, 5, [Element { source: span, item: .Adjustment(.Integer(1)) }])
     }
+}
+
+test "pipeline array commits one operand or preserves the group cursor" {
+    let input = b"BT [(A)-2<42>]TJ ET"
+    let at = 2u64
+    let scratch = [0u8, 0u8]
+    let small = try next_group(input, mut at, mut scratch[..1], 2)
+    assert small == .Err(.{ at: 3, reason: .Array(.OutputTooSmall) }) && at == 2
+    let .Some(g) = next_group(input, mut at, mut scratch, 2)? else { assert false; return }
+    assert g.operands.len() == 1 && g.operands[0].source == Span { start: 3, end: 14 }
+    assert g.word == Span { start: 14, end: 16 } && at == 16
+    let .TextArray(items) = g.operands[0].value else { assert false; return }
+    assert items.len() == 3 && items[0].item == .String([65]) && items[2].item == .String([66])
+    assert items[1].item == .Adjustment(.Integer(-2))
+    stopped("BT [<xx>]", 2, 3, .Array(.Malformed))
+    stopped("BT [1", 2, 3, .Array(.Unfinished))
+    stopped("7 [", 0, 2, .Array(.Unfinished))
+    stopped("7 7 [", 0, 4, .TooManyOperands)
+    stopped("7 7 ]", 0, 4, .UnsupportedOperand)
+    let zero = 0u64
+    let limited = try next_group("[", mut zero, mut scratch, 0)
+    assert limited == .Err(.{ at: 0, reason: .TooManyOperands }) && zero == 0
+}
+
+test "pipeline rejects a whole group without leaving a pending operand" {
+    let input = b"10 20 XX"
+    let state = visceral.instructions.State { in_text: true }
+    let at = 0u64
+    let scratch: Vec<u8> = []
+    let .Some(group) = next_group(input, mut at, mut scratch, 2)? else { assert false; return }
+    assert accept(mut state, input, group) == .Err(.Unsupported)
+    std.test.assert_eq("rejected group left state $state", state, visceral.instructions.State { in_text: true })
 }

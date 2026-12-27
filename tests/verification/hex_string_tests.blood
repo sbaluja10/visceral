@@ -1,0 +1,151 @@
+namespace visceral.proofs
+
+// §7.3.4.3. Each call starts at offset 1. Include both EOF and a supplied
+// close followed by junk, even when the body has an earlier close.
+@derive(Eq, Show)
+pub enum HexAction { Read(str, u64), Release, Idle }
+
+priv fn hex_bodies(prefix: str, mut out: Vec<HexAction>) {
+    for capacity in 0u64..=2u64 {
+        out.push(.Read("P<$prefix", capacity))
+        out.push(.Read("P<${prefix}>Q", capacity))
+    }
+    if prefix.len() == 3 { return }
+    for part in ["a", "F", "0", " ", "\x00", "\t", "\n", "\x0c", "\r", "<", ">", "%"] {
+        hex_bodies("$prefix$part", mut out)
+    }
+}
+
+priv fn hex_calls(mut out: Vec<HexAction>) {
+    out.push(.Read("P", 2))
+    out.push(.Read("P <>", 2))
+    hex_bodies("", mut out)
+}
+
+@derive(Eq, Hash)
+pub enum HexValue { Bad, Dictionary, Open, Short, Bytes(u64, Vec<u8>) }
+
+@derive(Eq, Hash)
+pub enum HexState { Ready, Read(str, u64, HexValue), Done(HexValue) }
+
+@derive(Copy)
+pub struct HexStrings { pub pad_left: bool = false }
+
+// Isolate the first bracketed body, strip whitespace and pair the digits.
+priv fn hex_value(source: str, capacity: u64, pad_left: bool) -> HexValue {
+    if !source.starts_with("P<") { return .Bad }
+    if source.starts_with("P<<") { return .Dictionary }
+    let end = source.find(">") ?? source.len()
+    let digits: Vec<u8> = []
+    for i in 2u64..end {
+        match source.byte(i) {
+            '0' => digits.push(0),
+            'a' => digits.push(10),
+            'F' => digits.push(15),
+            0 | 9 | 10 | 12 | 13 | 32 => {},
+            _ => return .Bad,
+        }
+    }
+    if end == source.len() { return .Open }
+    if digits.len() % 2 == 1 {
+        if pad_left {
+            let last = digits.pop() ?? 0
+            digits.push(0)
+            digits.push(last)
+        } else { digits.push(0) }
+    }
+    if digits.len() / 2 > capacity { return .Short }
+    let bytes: Vec<u8> = []
+    for i in 0u64..digits.len() / 2 {
+        bytes.push(16 * digits[2 * i] + digits[2 * i + 1])
+    }
+    .Bytes(end + 1, bytes)
+}
+
+impl verify.Model<HexState, HexAction> for HexStrings {
+    fn init(_m: Self, mut out: Vec<HexState>) { out.push(.Ready) }
+
+    fn actions(_m: Self, s: HexState, mut out: Vec<HexAction>) {
+        match s {
+            .Ready => hex_calls(mut out),
+            .Read(_, _, _) => out.push(.Release),
+            .Done(_) => out.push(.Idle),
+        }
+    }
+
+    fn step(m: Self, s: HexState, a: HexAction) -> Option<HexState> {
+        match a {
+            .Read(source, cap) => .Some(.Read(source.clone(), cap, hex_value(source, cap, m.pad_left))),
+            .Release => {
+                let .Read(_, _, value) = s else { return .None }
+                .Some(.Done(value.clone()))
+            },
+            .Idle => .Some(s.clone()),
+        }
+    }
+
+    // Interpret the body as one base-16 integer. Check the byte sequence
+    // as a base-256 integer and check length separately to retain zeroes.
+    fn check(_m: Self, s: HexState, mut broken: Vec<verify.FailureId>) {
+        let .Read(source, cap, value) = s else { return }
+        if source.len() <= 1 || source.byte(1) != 60 {
+            obligation(value == .Bad, "hex-opener", mut broken)
+            return
+        }
+        let count = 0u64
+        let total = 0u64
+        for i in 2u64..source.len() {
+            let b = source.byte(i)
+            if b == 62 {
+                let size = (count + 1) / 2
+                if size > cap { obligation(value == .Short, "hex-capacity", mut broken) }
+                else if value is .Bytes(end, bytes) {
+                    obligation(end == i + 1 && bytes.len() == size, "hex-span", mut broken)
+                    let actual = 0u64
+                    for byte in bytes { actual = 256 * actual + byte.to_u64() }
+                    if count % 2 == 1 { total = total * 16 }
+                    obligation(actual == total, "hex-place-value", mut broken)
+                } else { obligation(false, "hex-accept", mut broken) }
+                return
+            }
+            if i == 2 && b == 60 {
+                obligation(value == .Dictionary, "hex-dictionary", mut broken)
+                return
+            }
+            if b == 0 || b == 32 || (b >= 9 && b <= 13 && b != 11) { continue }
+            let digit = if b >= 48 && b <= 57 { b - 48 }
+                else if b >= 65 && b <= 70 { b - 55 }
+                else if b >= 97 && b <= 102 { b - 87 }
+                else {
+                    obligation(value == .Bad, "hex-reject", mut broken)
+                    return
+                }
+            total = total * 16 + digit.to_u64()
+            count = count + 1
+        }
+        obligation(value == .Open, "hex-eof", mut broken)
+    }
+}
+
+impl ReleaseRule<HexAction> for HexState {
+    fn valid(s: Self, a: HexAction, next: Option<Self>) -> bool {
+        if a != .Release { return true }
+        if s is .Read(_, _, v) { next == .Some(.Done(v.clone())) } else { false }
+    }
+}
+
+impl verify.Temporal<HexState, HexAction, Goal, Law> for HexStrings {
+    fn holds(_m: Self, _p: Goal, s: HexState) -> bool { s is .Done(_) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model hex strings" {
+    provide { std.sys.Host } {
+        verify_releases<HexStrings, HexState, HexAction>("hex-strings", HexStrings {})
+        assert_mutant<HexStrings, HexState, HexAction>("hex-left-pad",
+            HexStrings { pad_left: true }, "hex-place-value", [.Read("P<a>Q", 1)])
+    }
+}

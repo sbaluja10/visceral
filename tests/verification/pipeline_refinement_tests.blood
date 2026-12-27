@@ -16,8 +16,7 @@ impl verify.Sut<ContentState, ContentAction> for GroupReader {
         let .At(input, at) = sut.state else { fail verify.Refused {} }
         let cursor = at
         let scratch: Vec<u8> = []
-        let result = try visceral.pipeline.next_group(input, mut cursor, mut scratch,
-                                                       visceral.content.Pending {}, .{ max_operands: 2 })
+        let result = try visceral.pipeline.next_group(input, mut cursor, mut scratch, 2)
         if result is .Ok(.Some(g)) {
             if sut.shift && g.operands.len() == 2 {
                 result = .Ok(.Some(.{ operands: [g.operands[1].clone(), g.operands[0].clone()], word: g.word }))

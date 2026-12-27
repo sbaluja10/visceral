@@ -1,7 +1,10 @@
 namespace visceral.tests
 
-priv fn decode_flate(encoded: [u8], limit: u64) -> Result<Vec<u8>, std.compress.deflate.Error> {
-    try std.compress.deflate.inflate_zlib(encoded, max_out: limit)
+priv fn frame(encoded: [u8]) -> Vec<u8> {
+    let input = std.bytes.of_str("stream\n")
+    input.push_bytes(encoded)
+    input.push_bytes(b"\nendstream")
+    input
 }
 
 // A one-byte mutation may still be a valid stream. Any successful decode
@@ -12,9 +15,12 @@ test "FlateDecode mutations stay within budget" (seed: u64, mut t: std.Tape) {
     let i = t.pick(encoded.len())
     encoded[i] = t.pick(256).to_u8()
     let limit = t.pick(65)
-    let valid = match decode_flate(encoded, limit) {
-        .Ok(decoded) => decoded.len() <= limit,
-        .Err(error) => error != .BlockLimit,
+    let valid = match try visceral.streams.read(frame(encoded), 0, 52, .FlateDecode, limit) {
+        .Ok(stream) => stream.decoded.len() <= limit && stream.start == 7 &&
+                       stream.end == 59 && stream.next == 69,
+        .Err(.OutputTooLarge) => true,
+        .Err(.Flate(error)) => error != .BlockLimit,
+        .Err(_) => false,
     }
     assert valid
 }
@@ -31,18 +37,21 @@ test "FlateDecode exhaustive replacements and budgets" {
                 let encoded = visceral.samples.compressed_hello()
                 encoded[i] = replacement.to_u8()
                 rows.push_bytes(encoded)
+                let input = frame(encoded)
                 for limit in 0u64..65u64 {
-                    match decode_flate(encoded, limit) {
-                        .Ok(decoded) => {
-                            assert decoded.len() == 44
+                    match try visceral.streams.read(input, 0, 52, .FlateDecode, limit) {
+                        .Ok(stream) => {
+                            assert stream.start == 7 && stream.end == 59 && stream.next == 69
+                            assert stream.decoded.len() == 44
                             rows.push_byte('D')
-                            rows.push_bytes(decoded)
+                            rows.push_bytes(stream.decoded)
                         },
                         .Err(.OutputTooLarge) => rows.push_byte('L'),
-                        .Err(error) => {
+                        .Err(.Flate(error)) => {
                             assert error != .BlockLimit
                             rows.push_byte('E')
                         },
+                        .Err(_) => assert false,
                     }
                 }
             }

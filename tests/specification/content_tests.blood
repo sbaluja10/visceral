@@ -25,7 +25,7 @@ priv fn expect(input: [u8], examples: Vec<Example>) needs { std.test.Asserts } {
     let storage = Vec.filled(18, 255u8)
     for e in examples {
         let before = at
-        let actual = try next_token(input, mut at, mut storage[1..17], e)
+        let actual = try next_token(input, mut at, mut storage[1..17], Objects {})
         let want = e.token
         std.test.assert_eq("from $before expected $want, got $actual", actual, .Ok(.Some(want)))
         assert before <= want.start && want.start < want.end && at == want.end && at <= input.len()

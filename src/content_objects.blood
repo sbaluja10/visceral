@@ -1,5 +1,7 @@
 namespace visceral.content
 
+/// Dispatch name, literal and hex tokens to the native byte readers.
+@derive(Copy)
 pub struct Objects {}
 
 impl Reader for Objects {
