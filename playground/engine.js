@@ -78,6 +78,22 @@ function buffers(bytes, copies, js) {
   };
 }
 
+// Resolve only the known fixture offsets. Blood validates both keywords,
+// the encoded range and the decoded limit. Reacquire views after inflation.
+function readStream(file, at, length, flate, budget) {
+  const size = 12 + file.length + budget;
+  const p = api.blood_alloc(size, 16) >>> 0;
+  if (!p) throw new Error("Couldn't allocate stream memory.");
+  try {
+    const input = p + 12, output = input + file.length;
+    new Uint8Array(api.memory.buffer, input, file.length).set(file);
+    const count = api.read_stream(input, file.length, at, length, flate, output, budget, p, 3);
+    if (!count) throw new Error("Blood rejected the sample stream.");
+    const [start, end, next] = new Uint32Array(api.memory.buffer, p, 3);
+    return { start, end, next, decoded: new Uint8Array(api.memory.buffer, output, count).slice() };
+  } finally { api.blood_free(p, size); }
+}
+
 function read(bytes, tokens = false) {
   const batch = buffers(bytes, 1, false);
   try {
@@ -130,11 +146,15 @@ self.onmessage = async ({ data }) => {
     if (action === "init") {
       load(data.wasm);
       checkEqual(read(Uint8Array.from({ length: 256 }, (_, i) => i)), reference);
-      const marks = read(bytes, true);
+      const plain = readStream(data.file, 372, 44, 0, bytes.length);
+      const flate = readStream(data.flate, 393, 52, 1, bytes.length);
+      checkEqual(plain.decoded, bytes);
+      checkEqual(flate.decoded, plain.decoded);
+      const marks = read(flate.decoded, true);
       const other = new Uint8Array(bytes.length);
       if (!scanJS(bytes, other, bytes.length)) throw new Error("Reference rejected the example.");
       checkEqual(marks, other);
-      self.postMessage({ action, marks, classes: read(bytes) });
+      self.postMessage({ action, marks, classes: read(flate.decoded), plain, flate });
     } else if (action === "prepare") {
       prepare(data);
     } else if (action === "go") {

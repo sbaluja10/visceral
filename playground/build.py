@@ -78,6 +78,7 @@ def samples():
         "space": encode(inputs["whitespace"] + b"\x0b"),
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
+        "flate": encode((ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()),
     }
 
 

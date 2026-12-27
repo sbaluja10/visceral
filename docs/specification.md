@@ -12,8 +12,8 @@
 | 7.3.4.3 Hex strings | Odd trailing nibble | Outside current models | Pending |
 | 7.3.5 Names | Escaped character in a font name | Only an operand category | Pending |
 | 7.3.6 Arrays | Mixed `TJ` elements | Prevalidated array only | Pending |
-| 7.3.8 Streams | Pinned lengths, filters and encoded bytes in two one-page files | Encoded extent and decoded budget | Pending |
-| 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | Pending |
+| 7.3.8 [Streams](#bounded-streams) | [Two files, binary data, offsets and malformed framing](../tests/specification/stream_tests.blood) | Encoded extent and decoded budget | [576 complete calls](../tests/verification/README.md#stream-refinement) |
+| 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | [Four short zlib members](../tests/verification/stream_refinement_tests.blood), no DEFLATE proof |
 | 7.8.2, 9.3–4 Instructions | Ordered page operators and typed operands | Six operator spellings, ordering, text scope | Pending |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
@@ -97,6 +97,36 @@ The optional [offline Chrome check](../examples/test_numbers.py) runs separately
 
 `Error.Malformed` covers an empty token, missing digits, extra punctuation, embedded whitespace, radix and exponential syntax, and any other invalid byte. Syntax takes precedence over range, including for a very long numeric prefix. `Error.OutOfRange` means the complete spelling is legal but its exact normalised value does not fit. The reader uses linear time and constant extra space. It never rounds, wraps or substitutes zero on underflow.
 
+## Bounded streams
+
+Pass the byte offset of the **s** in a known `stream` keyword, the resolved encoded `/Length`, filter and decoded byte budget to [the reader](../src/streams.blood).
+For object 5 in [hello-flate.pdf](../fixtures/synthetic/hello-flate.pdf) the call is
+
+```blood
+let stream = visceral.streams.read(pdf, 393, 52, .FlateDecode, 44)?
+```
+
+The encoded bytes occupy `[stream.start, stream.end)`, here `[400,452)`. `stream.decoded` owns 44 bytes.
+`stream.next` is 462, just after `endstream`. The caller owns the surrounding syntax, including `endobj`.
+The [unfiltered twin](../fixtures/synthetic/hello.pdf) starts the keyword at 372, stores the same 44 bytes at `[379,423)` and resumes at 433.
+
+Under §§7.3.8.1–2 and Table 5 the opening EOL is LF or CRLF. Only the encoded length locates the end of the data.
+A single optional CR, LF or CRLF may precede the exact closing keyword. The next byte must be PDF whitespace or a delimiter, or the input must end.
+For example, `>>stream\r\n\x00\nendstream\n%X\r\nendstream\nendobj` at offset 2 with length 14 returns
+`000a656e6473747265616d0a2558` from `[10,24)` and resumes at 35. The apparent first marker is data.
+
+| Failure | Meaning |
+| --- | --- |
+| `InvalidStart`, `InvalidEol` | Invalid offset or opening keyword, or missing required line break |
+| `Truncated`, `InvalidEnd` | Declared length exceeds the remaining input, or the marker at that extent is malformed |
+| `UnsupportedFilter` | Caller supplied `.Unsupported` for a filter or parameter combination outside this subset |
+| `OutputTooLarge` | The unfiltered copy or zlib output would exceed the caller's cap, including at finalization |
+| `Flate(error)` | Blood's zlib error, including malformed data, invalid checksum or block limit |
+
+Framing is checked first. Failure returns no bytes or next cursor. Use `.Unfiltered` for raw bytes or `.FlateDecode` for exactly one zlib member with default parameters (§7.4.4).
+The caller must resolve the dictionary, exclude external streams and handle encryption before calling. No reference lookup, predictors or filter chains are implemented.
+The output limit is per call. It bounds the decoded length and does not account for decoder workspace or other objects.
+
 ## Reference checks
 
 The [reference suite](../tests/differential/reference.py) checks 17 streams. Sixteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
@@ -105,7 +135,7 @@ The `numeric-objects` stream is a hand-written synthetic drawing fragment using 
 
 The [ISO table check](../tests/specification/iso_tables.py) reads the published decimal and hexadecimal columns and delimiter glyphs. The reference job compares these columns to the reviewed table values. The Blood job compares the exact data used by both native and VM tests to the same values. Run both with `make iso-tables PYTHON=.venv/bin/python`. The standard stays outside Git and CI artifacts.
 
-The [Flate check](../tests/fuzz/exhaustive.py) compares 52 positions × 256 replacement values × 65 output budgets against Python zlib. This includes replacements equal to the original byte. For valid streams it checks all output bytes and the exact budget error. For damaged streams a decoder may reach the limit before finding the damage. Such an input must still be rejected. This finite check complements the randomized VM test.
+The [Flate check](../tests/fuzz/exhaustive.py) runs the bounded stream reader and compares 52 positions × 256 replacement values × 65 output budgets against Python zlib. This includes replacements equal to the original byte. For valid streams it checks all output bytes and the exact budget error. For damaged streams a decoder may reach the limit before finding the damage. Such an input must still be rejected. This finite check complements the randomized VM test.
 
 ## Adding a concrete case
 

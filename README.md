@@ -36,6 +36,7 @@ shows the actual [scanner spans and numeric values](examples/numbers.blood) from
 
 These instructions come from [a 624-byte PDF](fixtures/synthetic/hello.pdf).
 [Its compressed twin](fixtures/synthetic/hello-flate.pdf) contains exactly the same drawing commands.
+The [bounded stream reader](docs/specification.md#bounded-streams) decodes either one given the stream offset, resolved length, filter and output limit.
 
 ```text
 BT
@@ -73,13 +74,13 @@ make ci PYTHON=.venv/bin/python
 | Check | What passing means |
 | --- | --- |
 | `make test` | Blood checks, lint, all 256 byte classifications, token boundaries, plain tokens, numeric values and errors, both walkthroughs, fixture integrity, zlib tests and the PR review validator's unit tests pass. |
-| `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges, plain tokens, numeric values and decoder limits. |
+| `make fuzz` | Runs the exhaustive Flate check and 1,000 cases each for scanner ranges, plain tokens, numeric values, binary streams and decoder limits. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
 | `make reference` | Checks 17 examples, both PDFs, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Seven finite models satisfy their properties. The classifiers, scanner step and plain token transitions match their models. The number reader agrees with its model on 9,331 short tokens. Independent checks cover termination, 14,928 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Seven finite models satisfy their properties. The classifiers, scanner step and plain token transitions match their models. The number and stream readers agree with their models on 9,331 short tokens and 576 stream calls. Independent checks cover termination, 14,928 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, token boundaries, plain tokens, number reading and the Blood zlib decoder. Whole-parser timings are pending. |
+| `make bench` | Measures byte classification, token boundaries, plain tokens, number reading, bounded streams and the Blood zlib decoder. Whole-parser timings are pending. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.

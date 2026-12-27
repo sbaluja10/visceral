@@ -27,3 +27,19 @@ pub fn tokenize(input: [u8], mut output: [u8], width: u32) -> u32 {
     }
     input.len().to_u32()
 }
+
+// Object 5 in the two walkthrough fixtures. The caller supplies the
+// resolved dictionary, the start of the keyword and the decoded buffer.
+@export("read_stream")
+pub fn read_stream(input: [u8], at: u32, length: u32, flate: u32,
+                   mut decoded: [u8], mut offsets: [u32]) -> u32 {
+    if offsets.len() < 3 || flate > 1 { return 0 }
+    let filter = if flate == 1 { visceral.streams.Filter.FlateDecode } else { visceral.streams.Filter.Unfiltered }
+    let result = try visceral.streams.read(input, at.to_u64(), length.to_u64(), filter, decoded.len())
+    let .Ok(stream) = result else { return 0 }
+    offsets[0] = stream.start.to_u32()
+    offsets[1] = stream.end.to_u32()
+    offsets[2] = stream.next.to_u32()
+    for i in 0u64..stream.decoded.len() { decoded[i] = stream.decoded[i] }
+    stream.decoded.len().to_u32()
+}

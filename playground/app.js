@@ -127,7 +127,7 @@ function handleMessage({ data }) {
   if (data.action === "init") {
     if (data.error) return engineError(data.error);
     try {
-      setupLesson(data.marks, data.classes);
+      setupLesson(data);
     } catch (err) { return engineError(err.message); }
     ready = true;
     $("status").textContent = "Wasm ready";
@@ -278,14 +278,14 @@ function edit() {
   }
 }
 
-function loadSample(id) {
+function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
   const sample = decode(samples[id]);
   $("examples").value = id;
   $("editor").hidden = $("formatSwitch").hidden = false;
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");
-  classify(sample, id === "hello" ? 3 : 0);
+  classify(sample, index);
 }
 
 async function openFile(file) {
@@ -367,6 +367,7 @@ function boot() {
     engine = spawnWorker();
     engine.onmessage = handleMessage;
     engine.onerror = () => engineError();
-    engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello) });
+    engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello),
+      file: decode(samples.file), flate: decode(samples.flate) });
   } catch (err) { engineError(err.message); }
 }

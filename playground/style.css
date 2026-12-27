@@ -188,6 +188,9 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
 .space .marker { left: 39.5%; width: 2.6%; background: #ffc5519c; border-bottom: 2px solid #cf8129; border-radius: 0 }
 .stream { flex-grow: 1; background: #222329; padding: 22px 0; color: #fbf9f6 }
 .streamHeader { display: flex; justify-content: space-between; align-items: center; color: #c6c5ce; font-size: 13px; padding: 0 26px 15px }
+#sources { margin: 12px 6% 0; border-top: 1px solid #44454d; color: #d7d6dd; padding: 8px 0 0 }
+#sources p { color: inherit }
+#sources button { white-space: normal; text-align: left; padding: 6px 0; color: #8ee1c6; text-decoration: underline; text-underline-offset: 3px }
 #byteCount { font: 12px var(--mono); color: #acaab2 }
 #code { font: 16px/2.23 var(--mono); white-space: pre }
 .codeLine { border-left: 3px solid transparent }

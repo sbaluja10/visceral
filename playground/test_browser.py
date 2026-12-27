@@ -131,6 +131,21 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click('[data-view="tour"]')
         expect(self.get("#playText")).to_have_text("Play")
 
+    def test_stream_ranges_link_to_the_original_bytes(self):
+        self.page.click("#sources summary")
+        links = self.get("#sources button")
+        expect(links).to_have_text(["Unfiltered · bytes 379–422 → 44 decoded · next 433",
+                                   "FlateDecode · bytes 400–451 → 44 decoded · next 462"])
+        for index, (sample, start, value) in enumerate([("file", 379, "42"), ("flate", 400, "78")]):
+            links.nth(index).click()
+            expect(self.get("#examples")).to_have_value(sample)
+            expect(self.get("#position")).to_have_text(f"Byte {start}")
+            expect(self.get("#highlight mark")).to_have_text(value)
+            self.page.click('[data-view="tour"]')
+        self.inject_fault("393, 52, 1, bytes.length", "393, 52, 1, bytes.length - 1")
+        expect(self.get("#error")).to_contain_text("Blood rejected the sample stream")
+        expect(self.get("#play")).to_be_disabled()
+
     def test_file_input_and_limits(self):
         self.page.click('[data-view="explore"]')
         self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")

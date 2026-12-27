@@ -13,7 +13,7 @@ The builder also checks for the linker bundled with Rust when `rustc` is availab
 The first build also uses curl to fetch [pdf-lib 1.17.1](https://www.npmjs.com/package/pdf-lib/v/1.17.1).
 The builder checks the npm archive against its pinned SHA-256, caches it under `build/` and embeds
 the library with its MIT license. The browser needs WebAssembly and Web Workers.
-Flate pages use the browser’s DecompressionStream. No server is required.
+The walkthrough uses Blood zlib. Uploaded Flate pages in the race use the browser’s DecompressionStream. No server is required.
 
 ## Walkthrough
 
@@ -21,8 +21,12 @@ Pause or step through the 44 bytes behind the greeting in [hello.pdf](../fixture
 The slash in `/F1` starts a name. The space in `(Hello, Blood!)` belongs to the same string.
 The [Blood scanner](../src/plain.blood) produces ten tokens. Each highlighted piece comes from its actual byte marks.
 
-The [builder](build.py) selects bytes 379 through 422 of the known, uncompressed fixture and checks them against the example.
-The page preview is a pre-rendered detail from that file. The [lesson](tour.js) explains the meanings of its five commands.
+Expand **Inspect the two source streams** below the instructions. Select a range to open the raw file at its first encoded byte.
+The [worker](engine.js) supplies known object 5 offsets and dictionary values from both samples to the [Blood reader](../src/streams.blood).
+It verifies that the 44 unfiltered bytes and 52 compressed bytes decode to the same 44-byte greeting.
+The lesson uses the Flate result. Encoded ranges and next cursors come from Blood. The [web bridge](bridge/web.blood)
+is specific to these nonempty samples and treats zero output as a failed read. The native API also accepts empty results.
+The page preview is a pre-rendered detail from hello.pdf. The [lesson](tour.js) explains the meanings of its five commands.
 Visceral currently handles the [restricted token grammar](../docs/specification.md#plain-tokens). Locating page streams in arbitrary files,
 interpreting operators and rendering pages are outside this implementation. The lesson stops on an unexpected token sequence.
 

@@ -1,13 +1,12 @@
 // The headings explain this particular fixture. Token boundaries and classes
 // always come from Visceral. No answer list is used to split the stream.
-const stream = decode(samples.hello);
-const sourceText = new TextDecoder().decode(stream);
+let stream, sourceText;
 const types = { w: "Word", n: "Name", i: "Integer", s: "String" };
 const steps = [
   ["The sample", "How a PDF says hello",
     "You see a greeting. Inside the PDF, five instructions tell a viewer how to put it on the page. Press Play to follow the parser.", []],
   ["Inside the file", "Find the instructions",
-    "A PDF stores page instructions in a block called a content stream. We’ve picked out this page’s 44 bytes for Visceral to read.", []],
+    "A PDF stores page instructions in a block called a content stream. Using the length from each dictionary, Visceral decodes the same 44 bytes from both sample files.", []],
   ["Reading bytes", "Where does a word end?",
     "Each letter here takes one byte. Visceral reads B, then T, then a line break. That break separates BT from what comes next.", [0]],
   ["Making tokens", "Two letters, one token",
@@ -48,7 +47,16 @@ function readTokens(marks, text = sourceText) {
   return items;
 }
 
-function setupLesson(marks, classes) {
+function setupLesson({ marks, classes, plain, flate }) {
+  stream = flate.decoded;
+  sourceText = new TextDecoder().decode(stream);
+  for (const [id, name, result] of [["file", "Unfiltered", plain], ["flate", "FlateDecode", flate]]) {
+    const { start, end, next, decoded } = result;
+    const button = element("button", "", name + " · bytes " + start + "–" + (end - 1) +
+      " → " + decoded.length + " decoded · next " + next);
+    button.onclick = () => { show("explore"); loadSample(id, start); };
+    $("sources").append(button);
+  }
   tokenMarks = marks;
   tokens = readTokens(marks);
   byteClasses = classes;

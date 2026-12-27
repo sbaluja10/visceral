@@ -48,6 +48,11 @@
         <div class="stream">
           <div class="streamHeader">Inside the file <span id="byteCount"></span></div>
           <div id="code" aria-label="Page content stream"></div>
+          <details id="sources">
+            <summary>Inspect the two source streams</summary>
+            <p>Blood reads object 5 in each file. Both produce the instructions above.
+              Select a range to inspect its first byte.</p>
+          </details>
         </div>
       </div>
       <div class="lesson">
@@ -149,6 +154,7 @@
             <option value="space">Whitespace traps</option>
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
+            <option value="flate">hello-flate.pdf · raw file</option>
             <option value="custom" disabled>Custom input</option>
           </select>
           <div id="formatSwitch" class="switch" aria-label="Input format" role="group">

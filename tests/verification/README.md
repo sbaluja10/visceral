@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions and a bounded set of number tokens.**
+**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens and complete stream reads.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -33,7 +33,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
-| [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
+| [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
 | **Model totals** | | **17,099** | **34,382** | |
 
 These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
@@ -78,6 +78,24 @@ The [adapter](number_refinement_tests.blood) calls the [real number reader](../.
 `Spec.try_refine_out` compares the result with one model step. It converts ten-thousandths into the expected normalised pair by repeated division, independently of the reader's byte positions. An adapter fault turns exponent-zero reals into integers. The expected failure on `0000.` checks that the kind matters even at zero.
 
 The domain excludes other byte values, longer spellings and all out-of-range values. [Boundary cases](../specification/number_tests.blood) and [fuzzing](../fuzz/number_tests.blood) exercise those separately. A complete token is supplied by the caller. No scanning, integration with operators or termination of arbitrary implementation calls is proved.
+
+## Stream refinement
+
+The [adapter](stream_refinement_tests.blood) checks the [whole call](../../src/streams.blood) on **1 state and 576 transitions**.
+Each offer combines three headers (LF, CRLF, lone CR), six endings (direct, LF, CR, CRLF, two LFs, joined keyword),
+four budgets (0–3) and eight bodies. Four are prefixes of `25 00 0a`. The other four are Python zlib encodings of zero, one, two or four X bytes.
+Every call is legal to offer. A fresh result replaces the last observation. No input or cursor persists across calls.
+The snapshot and successor are always Ready, with zero stutter.
+
+Each expected result replays [the stream model](stream_tests.blood) through the terminal action.
+Unfiltered bytes produce one byte each. A compressed member maps to one opaque encoded unit with all output charged at flush.
+This tests the final cap without assuming the decoder's internal emission schedule. Release has no public effect.
+The check compares typed rejection (framing takes priority), all decoded bytes, both concrete range endpoints and the next cursor.
+An adapter granting an extra byte to Flate fails on a single X at budget zero.
+
+The general model uses arbitrary bursts. The refinement covers only these complete calls and assumes they terminate.
+It proves no property of DEFLATE internals, arbitrary lengths or Wasm. [Exhaustive substitutions](../fuzz/exhaustive.py),
+[binary fuzzing](../fuzz/stream_tests.blood) and [boundary cases](../specification/stream_tests.blood) exercise those byte and length limits separately.
 
 ## Proof rules
 
@@ -161,6 +179,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Font operand leaks | name, number, `Tf` | `consume-all` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |
+| Flush bypasses the decoded budget | length 0, cap 0, LF, flush 1 | `output-cap` |
+| Adapter grants Flate one extra byte | LF, direct marker, one X, cap 0 | `read-stream` / `conform.output` |
 | One extra output byte allowed | length 1, cap 0, LF, read producing 1 | `output-cap` |
 
 For each of the 256 bytes the adapter flips every nonempty subset of the three result bits. All 1,792 incorrect outputs must cause `classify` / `conform.output` on the affected byte. The named percent fault is one of these cases. A separate 100-state lexical walk must stop at the state limit and the liveness check must reject that incomplete graph.
