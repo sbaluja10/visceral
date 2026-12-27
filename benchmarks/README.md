@@ -79,6 +79,36 @@ and decoded byte copies, validation, inheritance, two pages, an indirect array,
 one reused stream and a checksum. Report time per tree or trees per second.
 Setup, object parsing, file access, decoding and whole-document work are excluded.
 
+## Whole-file Wasm classification
+
+Build the full offline playground with `make playground`. Use the
+[browser test environment](../playground/README.md#test-the-page) to run
+`.venv/bin/python playground/benchmark_classify.py`. To compare revisions,
+save each generated HTML file and pass both paths to the same script.
+Use trusted builds with the same compiler, worker interface and JS reference.
+Repeat in reverse order on a quiet device.
+
+The [driver](../playground/benchmark_classify.py) calls the embedded `classify`
+export on 1 MiB + 13 bytes of cycling byte values, repeated ASCII syntax and
+seeded binary data. Each call produces one mark per byte. After a correctness
+check and 16 warmup calls per workload, it measures 21 batches of eight calls.
+The median and nearest-rank p95 are per-call times from the batch averages.
+Decimal MB/s counts input once. Timing includes calls and accumulating return
+counts. Allocation, setup and checks against the JS classifier are outside it.
+This isolates one worker without a competing race lane or page processing.
+
+`make test-playground` runs the same checks without benchmark batches or a
+speed threshold. It covers short output, input preservation, output guards,
+short inputs and all 16 tail lengths above a 64 KiB block. Correct output
+alone cannot detect lost vectorization. With Blood 0.0.25, inspect the
+release `classify` loop for vector loads, comparisons and stores alongside
+the timings. For example, with LLVM's Wasm disassembler on macOS, run
+
+```sh
+python3 -c 'from pathlib import Path; from playground.build import build_wasm; Path("build/playground.wasm").write_bytes(build_wasm())'
+/usr/bin/objdump -d build/playground.wasm | sed -n '/<classify>:/,/^$/p'
+```
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.
