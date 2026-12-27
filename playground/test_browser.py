@@ -76,6 +76,26 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("losslessly")
         expect(self.get("#hex")).to_have_attribute("aria-pressed", "true")
 
+    def test_tj_array_and_source_links(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "tj")
+        expect(self.get("#source")).to_have_value("[(A) -120 <42>] TJ")
+        rows = self.get("#tjItems button")
+        expect(rows).to_have_text(["TJ array [0, 15)", "Bytes 41 [1, 4)",
+                                   "Integer -120 [5, 9)", "Bytes 42 [10, 14)"])
+        for i, glyph in enumerate(["[", "(", "-", "<"]):
+            rows.nth(i).click()
+            expect(self.get("#highlight mark")).to_have_text(glyph)
+        self.page.fill("#source", "[]")
+        expect(self.get("#tjLesson")).to_be_hidden()
+        # Change all three values in the fixed layout to check the data path.
+        self.page.evaluate('samples.tj = btoa("[(C) 1.25 <44>] TJ")')
+        self.page.select_option("#examples", "tj")
+        expect(rows).to_have_text(["TJ array [0, 15)", "Bytes 43 [1, 4)",
+                                   "Real 125e-2 [5, 9)", "Bytes 44 [10, 14)"])
+        self.page.select_option("#examples", "all")
+        expect(self.get("#tjLesson")).to_be_hidden()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")

@@ -22,17 +22,20 @@ GRAPHS = {
     "operators": (1176, 2184),
     "progress": (22, 38),
     "streams": (942, 1548),
+    "tj-arrays": (937, 1872),
 }
 REFINEMENTS = {
     "byte-classes": (1, 256),
     "boundary-step": (4, 772),
     "plain-tokens": (7, 1287),
     "numbers": (1, 9331),
+    "tj-arrays": (1, 936),
 }
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
+    "drop-adjustment", "skip-bracket",
     "number-prefix", "lose-real-zero", "integer-for-real",
 }
 

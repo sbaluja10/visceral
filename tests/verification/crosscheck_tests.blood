@@ -65,6 +65,8 @@ test "independent graph traversal" {
             { s => s.now.phase is .Done | .Failed },
             { a => if a == .Release { "release" } else { "step" } },
             { s => StreamState { now: s.now } })?
+        export_graph<TextArrays, TjState, TjAction>("tj-arrays", TextArrays {},
+            { s => s is .Done(_, _) }, { _a => "step" }, { s => s.clone() })?
         for retry in [false, true] {
             let name = if retry { "retry" } else { "progress" }
             export_graph<Progress, Cursor, Move>(name, Progress { retry },

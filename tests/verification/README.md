@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions and a bounded set of number tokens.**
+**Eight finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, short number tokens and bounded TJ array assembly.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -19,6 +19,8 @@ BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native 
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'refinement byte classes'
 # Compare scanner outputs and state, then replay byte pairs through the range API
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'boundary'
+# Check the TJ array model and implementation with prevalidated string events
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'TJ arrays'
 # Check the number model and actual reader on the same short spellings
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k numbers
 ```
@@ -34,9 +36,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Model totals** | | **17,099** | **34,382** | |
+| [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
+| **Model totals** | | **18,036** | **36,254** | |
 
-These are seven separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eight separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -79,6 +82,12 @@ The [adapter](number_refinement_tests.blood) calls the [real number reader](../.
 
 The domain excludes other byte values, longer spellings and all out-of-range values. [Boundary cases](../specification/number_tests.blood) and [fuzzing](../fuzz/number_tests.blood) exercise those separately. A complete token is supplied by the caller. No scanning, integration with operators or termination of arbitrary implementation calls is proved.
 
+## TJ array refinement
+
+The [adapter](tj_refinement_tests.blood) offers the [real array reader](../../src/tj.blood) all 936 inputs of the [TJ model](#tj-arrays). It serializes the symbols as `(p)`, `<71>`, `-7`, `.5` and `x` followed by spaces. An unrelated leading byte places the opening bracket at offset 1. Completed arrays have an adjacent `TJ`. The decoder supplies only the two known string events. The outer scanner, number reader and array assembly run in Blood.
+
+Each call overwrites the observation and returns to the single stateless `Ready` snapshot. Idle has no parser counterpart. Exact exploration and zero-stutter `try_refine_out` check the returned error or all ordered values, spans, decoded bytes, counts and next cursor. The wrong-cursor control stops on the first closing bracket. The check assumes calls return. It excludes string decoding, arbitrary syntax, larger inputs, scratch contents on error, the browser bridge and instruction semantics.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -90,7 +99,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Numbers, progress and streams require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. Numbers, TJ arrays, progress and streams require no fairness assumption.
 
 ## Independent checks
 
@@ -119,6 +128,12 @@ An atomic `Read` offers every string of zero through five bytes drawn from `0`, 
 The initial state follows the opening parenthesis. Depths one through three are represented. A fourth level returns a resource error. Three is a model policy, not an ISO nesting limit. The alphabet contains both parentheses, backslash, all five named escape letters, CR, LF, octal digits 0–7 and ordinary byte X. Other ordinary bytes are represented by X. This abstraction does not establish equivalence for every omitted byte.
 
 The model checks the depth change and zero, one or two output bytes of each step. It handles escaped parentheses, escaped backslash, unknown escapes, normalized line endings, continued lines, one to three octal digits and discarded high bits. The first non-octal character after a short escape must still be processed. Only an unescaped outer close succeeds. EOF while open rejects, including after a backslash. The model retains no accumulated string. Use concrete long, binary and deeply nested inputs for memory, encoding and stack behaviour.
+
+### TJ arrays
+
+One atomic offer contains zero through three symbols drawn from two distinct decoded strings, a negative integer, a positive decimal and an invalid object. The source either closes or ends early. Three local (element, byte) budgets are (3, 3), (2, 3) and (3, 1). The root has (1 + 5 + 25 + 125) × 2 × 3 = 936 actions. Each reaches a terminal observation with an idle loop. No fairness assumption is needed.
+
+The model collects bytes, integers and tenths. Its independent invariant checks each input position against the capacities and type rule, then requires closure and compares output cardinality, order, kind and value. Running out of slots precedes inspecting the next object. The bounds describe the proof domain only. [Boundary cases](../specification/tj_tests.blood) and [generated arrays](../fuzz/tj_tests.blood) exercise additional limits and trivia.
 
 ### Operators
 
@@ -151,6 +166,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Number model accepts a numeric prefix before `x` | `Read("0000x")` | `complete-number` |
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
+| TJ model drops an adjustment | closed literal, literal, negative integer with both budgets 3 | `tj-count` |
+| TJ adapter excludes the closing bracket | closed empty array with both budgets 3 | `read-tj` / `conform.output` |
 | Comment ends on space | percent, space | `ignore-comment-body` |
 | Cleanup resumes a comment | percent, CR, release | `release-preserves-state` |
 | Remove the finite-source assumption | repeat NUL and release from the root | liveness, a repeating cycle |

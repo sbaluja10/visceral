@@ -106,7 +106,36 @@ function move(index, focus = false) {
   paint(focus);
 }
 
+let tjWorker;
+function showTj(input) {
+  const worker = tjWorker = spawnWorker($("pdf").textContent);
+  worker.onerror = () => {
+    if (worker !== tjWorker) return;
+    worker.terminate();
+    tjWorker = null;
+    error("Cannot start the TJ example.");
+  };
+  worker.onmessage = ({ data }) => {
+    if (worker !== tjWorker) return;
+    worker.terminate();
+    tjWorker = null;
+    if (data.error) return error(data.error);
+    $("tjItems").replaceChildren(...data.rows.map(([start, end, value]) => {
+      const button = document.createElement("button");
+      button.className = "quiet";
+      button.textContent = value + " [" + start + ", " + end + ")";
+      button.onclick = () => move(start, true);
+      return button;
+    }));
+    $("tjLesson").hidden = false;
+  };
+  worker.postMessage({ action: "tj", input, wasm: decode(wasm) });
+}
+
 function invalidate() {
+  tjWorker?.terminate();
+  tjWorker = null;
+  $("tjLesson").hidden = true;
   revision++;
   at = 0;
   labels = new Uint8Array();
@@ -286,6 +315,7 @@ function loadSample(id) {
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");
   classify(sample, id === "hello" ? 3 : 0);
+  if (id === "tj") showTj(sample);
 }
 
 async function openFile(file) {

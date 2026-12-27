@@ -75,6 +75,8 @@ with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s li
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
 The inspector classifies every byte in isolation, including compressed bytes. Choose **Compare this PDF** to race the file without changing the inspector.
 
+Choose **TJ text array** to see the ordered values in `[(A) -120 <42>] TJ`. Select a result to inspect its first source byte. The example uses pdf-lib to decode just the two known string spans. [Blood WebAssembly](bridge/tj.blood) runs the array reader, including the boundary scanner and exact number reader. The range ends just after `]`. Editing the fixed example hides its results. General string decoding and operator interpretation are outside this lesson.
+
 ## Test the page
 
 With Chrome installed, use [uv](https://docs.astral.sh/uv/) to run the browser tests in an isolated environment.

@@ -11,7 +11,7 @@
 | 7.3.4.2 Literal strings | Nested, escaped, continued, octal, [unescaped CRLF](../tests/specification/literal_tests.blood), operator as data | Literal strings | Pending |
 | 7.3.4.3 Hex strings | Odd trailing nibble | Outside current models | Pending |
 | 7.3.5 Names | Escaped character in a font name | Only an operand category | Pending |
-| 7.3.6 Arrays | Mixed `TJ` elements | Prevalidated array only | Pending |
+| 7.3.6, 9.4.3 [TJ arrays](#tj-arrays) | [Order, spans, precision, failures and capacity](../tests/specification/tj_tests.blood) | [Up to three elements](../tests/verification/tj_model_tests.blood) | [936 calls with supplied strings](../tests/verification/README.md#tj-array-refinement) |
 | 7.3.8 Streams | Pinned lengths, filters and encoded bytes in two one-page files | Encoded extent and decoded budget | Pending |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | Pending |
 | 7.8.2, 9.3–4 Instructions | Ordered page operators and typed operands | Six operator spellings, ordering, text scope | Pending |
@@ -96,6 +96,45 @@ The optional [offline Chrome check](../examples/test_numbers.py) runs separately
 **Limits.** Section 7.3.3 permits implementation limits. Annex C, Table C.1 gives typical values for 32-bit systems. Visceral uses a signed 64-bit integer or an exact decimal `coefficient × 10^exponent`. For a real, remove trailing coefficient zeroes before applying the signed 64-bit coefficient and signed 8-bit exponent limits (−128 through 127). Real zero is always `(0, 0)`. Integer zero is `0`. This representation loses spelling, including a minus sign on zero. Keep the original span if you need it.
 
 `Error.Malformed` covers an empty token, missing digits, extra punctuation, embedded whitespace, radix and exponential syntax, and any other invalid byte. Syntax takes precedence over range, including for a very long numeric prefix. `Error.OutOfRange` means the complete spelling is legal but its exact normalised value does not fit. The reader uses linear time and constant extra space. It never rounds, wraps or substitutes zero on underflow.
+
+## TJ arrays
+
+Call [`visceral.tj.read(input, start, mut elements, mut output, decode)`](../src/tj.blood) at the opening `[` in decoded content. Section 7.3.6 permits empty arrays and preserves order. Section 9.4.3 restricts each element of a `TJ` operand to a string or number. An adjustment retains the exact [numeric value](#numeric-objects) and its sign. The text instruction interpreter owns positioning and the following operator.
+
+In the [mixed example](../tests/specification/content.json) `[(A) -120 <42>] TJ`, the result has `source = [0,15)`, `count = 3` and `written = 2`. Resume scanning at `source.end`. Each source span is absolute and excludes its end. Each `Bytes` range indexes the caller's decoded output.
+
+| Source | Value | Output |
+| --- | --- | --- |
+| `[1,4)` | `Bytes([0,1))` | `41` |
+| `[5,9)` | `Adjustment(Integer(-120))` | |
+| `[10,14)` | `Bytes([1,2))` | `42` |
+
+The [scanner](../src/boundaries.blood) skips outer comments and whitespace. The reader hands each `(` or `<` to a trusted string decoder with the full input, absolute opener and remaining output slice. That decoder validates exactly one string, writes its bytes at the start of the slice and returns the absolute exclusive end and relative byte count. The caller supplies this callback until the two string readers are available together. The [unit cases](../tests/specification/tj_tests.blood) and [fuzzer](../tests/fuzz/tj_tests.blood) supply prevalidated strings. The fixed [playground example](../playground/README.md#inspect-bytes) obtains its string bytes from pdf-lib.
+
+On failure discard both scratch buffers. No validated array or next cursor is returned. A missing opener gives `ExpectedArray`. EOF before the closing bracket gives `Unfinished`. After checking for the close, each new token requires an element slot (`ElementsFull`) before validation. Invalid elements give `Malformed`, including nested arrays, dictionaries, names, booleans and bad numeric syntax. Numeric limits give `OutOfRange`. String errors propagate in decoder order, so a short buffer (`OutputTooSmall`) can precede an unfinished string. An impossible cursor, mismatched closer or excessive byte count gives `InvalidStringResult`. These checks cannot detect a decoder that returns the wrong bytes within plausible bounds.
+
+With both string readers present, the following callback connects their `read` APIs. Pass `strings` as the last argument of `visceral.tj.read`.
+
+```blood
+namespace visceral.tj
+
+pub fn strings(input: [u8], start: u64, mut output: [u8]) -> Result<Decoded, Error> {
+    if input[start] == '(' {
+        return match try visceral.literals.read(input, start, mut output) {
+            .Ok(s) => .Ok(.{ end: s.end, written: s.written }),
+            .Err(.Unfinished) => .Err(.Unfinished),
+            .Err(.OutputTooSmall) => .Err(.OutputTooSmall),
+            .Err(.Malformed) => .Err(.Malformed),
+        }
+    }
+    match try visceral.hex_strings.read(input, start, mut output) {
+        .Ok(s) => .Ok(.{ end: s.end, written: s.written }),
+        .Err(.Unfinished) => .Err(.Unfinished),
+        .Err(.OutputTooSmall) => .Err(.OutputTooSmall),
+        .Err(.Malformed) | .Err(.Dictionary) => .Err(.Malformed),
+    }
+}
+```
 
 ## Reference checks
 
