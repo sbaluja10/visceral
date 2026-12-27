@@ -19,7 +19,22 @@ GRAPHS = {
     "progress": (22, 38),
     "streams": (942, 1548),
 }
-CONTROLS = {"comment-space", "escaped-close", "stale-operand", "retry", "count-eol", "output-overrun"}
+REFINEMENTS = {"byte-classes": (1, 256)}
+CONTROLS = {
+    "comment-space", "escaped-close", "stale-operand", "retry", "count-eol", "output-overrun",
+    "omit-percent",
+}
+
+
+def measurements(log, marker, expected):
+    rows = re.findall(rf"^{marker} (\S+) states=(\d+) transitions=(\d+) ns=(\d+)$", log, re.M)
+    counts = {name: (int(states), int(edges)) for name, states, edges, _ in rows}
+    if len(rows) != len(expected) or counts != expected:
+        sys.exit(f"Review {marker} coverage. Expected {expected}, measured {counts}")
+    return {
+        name: {"states": int(states), "transitions": int(edges), "runtime_ns": int(ns)}
+        for name, states, edges, ns in rows
+    }
 
 
 def run():
@@ -39,27 +54,26 @@ def run():
     if result.returncode:
         sys.exit(result.returncode)
 
-    rows = re.findall(r"^MODEL (\S+) states=(\d+) transitions=(\d+) ns=(\d+)$", log, re.M)
-    graphs = {name: (int(states), int(edges)) for name, states, edges, _ in rows}
+    models = measurements(log, "MODEL", GRAPHS)
+    refinements = measurements(log, "REFINEMENT", REFINEMENTS)
     controls = re.findall(r"^WITNESS (\S+) ", log, re.M)
-    if len(rows) != len(GRAPHS) or graphs != GRAPHS:
-        sys.exit(f"Review model coverage. Expected {GRAPHS}, measured {graphs}")
     if sorted(controls) != sorted(CONTROLS):
         sys.exit(f"Unexpected counterexample set {controls}")
 
-    models = {
-        name: {"states": int(states), "transitions": int(edges), "runtime_ns": int(ns)}
-        for name, states, edges, ns in rows
+    report = {
+        "scope": "models-and-refinements", "models": models, "refinements": refinements,
+        "controls": controls, "command_seconds": elapsed,
     }
-    report = {"scope": "models", "models": models, "controls": controls, "command_seconds": elapsed}
     metrics.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = [
-        "### Exhaustive model proofs", "",
-        "Each model passed safety and liveness. Parser refinement remains pending.", "",
-        "| Model | States | Transitions | Time (ms) |", "|:---|---:|---:|---:|",
+        "### Formal verification", "",
+        "Models passed safety and liveness. Only the listed refinements check implementation code.", "",
+        "| Scope | Component | States | Transitions | Time (ms) |", "|:---|:---|---:|---:|---:|",
     ]
-    for name, states, edges, ns in rows:
-        summary.append(f"| {name} | {states} | {edges} | {int(ns) / 1e6:.3f} |")
+    for scope, results in (("Model", models), ("Refinement", refinements)):
+        for name, stats in results.items():
+            summary.append(f"| {scope} | {name} | {stats['states']} | {stats['transitions']} | "
+                           f"{stats['runtime_ns'] / 1e6:.3f} |")
     summary.extend(["", f"Detected {len(controls)} expected counterexamples. Full command took {elapsed:.2f} s."])
     text = "\n".join(summary) + "\n"
     print(text)

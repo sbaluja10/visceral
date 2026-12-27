@@ -1,0 +1,84 @@
+namespace visceral.proofs
+
+// §7.2.2 predicates have no memory. Every byte is a legal self-loop.
+// The existing §7.2 lexical model gives the expected output from a gap.
+@derive(Copy, Eq, Hash)
+pub struct Ready {}
+
+@derive(Copy)
+pub struct ByteDomain {}
+
+impl verify.Model<Ready, u8> for ByteDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<u8>) {
+        for i in 0u64..256u64 { out.push(i.to_u8()) }
+    }
+    fn step(_m: Self, s: Ready, _byte: u8) -> Option<Ready> { .Some(s) }
+}
+
+impl verify.Named<u8> for ByteDomain {
+    fn action_name(_m: Self, _byte: u8) -> str { "classify" }
+}
+
+@derive(Copy)
+pub struct Predicates {
+    pub output: Option<(bool, bool, bool)> = .None,
+    pub omit_percent: bool = false,
+}
+
+impl verify.Sut<Ready, u8> for Predicates {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, byte: u8) fails { verify.Refused } {
+        let white = visceral.lexer.is_whitespace(byte)
+        let delim = visceral.lexer.is_delimiter(byte)
+        let regular = visceral.lexer.is_regular(byte)
+        if sut.omit_percent && byte == '%' { delim = false; regular = true }
+        sut.output = .Some((white, delim, regular))
+    }
+}
+
+// The last result belongs to the edge and is always overwritten by apply.
+impl verify.Snapshot<Ready> for Predicates {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_lexical(_s: Ready, byte: u8, sut: Predicates) -> bool {
+    let .Some(next) = verify.Model.step(Lexical {}, Lexer {}, LexEvent.Byte(byte)) else { return false }
+    let whitespace = next.mode == .Gap && !next.delimiter
+    // Percent enters comment mode instead of emitting a punctuation token.
+    let delimiter = next.delimiter || next.mode == .Comment
+    sut.output == .Some((whitespace, delimiter, next.mode == .Word))
+}
+
+@tag("verification")
+test "refinement byte classes" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<ByteDomain, Ready, u8>(ByteDomain {})
+        let walk = sp.try_explore(name: "byte-classes", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        assert walk.space.generated_edges() == 256
+        let sut = Predicates {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "byte-classes" },
+                                      { state: Ready => state }, matches_lexical)
+        witness("byte-classes", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 256
+            std.sys.Stdio.eprintln("REFINEMENT byte-classes states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = Predicates { omit_percent: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "omit-percent" },
+                                    { state: Ready => state }, matches_lexical)
+        witness("omit-percent", bad)
+        verify.breaks("omit-percent", bad, op: .Some("classify"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { witness: .Edge { steps, stutters, .. }, .. } {
+            assert steps.len() == 1 && steps[0] == 37 && stutters.len() == 0
+        } else { assert false }
+    }
+}

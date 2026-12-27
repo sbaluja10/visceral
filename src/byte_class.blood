@@ -1,0 +1,22 @@
+namespace visceral.lexer
+
+/// ISO 32000-1 §7.2.2, Table 1. NUL is whitespace and vertical tab is regular.
+pub fn is_whitespace(byte: u8) -> bool {
+    match byte {
+        0 | 9 | 10 | 12 | 13 | 32 => true,
+        _ => false,
+    }
+}
+
+/// ISO 32000-1 §7.2.2, Table 2. Includes '%' and both braces.
+pub fn is_delimiter(byte: u8) -> bool {
+    match byte {
+        '(' | ')' | '<' | '>' | '[' | ']' | '{' | '}' | '/' | '%' => true,
+        _ => false,
+    }
+}
+
+/// Every other byte is regular in the outer PDF syntax, including 0x80–0xff.
+pub fn is_regular(byte: u8) -> bool {
+    !is_whitespace(byte) && !is_delimiter(byte)
+}

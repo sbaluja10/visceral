@@ -1,6 +1,6 @@
 # Formal verification
 
-**Only the five finite models have proofs. No Visceral parser component has an implementation proof.**
+**Five finite models have safety and liveness proofs. Only the three byte classification functions have an implementation proof.**
 
 The models take their rules from [ISO 32000-1:2008, PDF 1.7](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf). They share no parser code, example outputs, pypdf calls or input files with the other tests. They answer a narrow question. Given these states, possible inputs and rules, can any reachable state or infinite execution break a stated property?
 
@@ -11,20 +11,30 @@ blood pkg fetch
 make verify
 # Narrow a failure to one model
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k literal
+# Compare the actual byte predicates with the lexical model
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'refinement byte classes'
 ```
 
 The [runner](report.py) disables the verdict cache. It writes measurements to `.reports/verification/models.json` and the full output to `.reports/verification/witnesses.log`. GitHub Actions publishes both as **verification-report** for 30 days, including the log if an obligation fails. Per-model time measures safety exploration and liveness together using the monotonic clock. The command time also includes compilation, startup and negative controls.
 
 | Model | ISO 32000-1 clauses | Reachable states | Transitions | Implementation refinement |
 | --- | --- | ---: | ---: | --- |
-| [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | Pending |
+| [Lexical boundaries](lexical_tests.blood) | 7.2.2–3 | 775 | 1,543 | [Byte classes only](#byte-classification-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
-| **Sum of separate graphs** | | **7,645** | **14,318** | **None** |
+| **Model totals** | | **7,645** | **14,318** | |
 
 These are five separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+
+## Byte classification refinement
+
+The [refinement test](byte_class_tests.blood) calls the [three real predicates](../../src/byte_class.blood) for §7.2.2 Tables 1–2. Its separate graph has **1 state and 256 transitions**, one self-loop per unsigned byte. Every input is legal. There is no EOF action, stuttering, fairness assumption or multi-step liveness obligation. The functions have no persistent state. The snapshot and projected state are always `Ready`. Each call overwrites the three output bits.
+
+For each byte, `Spec.try_refine_out` compares those bits with one independent lexical model step starting between tokens. Remaining in a gap without emitting a delimiter means whitespace. A delimiter handoff or entry into comment mode means a delimiter, including `%`. Entering a word means a regular byte. Exploration and refinement must both pass `assert_proved()`. The reported time includes both phases and excludes the deliberate fault.
+
+This covers the entire single-byte domain. It establishes no result about scanning sequences, skipping comments, or interpreting bytes inside strings or streams. Each call must return for the check to complete. Blood cannot prove that an arbitrary implementation call terminates.
 
 ## Proof rules
 
@@ -75,6 +85,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
+| Classifier adapter treats `%` as regular | byte 37 | `classify` / `conform.output` |
 | Comment ends on space | percent, space | `ignore-comment-body` |
 | Escaped close ends a string | backslash, right parenthesis | `escaped-depth` |
 | Font operand leaks | name, number, `Tf` | `consume-all` |

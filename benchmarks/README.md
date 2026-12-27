@@ -4,11 +4,15 @@ Run benchmarks from the repository root on a quiet machine with the same compile
 
 | Command | Workload |
 | --- | --- |
-| `make bench` | All Blood benchmarks. Currently the standard library zlib decoder only. |
+| `make bench` | Blood byte classifiers and the standard library zlib decoder. |
 | `make compare BASE=HEAD` | Native benchmarks from a trusted Git revision and the working tree. |
 | `make bench-reference PYTHON=.venv/bin/python` | pypdf on the decoded stream and both complete PDF files. |
 
-The [native workload](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.
+The [byte benchmarks](features/byte_class.blood) time each predicate separately over bytes 0 through 255 in order. One iteration checks 256 inputs. `black_box` keeps the inputs opaque to the compiler. The timed work includes the loop and a check of the hit count.
+
+`bench_byte_classes_hello` calls all three predicates on each of the 44 decoded bytes of the sample page. It counts 10 whitespace bytes, 3 delimiters and 31 regular bytes. The space inside `(Hello, Blood!)` counts too. Throughput counts each input byte once. This measures raw classification without tokenization or string handling.
+
+The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.
 
 The [comparison script](compare.py) needs Python 3.12 or later. It exports the base using `git archive`, leaves the checkout alone, uses one Blood worker and samples each native benchmark 30 times. It reports changes in median time and allocations. The full report in `.benchmarks/comparison.json` also contains p95, throughput, heap traffic, peak memory, sample times and revision information. A new benchmark or changed input size is listed separately. Check that equal-sized inputs still describe the same work.
 
