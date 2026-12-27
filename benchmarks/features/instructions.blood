@@ -1,0 +1,40 @@
+namespace visceral.benchmarks
+
+// Ten delimited greeting tokens. Only the five keywords are read as bytes.
+pub fn bench_instructions(mut b: std.perf.Bencher) -> u64 {
+    let input = visceral.samples.hello()
+    let tokens: Vec<visceral.instructions.Token> = [
+        .{ kind: .Word, start: 0, end: 2 },
+        .{ kind: .Name, start: 3, end: 6 },
+        .{ kind: .Number, start: 7, end: 9 },
+        .{ kind: .Word, start: 10, end: 12 },
+        .{ kind: .Number, start: 13, end: 15 },
+        .{ kind: .Number, start: 16, end: 19 },
+        .{ kind: .Word, start: 20, end: 22 },
+        .{ kind: .Bytes, start: 23, end: 38 },
+        .{ kind: .Word, start: 39, end: 41 },
+        .{ kind: .Word, start: 42, end: 44 },
+    ]
+    let ops = [visceral.instructions.Operator.BT, .Tf, .Td, .Tj, .ET]
+    b.set_bytes_per_iter(10)
+    let total = 0u64
+    while b.step() {
+        let state = visceral.instructions.State {}
+        let count = 0u64
+        let sum = 0u64
+        for i in 0u64..tokens.len() {
+            let result = try visceral.instructions.step(mut state, input, tokens[i.black_box()])
+            assert result.is_ok()
+            if result is .Ok(.Some(command)) {
+                assert command.operator == ops[count]
+                count = count + 1
+                sum = sum + command.word.start + command.word.end
+                if command.operands is .One(a) { sum = sum + a.start }
+                if command.operands is .Two(a, second) { sum = sum + a.start + 2 * second.start }
+            }
+        }
+        assert count == 5 && sum == 317 && visceral.instructions.complete(state)
+        total = total.wrapping_add(sum)
+    }
+    total
+}

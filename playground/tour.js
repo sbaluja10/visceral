@@ -5,27 +5,27 @@ const sourceText = new TextDecoder().decode(stream);
 const types = { w: "Word", n: "Name", i: "Integer", s: "String" };
 const steps = [
   ["The sample", "How a PDF says hello",
-    "You see a greeting. Inside the PDF, five instructions tell a viewer how to put it on the page. Press Play to follow the parser.", []],
+    "You see a greeting. Inside the PDF, five instructions tell a viewer how to put it on the page. Press Play to follow the parser."],
   ["Inside the file", "Find the instructions",
-    "A PDF stores page instructions in a block called a content stream. We’ve picked out this page’s 44 bytes for Visceral to read.", []],
+    "A PDF stores page instructions in a block called a content stream. We’ve picked out this page’s 44 bytes for Visceral to read."],
   ["Reading bytes", "Where does a word end?",
-    "Each letter here takes one byte. Visceral reads B, then T, then a line break. That break separates BT from what comes next.", [0]],
+    "Each letter here takes one byte. Visceral reads B, then T, then a line break. That break separates BT from what comes next.", 0],
   ["Making tokens", "Two letters, one token",
-    "Visceral groups the B and T into one unit called a token. In PDF, BT means “begin text”. The next instructions describe that text.", [0]],
+    "Visceral groups the B and T into one unit called a token. In PDF, BT means “begin text”. The next instructions describe that text.", 0],
   ["Reading a name", "Choose a font",
-    "The slash starts a name. /F1 points to Helvetica in this PDF. The number 18 sets the size. Tf comes last and tells the viewer to use both values.", [1, 2, 3]],
+    "The slash starts a name. /F1 points to Helvetica in this PDF. The number 18 sets the size. Tf comes last and tells the viewer to use both values.", 1],
   ["Reading numbers", "Move to the starting point",
-    "Td moves the text position. Starting at the bottom left, go 72 points right and 720 points up. That puts the greeting near the top of the page.", [4, 5, 6]],
+    "Td moves the text position. Starting at the bottom left, go 72 points right and 720 points up. That puts the greeting near the top of the page.", 2],
   ["Reading a string", "Keep the space",
-    "Parentheses wrap a string. The space after the comma belongs to the greeting. Visceral keeps the whole string together as one token.", [7]],
+    "Parentheses wrap a string. The space after the comma belongs to the greeting. Visceral keeps the whole string together as one token.", 3],
   ["Reading the command", "Show the greeting",
-    "The string gives the viewer the text. Tj is the command to show it, using the font, size and position we just saw.", [7, 8]],
+    "The string gives the viewer the text. Tj is the command to show it, using the font, size and position we just saw.", 3],
   ["Closing the text", "Finish the text block",
-    "ET means “end text”. It closes the block that BT started. That’s the last instruction in this sample.", [9]],
+    "ET means “end text”. It closes the block that BT started. That’s the last instruction in this sample.", 4],
   ["The result", "Ten tokens, five commands",
-    "Visceral found the tokens. A viewer uses the commands they form to draw the page. Try timing this same tokenization in two languages.", []],
+    "Visceral grouped the tokens into five commands and checked their operands. A viewer draws the page. Try timing this same tokenization in two languages."],
 ];
-let tokens, tokenMarks, byteClasses;
+let tokens, tokenMarks, byteClasses, instructions;
 let step = 0, timer;
 
 function element(tag, cls, value) {
@@ -48,7 +48,27 @@ function readTokens(marks, text = sourceText) {
   return items;
 }
 
-function setupLesson(marks, classes) {
+// Blood emits token starts in operand order and ends each instruction
+// with 255. Check every offset against the original token marks.
+function readInstructions(offsets) {
+  const groups = [];
+  let group = [], index = 0;
+  for (const start of offsets) {
+    if (start === 255) {
+      if (!group.length || tokens[group.at(-1)].kind !== "w") throw new Error("Missing operator.");
+      groups.push(group);
+      group = [];
+    } else {
+      if (tokens[index]?.start !== start || (group.length && tokens[index - 1].kind === "w"))
+        throw new Error("Unexpected instruction offset.");
+      group.push(index++);
+    }
+  }
+  if (group.length || index !== tokens.length) throw new Error("Incomplete instructions.");
+  return groups;
+}
+
+function setupLesson(marks, classes, offsets) {
   tokenMarks = marks;
   tokens = readTokens(marks);
   byteClasses = classes;
@@ -57,7 +77,7 @@ function setupLesson(marks, classes) {
       tokens.map(t => t.kind).join("") !== "wniwiiwsww" || classes.length !== stream.length) {
     throw new Error("Unexpected tokens. Review the lesson for this sample.");
   }
-  $("byteCount").textContent = stream.length + " bytes";
+  instructions = readInstructions(offsets);
   $("download").href = URL.createObjectURL(new Blob([decode(samples.file)], { type: "application/pdf" }));
   steps.forEach(([,title], i) => {
     const button = element("button", "", "");
@@ -117,7 +137,7 @@ function diagram(active) {
     arrow();
     chip(tokens.length, "tokens");
     arrow();
-    chip(tokens.filter(t => t.kind === "w").length, "commands");
+    chip(instructions.length, "commands");
   } else if (step === 1) {
     chip("stream", "Start");
     arrow();
@@ -146,7 +166,13 @@ function diagram(active) {
 }
 
 function drawLesson() {
-  const [stage, title, body, active] = steps[step];
+  const [stage, title, body, command] = steps[step];
+  const group = instructions[command] || [];
+  const active = step === 6 ? group.slice(0, 1) : group;
+  const last = tokens[active.at(-1)];
+  $("byteCount").textContent = last
+    ? "Bytes " + tokens[active[0]].start + "–" + (last.start + last.text.length - 1)
+    : stream.length + " bytes";
   $("stepNumber").textContent = "Step " + (step + 1) + " of " + steps.length;
   $("stage").textContent = stage;
   $("headline").textContent = title;

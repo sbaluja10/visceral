@@ -1,0 +1,102 @@
+namespace visceral.instructions
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Kind { Name, Number, Bytes, TextArray, Word }
+
+/// One delimited token in the decoded source, with an exclusive end.
+@derive(Copy, Eq, Hash, Show)
+pub struct Token {
+    pub kind: Kind,
+    pub start: u64,
+    pub end: u64,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Operands { Empty, One(Token), Two(Token, Token) }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct State {
+    pub operands: Operands = .Empty,
+    pub in_text: bool = false,
+    pub font: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Operator { BT, ET, Tf, Td, Tj, TJ }
+
+@derive(Eq, Show)
+pub struct Instruction {
+    pub operator: Operator,
+    pub word: Token,
+    pub operands: Operands,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Error { Unsupported, InvalidSpan, Operands, TextScope, MissingFont }
+
+priv fn identify(word: [u8]) -> Operator fails { Error } {
+    if word.len() != 2 { fail .Unsupported }
+    match (word[0], word[1]) {
+        ('B', 'T') => .BT,
+        ('E', 'T') => .ET,
+        ('T', 'f') => .Tf,
+        ('T', 'd') => .Td,
+        ('T', 'j') => .Tj,
+        ('T', 'J') => .TJ,
+        _ => fail .Unsupported,
+    }
+}
+
+priv fn accepts(op: Operator, args: Operands) -> bool {
+    match args {
+        .Empty => op == .BT || op == .ET,
+        .One(a) => (op == .Tj && a.kind == .Bytes) || (op == .TJ && a.kind == .TextArray),
+        .Two(a, b) => b.kind == .Number && ((op == .Tf && a.kind == .Name) ||
+                                           (op == .Td && a.kind == .Number)),
+    }
+}
+
+/// ISO 32000-1 §§7.8.2, 9.3.1, 9.4.1–3. Supply tokens in source order.
+/// Only Word bytes are interpreted. The caller has validated the operands.
+/// Stop on failure. A rejected token never changes the pending instruction.
+pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction> fails { Error } {
+    let args = state.operands
+    let previous_end = match args {
+        .Empty => 0u64,
+        .One(a) => a.end,
+        .Two(_, b) => b.end,
+    }
+    if token.start < previous_end || token.start >= token.end || token.end > source.len() {
+        fail .InvalidSpan
+    }
+    if token.kind != .Word {
+        state.operands = match args {
+            .Empty => .One(token),
+            .One(a) => .Two(a, token),
+            .Two(_, _) => fail .Operands,
+        }
+        return .None
+    }
+
+    let op = identify(source[token.start..token.end])?
+    if !accepts(op, args) { fail .Operands }
+    // Tf is legal on either side of BT and persists across ET.
+    let allowed = match op {
+        .Tf => true,
+        .BT => !state.in_text,
+        .ET | .Td | .Tj | .TJ => state.in_text,
+    }
+    if !allowed { fail .TextScope }
+    if (op == .Tj || op == .TJ) && !state.font { fail .MissingFont }
+
+    state.operands = .Empty
+    if op == .Tf { state.font = true }
+    if op == .BT { state.in_text = true }
+    if op == .ET { state.in_text = false }
+    .Some(Instruction { operator: op, word: token, operands: args })
+}
+
+/// Check the final boundary after the last successful step.
+pub fn complete(state: State) -> bool {
+    !state.in_text && state.operands == .Empty
+}

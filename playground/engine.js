@@ -73,16 +73,21 @@ function buffers(bytes, copies, js) {
   return {
     output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
+    assemble: () => api.assemble(p, n, p + n, n),
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
     release() { if (!js) api.blood_free(p, n * 2); },
   };
 }
 
-function read(bytes, tokens = false) {
+function read(bytes, lesson = false) {
   const batch = buffers(bytes, 1, false);
   try {
-    if (!(tokens ? batch.scan() : batch.classify())) throw new Error("Unsupported input.");
-    return batch.output.slice();
+    if (!(lesson ? batch.scan() : batch.classify())) throw new Error("Unsupported input.");
+    const marks = batch.output.slice();
+    if (!lesson) return marks;
+    const length = batch.assemble();
+    if (!length) throw new Error("Invalid text instructions.");
+    return { marks, offsets: batch.output.slice(0, length) };
   } finally {
     batch.release();
   }
@@ -130,11 +135,11 @@ self.onmessage = async ({ data }) => {
     if (action === "init") {
       load(data.wasm);
       checkEqual(read(Uint8Array.from({ length: 256 }, (_, i) => i)), reference);
-      const marks = read(bytes, true);
+      const { marks, offsets } = read(bytes, true);
       const other = new Uint8Array(bytes.length);
       if (!scanJS(bytes, other, bytes.length)) throw new Error("Reference rejected the example.");
       checkEqual(marks, other);
-      self.postMessage({ action, marks, classes: read(bytes) });
+      self.postMessage({ action, marks, offsets, classes: read(bytes) });
     } else if (action === "prepare") {
       prepare(data);
     } else if (action === "go") {

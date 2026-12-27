@@ -127,7 +127,7 @@ function handleMessage({ data }) {
   if (data.action === "init") {
     if (data.error) return engineError(data.error);
     try {
-      setupLesson(data.marks, data.classes);
+      setupLesson(data.marks, data.classes, data.offsets);
     } catch (err) { return engineError(err.message); }
     ready = true;
     $("status").textContent = "Wasm ready";

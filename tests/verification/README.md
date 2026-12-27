@@ -1,6 +1,6 @@
 # Formal verification
 
-**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions and a bounded set of number tokens.**
+**Seven finite models have safety and liveness proofs. Implementation checks cover the three byte predicates, the outer scanner step, plain token transitions, a bounded set of number tokens and typed instruction assembly.**
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -31,7 +31,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Plain tokens](plain_model_tests.blood) | 7.2.2, 7.3.3–5 | 7 | 1,287 | [Byte transition and EOF](#plain-token-refinement) |
 | [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | Pending |
-| [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | Pending |
+| [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | Pending |
 | **Model totals** | | **17,099** | **34,382** | |
@@ -78,6 +78,24 @@ The [adapter](number_refinement_tests.blood) calls the [real number reader](../.
 `Spec.try_refine_out` compares the result with one model step. It converts ten-thousandths into the expected normalised pair by repeated division, independently of the reader's byte positions. An adapter fault turns exponent-zero reals into integers. The expected failure on `0000.` checks that the kind matters even at zero.
 
 The domain excludes other byte values, longer spellings and all out-of-range values. [Boundary cases](../specification/number_tests.blood) and [fuzzing](../fuzz/number_tests.blood) exercise those separately. A complete token is supplied by the caller. No scanning, integration with operators or termination of arbitrary implementation calls is proved.
+
+## Instruction refinement
+
+The [adapter](instruction_refinement_tests.blood) calls the [assembler](../../src/instructions.blood)
+on all actions of the [operator model](#operators). Each nonterminal step includes its observation-only
+`Release`. A terminal step discards the observation and retains success or failure and the final pending
+state. The exact graph has **170 states and 1,178 transitions**. Each of 84 active states offers
+four operand types, eight spellings and EOF. The 84 rejected and two completed states each have one idle loop.
+
+Snapshots preserve the actual operands including spans, both flags and the caller's terminal status.
+`Spec.try_refine_out` checks the projected categories, flags and status with zero stuttering.
+The separate output check compares the exact remaining slots and emitted instruction, including
+source ranges and order. Rejections emit nothing. A mutant swaps two emitted operands.
+
+The proof uses fixed, distinct two-byte ranges per kind and slot, including a third slot to test
+overflow. It checks a step at a time and assumes each call returns. Other offsets, other spellings,
+invalid ranges and complete streams are exercised separately. It assumes already typed operands
+and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
 
 ## Proof rules
 
@@ -159,6 +177,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Cleanup resets the decoded count | length 0, cap 1, LF, flush 1, release | `release-preserves-state` |
 | Escaped close ends a string | backslash, right parenthesis | `escaped-depth` |
 | Font operand leaks | name, number, `Tf` | `consume-all` |
+| Assembler adapter reverses emitted operands | name, number, `Tf` | `assemble` / `conform.output` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |
 | One extra output byte allowed | length 1, cap 0, LF, read producing 1 | `output-cap` |
