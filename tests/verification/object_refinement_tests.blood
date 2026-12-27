@@ -1,0 +1,97 @@
+namespace visceral.proofs
+
+// Each call starts at a nonzero byte offset with fresh scratch. The returned
+// cursor and tree belong to the edge. No state persists across reads.
+@derive(Copy)
+pub struct ObjectDomain {}
+
+impl verify.Model<Ready, ObjectAction> for ObjectDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<ObjectAction>) { object_cases(mut out) }
+    fn step(_m: Self, s: Ready, a: ObjectAction) -> Option<Ready> {
+        if a == .Idle { .None } else { .Some(s) }
+    }
+}
+
+impl verify.Named<ObjectAction> for ObjectDomain {
+    fn action_name(_m: Self, _a: ObjectAction) -> str { "read-object" }
+}
+
+@derive(Copy)
+pub struct ObjectReader {
+    pub result: Option<ObjectResult> = .None,
+    pub split: bool = false,
+}
+
+priv fn observe_object(input: str) -> Option<ObjectResult> {
+    let nodes = Vec.filled<visceral.objects.Node>(7, .{})
+    let bytes = Vec.filled<u8>(3, 0)
+    let at = 1u64
+    let parsed = try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    let .Ok(tree) = parsed else { return if at == 1 { .Some(.Rejected) } else { .None } }
+    if at != input.len() - 1 || tree.written != 2 || !std.bytes.eq(bytes[0..2], "AB") ||
+       nodes[0].source.start != 1 || nodes[0].source.end != at || nodes[0].next != tree.count ||
+       nodes[2].value != .Null || visceral.objects.lookup(nodes, bytes, 0, "A").is_some() ||
+       visceral.objects.lookup(nodes, bytes, 0, "B") != .Some(4) ||
+       nodes[4].value != .Array || nodes[4].next != tree.count { return .None }
+    if tree.count == 6 && nodes[5].value is .Reference { object, generation } {
+        return .Some(.Reference(object, generation.to_i64()))
+    }
+    if tree.count == 7 && nodes[5].value is .Number(.Integer(n)) && nodes[6].value is .Number(.Integer(g)) {
+        return .Some(.Pair(n, g))
+    }
+    .None
+}
+
+impl verify.Sut<Ready, ObjectAction> for ObjectReader {
+    fn reset(mut sut: Self) { sut.result = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: ObjectAction) fails { verify.Refused } {
+        let .Read(key, n, g, tail, closed) = a else { fail verify.Refused {} }
+        let name = match key { .Fresh => "/B", .Repeat => "/A", .NonName => "3" }
+        let suffix = match tail { .Mark => " R", .End => "", .Other => " Rx" }
+        let end = if closed { ">>!" } else { ">" }
+        sut.result = observe_object("!<</A null $name[$n%sep\n$g$suffix]$end")
+        if sut.split && sut.result is .Some(.Reference(x, y)) { sut.result = .Some(.Pair(x, y)) }
+    }
+}
+
+impl verify.Snapshot<Ready> for ObjectReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.result = .None }
+}
+
+priv fn matches_object(_s: Ready, a: ObjectAction, sut: ObjectReader) -> bool {
+    let .Some(.Done(_, value)) = verify.Model.step(ObjectGrammar {}, ObjectState.Start, a) else { return false }
+    sut.result == .Some(value)
+}
+
+@tag("verification")
+test "refinement object grammar" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<ObjectDomain, Ready, ObjectAction>(ObjectDomain {})
+        let walk = sp.try_explore(name: "objects", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = ObjectReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "objects" },
+                                      { state: Ready => state }, matches_object)
+        witness("objects", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 216
+            std.sys.Stdio.eprintln("REFINEMENT objects states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = ObjectReader { split: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "split-reference" },
+                                    { state: Ready => state }, matches_object)
+        witness("split-reference", bad)
+        verify.breaks("split-reference", bad, op: .Some("read-object"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("split-reference")
+            assert steps == [ObjectAction.Read(.Fresh, 7, 0, .Mark, true)] && stutters.len() == 0
+        } else { assert false }
+    }
+}

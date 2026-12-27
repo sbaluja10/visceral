@@ -1,0 +1,71 @@
+namespace visceral.pages
+
+// Build arbitrary ordered trees by splitting a random frontier leaf into
+// 1–4 children. The frontier itself gives the expected document order.
+// Compute counts and effective rotation independently by walking UP.
+test "page tree generated frontier and ancestor properties" (seed: u64, mut t: std.Tape) {
+    let frontier: Vec<u64> = [0]
+    let parents: Vec<u64> = [0]
+    let children: Vec<Vec<Ref>> = [[]]
+    let refs: Vec<Ref> = [.{ number: 400, generation: t.pick(30).to_u16() }]
+    for _ in 0u64..1 + t.pick(8) {
+        let index = t.pick(frontier.len())
+        let parent = frontier.remove(index)?
+        for offset in 0u64..1 + t.pick(4) {
+            let next = refs.len()
+            let id = Ref { number: 400 - next * 11, generation: t.pick(30).to_u16() }
+            children[parent].push(id)
+            refs.push(id)
+            parents.push(parent)
+            children.push([])
+            frontier.insert(index + offset, next)?
+        }
+    }
+    let counts = Vec.filled(refs.len(), 0i64)
+    let turns: Vec<Option<Rotation>> = []
+    for _ in 0u64..refs.len() {
+        if t.pick(3) == 0 { turns.push(.None) }
+        else { turns.push(.Some(.{ degrees: (t.pick(13).to_i64() - 6) * 90 })) }
+    }
+    let expected: Vec<Option<Located<Rotation>>> = []
+    for leaf in frontier {
+        let chosen: Option<Located<Rotation>> = .None
+        let i = leaf
+        loop {
+            if chosen.is_none() && turns[i] is .Some(value) {
+                chosen = .Some(.{ owner: refs[i], value })
+            }
+            if i == 0 { break }
+            i = parents[i]
+            counts[i] = counts[i] + 1
+        }
+        expected.push(chosen)
+    }
+    let graph = Graph {}
+    for i in 0u64..refs.len() {
+        let attrs = Attributes { rotate: turns[i] }
+        let parent: Option<Ref> = .Some(refs[parents[i]])
+        if i == 0 {
+            parent = .None
+            attrs.resources = .Some(.Inline)
+            attrs.media_box = .Some(example_media())
+        }
+        let kind: Kind = if children[i].is_empty() { .Page(.Absent) }
+                         else { .Pages { kids: children[i].clone(), count: counts[i] } }
+        graph.nodes.insert(refs[i], .{ id: refs[i], parent, attrs, kind })
+    }
+    let bad = graph.clone()
+    let pages = walk(refs[0], mut graph, .{ nodes: refs.len() })?
+    assert pages.len() == frontier.len() && graph.calls.len() == refs.len()
+    for i in 0u64..pages.len() {
+        assert pages[i].id == refs[frontier[i]]
+        assert pages[i].parent == refs[parents[frontier[i]]]
+        assert pages[i].rotate == expected[i]
+    }
+    // A wrong count at a random ancestor must invalidate the entire result.
+    let branch = parents[1 + t.pick(refs.len() - 1)]
+    let .Some(node) = bad.nodes.remove(refs[branch]) else { assert false; return }
+    node.kind = .Pages { kids: children[branch].clone(), count: counts[branch] + 1 }
+    bad.nodes.insert(refs[branch], move node)
+    assert (try walk(refs[0], mut bad, .{})) == .Err(.Count)
+}

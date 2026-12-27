@@ -1,0 +1,19 @@
+namespace visceral.benchmarks
+
+// A sparse table, one live lookup. Count only the 28 bytes from the
+// indexed header through endobj, including the comment and line breaks.
+pub fn bench_resolver(mut b: std.perf.Bencher) -> u64 {
+    let file = b"%PDF-1.7\n29 4 obj\r\n-76 %endobj\nendobj\n"
+    let id = visceral.resolver.Reference { object: 29, generation: 4 }
+    let index = std.Map.new<u64, visceral.resolver.Entry>()
+    index.insert(29, .{ id, location: .InUse { offset: 9 } })
+    let total = 0u64
+    b.set_bytes_per_iter(28)
+    while b.step() {
+        let key = visceral.resolver.Reference { object: id.object.black_box(), generation: id.generation }
+        let result = try visceral.resolver.resolve(file, index, key, visceral.resolver.Numbers {}, 28)
+        assert result == .Ok(.Found { id, start: 9, body_start: 19, body_end: 22, end: 37, value: .Integer(-76) })
+        if result is .Ok(.Found { end, .. }) { total = total.wrapping_add(end) }
+    }
+    total
+}

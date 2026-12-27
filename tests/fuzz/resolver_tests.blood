@@ -1,0 +1,36 @@
+namespace visceral.resolver
+
+// The generator knows the fields and spans from construction. Vary the
+// physical order independently of the index and alternate syntax on every run.
+test "resolver generated offsets identities and truncations" (seed: u64, mut t: std.Tape) {
+    let object = t.pick(1000000000) + 2
+    let generation = t.pick(65535)
+    let id = Reference { object, generation }
+    let value = t.pick(2000000).to_i64() - 1000000
+    let gaps = [" ", "\r", "\r\n", "\x00", "\t", "\x0c", "%endobj\n"]
+    let lead = if t.pick(2) == 0 { "%PDF-1.7\n1 0 obj 5 endobj\n" } else { "%PDF-1.7\n" }
+    let tail = if lead.len() == 9 { "\n1 0 obj 5 endobj" } else { "" }
+    let head = "$object${gaps[t.pick(7)]}$generation${gaps[t.pick(7)]}obj${gaps[t.pick(7)]}"
+    let ending = "${gaps[t.pick(7)]}endobj"
+    let file = "$lead$head$value$ending$tail"
+    let start = lead.len()
+    let body_start = start + head.len()
+    let body_end = body_start + "$value".len()
+    let end = body_end + ending.len()
+    let entry = Entry { id, location: .InUse { offset: start } }
+    let limit = end - start
+    assert resolve(file, entry, id, Numbers {}, limit)? == .Found {
+        id, start, body_start, body_end, end, value: .Integer(value),
+    }
+    let stale = Reference { object, generation: generation + 1 }
+    assert resolve(file, entry, stale, Numbers {}, limit)? == .Null(.Stale)
+    let cut = t.pick(limit)
+    assert (try resolve(file, entry, id, Numbers {}, cut)) == .Err(.Limit)
+    assert (try resolve(file[..start + cut], entry, id, Numbers {}, std.u64.MAX)) is .Err(_)
+    let joined = "${file[..end]}x"
+    assert (try resolve(joined, entry, id, Numbers {}, limit)) == .Err(.Ending)
+    let wrong = Entry { id: stale, location: .InUse { offset: start } }
+    if stale.generation < 65535 {
+        assert (try resolve(file, wrong, stale, Numbers {}, limit)) == .Err(.Identity)
+    }
+}
