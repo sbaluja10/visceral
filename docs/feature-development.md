@@ -2,7 +2,11 @@
 
 Follow this workflow for each new behaviour or bug fix. Work on one behaviour at a time. Keep the test name, input, expected bytes and assertions fixed across the failing, passing and deliberately broken runs.
 
-For a model-only change, follow steps 1 and 3 and the publication instructions in step 7. Mark the implementation proof pending in the [specification tracker](specification.md). Report only the evidence available for the model.
+## Model-only changes
+
+If only the model changes, [specify the behaviour](#1-specify-the-behaviour) and [prove the model](#3-prove-the-model). Update the [specification tracker](specification.md). Mark the implementation proof pending wherever the real parser has yet to be verified.
+
+Follow the [publication instructions](#7-measure-and-publish) and include the [evidence](#evidence-to-copy-into-a-feature-pr) available for the model. Parser tests and timings for code that does not yet exist stay pending.
 
 ## 1. Specify the behaviour
 
@@ -10,7 +14,9 @@ Start with [a passing baseline](../tests/README.md) and the applicable ISO 32000
 
 ## 2. Show the failure
 
-Run the new test against the real Blood parser before implementing the behaviour. The test must fail on the intended mismatch. For a new interface, first make it compile and return an explicit unsupported result. A build error, missing dependency, skipped test or empty selection gives no evidence. Save the failing run.
+Write a Blood test that calls the real parser with the example from step 1. For a new interface, first make it compile and return an explicit unsupported result.
+
+Run the test before implementing the behaviour. It must fail on the intended mismatch. A build error, missing dependency, skipped test or empty selection gives no evidence. Save the failing run.
 
 ## 3. Prove the model
 
@@ -26,21 +32,25 @@ Follow the [implementation proof instructions](../tests/verification/README.md#a
 
 ## 6. Check that the test catches the defect
 
-In an isolated copy, reintroduce the defect. The same parser test must fail again for the expected reason. Record which assertion failed. Restore the correct code and confirm the test passes.
+In an isolated copy, reintroduce the original bug. For a new feature, introduce a fault that breaks the rule from step 1. Rerun the same parser test and confirm it fails on the intended assertion. Record the mismatch, discard the copy and confirm the test passes on the correct code.
+
+This edit is temporary. Keep the deliberate faults from the model and implementation proofs in the verification suite. Those checks pass only when they detect the expected violation.
 
 ## 7. Measure and publish
 
-Add a [focused benchmark](../benchmarks/README.md#adding-workloads) and include the feature in the whole-parser workload when available. Follow the [benchmark skill](../.agents/skills/pdf-benchmark/SKILL.md) for comparisons. Use the [PR review and publication workflow](../.agents/skills/pr-multi-model-review/SKILL.md) for final validation, the draft PR and independent reviews.
+For a parser change, add a [focused benchmark](../benchmarks/README.md#adding-workloads) and include the feature in the whole-parser workload when available. Follow the [benchmark skill](../.agents/skills/pdf-benchmark/SKILL.md) for comparisons.
+
+For both parser and model changes, use the [PR review and publication workflow](../.agents/skills/pr-multi-model-review/SKILL.md) for final validation, the draft PR and independent reviews.
 
 ## Worked example for a future literal string reader
 
-ISO 32000-1 §7.3.4.2 requires one LF for an unescaped CRLF inside a literal string. The input `(X\r\nY)` contains the bytes `28 58 0d 0a 59 29`. The [reference discrepancy](specification.md#reference-checks) and model already exist. The reader and implementation proof are pending.
+ISO 32000-1 §7.3.4.2 requires one LF for an unescaped CRLF inside a literal string. In `(X\r\nY)`, the notation `\r\n` represents an actual carriage return and line feed. The input bytes are `28 58 0d 0a 59 29`. The [reference discrepancy](specification.md#reference-checks) and model already exist. The reader and implementation proof are pending.
 
 | Run | Expected observation |
 | --- | --- |
-| Before implementation | The parser test fails because the reader reports unsupported input or returns the wrong bytes. |
-| After implementation | The reader returns `58 0a 59` and stops just after the closing parenthesis, even when CR and LF arrive separately. |
-| With a deliberate fault | Returning both CR and LF produces `58 0d 0a 59`. The same test identifies the extra CR. |
+| Step 2, before implementation | The parser test fails because the reader reports unsupported input or returns the wrong bytes. |
+| Step 4, after implementation | The reader returns `58 0a 59` and stops just after the closing parenthesis, even when CR and LF arrive separately. |
+| Step 6, with a deliberate fault | Returning both CR and LF produces `58 0d 0a 59`. The same test identifies the extra CR. |
 
 Also exercise CR alone, LF alone, escaped CRLF and an unfinished string.
 

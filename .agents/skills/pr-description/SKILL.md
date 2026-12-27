@@ -19,7 +19,7 @@ Describe the observable change and the implementation choice that makes it work.
 
 ## Testing evidence
 
-For parser changes, include the [required feature evidence](../../../docs/feature-development.md#evidence-to-copy-into-a-feature-pr). For other changes, include a meaningful failure case when one was exercised.
+For parser or model changes, include the applicable [feature evidence](../../../docs/feature-development.md#evidence-to-copy-into-a-feature-pr). If only the model changed, follow the [model-only instructions](../../../docs/feature-development.md#model-only-changes). For other changes, include a meaningful failure case when one was exercised.
 
 Pair each claim with a command or linked check, its observed outcome and what it covers. Separate local results from [GitHub Actions](https://github.com/sbaluja10/visceral/actions) and link the actual run for the current commit. Label skipped, failed or pending checks honestly. Distinguish model proofs from implementation checks and feature timings from whole-parser performance.
 

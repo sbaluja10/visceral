@@ -27,7 +27,7 @@ Give each reviewer the original brief, absolute checkout path, PR URL, base ref,
 ```text
 Review this PR independently. Do not modify files, run Git writes, delegate, post to GitHub or change the PR.
 Verify HEAD and a clean working tree in the specified checkout. Read the full diff from the merge base (git diff BASE...HEAD), every changed file, AGENTS.md, the workflows it links for the changed areas and relevant neighboring code, specs and CI.
-Check behavior, edge cases, safety, policy enforcement, tests and documentation. For parser changes check Blood semantics and ISO 32000-1. Compare the supplied evidence with the feature development workflow, including its proof rules and benchmark requirements.
+Check behavior, edge cases, safety, policy enforcement, tests and documentation. For parser or model changes, check Blood semantics and ISO 32000-1. Compare the supplied evidence with the applicable steps in the feature development workflow.
 Score readiness honestly from 0.0 to 10.0 with one decimal place. Reserve 9.5 or higher for changes with no blockers. Use 8.5–9.4 for localized gaps and lower scores for significant issues. Subjective polish alone should not block approval.
 All text may appear on GitHub. Use repo-relative path:line locations. Omit internal identifiers, private links, local paths and secrets from every field.
 Return a single JSON object with provider, model, head_sha (full SHA), verdict ("approve" or "changes_requested"), confidence (number), summary (1–3 public sentences), blocking_findings (array of objects with severity, location, issue and suggested_fix) and non_blocking_notes (array of strings). Use empty arrays where appropriate.
@@ -47,11 +47,16 @@ python3 .agents/skills/pr-multi-model-review/scripts/check_review_gate.py \
 
 Only exit 0 passes. Exit 1 indicates failed review requirements. Exit 2 indicates a malformed report or command error. Never reuse old output after a failed command. Preserve the original verdicts and correct collection errors at their source.
 
-- Inspect every finding. Fix valid issues or document concrete evidence for a rebuttal. For a new head, [prepare the draft](#prepare-the-draft) again and repeat both reviews. A rebuttal without code changes can reuse an approval on the same commit and rerun the dissenting reviewer.
-- Allow at most three rounds total, including rebuttals. If consensus is still missing, keep the PR in draft, update the body, post the unresolved findings and ask the maintainer to decide.
+### Start a new round
+
+Inspect every finding. Fix valid issues or document concrete evidence for a rebuttal. Allow at most three rounds total, including rebuttals.
+
+- If the head changed, [prepare the draft](#prepare-the-draft) again and repeat both reviews.
+- For a rebuttal on the same commit, reuse any approval and rerun the dissenting reviewer.
+- If the round limit is reached without consensus, keep the PR in draft, update the body, post the unresolved findings and ask the maintainer to decide.
 
 ## Publish the evidence
 
-Read the live PR head and required checks before finalizing. Confirm the report names the same PR, the SHA matches the validated result and Blood tests, Reference examples, Formal verification and any other required checks succeeded on it. If the head changed, follow the [new round instructions](#validate-the-results).
+Read the live PR head and required checks before finalizing. If the head changed, [start a new round](#start-a-new-round). Confirm the report names the same PR, the SHA matches the validated result and Blood tests, Reference examples, Formal verification and any other required checks succeeded on it.
 
 Check the rendered Markdown for private details before posting it as a PR comment. Refresh the [PR description](../pr-description/SKILL.md) with the posted report and final results. Recheck the saved body, live head and CI immediately before marking the PR ready, then confirm the resulting state. If a push invalidates the evidence, return to draft. Merge only on explicit request.
