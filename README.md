@@ -20,7 +20,7 @@ It can [decode a bounded ASCII85 stream](docs/specification.md#ascii85decode) an
 
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.
 With a current index and a body reader, Visceral can [resolve one indirect reference](docs/specification.md#indirect-objects).
-With a catalog’s `/Pages` reference and a typed resolver, it can [walk a page tree](docs/page-tree.md) in document order.
+With a trailer’s `/Root` and a parsed object lookup, it can [list pages and their content streams](docs/page-tree.md#from-a-catalog) in document order.
 
 ## Try two percent signs
 
@@ -88,7 +88,7 @@ make ci PYTHON=.venv/bin/python
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
 | `make reference` | Checks 20 streams, a standalone dictionary, three indirect object fragments, both PDFs, a synthetic page tree, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Checks sixteen finite models and sixteen implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks seventeen finite models and seventeen implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
 | `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, bounded streams, ASCII85, zlib, object parsing and lookup, page traversal and ToUnicode lookup. Whole-parser timings are pending. |
 

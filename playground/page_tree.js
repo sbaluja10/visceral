@@ -1,5 +1,4 @@
-// Exercise only the built-in typed graph. The displayed ASCII fragments
-// supply source locations. The Wasm walker supplies the order and owners.
+// The selected ASCII fragments are both the Wasm input and the source display.
 function showPageTree() {
   if (!$("pageTree").open) return;
   const reverse = $("reverseKids").checked;
@@ -11,14 +10,18 @@ function showPageTree() {
   try {
     const api = new WebAssembly.Instance(new WebAssembly.Module(decode(wasm))).exports;
     api.__wasm_call_ctors?.();
-    const ptr = api.blood_alloc(30, 16) >>> 0;
+    const input = new TextEncoder().encode(source);
+    const size = input.length + 42;
+    const ptr = api.blood_alloc(size, 16) >>> 0;
     if (!ptr) throw Error("No memory for page descriptors.");
     let data;
     try {
-      if (api.page_tree(ptr, 30, Number(reverse)) !== 30) throw Error("Walk failed.");
-      data = new Uint8Array(api.memory.buffer, ptr, 30).slice();
+      new Uint8Array(api.memory.buffer, ptr, input.length).set(input);
+      const out = ptr + input.length;
+      if (api.page_tree(ptr, input.length, out, 42) !== 42) throw Error("Walk failed.");
+      data = new Uint8Array(api.memory.buffer, out, 42).slice();
     } finally {
-      api.blood_free(ptr, 30);
+      api.blood_free(ptr, size);
     }
 
     function reference(offset) {
@@ -37,7 +40,7 @@ function showPageTree() {
       return link;
     }
 
-    for (let i = 0; i < data.length; i += 10) {
+    for (let i = 0; i < data.length; i += 14) {
       const row = document.createElement("li");
       const title = document.createElement("strong");
       title.append("Page ", reference(i));
@@ -46,6 +49,10 @@ function showPageTree() {
         (data[i + 8] - 1) * 90 + "° from ", reference(i + 4), document.createElement("br"),
         "Resources from ", reference(i + 6), document.createElement("br"),
         count + (count === 1 ? " stream" : " streams"));
+      for (let j = 0; j < count; j++) {
+        const at = i + 10 + 2 * j;
+        row.append(j ? ", " : " · ", data[at] + " " + data[at + 1] + " R");
+      }
       results.append(row);
     }
     results.querySelector("button").click();

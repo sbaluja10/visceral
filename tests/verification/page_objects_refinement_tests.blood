@@ -1,0 +1,121 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct CatalogDomain {}
+
+impl verify.Model<Ready, CatalogAction> for CatalogDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<CatalogAction>) { catalog_actions(mut out) }
+    fn step(_m: Self, s: Ready, a: CatalogAction) -> Option<Ready> {
+        if a is .Read(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<CatalogAction> for CatalogDomain {
+    fn action_name(_m: Self, _a: CatalogAction) -> str { "read-catalog" }
+}
+
+priv fn catalog_index(c: CatalogCase) -> visceral.page_tests.Index fails { visceral.objects.Error } {
+    let index = visceral.page_tests.Index {}
+    index.add(1, 0, b"<</Type/Catalog/Pages 2 0 R>>", false)?
+    index.add(2, 0, b"<</Type/Pages/Kids 8 0 R/Count 9 0 R/Resources 4 0 R/MediaBox[0 0 20 40]/Rotate 10 0 R>>", false)?
+    let parent = if c.fault == .Parent { "2 1 R" } else { "2 0 R" }
+    let rotate = if c.override_turn { "/Rotate 0" } else { "" }
+    let resources = if c.inline { "/Resources<<>>" } else { "" }
+    let order = if c.reverse { "[7 0 R 6 1 R]" } else { "[6 1 R 7 0 R]" }
+    let contents = if c.indirect { "5 0 R" } else { order }
+    index.add(3, 0, "<</Type/Page/Parent $parent$rotate$resources/Contents $contents>>", false)?
+    index.add(4, 0, b"<<>>", false)?
+    index.add(5, 0, order, false)?
+    index.add(6, 1, b"<</Length 0>>", c.fault != .NonStream)?
+    index.add(7, 0, b"<</Length 0>>", true)?
+    index.add(8, 0, b"[3 0 R]", false)?
+    index.add(9, 0, b"1", false)?
+    index.add(10, 0, if c.fault == .AliasCycle { "10 0 R" } else { "-90" }, false)?
+    if c.fault == .WrongIdentity {
+        let id = visceral.resolver.Reference { object: 6, generation: 1 }
+        let .Some(obj) = index.objects.remove(id) else { fail .Unexpected }
+        obj.id.generation = 0
+        index.objects.insert(id, move obj)
+    }
+    index
+}
+
+@derive(Copy)
+pub struct CatalogReader {
+    pub output: Option<CatalogResult> = .None,
+    pub swap: bool = false,
+}
+
+impl verify.Sut<Ready, CatalogAction> for CatalogReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { .{} }
+    fn apply(mut sut: Self, action: CatalogAction) fails { verify.Refused } {
+        let .Read(c) = action else { fail verify.Refused {} }
+        sut.output = .None
+        let .Ok(source) = try catalog_index(c) else { return }
+        let adapter = visceral.pages.Adapter { source }
+        let limit = if c.fault == .ShortBudget { 1u64 } else { 2u64 }
+        let result = try visceral.pages.from_catalog(.{ object: 1, generation: 0 }, mut adapter, .{ streams: limit })
+        match result {
+            .Err(.Parent) => sut.output = .Some(.Parent),
+            .Err(.Repeat) => sut.output = .Some(.Repeat),
+            .Err(.Malformed) => sut.output = .Some(.Malformed),
+            .Err(.WrongObject) => sut.output = .Some(.WrongObject),
+            .Err(.StreamLimit) => sut.output = .Some(.StreamLimit),
+            .Ok(pages) if pages.len() == 1 => {
+                let page = pages[0]
+                if page.id != .{ number: 3 } || page.parent != .{ number: 2 } { return }
+                let .Array { streams, via } = page.contents else { return }
+                if streams.len() != 2 || (via.is_some() && via != .Some(.{ number: 5 })) { return }
+                for id in streams {
+                    if id != .{ number: 6, generation: 1 } && id != .{ number: 7 } { return }
+                }
+                let i = if sut.swap { 1u64 } else { 0u64 }
+                sut.output = .Some(.Page { first: streams[i].number, second: streams[1 - i].number,
+                    array: via.is_some(), degrees: page.degrees(), resource_owner: page.resources.owner.number })
+            },
+            _ => {},
+        }
+    }
+}
+
+impl verify.Snapshot<Ready> for CatalogReader {
+    fn save(_sut: Self) -> Ready { .{} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_catalog(_s: Ready, a: CatalogAction, sut: CatalogReader) -> bool {
+    let .Read(c) = a else { return false }
+    sut.output == .Some(catalog_result(c, false))
+}
+
+@tag("verification")
+test "refinement catalog objects" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let spec = verify.spec<CatalogDomain, Ready, CatalogAction>(CatalogDomain {})
+        let graph = spec.try_explore(name: "page-objects", deadlock: true)
+        graph.verdict.assert_proved()
+        assert graph.space.is_exhausted()
+        let sut = CatalogReader {}
+        let proof = spec.try_refine_out(graph.space, mut sut, .{ name: "page-objects" },
+                                        { state: Ready => state }, matches_catalog)
+        witness("page-objects", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 96
+            std.sys.Stdio.eprintln("REFINEMENT page-objects states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = CatalogReader { swap: true }
+        let bad = spec.try_refine_out(graph.space, mut mutant, .{ name: "swap-content-refs" },
+                                      { state: Ready => state }, matches_catalog)
+        witness("swap-content-refs", bad)
+        verify.breaks("swap-content-refs", bad, op: .Some("read-catalog"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("swap-content-refs")
+            assert steps == [CatalogAction.Read(.{})] && stutters.len() == 0
+        } else { assert false }
+    }
+}

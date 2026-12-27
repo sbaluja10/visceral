@@ -1,0 +1,102 @@
+namespace visceral.proofs
+
+// §§7.7.2–3. One page with inherited resources, an optional local rotation
+// and two streams. Decide from the path and object roles, without a parser.
+@derive(Copy, Eq, Hash, Show)
+pub enum CatalogFault { Valid, Parent, AliasCycle, NonStream, WrongIdentity, ShortBudget }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct CatalogCase {
+    pub fault: CatalogFault = .Valid,
+    pub indirect: bool = false,
+    pub reverse: bool = false,
+    pub override_turn: bool = false,
+    pub inline: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub enum CatalogAction { Read(CatalogCase), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum CatalogResult {
+    Page { first: u64, second: u64, array: bool, degrees: i64, resource_owner: u64 },
+    Parent, Repeat, Malformed, WrongObject, StreamLimit,
+}
+
+@derive(Copy, Eq, Hash)
+pub enum CatalogState { Ready, Done(CatalogCase, CatalogResult) }
+
+@derive(Copy)
+pub struct CatalogModel { pub drop_array: bool = false }
+
+priv fn catalog_actions(mut out: Vec<CatalogAction>) {
+    for fault in [CatalogFault.Valid, .Parent, .AliasCycle, .NonStream, .WrongIdentity, .ShortBudget] {
+        for mask in 0u64..16u64 {
+            out.push(.Read(.{ fault, indirect: mask & 1 != 0, reverse: mask & 2 != 0,
+                              override_turn: mask & 4 != 0, inline: mask & 8 != 0 }))
+        }
+    }
+}
+
+priv fn catalog_result(c: CatalogCase, drop_array: bool) -> CatalogResult {
+    match c.fault {
+        .Parent => .Parent,
+        .AliasCycle => .Repeat,
+        .NonStream => .Malformed,
+        .WrongIdentity => .WrongObject,
+        .ShortBudget => .StreamLimit,
+        .Valid => .Page { first: if c.reverse { 7 } else { 6 }, second: if c.reverse { 6 } else { 7 },
+                          array: c.indirect && !drop_array, degrees: if c.override_turn { 0 } else { -90 },
+                          resource_owner: if c.inline { 3 } else { 2 } },
+    }
+}
+
+impl verify.Model<CatalogState, CatalogAction> for CatalogModel {
+    fn init(_m: Self, mut out: Vec<CatalogState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: CatalogState, mut out: Vec<CatalogAction>) {
+        if s == .Ready { catalog_actions(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: CatalogState, a: CatalogAction) -> Option<CatalogState> {
+        if a is .Read(c) { return .Some(.Done(c, catalog_result(c, m.drop_array))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: CatalogState, mut broken: Vec<verify.FailureId>) {
+        let .Done(c, result) = s else { return }
+        obligation((result is .Page { .. }) == (c.fault == .Valid), "catalog-valid", mut broken)
+        obligation((result == .Parent) == (c.fault == .Parent), "catalog-parent", mut broken)
+        obligation((result == .Repeat) == (c.fault == .AliasCycle), "catalog-cycle", mut broken)
+        obligation((result == .Malformed) == (c.fault == .NonStream), "stream-type", mut broken)
+        obligation((result == .WrongObject) == (c.fault == .WrongIdentity), "stream-id", mut broken)
+        obligation((result == .StreamLimit) == (c.fault == .ShortBudget), "stream-cap", mut broken)
+        if result is .Page { first, second, array, degrees, resource_owner } {
+            obligation(first + second == 13 && (first == 7) == c.reverse && (first == 6) != c.reverse,
+                       "stream-order", mut broken)
+            obligation(array == c.indirect, "array-origin", mut broken)
+            obligation(degrees == (if c.override_turn { 0i64 } else { -90i64 }), "local-turn", mut broken)
+            obligation(resource_owner == (if c.inline { 3u64 } else { 2u64 }), "resource-owner", mut broken)
+        }
+    }
+}
+
+impl verify.Temporal<CatalogState, CatalogAction, Goal, Law> for CatalogModel {
+    fn holds(_m: Self, _p: Goal, s: CatalogState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model catalog objects" {
+    provide { std.sys.Host } {
+        verify_model<CatalogModel, CatalogState, CatalogAction>("page-objects", CatalogModel {})
+        let spec = verify.spec<CatalogModel, CatalogState, CatalogAction>(CatalogModel { drop_array: true })
+        let bad = spec.try_explore(name: "drop-array-origin", deadlock: true, max_states: .Some(50000))
+        witness("drop-array-origin", bad.verdict)
+        verify.breaks("drop-array-origin", bad.verdict, op: .Some("array-origin"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("drop-array-origin")
+            assert steps == [CatalogAction.Read(.{ indirect: true })]
+        } else { assert false }
+    }
+}
