@@ -17,15 +17,16 @@ REPORT = ROOT / ".reports" / "verification"
 GRAPHS = {
     "lexical": (775, 1543),
     "literal": (4730, 9005),
+    "numbers": (9447, 18777),
     "operators": (1176, 2184),
     "progress": (22, 38),
     "streams": (942, 1548),
 }
-REFINEMENTS = {"byte-classes": (1, 256)}
+REFINEMENTS = {"byte-classes": (1, 256), "numbers": (1, 9331)}
 CONTROLS = {
     "comment-space", "resume-comment", "infinite-input", "escaped-close", "keep-emit",
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
-    "omit-percent",
+    "omit-percent", "number-prefix", "integer-for-real",
 }
 
 

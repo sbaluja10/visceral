@@ -1,0 +1,33 @@
+namespace visceral.tests
+
+// Generate the magnitude first, then insert a sign and optional point. The
+// value is known without re-reading the resulting bytes. At most 18 digits.
+test "number keeps every digit and rejects junk suffixes" (seed: u64, mut t: std.Tape) {
+    let magnitude = t.pick(1000000000000000000).to_i64()
+    let digits = "$magnitude"
+    let point = t.pick(digits.len() + 2)
+    let sign = t.pick(3)
+    let word = std.bytes.Bytes.new()
+    if sign == 1 { word.push_byte('+') }
+    if sign == 2 { word.push_byte('-') }
+    for i in 0u64..=digits.len() {
+        if i == point { word.push_byte('.') }
+        if i < digits.len() { word.push_byte(digits.byte(i)) }
+    }
+
+    let value = if sign == 2 { -magnitude } else { magnitude }
+    if point > digits.len() {
+        assert number(word) == .Ok(.Integer(value))
+    } else {
+        let exponent = if value == 0 { 0i8 } else { (point.to_i64() - digits.len().to_i64()).to_i8() }
+        while value != 0 && value % 10 == 0 {
+            value = value / 10
+            exponent = exponent + 1
+        }
+        assert number(word) == .Ok(.Real { coefficient: value, exponent })
+    }
+
+    let suffix = t.pick(256).to_u8()
+    word.push_byte(if suffix == '.' || (suffix >= '0' && suffix <= '9') { 'x' } else { suffix })
+    assert number(word) == .Err(.Malformed)
+}

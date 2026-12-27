@@ -1,0 +1,93 @@
+namespace visceral.proofs
+
+// A call has no persistent state. Release and Idle are bookkeeping for the
+// model only. Every spelling, including malformed input, is a legal call.
+@derive(Copy)
+pub struct NumberDomain {}
+
+impl verify.Model<Ready, NumberAction> for NumberDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<NumberAction>) { spellings("", mut out) }
+    fn step(_m: Self, s: Ready, a: NumberAction) -> Option<Ready> {
+        if a is .Read(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<NumberAction> for NumberDomain {
+    fn action_name(_m: Self, _a: NumberAction) -> str { "read-number" }
+}
+
+@derive(Copy)
+pub struct NumberReader {
+    pub output: Option<Result<visceral.numbers.Number, visceral.numbers.Error>> = .None,
+    pub collapse: bool = false,
+}
+
+impl verify.Sut<Ready, NumberAction> for NumberReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: NumberAction) fails { verify.Refused } {
+        let .Read(word) = a else { fail verify.Refused {} }
+        let actual = try visceral.numbers.read(word)
+        if sut.collapse && actual is .Ok(.Real { coefficient, exponent: 0 }) {
+            actual = .Ok(.Integer(coefficient))
+        }
+        sut.output = .Some(actual)
+    }
+}
+
+impl verify.Snapshot<Ready> for NumberReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_number(_s: Ready, a: NumberAction, sut: NumberReader) -> bool {
+    let .Some(.Read(_, value)) = verify.Model.step(Numbers {}, NumericState.Ready, a) else { return false }
+    let .Some(actual) = sut.output else { return false }
+    match value {
+        .Invalid => actual == .Err(.Malformed),
+        .Integer(n) => actual == .Ok(.Integer(n)),
+        .TenThousandths(n) => {
+            // Convert the model's fixed units by division, without inspecting
+            // the spelling or using the implementation's digit positions.
+            let coefficient = n
+            let exponent = if n == 0 { 0i8 } else { -4i8 }
+            while coefficient != 0 && coefficient % 10 == 0 {
+                coefficient = coefficient / 10
+                exponent = exponent + 1
+            }
+            actual == .Ok(.Real { coefficient, exponent })
+        },
+    }
+}
+
+@tag("verification")
+test "refinement numbers" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<NumberDomain, Ready, NumberAction>(NumberDomain {})
+        let walk = sp.try_explore(name: "numbers", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = NumberReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "numbers" },
+                                      { state: Ready => state }, matches_number)
+        witness("numbers", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 9331
+            std.sys.Stdio.eprintln("REFINEMENT numbers states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = NumberReader { collapse: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "integer-for-real" },
+                                    { state: Ready => state }, matches_number)
+        witness("integer-for-real", bad)
+        verify.breaks("integer-for-real", bad, op: .Some("read-number"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("integer-for-real")
+            assert steps == [NumberAction.Read("0000.")] && stutters.len() == 0
+        } else { assert false }
+    }
+}

@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 7.2.2 Tables 1–2, character classes | [All 256 bytes](../tests/specification/byte_class_tests.blood) | Lexical boundaries from a gap | [Proved for all three predicates](../tests/verification/byte_class_tests.blood) |
 | 7.2.2–3 Token boundaries and comments | All six whitespace bytes in one stream, adjacent delimiters, CR after comment | Lexical boundaries | Pending |
-| 7.3.3 Numbers | Signed integers, decimals | Only an operand category | Pending |
+| 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
 | 7.3.4.2 Literal strings | Nested, escaped, continued, octal, [unescaped CRLF](../tests/specification/literal_tests.blood), operator as data | Literal strings | Pending |
 | 7.3.4.3 Hex strings | Odd trailing nibble | Outside current models | Pending |
 | 7.3.5 Names | Escaped character in a font name | Only an operand category | Pending |
@@ -30,9 +30,40 @@ The [lexer](../src/byte_class.blood) accepts one unsigned byte at a time. Exactl
 
 Context determines what the byte means. For example, `%` starts a comment in outer syntax and is data inside `(50%)`. The predicates classify the byte alone. A future tokenizer must keep track of that context.
 
+## Numeric objects
+
+Pass exactly one word to [`visceral.numbers.read`](../src/number.blood). The caller owns the half-open byte span and decides how to advance on success or failure. This reader has no cursor and cannot see the bytes outside its slice.
+
+```text
+offset     0  1  2  3  4  5  6  7  8  9
+input      4  .     -  .  0  0  2     c
+                    └───────────┘
+input[3..8]         -.002  →  Real  −2 × 10⁻³
+```
+
+The optional leading sign is followed by at least one ASCII digit, with at most one period anywhere among or beside the digits. A period always produces a real, even in `4.`. These are the [Blood example](../tests/specification/number_tests.blood) results.
+
+| Token | Result | Exact value |
+| --- | --- | --- |
+| `4` | Integer | 4 |
+| `4.` | Real | 4 × 10⁰ |
+| `-.002` | Real | −2 × 10⁻³ |
+| `+120.00` | Real | 12 × 10¹ |
+| `4.x` | Malformed | No value |
+
+```sh
+blood --frozen test --engine native --show-output -k 'number kinds side by side'
+```
+
+**Limits.** Section 7.3.3 permits implementation limits. Annex C, Table C.1 gives typical values for 32-bit systems. Visceral uses a signed 64-bit integer or an exact decimal `coefficient × 10^exponent`. For a real, remove trailing coefficient zeroes before applying the signed 64-bit coefficient and signed 8-bit exponent limits (−128 through 127). Real zero is always `(0, 0)`. Integer zero is `0`. This representation loses spelling, including a minus sign on zero. Keep the original span if you need it.
+
+`Error.Malformed` covers an empty token, missing digits, extra punctuation, embedded whitespace, radix and exponential syntax, and any other invalid byte. Syntax takes precedence over range, including for a very long numeric prefix. `Error.OutOfRange` means the complete spelling is legal but its exact normalised value does not fit. The reader uses linear time and constant extra space. It never rounds, wraps or substitutes zero on underflow.
+
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 13 streams. Twelve agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
+The [reference suite](../tests/differential/reference.py) checks 14 streams. Thirteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [concrete model replay](../tests/specification/literal_tests.blood) checks the ISO answer separately.
+
+The `numeric-objects` stream is a hand-written synthetic drawing fragment using the numeric spellings from §7.3.3 examples 1 and 2. It contains no copied PDF pages or assets and may be redistributed with the tests. The JSON comparison distinguishes `4.0` from `4`. The [Blood cases](../tests/specification/number_tests.blood) separately check precision and range beyond this example, all 256 possible bytes before and after `7`, and the two example formats that §7.3.3 excludes. [Generated cases](../tests/fuzz/number_tests.blood) vary the sign and decimal point and append a forbidden suffix.
 
 The [ISO table check](../tests/specification/iso_tables.py) reads the published decimal and hexadecimal columns and delimiter glyphs. The reference job compares these columns to the reviewed table values. The Blood job compares the exact data used by both native and VM tests to the same values. Run both with `make iso-tables PYTHON=.venv/bin/python`. The standard stays outside Git and CI artifacts.
 

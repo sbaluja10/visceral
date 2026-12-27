@@ -23,6 +23,7 @@ REQUIRED_CASES = {
     "delimiters-without-spaces": ("7.2.2", b"BT/F1 12 Tf(A)Tj ET"),
     "comment-ends-at-carriage-return": ("7.2.3", b"q % Q is a comment\rQ"),
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
+    "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c 0.0 w"),
     "operator-in-string": ("7.3.4.2", b"(ET) Tj"),
     "balanced-parentheses": ("7.3.4.2", b"(a(b)c) Tj"),
     "escaped-parentheses-and-backslash": ("7.3.4.2", rb"(\(\)\\) Tj"),

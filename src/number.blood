@@ -1,0 +1,64 @@
+namespace visceral.numbers
+
+/// A real is exactly coefficient × 10^exponent, without trailing coefficient
+/// zeroes. Zero has exponent 0. The period in the token determines the kind.
+@derive(Copy, Eq, Show)
+pub enum Number {
+    Integer(i64),
+    Real { coefficient: i64, exponent: i8 },
+}
+
+@derive(Copy, Eq, Show)
+pub enum Error { Malformed, OutOfRange }
+
+// Accumulate with the final sign so the most negative i64 is representable.
+priv fn coefficient(bytes: [u8], negative: bool) -> i64 fails { std.Overflow } {
+    let value = 0i64
+    for byte in bytes {
+        if byte == '.' { continue }
+        let digit = (byte - '0').to_i64()
+        value = value.checked_mul(10)?.checked_add(if negative { -digit } else { digit })?
+    }
+    value
+}
+
+/// ISO 32000-1 §7.3.3. Pass exactly input[start..end] from one word.
+/// Check syntax before range so an invalid suffix never yields a number.
+pub fn read(token: [u8]) -> Number fails { Error } {
+    if token.len() == 0 { fail .Malformed }
+    let negative = token[0] == '-'
+    let start = if negative || token[0] == '+' { 1u64 } else { 0u64 }
+    let point = token.len()
+    let significant_end = start
+    let has_digit = false
+    for i in start..token.len() {
+        let byte = token[i]
+        if byte == '.' && point == token.len() {
+            point = i
+        } else if byte >= '0' && byte <= '9' {
+            has_digit = true
+            if byte != '0' { significant_end = i + 1 }
+        } else { fail .Malformed }
+    }
+    if !has_digit { fail .Malformed }
+
+    let real = point != token.len()
+    let end = if real { significant_end } else { token.len() }
+    let value = try { coefficient(token[start..end], negative)? }
+                catch { std.Overflow { .. } => fail .OutOfRange }
+    if !real { return .Integer(value) }
+    if value == 0 { return .Real { coefficient: 0, exponent: 0 } }
+
+    // Count places relative to the last nonzero digit, excluding the point.
+    // Bound the unsigned distance before narrowing or applying the sign.
+    let exponent = if end <= point {
+        let places = point - end
+        if places > 127 { fail .OutOfRange }
+        places.to_i8()
+    } else {
+        let places = end - point - 1
+        if places > 128 { fail .OutOfRange }
+        (-places.to_i64()).to_i8()
+    }
+    .Real { coefficient: value, exponent }
+}
