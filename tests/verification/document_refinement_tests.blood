@@ -5,7 +5,7 @@ pub struct DocDomain {}
 
 impl verify.Model<Ready, DocAction> for DocDomain {
     fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
-    fn actions(_m: Self, _s: Ready, mut out: Vec<DocAction>) { updates(mut out) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<DocAction>) { document_updates(mut out) }
     fn step(_m: Self, s: Ready, a: DocAction) -> Option<Ready> {
         if a is .Load(_) { .Some(s) } else { .None }
     }
@@ -17,11 +17,11 @@ impl verify.Named<DocAction> for DocDomain {
 
 @derive(Copy)
 pub struct DocLoader {
-    pub observed: Option<Merged> = .None,
+    pub observed: Option<DocOutcome> = .None,
     pub stale: bool = false,
 }
 
-priv fn observe_update(u: Update, stale: bool) -> Option<Merged> {
+priv fn observe_document(u: DocUpdate, stale: bool) -> Option<DocOutcome> {
     let file = std.bytes.Bytes.new()
     file.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n2 0 obj\n17\nendobj\n")
     file.push_str("xref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000029 00000 n \n")
@@ -76,7 +76,7 @@ impl verify.Sut<Ready, DocAction> for DocLoader {
     fn observe(_sut: Self) -> Ready { Ready {} }
     fn apply(mut sut: Self, a: DocAction) fails { verify.Refused } {
         let .Load(u) = a else { fail verify.Refused {} }
-        sut.observed = observe_update(u, sut.stale)
+        sut.observed = observe_document(u, sut.stale)
     }
 }
 
@@ -85,7 +85,7 @@ impl verify.Snapshot<Ready> for DocLoader {
     fn restore(mut sut: Self, move _snap: Ready) { sut.observed = .None }
 }
 
-priv fn matches_update(_s: Ready, a: DocAction, sut: DocLoader) -> bool {
+priv fn matches_document(_s: Ready, a: DocAction, sut: DocLoader) -> bool {
     let .Some(.Done(_, expected)) = verify.Model.step(Documents {}, DocState.Ready, a) else { return false }
     sut.observed == .Some(expected)
 }
@@ -100,7 +100,7 @@ test "refinement document" {
         assert walk.space.is_exhausted()
         let sut = DocLoader {}
         let proof = spec.try_refine_out(walk.space, mut sut, .{ name: "document" },
-                                        { state: Ready => state }, matches_update)
+                                        { state: Ready => state }, matches_document)
         witness("document", proof)
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
@@ -111,12 +111,12 @@ test "refinement document" {
 
         let mutant = DocLoader { stale: true }
         let bad = spec.try_refine_out(walk.space, mut mutant, .{ name: "old-address" },
-                                       { state: Ready => state }, matches_update)
+                                       { state: Ready => state }, matches_document)
         witness("old-address", bad)
         verify.breaks("old-address", bad, op: .Some("load-document"), kind: .Some(.ConformOutput)).assert_caught()
         if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("old-address")
-            assert steps == [DocAction.Load(Update { change: .Replace })]
+            assert steps == [DocAction.Load(DocUpdate { change: .Replace })]
             assert stutters.len() == 0
         } else { assert false }
     }

@@ -216,3 +216,17 @@ test "document retirement and reuse require the indexed generation" {
         assert start == offset && value == .Integer(42)
     }
 }
+
+test "document a new catalog can replace a deleted historical root" {
+    let pdf = small_file("/Size 2/Root 1 0 R")
+    let address = pdf.len()
+    pdf.push_str("2 0 obj\n<< /Type /Catalog >>\nendobj\n")
+    let first = pdf.len()
+    append_table(mut pdf, "0 3\n0000000001 65535 f \n0000000000 00001 f \n0000000$address 00000 n \n",
+                 "/Size 3/Root 2 0 R/Prev 29")
+    append_table(mut pdf, "0 1\n0000000001 65535 f \n", "/Size 3/Root 2 0 R/Prev $first")
+    let doc = visceral.document.load(pdf, visceral.objects.Bare {}, .{})?
+    assert doc.revisions == 3 && doc.root == .{ object: 2, generation: 0 }
+    assert doc.index.get(1)?.location == .Free
+    assert doc.index.get(2)?.location == .InUse { offset: address }
+}
