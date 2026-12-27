@@ -6,8 +6,9 @@
 
 [![CI](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml/badge.svg)](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml)
 
-Visceral is starting with the specification and the tests. The parser itself is still to come.
-The first goal is to turn PDF page bytes into an ordered sequence of operators and typed operands.
+Visceral can [classify a byte](src/byte_class.blood) as whitespace, a delimiter or a regular character.
+The goal is to turn PDF page content into an ordered sequence of operators and typed operands.
+Tokenization and instruction parsing are still ahead.
 
 ## One page, five instructions
 
@@ -49,16 +50,16 @@ make ci PYTHON=.venv/bin/python
 
 | Check | What passing means |
 | --- | --- |
-| `make test` | Blood checks, lint, fixture integrity and standard library zlib tests pass. |
+| `make test` | Blood checks, lint, all 256 byte classifications, fixture integrity and standard library zlib tests pass. |
 | `make fuzz` | 1,000 generated mutations exercise the decoder's output limit. |
 | `make reference` | pypdf agrees with our hand-written expectations for the examples. |
-| `make verify` | The five finite models satisfy their stated properties. Six deliberate faults produce the expected counterexamples. |
-| `make bench` | Measures the Blood zlib decoder on a fixed payload. Whole-parser timings are pending. |
+| `make verify` | Five finite models satisfy their properties. The byte classifiers match the lexical model on all inputs. Seven deliberate faults produce the expected counterexamples. |
+| `make bench` | Measures byte classification and the Blood zlib decoder. Whole-parser timings are pending. |
 
 ## Coverage
 
 - [Specification tracker](docs/specification.md) maps examples to ISO 32000-1 clauses.
-- [Formal verification](tests/verification/README.md) describes the five independent models, their assumptions and reproducible counterexamples. **No parser implementation has been proved.**
+- [Formal verification](tests/verification/README.md) separates the five independent model proofs from the implementation proof for byte classification.
 - [Benchmarking](benchmarks/README.md) explains same-machine comparisons and the independent Python baseline.
 
 The formal verification job rejects incomplete, sampled and unknown results. Each successful run publishes state counts, transitions, runtimes and negative-control traces in the verification report.

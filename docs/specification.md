@@ -4,7 +4,8 @@
 
 | Clause | Concrete examples or tests | Finite model | Parser refinement |
 | --- | --- | --- | --- |
-| 7.2.2–3 Character classes and comments | All six whitespace bytes, adjacent delimiters, CR after comment | Lexical boundaries | Pending |
+| 7.2.2 Tables 1–2, character classes | [All 256 bytes](../tests/specification/byte_class_tests.blood) | Lexical boundaries from a gap | [Proved for all three predicates](../tests/verification/byte_class_tests.blood) |
+| 7.2.2–3 Token boundaries and comments | All six whitespace bytes in one stream, adjacent delimiters, CR after comment | Lexical boundaries | Pending |
 | 7.3.3 Numbers | Signed integers, decimals | Only an operand category | Pending |
 | 7.3.4.2 Literal strings | Nested, escaped, continued, octal, operator as data | Literal strings | Pending |
 | 7.3.4.3 Hex strings | Odd trailing nibble | Outside current models | Pending |
@@ -16,6 +17,18 @@
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
 The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. File-level cross-reference parsing, object resolution, font interpretation and rendering remain outside this suite.
+
+## Byte classification
+
+The [lexer](../src/byte_class.blood) accepts one unsigned byte at a time. Exactly one predicate is true.
+
+| Predicate | Bytes | Count |
+| --- | --- | ---: |
+| `is_whitespace` | NUL, tab, LF, form feed, CR, space | 6 |
+| `is_delimiter` | `( ) < > [ ] { } / %` | 10 |
+| `is_regular` | All others, including vertical tab and bytes 0x80–0xff | 240 |
+
+Context determines what the byte means. For example, `%` starts a comment in outer syntax and is data inside `(50%)`. The predicates classify the byte alone. A future tokenizer must keep track of that context.
 
 ## Adding a concrete case
 

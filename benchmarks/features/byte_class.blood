@@ -1,0 +1,50 @@
+namespace visceral.benchmarks
+
+// Every call sees the complete byte domain. Keep each input opaque to the
+// compiler so it cannot replace the loop with a constant count.
+priv fn measure_predicate(mut b: std.perf.Bencher, expected: u64, accepts: u8 -> bool) -> u64 {
+    b.set_bytes_per_iter(256)
+    let total = 0u64
+    while b.step() {
+        let hits = 0u64
+        for i in 0u64..256u64 {
+            if accepts(i.to_u8().black_box()) { hits = hits + 1 }
+        }
+        assert hits == expected
+        total = total.wrapping_add(hits)
+    }
+    total
+}
+
+pub fn bench_whitespace(mut b: std.perf.Bencher) -> u64 {
+    measure_predicate(mut b, 6, visceral.lexer.is_whitespace)
+}
+
+pub fn bench_delimiter(mut b: std.perf.Bencher) -> u64 {
+    measure_predicate(mut b, 10, visceral.lexer.is_delimiter)
+}
+
+pub fn bench_regular(mut b: std.perf.Bencher) -> u64 {
+    measure_predicate(mut b, 240, visceral.lexer.is_regular)
+}
+
+// Count raw byte classes only. The space inside (Hello, Blood!) counts too.
+pub fn bench_byte_classes_hello(mut b: std.perf.Bencher) -> u64 {
+    let input = visceral.samples.hello()
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let white = 0u64
+        let delim = 0u64
+        let regular = 0u64
+        for raw in input {
+            let byte = raw.black_box()
+            if visceral.lexer.is_whitespace(byte) { white = white + 1 }
+            if visceral.lexer.is_delimiter(byte) { delim = delim + 1 }
+            if visceral.lexer.is_regular(byte) { regular = regular + 1 }
+        }
+        assert white == 10 && delim == 3 && regular == 31
+        total = total.wrapping_add(white + 2 * delim + 3 * regular)
+    }
+    total
+}
