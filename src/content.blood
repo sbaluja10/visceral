@@ -1,0 +1,117 @@
+namespace visceral.content
+
+@derive(Copy, Eq, Show)
+pub enum Format { Name, Literal, Hex }
+
+@derive(Copy, Eq, Show)
+pub struct Decoded { pub end: u64, pub written: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum ReadError { Unavailable, Malformed, Unfinished, OutputTooSmall }
+
+/// Start at the opener in the original input. Return the exclusive end and
+/// the number of decoded bytes in output. Do not scan past the object.
+pub trait Reader {
+    fn read(reader: Self, format: Format, input: [u8], start: u64, mut output: [u8]) -> Decoded fails { ReadError };
+}
+
+/// Stops at a byte object when its reader is not linked.
+@derive(Copy)
+pub struct Pending {}
+
+impl Reader for Pending {
+    fn read(_reader: Self, _format: Format, _input: [u8], _start: u64, mut _output: [u8]) -> Decoded fails { ReadError } {
+        fail .Unavailable
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Number(visceral.numbers.Number), Boolean(bool), Null, Operator,
+    ArrayOpen, ArrayClose, DictOpen, DictClose,
+    Bytes(Format, u64),
+}
+
+@derive(Copy, Eq, Show)
+pub struct Token { pub start: u64, pub end: u64, pub kind: Kind }
+
+@derive(Copy, Eq, Show)
+pub enum Reason {
+    InvalidCursor, UnexpectedDelimiter, InlineImage, Stream,
+    Number(visceral.numbers.Error), Reader(Format, ReadError), InvalidResult,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Error { pub at: u64, pub reason: Reason }
+
+priv fn word(input: [u8], start: u64) -> Kind fails { Error } {
+    let b = input[0]
+    if b == '+' || b == '-' || b == '.' || (b >= '0' && b <= '9') {
+        let value = try visceral.numbers.read(input)
+        return match value {
+            .Ok(number) => .Number(number),
+            .Err(reason) => fail Error { at: start, reason: .Number(reason) },
+        }
+    }
+    if std.bytes.eq(input, "true") { return .Boolean(true) }
+    if std.bytes.eq(input, "false") { return .Boolean(false) }
+    if std.bytes.eq(input, "null") { return .Null }
+    if std.bytes.eq(input, "BI") || std.bytes.eq(input, "ID") || std.bytes.eq(input, "EI") {
+        fail Error { at: start, reason: .InlineImage }
+    }
+    if std.bytes.eq(input, "stream") { fail Error { at: start, reason: .Stream } }
+    .Operator
+}
+
+priv fn object<R: Reader>(reader: R, format: Format, input: [u8], start: u64, mut scratch: [u8]) -> Token fails { Error } {
+    let result = try Reader.read(reader, format, input, start, mut scratch)
+    let decoded = match result {
+        .Ok(value) => value,
+        .Err(reason) => fail Error { at: start, reason: .Reader(format, reason) },
+    }
+    let end = decoded.end
+    let delimiters = if format == .Name { 1u64 } else { 2u64 }
+    if end <= start || end > input.len() || end - start < delimiters ||
+       decoded.written > scratch.len() || decoded.written > end - start - delimiters ||
+       (format == .Name && end < input.len() && visceral.lexer.is_regular(input[end])) ||
+       (format == .Literal && input[end - 1] != ')') || (format == .Hex && input[end - 1] != '>') {
+        fail Error { at: start, reason: .InvalidResult }
+    }
+    .{ start, end, kind: .Bytes(format, decoded.written) }
+}
+
+priv fn delimiter<R: Reader>(reader: R, input: [u8], start: u64, mut scratch: [u8]) -> Token fails { Error } {
+    let end = start + 1
+    let b = input[start]
+    if (b == '<' || b == '>') && end < input.len() && input[end] == b {
+        return .{ start, end: end + 1, kind: if b == '<' { .DictOpen } else { .DictClose } }
+    }
+    match b {
+        '[' => .{ start, end, kind: .ArrayOpen },
+        ']' => .{ start, end, kind: .ArrayClose },
+        '/' => object(reader, .Name, input, start, mut scratch)?,
+        '(' => object(reader, .Literal, input, start, mut scratch)?,
+        '<' => object(reader, .Hex, input, start, mut scratch)?,
+        _ => fail Error { at: start, reason: .UnexpectedDelimiter },
+    }
+}
+
+/// ISO 32000-1 §§7.2–3, 7.8. Pass the complete decoded stream and an outer
+/// boundary. Success commits the exclusive end, including skipped trivia at
+/// EOF. Failure preserves at. Stop on failure (retry with a reader or more
+/// space if appropriate). Only Bytes(_, n) exposes scratch[0..n], until
+/// the next call. The original input[start..end] retains every spelling.
+pub fn next_token<R: Reader>(input: [u8], mut at: u64, mut scratch: [u8], reader: R) -> Option<Token> fails { Error } {
+    if at > input.len() { fail Error { at, reason: .InvalidCursor } }
+    let cursor = at
+    let .Some(boundary) = visceral.lexer.next_boundary(input, mut cursor) else {
+        at = cursor
+        return .None
+    }
+    let start = boundary.start
+    let token = if boundary.kind == .Word {
+        Token { start, end: cursor, kind: word(input[start..cursor], start)? }
+    } else { delimiter(reader, input, start, mut scratch)? }
+    at = token.end
+    .Some(token)
+}

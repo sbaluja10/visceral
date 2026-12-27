@@ -1,0 +1,18 @@
+namespace visceral.benchmarks
+
+// Count the encoded string once, including both brackets and whitespace.
+pub fn bench_hex_strings(mut b: std.perf.Bencher) -> u64 {
+    let input = std.bytes.of_str("<00fF 41\n4>")
+    let output = Vec.filled(4, 0u8)
+    let expected: Vec<u8> = [0, 255, 65, 64]
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        input[1] = input[1].black_box()
+        let result = try visceral.hex_strings.read(input, 0, mut output)
+        assert result == .Ok(visceral.hex_strings.Decoded { end: input.len(), written: 4 })
+        assert output == expected
+        total = total.wrapping_add(output[3].black_box().to_u64())
+    }
+    total
+}

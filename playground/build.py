@@ -80,10 +80,16 @@ def samples():
         "fontStream": encode(font_stream),
         "fontCodes": encode(codes),
         "hello": encode(stream),
+        "escapedFont": encode(inputs["escaped-font-name"]),
+        "tj": encode(inputs["mixed-text-array"]),
+        "signed": encode(inputs["signed-and-decimal-numbers"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
+        "literal": encode(inputs["unescaped-crlf"]),
+        "hexString": encode(inputs["odd-hex-digit-padded-on-right"]),
         "space": encode(inputs["whitespace"] + b"\x0b"),
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
+        "flate": encode((ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()),
     }
 
 

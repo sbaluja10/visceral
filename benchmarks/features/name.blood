@@ -1,0 +1,31 @@
+namespace visceral.benchmarks
+
+// Count encoded bytes, including each slash. Reuse the destination and
+// advance directly from one name to the next using the returned offset.
+pub fn bench_names(mut b: std.perf.Bencher) -> u64 {
+    let input = b"/F2+0/F#31/#2F#20#ff"
+    let cases: Vec<(u64, Vec<u8>)> = [
+        (5, ['F', '2', '+', '0']),
+        (10, ['F', '1']),
+        (20, ['/', ' ', 255]),
+    ]
+    let output = Vec.filled(4, 0u8)
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let at = 0u64.black_box()
+        for sample in cases {
+            let result = try visceral.names.read(input, at, mut output)
+            let .Ok(name) = result else {
+                assert false
+                return 0
+            }
+            assert name.end == sample.0 && name.written == sample.1.len()
+            assert output[..name.written] == sample.1
+            total = total.wrapping_add(name.written)
+            at = name.end
+        }
+        assert at == input.len()
+    }
+    total
+}

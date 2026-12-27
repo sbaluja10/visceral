@@ -43,7 +43,37 @@ async function firstPage(raw) {
   return size ? result.slice(0, size) : null;
 }
 
+// Only the fixed lesson uses these two string spans. Supply the strings
+// separately so the actual array and number readers run in Blood.
+function tjSample(input, wasm) {
+  const events = [];
+  const context = PDFLib.PDFContext.create();
+  for (const [start, end] of [[1, 4], [10, 14]]) {
+    const parser = PDFLib.PDFObjectParser.forBytes(input.slice(start, end), context);
+    const value = parser.parseObject().asBytes();
+    if (value.length !== 1 || parser.bytes.offset() !== end - start) throw Error("Unexpected string.");
+    events.push(start, end, value[0]);
+  }
+  load(wasm);
+  const capacity = 256;
+  const p = api.blood_alloc(input.length + events.length + capacity, 16) >>> 0;
+  if (!p) throw Error("Cannot allocate sample.");
+  const strings = p + input.length, output = strings + events.length;
+  const memory = new Uint8Array(api.memory.buffer);
+  memory.set(input, p);
+  memory.set(events, strings);
+  const length = api.tj_sample(p, input.length, strings, events.length, output, capacity);
+  if (!length || length > capacity) throw Error("Invalid array.");
+  const result = new Uint8Array(api.memory.buffer, output, length);
+  return JSON.parse(new TextDecoder().decode(result));
+}
+
 self.onmessage = async ({ data }) => {
+  if (data.action === "tj") {
+    try { self.postMessage({ rows: tjSample(data.input, data.wasm) }); }
+    catch { self.postMessage({ error: "Cannot assemble the TJ example." }); }
+    return;
+  }
   let bytes;
   try {
     bytes = await firstPage(data.raw);

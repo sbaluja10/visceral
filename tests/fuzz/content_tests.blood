@@ -1,0 +1,48 @@
+namespace visceral.content
+
+test "content progress and atomic rejection on arbitrary slices" (seed: u64, mut t: std.Tape) {
+    let input: Vec<u8> = []
+    let syntax = b"\x00\t\r\n\x0c %%()<>[]{}/+-2.xBI"
+    for _ in 0u64..t.pick(97) {
+        input.push(if t.pick(3) == 0 { t.pick(256).to_u8() } else { syntax[t.pick(syntax.len())] })
+    }
+    let at = t.pick(input.len() + 1)
+    let scratch = [255u8]
+    for _ in 0u64..=input.len() {
+        let before = at
+        let result = try next_token(input, mut at, mut scratch, Pending {})
+        assert scratch[0] == 255
+        if result is .Ok(.Some(token)) {
+            assert before <= token.start && token.start < token.end && token.end == at && at <= input.len()
+            continue
+        }
+        if result is .Err(error) {
+            assert at == before && before <= error.at && error.at < input.len()
+        } else { assert at == input.len() }
+        let again = try next_token(input, mut at, mut scratch, Pending {})
+        assert again == result && at == (if result is .Err(_) { before } else { input.len() })
+        return
+    }
+    assert false
+}
+
+test "content scratch bounds and retry" (seed: u64, mut t: std.Tape) {
+    let e = match t.pick(3) {
+        0 => bytes(2, .Name, "/F#31", "F1"),
+        1 => bytes(2, .Literal, "(50% off)", "50% off"),
+        _ => bytes(2, .Hex, "<41 4>", "A@"),
+    }
+    let .Bytes(format, n) = e.token.kind else { assert false; return }
+    let input = "q ${e.raw}[]"
+    let cap = t.pick(n + 2)
+    let storage = Vec.filled(n + 3, 255u8)
+    let at = 1u64
+    let result = try next_token(input, mut at, mut storage[1..cap + 1], e)
+    assert storage[0] == 255 && storage[cap + 1] == 255
+    if cap < n {
+        assert result == .Err(.{ at: 2, reason: .Reader(format, .OutputTooSmall) }) && at == 1
+        result = try next_token(input, mut at, mut storage[1..n + 1], e)
+    }
+    assert result == .Ok(.Some(e.token)) && at == e.token.end
+    assert std.bytes.eq(storage[1..n + 1], e.value) && storage[n + 1] == 255
+}

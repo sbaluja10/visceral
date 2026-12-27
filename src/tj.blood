@@ -1,0 +1,72 @@
+namespace visceral.tj
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub start: u64, pub end: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Value { Bytes(Span), Adjustment(visceral.numbers.Number) }
+
+@derive(Copy, Eq, Show)
+pub struct Element { pub source: Span, pub value: Value }
+
+@derive(Copy, Eq, Show)
+pub struct Array { pub source: Span, pub count: u64, pub written: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct Decoded { pub end: u64, pub written: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    ExpectedArray, Malformed, Unfinished, OutOfRange,
+    ElementsFull, OutputTooSmall, InvalidStringResult,
+}
+
+/// Read only the array operand of TJ, starting exactly at '['. The caller's
+/// decoder validates one '(' or '<' string, returning an absolute exclusive
+/// end and the number of bytes written into the supplied suffix. The array
+/// and element sources are absolute. Bytes spans index output from zero.
+/// On failure discard both scratch buffers. No partial array is returned.
+pub fn read(input: [u8], start: u64, mut elements: [Element], mut output: [u8],
+            decode: ([u8], u64, mut [u8]) -> Result<Decoded, Error>) -> Array fails { Error } {
+    if start >= input.len() || input[start] != '[' { fail .ExpectedArray }
+    let at = start + 1
+    let count = 0u64
+    let written = 0u64
+    while at < input.len() {
+        let .Some(token) = visceral.lexer.next_boundary(input, mut at) else { fail .Unfinished }
+        let first = token.start
+        let byte = input[first]
+        if byte == ']' { return .{ source: .{ start, end: at }, count, written } }
+        if count == elements.len() { fail .ElementsFull }
+
+        let value: Value = if token.kind == .Word {
+            match try visceral.numbers.read(input[first..at]) {
+                .Ok(n) => .Adjustment(n),
+                .Err(.Malformed) => fail .Malformed,
+                .Err(.OutOfRange) => fail .OutOfRange,
+            }
+        } else {
+            if byte != '(' && byte != '<' { fail .Malformed }
+            if byte == '<' && at < input.len() && input[at] == '<' { fail .Malformed }
+            let decoded = match decode(input, first, mut output[written..]) {
+                .Ok(d) => d,
+                .Err(e) => fail e,
+            }
+            // Check the handoff before advancing or trusting any offsets.
+            let close = if byte == '(' { ')' } else { '>' }
+            if decoded.end <= at || decoded.end > input.len() || input[decoded.end - 1] != close {
+                fail .InvalidStringResult
+            }
+            let body = decoded.end - at - 1
+            let limit = if byte == '(' { body } else { (body + 1) / 2 }
+            if decoded.written > output.len() - written || decoded.written > limit { fail .InvalidStringResult }
+            at = decoded.end
+            let offset = written
+            written = written + decoded.written
+            .Bytes(.{ start: offset, end: written })
+        }
+        elements[count] = .{ source: .{ start: first, end: at }, value }
+        count = count + 1
+    }
+    fail .Unfinished
+}

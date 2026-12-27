@@ -1,0 +1,105 @@
+namespace visceral.literals
+
+@derive(Copy, Eq, Show)
+pub struct Decoded { pub end: u64, pub written: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Error { Malformed, Unfinished, OutputTooSmall }
+
+@derive(Copy, Eq, Hash)
+pub enum Mode {
+    Body, Escape, SkipLf, Octal1(u8), Octal2(u8),
+    Closed, Unfinished, TooDeep,
+}
+
+/// Start just after '('. Preserve this state between chunks.
+@derive(Copy, Eq, Hash)
+pub struct State { pub depth: u64 = 1, pub mode: Mode = .Body }
+
+/// Append the pending octal byte first, then the current byte if present.
+@derive(Copy, Eq)
+pub struct Emission { pub prefix: Option<u8> = .None, pub byte: Option<u8> = .None }
+
+priv fn escaped(mut state: State, b: u8) -> Option<u8> {
+    if b >= '0' && b <= '7' {
+        state.mode = .Octal1(b - '0')
+        return .None
+    }
+    if b == '\r' { state.mode = .SkipLf; return .None }
+    if b == '\n' { return .None }
+    .Some(match b {
+        'n' => '\n', 'r' => '\r', 't' => '\t', 'b' => 8, 'f' => 12,
+        _ => b,
+    })
+}
+
+/// Consume one byte. Only .None means final EOF. Stop on Closed, Unfinished
+/// or TooDeep. A smaller positive depth limit may be set for bounded readers.
+pub fn step(mut state: State, byte: Option<u8>, max_depth: u64 = std.u64.MAX) -> Emission {
+    if state.depth == 0 || (state.mode is .Closed | .Unfinished | .TooDeep) { return .{} }
+    let .Some(b) = byte else { state.mode = .Unfinished; return .{} }
+    let prior = state.mode
+    state.mode = .Body
+    if prior == .SkipLf && b == '\n' { return .{} }
+    if prior == .Escape { return .{ byte: escaped(mut state, b) } }
+
+    // A non-octal byte following a short escape still has its usual meaning.
+    let out = Emission {}
+    if prior is .Octal1(value) {
+        if b >= '0' && b <= '7' {
+            state.mode = .Octal2((value << 3) | (b - '0'))
+            return out
+        }
+        out.prefix = .Some(value)
+    }
+    if prior is .Octal2(value) {
+        if b >= '0' && b <= '7' {
+            return .{ byte: .Some(((value & 31) << 3) | (b - '0')) }
+        }
+        out.prefix = .Some(value)
+    }
+
+    match b {
+        '\\' => state.mode = .Escape,
+        '\r' => { state.mode = .SkipLf; out.byte = .Some('\n') },
+        '(' => {
+            if state.depth >= max_depth { state.mode = .TooDeep; return out }
+            state.depth = state.depth + 1
+            out.byte = .Some(b)
+        },
+        ')' => {
+            state.depth = state.depth - 1
+            if state.depth == 0 { state.mode = .Closed }
+            else { out.byte = .Some(b) }
+        },
+        _ => out.byte = .Some(b),
+    }
+    out
+}
+
+/// ISO 32000-1 §7.3.4.2. Start at the opener and return the exclusive
+/// offset after the matching close. Only output[0..written] is valid on
+/// success. Clear any bytes written by this call on failure.
+pub fn read(input: [u8], start: u64, mut output: [u8]) -> Decoded fails { Error } {
+    if start >= input.len() || input[start] != '(' { fail .Malformed }
+    let state = State {}
+    let written = 0u64
+    errdefer {
+        for i in 0u64..written { output[i] = 0 }
+    }
+    for at in start + 1..input.len() {
+        let out = step(mut state, .Some(input[at]))
+        if out.prefix is .Some(b) {
+            if written == output.len() { fail .OutputTooSmall }
+            output[written] = b
+            written = written + 1
+        }
+        if out.byte is .Some(b) {
+            if written == output.len() { fail .OutputTooSmall }
+            output[written] = b
+            written = written + 1
+        }
+        if state.mode == .Closed { return .{ end: at + 1, written } }
+    }
+    fail .Unfinished
+}

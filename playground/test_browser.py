@@ -1,5 +1,6 @@
 """Exercise the generated file in an offline browser. Run with make test-playground."""
 
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -76,6 +77,114 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("losslessly")
         expect(self.get("#hex")).to_have_attribute("aria-pressed", "true")
 
+    def test_hex_string_at_selected_opener(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "hexString")
+        expect(self.get("#source")).to_have_value("<41 4> Tj")
+        expect(self.get("#hexSpan")).to_have_text("Source [0, 6) · 2 decoded")
+        expect(self.get("#hexBytes")).to_have_text("41 40")
+        expect(self.get(".hex-source")).to_have_count(6)
+        expect(self.get('.hex-source[data-index="5"]')).to_be_visible()
+        self.page.click('[data-index="6"]')
+        expect(self.get("#hexResult")).to_be_hidden()
+        expect(self.get(".hex-source")).to_have_count(0)
+
+        self.page.click("#hex")
+        self.page.fill("#source", "71 3C 30 00 30 66 46 3E 3E")
+        expect(self.get("#position")).to_have_text("Byte 8")
+        self.page.click('[data-index="1"]')
+        expect(self.get("#hexSpan")).to_have_text("Source [1, 8) · 2 decoded")
+        expect(self.get("#hexBytes")).to_have_text("00 FF")
+        expect(self.get("#highlight mark")).to_have_text("3C")
+        for source, result in [("3C 3E", "Empty string"), ("3C 3C", "Dictionary opener (<<)"),
+                               ("3C 0B 3E", "Invalid hex digit"), ("3C 41", "Missing closing >")]:
+            self.page.fill("#source", source)
+            self.page.click('[data-index="0"]')
+            expect(self.get("#hexBytes")).to_have_text(result)
+        self.page.fill("#source", "")
+        expect(self.get("#hexResult")).to_be_hidden()
+
+    def test_tj_array_and_source_links(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "tj")
+        expect(self.get("#source")).to_have_value("[(A) -120 <42>] TJ")
+        rows = self.get("#tjItems button")
+        expect(rows).to_have_text(["TJ array [0, 15)", "Bytes 41 [1, 4)",
+                                   "Integer -120 [5, 9)", "Bytes 42 [10, 14)"])
+        for i, glyph in enumerate(["[", "(", "-", "<"]):
+            rows.nth(i).click()
+            expect(self.get("#highlight mark")).to_have_text(glyph)
+            if glyph == "(":
+                expect(self.get("#literalSpan")).to_have_text("Source [1, 4) · 1 decoded byte")
+                expect(self.get("#literalBytes")).to_have_text("41")
+            else:
+                expect(self.get("#literal")).to_be_hidden()
+            if glyph == "<":
+                expect(self.get("#hexSpan")).to_have_text("Source [10, 14) · 1 decoded")
+                expect(self.get("#hexBytes")).to_have_text("42")
+            else:
+                expect(self.get("#hexResult")).to_be_hidden()
+        self.page.fill("#source", "[]")
+        expect(self.get("#tjLesson")).to_be_hidden()
+        expect(self.get("#hexResult")).to_be_hidden()
+        # Change all three values in the fixed layout to check the data path.
+        self.page.evaluate('samples.tj = btoa("[(C) 1.25 <44>] TJ")')
+        self.page.select_option("#examples", "tj")
+        expect(rows).to_have_text(["TJ array [0, 15)", "Bytes 43 [1, 4)",
+                                   "Real 125e-2 [5, 9)", "Bytes 44 [10, 14)"])
+        self.page.select_option("#examples", "all")
+        expect(self.get("#tjLesson")).to_be_hidden()
+
+    def test_content_token_spans(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "signed")
+        expect(self.get("#source")).to_have_value("+2 -3 m .5 -1.25 l S")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "Integer [0, 2)", "Integer [3, 5)", "Operator [6, 7)", "Real [8, 10)",
+            "Real [11, 16)", "Operator [17, 18)", "Operator [19, 20)",
+        ])
+        self.get("#contentTokens button").nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        expect(self.get("#highlight mark")).to_have_text("-")
+        self.page.click("#hex")
+        self.page.click('[data-index="14"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("-1.25")
+        self.page.fill("#source", "2D 31")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
+    def test_literal_source_and_decoded_bytes(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "literal")
+        expect(self.get("#literalSpan")).to_have_text("Source [0, 6) · 3 decoded bytes")
+        expect(self.get("#literalBytes")).to_have_text("58 0A 59")
+        expect(self.get(".inLiteral")).to_have_count(6)
+        expect(self.get('[data-index="5"].inLiteral')).to_have_text(")29")
+        self.page.click('[data-index="6"]')
+        expect(self.get("#literal")).to_be_hidden()
+        expect(self.get(".inLiteral")).to_have_count(0)
+
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text())
+        for case in cases:
+            if case["clause"] != "7.3.4.2":
+                continue
+            with self.subTest(case=case["id"]):
+                source = b"q " + case["stream"].encode("latin-1")
+                expected = bytes.fromhex(case["expect"][0][1][0]["bytes"])
+                self.page.fill("#source", source.hex(" "))
+                self.page.click('[data-index="2"]')
+                expect(self.get("#literalBytes")).to_have_text(expected.hex(" ").upper())
+                expect(self.get("#literalSpan")).to_contain_text(f"Source [2, {source.index(b' Tj')})")
+
+        for raw, result in [(b"(\\7X\\777)Tj", "07 58 FF"), (b"(\x00\xff)", "00 FF"), (b"()", "")]:
+            self.page.fill("#source", raw.hex(" "))
+            self.page.click('[data-index="0"]')
+            expect(self.get("#literalSpan")).to_contain_text("Source [0,")
+            expect(self.get("#literalBytes")).to_have_text(result)
+        self.page.fill("#source", "28 41 5C 29")
+        self.page.click('[data-index="0"]')
+        expect(self.get("#literalSpan")).to_have_text("Unfinished string starting at byte 0.")
+        expect(self.get("#literalBytes")).to_be_empty()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")
@@ -135,8 +244,12 @@ class PlaygroundTests(unittest.TestCase):
             self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             if index == 4:
                 expect(self.get(".lit")).to_have_text(["/F1", "18", "Tf"])
+                expect(self.get("#focus b")).to_have_text(["/F1", "/F#31", "46 31"])
+                expect(self.get("#focus small")).to_have_text(["Page [3, 6)", "Example [0, 5)", "Name (hex)"])
             if index == 6:
                 expect(self.get(".lit")).to_have_text(["(Hello, Blood!)"])
+                expect(self.get("#focus b")).to_have_text("Hello, Blood!")
+                expect(self.get("#focus small")).to_have_text("13 decoded bytes")
         expect(self.get("#playText")).to_have_text("Replay")
         expect(self.get("#nextStep")).to_be_disabled()
         self.page.click("#play")
@@ -144,6 +257,21 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click('[data-view="race"]')
         self.page.click('[data-view="tour"]')
         expect(self.get("#playText")).to_have_text("Play")
+
+    def test_stream_ranges_link_to_the_original_bytes(self):
+        self.page.click("#sources summary")
+        links = self.get("#sources button")
+        expect(links).to_have_text(["Unfiltered · bytes 379–422 → 44 decoded · next 433",
+                                   "FlateDecode · bytes 400–451 → 44 decoded · next 462"])
+        for index, (sample, start, value) in enumerate([("file", 379, "42"), ("flate", 400, "78")]):
+            links.nth(index).click()
+            expect(self.get("#examples")).to_have_value(sample)
+            expect(self.get("#position")).to_have_text(f"Byte {start}")
+            expect(self.get("#highlight mark")).to_have_text(value)
+            self.page.click('[data-view="tour"]')
+        self.inject_fault("393, 52, 1, bytes.length", "393, 52, 1, bytes.length - 1")
+        expect(self.get("#error")).to_contain_text("Blood rejected the sample stream")
+        expect(self.get("#play")).to_be_disabled()
 
     def test_assembled_instructions_highlight_their_source(self):
         for step, parts, span in [
@@ -401,6 +529,11 @@ class PlaygroundTests(unittest.TestCase):
             path.write_text(broken, encoding="utf-8")
             self.page.goto(path.as_uri())
 
+    def test_mismatched_font_names_block_the_lesson(self):
+        self.inject_fault("escapedFont: decode(samples.escapedFont)", 'escapedFont: encoder.encode("/F#32 18 Tf")')
+        expect(self.get("#error")).to_contain_text("Mismatch at byte 1")
+        expect(self.get("#play")).to_be_disabled()
+
     def test_broken_reference_blocks_startup(self):
         self.inject_fault("reference[b] = 1", "reference[b] = 3")
         expect(self.get("#error")).to_contain_text("Mismatch at byte 0")
@@ -409,6 +542,8 @@ class PlaygroundTests(unittest.TestCase):
         self.page.select_option("#examples", "all")
         expect(self.get("#error")).to_contain_text("Mismatch")
         expect(self.get(".cell")).to_have_count(0)
+        self.page.select_option("#examples", "tj")
+        self.assertTrue(self.page.evaluate("tjWorker === null && $('tjLesson').hidden"))
         self.page.click('[data-view="race"]')
         expect(self.get("#start")).to_be_disabled()
 

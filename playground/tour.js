@@ -1,23 +1,22 @@
 // The headings explain this particular fixture. Token boundaries and classes
 // always come from Visceral. No answer list is used to split the stream.
-const stream = decode(samples.hello);
-const sourceText = new TextDecoder().decode(stream);
+let stream, sourceText;
 const types = { w: "Word", n: "Name", i: "Integer", s: "String" };
 const steps = [
   ["The sample", "How a PDF says hello",
     "You see a greeting. Inside the PDF, five instructions tell a viewer how to put it on the page. Press Play to follow the parser."],
   ["Inside the file", "Find the instructions",
-    "A PDF stores page instructions in a block called a content stream. We’ve picked out this page’s 44 bytes for Visceral to read."],
+    "A PDF stores page instructions in a block called a content stream. Using the length from each dictionary, Visceral decodes the same 44 bytes from both sample files."],
   ["Reading bytes", "Where does a word end?",
     "Each letter here takes one byte. Visceral reads B, then T, then a line break. That break separates BT from what comes next.", 0],
   ["Making tokens", "Two letters, one token",
     "Visceral groups the B and T into one unit called a token. In PDF, BT means “begin text”. The next instructions describe that text.", 0],
   ["Reading a name", "Choose a font",
-    "The slash starts a name. /F1 points to Helvetica in this PDF. The number 18 sets the size. Tf comes last and tells the viewer to use both values.", 1],
+    "Tf selects Helvetica at size 18. The slash starts the font name. In a second example, #31 encodes the digit 1. Both spellings give Visceral the same two bytes.", 1],
   ["Reading numbers", "Move to the starting point",
     "Td moves the text position. Starting at the bottom left, go 72 points right and 720 points up. That puts the greeting near the top of the page.", 2],
   ["Reading a string", "Keep the space",
-    "Parentheses wrap a string. The space after the comma belongs to the greeting. Visceral keeps the whole string together as one token.", 3],
+    "The parentheses mark the edges of the string. Visceral removes them and keeps the space after the comma. Here we can read the decoded bytes as ASCII.", 3],
   ["Reading the command", "Show the greeting",
     "The string gives the viewer the text. Tj is the command to show it, using the font, size and position we just saw.", 3],
   ["Closing the text", "Finish the text block",
@@ -25,7 +24,7 @@ const steps = [
   ["The result", "Ten tokens, five commands",
     "Visceral grouped the tokens into five commands and checked their operands. A viewer draws the page. Try timing this same tokenization in two languages."],
 ];
-let tokens, tokenMarks, byteClasses, instructions;
+let tokens, tokenMarks, byteClasses, instructions, fontNames, greeting;
 let step = 0, timer;
 
 function element(tag, cls, value) {
@@ -68,16 +67,32 @@ function readInstructions(offsets) {
   return groups;
 }
 
-function setupLesson(marks, classes, offsets) {
+function setupLesson({ marks, classes, offsets, plain, flate, fonts, greeting: decoded }) {
+  stream = flate.decoded;
+  sourceText = new TextDecoder().decode(stream);
   tokenMarks = marks;
   tokens = readTokens(marks);
   byteClasses = classes;
+  fontNames = fonts;
   // Fail visibly if a different input or result needs different narration.
   if (tokens.map(t => t.text).join(" ") !== "BT /F1 18 Tf 72 720 Td (Hello, Blood!) Tj ET" ||
       tokens.map(t => t.kind).join("") !== "wniwiiwsww" || classes.length !== stream.length) {
     throw new Error("Unexpected tokens. Review the lesson for this sample.");
   }
+  if (!decoded || decoded.end !== tokens[7].start + tokens[7].text.length ||
+      decoded.written !== decoded.preview.length ||
+      String.fromCharCode(...decoded.preview) !== tokens[7].text.slice(1, -1)) {
+    throw new Error("Unexpected literal value in the greeting.");
+  }
+  greeting = decoded;
   instructions = readInstructions(offsets);
+  for (const [id, name, result] of [["file", "Unfiltered", plain], ["flate", "FlateDecode", flate]]) {
+    const { start, end, next } = result;
+    const button = element("button", "", name + " · bytes " + start + "–" + (end - 1) +
+      " → " + result.decoded.length + " decoded · next " + next);
+    button.onclick = () => { show("explore"); loadSample(id, start); };
+    $("sources").append(button);
+  }
   $("download").href = URL.createObjectURL(new Blob([decode(samples.file)], { type: "application/pdf" }));
   steps.forEach(([,title], i) => {
     const button = element("button", "", "");
@@ -153,11 +168,18 @@ function diagram(active) {
     for (const char of tokens[0].text) chip(char, "Byte", "regular");
     arrow();
     chip(tokens[0].text, "One token", "w");
+  } else if (step === 4) {
+    const [font, escaped] = fontNames;
+    const example = new TextDecoder().decode(decode(samples.escapedFont));
+    chip(sourceText.slice(font.start, font.end), `Page [${font.start}, ${font.end})`, "n");
+    chip(example.slice(escaped.start, escaped.end), `Example [${escaped.start}, ${escaped.end})`, "n");
+    arrow();
+    chip(Array.from(font.value, hexByte).join(" "), "Name (hex)", "n");
+  } else if (step === 6) {
+    chip(String.fromCharCode(...greeting.preview), greeting.written + " decoded bytes", "s");
   } else {
     const roles = {
-      4: ["Font name", "Size", "Set font"],
       5: ["Right", "Up", "Move"],
-      6: ["One string token"],
       7: ["Text", "Show"],
       8: ["End text"],
     }[step];

@@ -53,11 +53,28 @@ test "boundaries · literal reader owns the percent after the opening delimiter"
     let at = 0u64
     assert visceral.lexer.next_boundary(input, mut at) == .Some(punct(0))
     assert at == 1 && input[0] == '('
-    // The caller handles this known literal, including its closing parenthesis.
-    assert std.bytes.cmp(input[at..9], b"50% off)") == .Equal
-    at = 9
+    let output = Vec.filled(7, 0u8)
+    let literal = visceral.literals.read(input, 0, mut output)?
+    assert literal.end == 9 && literal.written == 7
+    assert std.bytes.cmp(output, b"50% off") == .Equal
+    at = literal.end
     assert visceral.lexer.next_boundary(input, mut at) == .Some(word(10, 12))
     assert at == 12 && visceral.lexer.next_boundary(input, mut at) is .None
+}
+
+test "boundaries · resume directly at an adjacent word after a nested literal" {
+    let input = b"BT(a(%)\\))Tj"
+    let at = 0u64
+    assert visceral.lexer.next_boundary(input, mut at) == .Some(word(0, 2))
+    let .Some(open) = visceral.lexer.next_boundary(input, mut at) else { assert false; return }
+    assert open == punct(2)
+    let output = Vec.filled(6, 0u8)
+    let literal = visceral.literals.read(input, open.start, mut output)?
+    assert literal.end == 10 && literal.written == 5
+    assert std.bytes.cmp(output[0..literal.written], b"a(%))") == .Equal
+    at = literal.end
+    assert visceral.lexer.next_boundary(input, mut at) == .Some(word(10, 12))
+    assert at == input.len()
 }
 
 test "boundaries · truncation flushes a final word or comment" {

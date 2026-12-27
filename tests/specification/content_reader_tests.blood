@@ -1,0 +1,32 @@
+namespace visceral.content
+
+// Script one response per expected object. The isolated integration run
+// replaces just this test double with adapters for the committed readers.
+impl Reader for Example {
+    fn read(e: Self, format: Format, input: [u8], start: u64, mut output: [u8]) -> Decoded fails { ReadError } {
+        if e.token.kind != .Bytes(format, e.value.len()) || start != e.token.start ||
+           e.token.end > input.len() || !std.bytes.eq(input[start..e.token.end], e.raw) { fail .Malformed }
+        if output.len() < e.value.len() { fail .OutputTooSmall }
+        for i in 0u64..e.value.len() { output[i] = e.value.byte(i) }
+        .{ end: e.token.end, written: e.value.len() }
+    }
+}
+
+impl Reader for Decoded {
+    fn read(mock: Self, _format: Format, _input: [u8], _start: u64, mut _output: [u8]) -> Decoded fails { ReadError } {
+        mock
+    }
+}
+
+test "content rejects impossible reader results before committing" {
+    let scratch = [0u8]
+    let at = 0u64
+    for end in [0u64, 1, 2, 3, 6, std.u64.MAX] {
+        let result = try next_token(" (AB)", mut at, mut scratch, Decoded { end, written: 0 })
+        assert result == .Err(.{ at: 1, reason: .InvalidResult }) && at == 0
+    }
+    let long = try next_token(" (AB)", mut at, mut scratch, Decoded { end: 5, written: 2 })
+    assert long == .Err(.{ at: 1, reason: .InvalidResult }) && at == 0
+    let short = try next_token(" /ABC", mut at, mut scratch, Decoded { end: 3, written: 1 })
+    assert short == .Err(.{ at: 1, reason: .InvalidResult }) && at == 0
+}

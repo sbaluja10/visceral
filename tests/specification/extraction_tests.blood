@@ -121,6 +121,12 @@ test "extraction rejects malformed ranges and invalid destinations atomically" {
         let result = try extract(b"!", [bad], Atlas {}, limit)
         assert result == .Err(.{ at: 0, reason: .InvalidSource })
     }
+    let inverted = part(8, 0, 9, 8, .EmptyString)
+    let empty_adjustment = part(8, 0, 17, 17, .Adjustment(.Integer(0)))
+    for bad in [inverted, empty_adjustment] {
+        let result = try extract(b"", [bad.clone()], Atlas {}, limit)
+        assert result == .Err(.{ at: 0, reason: .InvalidSource })
+    }
     for value in [0xd800u32, 0xdfffu32, 0x110000u32, std.u32.MAX] {
         let result = try extract(b"!", [good.clone()], BadFont { value }, limit)
         assert result == .Err(.{ at: 0, reason: .InvalidScalar })
