@@ -5,9 +5,9 @@ description: Write or refresh a Visceral pull request body for a draft, a new co
 
 # Visceral PR descriptions
 
-Start from the [GitHub template](../../../.github/pull_request_template.md). Read the request, the full diff from the merge base to the proposed head, and any existing PR body. Preserve relevant author edits, issue links and required disclosures. Use the four headings in order, remove the template hints and write for a maintainer who has not read the chat.
+Read the request, the full diff from the merge base to the proposed head, and any existing PR body. Follow the headings and order in the [GitHub template](../../../.github/pull_request_template.md). Remove the hints and write for a maintainer who has not read the chat.
 
-For a writing-only request, return Markdown. When publishing is authorized, put all four sections in the PR body. After a push, clear stale test and review claims immediately. Read the live body and head again before updating, preserve unrelated edits and refresh the evidence as results arrive. Check the saved body and head afterward. A head change invalidates the evidence and requires a fresh review.
+For a writing-only request, return Markdown. When publishing is authorized, read the live body and head before each update. Preserve author edits, issue links and required disclosures. After a push, immediately replace stale test and review results with pending entries. Refresh the evidence as results arrive and verify the saved body and head. Follow the [review and publication workflow](../pr-multi-model-review/SKILL.md) for status changes and review decisions.
 
 ## Context
 
@@ -19,10 +19,10 @@ Describe the observable change and the implementation choice that makes it work.
 
 ## Testing evidence
 
-Pair each claim with a command or linked check, its observed outcome and what it covers. Include a meaningful failure case when one was exercised. Separate local results from [GitHub Actions](https://github.com/sbaluja10/visceral/actions) and link the actual run for the current commit. Label skipped, failed or pending checks honestly. Distinguish model proofs from implementation checks and feature timings from whole-parser performance.
+For parser changes, include the [required feature evidence](../../../docs/feature-development.md#evidence-to-copy-into-a-feature-pr). For other changes, include a meaningful failure case when one was exercised.
+
+Pair each claim with a command or linked check, its observed outcome and what it covers. Separate local results from [GitHub Actions](https://github.com/sbaluja10/visceral/actions) and link the actual run for the current commit. Label skipped, failed or pending checks honestly. Distinguish model proofs from implementation checks and feature timings from whole-parser performance.
 
 ## AI review evidence
 
-Use the [review workflow](../pr-multi-model-review/SKILL.md) for review and readiness decisions. Start with both reviewers pending. For each completed review on the current head, include the reviewer, verdict, confidence out of 10, and blocking finding count. Name the commit and round. Summarize material findings and fixes, including outstanding disagreements. Link the posted report when available.
-
-Use the validator's output for the same PR and commit. Keep missing or unavailable reviews explicit. Never infer approval from green CI or count a previous commit's reviews. Summarize reviewer text in your own words. Omit local paths, private thread links, credentials and internal task identifiers.
+Use the validator's output for the same PR and commit. Name the commit and round. Give each reviewer's verdict, confidence out of 10 and blocking finding count. Keep pending or unavailable reviews explicit. Green CI alone cannot establish approval. Summarize material findings, fixes and outstanding disagreements in your own words. Link the posted report when available. Omit local paths, private thread links, credentials and internal task identifiers.

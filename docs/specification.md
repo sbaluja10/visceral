@@ -40,6 +40,8 @@ The [Flate check](../tests/fuzz/exhaustive.py) compares 52 positions × 256 repl
 
 ## Adding a concrete case
 
+For each new fixture, document its origin and redistribution rights. For a parser change, follow the [feature development workflow](feature-development.md).
+
 Edit [content.json](../tests/specification/content.json). Give each case a unique ID, a clause number, a stream fragment and the expected instruction sequence. Register its ID, clause and raw input in `REQUIRED_CASES` in the reference runner so deleting or replacing an example fails CI. Fragments can isolate one operator without the surrounding page state. The formal operator model separately checks where instructions are legal.
 
 Each instruction is an operator followed by an array of operands. Names retain their leading slash. Strings use lowercase hexadecimal byte values because a font may map the same byte to different characters. The input field uses Latin-1 as a one-to-one mapping from JSON code points to bytes. No font decoding occurs here.
@@ -53,6 +55,6 @@ Each instruction is an operator followed by an array of operands. Names retain t
 }
 ```
 
-The [reference runner](../tests/differential/reference.py) checks those expectations against pypdf. A disagreement calls for reviewing the clause and the input. Keep the expected answer independent of the reference implementation.
+Use the [reference runner](../tests/differential/reference.py) to compare the hand-written answer with pypdf. For a disagreement, check the clause and raw input. Record [both results and the rule that resolves the difference](#reference-checks).
 
 For file-level examples, put a synthetic one-page PDF in [fixtures/synthetic](../fixtures/synthetic/) and name it in the case's `pdfs` list. Record the expected dictionary, encoded bytes and file digest in `REQUIRED_PDFS`. The current checks target the two known layouts of object 5 in the hello fixtures. Extend the file-to-case mapping and layout checks when adding another document. The suite also checks the decoded stream. The [Blood tests](../tests/specification/stream_tests.blood) also pin the known 44-byte payload and its independently compressed form.
