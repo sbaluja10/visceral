@@ -17,13 +17,13 @@ pub struct MemberCase {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Selection { Full, Duplicate, Offset, Alias, Extra, Open, Owner, Index, Identity, Twelve, True }
+pub enum MemberSelection { Full, Duplicate, Offset, Alias, Extra, Open, Owner, Index, Identity, Twelve, True }
 
 @derive(Copy, Eq, Show)
 pub enum MemberAction { Select(MemberCase), Idle }
 
 @derive(Copy, Eq, Hash)
-pub enum MemberState { Ready, Done(MemberCase, Selection) }
+pub enum MemberState { Ready, Done(MemberCase, MemberSelection) }
 
 @derive(Copy)
 pub struct ObjectStreams { ignore_identity: bool = false }
@@ -53,7 +53,7 @@ impl verify.Model<MemberState, MemberAction> for ObjectStreams {
     }
     fn step(m: Self, s: MemberState, a: MemberAction) -> Option<MemberState> {
         let .Select(q) = a else { return .Some(s) }
-        let r: Selection = if q.limit < 2 { .Full }
+        let r: MemberSelection = if q.limit < 2 { .Full }
             else if q.second == 9 { .Duplicate }
             else if q.offset != 3 { .Offset }
             else if q.tail == .Alias { .Alias }
