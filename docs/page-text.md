@@ -57,7 +57,8 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
 2. Without a map or an encoding, a code yields `MissingMap`. With an explicit
    encoding, the only supported fallback is WinAnsi for a nonsymbolic Type 1 or
    TrueType font. Both a name and a dictionary with an explicit `BaseEncoding`
-   are accepted. A `Differences` array, even empty, disables this fallback.
+   are accepted. A dictionary's optional `Type` must be the name `Encoding`
+   (§9.6.6, Table 114). A `Differences` array, even empty, disables this fallback.
 3. A descriptor must have type `FontDescriptor`, a matching `FontName` and integer
    `Flags` with Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
    only exact Latin standard Type 1 names qualify (§9.6.2.2). Symbol and
@@ -65,6 +66,11 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    The encoding and descriptor themselves may be indirect. This bounded subset
    requires direct metadata fields inside those dictionaries and direct font
    subtype and base names for fallback. Unsupported metadata fails explicitly.
+
+A direct null or a reference resolving to a null object counts as an absent
+`Encoding` or `FontDescriptor` (§7.3.9). Missing encoding skips descriptor
+inspection. A missing descriptor still requires a Latin standard Type 1 font.
+Stale references, unresolved targets and cycles remain errors.
 
 ## Tagged page text
 

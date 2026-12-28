@@ -113,11 +113,11 @@ priv fn nonsymbolic(reader: visceral.reader.Reader, tree: visceral.resolver.Load
                     limits: visceral.resolver.LoadLimits, subtype: [u8], at: u64) -> bool fails { Error } {
     let base = field(tree, root, "BaseFont", at)?
     if base.is_empty() || base == b"Symbol" || base == b"ZapfDingbats" { return false }
-    let .Some(i) = entry(tree, root, "FontDescriptor") else {
-        return subtype == b"Type1" && latin_standard(base)
-    }
+    let standard = subtype == b"Type1" && latin_standard(base)
+    let .Some(i) = entry(tree, root, "FontDescriptor") else { return standard }
     if tree.nodes[i].value is .Reference { object, generation } {
         let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
+        if target.nodes[0].value == .Null { return standard }
         return descriptor(target, 0, base, at)?
     }
     descriptor(tree, i, base, at)?
@@ -126,6 +126,10 @@ priv fn nonsymbolic(reader: visceral.reader.Reader, tree: visceral.resolver.Load
 priv fn bind(tree: visceral.resolver.Loaded, i: u64, id: u64, subtype: [u8], latin: bool,
              at: u64) -> visceral.winansi.Font fails { Error } {
     let dict = tree.nodes[i].value == .Dictionary
+    // Table 114. Type is optional, but when present it identifies an encoding dictionary.
+    if dict && entry(tree, i, "Type") is .Some(kind) {
+        if name(tree, kind, at)? != b"Encoding" { fail .Metadata(at) }
+    }
     let differences = dict && entry(tree, i, "Differences").is_some()
     let base = if dict { field(tree, i, "BaseEncoding", at)? } else { name(tree, i, at)? }
     match try visceral.winansi.bind(id, subtype, base, .{ nonsymbolic: latin, differences }, .None) {
@@ -140,12 +144,16 @@ priv fn fallback(reader: visceral.reader.Reader, key: visceral.fonts.Identity, l
     for root in 0u64..tree.nodes.len() {
         if tree.nodes[root].source.start != key.start || tree.nodes[root].value != .Dictionary { continue }
         let .Some(i) = entry(tree, root, "Encoding") else { return .None }
-        let subtype = field(tree, root, "Subtype", at)?
-        let latin = nonsymbolic(reader, tree, root, limits, subtype, at)?
+        // §7.3.9. Resolve an indirect null before requiring any fallback metadata.
+        let indirect: Option<visceral.resolver.Loaded> = .None
         if tree.nodes[i].value is .Reference { object, generation } {
             let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
-            return .Some(bind(target, 0, id, subtype, latin, at)?)
+            if target.nodes[0].value == .Null { return .None }
+            indirect = .Some(move target)
         }
+        let subtype = field(tree, root, "Subtype", at)?
+        let latin = nonsymbolic(reader, tree, root, limits, subtype, at)?
+        if indirect is .Some(target) { return .Some(bind(target, 0, id, subtype, latin, at)?) }
         return .Some(bind(tree, i, id, subtype, latin, at)?)
     }
     fail .Metadata(at)

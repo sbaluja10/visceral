@@ -16,3 +16,19 @@ pub fn bench_page_text(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+// Resolve an encoding dictionary via object 6 with a second mapped font.
+pub fn bench_page_metadata(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.page_text_cases.metadata("Encoding 6 0 R",
+        "<</Type/Encoding/BaseEncoding/WinAnsiEncoding>>", b"BT /G 9 Tf (A) Tj /F 9 Tf <80> Tj ET")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 8364] && out.text.records.len() == 2
+        total = total.wrapping_add(out.text.records[1].piece.source.end + out.text.scalars[1].to_u64())
+    }
+    total
+}

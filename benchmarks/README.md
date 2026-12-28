@@ -102,6 +102,11 @@ map. It checks six scalars, seven records, an out-of-codespace result, the font
 count and one source stream. Throughput counts each encoded file byte once.
 The document harness's operations stage has a separate contract without mapping.
 
+[`bench_page_metadata`](features/page_text.blood) times the same open-through-text
+path with two WinAnsi fonts. One has an indirect encoding dictionary with
+an explicit type. It checks the two records and the scalars for `A€`, counting
+each file byte once.
+
 [`bench_file_reader`](features/reader.blood) counts all encoded file bytes once.
 It copies an in-memory two-page PDF, opens the classic index, checks both page IDs
 in document order and decodes the second page. The array contains a Flate greeting

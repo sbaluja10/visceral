@@ -22,19 +22,25 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
         .Bare => "Type1/BaseFont/Helvetica",
         .Symbolic => "Type1/BaseFont/Symbol/Encoding/WinAnsiEncoding",
         .Composite => "Type0/BaseFont/Composite/Encoding/Identity-H",
-        .Absent => "",
+        .Absent | .WrongType | .NullEncoding | .NullDescriptor => "",
     }
-    let fonts = if font == .Absent { "" } else { "/R<</Type/Font/Subtype/$fields>>" }
-    let bytes = std.bytes.of_str("BT/R 9 Tf(")
+    let fonts = if font == .Absent { "" } else { "/F<</Type/Font/Subtype/$fields>>" }
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
     bytes.push(code)
     bytes.push_bytes(b")Tj ET")
     let cmap = "begincmap 1 begincodespacerange <00><7F> endcodespacerange 1 beginbfchar <21><00660069> endbfchar endcmap"
-    let file = visceral.page_text_cases.build(fonts, bytes, cmap)
+    let file = match font {
+        .WrongType => visceral.page_text_cases.metadata("Encoding 6 0 R", "<</Type/Page/BaseEncoding/WinAnsiEncoding>>", bytes),
+        .NullEncoding => visceral.page_text_cases.metadata("Encoding 6 0 R", "null", bytes),
+        .NullDescriptor => visceral.page_text_cases.metadata("Encoding/WinAnsiEncoding/FontDescriptor 6 0 R", "null", bytes),
+        _ => visceral.page_text_cases.build(fonts, bytes, cmap),
+    }
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
     let .Ok(page) = try visceral.page_text.extract(reader, 0, .{ scalars: capacity }) else { return .None }
     if page.decoded.bytes != bytes { return .None }
     if page.extraction is .Err(e) {
         return match e {
+            .Metadata(1) if font == .WrongType => .Some(.Rejected),
             .Composite(1) if font == .Composite => .Some(.Rejected),
             .Font(1, .MissingFont) if font == .Absent => .Some(.Rejected),
             .Encoding(1, .Symbolic) if font == .Symbolic => .Some(.Rejected),
@@ -161,7 +167,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 90
+            assert states == 1 && edges == 117
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
