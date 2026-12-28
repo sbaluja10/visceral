@@ -1,39 +1,39 @@
 {
-  "revision": "cf0efd6d46749e9df56e3c2919c47dc2c25d8bc5",
+  "revision": "289a7eedafe4ec29ccd800dba3cb192957bb6f6d",
   "documents": {
     "total": 11597,
-    "nonempty": 1302,
-    "blank": 469,
-    "failed": 9826,
+    "nonempty": 2736,
+    "blank": 567,
+    "failed": 8294,
     "unopened": 1006,
-    "completed_pages": 24486,
-    "mupdf_compact": 1146,
-    "pdfium_compact": 746,
-    "both_compact": 746,
-    "mupdf_lines": 278,
-    "pdfium_lines": 114,
-    "both_lines": 114,
-    "pdfium_raw": 10
+    "completed_pages": 31930,
+    "mupdf_compact": 2476,
+    "pdfium_compact": 1492,
+    "both_compact": 1482,
+    "mupdf_lines": 508,
+    "pdfium_lines": 192,
+    "both_lines": 192,
+    "pdfium_raw": 14
   },
   "pages": {
     "total": 116272,
-    "nonempty": 23549,
-    "blank": 937,
-    "failed": 91786,
+    "nonempty": 30878,
+    "blank": 1052,
+    "failed": 84342,
     "unopened": 24197,
-    "mupdf_compact": 22415,
-    "pdfium_compact": 15311,
-    "both_compact": 15302,
-    "mupdf_lines": 924,
-    "pdfium_raw": 44,
-    "pdfium_lines": 638,
-    "both_lines": 638
+    "mupdf_compact": 29553,
+    "pdfium_compact": 19366,
+    "both_compact": 19340,
+    "mupdf_lines": 1346,
+    "pdfium_raw": 49,
+    "pdfium_lines": 724,
+    "both_lines": 724
   },
   "first_errors": {
-    "extract": 7585,
+    "extract": 5425,
     "open": 1006,
-    "decode": 644,
-    "mapping": 591
+    "mapping": 1219,
+    "decode": 644
   },
   "membership": "c04597ca8b8fd077251a748e57cdf5fabf36ce4e70571cf97c57ca293d0b4130",
   "references": {
@@ -41,5 +41,5 @@
     "pypdfium2": "5.16.1"
   },
   "invoice_controls": 1000,
-  "run": 52304427930
+  "run": 52304550956
 }
