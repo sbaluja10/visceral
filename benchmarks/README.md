@@ -112,6 +112,12 @@ decoding, tokenization, owned operands, operator validation and EOF. Throughput 
 decoded bytes. The timed loop checks the end of the frame, instruction count, show range and
 raw greeting bytes. It excludes file and page lookup.
 
+[`bench_pipeline_extended`](features/extended_pipeline.blood) reads the 96 decoded bytes of
+`pipeline-extended` through the Extended profile. Each iteration checks all 11 operators, a checksum
+of word and operand ranges and the middle `TJ` adjustment. It includes grouping, byte ownership,
+validation and EOF. Framing, decompression and page lookup are excluded. The separate
+[document harness](documents/README.md#inputs-and-output-contracts) retains its text-only vocabulary.
+
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
 
 The [hexadecimal string benchmark](features/hex_strings.blood) decodes `<00fF 41\n4>` with an actual LF.
