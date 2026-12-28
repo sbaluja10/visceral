@@ -77,6 +77,8 @@ function setupMatrices({ marks, offsets }) {
     BT: "Begin a text object.", ET: "End the text object.",
     Tm: "Set the text and text line matrices from six numbers.",
     TL: "Set the distance between text lines.",
+    rg: "Set the fill colour using red, green and blue.",
+    K: "Set the stroke colour using cyan, magenta, yellow and black.",
   };
   const controls = $("matrixOps");
   for (const group of groups) {

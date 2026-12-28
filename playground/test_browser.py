@@ -560,11 +560,12 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click("#matrices summary")
         buttons = self.get("#matrixOps button")
-        expect(buttons).to_have_text(["q", "cm", "BT", "Tm", "TL", "ET", "Q"])
+        expect(buttons).to_have_text(["q", "cm", "BT", "Tm", "TL", "ET", "Q", "rg", "K"])
         for index, span, source in [
             (1, "Bytes 2–16", "2 0 0 3 17 9 cm"),
             (3, "Bytes 21–34", "1 0 0 1 8 4 Tm"),
             (0, "Byte 0", "q"), (4, "Bytes 36–40", "14 TL"), (6, "Byte 45", "Q"),
+            (7, "Bytes 47–54", "0 1 0 rg"), (8, "Bytes 56–64", "1 0 0 1 K"),
         ]:
             buttons.nth(index).click()
             expect(self.get("#matrixSource mark")).to_have_text(source)

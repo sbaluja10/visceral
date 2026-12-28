@@ -34,7 +34,7 @@ GRAPHS = {
     "names": (14916, 28958),
     "hex-strings": (11369, 22680),
     "operators": (1176, 2184),
-    "graphics": (830, 5668),
+    "graphics": (830, 8152),
     "progress": (22, 38),
     "streams": (942, 1548),
     "tj-arrays": (937, 1872),
@@ -68,7 +68,7 @@ REFINEMENTS = {
     "xref": (1, 360),
     "document": (1, 105),
     "tj-arrays": (1, 936),
-    "graphics": (830, 5668),
+    "graphics": (830, 8152),
 }
 CONTROLS = {
     "ignore-group-cap", "short-count",
@@ -93,7 +93,7 @@ CONTROLS = {
     "hex-left-pad", "hex-overread",
     "reuse-retired", "drop-free-link",
     "resurrect", "old-address",
-    "leak-font", "swap-translation", "overlap-seventh",
+    "short-cmyk", "swap-inks", "leak-font", "swap-translation", "overlap-seventh",
 }
 
 

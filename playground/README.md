@@ -41,8 +41,9 @@ The [Wasm bridge](bridge/instructions.blood) feeds the scanner's marks to the [B
 The walkthrough highlights the emitted operands and keyword and shows their zero-based, inclusive byte
 positions. It stops on unexpected tokens or offsets. A separate offset buffer allows even a
 one-byte `q` to emit its offset and the separator 255. The bridge accepts at most 255 input bytes.
-Expand **Explore a saved graphics state and two matrices** to select each instruction in a second
-synthetic example. Blood checks both six-operand matrices and balanced scopes. The interface
+Expand **Explore graphics state, matrices and colours** to select each instruction in a second
+synthetic example. Blood checks both six-operand matrices, balanced scopes, an RGB fill (`rg`)
+and a CMYK stroke (`K`). The interface
 highlights the emitted spans and supplies the explanations. The [restricted scanner](../docs/specification.md#plain-tokens)
 cannot supply signed or decimal operands, `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
 The parser does not locate arbitrary page streams, resolve fonts or render pages.

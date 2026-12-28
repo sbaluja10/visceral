@@ -44,6 +44,7 @@ pub enum Operator {
     BT, ET, Tf, Td, Tj, TJ,
     Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent,
     Tc, Tw, Tz, TL, Tr, Ts, TD, Tm, NextLine, Quote, DoubleQuote,
+    FillGray, StrokeGray, FillRGB, StrokeRGB, FillCMYK, StrokeCMYK,
 }
 
 @derive(Eq, Show)
@@ -62,6 +63,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
     if word.len() == 1 {
         return match word[0] {
             'q' => .Save, 'Q' => .Restore, 'w' => .Width, 'J' => .Cap, 'j' => .Join,
+            'g' => .FillGray, 'G' => .StrokeGray, 'k' => .FillCMYK, 'K' => .StrokeCMYK,
             'M' => .Miter, 'i' => .Flatness, 39 => .Quote, 34 => .DoubleQuote,
             _ => fail .Unsupported,
         }
@@ -70,6 +72,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
     match (word[0], word[1]) {
         ('B', 'T') => .BT, ('E', 'T') => .ET,
         ('c', 'm') => .Concat, ('r', 'i') => .Intent,
+        ('r', 'g') => .FillRGB, ('R', 'G') => .StrokeRGB,
         ('T', 'f') => .Tf, ('T', 'd') => .Td,
         ('T', 'j') => .Tj, ('T', 'J') => .TJ,
         ('T', 'c') => .Tc, ('T', 'w') => .Tw, ('T', 'z') => .Tz,
@@ -87,14 +90,18 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
             .Tj | .Quote => a.kind == .Bytes,
             .TJ => a.kind == .TextArray,
             .Intent => a.kind == .Name,
+            .FillGray | .StrokeGray => a.kind == .Number,
             .Tc | .Tw | .Tz | .TL | .Tr | .Ts | .Width | .Cap | .Join | .Miter | .Flatness =>
                 a.kind == .Number,
             _ => false,
         },
         .Two(a, b) => b.kind == .Number && ((op == .Tf && a.kind == .Name) ||
                                            ((op == .Td || op == .TD) && a.kind == .Number)),
-        .Three(a, b, c) => op == .DoubleQuote && a.kind == .Number &&
-                            b.kind == .Number && c.kind == .Bytes,
+        .Three(a, b, c) => a.kind == .Number && b.kind == .Number &&
+            ((op == .DoubleQuote && c.kind == .Bytes) ||
+             ((op is .FillRGB | .StrokeRGB) && c.kind == .Number)),
+        .Four(a, b, c, d) => (op is .FillCMYK | .StrokeCMYK) &&
+            a.kind == .Number && b.kind == .Number && c.kind == .Number && d.kind == .Number,
         .Six(a, b, c, d, e, f) => (op == .Concat || op == .Tm) &&
             a.kind == .Number && b.kind == .Number && c.kind == .Number &&
             d.kind == .Number && e.kind == .Number && f.kind == .Number,
@@ -137,7 +144,7 @@ priv fn check_parameter(op: Operator, source: [u8], args: Operands, state: State
     mode >= 4
 }
 
-/// ISO 32000-1 §§7.8.2, 8.2–4, 9.3–4. Supply validated tokens in source
+/// ISO 32000-1 §§7.8.2, 8.2–4, 8.6.8, 9.3–4. Supply validated tokens in source
 /// order against one stable buffer. Stop on error. Errors leave state intact.
 @inline(always)
 pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction> fails { Error } {
@@ -203,6 +210,8 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         },
         .Tr | .Cap | .Join | .Width | .Miter | .Flatness =>
             state.clipping = check_parameter(op, source, args, state)?,
+        .FillGray | .StrokeGray | .FillRGB | .StrokeRGB | .FillCMYK | .StrokeCMYK =>
+            check_device_colour(source, args)?,
         .Tf => state.font = true,
         .BT => {
             if state.in_text { fail .TextScope }

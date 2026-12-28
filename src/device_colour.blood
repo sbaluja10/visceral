@@ -1,0 +1,38 @@
+namespace visceral.instructions
+
+// §8.6.8 Table 74. The exact number reader normalizes real coefficients,
+// so 1.0 is (1, 0). For a negative exponent, discard fractional places
+// only to test whether the integer part is zero. Never round a component.
+priv fn check_component(source: [u8], t: Token) fails { Error } {
+    if t.start >= t.end || t.end > source.len() { fail .InvalidSpan }
+    let .Ok(value) = try visceral.numbers.read(source[t.start..t.end]) else { fail .Operands }
+    match value {
+        .Integer(n) => if n < 0 || n > 1 { fail .Operands },
+        .Real { coefficient, exponent } => {
+            if coefficient < 0 { fail .Operands }
+            if coefficient == 1 && exponent == 0 { return }
+            let n = coefficient
+            let scale = exponent
+            while n > 0 && scale < 0 { n = n / 10; scale = scale + 1 }
+            if n != 0 { fail .Operands }
+        },
+    }
+}
+
+priv fn check_device_colour(source: [u8], args: Operands) fails { Error } {
+    match args {
+        .One(gray) => check_component(source, gray)?,
+        .Three(r, g, b) => {
+            check_component(source, r)?
+            check_component(source, g)?
+            check_component(source, b)?
+        },
+        .Four(c, m, y, k) => {
+            check_component(source, c)?
+            check_component(source, m)?
+            check_component(source, y)?
+            check_component(source, k)?
+        },
+        _ => fail .Operands,
+    }
+}

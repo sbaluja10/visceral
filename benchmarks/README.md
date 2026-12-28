@@ -163,6 +163,11 @@ keyword bytes read by the assembler. Tokenization and operand validation happen 
 `q cm BT Tm TL ET Q` and checks EOF, operator order and a weighted checksum of the offsets.
 Throughput counts 12 keyword bytes per iteration. No tokenization or matrix arithmetic is timed.
 
+[`bench_device_colour`](features/device_colour.blood) assembles `0 .25 1 rg 1 0 .5 .75 K .5 g`
+from typed ranges. Each iteration checks numeric ranges, operator order, a weighted offset
+checksum and EOF. Throughput counts the 18 component and keyword bytes, excluding spaces.
+The whole-document operations recorder supports only text instructions.
+
 [`bench_tounicode`](features/tounicode.blood) parses a 180-byte synthetic decoded CMap and checks
 three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
