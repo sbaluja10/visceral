@@ -144,7 +144,7 @@ function contentSpans(bytes, sample) {
   if (!p) throw new Error("Could not allocate the token lesson.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const extended = sample === "extended";
+    const extended = sample === "extended" || sample === "extgstate";
     const size = api.groupSpans(p, n, p + n, 3 * n, extended);
     if (!size || size % 3 || size > 3 * n)
       throw new Error(extended ? "Invalid or unsupported extended instructions." : "Invalid text instructions.");

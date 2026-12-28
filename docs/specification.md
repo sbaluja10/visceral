@@ -29,6 +29,7 @@
 | 7.5.4–6 [Classic cross-reference sections](#classic-cross-reference-sections) | [Tables, tails, revisions, limits and errors](../tests/specification/xref_tests.blood) | [One-row sections](../tests/verification/xref_model_tests.blood) | [360 supplied-offset reads](../tests/verification/xref_refinement_tests.blood) |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
+| 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
@@ -173,10 +174,10 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [26 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [27 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
-  Unsupported words such as `gs` and `Do` fail explicitly. There is no compatibility handling, text
+  Unsupported words such as `d` and `Do` fail explicitly. There is no compatibility handling, text
   layout, character mapping, resource lookup, stream concatenation, object or page resolution here.
 
 In the original, redistributable [`pipeline-extended` example](../tests/specification/content.json),
@@ -392,6 +393,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `cm` | Six numbers | Outside text |
 | `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
 | `ri` | Name | Either |
+| `gs` | Name | Either, invalidates the known font |
 | `BT` / `ET` | None | Outside / inside text |
 | `Tf` | Name, Number | Either, selects a font |
 | `Tc`, `Tw`, `Tz`, `TL`, `Tr`, `Ts` | One number | Either |
@@ -417,8 +419,8 @@ signatures or constrained values. `TextScope`, `MissingFont`, `Underflow` and `S
 context and stack failures. At the end of all fragments require `complete(state)`. Empty input
 succeeds. Pending operands, open text or unmatched saves fail.
 
-Every other spelling returns `Unsupported`, including dash arrays (`d`), external graphics state
-(`gs`, which can change the font), path, colour, image, XObject, marked-content and compatibility
+Every other spelling returns `Unsupported`, including dash arrays (`d`),
+path, colour, image, XObject, marked-content and compatibility
 operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
 Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
 operators, errors and `Three` through `Six` variants. Only `Three` and `Six` of those can be emitted.
@@ -428,6 +430,23 @@ matrix concatenation for `cm`, replacement for `Tm`, leading for `TD`, word then
 `"`, and restoration of their own parameters at `Q`. Resource resolution, drawing and text extraction
 are outside this interface. [Generated cases](../tests/fuzz/graphics_tests.blood) vary number spellings,
 gaps, bad slots, font selection and clipping through the full stack limit.
+
+### Named graphics state
+
+ISO 32000-1 §§8.2 and 8.4.5, Tables 51, 57 and 58 allow `gs` inside or outside a text object.
+Extended emits `ExtGState` with one name. A consumer applying the instruction must look it up
+in the current resources' `/ExtGState` dictionary. An entry may set `/Font` to a font and size.
+The assembler has no resource lookup, so it clears the current known-font flag even for a
+resource that only changes opacity. It leaves text scope, clipping and saved frames intact.
+All four text shows fail with `MissingFont` until `Tf` selects a font or `Q` restores a known one.
+Consumers must likewise save and restore their font bindings and avoid decoding with a stale
+binding. No dictionary, transparency or font effect is inferred from the name.
+
+In the original, redistributable [example](../tests/specification/content.json)
+`/A 9 Tf q /a#30 gs Q BT(x)Tj ET`, the name at [10,15) decodes to bytes `61 30`.
+The word spans [16,18). Resume at 18. The restore at [19,20) makes the earlier font
+available for byte `78` and the stream ends at 31. In `/A 9 Tf BT /a0 gs (x)Tj ET`
+the show fails at [21,23) and the pipeline returns no instructions.
 
 ## TJ arrays
 
@@ -714,7 +733,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 30 streams, including one decoded ToUnicode CMap. Twenty-eight agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 31 streams, including one decoded ToUnicode CMap. Twenty-nine agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

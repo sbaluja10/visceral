@@ -104,7 +104,7 @@ test "instruction bounds and scope fail without partial effects" {
     for s in ["q", "Q"] { rejected(text, s, at(.Word, 0, 1), .TextScope) }
     rejected(State { depth: 32, ..text }, b"q", at(.Word, 0, 1), .TextScope)
     for s in ["T*", "ET"] { rejected(state, s, at(.Word, 0, 2), .TextScope) }
-    for s in ["d", "gs", "Do", "RG", "m", "h", "BI", "BX", "EX", "BMC", "cmx", "tD", "T**", "''"] {
+    for s in ["d", "gS", "gsx", "Do", "RG", "m", "h", "BI", "BX", "EX", "BMC", "cmx", "tD", "T**", "''"] {
         rejected(state, s, at(.Word, 0, s.len()), .Unsupported)
     }
     rejected(State { profile: .TextOnly }, b"q", at(.Word, 0, 1), .Unsupported)
@@ -180,9 +180,9 @@ test "instruction constrained numbers respect exact values and clipping scope" {
 // Pin the complete one- and two-byte vocabulary independently of scope.
 test "instruction recognition has no extra one or two byte aliases" {
     let words = ["BT", "ET", "Tf", "Td", "Tj", "TJ", "q", "Q", "cm", "w", "J", "j", "M",
-                 "i", "ri", "Tc", "Tw", "Tz", "TL", "Tr", "Ts", "TD", "Tm", "T*", "'", "\""]
+                 "i", "ri", "gs", "Tc", "Tw", "Tz", "TL", "Tr", "Ts", "TD", "Tm", "T*", "'", "\""]
     let ops = [Operator.BT, .ET, .Tf, .Td, .Tj, .TJ, .Save, .Restore, .Concat, .Width, .Cap,
-               .Join, .Miter, .Flatness, .Intent, .Tc, .Tw, .Tz, .TL, .Tr, .Ts, .TD, .Tm,
+               .Join, .Miter, .Flatness, .Intent, .ExtGState, .Tc, .Tw, .Tz, .TL, .Tr, .Ts, .TD, .Tm,
                .NextLine, .Quote, .DoubleQuote]
     for i in 0u64..words.len() { assert identify(words[i])? == ops[i] }
     let count = 0u64

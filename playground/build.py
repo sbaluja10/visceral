@@ -86,6 +86,7 @@ def samples():
         "shows": encode(inputs["pipeline-shows"]),
         "moves": encode(inputs["pipeline-moves"]),
         "extended": encode(inputs["pipeline-extended"]),
+        "extgstate": encode(inputs["named-graphics-state"]),
         "signed": encode(inputs["signed-and-decimal-numbers"]),
         "ascii85": encode(next(c["encoded"] for c in cases if c["id"] == "ascii85").encode("ascii")),
         "chain": encode(next(c["encoded"] for c in cases if c["id"] == "filter-chain").encode("ascii")),
