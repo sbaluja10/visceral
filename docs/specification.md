@@ -24,6 +24,7 @@
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | [Four short zlib members](../tests/verification/stream_refinement_tests.blood), no DEFLATE proof |
 | 7.5.2–6 [Classic documents](document.md) | [Headers, trailers, updates, identity and limits](../tests/specification/document_tests.blood) | [Newest rows across two revisions](../tests/verification/document_model_tests.blood) | [105 complete loads](../tests/verification/README.md#document-refinement) |
 | 7.5.5, 7.5.8 [Stream-indexed documents](document.md#cross-reference-streams) | [Flate greeting, direct fields, identity, updates, limits and errors](../tests/specification/document_stream_tests.blood) | [Version, budget, self-entry and root](../tests/verification/document_stream_model_tests.blood) | [192 complete loads](../tests/verification/README.md#document-refinement) |
+| 7.5.6–8 [Compressed lookup](indexed-objects.md#compressed-members) | [Catalog to page bytes](../tests/specification/packed_tests.blood), [owner and length errors](../tests/specification/packed_resolver_tests.blood) | [Seven histories and two budgets](../tests/verification/packed_model_tests.blood) | [56 document and member reads](../tests/verification/README.md#compressed-lookup-refinement) |
 | 7.5.5, 7.5.8 [Cross-reference streams](xref-streams.md) | [Sparse sections, defaults, locations, bounds and resolver bridge](../tests/specification/xref_stream_tests.blood) | [Two-row sections](../tests/verification/xref_stream_model_tests.blood) | [480 complete reads](../tests/verification/README.md#cross-reference-stream-refinement) |
 | 7.7.2–3 [Catalog and page dictionaries](page-tree.md#from-a-catalog) | [Parsed values, identity, inheritance and limits](../tests/specification/page_objects_tests.blood) | [One page, two streams and six faults](../tests/verification/page_objects_model_tests.blood) | [144 parsed walks](../tests/verification/README.md#catalog-refinement) |
 | 7.7.2–3 [Page tree](page-tree.md) | [Ordered traversal, inherited attributes, contents and malformed graphs](../tests/specification/page_tree_tests.blood) | [Two leaves, branch overrides and defects](../tests/verification/page_tree_model_tests.blood) | [192 complete walks](../tests/verification/README.md#page-tree-refinement) |
@@ -624,8 +625,10 @@ No cursor or partial value is returned on failure.
   Generation 65,535 cannot be reused in an in-use entry (§7.5.4). Header integers follow §7.3.3.
 - **Index.** Supply a single `Entry`, a sparse `std.Map<u64, Entry>` or an `Index` implementation.
   Key by object number. Map the current xref row's object and generation to `Entry.id` and its target to
-  `Free` or `InUse { offset }`. The caller handles revisions, trailer size, file layout and compressed locations.
-  Report unsupported locations as errors. The resolver checks local framing at the exact offset, with no forward search.
+  `Free`, `InUse { offset }` or `Compressed { stream, index }`. Use the [document loader](document.md)
+  to apply revisions and trailer size. The physical body reader returns `Unsupported` for a matching
+  compressed entry. Use [resolver.load](indexed-objects.md#compressed-members) for these entries.
+  The resolver checks local framing at the exact offset, with no forward search.
   It requires whitespace before a nonzero offset and assumes the caller established outer syntax there.
   Random access alone cannot rule out a convincing header embedded inside another object's data or a comment.
 - **Undefined objects.** A missing row, free row or stale generation (such as `29 3 R`) yields
@@ -758,4 +761,4 @@ Each instruction is an operator followed by an array of operands. Names retain t
 
 Use the [reference runner](../tests/differential/reference.py) to compare the hand-written answer with pypdf. For a disagreement, check the clause and raw input. Record [both results and the rule that resolves the difference](#reference-checks).
 
-For file-level examples, put a synthetic one-page PDF in [fixtures/synthetic](../fixtures/synthetic/) and name it in the case's `pdfs` list. Record the expected dictionary, encoded bytes and file digest in `REQUIRED_PDFS`. The current checks target the two known layouts of object 5 in the hello fixtures. Extend the file-to-case mapping and layout checks when adding another document. The suite also checks the decoded stream. The [Blood tests](../tests/specification/stream_tests.blood) also pin the known 44-byte payload and its independently compressed form.
+For file-level examples, put a synthetic one-page PDF in [fixtures/synthetic](../fixtures/synthetic/) and name it in the case's `pdfs` list. Record the expected dictionary, encoded bytes and file digest in `REQUIRED_PDFS`. The current checks pin the offset, dictionary and payload of object 5 in each greeting. Extend the file-to-case mapping and layout checks when adding another document. The suite also checks the decoded stream. The [Blood tests](../tests/specification/stream_tests.blood) also pin the known 44-byte payload and its independently compressed form.

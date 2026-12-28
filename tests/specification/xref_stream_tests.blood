@@ -20,7 +20,8 @@ test "§7.5.8 sparse binary rows" {
     assert rows[3].object == 99
     assert resolver_entry(rows[0])? == .None
     assert resolver_entry(rows[1])? == .Some(.{ id: .{ object: 7, generation: 4 }, location: .InUse { offset: 4660 } })
-    assert (try resolver_entry(rows[2])) == .Err(.Unsupported)
+    assert resolver_entry(rows[2])? == .Some(.{ id: .{ object: 8, generation: 0 },
+                                              location: .Compressed { stream: 3, index: 2 } })
 }
 
 test "§7.5.8 implicit index, free chain and unknown types" {
@@ -162,4 +163,11 @@ test "§7.5.5 consume clipped and wholly ignored subsections" {
     assert section(large, b"\x11", mut rows)? == .Err(.Truncated)
     let overflow = b"<</Type/XRef/Size 4/W[1 1 1]/Index[9223372036854775807 9223372036854775807]>>"
     assert section(overflow, b"\x11", mut none)? == .Err(.Overflow)
+}
+
+test "compressed row conversion refuses invalid owner identities" {
+    for stream in [0u64, 1, std.u64.MAX] {
+        let row = Row { object: 1, location: .Compressed { stream, index: 0 } }
+        assert (try resolver_entry(row)) == .Err(.InvalidEntry)
+    }
 }

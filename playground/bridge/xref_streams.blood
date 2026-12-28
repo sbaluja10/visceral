@@ -55,3 +55,38 @@ pub fn xref_document(input: [u8], mut output: [u32]) -> u32 {
     output[5] = end.to_u32()
     doc.index.len().to_u32()
 }
+
+// The packed greeting has one page and one content source. Report both
+// address spaces, then return the actual content bytes from reader.contents.
+@export("packedPage")
+pub fn packed_page(input: [u8], mut fields: [u32], mut output: [u8]) -> u32 {
+    if input.len() > 4096 || fields.len() < 10 { return 0 }
+    let limits = visceral.resolver.LoadLimits {
+        window: 4096, nodes: 64, bytes: 256, hops: 4, members: 8, encoded: 1024, decoded: 1024, filters: 1,
+    }
+    let opened = try visceral.reader.open(input.to_vec(), .{
+        document: .{ revisions: 1, entries: 32, encoded: 1024, decoded: 1024 },
+        object: limits, tree: .{ nodes: 8, streams: 1 }, lookups: 16,
+    })
+    let .Ok(reader) = opened else { return 0 }
+    if reader.pages().len() != 1 { return 0 }
+    let doc = reader.document()
+    let root = try visceral.resolver.load(input, doc.index, doc.root, limits)
+    let .Ok(.Found { value, .. }) = root else { return 0 }
+    let .Some(member) = value.packed else { return 0 }
+    let decoded = try reader.contents(0, .{
+        streams: 1, encoded: 256, filters: .{ filters: 1, intermediate: 0, output: 256 },
+    })
+    let .Ok(page) = decoded else { return 0 }
+    if page.sources.len() != 1 || page.bytes.len() > output.len() { return 0 }
+    let span = value.nodes[0].source
+    let data = page.sources[0].encoded
+    let words = [doc.root.object, member.owner.object, member.index, member.encoded.start, member.encoded.end,
+                 span.start, span.end, reader.pages()[0].id.number, data.start, data.end]
+    for i in 0u64..words.len() {
+        if words[i] > 4294967295 { return 0 }
+        fields[i] = words[i].to_u32()
+    }
+    for i in 0u64..page.bytes.len() { output[i] = page.bytes[i] }
+    page.bytes.len().to_u32()
+}

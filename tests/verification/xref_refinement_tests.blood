@@ -71,6 +71,7 @@ priv fn matches_row(_s: Ready, a: XrefAction, sut: TableReader) -> bool {
     match e.target {
         .Free { next } => outcome == .Link(next),
         .InUse { offset } => outcome == .Address(offset),
+        .Compressed { .. } => false,
     }
 }
 

@@ -1,0 +1,49 @@
+namespace visceral.tests
+
+// A complete stream-only document. Rotate the physical order independently
+// of the reference numbers and change one slot without changing its body.
+test "packed pages follow generated slots and reject substituted rows" (seed: u64, mut t: std.Tape) {
+    let width = 1 + t.pick(9999)
+    let height = 1 + t.pick(9999)
+    let order = t.pick(3)
+    let sep = if t.pick(2) == 0 { "\n" } else { " % gap\r\n" }
+    let pairs = ""
+    let bodies = ""
+    for i in 0u64..3 {
+        let number = (order + i) % 3 + 1
+        pairs.push("$number ${bodies.len()} ")
+        bodies.push(match number {
+            1 => "<</Type/Catalog/Pages 2 0 R>>",
+            2 => "<</Type/Pages/Kids[3 0 R]/Count 1/Resources<<>>>>",
+            _ => "<</Type/Page/Parent 2 0 R/MediaBox[0 0 $width $height]>>",
+        })
+        bodies.push(sep)
+    }
+    let first = pairs.len()
+    let size = first + bodies.len()
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.7\n4 0 obj\n<</Type/ObjStm/N 3/First $first/Length $size>>\nstream\n")
+    file.push_str("$pairs$bodies\nendstream\nendobj\n")
+    let xref = file.len()
+    file.push_str("5 0 obj\n<</Type/XRef/Root 1 0 R/Size 6/W[1 2 2]/Length 30>>\nstream\n")
+    file.push_bytes([0u8,0,0,255,255])
+    let row = file.len()
+    for i in 0u64..3 {
+        file.push_bytes([2u8,0,4,0,((i + 3 - order) % 3).to_u8()])
+    }
+    file.push_bytes([1u8,0,9,0,0,1])
+    file.push_u16_be(xref.to_u16())
+    file.push_bytes([0u8,0])
+    file.push_str("\nendstream\nendobj\nstartxref\n$xref\n%%EOF\n")
+    let raw = std.bytes.Bytes.into_vec(move file)
+    let doc = visceral.reader.open(raw.clone(), .{ object: .{ members: 3, encoded: size, decoded: size } })?
+    assert doc.pages().len() == 1 && doc.pages()[0].id == .{ number: 3 }
+    assert doc.pages()[0].media_box.value.corners ==
+        [.Integer(0), .Integer(0), .Integer(width.to_i64()), .Integer(height.to_i64())]
+    let changed = t.pick(3)
+    let pos = row + changed * 5 + 4
+    raw[pos] = ((raw[pos].to_u64() + 1 + t.pick(255)) % 256).to_u8()
+    let result = try visceral.reader.open(move raw, .{})
+    let .Err(.Object(id, .ObjectStream(error))) = result else { assert false; return }
+    assert id.object == changed + 1 && (error == .Identity || error == .Index)
+}

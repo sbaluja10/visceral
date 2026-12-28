@@ -117,6 +117,22 @@ class PlaygroundTests(unittest.TestCase):
         self.page.uncheck("#xrefDamage")
         expect(self.get("#xrefHeaders mark")).to_have_text("1 0 obj")
 
+    def test_packed_catalog_selects_the_right_page(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#xrefStream summary")
+        result = self.get("#packedResult")
+        out = self.get("#packedOutput")
+        expect(result).to_have_text("Catalog 1 · object stream 6 · slot 1 · page 3")
+        expect(out).to_contain_text("File [281, 419) · decoded catalog [112, 141)")
+        expect(out).to_contain_text("Content [144, 188)")
+        expect(self.get("#packedOutput mark")).to_have_text("BT /F1 18 Tf 72 720 Td (Hello, Blood!) Tj ET")
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+        self.page.check("#packedDamage")
+        expect(result).to_have_text("Blood rejected the file. No page returned.")
+        expect(out).to_be_empty()
+        self.page.uncheck("#packedDamage")
+        expect(out).to_contain_text("Hello, Blood!")
+
     def test_indirect_reference_uses_the_indexed_generation(self):
         self.page.click("#lookup summary")
         expect(self.get("#resolved")).to_have_text("Object [9, 37) · body [19, 22)")

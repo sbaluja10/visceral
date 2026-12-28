@@ -76,12 +76,18 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on five in-memory synthetic PDFs.
+checks opening, page geometry and source operations on six in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
 
 ## Workloads
+
+[`bench_packed_catalog`](features/packed.blood) requests the second member of a
+two-value object stream using a supplied current index. It checks the owner
+wrapper, decoded catalog tree and nested reference. Throughput counts all 111
+physical bytes once. The `hello-packed` document workload adds xref discovery,
+Flate decoding, page traversal and content operations.
 
 The [byte benchmarks](features/byte_class.blood) time each predicate separately over bytes 0 through 255 in order. One iteration checks 256 inputs. `black_box` keeps the inputs opaque to the compiler. The timed work includes the loop and a check of the hit count.
 

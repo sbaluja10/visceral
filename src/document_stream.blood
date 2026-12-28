@@ -96,7 +96,10 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
                 if offset == pending.offset { found = true }
                 entries.push(.{ source, object, generation, target: .InUse { offset } })
             },
-            .Compressed { .. } | .Null { .. } => fail .UnsupportedStream,
+            .Compressed { stream, index } => entries.push(.{
+                source, object, generation: 0, target: .Compressed { stream, index },
+            }),
+            .Null { .. } => fail .UnsupportedStream,
         }
     }
     if !found { fail .Identity }

@@ -1,6 +1,6 @@
 # Formal verification
 
-**26 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**27 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
@@ -64,10 +64,11 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.5.4 | 361 | 720 | [One-row sections](#cross-reference-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 298 | 594 | [Classic updates and stream sections](#document-refinement) |
+| [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 57 | 112 | [56 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,805** | **110,696** | |
+| **Model totals** | | **54,862** | **110,808** | |
 
-These are 26 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -479,6 +480,26 @@ Idle is model-only. There is no stuttering. This assumes returning calls and exc
 arbitrary chain lengths, byte decoding beyond this key, filter interpretation and
 xref construction. Concrete tests cover root aliases, longer inputs and shared targets.
 
+## Compressed lookup refinement
+
+The [model](packed_model_tests.blood) starts with an integer in the second
+of two slots. One action requests it in the original file or after replacement,
+deletion, a wrong or out-of-range slot, owner replacement or owner deletion.
+Cross those seven histories with generations zero and one and local limits of
+one or two lookups and members. Each action reaches an absorbing terminal
+state. No fairness is needed. The invariants require current generation and
+location, sufficient budgets and the exact value or failure reason.
+
+The [adapter](packed_refinement_tests.blood) builds each binary history and
+calls `document.load` and `resolver.load`. It compares null reasons, errors or
+the complete integer node, identity, wrapper, slot, encoded and decoded spans.
+The concrete state always returns to ready. Each action replaces the observation.
+Reset and restore clear the result and its replacement offset. Idle is model-only
+and no stuttering is allowed. This assumes returning calls and excludes arbitrary
+histories, decoding filters, general object syntax and page traversal. The
+[complete greeting](../tests/specification/packed_tests.blood) tests those
+last steps separately.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -490,7 +511,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 22 models require no fairness assumption.
 
 ## Independent checks
 
@@ -626,6 +647,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter splits a reference | fresh key, 7, 0, R, closed | `read-object` / `conform.output` |
 | Keep a row beyond the index | size 2, adjacent rows, exact bytes, omitted type and last field, middle value 6 | `xref-size` |
 | Adapter counts the omitted row | same size 2 input | `decode-xref` / `conform.output` |
+| Revive a deleted member | delete member, generation zero, two hops and two members | `packed-deletion` |
+| Adapter selects slot zero | original row, generation zero, two hops and two members | `load-member` / `conform.output` |
 | Treat a compressed row as an offset | exact adjacent rows, type 2, stream 6, omitted last field | `xref-location` |
 | Adapter drops the object stream index | exact adjacent rows, type 2, stream 6, index 7 | `decode-xref` / `conform.output` |
 | Reuse a stale generation | request 2 0, live generation 1, valid header, numeric body, complete ending, full window | `undefined-is-null` |

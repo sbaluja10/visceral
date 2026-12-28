@@ -127,7 +127,13 @@ test "document stream no repair or omitted in-range rows" {
         altered[i] = b
         document_error(stream_file("$base/Length 12", altered, "endobj"), .Identity)
     }
-    for kind in [2u8, 3, 255] {
+    // A type 2 row targeting the xref stream is not a catalog. Discovery
+    // retains it, but resolving the owner must reject its /Type.
+    let packed = rows
+    packed[4] = 2
+    packed[5] = 2
+    reject_xref_owner(stream_file("$base/Length 12", packed, "endobj"))?
+    for kind in [3u8, 255] {
         let altered = rows
         altered[4] = kind
         altered[5] = 2
@@ -141,6 +147,12 @@ test "document stream no repair or omitted in-range rows" {
     assert visceral.document.load(suffix, reader, .{ entries: 4 })?.index.len() == 3
     assert (try visceral.document.load(suffix, reader, .{ entries: 3 })) is .Err(.Limit)
     document_error(stream_file("$base/Length 16", data, "endobj"), .Malformed)
+}
+
+priv fn reject_xref_owner(file: [u8]) needs { std.test.Asserts } fails { visceral.document.Error } {
+    let doc = visceral.document.load(file, visceral.objects.Full {}, .{})?
+    let result = try visceral.resolver.load(file, doc.index, doc.root, .{})
+    assert result is .Err(.ObjectStream(.Type))
 }
 
 priv fn stream_update(mut file: std.bytes.Bytes, prev: u64, kind: u8, field: u64, gen: u16) {
@@ -174,11 +186,14 @@ test "document stream revisions enforce history, aggregate limits and no fallbac
     broken[address - 9] = '0'
     document_error(broken, .Malformed)
     for (kind, field, gen, error) in [(0u8, 0u64, 1u16, visceral.document.Error.Root),
-            (1, 9, 0, .Identity), (2, 2, 0, .UnsupportedStream), (3, 0, 0, .UnsupportedStream)] {
+            (1, 9, 0, .Identity), (3, 0, 0, .UnsupportedStream)] {
         let bad = stream_file(base, initial_rows(), "endobj")
         stream_update(mut bad, 29, kind, field, gen)
         document_error(bad, error)
     }
+    let superseded = stream_file(base, initial_rows(), "endobj")
+    stream_update(mut superseded, 29, 2, 2, 0)
+    reject_xref_owner(superseded)?
     let classic = small_file("/Size 2/Root 1 0 R")
     stream_update(mut classic, 29, 1, 9, 0)
     document_error(classic, .UnsupportedHybrid)

@@ -91,6 +91,11 @@ REQUIRED_PDFS = {
         HELLO,
         "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
     ),
+    "hello-packed.pdf": (
+        b"<< /Length 44 >>",
+        HELLO,
+        "064fd6848c35a25c3afc3885d0f71748028dbd2a80e7450dd9bc44e047c31119",
+    ),
     "hello-flate.pdf": (
         b"<< /Length 52 /Filter /FlateDecode >>",
         bytes.fromhex(
@@ -342,9 +347,9 @@ class ReferenceTests(unittest.TestCase):
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
         header = b"5 0 obj\n" + dictionary + b"\nstream\n"
-        # All three synthetic files place object 5 at byte 347.
-        start = 347 + len(header)
-        self.assertEqual(pdf[347:start], header, f"{name} /Length and /Filter")
+        offset = 112 if name == "hello-packed.pdf" else 347
+        start = offset + len(header)
+        self.assertEqual(pdf[offset:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
         self.assertTrue(pdf.startswith(b"\nendstream\nendobj\n", start + len(encoded)), name)
         self.assertEqual(sha256(pdf).hexdigest(), digest, f"{name} file identity")
@@ -353,6 +358,19 @@ class ReferenceTests(unittest.TestCase):
         links = [(case["id"], name) for case in cases for name in case.get("pdfs", [])]
         self.assertCountEqual(links, [("hello", name) for name in REQUIRED_PDFS])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_packed_catalog_and_page(self):
+        pdf = (PDFS / "hello-packed.pdf").read_bytes()
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 437)
+        self.assertEqual(reader.xref, {0: {4: 15, 5: 112, 6: 206, 7: 437}})
+        self.assertEqual(reader.xref_objStm, {1: (6, 1), 2: (6, 2), 3: (6, 0)})
+        self.assertEqual(pdf[509:514], bytes.fromhex("0200060001"))
+        self.assertEqual(reader.get_object(6).get_data()[112:141], b"<</Type/Catalog/Pages 2 0 R>>")
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 1)
+        self.assertEqual(reader.root_object.raw_get("/Pages").idnum, 2)
+        self.assertEqual([page.indirect_reference.idnum for page in reader.pages], [3])
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
 
     def test_complete_xref_stream(self):
         pdf = (PDFS / "hello-xref.pdf").read_bytes()

@@ -1,0 +1,103 @@
+namespace visceral.proofs
+
+// §§7.5.6–8. Start with an integer in the second slot of an object
+// stream. An update changes either its row or the containing stream's.
+@derive(Copy, Eq, Hash, Show)
+pub enum Update { Original, Replace, Delete, OtherSlot, PastEnd, RewriteOwner, DeleteOwner }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct PackedRequest {
+    pub change: Update = .Original,
+    pub stale: bool = false,
+    pub one_hop: bool = false,
+    pub one_member: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub enum PackedAction { Read(PackedRequest), Idle }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum PackedAnswer { Integer(i64), Free, Stale, Hops, Members, MissingOwner, Identity, Index }
+
+@derive(Copy, Eq, Hash)
+pub enum PackedState { Ready, Done(PackedRequest, PackedAnswer) }
+
+@derive(Copy)
+pub struct PackedModel { resurrect: bool = false }
+
+priv fn requests_packed(mut out: Vec<PackedAction>) {
+    for change in [Update.Original, .Replace, .Delete, .OtherSlot, .PastEnd, .RewriteOwner, .DeleteOwner] {
+        for bits in 0u64..8 {
+            out.push(.Read(.{ change, stale: bits & 1 != 0, one_hop: bits & 2 != 0, one_member: bits & 4 != 0 }))
+        }
+    }
+}
+
+priv fn answer_packed(q: PackedRequest, resurrect: bool) -> PackedAnswer {
+    if q.change == .Delete && !resurrect { return .Free }
+    if q.stale { return .Stale }
+    if q.change == .Replace { return .Integer(91) }
+    if q.one_hop { return .Hops }
+    if q.change == .DeleteOwner { return .MissingOwner }
+    if q.one_member { return .Members }
+    match q.change {
+        .OtherSlot => .Identity,
+        .PastEnd => .Index,
+        .RewriteOwner => .Integer(77),
+        _ => .Integer(42),
+    }
+}
+
+impl verify.Model<PackedState, PackedAction> for PackedModel {
+    fn init(_m: Self, mut out: Vec<PackedState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: PackedState, mut out: Vec<PackedAction>) {
+        if s == .Ready { requests_packed(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: PackedState, a: PackedAction) -> Option<PackedState> {
+        if a is .Read(q) { return .Some(.Done(q, answer_packed(q, m.resurrect))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: PackedState, mut broken: Vec<verify.FailureId>) {
+        let .Done(q, r) = s else { return }
+        let live = q.change != .Delete
+        let current = live && !q.stale
+        let packed = current && q.change != .Replace
+        let owner = packed && !q.one_hop
+        let table = owner && q.change != .DeleteOwner
+        let select = table && !q.one_member
+        obligation((r == .Free) == !live, "packed-deletion", mut broken)
+        if !live { return }
+        obligation((r == .Stale) == q.stale && (r == .Integer(91)) == (current && !packed),
+                   "packed-current", mut broken)
+        obligation((r == .Hops) == (packed && !owner) && (r == .Members) == (table && !select),
+                   "packed-budget", mut broken)
+        obligation((r == .MissingOwner) == (owner && !table) &&
+                   (r == .Identity) == (select && q.change == .OtherSlot) &&
+                   (r == .Index) == (select && q.change == .PastEnd) &&
+                   (r == .Integer(77)) == (select && q.change == .RewriteOwner) &&
+                   (r == .Integer(42)) == (select && q.change == .Original), "packed-selection", mut broken)
+    }
+}
+
+impl verify.Temporal<PackedState, PackedAction, Goal, Law> for PackedModel {
+    fn holds(_m: Self, _p: Goal, s: PackedState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut out: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        out.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model packed lookup" {
+    provide { std.sys.Host } {
+        verify_model<PackedModel, PackedState, PackedAction>("packed-lookup", PackedModel {})
+        let sp = verify.spec<PackedModel, PackedState, PackedAction>(PackedModel { resurrect: true })
+        let bad = sp.try_explore(name: "old-packed-row", deadlock: true, max_states: .Some(50000))
+        witness("old-packed-row", bad.verdict)
+        verify.breaks("old-packed-row", bad.verdict, op: .Some("packed-deletion"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("old-packed-row")
+            assert steps == [PackedAction.Read(.{ change: .Delete })]
+        } else { assert false }
+    }
+}

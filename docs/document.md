@@ -8,11 +8,11 @@ and free entries. Positions count from byte zero. No partial index escapes on fa
 
 ```blood
 let doc = visceral.document.load(file, reader, .{ entries: 100000, revisions: 32 })?
-let catalog = visceral.resolver.Index.lookup(doc.index, doc.root.object)?
+let catalog = visceral.resolver.load(file, doc.index, doc.root, .{})?
 ```
 
 `root` is a checked `visceral.resolver.Reference`. Pass `doc.index` and that reference to
-[the resolver](specification.md#indirect-objects) with a body reader to load the catalog.
+[the indexed loader](indexed-objects.md) to read either a physical or compressed catalog.
 `header_minor` is the digit in the first line. A catalog may override the effective version.
 `size` counts current entries, `revisions` includes the initial file and `trailer_end`
 points just past the newest trailer’s closing `>>`.
@@ -86,10 +86,12 @@ a stale footer, unindexed object or header inside the payload from being skipped
 - Follow stream-only histories under the same backward, generation, address and
   root rules as classic tables. Mixed histories and hybrid trailers return
   `UnsupportedHybrid`. Earlier versions, external payloads, empty encoded streams,
-  unsupported filters, compressed objects and unknown row kinds return
-  `UnsupportedStream`. The resolver index cannot express type 2 or unknown kinds.
-  Reject the whole document even for a superseded row. The decoded section API
-  still exposes the object stream number and index.
+  unsupported filters and unknown row kinds return `UnsupportedStream` even in history.
+- A type 2 row is a live generation-zero entry. Merge it by object number before
+  [looking up a member](indexed-objects.md#compressed-members). Discovery checks
+  the owner number against the section size. Loading the object checks the current
+  owner, stream dictionary, payload and member identity. An unrequested object
+  stream can remain unread.
 
 ### One complete file
 

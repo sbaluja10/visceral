@@ -1,0 +1,72 @@
+namespace visceral.tests
+
+test "packed greeting opens the compressed catalog, pages and leaf" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-packed.pdf")?
+        let result = try visceral.reader.open(move file, .{})
+        if result is .Err(e) { std.sys.Stdio.eprintln("Expected a page from compressed catalog 1 0 R, got $e") }
+        let .Ok(reader) = result else { assert false; return }
+        assert reader.document().root == .{ object: 1, generation: 0 }
+        assert reader.pages().len() == 1
+        let page = reader.pages()[0]
+        assert page.id == .{ number: 3 } && page.parent == .{ number: 2 }
+        assert page.media_box.value.corners == [.Integer(0), .Integer(0), .Integer(612), .Integer(792)]
+        assert page.resources.owner == page.id && page.resources.value == .Inline
+        let decoded = reader.contents(0, .{})?
+        assert decoded.sources.len() == 1
+        assert decoded.sources[0] == .{ id: .{ number: 5 }, encoded: .{ start: 144, end: 188, next: 198 },
+                                      start: 0, end: 44 }
+        assert std.bytes.eq(decoded.bytes, b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET")
+    }
+}
+
+test "packed greeting bounds every stage and separates file and decoded ranges" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-packed.pdf")?
+        let doc = visceral.document.load(file, visceral.objects.Full {}, .{})?
+        let root = doc.root
+        assert doc.index.get(1)?.location == .Compressed { stream: 6, index: 1 }
+        let exact = visceral.resolver.LoadLimits {
+            window: 230, encoded: 138, decoded: 178, filters: 1, nodes: 32, bytes: 79, members: 3, hops: 2,
+        }
+        let result = visceral.resolver.load(file, doc.index, root, exact)?
+        let .Found { id, start, body_start, body_end, end, value } = result else { assert false; return }
+        assert id == root && start == 206 && body_start == 214 && body_end == 429 && end == 436
+        assert value.packed == .Some(.{ owner: .{ object: 6, generation: 0 }, index: 1,
+                                      encoded: .{ start: 281, end: 419, next: 429 } })
+        assert value.stream.is_none() && std.bytes.eq(value.bytes, "TypeCatalogPages")
+        assert value.nodes.len() == 5
+        assert value.nodes[0] == .{ source: .{ start: 112, end: 141 }, value: .Dictionary, next: 5 }
+        assert visceral.objects.lookup(value.nodes, value.bytes, 0, "Pages") == .Some(4)
+        assert value.nodes[4].value == .Reference { object: 2, generation: 0 }
+        assert (try visceral.resolver.load(file, doc.index, root, .{ encoded: 137 })) is .Err(.EncodedLimit)
+        assert (try visceral.resolver.load(file, doc.index, root, .{ decoded: 177 })) is .Err(.Decode(.OutputLimit))
+        assert (try visceral.resolver.load(file, doc.index, root, .{ filters: 0 })) is .Err(.Decode(.FilterLimit))
+        assert (try visceral.resolver.load(file, doc.index, root, .{ window: 229 })) is .Err(.Resolve(.Limit))
+        assert (try visceral.resolver.load(file, doc.index, root, .{ nodes: 31 }))
+            is .Err(.ObjectStream(.Object(.NodesFull)))
+        assert (try visceral.resolver.load(file, doc.index, root, .{ bytes: 78 }))
+            is .Err(.ObjectStream(.Object(.OutputTooSmall)))
+        assert (try visceral.resolver.load(file, doc.index, root, .{ members: 2 })) is .Err(.ObjectStream(.Limit))
+        assert (try visceral.resolver.load(file, doc.index, root, .{ hops: 1 })) is .Err(.HopLimit)
+        file[418] = file[418] ^ 1
+        assert (try visceral.reader.open(move file, .{})) is .Err(.Object(_, .Decode(.Flate(_))))
+    }
+}
+
+test "packed page dependencies propagate the exact failure" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-packed.pdf")?
+        for (pos, slot, number) in [(513u64, 0u8, 1u64), (518, 1, 2), (523, 2, 3)] {
+            let broken = file.clone()
+            broken[pos] = slot
+            let result = try visceral.reader.open(move broken, .{})
+            let .Err(.Object(id, .ObjectStream(.Identity))) = result else { assert false; return }
+            assert id == .{ object: number, generation: 0 }
+        }
+        // Out-of-range page slots must not trigger a fallback search.
+        file[522] = 0
+        file[523] = 3
+        assert (try visceral.reader.open(move file, .{})) is .Err(.Object(_, .ObjectStream(.Index)))
+    }
+}

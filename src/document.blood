@@ -142,7 +142,7 @@ priv fn check_address(input: [u8], start: u64, id: visceral.resolver.Reference, 
 // Working backwards, a deletion must have advanced the generation.
 // Replacing a live body or relinking a free row leaves it unchanged.
 priv fn check_generation(row: visceral.xref.Entry, current: visceral.resolver.Entry) fails { Error } {
-    let deleted = current.location == .Free && row.target is .InUse { .. }
+    let deleted = current.location == .Free && !(row.target is .Free { .. })
     let expected = if deleted { row.generation + 1 } else { row.generation }
     if current.id.generation != expected { fail .Identity }
 }
@@ -176,6 +176,7 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
         }
         let id = visceral.resolver.Reference { object: number, generation: row.generation }
         let location: visceral.resolver.Location = match row.target {
+            .Compressed { stream, index: slot } => .Compressed { stream, index: slot },
             .Free { next } => {
                 if next >= section.size { fail .Size }
                 .Free

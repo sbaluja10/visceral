@@ -1,0 +1,141 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct PackedDomain {}
+
+impl verify.Model<Ready, PackedAction> for PackedDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<PackedAction>) { requests_packed(mut out) }
+    fn step(_m: Self, s: Ready, a: PackedAction) -> Option<Ready> {
+        if a is .Read(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<PackedAction> for PackedDomain {
+    fn action_name(_m: Self, _a: PackedAction) -> str { "load-member" }
+}
+
+priv fn put_owner(mut file: std.bytes.Bytes, n: u64) {
+    file.push_str("2 0 obj\n<</Type/ObjStm/N 2/First 8/Length 15>>\nstream\n3 0 1 5 <<>> $n\nendstream\nendobj\n")
+}
+
+priv fn close_section(mut file: std.bytes.Bytes, at: u64) {
+    file.push_byte(1)
+    file.push_u16_be(at.to_u16())
+    file.push_u16_be(0)
+    file.push_str("\nendstream\nendobj\nstartxref\n$at\n%%EOF\n")
+}
+
+pub struct PackedAdapter {
+    output: Option<Result<visceral.resolver.Resolution<visceral.resolver.Loaded>, visceral.resolver.LoadError>> = .None,
+    replacement: u64 = 0,
+    drop_slot: bool = false,
+}
+
+impl verify.Sut<Ready, PackedAction> for PackedAdapter {
+    fn reset(mut sut: Self) { sut.output = .None; sut.replacement = 0 }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: PackedAction) fails { verify.Refused } {
+        let .Read(q) = a else { fail verify.Refused {} }
+        sut.output = .None
+        let file = std.bytes.Bytes.new()
+        file.push_str("%PDF-1.7\n")
+        put_owner(mut file, 42)
+        let prev = file.len()
+        file.push_str("4 0 obj\n<</Type/XRef/Root 3 0 R/Size 5/W[1 2 2]/Length 25>>\nstream\n")
+        file.push_bytes([0u8,0,0,255,255, 2,0,2,0,1, 1,0,9,0,0, 2,0,2,0,0])
+        close_section(mut file, prev)
+        sut.replacement = file.len()
+        if q.change != .Original {
+            if q.change == .Replace { file.push_str("1 0 obj 91 endobj\n") }
+            if q.change == .RewriteOwner { put_owner(mut file, 77) }
+            let at = file.len()
+            let target = if q.change is .RewriteOwner | .DeleteOwner { 2u64 } else { 1u64 }
+            file.push_str("5 0 obj\n<</Type/XRef/Root 3 0 R/Size 6/W[1 2 2]/Index[$target 1 5 1]")
+            file.push_str("/Prev $prev/Length 10>>\nstream\n")
+            match q.change {
+                .Delete | .DeleteOwner => file.push_bytes([0u8,0,0,0,1]),
+                .OtherSlot => file.push_bytes([2u8,0,2,0,0]),
+                .PastEnd => file.push_bytes([2u8,0,2,0,2]),
+                _ => {
+                    file.push_byte(1)
+                    file.push_u16_be(sut.replacement.to_u16())
+                    file.push_u16_be(0)
+                },
+            }
+            close_section(mut file, at)
+        }
+        let .Ok(doc) = try visceral.document.load(file, visceral.objects.Full {}, .{}) else { return }
+        let id = visceral.resolver.Reference { object: 1, generation: if q.stale { 1 } else { 0 } }
+        if sut.drop_slot { doc.index.insert(1, .{ id, location: .Compressed { stream: 2, index: 0 } }) }
+        let limits = visceral.resolver.LoadLimits {
+            hops: if q.one_hop { 1 } else { 2 }, members: if q.one_member { 1 } else { 2 },
+        }
+        sut.output = .Some(try visceral.resolver.load(file, doc.index, id, limits))
+    }
+}
+
+impl verify.Snapshot<Ready> for PackedAdapter {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None; sut.replacement = 0 }
+}
+
+priv fn check_packed(_s: Ready, a: PackedAction, sut: PackedAdapter) -> bool {
+    let .Some(.Done(_q, answer)) = verify.Model.step(PackedModel {}, PackedState.Ready, a) else { return false }
+    let .Some(result) = sut.output else { return false }
+    match answer {
+        .Free => result is .Ok(.Null(.Free)),
+        .Stale => result is .Ok(.Null(.Stale)),
+        .Hops => result is .Err(.HopLimit),
+        .Members => result is .Err(.ObjectStream(.Limit)),
+        .MissingOwner => result is .Err(.MissingOwner(.Free)),
+        .Identity => result is .Err(.ObjectStream(.Identity)),
+        .Index => result is .Err(.ObjectStream(.Index)),
+        .Integer(n) => {
+            let .Ok(.Found { id, start, body_start, body_end, end, value }) = result else { return false }
+            let pos = if n == 42 { 9u64 } else { sut.replacement }
+            let at = if n == 91 { pos + 8 } else { 13u64 }
+            if id != .{ object: 1, generation: 0 } || start != pos || body_start != pos + 8 ||
+               value.stream.is_some() || !value.bytes.is_empty() || value.nodes.len() != 1 ||
+               value.nodes[0] != .{ value: .Number(.Integer(n)), source: .{ start: at, end: at + 2 }, next: 1 } {
+                return false
+            }
+            if n == 91 { return value.packed.is_none() && body_end == pos + 10 && end == pos + 17 }
+            body_end == pos + 79 && end == pos + 86 && value.packed == .Some(.{
+                owner: .{ object: 2, generation: 0 }, index: 1,
+                encoded: .{ start: pos + 54, end: pos + 69, next: pos + 79 },
+            })
+        },
+    }
+}
+
+@tag("verification")
+test "refinement packed lookup" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<PackedDomain, Ready, PackedAction>(PackedDomain {})
+        let walk = sp.try_explore(name: "packed-lookup", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = PackedAdapter {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "packed-lookup" },
+                                      { state: Ready => state }, check_packed)
+        witness("packed-lookup", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 56
+            std.sys.Stdio.eprintln("REFINEMENT packed-lookup states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = PackedAdapter { drop_slot: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "wrong-packed-slot" },
+                                    { state: Ready => state }, check_packed)
+        witness("wrong-packed-slot", bad)
+        verify.breaks("wrong-packed-slot", bad, op: .Some("load-member"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("wrong-packed-slot")
+            assert steps == [PackedAction.Read(.{})] && stutters.len() == 0
+        } else { assert false }
+    }
+}

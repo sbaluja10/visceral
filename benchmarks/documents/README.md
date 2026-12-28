@@ -43,9 +43,11 @@ workload oracles without the optional native dependencies.
 ## Inputs and output contracts
 
 The only inputs are original, redistributable synthetic PDF 1.7 documents.
-[Workloads](workloads.py) pins whole-file digests. The three [greetings](../../fixtures/synthetic/)
+[Workloads](workloads.py) pins whole-file digests. The four [greetings](../../fixtures/synthetic/)
 each have one page with five operations showing one string. `hello-xref` keeps the
-plain content and replaces the classic table with a Flate cross-reference stream. The generated ledger pair has 24 pages
+plain content and replaces the classic table with a Flate cross-reference stream. `hello-packed`
+uses type 2 rows to locate the catalog, page tree and page in one Flate object stream.
+The generated ledger pair has 24 pages
 with 120 operations and 24 text objects each (2,880 operations, 576 objects). Its two branches
 order pages opposite to physical object order. Each page has distinct geometry, inherited
 resources and two content streams with comments, escaped names and alternating literal and

@@ -81,6 +81,13 @@ checksum to see the entire index disappear. This separate example allows one
 revision, 32 entries, 1 KiB of encoded and decoded index bytes each, a 4 KiB
 file and plain names. It does not inspect uploads.
 
+**Open a page inside an object stream** uses the complete
+[packed greeting](../fixtures/synthetic/hello-packed.pdf). The Wasm reader
+shows the encoded file range, the catalog’s decoded range and the page
+content. Switching the catalog slot discards the page. This fixture-only
+example allows a 4 KiB file, one revision, eight members, 1 KiB of encoded
+and decoded object stream data, one page and one 256-byte content stream.
+
 ## Follow an indirect reference
 
 Expand **Follow an indirect reference** below the walkthrough. A separate synthetic fragment and a

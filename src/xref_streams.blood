@@ -147,7 +147,7 @@ pub fn read(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
 
 /// Convert only after merging by object number. Keep Null rows during
 /// merging so they shadow older revisions. Object zero is the free-list
-/// head, never a reference. Compressed locations require another reader.
+/// head, never a reference. Use resolver.load for compressed entries.
 pub fn resolver_entry(row: Row) -> Option<visceral.resolver.Entry> fails { visceral.resolver.Error } {
     if row.object == 0 { return .None }
     match row.location {
@@ -155,7 +155,12 @@ pub fn resolver_entry(row: Row) -> Option<visceral.resolver.Entry> fails { visce
             .Some(.{ id: .{ object: row.object, generation }, location: .Free }),
         .InUse { offset, generation } =>
             .Some(.{ id: .{ object: row.object, generation }, location: .InUse { offset } }),
-        .Compressed { .. } => fail .Unsupported,
+        .Compressed { stream, index } => {
+            // Public rows can also be supplied without going through read.
+            if row.object > std.i64.MAX.to_u64() || stream == 0 || stream == row.object ||
+               stream > std.i64.MAX.to_u64() { fail .InvalidEntry }
+            .Some(.{ id: .{ object: row.object, generation: 0 }, location: .Compressed { stream, index } })
+        },
         .Null { .. } => .None,
     }
 }

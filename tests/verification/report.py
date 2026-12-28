@@ -40,6 +40,7 @@ GRAPHS = {
     "tj-arrays": (937, 1872),
     "resolver": (491, 970),
     "xref-streams": (481, 960),
+    "packed-lookup": (57, 112),
     "indexed-streams": (161, 320),
 }
 REFINEMENTS = {
@@ -63,6 +64,7 @@ REFINEMENTS = {
     "streams": (1, 576),
     "resolver": (1, 480),
     "xref-streams": (1, 480),
+    "packed-lookup": (1, 56),
     "indexed-streams": (1, 160),
     "instructions": (170, 1178),
     "xref": (1, 360),
@@ -83,6 +85,7 @@ CONTROLS = {
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
     "reuse-generation", "short-object",
     "flatten-xref", "lose-xref-index", "keep-xref", "count-ignored-xref",
+    "old-packed-row", "wrong-packed-slot",
     "search-payload", "drop-encoded-range",
     "drop-adjustment", "skip-bracket",
     "split-dictionary", "reverse-dictionary", "drop-first", "reverse-operands",

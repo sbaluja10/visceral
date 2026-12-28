@@ -115,6 +115,12 @@
         <p><label><input type="checkbox" id="xrefDamage"> Flip a checksum bit at byte 571.</label></p>
         <output id="xrefDocumentResult" for="xrefDamage" aria-live="polite"></output>
         <pre id="xrefHeaders" aria-label="Indexed file bytes"></pre>
+        <h3>Open a page inside an object stream</h3>
+        <p>This greeting stores the catalog, page tree and page together in one Flate stream.
+          Change the catalog’s slot to point at the page. Blood checks the object number before returning any content.</p>
+        <p><label><input type="checkbox" id="packedDamage"> Change slot 1 to 0 at file byte 513.</label></p>
+        <output id="packedResult" for="packedDamage" aria-live="polite"></output>
+        <pre id="packedOutput" aria-label="Object stream ranges and page content"></pre>
       </details>
       <details class="panel" id="lookup">
         <summary>Follow an indirect reference</summary>
