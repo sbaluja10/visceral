@@ -53,6 +53,18 @@ priv struct Mark { start: u64, reverse: u64, actual: bool }
 @derive(Copy)
 priv struct Frame { mode: Paint = .Visible, type3: bool = false }
 
+// §9.3.6. A show with no glyphs cannot clip. Inspect the already decoded
+// strings, since escapes can consume input without producing a character.
+priv fn shows_codes(value: visceral.pipeline.Value) -> bool {
+    if value is .Bytes(bytes) { return !bytes.is_empty() }
+    if value is .TextArray(items) {
+        for element in items {
+            if element.item is .String(bytes) && !bytes.is_empty() { return true }
+        }
+    }
+    false
+}
+
 // §14.6.3. Only a clip with no visible sibling belongs to its sequence.
 // Last occurrence offsets answer that question for every nested mark at
 // EMC without walking the stack per object or rescanning the source.
@@ -85,6 +97,13 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             return
         },
         .Tj | .TJ | .Quote | .DoubleQuote => {
+            // All four validated operators carry the show in the last operand.
+            // Keep the run ID and provenance without starting a graphics object.
+            let args = op.group.operands
+            if !shows_codes(args[args.len() - 1].value) {
+                marks.shows.push(.{ clip: false, reverse })
+                return
+            }
             // §9.3.6. Type 3 glyphs paint themselves. Only mode 3
             // affects them. Keep the raw mode for the next font.
             let effective = if g.frame.type3 && g.frame.mode == .Clip { Paint.Visible } else { g.frame.mode }

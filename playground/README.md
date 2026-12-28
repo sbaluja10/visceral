@@ -228,6 +228,8 @@ Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverse
 codes within each member string and preserves the order of strings and replacements.
 In a mixed sequence, clipping-only text keeps its own links and ordinary mapping.
 Mode 7 preserves painted Type 3 text inside the mark. Only mode 3 makes it invisible.
+Empty strings and spacing adjustments keep their source links. A show with no
+character bytes cannot paint or clip.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 **Text sources** links up to
 128 groups to decoded bytes, with exclusive scalar ranges. Replacement strings

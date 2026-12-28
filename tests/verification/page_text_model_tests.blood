@@ -9,18 +9,27 @@ pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongTyp
 pub enum MarkedCase { Plain, Ligature, Empty, Vertical, Truncated, Stale }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum ReadText { Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool), Idle }
+pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum ReadText {
+    Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool),
+    Probe(ProbeShow, u8, bool), Idle,
+}
 
 @derive(Copy, Eq, Hash, Show)
 pub enum PageAnswer {
-    Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed, Order(u8, u8, u8), Members(bool, bool),
+    Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed, Order(u8, u8, u8), Members(bool, bool), Reverses(bool),
 }
 
 @derive(Copy, Eq, Hash)
 pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 
 @derive(Copy)
-pub struct PageTextModel { pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false }
+pub struct PageTextModel {
+    pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
+    pub count_empty: bool = false,
+}
 
 priv fn page_actions(mut out: Vec<ReadText>) {
     for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent,
@@ -37,6 +46,11 @@ priv fn page_actions(mut out: Vec<ReadText>) {
     for split in [1u8, 2] {
         for array in [false, true] {
             for cap in 0u64..5 { out.push(.Reverse(split, array, cap)) }
+        }
+    }
+    for form in [ProbeShow.Literal, .Array, .Adjustment, .Blanks, .LastCode] {
+        for mode in 0u8..8 {
+            for replace in [false, true] { out.push(.Probe(form, mode, replace)) }
         }
     }
     for left in 0u8..8 {
@@ -60,6 +74,14 @@ priv fn clip_answer(left: u8, right: u8) -> PageAnswer {
 // The second uses the ordinary text rendering rules.
 priv fn type3_answer(left: u8, right: u8) -> PageAnswer {
     clip_answer(if left == 3 { 3 } else { 0 }, right)
+}
+
+// §§9.3.6, 14.6.3. The probe follows a clip under ReversedChars or
+// sits between two visible shows under ActualText. Only LastCode shows a glyph.
+priv fn probe_answer(form: ProbeShow, mode: u8, replace: bool, count_empty: bool = false) -> PageAnswer {
+    let glyph = form == .LastCode || count_empty
+    if replace { return if glyph && mode == 7 { .Rejected } else { .Single(88) } }
+    .Reverses(!glyph || mode == 3 || mode == 7)
 }
 
 // §14.8.2.3.3. Three code identities with expansion lengths 1, 2, 1.
@@ -115,6 +137,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .Reverse(split, _, cap) {
             return .Some(.Done(a, reverse_answer(split, cap, m.whole)))
         }
+        if a is .Probe(form, mode, replace) {
+            return .Some(.Done(a, probe_answer(form, mode, replace, m.count_empty)))
+        }
         if a is .Clipping(left, right, _) {
             let answer = if m.include_all { PageAnswer.Members(true, true) } else { clip_answer(left, right) }
             return .Some(.Done(a, answer))
@@ -126,6 +151,16 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Probe(form, mode, replace), answer) {
+            let expected: PageAnswer = match (form, mode, replace) {
+                (.LastCode, 7, true) => .Rejected,
+                (_, _, true) => .Single(88),
+                (.LastCode, 3, false) | (.LastCode, 7, false) => .Reverses(true),
+                (.LastCode, _, false) => .Reverses(false),
+                _ => .Reverses(true),
+            }
+            obligation(answer == expected, "glyph-presence", mut broken)
+        }
         if s is .Done(.Type3(left, right, _), answer) {
             obligation(answer == .Members(true, right != 7 || left == 3), "type3-paint", mut broken)
         }
@@ -247,6 +282,20 @@ test "model page text rejects Type 3 clipping by rendering mode" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("clip-type3")
             assert steps == [ReadText.Type3(7, 0, false)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text requires a glyph for visible or clipping membership" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { count_empty: true })
+        let bad = spec.try_explore(name: "paint-empty", deadlock: true, max_states: .Some(50000))
+        witness("paint-empty", bad.verdict)
+        verify.breaks("paint-empty", bad.verdict, op: .Some("glyph-presence"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("paint-empty")
+            assert steps == [ReadText.Probe(.Literal, 0, false)]
         } else { assert false }
     }
 }

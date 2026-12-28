@@ -1104,6 +1104,39 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(links).to_have_count(0)
 
+    def test_empty_shows_retain_links_without_painting_or_clipping(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "empty-text-show").encode("ascii")
+
+        def inspect(source):
+            objects = identity_objects(source, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+
+        inspect(stream)
+        expect(self.get("#pageTextValue")).to_have_text("X")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "ActualText · Decoded [19, 22) → scalars [0, 1)",
+            "Covered by ActualText · Decoded [40, 44) → scalars [1, 1)",
+            "Empty string · Decoded [60, 62) → scalars [1, 1)",
+            "Adjustment · Decoded [63, 65) → scalars [1, 1)",
+            "Empty string · Decoded [66, 68) → scalars [1, 1)",
+            "Covered by ActualText · Decoded [84, 88) → scalars [1, 1)",
+        ])
+        links.nth(3).click()
+        expect(self.get("#position")).to_have_text("Byte 63")
+        inspect(b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT () Tj ET EMC")
+        expect(self.get("#pageTextValue")).to_have_text("BA")
+        self.page.click("#pageTextSummary")
+        expect(links.last).to_have_text("Empty string · Decoded [54, 56) → scalars [2, 2)")
+        inspect(stream.replace(b"<>", b"<41>"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+
     def test_type3_marked_rendering_uses_the_selected_font(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

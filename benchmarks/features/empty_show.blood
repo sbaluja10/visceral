@@ -1,0 +1,19 @@
+namespace visceral.benchmarks
+
+pub fn bench_empty_show(mut b: std.perf.Bencher) -> u64 {
+    let source = b"/Span <</ActualText(X)>> BDC BT /F 9 Tf (AB) Tj ET BT 7 Tr [() -3 <>] TJ ET 0 Tr BT (CD) Tj ET EMC"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [88] && std.bytes.eq(out.codes, b"ABCD")
+        assert out.text.records.len() == 7 && out.replacements[0].records == .{ start: 0, end: 7 }
+        assert out.text.records[3].outcome == .Adjustment && out.text.records[5].piece.run == 2
+        total = total.wrapping_add(out.text.records[3].piece.source.start + out.text.scalars[0].to_u64())
+    }
+    total
+}

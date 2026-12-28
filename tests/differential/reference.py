@@ -53,6 +53,9 @@ REQUIRED_CASES = {
     "type3-marked": ("9.3.6", (
         b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET EMC"
     )),
+    "empty-text-show": ("9.3.6", (
+        b"/Span <</ActualText(X)>> BDC BT /F 9 Tf (AB) Tj ET BT 7 Tr [() -3 <>] TJ ET 0 Tr BT (CD) Tj ET EMC"
+    )),
     "marked-clipping": ("14.6.3", (
         b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
     )),
@@ -449,6 +452,20 @@ class ReferenceTests(unittest.TestCase):
             reverse = b"".join(data if clip else data[::-1] for clip, data in shows)
             actual = b"".join(data for clip, data in shows if clip) + b"X"
             self.assertEqual((reverse, actual), expected)
+
+    def test_empty_text_show(self):
+        # §9.3.6 applies to shown glyphs. Count decoded bytes for a simple font.
+        mode = 0
+        shows = []
+        for op, args in instructions(REQUIRED_CASES["empty-text-show"][1]):
+            if op == "Tr":
+                mode = args[0]
+            elif op in ("TJ", "Tj"):
+                items = args[0] if op == "TJ" else args
+                data = b"".join(bytes.fromhex(i["bytes"]) for i in items if isinstance(i, dict))
+                shows.append((mode, data))
+        self.assertEqual(shows, [(0, b"AB"), (7, b""), (0, b"CD")])
+        self.assertFalse(any(mode == 7 and data for mode, data in shows))
 
     def test_marked_clipping(self):
         # §14.6.3. Check authored glyphs and modes independently of Blood.

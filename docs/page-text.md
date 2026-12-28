@@ -94,6 +94,14 @@ Invisible `3 Tr` text and paths ending in plain `n` always belong. Modes 4–6
 paint as well as clip and count as visible, as do painted paths. The rendering
 mode and selected font persist across text objects. Each `q` saves both for `Q`.
 
+A text show with no decoded character bytes neither paints nor clips (§9.3.6).
+It keeps its run ID. An empty string or adjustment keeps its own source record.
+An empty array has no records. In the original, redistributable
+[`empty-text-show` example](../tests/specification/content.json), the mode 7
+array `[() -3 <>]` between two visible strings contributes three records.
+At the end of the 98-byte stream the replacement `X` covers all seven records.
+Adding a character to the final string would split the replacement and cause `Disjoint`.
+
 Only `3 Tr` affects Type 3 glyphs (§9.3.6). The reader uses the resolved
 subtype at each show and counts Type 3 text in other modes as painted for
 membership. It does not render or inspect glyph programs. The original mode
