@@ -16,37 +16,68 @@ from .controls import controls
 from .runner import FAILURES, ROOT, build, counts, evaluate
 
 
+def make_report(rows, checks, base, head, old_tagged, tagged):
+    pages = [p for row in rows for p in row["pages"]]
+    failed = (any(r["change"] in FAILURES for r in rows + pages)
+              or any(c["failed"] for c in checks))
+    return dict(base=base, head=head, base_profile="tagged + compact" if old_tagged else "standard",
+                head_profile="tagged + compact" if tagged else "standard",
+                totals={s: counts(rows, s) for s in ("base", "head")},
+                page_totals={s: counts(pages, s) for s in ("base", "head")},
+                controls=checks, files=rows, failed=failed)
+
+
+def coverage_table(totals, *, pages=False):
+    title = "Physical pages" if pages else "Documents"
+    lines = [f"| {title} | Base | Candidate | Change |", "|---|---:|---:|---:|"]
+    keys = (("nonempty", "Nonempty"), ("blank", "Blank"), ("failed", "Failed"))
+    if pages:
+        keys += (("unopened", "Failed because the PDF did not open"),)
+    else:
+        keys += (("completed_pages", "Pages extracted"),)
+    keys += (("mupdf_raw", "Exact match to PyMuPDF"), ("pdfium_raw", "Exact match to PDFium"),
+             ("both_raw", "Exact match to both"), ("both_lines", "Both, ignoring CR/LF"),
+             ("both_compact", "Both, ignoring whitespace"),
+             ("mupdf_compact", "PyMuPDF, ignoring whitespace"),
+             ("pdfium_compact", "PDFium, ignoring whitespace"))
+    n = totals["head"]["total"]
+    for key, label in keys:
+        old, new = (totals[side].get(key, 0) for side in ("base", "head"))
+        if pages and key in ("nonempty", "blank", "failed"):
+            lines.append(f"| {label} | {old} ({old / n:.1%}) | {new} ({new / n:.1%}) | {new - old:+} |")
+        else:
+            lines.append(f"| {label} | {old} | {new} | {new - old:+} |")
+    return lines
+
+
 def summary(report):
     rows = report["files"]
-    totals = report["totals"]
     lines = ["## Full-document text extraction", "",
              f"Base `{report['base']}` → candidate `{report['head']}`",
              "", f"Reader profile · {report['base_profile']} → {report['head_profile']}",
-             "", "| Public panel | Base | Candidate | Change |", "|---|---:|---:|---:|"]
-    for key, label in (("nonempty", "Nonempty documents"), ("blank", "Blank documents"),
-                       ("failed", "Incomplete documents"), ("completed_pages", "Pages extracted"),
-                       ("mupdf_raw", "Exact match to PyMuPDF"), ("pdfium_raw", "Exact match to PDFium"),
-                       ("both_raw", "Exact match to both"), ("both_lines", "Both, ignoring CR/LF"),
-                       ("both_compact", "Both, ignoring whitespace"),
-                       ("mupdf_compact", "PyMuPDF, ignoring whitespace"),
-                       ("pdfium_compact", "PDFium, ignoring whitespace")):
-        old, new = (totals[side].get(key, 0) for side in ("base", "head"))
-        lines.append(f"| {label} | {old} | {new} | {new - old:+} |")
+             "", *coverage_table(report["totals"])]
     changes = Counter(r["change"] for r in rows)
     failures = [r for r in rows if r["change"] in FAILURES]
     lines.extend(["", f"**{len(failures)} flagged documents** · {changes['new_document']} newly completed "
                   f"· {changes['better_agreement']} closer matches · {changes['advanced']} partial advances",
-                  "", "Fixed 64 TeX Live + 64 DocLayNet PDFs. Text matches exclude blanks. "
-                  "Page totals include completed pages before a rejection."])
+                  "", "Fixed 64 TeX Live + 64 DocLayNet PDFs. Text matches exclude blanks."])
     for row in failures[:20]:
         lines.append(f"- `{row['sha256'][:12]}` {row['change']} "
                      f"({row['base']['status']} → {row['head']['status']})")
+    n = report["page_totals"]["head"]["total"]
+    lines.extend(["", f"### Page coverage ({n} pages)", "",
+                  *coverage_table(report["page_totals"], pages=True)])
+    flagged = [(r, p) for r in rows for p in r["pages"] if p["change"] in FAILURES]
+    lines.extend(["", f"**{len(flagged)} flagged pages** · Includes pages after an earlier failure."])
+    for row, page in flagged[:20]:
+        lines.append(f"- `{row['sha256'][:12]}` page {page['page']} · {page['change']} "
+                     f"({page['base']['status']} → {page['head']['status']})")
     lines.extend(["", "**Separate controls**", ""])
     for case in report["controls"]:
         if case["failed"] or case.get("base") != case["head"] or case["name"] in ("dash", "colour", "form"):
             lines.append(f"- {case['name']} · {case.get('base', 'expected rejection')} → {case['head']}"
                          + (" **FAIL**" if case["failed"] else ""))
-    lines.append("\nSee the text-corpus artifact for per-document results and both reference digests.")
+    lines.append("\nSee the text-corpus artifact for every file, page and reference digest.")
     return "\n".join(lines) + "\n"
 
 
@@ -82,11 +113,7 @@ def main():
         before, after = old.result(), new.result()
         checks = controls(before, after, tagged=tagged)
         rows = evaluate(args.inputs, before, after)
-    totals = {side: counts(rows, side) for side in ("base", "head")}
-    failed = any(r["change"] in FAILURES for r in rows) or any(c["failed"] for c in checks)
-    report = dict(base=base, head=head, base_profile="tagged + compact" if old_tagged else "standard",
-                  head_profile="tagged + compact" if tagged else "standard",
-                  totals=totals, controls=checks, files=rows, failed=failed)
+    report = make_report(rows, checks, base, head, old_tagged, tagged)
     output = ROOT / ".reports/text-corpus.json"
     output.parent.mkdir(exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
@@ -95,7 +122,7 @@ def main():
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
             f.write(text)
-    return int(failed)
+    return int(report["failed"])
 
 
 if __name__ == "__main__":
