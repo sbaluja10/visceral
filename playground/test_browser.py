@@ -818,6 +818,15 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#length")).to_have_text(f"{len(raw):,} bytes")
         self.page.click("#inspectPage")
 
+    def test_packed_winansi_after_device_colour(self):
+        self.page.click('[data-view="explore"]')
+        pdf = bytearray((ROOT / "fixtures/synthetic/hello-packed.pdf").read_bytes())
+        pdf[144:188] = b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"
+        self.open_for_inspection(bytes(pdf))
+        expect(self.get("#pageTextValue")).to_have_text("A€")
+        expect(self.get("#pageTextLinks button")).to_have_text("WinAnsi · Decoded [30, 36) → scalars [0, 2)")
+        expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [144, 188)")
+
     def test_page_text_from_a_cross_reference_stream(self):
         self.page.click('[data-view="explore"]')
         for name, offset in [("hello-xref", 379), ("hello-objects", 379), ("hello-packed", 144)]:

@@ -877,7 +877,12 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 45 streams, including one decoded ToUnicode CMap. Forty-three agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 46 streams, including one decoded ToUnicode CMap. Forty-four agree with pypdf 6.21.4. Two deliberately record differences.
+
+The original, redistributable `packed-winansi` fragment replaces bytes [144,188) of
+[`hello-packed.pdf`](../fixtures/synthetic/hello-packed.pdf) in memory. The compressed page
+and cross-reference offsets stay intact. After `rg`, [Blood](../tests/specification/packed_tests.blood)
+and pypdf read `<4180>` at decoded bytes [30,36) as `A€`.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

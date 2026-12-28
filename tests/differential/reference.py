@@ -45,6 +45,7 @@ REQUIRED_CASES = {
     "two-percent-signs": ("7.2.3", b"BT/F1 18 Tf% choose a font\r\n(50% off) Tj ET"),
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
+    "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
     "operator-in-string": ("7.3.4.2", b"(ET) Tj"),
     "balanced-parentheses": ("7.3.4.2", b"(a(b)c) Tj"),
@@ -499,6 +500,8 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(reader.root_object.raw_get("/Pages").idnum, 2)
         self.assertEqual([page.indirect_reference.idnum for page in reader.pages], [3])
         self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+        coloured = pdf[:144] + REQUIRED_CASES["packed-winansi"][1] + pdf[188:]
+        self.assertEqual(PdfReader(BytesIO(coloured), strict=True).pages[0].extract_text(), "A€")
 
     def test_complete_xref_stream(self):
         pdf = (PDFS / "hello-xref.pdf").read_bytes()

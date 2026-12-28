@@ -85,3 +85,23 @@ test "packed page text resolves fonts through the compressed resource owner" {
         }
     }
 }
+
+// §§7.5.7–8, 8.6.8 and 9.10.2. Replace only the 44-byte page program
+// in our synthetic greeting, preserving the object stream and xref offsets.
+test "packed page text decodes WinAnsi after a device colour" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-packed.pdf")?
+        let content = b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"
+        assert content.len() == 44
+        for i in 0u64..content.len() { file[144 + i] = content[i] }
+        let reader = visceral.reader.open(move file, .{})?
+        assert reader.document().index.get(3)?.location == .Compressed { stream: 6, index: 0 }
+        let page = visceral.page_text.extract(reader, 0, .{})?
+        assert std.bytes.eq(page.decoded.bytes, content)
+        if page.extraction is .Err(e) { std.sys.Stdio.eprintln("Expected WinAnsi after rg, got $e") }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.fonts[0].mapping == .WinAnsi
+        assert out.codes == [65, 128] && out.text.scalars == [65, 8364]
+        assert out.text.records[1].piece.source == .{ start: 30, end: 36 }
+    }
+}
