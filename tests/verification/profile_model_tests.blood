@@ -1,0 +1,106 @@
+namespace visceral.proofs
+
+// §7.8.2 and Tables 57, 108. One complete source per call. Append the
+// context closer after a target word. Omit it for the EOF cases.
+@derive(Copy, Eq, Hash, Show)
+pub enum Surround { Bare, Saved, Text }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum ProfileTarget { Concat, Matrix, Move, Unknown, End }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct ProfileCall {
+    pub extended: bool, pub context: Surround, pub count: u8, pub target: ProfileTarget,
+}
+
+@derive(Copy, Eq, Show)
+pub enum ProfileAction { Read(ProfileCall), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum ProfileState { Ready, Done(ProfileCall) }
+
+@derive(Copy, Eq)
+priv enum ProfileAnswer { Valid, SaveUnsupported, Overflow, Dangling, Incomplete, Unknown, Arity, Scope }
+
+@derive(Copy)
+pub struct Profiles { pub narrow: bool = false }
+
+priv fn profile_answer(model: Profiles, c: ProfileCall) -> ProfileAnswer {
+    if !c.extended && c.context == .Saved { return .SaveUnsupported }
+    if c.count > (if c.extended && !model.narrow { 6u8 } else { 2u8 }) { return .Overflow }
+    if c.target == .End {
+        if c.count != 0 { return .Dangling }
+        return if c.context == .Bare { .Valid } else { .Incomplete }
+    }
+    if c.target == .Unknown || (!c.extended && c.target != .Move) { return .Unknown }
+    if c.count != (if c.target == .Move { 2u8 } else { 6u8 }) { return .Arity }
+    if (c.context == .Text) == (c.target == .Concat) { return .Scope }
+    .Valid
+}
+
+impl verify.Model<ProfileState, ProfileAction> for Profiles {
+    fn init(_m: Self, mut out: Vec<ProfileState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: ProfileState, mut out: Vec<ProfileAction>) {
+        if s != .Ready { out.push(.Idle); return }
+        for extended in [false, true] {
+            for context in [Surround.Bare, .Saved, .Text] {
+                for count in 0u8..=7u8 {
+                    for target in [ProfileTarget.Concat, .Matrix, .Move, .Unknown, .End] {
+                        out.push(.Read(.{ extended, context, count, target }))
+                    }
+                }
+            }
+        }
+    }
+    fn step(_m: Self, s: ProfileState, a: ProfileAction) -> Option<ProfileState> {
+        if a is .Read(c) { return .Some(.Done(c)) }
+        .Some(s)
+    }
+    fn check(m: Self, s: ProfileState, mut broken: Vec<verify.FailureId>) {
+        let .Done(c) = s else { return }
+        let answer = profile_answer(m, c)
+        if !c.extended && c.context == .Saved {
+            obligation(answer == .SaveUnsupported, "first-word", mut broken)
+            return
+        }
+        let over = c.count == 7 || (!c.extended && c.count >= 3)
+        obligation((answer == .Overflow) == over, "profile-bound", mut broken)
+        if over { return }
+        let text = c.context == .Text
+        let valid = match c.target {
+            .Concat => c.extended && !text && c.count == 6,
+            .Matrix => c.extended && text && c.count == 6,
+            .Move => text && c.count == 2,
+            .End => c.context == .Bare && c.count == 0,
+            .Unknown => false,
+        }
+        obligation((answer == .Valid) == valid, "complete-instructions", mut broken)
+    }
+}
+
+impl verify.Temporal<ProfileState, ProfileAction, Goal, Law> for Profiles {
+    fn holds(_m: Self, _p: Goal, s: ProfileState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+impl verify.Named<ProfileAction> for Profiles {
+    fn action_name(_m: Self, _a: ProfileAction) -> str { "read-profile" }
+}
+
+@tag("verification")
+test "model pipeline profiles" {
+    provide { std.sys.Host } {
+        verify_model<Profiles, ProfileState, ProfileAction>("profiles", Profiles {})
+        let sp = verify.spec<Profiles, ProfileState, ProfileAction>(Profiles { narrow: true })
+        let bad = sp.try_explore(name: "two-slots", deadlock: true, max_states: .Some(50000))
+        witness("two-slots", bad.verdict)
+        verify.breaks("two-slots", bad.verdict, op: .Some("profile-bound"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("two-slots")
+            assert steps == [ProfileAction.Read(.{ extended: true, context: .Bare, count: 3, target: .Concat })]
+        } else { assert false }
+    }
+}
