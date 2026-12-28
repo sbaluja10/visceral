@@ -35,7 +35,7 @@ class Queue(unittest.TestCase):
         self.workflows = {MERGE: TREE, BASE: TREE}
         self.responses = [PENDING, {"status": "merged", "details": {"sha": "e" * 40}}]
         self.reservation = None
-        self.confirmation = dict(self.pr, state="closed", merged=True, merge_commit_sha="e" * 40)
+        self.confirmation = dict(self.pr, state="closed", merged=True)
         self.async_merged = False
         self.writes = []
         self.merged = True
@@ -329,7 +329,7 @@ class Queue(unittest.TestCase):
 
     def test_unconfirmed_merge_cannot_dispatch_or_release(self):
         self.pr["stack"] = STACK
-        self.confirmation["merge_commit_sha"] = MERGE
+        self.confirmation["merged"] = False
         with self.assertRaisesRegex(RuntimeError, "Cannot confirm"):
             queue.merge("5", HEAD, dict(self.tested, stack="42"))
         self.assertEqual(self.writes[-1][1], "PUT")

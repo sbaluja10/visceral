@@ -158,7 +158,9 @@ def merge_stack_bottom(number, head, tag):
         if pr["merged"] is True:
             break
         time.sleep(2)
-    if (not re.fullmatch(r"[0-9a-f]{40}", sha) or pr["merged"] is not True or pr["merge_commit_sha"] != sha
+    # API 2026-03-10 omits merge_commit_sha. The async result supplies the
+    # authoritative SHA whose parents and tree we verify below.
+    if (not re.fullmatch(r"[0-9a-f]{40}", sha) or pr["merged"] is not True
             or pr["head"]["sha"] != head or pr["base"]["ref"] != "main"):
         raise RuntimeError(f"Cannot confirm the merge commit for PR #{number}")
     return sha
