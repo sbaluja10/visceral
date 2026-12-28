@@ -140,6 +140,11 @@ map. It checks six scalars, seven records, an out-of-codespace result, the font
 count and one source stream. Throughput counts each encoded file byte once.
 The document harness's operations stage has a separate contract without mapping.
 
+[`bench_wide_simple_codespace`](features/page_text.blood) opens an in-memory
+PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
+It checks the repair flag, four scalars from three codes and a fourth unmapped
+code. Throughput counts each encoded file byte once.
+
 [`bench_page_metadata`](features/page_text.blood) times the same open-through-text
 path with two WinAnsi fonts. One has an indirect encoding dictionary with
 an explicit type. It checks the two records and the scalars for `A€`, counting

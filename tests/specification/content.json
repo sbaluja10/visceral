@@ -422,6 +422,12 @@
     ]
   },
   {
+    "id": "wide-simple-codespace",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n<80> <81> <03B1>\nendbfrange\nendcmap\n",
+    "expect": {"20": "fi", "80": "α", "81": "β"}
+  },
+  {
     "id": "tounicode",
     "clause": "9.10.3",
     "stream": "begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n<0007> <D83DDE80>\nendbfchar\n2 beginbfrange\n<0021> <0023> <03B1>\n<0040> <0041> [<0915> <00650301>]\nendbfrange\nendcmap\n",

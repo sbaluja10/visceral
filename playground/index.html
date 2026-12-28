@@ -311,10 +311,15 @@
             </details>
           </div>
           <div id="pageSources" class="tools" hidden></div>
-          <label id="compactOption">
+          <label class="inspectionOption">
             <input type="checkbox" id="allowCompactObjectZero" autocomplete="off" disabled>
             Allow compact object zero
             <small>Only for /W [1 n 1] with n = 2, 3 or 4, next 0 and generation 255. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowWideSimpleCodespace" autocomplete="off" disabled>
+            Allow a wide ToUnicode codespace
+            <small>Only for simple fonts with a single 0000–FFFF range and one-byte source codes. Applies to this file.</small>
           </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>

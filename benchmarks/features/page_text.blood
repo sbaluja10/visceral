@@ -32,3 +32,24 @@ pub fn bench_page_metadata(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+// Count each encoded file byte once, including the wide ToUnicode declaration.
+pub fn bench_wide_simple_codespace(mut b: std.perf.Bencher) -> u64 {
+    let cmap = "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n<80> <81> <03B1>\nendbfrange\nendcmap\n"
+    let font = "/F<</Type/Font/Subtype/TrueType/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>"
+    let file = visceral.page_text_cases.build(font, b"BT /F 9 Tf <208081ff> Tj ET", cmap)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let result = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{
+            fonts: .{ allow_wide_simple_codespace: true },
+        })
+        let .Ok(page) = result else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.fonts[0].info.repaired_codespace && out.text.scalars == [102, 105, 0x3b1, 0x3b2]
+        assert out.text.records.len() == 4 && out.text.records[3].outcome == .Unmapped
+        total = total.wrapping_add(out.text.records[2].piece.source.end + out.text.scalars[3].to_u64())
+    }
+    total
+}

@@ -17,14 +17,24 @@ impl verify.Named<FontAction> for FontDomain {
 }
 
 @derive(Copy)
-pub struct FontAdapter { output: Option<FontAnswer> = .None, wrong_id: bool = false }
+pub struct FontAdapter { output: Option<FontAnswer> = .None, wrong_id: bool = false, force_recovery: bool = false }
 
-priv fn font_sample(q: FontCase, wrong_id: bool) -> Option<FontAnswer> {
+priv fn font_sample(q: FontCase, wrong_id: bool, force_recovery: bool) -> Option<FontAnswer> {
     let a = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><005a> endbfchar endcmap"
     let b = "begincmap 1 begincodespacerange <40><4f> endcodespacerange 1 beginbfchar <41><0042> endbfchar endcmap"
+    if q.second is .WideSpace(widths) {
+        let space = if widths == .PartialSpace { "<0000><00ff>" } else { "<0000><ffff>" }
+        let block = match widths {
+            .Two => "1 beginbfchar <0041><0042>",
+            .Mixed => "2 beginbfchar <41><0042> <0042><0043>",
+            _ => "1 beginbfchar <41><0042>",
+        }
+        b = "begincmap 1 begincodespacerange $space endcodespacerange $block endbfchar endcmap"
+    }
     let ref = if q.second == .Stale { "6 1 R" } else { "6 0 R" }
     let map = if q.second == .Bare { "" } else { "/ToUnicode $ref" }
-    let font = if q.second == .Null { "null" } else { "<</Type/Font/Subtype/Type1 $map>>" }
+    let subtype = if q.composite { "Type0" } else { "Type1" }
+    let font = if q.second == .Null { "null" } else { "<</Type/Font/Subtype/$subtype $map>>" }
     let name = if q.second == .Absent { "G" } else { "F" }
     let field = if q.direct { font.clone() } else { "4 0 R" }
     let category = "<</$name $field>>"
@@ -45,7 +55,8 @@ priv fn font_sample(q: FontCase, wrong_id: bool) -> Option<FontAnswer> {
         file.push("$object 0 obj $body endobj\n")
     }
     let total = if q.exhausted { a.len() } else { a.len() + b.len() }
-    let fonts = visceral.fonts.Fonts.new(.{ total_decoded: total, fonts: 2 })
+    let fonts = visceral.fonts.Fonts.new(.{ total_decoded: total, fonts: 2,
+        allow_wide_simple_codespace: q.recover || force_recovery })
     let first = try visceral.fonts.resolve(file, index, .{ owner: .{ number: 8 }, value: .Dictionary(.{ number: 1 }) },
                                            "F", mut fonts)
     if first != .Ok(1) { return .None }
@@ -58,11 +69,13 @@ priv fn font_sample(q: FontCase, wrong_id: bool) -> Option<FontAnswer> {
     match next {
         .Err(.Load(.Cycle)) => .Some(.Cycle),
         .Err(.Undefined(.Stale)) => .Some(.Stale),
+        .Err(.CMap(.Range)) => .Some(.Range),
+        .Err(.SimpleCodespace) => .Some(.SimpleSpace),
         .Err(.Malformed) => .Some(.WrongType),
         .Err(.MissingFont) => .Some(.Absent),
         .Err(.Filter(.OutputLimit)) => .Some(.Limit),
         .Ok(2) => {
-            let code = match q.second { .Miss => "C", .Outside => "Z", _ => "A" }
+            let code = match q.second { .Miss => "C", .Outside => "Z", .WideSpace(.Two) => "\x00A", _ => "A" }
             let id = if wrong_id { 1u64 } else { 2u64 }
             match visceral.extraction.FontMap.lookup(fonts, id, code) {
                 .MissingMap => .Some(.Bare),
@@ -80,7 +93,7 @@ impl verify.Sut<Ready, FontAction> for FontAdapter {
     fn observe(_sut: Self) -> Ready { Ready {} }
     fn apply(mut sut: Self, a: FontAction) fails { verify.Refused } {
         let .Select(q) = a else { fail verify.Refused {} }
-        sut.output = font_sample(q, sut.wrong_id)
+        sut.output = font_sample(q, sut.wrong_id, sut.force_recovery)
     }
 }
 
@@ -109,7 +122,7 @@ test "refinement page fonts" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 144
+            assert states == 1 && edges == 160
             std.sys.Stdio.eprintln("REFINEMENT page-fonts states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
 
@@ -121,6 +134,16 @@ test "refinement page fonts" {
         if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("wrong-font-id")
             assert steps == [FontAction.Select(.{})] && stutters.len() == 0
+        } else { assert false }
+
+        let loose = FontAdapter { force_recovery: true }
+        let wrong = sp.try_refine_out(walk.space, mut loose, .{ name: "force-font-recovery" },
+                                      { state: Ready => state }, check_font)
+        witness("force-font-recovery", wrong)
+        verify.breaks("force-font-recovery", wrong, op: .Some("select"), kind: .Some(.ConformOutput)).assert_caught()
+        if wrong is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("force-font-recovery")
+            assert steps == [FontAction.Select(.{ second: .WideSpace(.One) })] && stutters.len() == 0
         } else { assert false }
     }
 }

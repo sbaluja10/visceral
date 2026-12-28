@@ -86,9 +86,9 @@ textarea::selection { background: #ffe2bd }
 #hexBytes { display: block; margin: 6px 0; font: 600 15px/1.5 var(--mono); max-height: 7.5em; overflow: auto }
 .cell.hex-source { border-bottom: 3px solid var(--color) }
 #file, #empty, #noByte { padding: 22px; overflow-wrap: anywhere }
-#compactOption { display: block; margin-bottom: 14px; font-size: 13px; cursor: pointer }
-#compactOption input { margin: 0 4px 0 0; vertical-align: middle }
-#compactOption small { display: block; margin: 4px 0 0 21px; color: var(--muted); font-size: 12px }
+.inspectionOption { display: block; margin-bottom: 14px; font-size: 13px; cursor: pointer }
+.inspectionOption input { margin: 0 4px 0 0; vertical-align: middle }
+.inspectionOption small { display: block; margin: 4px 0 0 21px; color: var(--muted); font-size: 12px }
 #pagePicker { font-size: 13px }
 #pageChoice { padding: 5px; border: 1px solid var(--line); border-radius: 5px }
 #pageSources { margin-bottom: 14px }

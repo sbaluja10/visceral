@@ -3,7 +3,12 @@ namespace visceral.proofs
 // §§7.8.3, 9.10.2–3. Two contexts both select /F. The first maps 41
 // to Z. A local decoded-byte budget may run out after the first map.
 @derive(Copy, Eq, Hash, Show)
-pub enum SecondFont { Hit, Miss, Outside, Bare, Cycle, Stale, Ordinary, Absent, Null }
+pub enum SecondFont {
+    Hit, Miss, Outside, Bare, Cycle, Stale, Ordinary, Absent, Null, WideSpace(SourceWidths),
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum SourceWidths { One, Two, Mixed, PartialSpace }
 
 @derive(Copy, Eq, Hash, Show)
 pub struct FontCase {
@@ -12,19 +17,21 @@ pub struct FontCase {
     pub category: bool = false,
     pub direct: bool = false,
     pub exhausted: bool = false,
+    pub composite: bool = false,
+    pub recover: bool = false,
 }
 
 @derive(Copy, Eq, Show)
 pub enum FontAction { Select(FontCase), Idle }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum FontAnswer { Scalar(u32), Miss, Outside, Bare, Cycle, Stale, WrongType, Absent, Limit }
+pub enum FontAnswer { Scalar(u32), Miss, Outside, Bare, Cycle, Stale, WrongType, Absent, Limit, Range, SimpleSpace }
 
 @derive(Copy, Eq, Hash)
 pub enum FontState { Ready, Done(FontCase, FontAnswer) }
 
 @derive(Copy)
-pub struct PageFonts { by_name: bool = false }
+pub struct PageFonts { by_name: bool = false, repair_composite: bool = false }
 
 priv fn font_cases(mut out: Vec<FontAction>) {
     for second in [SecondFont.Hit, .Miss, .Outside, .Bare, .Cycle, .Stale, .Ordinary, .Absent, .Null] {
@@ -33,11 +40,22 @@ priv fn font_cases(mut out: Vec<FontAction>) {
                                 direct: mask & 4 != 0, exhausted: mask & 8 != 0 }))
         }
     }
+    // A full two-byte declaration, or a partial one with a one-byte mapping.
+    for sources in [SourceWidths.One, .Two, .Mixed, .PartialSpace] {
+        for mask in 0u64..4 {
+            out.push(.Select(.{ second: .WideSpace(sources), composite: mask & 1 != 0, recover: mask & 2 != 0 }))
+        }
+    }
 }
 
 priv fn select_font(model: PageFonts, q: FontCase) -> FontAnswer {
     if model.by_name { return .Scalar(90) }
     match q.second {
+        .WideSpace(widths) => {
+            if widths == .Two { return if q.composite { .Scalar(66) } else { .SimpleSpace } }
+            if widths == .One && q.recover && (!q.composite || model.repair_composite) { return .Scalar(66) }
+            .Range
+        },
         .Bare => .Bare, .Cycle => .Cycle, .Stale => .Stale, .Ordinary => .WrongType,
         .Absent | .Null => .Absent,
         .Hit => if q.exhausted { .Limit } else { .Scalar(66) },
@@ -57,6 +75,13 @@ impl verify.Model<FontState, FontAction> for PageFonts {
     }
     fn check(_m: Self, s: FontState, mut broken: Vec<verify.FailureId>) {
         let .Done(q, r) = s else { return }
+        if q.second is .WideSpace(widths) {
+            let valid = if q.composite { widths == .Two } else { q.recover && widths == .One }
+            obligation((r == .Scalar(66)) == valid &&
+                       (r == .SimpleSpace) == (!q.composite && widths == .Two) &&
+                       (r == .Range) == (!valid && widths != .Two), "font-source-width", mut broken)
+            return
+        }
         let stream = q.second is .Hit | .Miss | .Outside
         obligation((r == .Limit) == (stream && q.exhausted), "font-map-budget", mut broken)
         obligation((r == .Bare) == (q.second == .Bare) && (r == .Cycle) == (q.second == .Cycle) &&
@@ -87,6 +112,16 @@ test "model page fonts" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("cache-by-name")
             assert steps == [FontAction.Select(.{})]
+        } else { assert false }
+
+        let loose = verify.spec<PageFonts, FontState, FontAction>(PageFonts { repair_composite: true })
+        let wrong = loose.try_explore(name: "repair-composite", deadlock: true, max_states: .Some(50000))
+        witness("repair-composite", wrong.verdict)
+        verify.breaks("repair-composite", wrong.verdict, op: .Some("font-source-width"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if wrong.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("repair-composite")
+            assert steps == [FontAction.Select(.{ second: .WideSpace(.One), composite: true, recover: true })]
         } else { assert false }
     }
 }

@@ -6,6 +6,8 @@ pub struct Limits {
     pub decode: visceral.filters.Limits = .{ filters: 8, intermediate: 4194304, output: 4194304 },
     pub fonts: u64 = 1024,
     pub total_decoded: u64 = 16777216,
+    /// Allow a sole <0000>..<FFFF> codespace with exclusively one-byte sources on a simple font.
+    pub allow_wide_simple_codespace: bool = false,
 }
 
 @derive(Copy, Eq, Show)
@@ -26,6 +28,7 @@ pub struct Info {
     pub identity: Identity,
     pub composite: bool,
     pub type3: bool = false,
+    pub repaired_codespace: bool = false,
     pub to_unicode: Option<visceral.resolver.Reference>,
 }
 
@@ -111,7 +114,7 @@ priv fn field_name<I: visceral.resolver.Index>(file: [u8], index: I, font: Objec
     classify(font.tree, at)?
 }
 
-priv fn read_map(file: [u8], obj: Object, fonts: Fonts, composite: bool)
+priv fn read_map(file: [u8], obj: Object, fonts: Fonts, mut info: Info)
         -> visceral.tounicode.CMap fails { Error } {
     let .Some(span) = obj.tree.stream else { fail .Malformed }
     if obj.entry("F").is_some() || obj.entry("UseCMap").is_some() { fail .Unsupported }
@@ -123,12 +126,7 @@ priv fn read_map(file: [u8], obj: Object, fonts: Fonts, composite: bool)
         .Err(e) => fail .Filter(e),
         .Ok(bytes) => move bytes,
     }
-    let map = match try visceral.tounicode.read(data) {
-        .Err(e) => fail .CMap(e),
-        .Ok(parsed) => move parsed,
-    }
-    if !composite && !map.single_byte() { fail .SimpleCodespace }
-    move map
+    parse_embedded(data, fonts.limits.allow_wide_simple_codespace, mut info)?
 }
 
 // Keep just the tree containing /Font. Its ancestor identity is still needed
@@ -208,7 +206,7 @@ priv fn register<I: visceral.resolver.Index>(file: [u8], index: I, obj: Object, 
         let target = reference(obj.tree.nodes[at].value)?
         let stream = fetch(file, index, target, fonts.limits)?
         if stream.tree.nodes[0].value != .Null {
-            let parsed = read_map(file, stream, fonts, composite)?
+            let parsed = read_map(file, stream, fonts, mut info)?
             info.to_unicode = .Some(stream.id)
             fonts.decoded = fonts.decoded + parsed.end
             map = .Some(move parsed)

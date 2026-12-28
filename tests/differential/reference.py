@@ -32,6 +32,11 @@ HELLO = b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "wide-simple-codespace": ("9.10.3", (
+        b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+        b"1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n"
+        b"<80> <81> <03B1>\nendbfrange\nendcmap\n"
+    )),
     "tounicode": ("9.10.3", (
         b"begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n"
         b"1 beginbfchar\n<0007> <D83DDE80>\nendbfchar\n2 beginbfrange\n"
@@ -329,13 +334,14 @@ class ReferenceTests(unittest.TestCase):
         for case in CASES:
             with self.subTest(case=case["id"], clause=case["clause"]):
                 data = case["stream"].encode("latin-1")
-                if case["id"] == "tounicode":
-                    # A decoded two-byte CMap stream, independent of page instructions.
+                if case["id"] in ("tounicode", "wide-simple-codespace"):
+                    # pypdf keys follow mapping source widths, even for a bad codespace.
+                    encoding = "utf-16-be" if case["id"] == "tounicode" else "latin-1"
                     stream = DecodedStreamObject()
                     stream.set_data(data)
                     font = DictionaryObject({NameObject("/ToUnicode"): stream})
                     mapping, _ = _cmap._parse_to_unicode(font)
-                    actual = {key.encode("utf-16-be").hex(): value for key, value in mapping.items()}
+                    actual = {key.encode(encoding).hex(): value for key, value in mapping.items()}
                     self.assertEqual(actual, case["expect"])
                     continue
                 actual = instructions(data)

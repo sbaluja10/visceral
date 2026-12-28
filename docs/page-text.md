@@ -107,7 +107,9 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
 
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
    This includes codes with no mapping. Invalid declared maps fail the selection's
-   text step. The implementation never retries a miss with an encoding.
+   text step. The optional [wide codespace repair](page-fonts.md#wide-simple-font-codespace)
+   applies only to a single full two-byte declaration with one-byte sources.
+   The implementation never retries a miss with an encoding.
 2. Without a map or an encoding, a code yields `MissingMap`. With an explicit
    encoding, the only supported fallback is WinAnsi for a nonsymbolic Type 1 or
    TrueType font. Both a name and a dictionary with an explicit `BaseEncoding`
