@@ -200,6 +200,16 @@ Blood, the page and its object identity. Select a stream range to visit its enco
 bytes in the original file. **Back to raw file** restores the previous raw position.
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
 
+The inspector starts each file in strict mode. To try the
+[compact greeting](../fixtures/synthetic/hello-compact.pdf), open it and choose
+**Inspect page 1**. Strict mode rejects it. Check **Allow compact object zero
+(PyMuPDF)** and choose **Inspect page 1** again. Blood accepts the
+[exact compact free head](../docs/xref-streams.md#compact-object-zero) and reports
+**Object 0 free, generation 255**. Select the stream link to see the greeting at
+file byte 144. The option applies to all pages of this file. Changing it cancels
+an active read, clears cached page data and returns to the original bytes.
+Uncheck it, replace the file or return to the sample to restore strict mode.
+
 **Unicode in content order** shows [Blood page text](../docs/page-text.md).
 **Text sources** links the first 128 groups of like outcomes within source strings
 to decoded bytes, with exclusive scalar ranges. Missing or unmapped codes are

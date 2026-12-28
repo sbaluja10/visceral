@@ -68,12 +68,12 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6 and local piece policy | 81 | 160 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 298 | 594 | [Classic updates and stream sections](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 1,642 | 3,282 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 57 | 112 | [56 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **58,923** | **118,916** | |
+| **Model totals** | | **60,267** | **121,604** | |
 
 These are 34 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -392,17 +392,21 @@ loop. No fairness is required. Invariants check cycle rejection, the local budge
 root identity and precedence of the newest row. In this domain those errors take priority
 in that order, including a stale root combined with a coverage gap.
 
-The [stream domain](document_stream_model_tests.blood) adds 192 single-section requests.
+The [stream domain](document_stream_model_tests.blood) adds 1,536 single-section requests.
 Cross PDF 1.4, 1.5 and 1.7, four self-entries (correct, wrong offset, wrong generation,
 free), catalog before or after the stream, live or stale root and four budgets (exact or one row, encoded byte or decoded
-byte short). The version gate precedes the budgets, identity and root checks.
+byte short). Cross these choices with strict and opt-in handling and four free heads.
+The standard head has generation 65,535 with widths [1 1 2]. With [1 4 1],
+use (next, generation) pairs (0, 255), (1, 255) and (0, 254). Only the first
+pair qualifies for the local exception and only on explicit request.
+Checks run in order of version, budgets, free head, identity and root.
 Each complete request has the same terminal and fairness rules as the classic domain.
 
 The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
-adapters serialize 105 updates and 192 three-row unfiltered files. Each calls the Blood
+adapters serialize 105 updates and 1,536 three-row unfiltered files. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-297 edges, zero stutter and no concrete idle call. The check assumes calls return.
+1,641 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.
@@ -811,6 +815,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
 | Document model revives deleted object 2 | Delete, root 1 0, size 3, backward link, exact budget | `deletion-wins` |
+| Document model accepts the compact head by default | Strict, PDF 1.5, next 0, generation 255, exact budgets, valid catalog before stream | `stream-free-head` |
+| Adapter ignores the compact opt-in | Opt-in, same file and budgets | `load-document` / `conform.output` |
 | Stream model trusts the wrong self-address | PDF 1.5, wrong offset, live root before stream, exact budgets | `stream-identity` |
 | Adapter omits the self-entry from the count | PDF 1.5, correct offset and generation, live root before stream, exact budgets | `load-document` / `conform.output` |
 | Loader adapter returns the old address of 2 | Replace, root 1 0, size 3, backward link, exact budget | `load-document` / `conform.output` |
