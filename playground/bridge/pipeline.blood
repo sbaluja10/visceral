@@ -1,12 +1,13 @@
 namespace visceral.playground
 
-// Validate the complete text object before returning any ranges. Each
+// Validate the complete decoded input before returning any ranges. Each
 // record holds the operand count and the span through the operator word.
 @export("groupSpans")
-pub fn group_spans(input: [u8], mut output: [u8]) -> u32 {
+pub fn group_spans(input: [u8], mut output: [u8], extended: u32) -> u32 {
     if input.len() > 255 { return 0 }
     let scratch = Vec.filled(input.len(), 0u8)
-    let result = visceral.pipeline.decoded(input, mut scratch)
+    let profile: visceral.instructions.Profile = if extended == 1 { .Extended } else { .TextOnly }
+    let result = visceral.pipeline.decoded_with_profile(input, profile, mut scratch)
     let .Ok(steps) = result else { return 0 }
     let used = 0u64
     for step in steps {

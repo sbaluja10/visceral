@@ -162,14 +162,21 @@ priv fn accept(mut state: visceral.instructions.State, input: [u8], group: Group
     }
 }
 
-/// Read one complete decoded text source. All ranges index input. The
-/// two operand slots match the instruction reader's current text profile.
+/// Read one complete decoded text source with the original two-slot bound.
 pub fn decoded(input: [u8], mut scratch: [u8]) -> Result<Vec<Instruction>, Failure> {
-    let state = visceral.instructions.State { profile: .TextOnly }
+    decoded_with_profile(input, .TextOnly, mut scratch)
+}
+
+/// Choose one instruction profile for the whole decoded buffer. All ranges
+/// index input. Return ordered, owned operands only after a successful EOF.
+pub fn decoded_with_profile(input: [u8], profile: visceral.instructions.Profile,
+                            mut scratch: [u8]) -> Result<Vec<Instruction>, Failure> {
+    let state = visceral.instructions.State { profile }
+    let limit = visceral.instructions.operand_limit(profile)
     let at = 0u64
     let out: Vec<Instruction> = []
     while true {
-        let next = match try next_group(input, mut at, mut scratch, 2) {
+        let next = match try next_group(input, mut at, mut scratch, limit) {
             .Err(e) => return .Err(.Syntax(e)),
             .Ok(v) => v,
         }
