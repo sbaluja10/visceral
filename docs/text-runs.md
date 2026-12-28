@@ -7,8 +7,8 @@ operations. Simple fonts use single-byte codes under §9.6.
 
 1. Keep the decoded source buffer and its complete, ordered `visceral.pipeline.Instruction` sequence.
    For multiple content streams, use one logical buffer with all offsets relative to it.
-   The current `pipeline.decoded` entry point supplies the TextOnly subset. The bridge also accepts
-   typed Extended instructions including both quotes and graphics state saves.
+   Use `visceral.pipeline.decoded_with_profile(source, .Extended, mut scratch)` for both quotes
+   and graphics state saves. The TextOnly result from `pipeline.decoded` also works.
 2. Supply a sorted slice of `visceral.runs.Binding` for the page. Keys are decoded PDF name bytes
    without the slash, strictly increasing in unsigned lexicographic order. Empty names are legal.
    NUL, duplicate keys and names longer than the local 127-byte bound are rejected. Use the

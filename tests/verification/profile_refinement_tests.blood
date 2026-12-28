@@ -1,0 +1,104 @@
+namespace visceral.proofs
+
+pub struct ProfileReader {
+    state: ProfileState = .Ready,
+    output: Option<Result<Vec<visceral.pipeline.Instruction>, visceral.pipeline.Failure>> = .None,
+    force_text: bool = false,
+}
+
+impl verify.Sut<ProfileState, ProfileAction> for ProfileReader {
+    fn reset(mut sut: Self) { sut.state = .Ready; sut.output = .None }
+    fn observe(sut: Self) -> ProfileState { sut.state }
+    fn apply(mut sut: Self, action: ProfileAction) fails { verify.Refused } {
+        sut.output = .None
+        let .Read(c) = action else { return }
+        let input = match c.context { .Bare => "", .Saved => "q ", .Text => "BT " }
+        input.push("1 2 3 4 5 6 7 "[..2 * c.count.to_u64()])
+        input.push(match c.target { .Concat => "cm", .Matrix => "Tm", .Move => "Td", .Unknown => "XX", .End => "" })
+        if c.target != .End {
+            input.push(match c.context { .Bare => "", .Saved => " Q", .Text => " ET" })
+        }
+        input.push("%ok")
+        let scratch: Vec<u8> = []
+        let profile: visceral.instructions.Profile = if c.extended && !sut.force_text { .Extended } else { .TextOnly }
+        sut.output = .Some(visceral.pipeline.decoded_with_profile(input, profile, mut scratch))
+        sut.state = .Done(c)
+    }
+}
+
+impl verify.Snapshot<ProfileState> for ProfileReader {
+    fn save(sut: Self) -> ProfileState { sut.state }
+    fn restore(mut sut: Self, move snap: ProfileState) { sut.state = snap; sut.output = .None }
+}
+
+priv fn empty_op(op: visceral.instructions.Operator, start: u64, end: u64) -> visceral.pipeline.Instruction {
+    .{ operator: op, group: .{ operands: [], word: .{ start, end } } }
+}
+
+priv fn matches_profile(_s: ProfileState, action: ProfileAction, sut: ProfileReader) -> bool {
+    let .Read(c) = action else { return sut.output is .None }
+    let .Some(actual) = sut.output else { return false }
+    let first = match c.context { .Bare => 0u64, .Saved => 2u64, .Text => 3u64 }
+    let start = first + 2 * c.count.to_u64()
+    let word = visceral.pipeline.Span { start, end: start + 2 }
+    match profile_answer(Profiles {}, c) {
+        .SaveUnsupported => actual == .Err(.Operator(.{ start: 0, end: 1 }, .Unsupported)),
+        .Overflow => {
+            let at = first + (if c.extended { 12u64 } else { 4u64 })
+            actual == .Err(.Syntax(.{ at, reason: .TooManyOperands }))
+        },
+        .Incomplete => actual == .Err(.Incomplete(start + 3)),
+        .Dangling => actual == .Err(.Syntax(.{ at: start + 3, reason: .MissingOperator })),
+        .Unknown => actual == .Err(.Operator(word, .Unsupported)),
+        .Arity => actual == .Err(.Operator(word, .Operands)),
+        .Scope => actual == .Err(.Operator(word, .TextScope)),
+        .Valid => {
+            if c.target == .End { return actual == .Ok([]) }
+            let operator: visceral.instructions.Operator = match c.target {
+                .Concat => .Concat, .Matrix => .Tm, .Move => .Td, _ => return false,
+            }
+            let operands: Vec<visceral.pipeline.Operand> = []
+            for i in 0u64..c.count.to_u64() {
+                let at = first + i * 2
+                operands.push(.{ source: .{ start: at, end: at + 1 }, value: .Number(.Integer(i.to_i64() + 1)) })
+            }
+            let main = visceral.pipeline.Instruction { operator, group: .{ operands, word } }
+            match c.context {
+                .Bare => actual == .Ok([main]),
+                .Saved => actual == .Ok([empty_op(.Save, 0, 1), main, empty_op(.Restore, start + 3, start + 4)]),
+                .Text => actual == .Ok([empty_op(.BT, 0, 2), main, empty_op(.ET, start + 3, start + 5)]),
+            }
+        },
+    }
+}
+
+@tag("verification")
+test "refinement pipeline profiles" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<Profiles, ProfileState, ProfileAction>(Profiles {})
+        let walk = sp.try_explore(name: "profiles", deadlock: true, max_states: .Some(50000))
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = ProfileReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "profiles" },
+                                      { state: ProfileState => state }, matches_profile)
+        witness("profiles", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 241 && edges == 480
+            std.sys.Stdio.eprintln("REFINEMENT profiles states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = ProfileReader { force_text: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "force-text" },
+                                    { state: ProfileState => state }, matches_profile)
+        witness("force-text", bad)
+        verify.breaks("force-text", bad, op: .Some("read-profile"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("force-text")
+            assert steps == [ProfileAction.Read(.{ extended: true, context: .Bare, count: 0, target: .Concat })]
+            assert stutters.len() == 0
+        } else { assert false }
+    }
+}

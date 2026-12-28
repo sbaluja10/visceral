@@ -33,16 +33,9 @@ impl verify.Sut<Ready, RunAction> for RunAdapter {
         })
         source.push_str(" ET Q BT (z) Tj ET")
         let input = source.view_of()
-        let cursor = 0u64
         let scratch = [0u8, 0u8]
-        let ops: Vec<visceral.pipeline.Instruction> = []
-        while cursor < input.len() {
-            let next = try visceral.pipeline.next_group(input, mut cursor, mut scratch, 3)
-            let .Ok(.Some(group)) = next else { fail verify.Refused {} }
-            let .Ok(operator) = try visceral.instructions.identify(input[group.word.start..group.word.end])
-                else { fail verify.Refused {} }
-            ops.push(.{ operator, group })
-        }
+        let .Ok(ops) = visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)
+            else { fail verify.Refused {} }
         let fonts: Vec<visceral.runs.Binding> = [
             .{ name: [65], font: 1, encoding: .Simple }, .{ name: [66], font: 2, encoding: .Simple },
         ]

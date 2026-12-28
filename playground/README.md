@@ -224,7 +224,10 @@ The [offline test](test_browser.py) also changes the layout and damages a row to
 Choose **Text moves · operand groups** or **Text shows · operand groups** for the
 [Blood text pipeline](bridge/pipeline.blood). The moves example uses hex to preserve the CR
 that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
-mixed array. Select an instruction to find its first byte, or select any byte to find the instruction.
+mixed array. Both use the two-slot text profile. Choose **Extended graphics and text · operand groups**
+to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array between `q` and `Q`.
+This choice applies only to the example. The custom PDF page inspector still previews tokens.
+Select an instruction to find its first byte, or select any byte to find the instruction.
 Wasm checks the entire decoded source before exporting each operand count and half-open range.
 The three-byte records limit this lesson to 255 input bytes. Stream framing runs separately.
 

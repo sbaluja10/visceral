@@ -9,6 +9,7 @@
 | 7.2.2–3 Token boundaries and comments | [Separators, adjacency, binary data, literal handoff, truncation](../tests/specification/boundary_tests.blood) | Lexical boundaries | [Proved for the scanner step](../tests/verification/README.md#scanner-refinement). [Replays and fuzzing](../tests/fuzz/boundary_tests.blood) check ranges. |
 | 7.2–3, 7.8.2 [Content tokens](#content-tokens) | [Spans, values, errors and EOF](../tests/specification/content_tests.blood) | [Bounded token sequences](../tests/verification/content_model_tests.blood) | [Dispatch through reader handoff](../tests/verification/README.md#content-token-refinement) |
 | 7.8.2, 9.4 [Content pipeline](#content-pipeline) | [Groups and failures](../tests/specification/pipeline_tests.blood), [bounded streams to text instructions](../tests/specification/page_content_tests.blood) | [Numeric operand grouping](../tests/verification/pipeline_model_tests.blood) | [Grouping through EOF or rejection](../tests/verification/README.md#pipeline-refinement) |
+| 7.8.2, 8.2–4, 9.3–4 [Decoded profiles](#content-pipeline) | [Mixed graphics and text, limits and errors](../tests/specification/extended_pipeline_tests.blood) | [Two profiles, three contexts and up to seven numbers](../tests/verification/profile_model_tests.blood) | [Complete numeric calls in both profiles](../tests/verification/README.md#pipeline-profiles) |
 | 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
 | 7.3.4.2 Literal strings | [Nested, escaped, binary, CRLF, continued and octal](../tests/specification/literal_tests.blood) | [Literal strings](../tests/verification/README.md#literal-strings) | [Byte and EOF transitions at depths 1–3](../tests/verification/README.md#literal-refinement) |
 | 7.3.4.3 [Hexadecimal strings](#hexadecimal-strings) | [Odd digit, whitespace, binary data, offsets and errors](../tests/specification/hex_string_tests.blood) | [Bodies up to three bytes](../tests/verification/hex_string_tests.blood) | [11,312 calls](../tests/verification/hex_string_refinement_tests.blood) |
@@ -171,9 +172,20 @@ returns the next word candidate and its typed operands before operator validatio
   Clean EOF advances to the input length and repeats there. A group at its operand limit
   rejects another array at its opening bracket before decoding it. A stray closing bracket
   always reports an unsupported operand.
-- The pipeline calls `instructions.step` and `complete` with the `TextOnly` profile and a two-operand limit.
-  It supports `BT ET Tf Td Tj TJ`. Other words fail. No compatibility handling, text layout,
-  character mapping, resource lookup, stream concatenation, object or page resolution runs here.
+- `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
+  For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
+  to enable the [26 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
+  A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
+  Unsupported words such as `gs` and `Do` fail explicitly. There is no compatibility handling, text
+  layout, character mapping, resource lookup, stream concatenation, object or page resolution here.
+
+In the original, redistributable [`pipeline-extended` example](../tests/specification/content.json),
+`TextOnly` rejects `q` at [0,1). Extended emits 11 instructions. The six operands of `cm` at [19,21)
+include +12 and .75. After selecting font bytes 46 31 (hex), `Tm` at [48,50) sets a text matrix.
+The two quote instructions carry bytes 41 and 42. The array [73,85) holds byte 43, adjustment −20
+and byte 44. `Q` ends at 92 and the trailing comment takes EOF to 96. The pipeline preserves the
+instructions for the caller to apply. It performs no matrix arithmetic.
 
 For `BT 12 -.5 Td%up\r3 4 Td ET` (actual CR), the word ranges are [0,2), [10,12), [20,22) and
 [23,25). The two moves receive (12, −0.5) and (3, 4). EOF is 25. In `pipeline-shows`, the name
@@ -703,7 +715,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 30 streams, including one decoded ToUnicode CMap. Twenty-eight agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 31 streams, including one decoded ToUnicode CMap. Twenty-nine agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

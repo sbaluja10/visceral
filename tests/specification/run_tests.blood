@@ -47,8 +47,8 @@ test "text runs connect decoded content to mapped scalars" {
     assert text.records[2].outcome == .Adjustment && text.records[3].outcome == .EmptyString
 }
 
-// Produce typed groups without asking the TextOnly pipeline to accept
-// Extended operators. Invalid signatures and sequences also reach the bridge.
+// Bypass the instruction validator so invalid signatures and sequences
+// can also be offered directly to the bridge.
 priv fn typed(source: [u8]) -> Vec<visceral.pipeline.Instruction>
     fails { visceral.pipeline.Error, visceral.instructions.Error } {
     let at = 0u64
@@ -66,7 +66,10 @@ priv fn caps() -> Limits { .{ source: 1024, bindings: 4, bytes: 16, pieces: 16 }
 
 test "text runs restore nested selections and preserve empty shows" {
     let source = b"/A 1 Tf q /B 2 Tf q /C 3 Tf BT (x) ' ET Q BT 2 3 <> \" ET Q BT [] TJ (z) Tj ET"
-    let ops = typed(source)?
+    let scratch = Vec.filled(1, 0u8)
+    let .Ok(ops) = visceral.pipeline.decoded_with_profile(source, .Extended, mut scratch)
+        else { assert false; return }
+    assert ops == typed(source)?
     let fonts = [simple(b"A", 0), simple(b"B", 1), simple(b"C", 2)]
     let batch = assemble(7, source, ops, fonts, caps())?
     assert batch.objects == 3 && batch.runs == 4 && batch.bytes == [120u8, 122]
