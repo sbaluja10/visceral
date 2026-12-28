@@ -8,6 +8,7 @@ import unittest
 
 from playwright.sync_api import expect, sync_playwright
 
+from benchmark_classify import check_classification
 from build import OUTPUT, ROOT
 
 
@@ -556,6 +557,11 @@ class PlaygroundTests(unittest.TestCase):
             self.assertGreater(len(points), 2)
             self.assertTrue(points[-1].startswith("900,"))
         expect(self.get("#clock")).to_have_text("0.0s")
+
+    def test_whole_file_classification(self):
+        cases = check_classification(self.page)
+        lengths = [1, 15, 16, 17, *range(65536, 65552)] + [(1 << 20) + 13] * 3
+        self.assertEqual([case["n"] for case in cases], lengths)
 
     def test_tokenizers_agree_across_the_byte_domain(self):
         # Exercise both readers on the same bytes from each active lexical

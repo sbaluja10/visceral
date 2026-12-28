@@ -8,15 +8,30 @@ pub fn is_whitespace(byte: u8) -> bool {
     }
 }
 
-/// ISO 32000-1 §7.2.2, Table 2. Includes '%' and both braces.
-pub fn is_delimiter(byte: u8) -> bool {
+@inline(always)
+priv fn delimiter(byte: u8) -> bool {
     match byte {
         '(' | ')' | '<' | '>' | '[' | ']' | '{' | '}' | '/' | '%' => true,
         _ => false,
     }
 }
 
+/// ISO 32000-1 §7.2.2, Table 2. Includes '%' and both braces.
+pub fn is_delimiter(byte: u8) -> bool { delimiter(byte) }
+
 /// Every other byte is regular in the outer PDF syntax, including 0x80–0xff.
 pub fn is_regular(byte: u8) -> bool {
     !is_whitespace(byte) && !is_delimiter(byte)
+}
+
+@derive(Copy, Eq)
+pub enum ByteClass { Whitespace, Delimiter, Regular }
+
+/// Keep the delimiter match visible to the vectorizer when classifying
+/// buffers. Leave inlining of the standalone predicates to the compiler.
+@inline(always)
+pub fn byte_class(byte: u8) -> ByteClass {
+    if is_whitespace(byte) { .Whitespace }
+    else if delimiter(byte) { .Delimiter }
+    else { .Regular }
 }
