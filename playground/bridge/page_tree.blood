@@ -1,27 +1,41 @@
 namespace visceral.playground
 
-// Three rows for this tiny graph. All sample IDs and generations fit
-// in one byte. Emit page, parent, rotation owner, resource owner,
-// quarter turns (biased by 1) and number of streams.
+// Only the built-in ASCII fragments. Each 14-byte row holds four
+// references, the biased quarter turns, a count and up to two streams.
 @export("page_tree")
-pub fn page_tree(mut output: [u8], reverse: u32) -> u32 {
-    let source = visceral.pages.Example { reverse: reverse != 0 }
-    let result = try visceral.pages.walk(.{ number: 8 }, mut source, .{})
+pub fn page_tree(input: [u8], mut output: [u8]) -> u32 {
+    let .Ok(source) = try visceral.page_tests.fixture(input) else { return 0 }
+    let adapter = visceral.pages.Adapter { source }
+    let result = try visceral.pages.from_catalog(.{ object: 1, generation: 0 }, mut adapter, .{})
     let .Ok(pages) = result else { return 0 }
-    if pages.len() != 3 || output.len() < 30 { return 0 }
+    if pages.len() != 3 || output.len() < 42 { return 0 }
     for i in 0u64..pages.len() {
         let page = pages[i]
         let .Some(turn) = page.rotate else { return 0 }
+        if page.degrees() < -90 || page.degrees() > 90 { return 0 }
         let refs = [page.id, page.parent, turn.owner, page.resources.owner]
-        let start = i * 10
+        let start = i * 14
         for j in 0u64..refs.len() {
             output[start + 2 * j] = refs[j].number.to_u8()
             output[start + 2 * j + 1] = refs[j].generation.to_u8()
         }
         output[start + 8] = (page.degrees() / 90 + 1).to_u8()
-        output[start + 9] = match page.contents {
-            .Absent => 0, .Stream(_) => 1, .Array { streams, .. } => streams.len().to_u8(),
+        match page.contents {
+            .Absent => output[start + 9] = 0,
+            .Stream(id) => {
+                output[start + 9] = 1
+                output[start + 10] = id.number.to_u8()
+                output[start + 11] = id.generation.to_u8()
+            },
+            .Array { streams, .. } => {
+                if streams.len() > 2 { return 0 }
+                output[start + 9] = streams.len().to_u8()
+                for j in 0u64..streams.len() {
+                    output[start + 10 + 2 * j] = streams[j].number.to_u8()
+                    output[start + 11 + 2 * j] = streams[j].generation.to_u8()
+                }
+            },
         }
     }
-    30
+    42
 }

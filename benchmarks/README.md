@@ -2,6 +2,75 @@
 
 Run `make bench` from the repository root for the native workloads below. For comparisons, reference measurements and regression investigations, follow the [benchmark skill](../.agents/skills/pdf-benchmark/SKILL.md).
 
+## Release Wasm regression check
+
+Use Python 3.12+, [the playground build tools and browser test environment](../playground/README.md#test-the-page)
+and a clone containing the [pinned control](https://github.com/sbaluja10/visceral/commit/fa1fb55f22439f7a34ee5dff6b9a12f7eb094924).
+For a shallow checkout, run `git fetch --unshallow origin`. Run on a quiet machine from the repository root.
+
+```sh
+make test-performance                         # deterministic decision tests, no browser
+make bench-wasm PYTHON=.venv/bin/python       # working tree
+.venv/bin/python -m benchmarks.wasm --candidate 63cff0d0c634844a486a85474111b9820e9c5674
+.venv/bin/python -m benchmarks.wasm --candidate 8c340545df3839d6c1e01a6bd953cb93cb718f7c
+```
+
+Use only trusted local revisions. The first historical candidate is the original fast PR head
+(`git fetch origin refs/pull/4/head` if missing). It and mainline control `fa1fb55` have
+the same Git tree. Repeat this A/A comparison to check noise. The last command should
+**fail** even though the scalar build produces identical marks. Save
+`.benchmarks/wasm.json` before rerunning. CI uploads it and the native report as
+**performance-report** for 30 days, including on regression.
+
+[The runner](wasm.py) builds both complete offline pages with their own release builders,
+the same Blood compiler and linker environment. It loads the embedded modules in one
+offline Chrome worker from the control page. The [worker](worker.js) runs the two
+implementations sequentially on identical synthetic input. The pinned JavaScript
+reader supplies expected marks only. Each call must return the full count. Before
+warmup and after every batch the worker checks every input byte and output mark
+outside the timer. Allocation, module startup, extraction and decompression are excluded.
+
+- **classify** writes one mark per raw byte. Cases cover 4 KiB + 1 and aligned
+  64 KiB cycling bytes, 1 MiB + 13 of cycling bytes, PDF syntax or seeded binary,
+  and 4 MiB + 15 of seeded binary. Unaligned lengths exercise the scalar tail.
+- **tokenize** marks restricted decoded page streams. A batch of 512 separate
+  44-byte greetings checks scanner restarts. Two larger streams stress short path
+  commands with integers and text objects with long literal strings.
+
+After 80 ms warmup per side, 12 pairs alternate which module goes first. Each
+sample completes at least 25 ms of calls, reading the clock after groups covering
+at least 64 KiB. Divide elapsed time by completed calls. The report records raw
+measurements, module hashes, versions, median and nearest-rank p95 per-call time,
+decimal input MB/s and paired candidate/control time ratios. Larger ratios are slower.
+
+Any workload with a median paired ratio **≥2×** and **at least 9 of 12 pairs ≥1.5×**
+fails the job. A single interruption cannot fail it. Medians ≥1.10× below the
+failure rule raise a warning. Repeat changes above 5% and investigate sustained
+changes over 10%. Missing cases, invalid samples, worker errors and wrong marks
+are errors, regardless of speed. No part of the visible race supplies a threshold.
+
+To refresh the control, first compare the proposed mainline revision as a candidate
+against the existing pin. Check repeated results, the build flags, worker ABI, input
+bytes and marks. Resolve slowdowns before changing the pin. In the same review,
+show repeated A/A passes with the new control and show the known scalar build
+still fails. Never advance the pin merely because the PR base has slowed down.
+
+## Native comparisons
+
+`make compare BASE=origin/main` runs every native benchmark on one Blood thread,
+with 30 samples per workload. CI uses the PR base SHA, previous push SHA or
+parent on manual runs. The comparison requires matching byte counts and source
+hashes for the benchmark file and its known synthetic fixtures. New, changed or
+unrecognized workloads are listed separately. Missing benchmarks or invalid
+measurements fail the command. When adding a shared fixture, update
+[the workload inventory](compare.py) so a same-length change is also detected.
+
+Any median slowdown over 5% or extra allocation triggers a second run in reverse
+order. Both runs appear in `.benchmarks/comparison.json`, including p95, RSS,
+throughput where applicable, allocations and raw batch times. Sustained slowdowns
+over 10% or extra allocations raise a warning. These tiny native fixtures are
+sensitive to host noise, so their timing signals are advisory.
+
 ## Whole documents
 
 The [native document harness](documents/README.md) checks MuPDF and PDFium on the same
@@ -47,9 +116,9 @@ It uses unescaped names and excludes object resolution.
 
 The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.
 
-The [comparison script](compare.py) needs Python 3.12 or later. It exports the base using `git archive`, leaves the checkout alone, uses one Blood worker and samples each native benchmark 30 times. The report in `.benchmarks/comparison.json` includes sample times and revision information. A new benchmark or changed input size is listed separately.
+The [comparison script](compare.py) needs Python 3.12 or later. It exports the base using `git archive`, leaves the checkout alone, uses one Blood worker and samples each native benchmark 30 times. The report in `.benchmarks/comparison.json` includes sample times and revision information. See [native comparisons](#native-comparisons) for the repeat and reporting policy.
 
-Hosted CI checks benchmark execution only. The tiny fixtures establish repeatability, with no claim about throughput on a collection of real documents.
+The required **Blood tests** job [checks release Wasm performance](#release-wasm-regression-check) and reports native changes. These synthetic workloads measure individual stages. They do not measure whole-document parsing, rendering or file I/O.
 
 The [plain token benchmark](features/plain.blood) scans the same 44-byte greeting into a preallocated output buffer.
 Each iteration starts between tokens, checks success and consumes the mark for the opening parenthesis.
@@ -79,6 +148,42 @@ three leaves. Each iteration includes the example callback, vector construction,
 inheritance, identity and count checks, descriptor allocation and a result checksum.
 The input has no byte cursor. Report time per tree or trees per second, with no
 byte throughput. It excludes dictionary parsing, file lookup and stream decoding.
+
+[`bench_page_objects`](features/page_objects.blood) starts at a catalog with seven
+pre-parsed objects. Each iteration includes eight synthetic index lookups with node
+and decoded byte copies, validation, inheritance, two pages, an indirect array,
+one reused stream and a checksum. Report time per tree or trees per second.
+Setup, object parsing, file access, decoding and whole-document work are excluded.
+
+## Whole-file Wasm classification
+
+Build the full offline playground with `make playground`. Use the
+[browser test environment](../playground/README.md#test-the-page) to run
+`.venv/bin/python playground/benchmark_classify.py`. To compare revisions,
+save each generated HTML file and pass both paths to the same script.
+Use trusted builds with the same compiler, worker interface and JS reference.
+Repeat in reverse order on a quiet device.
+
+The [driver](../playground/benchmark_classify.py) calls the embedded `classify`
+export on 1 MiB + 13 bytes of cycling byte values, repeated ASCII syntax and
+seeded binary data. Each call produces one mark per byte. After a correctness
+check and 16 warmup calls per workload, it measures 21 batches of eight calls.
+The median and nearest-rank p95 are per-call times from the batch averages.
+Decimal MB/s counts input once. Timing includes calls and accumulating return
+counts. Allocation, setup and checks against the JS classifier are outside it.
+This isolates one worker without a competing race lane or page processing.
+
+`make test-playground` runs the same checks without benchmark batches or a
+speed threshold. It covers short output, input preservation, output guards,
+short inputs and all 16 tail lengths above a 64 KiB block. Correct output
+alone cannot detect lost vectorization. With Blood 0.0.25, inspect the
+release `classify` loop for vector loads, comparisons and stores alongside
+the timings. For example, with LLVM's Wasm disassembler on macOS, run
+
+```sh
+python3 -c 'from pathlib import Path; from playground.build import build_wasm; Path("build/playground.wasm").write_bytes(build_wasm())'
+/usr/bin/objdump -d build/playground.wasm | sed -n '/<classify>:/,/^$/p'
+```
 
 ## Adding workloads
 

@@ -6,15 +6,15 @@ from pathlib import Path
 import unittest
 
 from pypdf import PdfReader
-from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NullObject
 
 
-def document(fragments):
+def document(fragments, spare=b"12"):
     # One dictionary per line, in physical order. Supply only the envelope,
-    # stream objects and a spare integer to make the xref contiguous.
+    # stream objects and a spare object to make the xref contiguous.
     data = b"%PDF-1.7\n"
     entries = {0: b"0000000000 65535 f \n"}
-    for obj in [*fragments.splitlines(), b"5 0 obj 12",
+    for obj in [*fragments.splitlines(), b"5 0 obj " + spare,
                 b"4 0 obj << /Length 2 >>\nstream\n%\n\nendstream",
                 b"9 1 obj << /Length 4 >>\nstream\nq Q\n\nendstream"]:
         number, generation, _ = obj.split(maxsplit=2)
@@ -29,6 +29,16 @@ def identity(ref):
 
 
 class PageTree(unittest.TestCase):
+    def test_null_root_parent(self):
+        fragments = (Path(__file__).parent.parent / "specification/page_tree.txt").read_bytes()
+        for parent in (b"null", b"5 0 R"):
+            with self.subTest(parent=parent):
+                variant = fragments.replace(b"/Count 3", b"/Count 3 /Parent " + parent)
+                reader = PdfReader(BytesIO(document(variant, spare=b"null")), strict=True)
+                root = reader.root_object["/Pages"]
+                self.assertIsInstance(root["/Parent"], NullObject)
+                self.assertEqual([identity(p.indirect_reference) for p in reader.pages], [(6, 4), (7, 0), (3, 0)])
+
     def test_nested_pages(self):
         fragments = (Path(__file__).parent.parent / "specification/page_tree.txt").read_bytes()
         self.assertEqual(sha256(fragments).hexdigest(),

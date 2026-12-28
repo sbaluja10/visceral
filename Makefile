@@ -3,9 +3,9 @@ FUZZ_CASES ?= 1000
 
 .PHONY: test fuzz verify reference test-review-gate bench bench-smoke ci exhaustive
 .PHONY: iso-tables test-classifiers check-standard verify-models verify-library reference-examples
-.PHONY: playground test-playground
+.PHONY: playground test-playground test-performance bench-wasm
 
-test: test-review-gate test-classifiers
+test: test-review-gate test-classifiers test-performance
 	$(PYTHON) -m unittest benchmarks.documents.test_adapter
 	blood --frozen check
 	blood --frozen lint
@@ -44,6 +44,12 @@ reference-examples:
 
 test-review-gate:
 	$(PYTHON) -m unittest discover -s .agents/skills/pr-multi-model-review/scripts -p 'test_*.py' -v
+
+test-performance:
+	$(PYTHON) -m unittest benchmarks.test_performance -v
+
+bench-wasm:
+	$(PYTHON) -m benchmarks.wasm
 
 bench:
 	blood --frozen bench
