@@ -206,6 +206,7 @@ Unsupported syntax or larger inputs still get byte classification. The view neve
 
 Choose **hello.pdf · raw file** to see the latest [classic cross-reference section](../docs/specification.md#classic-cross-reference-sections).
 The Blood worker reports the entry count. Select **xref** or **Trailer dictionary** to inspect the keyword or the first `<` at its original byte position.
+Choose **Classic xref · blank line before trailer** for a one-row section with an extra LF at byte 38. The dictionary starts at byte 47. This fragment has no catalog or pages.
 The same controls appear on other inputs with a readable, nonempty classic section of up to 4,096 entries.
 When [document loading](../docs/document.md) also succeeds, the inspector shows the revision count,
 current index size and a **Root** button. Select it to visit the current catalog header, including

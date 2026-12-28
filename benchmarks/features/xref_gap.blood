@@ -1,0 +1,22 @@
+namespace visceral.benchmarks
+
+pub fn bench_xref_gap(mut b: std.perf.Bencher) -> u64 {
+    let input = b"%PDF-1.7\nxref\n0 1\n0000000000 65535 f \n\ntrailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n"
+    b.set_bytes_per_iter(input.len() - 9)
+    let total = 0u64
+    while b.step() {
+        let .Ok(section) = try visceral.xref.read_latest(input, 1u64.black_box()) else {
+            assert false
+            return 0
+        }
+        assert section.dictionary == 47 && section.footer == .Some(61)
+        let .Ok(rows) = try visceral.xref.finish(input, move section,
+            .Trailer { end: 60, has_xref_stm: false }) else {
+            assert false
+            return 0
+        }
+        assert rows.len() == 1 && rows[0].source == 18
+        total = total.wrapping_add(rows[0].generation)
+    }
+    total
+}

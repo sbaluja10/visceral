@@ -220,6 +220,16 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#length")).to_have_text(f"{len(pdf)} bytes")
         expect(self.get("#xref")).to_be_hidden()
 
+    def test_xref_blank_line_before_trailer(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "xrefGap")
+        expect(self.get("#rowCount")).to_have_text("1 entry")
+        self.page.click("#xrefOffset")
+        expect(self.get("#position")).to_have_text("Byte 9")
+        self.page.click("#dictionaryOffset")
+        expect(self.get("#position")).to_have_text("Byte 47")
+        expect(self.get("#highlight mark")).to_have_text("<")
+
     def test_document_root_follows_revision(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "file")

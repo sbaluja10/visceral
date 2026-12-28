@@ -357,6 +357,18 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(pdf.index(b"<<", offset), dictionary)
             self.assertEqual(reader.trailer["/Size"], 6)
 
+    def test_classic_trailer_separators(self):
+        # Section-only example. No catalog or page lookup is needed.
+        for gap in (b"", b"\n", b"\r\n", b"\r", b"\x00\t\x0c ", b"% hidden trailer<<>>\n"):
+            pdf = (b"%PDF-1.7\nxref\n0 1\n0000000000 65535 f \n" + gap +
+                   b"trailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n")
+            reader = PdfReader(BytesIO(pdf), strict=True)
+            self.assertEqual(reader._startxref, 9)
+            self.assertEqual(reader.xref_free_entry, {65535: {0: True}})
+            self.assertEqual(reader.trailer["/Size"], 1)
+            self.assertEqual(pdf.rindex(b"<<"), 46 + len(gap))
+            self.assertEqual(pdf.index(b"startxref"), 60 + len(gap))
+
     def test_reordered_increment(self):
         # §7.5.6. The new catalog supersedes object 1. pypdf follows /Prev
         # automatically, so its map also includes the four untouched objects.

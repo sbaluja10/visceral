@@ -97,6 +97,8 @@ def samples():
         "objects": encode(b"<</Parts[4 9 2 R<</Flag true>>]>>"),
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
+        "xrefGap": encode(b"%PDF-1.7\nxref\n0 1\n0000000000 65535 f \n\n"
+                          b"trailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n"),
         "flate": encode((ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()),
         "pageTree": encode((ROOT / "tests/specification/page_tree.txt").read_bytes()),
     }

@@ -76,7 +76,7 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on four in-memory synthetic PDFs.
+checks opening, page geometry and source operations on five in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
@@ -131,6 +131,8 @@ an array, an integer, a comment inside a reference, a nested dictionary, a boole
 Each iteration checks the end, output counts, reference, subtree boundary and boolean in preallocated
 storage. Throughput counts each input byte once. Run `blood --frozen bench -k bench_objects`.
 It uses unescaped names and excludes object resolution.
+
+[`bench_xref_gap`](features/xref_gap.blood) reads the 70-byte suffix from `xref` through the final LF of a one-row example with a blank line before `trailer`. It checks the row, dictionary and footer positions and supplies the dictionary extent.
 
 [`bench_xref`](features/xref.blood) reads a synthetic three-subsection suffix with reordered numbers, a live address and two free links. Each iteration counts the 118 bytes from `xref` through the final LF, including the supplied trailer span. It checks footer discovery, table parsing, the dictionary handoff, row data and source positions. The benchmark supplies the dictionary end and hybrid flag. It excludes dictionary parsing, revision merging and dereferencing.
 
