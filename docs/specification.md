@@ -40,6 +40,7 @@
 | 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
 | 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, scope and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
+| 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and errors](../tests/specification/page_fonts_tests.blood) | [Two contexts](../tests/verification/font_model_tests.blood) | [144 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
@@ -192,7 +193,7 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [54 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [60 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
   Unsupported words such as `d` and `BI` fail explicitly. There is no compatibility handling, text
@@ -396,7 +397,8 @@ Start a logical content stream with `visceral.instructions.State {}`. Use one st
 byte buffer across a page's ordered Contents fragments. The caller owns the cursor, delimits the
 tokens in order and supplies validated types. Use `Number` for integer and real tokens, `Bytes` for
 literal or hex strings and `TextArray` for flat arrays of strings and numbers. Keep the original half-open
-ranges in that buffer. Neither string contents nor font names are decoded here.
+ranges in that buffer. The assembler decodes colour names to check the signature. It leaves
+string contents and font names to the caller.
 
 [`identify(word)`](../src/instructions.blood) recognizes exact bytes without context. Pass each token,
 including every operator as a `Word`, to `step(mut state, source, token)`. Each operand returns
@@ -417,6 +419,8 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `g` / `G` | Gray | Either |
 | `rg` / `RG` | Red, green, blue | Either |
 | `k` / `K` | Cyan, magenta, yellow, black | Either |
+| `cs` / `CS` | One name for nonstroking / stroking operations | Either |
+| `sc` / `SC`, `scn` / `SCN` | [Depends on the selected colour space](#colour-spaces) | Either |
 | `BT` / `ET` | None | Outside / inside text |
 | `Tf` | Name, Number | Either, selects a font |
 | `Tc`, `Tw`, `Tz`, `TL`, `Tr`, `Ts` | One number | Either |
@@ -432,8 +436,8 @@ only constrained numeric parameters with the [exact number reader](#numeric-obje
 integer `J` and `j` in 0–2, integer `Tr` in 0–7, nonnegative `w` and `i` in 0–100 inclusive. This
 strict input policy rejects out-of-range values before rendering and sets a local minimum of 1 for
 `M`. Once a text object enters a clipping mode (4–7), it must stay in clipping modes until `ET`
-(§9.3.6). Font selection and the clipping flag persist across text objects. Each `q` saves both
-validation flags and `Q` restores them in reverse order. The local limit is 32 frames.
+(§9.3.6). Font selection, the clipping flag and both colour spaces persist across text objects.
+Each `q` saves these values and `Q` restores them in reverse order. The local limit is 32 frames.
 
 Stop on the first error. A rejected step emits nothing and preserves all pending tokens and state.
 `InvalidSpan` covers empty, reversed or out-of-buffer ranges and overlap with a pending operand.
@@ -447,7 +451,7 @@ Every other spelling returns `Unsupported`, including
 other colour, inline image, marked-content and compatibility
 operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
 Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
-operators, errors and `Three` through `Six` variants. Only `Five` is never emitted.
+operators, errors and `Three` through `Six` variants. All operand counts through six can be emitted.
 
 The assembler retains only state needed for validation. Consumers apply the emitted values, including
 matrix concatenation for `cm`, replacement for `Tm`, leading for `TD`, word then character spacing for
@@ -455,7 +459,7 @@ matrix concatenation for `cm`, replacement for `Tm`, leading for `TD`, word then
 are outside this interface. [Generated cases](../tests/fuzz/graphics_tests.blood) vary number spellings,
 gaps, bad slots, font selection and clipping through the full stack limit.
 
-## Line dash patterns
+### Line dash patterns
 
 Section 8.4.3.6 and Table 57 define `array phase d`. In the Extended profile the entire array
 occupies one operand slot. An empty array is valid. Every length in a nonempty array must be
@@ -542,6 +546,40 @@ The caller applies the values and saves or restores them across `q` and `Q`. The
 does not resolve default colour spaces, implement overprint or render the result.
 The original synthetic `device-colours` and `colour-pair` examples, [generated cases](../tests/fuzz/device_colour_tests.blood)
 and benchmark may be redistributed with Visceral. pypdf checks the words and ordered operands.
+
+### Colour spaces
+
+Under §8.6.8 Table 74, `cs` selects the nonstroking space and `CS` selects the stroking space.
+Both start in DeviceGray. The [assembler](../src/colour_spaces.blood) remembers the space category
+needed to check subsequent instructions. A consumer applying an emitted selection must reset the
+corresponding colour to its initial value even on reselection. Consumers maintain their own current
+colour values, resource bindings and saved copies. Visceral performs no painting or colour conversion.
+
+| Selected space | `sc` / `SC` | `scn` / `SCN` |
+| --- | --- | --- |
+| DeviceGray, DeviceRGB, DeviceCMYK | Respectively 1, 3 or 4 numbers in [0,1] | Same |
+| Direct Pattern | Rejected | One pattern name |
+| Resource, unresolved | 1, 3 or 4 numbers | 1–6 numbers, or 0–5 numbers followed by one pattern name |
+
+The device checks compare exact decimals without rounding. Name comparisons use decoded,
+case-sensitive bytes. The local limit is 127 decoded bytes per colour space or pattern name.
+Any other space name denotes a resource. Only the possible operand shapes can be checked without
+the resource dictionary. In particular, a named space may use DeviceN, Indexed, ICCBased or an
+underlying space for an uncoloured pattern (§8.7.3.3). The six-slot limit includes any final name.
+The reader cannot establish resource existence, component counts or ranges for a specific named
+space, default space substitutions, or pattern type and paint type. The decoded pipeline preserves
+the names, numbers and original ranges for subsequent interpretation. Unsupported spellings fail
+at the word. Invalid signatures and overlong colour names fail there with `Operands`. Malformed name
+escapes, insufficient scratch and a seventh operand are earlier syntax failures.
+
+In the original, redistributable `colour-spaces` and `pattern-operands` fragments,
+[pypdf checks](../tests/differential/reference.py) the instructions and decoded operands.
+In the first, `/DeviceR#47B` at [0,12) decodes to DeviceRGB. `cs` at [13,15) selects it.
+`/C#30 CS` selects C0 between `q` and `Q`. The text show at [60,62) retains byte 41 hex.
+The final `0 SC` ends at byte 72, after restoration to DeviceGray. The [Blood tests](../tests/specification/colour_space_pipeline_tests.blood)
+also split that input between two streams in the original synthetic reader fixture.
+[Generated cases](../tests/fuzz/colour_space_tests.blood) vary the operands and restore both channels
+through all 32 frames.
 
 ## Marked content
 
@@ -908,7 +946,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 52 streams, including one decoded ToUnicode CMap. Fifty agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 54 streams, including one decoded ToUnicode CMap. Fifty-two agree with pypdf 6.21.4. Two deliberately record differences.
 
 The original, redistributable `packed-winansi` fragment replaces bytes [144,188) of
 [`hello-packed.pdf`](../fixtures/synthetic/hello-packed.pdf) in memory. The compressed page

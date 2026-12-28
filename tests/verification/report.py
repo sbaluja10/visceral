@@ -44,6 +44,7 @@ GRAPHS = {
     "graphics": (1290, 13242),
     "marked": (19, 91),
     "paths": (71, 876),
+    "colour-spaces": (2625, 40375),
     "progress": (22, 38),
     "streams": (942, 1548),
     "tj-arrays": (937, 1872),
@@ -95,6 +96,7 @@ REFINEMENTS = {
     "graphics": (1290, 13242),
     "marked": (19, 91),
     "paths": (71, 876),
+    "colour-spaces": (8449, 46199),
 }
 CONTROLS = {
     "win-del", "fold-nbsp",
@@ -136,6 +138,7 @@ CONTROLS = {
     "accept-pending-clip", "swap-dimensions",
     "short-cmyk", "swap-inks", "leak-font", "swap-translation", "overlap-seventh",
     "stale-gs-font", "omit-gs",
+    "leak-space", "swap-space",
 }
 
 

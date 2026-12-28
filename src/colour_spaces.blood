@@ -1,0 +1,77 @@
+namespace visceral.instructions
+
+/// Table 74. Resource represents a name whose definition is unavailable
+/// here. The emitted instruction retains the name for a resource consumer.
+@derive(Copy, Eq, Hash, Show)
+pub enum ColourSpace { DeviceGray, DeviceRGB, DeviceCMYK, Pattern, Resource }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct ColourSpaces {
+    pub fill: ColourSpace = .DeviceGray,
+    pub stroke: ColourSpace = .DeviceGray,
+}
+
+// Compare decoded bytes, including escaped letters. Bound the local
+// name buffer independently of the length of the original spelling.
+priv fn colour_name(source: [u8], t: Token, mut name: [u8]) -> u64 fails { Error } {
+    if t.kind != .Name { fail .Operands }
+    if t.start >= t.end || t.end > source.len() { fail .InvalidSpan }
+    let .Ok(d) = try visceral.names.read(source[..t.end], t.start, mut name) else { fail .Operands }
+    if d.end != t.end { fail .Operands }
+    d.written
+}
+
+priv fn selected_space(source: [u8], args: Operands) -> ColourSpace fails { Error } {
+    let .One(t) = args else { fail .Operands }
+    let name = [0u8; 127]
+    let size = colour_name(source, t, mut name)?
+    if std.bytes.eq(name[..size], "DeviceGray") { return .DeviceGray }
+    if std.bytes.eq(name[..size], "DeviceRGB") { return .DeviceRGB }
+    if std.bytes.eq(name[..size], "DeviceCMYK") { return .DeviceCMYK }
+    if std.bytes.eq(name[..size], "Pattern") { return .Pattern }
+    .Resource
+}
+
+// §8.6.8, §§8.7.3.2–3. A direct Pattern has no underlying colour space.
+// An unresolved resource may require a numeric prefix before a pattern
+// name. Only the N forms admit a name, and only as the last operand.
+priv fn components(source: [u8], tokens: [Token], op: Operator, space: ColourSpace) fails { Error } {
+    let count = tokens.len()
+    let extended = op is .FillColourN | .StrokeColourN
+    let pattern = tokens[count - 1].kind == .Name
+    match space {
+        .DeviceGray => if count != 1 { fail .Operands },
+        .DeviceRGB => if count != 3 { fail .Operands },
+        .DeviceCMYK => if count != 4 { fail .Operands },
+        .Pattern => if !extended || count != 1 || !pattern { fail .Operands },
+        .Resource => if !extended && count != 1 && count != 3 && count != 4 { fail .Operands },
+    }
+    let numbers = count
+    if pattern {
+        if !extended || !(space is .Pattern | .Resource) { fail .Operands }
+        let name = [0u8; 127]
+        let _ = colour_name(source, tokens[count - 1], mut name)?
+        numbers = count - 1
+    }
+    for t in tokens[..numbers] {
+        if t.kind != .Number { fail .Operands }
+        // Typed operands already passed the number reader. Component
+        // ranges of a named resource cannot be inferred from its name.
+        if space == .Resource { continue }
+        if t.start >= t.end || t.end > source.len() { fail .InvalidSpan }
+        let .Ok(value) = try visceral.numbers.read(source[t.start..t.end]) else { fail .Operands }
+        if !in_range(op, value) { fail .Operands }
+    }
+}
+
+priv fn check_colour(source: [u8], args: Operands, op: Operator, space: ColourSpace) fails { Error } {
+    match args {
+        .Empty => fail .Operands,
+        .One(a) => components(source, [a], op, space)?,
+        .Two(a, b) => components(source, [a, b], op, space)?,
+        .Three(a, b, c) => components(source, [a, b, c], op, space)?,
+        .Four(a, b, c, d) => components(source, [a, b, c, d], op, space)?,
+        .Five(a, b, c, d, e) => components(source, [a, b, c, d, e], op, space)?,
+        .Six(a, b, c, d, e, f) => components(source, [a, b, c, d, e, f], op, space)?,
+    }
+}

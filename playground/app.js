@@ -168,7 +168,7 @@ function classify(input, index = 0) {
   if (ready) requestClasses();
 }
 
-const groupProfiles = { moves: "text", shows: "text", extended: "extended", extgstate: "extended", dashes: "extended" };
+const groupProfiles = { moves: "text", shows: "text", extended: "extended", extgstate: "extended", dashes: "extended", colourSpaces: "extended" };
 
 function requestClasses() {
   const sample = $("examples").value;
@@ -209,6 +209,8 @@ function showContent(spans, preview = null) {
     $("spanHint").textContent = "Select /a#30 gs to find the resource name and operator. Blood leaves the resource unresolved. It could change the font, so Q restores the saved font before Tj.";
   } else if (sample === "dashes") {
     $("spanHint").textContent = "Each d takes two operands. The array gives alternating dash and gap lengths. The phase sets the starting offset. Select [] 0 d to find the solid-line reset.";
+  } else if (sample === "colourSpaces") {
+    $("spanHint").textContent = "cs selects DeviceRGB for fills. #47 spells G. The three numbers before sc set the fill colour. CS selects a named stroke space, C0, until Q restores DeviceGray. Blood checks the groups without resolving C0.";
   } else if (extended) {
     $("spanHint").textContent = "This example uses the Extended profile. Between q and Q, cm and Tm each take six numbers. Select a group to see its first byte. The end offset is exclusive.";
   } else {

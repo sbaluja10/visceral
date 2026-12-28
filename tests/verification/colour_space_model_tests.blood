@@ -1,0 +1,135 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§8.4.2, 8.6.8. Each action supplies one typed instruction.
+// Resource names are opaque. The only stack bound in this model is one q.
+@derive(Copy, Eq, Hash, Show)
+pub enum Family { Gray, RGB, CMYK, Pattern, Named }
+
+@derive(Copy, Eq, Hash)
+pub struct Pair { pub fill: Family = .Gray, pub stroke: Family = .Gray }
+
+@derive(Copy, Eq, Show)
+pub enum Paint { One, Two, Three, Four, TwoN, ThreeN, PatternN, AboveOne }
+
+@derive(Copy, Eq, Show)
+pub enum ColourEvent {
+    Select(bool, Family), Set(bool, Paint), Save, Restore, Begin, EndText, End, Idle,
+}
+
+@derive(Copy, Eq, Hash)
+pub struct ColourState {
+    pub current: Pair = .{},
+    pub saved: Option<Pair> = .None,
+    pub text: bool = false,
+    pub status: GraphicsOutcome = .Reading,
+}
+
+@derive(Copy)
+pub struct Colours { pub leak: bool = false }
+
+// The plain setter has one, three or four numbers. The N forms include
+// a DeviceN example with two components and a single pattern name.
+priv fn permitted(f: Family, p: Paint) -> bool {
+    match f {
+        .Gray => p == .One,
+        .RGB => p is .Three | .ThreeN,
+        .CMYK => p == .Four,
+        .Pattern => p == .PatternN,
+        .Named => p != .Two,
+    }
+}
+
+pub fn colour_rule(m: Colours, s: ColourState, a: ColourEvent) -> ColourState {
+    let next = s
+    match a {
+        .Select(false, f) => next.current.fill = f,
+        .Select(true, f) => next.current.stroke = f,
+        .Set(stroke, p) => {
+            if !permitted(if stroke { s.current.stroke } else { s.current.fill }, p) { next.status = .Failed }
+        },
+        .Save if !s.text && s.saved.is_none() => next.saved = .Some(s.current),
+        .Restore if !s.text => {
+            let .Some(pair) = s.saved else { return ColourState { status: .Failed, ..s } }
+            next.current = pair
+            next.saved = .None
+            if m.leak { next.current.fill = s.current.fill }
+        },
+        .Begin if !s.text => next.text = true,
+        .EndText if s.text => next.text = false,
+        .End if !s.text && s.saved.is_none() => next.status = .Done,
+        .Idle => {},
+        _ => next.status = .Failed,
+    }
+    next
+}
+
+impl verify.Model<ColourState, ColourEvent> for Colours {
+    fn init(_m: Self, mut out: Vec<ColourState>) { out.push(.{}) }
+    fn actions(_m: Self, s: ColourState, mut out: Vec<ColourEvent>) {
+        if s.status != .Reading { out.push(.Idle); return }
+        for stroke in [false, true] {
+            for f in [Family.Gray, .RGB, .CMYK, .Pattern, .Named] { out.push(.Select(stroke, f)) }
+            for p in [Paint.One, .Two, .Three, .Four, .TwoN, .ThreeN, .PatternN, .AboveOne] {
+                out.push(.Set(stroke, p))
+            }
+        }
+        if s.saved.is_none() { out.push(.Save) }
+        for a in [ColourEvent.Restore, .Begin, .EndText, .End] { out.push(a) }
+    }
+    fn step(m: Self, s: ColourState, a: ColourEvent) -> Option<ColourState> {
+        .Some(colour_rule(m, s, a))
+    }
+    fn check(m: Self, s: ColourState, mut broken: Vec<verify.FailureId>) {
+        if s.status != .Reading { return }
+        if !s.text && s.saved is .Some(pair) {
+            obligation(colour_rule(m, s, .Restore) == ColourState { current: pair }, "restore-spaces", mut broken)
+        }
+        let done = colour_rule(m, s, .End).status == .Done
+        obligation(done == (!s.text && s.saved.is_none()), "balanced-spaces", mut broken)
+        for stroke in [false, true] {
+            let space = if stroke { s.current.stroke } else { s.current.fill }
+            for f in [Family.Gray, .RGB, .CMYK, .Pattern, .Named] {
+                let t = colour_rule(m, s, .Select(stroke, f))
+                let pair = if stroke { Pair { stroke: f, ..s.current } } else { Pair { fill: f, ..s.current } }
+                obligation(t == ColourState { current: pair, ..s }, "independent-spaces", mut broken)
+            }
+            let rgb = colour_rule(m, s, .Set(stroke, .Three))
+            obligation((rgb == s) == (space is .RGB | .Named), "three-components", mut broken)
+            let pattern = colour_rule(m, s, .Set(stroke, .PatternN))
+            obligation((pattern == s) == (space is .Pattern | .Named), "pattern-name", mut broken)
+            let two = colour_rule(m, s, .Set(stroke, .Two))
+            obligation(two == ColourState { status: .Failed, ..s }, "reject-two", mut broken)
+        }
+    }
+}
+
+impl verify.Named<ColourEvent> for Colours {
+    fn action_name(_m: Self, _a: ColourEvent) -> str { "colour-step" }
+}
+
+impl verify.Temporal<ColourState, ColourEvent, Goal, Law> for Colours {
+    fn holds(_m: Self, _p: Goal, s: ColourState) -> bool { s.status != .Reading }
+    fn law(_m: Self, a: ColourEvent) -> Option<Law> {
+        if a == .End { .Some(.EndOfInput) } else { .None }
+    }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut f: Vec<verify.Fairness<Law>>) {
+        finite_source(mut p, mut f)
+    }
+}
+
+@tag("verification")
+test "model colour spaces" {
+    provide { std.sys.Host } {
+        verify_model<Colours, ColourState, ColourEvent>("colour-spaces", Colours {})
+        let sp = verify.spec<Colours, ColourState, ColourEvent>(Colours { leak: true })
+        let bad = sp.try_explore(name: "leak-space", deadlock: true, max_states: .Some(50000))
+        witness("leak-space", bad.verdict)
+        verify.breaks("leak-space", bad.verdict, op: .Some("restore-spaces"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("leak-space")
+            let trace: Vec<ColourEvent> = [.Save, .Select(false, .RGB)]
+            assert steps == trace
+        } else { assert false }
+    }
+}

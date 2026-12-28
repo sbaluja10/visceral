@@ -206,3 +206,22 @@ test "tagged Do bounds marked scopes across calls and keeps graphics state local
     let short = visceral.page_text.extract_tagged(repeated, 0, .{ replacements: 1 })?
     assert short.extraction is .Err(.ActualText(_, .ScopeLimit)) && short.decoded.sources.len() == 3
 }
+
+// §§8.4.3.6, 8.6.8, 8.10.4. Each Form starts with the caller's colour
+// spaces and its own graphics stack. The page and Form both name /F.
+test "tagged Do inherits colour spaces across dashed paths and restores the caller" {
+    let source = "/F 9 Tf BT(A)Tj ET [3 1] 0 d /DeviceRGB cs 0 1 1 0 K /X Do 0 0 1 sc 0 0 0 1 SC BT(D)Tj ET"
+    let outer = "1 0 0 sc 0 0 0 1 SC q .5 g 0 sc 1 G 1 SC Q 0 1 0 sc 0 0 1 0 SC [] 0 d 1 2 m 3 4 l S /F 8 Tf BT(B)Tj ET /Y Do 0 g 0 G"
+    let inner = "0 1 0 scn 1 0 0 0 SCN /Span<</ActualText(C)>>BDC BT(X)Tj ET EMC"
+    let options = visceral.invocations.Options {
+        fields: "/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>/XObject<</Y 7 0 R>>>>",
+        nested: "/Resources<<>>",
+    }
+    let reader = visceral.reader.open(visceral.invocations.build(source, outer, inner, options), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    if page.extraction is .Err(e) { dbg(e) }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65u32, 66, 67, 68] && std.bytes.eq(out.codes, "ABXD")
+    assert out.fonts.len() == 2 && out.fonts[0].info.identity.owner.object == 2 && out.fonts[1].info.identity.owner.object == 6
+    assert page.decoded.sources.len() == 3 && out.replacements.len() == 1
+}

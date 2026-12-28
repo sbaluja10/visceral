@@ -1,0 +1,64 @@
+namespace visceral.instructions
+
+// Select each channel independently, checking restoration against a
+// separate stack even when the same colour space is chosen repeatedly.
+test "colour spaces restore both channels through 32 frames" (seed: u64, mut t: std.Tape) {
+    let names = ["/DeviceGray", "/DeviceR#47B", "/DeviceCMYK", "/P#61ttern", "/Cs#31"]
+    let spaces = [ColourSpace.DeviceGray, .DeviceRGB, .DeviceCMYK, .Pattern, .Resource]
+    let stack: Vec<ColourSpaces> = []
+    let state = State { font: true, clipping: true }
+    for _ in 0..32 {
+        let fill = t.pick(names.len())
+        let stroke = t.pick(names.len())
+        let expected = ColourSpaces { fill: spaces[fill], stroke: spaces[stroke] }
+        for (i, word) in [(fill, "cs"), (stroke, "CS")] {
+            let name = names[i]
+            let source = "$name $word"
+            let _ = step(mut state, source, at(.Name, 0, name.len()))?
+            let _ = step(mut state, source, at(.Word, name.len() + 1, source.len()))?
+        }
+        assert state.spaces == expected && state.font && state.clipping
+        stack.push(expected)
+        let _ = step(mut state, b"q", at(.Word, 0, 1))?
+    }
+    rejected(state, b"q", at(.Word, 0, 1), .StackLimit)
+    while !stack.is_empty() {
+        let _ = step(mut state, b"Q", at(.Word, 0, 1))?
+        assert state.spaces == stack.pop()? && state.font && state.clipping
+    }
+    assert complete(state) && state.saved_spaces == (State {}).saved_spaces
+    rejected(state, b"Q", at(.Word, 0, 1), .Underflow)
+}
+
+test "colour spaces enforce operand shapes and device limits" (seed: u64, mut t: std.Tape) {
+    let names = ["/Device#47ray", "/DeviceRGB", "/DeviceCM#59K", "/Pattern", "/Cs"]
+    let which = t.pick(names.len())
+    let stroke = t.pick(2) == 0
+    let n = t.pick(2) == 0
+    let count = t.pick(7)
+    let forms = ["0", "+1.", ".99", "-0.0", "1.000000000001", "-.1", "/P#31", "(X)"]
+    let input = names[which].clone()
+    input.push(if stroke { " CS " } else { " cs " })
+    let valid = count > 0
+    for i in 0u64..count {
+        let k = t.pick(forms.len())
+        input.push(forms[k])
+        input.push(if t.pick(2) == 0 { "%gap\r" } else { " " })
+        if which < 3 { valid = valid && k < 4 }
+        else if which == 3 { valid = valid && k == 6 }
+        else { valid = valid && (k < 6 || (k == 6 && n && i + 1 == count)) }
+    }
+    valid = valid && match which {
+        0 => count == 1, 1 => count == 3, 2 => count == 4, 3 => n && count == 1,
+        _ => n || count == 1 || count == 3 || count == 4,
+    }
+    let start = input.len()
+    input.push(if stroke { if n { "SCN" } else { "SC" } } else { if n { "scn" } else { "sc" } })
+    let scratch = [0u8; 10]
+    let result = visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)
+    let span = visceral.pipeline.Span { start, end: input.len() }
+    if valid {
+        let .Ok(ops) = result else { assert false; return }
+        assert ops.len() == 2 && ops[1].group.word == span && ops[1].group.operands.len() == count
+    } else { assert result == .Err(.Operator(span, .Operands)) }
+}

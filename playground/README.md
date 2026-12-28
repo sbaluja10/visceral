@@ -332,7 +332,10 @@ The Extended profile leaves the resource unresolved. The following `Q` restores 
 font selection before `Tj`. The browser shows the original spelling of the name.
 **Line dash patterns · operand groups** also uses Extended. Select the odd-length pattern and
 fractional phase, then the `[] 0 d` solid-line reset. The example shows the parsed groups without rendering a stroke.
-This choice applies only to the example. The custom PDF page inspector still previews tokens.
+**Colour spaces · operand groups** uses the same profile. Find the escaped G in
+`/DeviceR#47B cs`, the three components of `sc` and the separate stroke space `/C#30 CS`.
+Blood checks the operand shapes and returns the original ranges. The example leaves C0 unresolved.
+These choices apply only to the examples. The custom PDF page inspector still previews tokens.
 Select an instruction to find its first byte, or select any byte to find the instruction.
 Wasm checks the entire decoded source before exporting each operand count and half-open range.
 The three-byte records limit this lesson to 255 input bytes. Stream framing runs separately.

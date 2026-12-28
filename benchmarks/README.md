@@ -182,6 +182,12 @@ solid reset and operator order. The second counts a complete synthetic PDF once 
 It copies and opens the file, joins two content streams split inside an array, and checks both
 dash instructions and the following text show. Fixture construction is outside the timer.
 
+[`bench_colour_spaces`](features/colour_spaces.blood) counts all 72 decoded bytes of
+`colour-spaces` once. Each iteration runs the Extended pipeline through EOF, checks the
+decoded RGB name, the 11 operators and a checksum over every operand and word span.
+This includes selecting two spaces, saving and restoring graphics state, checking
+three colour settings and showing text. File lookup, resource resolution and rendering are excluded.
+
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
 
 The [hexadecimal string benchmark](features/hex_strings.blood) decodes `<00fF 41\n4>` with an actual LF.
