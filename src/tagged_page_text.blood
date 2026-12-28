@@ -50,12 +50,15 @@ priv enum Paint { Visible, Invisible, Clip }
 @derive(Copy)
 priv struct Mark { start: u64, reverse: u64, actual: bool }
 
+@derive(Copy)
+priv struct Frame { mode: Paint = .Visible, type3: bool = false }
+
 // §14.6.3. Only a clip with no visible sibling belongs to its sequence.
 // Last occurrence offsets answer that question for every nested mark at
 // EMC without walking the stack per object or rescanning the source.
 priv struct Graphics {
-    mode: Paint = .Visible,
-    saved: Vec<Paint> = [],
+    frame: Frame = .{},
+    saved: Vec<Frame> = [],
     visible: u64 = 0,
     clip: u64 = 0,
     save_restore: u64 = 0,
@@ -66,23 +69,27 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
     let at = op.group.word.start
     let first = marks.shows.len()
     let paint = match op.operator {
-        .Save => { g.saved.push(g.mode); g.save_restore = at; return },
+        .Save => { g.saved.push(g.frame); g.save_restore = at; return },
         .Restore => {
-            let .Ok(mode) = try g.saved.pop() else { fail .Marked(.{ at, reason: .Operator(.Underflow) }) }
-            g.mode = mode
+            let .Ok(frame) = try g.saved.pop() else { fail .Marked(.{ at, reason: .Operator(.Underflow) }) }
+            g.frame = frame
             g.save_restore = at
             return
         },
+        .ExtGState => { g.frame.type3 = false; return },
         .Tr => {
             // The instruction reader has already checked the integer and range.
-            g.mode = match op.group.operands[0].value {
+            g.frame.mode = match op.group.operands[0].value {
                 .Number(.Integer(7)) => .Clip, .Number(.Integer(3)) => .Invisible, _ => .Visible,
             }
             return
         },
         .Tj | .TJ | .Quote | .DoubleQuote => {
-            marks.shows.push(.{ clip: g.mode == .Clip, reverse })
-            g.mode
+            // §9.3.6. Type 3 glyphs paint themselves. Only mode 3
+            // affects them. Keep the raw mode for the next font.
+            let effective = if g.frame.type3 && g.frame.mode == .Clip { Paint.Visible } else { g.frame.mode }
+            marks.shows.push(.{ clip: effective == .Clip, reverse })
+            effective
         },
         .EndPath => if path == .Building { Paint.Invisible } else { Paint.Clip },
         _ if ended => Paint.Visible,
@@ -99,7 +106,8 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
 
 // Keep ordinary instructions even inside replacements for full validation.
 // Rendering mode survives ET and is saved and restored independently of Tf.
-priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8], mut marks: Membership)
+priv fn marked_ops(reader: visceral.reader.Reader, index: u64, source: [u8], limits: Limits,
+                   mut scratch: [u8], mut marks: Membership, mut table: Bindings, mut maps: Maps, mut fonts: Vec<Font>)
         -> Vec<visceral.pipeline.Instruction> fails { Error } {
     let nodes = Vec.filled<visceral.objects.Node>(std.num.min(limits.property_nodes, source.len()), .{})
     let state = visceral.marked.State {}
@@ -108,6 +116,7 @@ priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8], mut marks: M
     let reverse = 0u64
     let stack: Vec<Mark> = []
     let graphics = Graphics {}
+    let binding_error: Option<Error> = .None
     let ops: Vec<visceral.pipeline.Instruction> = []
     while true {
         let path = state.instructions.path
@@ -116,6 +125,17 @@ priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8], mut marks: M
         let .Some(item) = event else { break }
         match move item {
             .Ordinary(op) => {
+                // Preserve the existing precedence of marked-content errors
+                // over font failures, without retrying a failed selection.
+                if op.operator == .Tf {
+                    graphics.frame.type3 = false
+                    if binding_error.is_none() {
+                        match try bind_tf(reader, index, op, ops.len(), limits.runs.bindings, true, mut table, mut maps, mut fonts) {
+                            .Ok(type3) => graphics.frame.type3 = type3,
+                            .Err(e) => binding_error = .Some(e),
+                        }
+                    }
+                }
                 let ended = path != .Empty && state.instructions.path == .Empty
                 observe(mut graphics, op, path, ended, reverse, actual, mut marks)?
                 ops.push(move op)
@@ -164,6 +184,7 @@ priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8], mut marks: M
             },
         }
     }
+    if binding_error is .Some(e) { fail e }
     ops
 }
 

@@ -64,7 +64,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 266 | 530 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 394 | 786 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -76,7 +76,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **61,416** | **131,343** | |
+| **Model totals** | | **61,544** | **131,599** | |
 
 These are 36 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -388,6 +388,9 @@ For marked clipping (§14.6.3), 128 further reads pair two separate text
 objects in every combination of rendering modes 0–7 under a single
 `ReversedChars` or `ActualText` sequence. The model predicts membership for
 each object. A visible peer excludes a mode 7 object. Mode 3 always belongs.
+Another 128 reads switch from Type 3 to Type 1 for the same pairs and marks.
+Under §9.3.6 only mode 3 makes the first show invisible. The second show
+is excluded exactly when it uses mode 7 and the first show is visible.
 These calls also terminate in one step without fairness.
 
 The [adapter](page_text_refinement_tests.blood) builds and opens a fresh PDF,
@@ -399,8 +402,8 @@ string boundaries, run IDs and the original piece index on overflow.
 The clipping adapter derives membership from original code offsets or covered
 records, checking emitted scalars, string ranges and the replacement interval.
 Nested marks, paths, saves, restores and disjoint coverage have concrete tests.
-The snapshot and projection are Ready, with 265 edges and zero stutter.
-This assumes returning calls. Multiple fonts, descriptor flags, compressed
+The snapshot and projection are Ready, with 393 edges and zero stutter.
+This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
 
@@ -859,6 +862,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter discards replacement | Ligature, one show, capacity 2 | `read-text` / `conform.output` |
 | Include every clip | Modes 0 and 7 in ReversedChars | `clip-membership` |
 | Adapter covers an excluded clip | Modes 0 and 7 in ActualText | `read-text` / `conform.output` |
+| Treat Type 3 as a clip | Modes 7 and 0 in ReversedChars | `type3-paint` |
+| Adapter drops covered Type 3 text | Modes 7 and 0 in ActualText | `read-text` / `conform.output` |
 | Reverse a whole scope | Split after code 1, two Tj, capacity 4 | `within-string` |
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |

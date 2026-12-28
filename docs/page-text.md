@@ -88,11 +88,24 @@ its usual unmapped and out-of-codespace outcomes. Other composite encodings fail
 
 Membership follows §14.6.3 independently at each nesting level. A sequence
 containing a clipping object and no visible object includes its clips and
-forbids `q` and `Q` inside it. With visible content, `7 Tr` text and paths ending
+forbids `q` and `Q` inside it. With visible content, ordinary `7 Tr` text and paths ending
 in `W n` or `W* n` fall outside the sequence. Excluded text still maps normally.
 Invisible `3 Tr` text and paths ending in plain `n` always belong. Modes 4–6
 paint as well as clip and count as visible, as do painted paths. The rendering
-mode persists across text objects and is saved and restored by `q` and `Q`.
+mode and selected font persist across text objects. Each `q` saves both for `Q`.
+
+Only `3 Tr` affects Type 3 glyphs (§9.3.6). The reader uses the resolved
+subtype at each show and counts Type 3 text in other modes as painted for
+membership. It does not render or inspect glyph programs. The original mode
+still applies when switching fonts. A text object that has entered modes 4–7
+must stay in those modes until `ET`. Marked-content failures still take
+precedence over a pending font error.
+
+In the original, redistributable [Type 3 example](../fixtures/synthetic/type3_marked.blood),
+the 76-byte fragment shows `AB` at [35,39) in mode 7 and `CD` at [62,66)
+in mode 0 with an ordinary font. The resulting text is `BADC`. Replacing
+the tag with inline `ActualText` of `X` covers records [0,4). If both
+fonts use mode 7, only the second show clips, giving `BACD` or `XCD`.
 
 The original redistributable [marked-clipping example](../tests/specification/marked_clip_tests.blood)
 ends at byte 68. It keeps `AB` at [35,39) in authored order and reverses `CD`

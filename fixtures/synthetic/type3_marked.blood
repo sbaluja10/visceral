@@ -1,0 +1,32 @@
+namespace visceral.page_text_cases
+
+// Original redistributable page with inherited resources. F and Alias name
+// the same font. The two Type 3 glyphs both paint a filled rectangle.
+pub fn type3_marked(source: str, subtype: str = "/Type3") -> Vec<u8> {
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 2 beginbfchar <41><0041> <42><0042> endbfchar endcmap"
+    let glyph = "500 0 d0 0 0 450 700 re f"
+    let font = if subtype == "/Type1" {
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    } else {
+        "<</Type/Font/Subtype $subtype/FontBBox[0 0 500 700]/FontMatrix[.001 0 0 .001 0 0]/FirstChar 65/LastChar 66/Widths[500 500]/Encoding<</Type/Encoding/Differences[65/A/B]>>/CharProcs<</A 7 0 R/B 7 0 R>>/Resources<<>>/ToUnicode 6 0 R>>"
+    }
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R/Alias 5 0 R/G<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream", font,
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Length ${glyph.len()}>>\nstream\n$glyph\nendstream", "/Type#33",
+    ]
+    let pdf = "%PDF-1.7\n"
+    let rows = "xref\n0 9\n0000000000 65535 f \n"
+    for i in 0u64..objects.len() {
+        let offset = "${pdf.len()}"
+        for _ in offset.len()..10 { rows.push("0") }
+        rows.push("$offset 00000 n \n")
+        pdf.push("${i + 1} 0 obj\n${objects[i]}\nendobj\n")
+    }
+    let start = pdf.len()
+    pdf.push("${rows}trailer\n<</Root 1 0 R/Size 9>>\nstartxref\n$start\n%%EOF\n")
+    std.bytes.of_str(pdf)
+}

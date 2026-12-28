@@ -76,6 +76,16 @@
     ]
   },
   {
+    "id": "type3-marked",
+    "clause": "9.3.6",
+    "stream": "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET EMC",
+    "expect": [
+      ["BMC", ["/ReversedChars"]], ["BT", []], ["Tf", ["/F", 9]], ["Tr", [7]],
+      ["Tj", [{"bytes": "4142"}]], ["ET", []], ["Tr", [0]], ["BT", []],
+      ["Tf", ["/G", 9]], ["Tj", [{"bytes": "4344"}]], ["ET", []], ["EMC", []]
+    ]
+  },
+  {
     "id": "marked-clipping",
     "clause": "14.6.3",
     "stream": "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC",

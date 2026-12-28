@@ -25,6 +25,7 @@ pub struct Identity { pub owner: visceral.resolver.Reference, pub start: u64 }
 pub struct Info {
     pub identity: Identity,
     pub composite: bool,
+    pub type3: bool = false,
     pub to_unicode: Option<visceral.resolver.Reference>,
 }
 
@@ -84,15 +85,16 @@ priv fn dictionary(obj: Object, at: u64 = 0) fails { Error } {
 }
 
 @derive(Copy, Eq)
-priv enum Name { Font, Simple, Composite, Other }
+priv enum Name { Font, Simple, Type3, Composite, Other }
 
 priv fn classify(tree: visceral.resolver.Loaded, at: u64) -> Name fails { Error } {
     let .Bytes(.Name, span) = tree.nodes[at].value else { fail .Malformed }
     let name = tree.bytes[span.start..span.end]
     if std.bytes.eq(name, "Font") { return .Font }
     if std.bytes.eq(name, "Type0") { return .Composite }
+    if std.bytes.eq(name, "Type3") { return .Type3 }
     if std.bytes.eq(name, "Type1") || std.bytes.eq(name, "MMType1") ||
-       std.bytes.eq(name, "TrueType") || std.bytes.eq(name, "Type3") { return .Simple }
+       std.bytes.eq(name, "TrueType") { return .Simple }
     .Other
 }
 
@@ -195,10 +197,11 @@ priv fn register<I: visceral.resolver.Index>(file: [u8], index: I, obj: Object, 
     if fonts.ids.lookup(identity) is .Some(id) { return id }
     if fonts.entries.len() >= fonts.limits.fonts { fail .FontLimit }
     if field_name(file, index, obj, root, fonts.limits, "Type")? != .Font { fail .Malformed }
-    let composite = match field_name(file, index, obj, root, fonts.limits, "Subtype")? {
-        .Composite => true, .Simple => false, _ => fail .Unsupported,
+    let subtype = field_name(file, index, obj, root, fonts.limits, "Subtype")?
+    let composite = match subtype {
+        .Composite => true, .Simple | .Type3 => false, _ => fail .Unsupported,
     }
-    let info = Info { identity, composite, to_unicode: .None }
+    let info = Info { identity, composite, type3: subtype == .Type3, to_unicode: .None }
     let map: Option<visceral.tounicode.CMap> = .None
     if obj.entry("ToUnicode", root) is .Some(at) {
         let target = reference(obj.tree.nodes[at].value)?

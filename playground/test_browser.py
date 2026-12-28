@@ -1082,6 +1082,48 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(links).to_have_count(0)
 
+    def test_type3_marked_rendering_uses_the_selected_font(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "type3-marked").encode("ascii")
+        cmap = (b"begincmap 1 begincodespacerange <00><ff> endcodespacerange "
+                b"2 beginbfchar <41><0041> <42><0042> endbfchar endcmap")
+        latin = b"<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+        glyph_font = (b"<</Type/Font/Subtype/Type3/FontBBox[0 0 500 700]/FontMatrix[.001 0 0 .001 0 0]"
+                      b"/FirstChar 65/LastChar 66/Widths[500 500]/Encoding<</Type/Encoding/Differences[65/A/B]>>"
+                      b"/CharProcs<</A 7 0 R/B 7 0 R>>/Resources<<>>/ToUnicode 6 0 R>>")
+
+        def inspect(source, font, expected):
+            objects = identity_objects(source, cmap)
+            objects[2] = objects[2].replace(b"/F 5 0 R", b"/F 5 0 R/G" + latin)
+            objects[4] = font
+            objects.append(payload(b"500 0 d0 0 0 450 700 re f"))
+            self.open_for_inspection(classic_pdf(objects))
+            expect(self.get("#pageTextValue")).to_have_text(expected)
+            self.page.click("#pageTextSummary")
+
+        links = self.get("#pageTextLinks button")
+        actual = stream.replace(b"/ReversedChars BMC", b"/Span <</ActualText(X)>> BDC")
+        inspect(stream, glyph_font, "BADC")
+        expect(links).to_have_text([
+            "ToUnicode · Decoded [35, 39) → scalars [0, 2)",
+            "WinAnsi · Decoded [62, 66) → scalars [2, 4)",
+        ])
+        inspect(actual, glyph_font, "X")
+        expect(links).to_have_text([
+            "ActualText · Decoded [19, 22) → scalars [0, 1)",
+            "Covered by ActualText · Decoded [45, 49) → scalars [1, 1)",
+            "Covered by ActualText · Decoded [72, 76) → scalars [1, 1)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 45")
+        inspect(stream.replace(b"0 Tr ", b""), glyph_font, "BACD")
+        inspect(actual.replace(b"0 Tr ", b""), glyph_font, "XCD")
+        expect(links.last).to_have_text("WinAnsi · Decoded [67, 71) → scalars [1, 3)")
+        inspect(stream, latin, "ABDC")
+        inspect(actual, latin, "ABX")
+        expect(links.first).to_have_text("WinAnsi · Decoded [45, 49) → scalars [0, 2)")
+
     def test_reversed_chars_links_each_string_in_content_order(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

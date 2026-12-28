@@ -89,6 +89,10 @@ wrapper, decoded catalog tree and nested reference. Throughput counts all 111
 physical bytes once. The `hello-packed` document workload adds xref discovery,
 Flate decoding, page traversal and content operations.
 
+[`bench_type3_marked`](features/type3_marked.blood) extracts two shows in
+mode 7 from an open reader. It checks the font switch, original code bytes and
+`BACD` output. Throughput counts the decoded page source once.
+
 [`bench_marked_clipping`](features/marked_clipping.blood) extracts a page with
 two rendering modes under `ReversedChars`. It checks `ABDC`, the original code
 order and source links. Throughput counts 68 decoded stream bytes. Opening the

@@ -1,0 +1,20 @@
+namespace visceral.page_text_tests
+
+// Each nested save may change both font and mode. The restored selection
+// determines whether the ordinary mode-7 sibling is the only clip.
+test "Type 3 rendering restores generated font and mode stacks" (seed: u64, mut t: std.Tape) {
+    let mode = t.pick(8)
+    let depth = t.pick(5)
+    let name = if t.pick(2) == 0 { "F" } else { "Alias" }
+    let source = "/$name 9 Tf $mode Tr"
+    for _ in 0u64..depth {
+        let key = if t.pick(2) == 0 { "F" } else { "G" }
+        source.push(" q /$key 10 Tf ${t.pick(8)} Tr")
+    }
+    for _ in 0u64..depth { source.push(" Q") }
+    source.push(" /ReversedChars BMC BT (AB) Tj ET 7 Tr BT /G 9 Tf (CD) Tj ET EMC")
+    let .Ok(out) = type3_text(source, "8 0 R")? else { assert false; return }
+    let expected: Vec<u32> = if mode == 3 { [66, 65, 68, 67] } else { [66, 65, 67, 68] }
+    assert out.text.scalars == expected && std.bytes.eq(out.codes, b"ABCD")
+    assert out.fonts.len() == 2 && out.text.records[0].piece.font == 1 && out.text.records[2].piece.font == 2
+}

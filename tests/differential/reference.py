@@ -50,6 +50,9 @@ REQUIRED_CASES = {
     "tagged-page-text": ("14.9.4", (
         b"BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET"
     )),
+    "type3-marked": ("9.3.6", (
+        b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET EMC"
+    )),
     "marked-clipping": ("14.6.3", (
         b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
     )),
@@ -423,6 +426,25 @@ class ReferenceTests(unittest.TestCase):
                     else:
                         pieces.append(item)
         self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
+
+    def test_type3_marked(self):
+        # The two page programs differ only in F's resolved subtype. Both
+        # fonts have identity Unicode destinations for the shown codes.
+        for type3, expected in [(True, (b"BADC", b"X")), (False, (b"ABDC", b"ABX"))]:
+            mode = 0
+            shows = []
+            for op, args in instructions(REQUIRED_CASES["type3-marked"][1]):
+                if op == "Tf":
+                    font = args[0]
+                elif op == "Tr":
+                    mode = args[0]
+                elif op == "Tj":
+                    clip = mode == 7 and not (font == "/F" and type3)
+                    shows.append((clip, bytes.fromhex(args[0]["bytes"])))
+            self.assertEqual(shows, [(not type3, b"AB"), (False, b"CD")])
+            reverse = b"".join(data if clip else data[::-1] for clip, data in shows)
+            actual = b"".join(data for clip, data in shows if clip) + b"X"
+            self.assertEqual((reverse, actual), expected)
 
     def test_marked_clipping(self):
         # §14.6.3. Check authored glyphs and modes independently of Blood.

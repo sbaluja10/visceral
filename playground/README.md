@@ -222,6 +222,7 @@ Blood applies inline `ActualText` once per span and reads explicitly encoded
 Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverses
 codes within each member string and preserves the order of strings and replacements.
 In a mixed sequence, clipping-only text keeps its own links and ordinary mapping.
+Mode 7 preserves painted Type 3 text inside the mark. Only mode 3 makes it invisible.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 **Text sources** links up to
 128 groups to decoded bytes, with exclusive scalar ranges. Replacement strings

@@ -170,42 +170,55 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
     maps.fallback.push(move win)
 }
 
-// Release the parsed font category and name set before assembling runs.
-priv fn resolve_bindings(reader: visceral.reader.Reader, index: u64, ops: [visceral.pipeline.Instruction],
-        limit: u64, tagged: bool, mut maps: Maps, mut fonts: Vec<Font>) -> Vec<visceral.runs.Binding> fails { Error } {
-    let resources = FontResources {}
-    let names = Set.new<Vec<u8>>()
-    let bindings: Vec<visceral.runs.Binding> = []
-    for at in 0u64..ops.len() {
-        let op = ops[at]
-        if op.operator != .Tf { continue }
-        let .Name(key) = op.group.operands[0].value else { fail .Metadata(at) }
-        if names.contains(key) { continue }
-        if bindings.len() >= limit { fail .Runs(.{ at, reason: .BindingLimit }) }
-        let id = select_font(reader, index, key, at, tagged, mut resources, mut maps, mut fonts)?
-        names.insert(key.clone())
-        let encoding: visceral.runs.Encoding = if fonts[id - 1].info.composite { .IdentityH } else { .Simple }
-        bindings.push(.{ name: key.clone(), font: id, encoding })
-    }
-    bindings.sort_by({ a, b => std.bytes.cmp(a.name, b.name) })
-    move bindings
+// Resolve Tf once per decoded name. Keep the resolved identity for repeated
+// selections so clipping membership never needs to reload a font dictionary.
+priv struct Bindings {
+    resources: FontResources = .{},
+    names: Map<Vec<u8>, u64> = Map.new<Vec<u8>, u64>(),
+    entries: Vec<visceral.runs.Binding> = [],
+}
+
+priv fn bind_tf(reader: visceral.reader.Reader, index: u64, op: visceral.pipeline.Instruction, at: u64,
+        limit: u64, tagged: bool, mut table: Bindings, mut maps: Maps, mut fonts: Vec<Font>) -> bool fails { Error } {
+    let .Name(key) = op.group.operands[0].value else { fail .Metadata(at) }
+    if table.names.lookup(key) is .Some(id) { return fonts[id - 1].info.type3 }
+    if table.entries.len() >= limit { fail .Runs(.{ at, reason: .BindingLimit }) }
+    let id = select_font(reader, index, key, at, tagged, mut table.resources, mut maps, mut fonts)?
+    table.names.insert(key.clone(), id)
+    let info = fonts[id - 1].info
+    let encoding: visceral.runs.Encoding = if info.composite { .IdentityH } else { .Simple }
+    table.entries.push(.{ name: key.clone(), font: id, encoding })
+    info.type3
+}
+
+// Release the parsed font category and name table before assembling runs.
+priv fn sorted_bindings(move table: Bindings) -> Vec<visceral.runs.Binding> {
+    table.entries.sort_by({ a, b => std.bytes.cmp(a.name, b.name) })
+    move table.entries
 }
 
 priv fn read(reader: visceral.reader.Reader, index: u64, source: [u8], limits: Limits, tagged: bool) -> Output fails { Error } {
     if source.len() > limits.runs.source { fail .Runs(.{ at: 0, reason: .SourceLimit }) }
     let scratch = Vec.filled(source.len(), 0u8)
     let marks = Membership {}
-    let ops = if tagged {
-        marked_ops(source, limits, mut scratch, mut marks)?
-    } else {
-        match visceral.pipeline.decoded_with_profile(source, .Extended, mut scratch) {
-            .Err(e) => fail .Content(e),
-            .Ok(list) => move list,
-        }
-    }
     let maps = Maps { embedded: visceral.fonts.Fonts.new(limits.fonts.clone()) }
     let fonts: Vec<Font> = []
-    let bindings = resolve_bindings(reader, index, ops, limits.runs.bindings, tagged, mut maps, mut fonts)?
+    let table = Bindings {}
+    let ops = if tagged {
+        marked_ops(reader, index, source, limits, mut scratch, mut marks, mut table, mut maps, mut fonts)?
+    } else {
+        let list = match visceral.pipeline.decoded_with_profile(source, .Extended, mut scratch) {
+            .Err(e) => fail .Content(e),
+            .Ok(value) => move value,
+        }
+        for at in 0u64..list.len() {
+            if list[at].operator == .Tf {
+                let _ = bind_tf(reader, index, list[at], at, limits.runs.bindings, false, mut table, mut maps, mut fonts)?
+            }
+        }
+        move list
+    }
+    let bindings = sorted_bindings(move table)
     let run = match try visceral.runs.assemble(index, source, ops, bindings, limits.runs) {
         .Err(e) => fail .Runs(e),
         .Ok(value) => move value,

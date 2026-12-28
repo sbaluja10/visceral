@@ -167,15 +167,21 @@ priv fn read_reversed(split: u8, array: bool, cap: u64) -> Option<PageAnswer> {
 
 // Recover the two membership bits from actual covered records or original
 // code offsets. Check emitted scalars, source links and the replacement range.
-priv fn read_membership(left: u8, right: u8, replace: bool) -> Option<PageAnswer> {
+priv fn read_membership(left: u8, right: u8, replace: bool, type3: bool = false) -> Option<PageAnswer> {
     let begin = if replace { "/Span <</ActualText(X)>> BDC" } else { "/ReversedChars BMC" }
-    let source = "$begin BT /F 9 Tf $left Tr (AB) Tj ET $right Tr BT (CD) Tj ET EMC"
-    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
-    let .Ok(reader) = try visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{}) else { return .None }
+    let switch_font = if type3 { "/G 9 Tf " } else { "" }
+    let source = "$begin BT /F 9 Tf $left Tr (AB) Tj ET $right Tr BT ${switch_font}(CD) Tj ET EMC"
+    let latin = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let font = if type3 { "/F<</Type/Font/Subtype/Type3/ToUnicode 6 0 R>>/G$latin" } else { "/F$latin" }
+    let cmap = if type3 { "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfrange <41><42><0041> endbfrange endcmap" } else { "" }
+    let .Ok(reader) = try visceral.reader.open(visceral.page_text_cases.build(font, source, cmap), .{}) else { return .None }
     let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0, .{}) else { return .None }
     let .Ok(out) = page.extraction else { return .None }
     if !std.bytes.eq(page.decoded.bytes, source) || !std.bytes.eq(out.codes, b"ABCD") ||
-       out.fonts.len() != 1 || out.fonts[0].mapping != .WinAnsi || out.text.records.len() != 4 { return .None }
+       out.text.records.len() != 4 { return .None }
+    if type3 {
+        if out.fonts.len() != 2 || out.fonts[0].mapping != .ToUnicode || out.fonts[1].mapping != .WinAnsi { return .None }
+    } else if out.fonts.len() != 1 || out.fonts[0].mapping != .WinAnsi { return .None }
     let members: Vec<bool> = []
     let cursor = 0u64
     let covered = 0u64
@@ -192,8 +198,8 @@ priv fn read_membership(left: u8, right: u8, replace: bool) -> Option<PageAnswer
         for j in 0u64..2 {
             let r = out.text.records[first + j]
             let code = first + (if !replace && member { 1 - j } else { j })
-            let start = begin.len() + 17 + 19 * pair
-            if r.piece.run != pair || r.piece.object != pair || r.piece.page != 0 || r.piece.font != 1 ||
+            let start = begin.len() + 17 + (19 + switch_font.len()) * pair
+            if r.piece.run != pair || r.piece.object != pair || r.piece.page != 0 || r.piece.font != (if type3 { pair + 1 } else { 1 }) ||
                r.piece.source != .{ start, end: start + 4 } || r.piece.item != .Code(.{ start: code, end: code + 1 }) {
                 return .None
             }
@@ -225,12 +231,18 @@ pub struct PageTextReader {
     pub discard: bool = false,
     pub ignore_order: bool = false,
     pub cover_all: bool = false,
+    pub drop_type3: bool = false,
 }
 
 impl verify.Sut<Ready, ReadText> for PageTextReader {
     fn reset(mut sut: Self) { sut.output = .None }
     fn observe(_sut: Self) -> Ready { .{} }
     fn apply(mut sut: Self, action: ReadText) fails { verify.Refused } {
+        if action is .Type3(left, right, replace) {
+            sut.output = read_membership(left, right, replace, true)
+            if sut.drop_type3 && left == 7 && replace { sut.output = .Some(.Members(false, true)) }
+            return
+        }
         if action is .Clipping(left, right, replace) {
             sut.output = read_membership(left, right, replace)
             if sut.cover_all && replace { sut.output = .Some(.Members(true, true)) }
@@ -258,6 +270,7 @@ impl verify.Snapshot<Ready> for PageTextReader {
 }
 
 priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> bool {
+    if action is .Type3(left, right, _) { return sut.output == .Some(type3_answer(left, right)) }
     if action is .Clipping(left, right, _) { return sut.output == .Some(clip_answer(left, right)) }
     if action is .Reverse(split, _, cap) { return sut.output == .Some(reverse_answer(split, cap, false)) }
     if action is .Tagged(kind, shows, cap) { return sut.output == .Some(tagged_answer(kind, shows, cap, false)) }
@@ -280,7 +293,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 265
+            assert states == 1 && edges == 393
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -318,6 +331,15 @@ test "refinement page text" {
         if over is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("cover-excluded-clip")
             assert steps == [ReadText.Clipping(0, 7, true)] && stutters.len() == 0
+        } else { assert false }
+        let omit = PageTextReader { drop_type3: true }
+        let lost_type3 = spec.try_refine_out(graph.space, mut omit, .{ name: "drop-type3" },
+                                             { state: Ready => state }, matches_page_text)
+        witness("drop-type3", lost_type3)
+        verify.breaks("drop-type3", lost_type3, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost_type3 is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-type3")
+            assert steps == [ReadText.Type3(7, 0, true)] && stutters.len() == 0
         } else { assert false }
     }
 }
