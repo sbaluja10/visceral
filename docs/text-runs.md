@@ -4,6 +4,8 @@
 to [Unicode extraction](specification.md#unicode-extraction). Use one call for a whole page in a
 single resource context. ISO 32000-1 §§8.4.2, 8.4.4, 9.3 and 9.4 define the font state and showing
 operations. Simple fonts use single-byte codes under §9.6.
+For pages containing `Do`, use [page text extraction](page-text.md#executing-do).
+The standalone assembler lacks an XObject provider and rejects the call.
 
 1. Keep the decoded source buffer and its complete, ordered `visceral.pipeline.Instruction` sequence.
    For multiple content streams, use one logical buffer with all offsets relative to it.

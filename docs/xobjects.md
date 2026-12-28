@@ -19,6 +19,11 @@ resource dictionary replaces the inherited one in full. There is no ancestor
 search on a miss. Supply a descriptor from the same revision. This call does
 not repeat the walk to verify ancestry.
 
+[Page text extraction](page-text.md#executing-do) shares this lookup path
+and executes forms with their own resources. Its image path needs only
+stream identity, framing, subtype and dimensions. The descriptor API below
+also reads pixel metadata and single filter declarations.
+
 ## Result and limits
 
 `Descriptor.id` identifies the terminal stream, including through aliases.

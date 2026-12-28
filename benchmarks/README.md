@@ -83,6 +83,12 @@ remain independent.
 
 ## Workloads
 
+[`bench_form_text`](features/invocations.blood) opens a complete in-memory PDF,
+resolves an image and executes two calls to a form with a local font and a
+compressed child. It checks the six scalars, caller font restoration, five
+source occurrences and 116 decoded bytes. Throughput counts the encoded
+file once per iteration, including shared streams only once.
+
 [`bench_page_text`](features/page_text.blood) measures a complete in-memory file
 through selected-page Unicode. It copies and opens the two-page PDF, decodes
 the first page, resolves two inline fonts and switches back to the embedded

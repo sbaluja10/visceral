@@ -562,10 +562,10 @@ function showFile(decoded) {
   $("pageSources").replaceChildren();
   $("pageSources").hidden = !decoded || !page.sources.length;
   if (decoded) {
-    for (const { id, gen, from, to, start, end } of page.sources) {
+    for (const { id, gen, from, to, start, end, form } of page.sources) {
       const button = document.createElement("button");
       button.className = "quiet";
-      button.textContent = `${id} ${gen} R · Decoded [${start}, ${end}) → file [${from}, ${to})`;
+      button.textContent = `${form ? "Form " : ""}${id} ${gen} R · Decoded [${start}, ${end}) → file [${from}, ${to})`;
       button.onclick = () => {
         inspectedFile.rawOffset = from;
         showFile(false);

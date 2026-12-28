@@ -29,6 +29,7 @@
 | 7.7.2–3 [Page tree](page-tree.md) | [Ordered traversal, inherited attributes, contents and malformed graphs](../tests/specification/page_tree_tests.blood) | [Two leaves, branch overrides and defects](../tests/verification/page_tree_model_tests.blood) | [192 complete walks](../tests/verification/README.md#page-tree-refinement) |
 | 7.5.4–6 [Classic cross-reference sections](#classic-cross-reference-sections) | [Tables, tails, revisions, limits and errors](../tests/specification/xref_tests.blood) | [One-row sections](../tests/verification/xref_model_tests.blood) | [1,800 supplied-offset reads](../tests/verification/xref_refinement_tests.blood) |
 | 7.8.3, 8.8–10 [Named XObjects](xobjects.md) | [Page scopes, metadata, spans and limits](../tests/specification/xobject_tests.blood) | [Two scopes with seven binding cases](../tests/verification/xobject_model_tests.blood) | [84 indexed calls](../tests/verification/README.md#named-xobject-refinement) |
+| 7.8.3, 8.2, 8.8–10 [Execute Do](page-text.md#executing-do) | [Image, repeated forms, scopes, cycles and limits](../tests/specification/invocation_tests.blood) | [Seven targets, repeats and call budgets](../tests/verification/invocation_model_tests.blood) | [70 full selections](../tests/verification/README.md#form-invocation-refinement) |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
@@ -179,10 +180,10 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [26 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [27 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
-  Unsupported words such as `gs` and `Do` fail explicitly. There is no compatibility handling, text
+  Unsupported words such as `gs` and `BI` fail explicitly. There is no compatibility handling, text
   layout, character mapping, resource lookup, stream concatenation, object or page resolution here.
 
 In the original, redistributable [`pipeline-extended` example](../tests/specification/content.json),
@@ -396,6 +397,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | --- | --- | --- |
 | `q` / `Q` | None | Outside text, save / restore |
 | `cm` | Six numbers | Outside text |
+| `Do` | Name | Outside text, Extended only |
 | `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
 | `ri` | Name | Either |
 | `BT` / `ET` | None | Outside / inside text |
@@ -408,7 +410,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `"` | Number, Number, Bytes | Inside text with a selected font |
 | `TJ` | TextArray | Inside text with a selected font |
 
-ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 105–109 govern these signatures. The assembler rereads
+ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 87, 105–109 govern these signatures. The assembler rereads
 only constrained numeric parameters with the [exact number reader](#numeric-objects). It requires
 integer `J` and `j` in 0–2, integer `Tr` in 0–7, nonnegative `w` and `i` in 0–100 inclusive. This
 strict input policy rejects out-of-range values before rendering and sets a local minimum of 1 for
@@ -424,7 +426,7 @@ context and stack failures. At the end of all fragments require `complete(state)
 succeeds. Pending operands, open text or unmatched saves fail.
 
 Every other spelling returns `Unsupported`, including dash arrays (`d`), external graphics state
-(`gs`, which can change the font), path, colour, image, XObject, marked-content and compatibility
+(`gs`, which can change the font), path, colour, inline image, marked-content and compatibility
 operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
 Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
 operators, errors and `Three` through `Six` variants. Only `Three` and `Six` of those can be emitted.
@@ -723,7 +725,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 35 streams, including one decoded ToUnicode CMap. Thirty-three agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 36 streams, including one decoded ToUnicode CMap. Thirty-four agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

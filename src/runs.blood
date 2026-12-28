@@ -85,7 +85,7 @@ priv struct Showing { page: u64, font: u64, at: u64 }
 
 priv fn emit(mut out: Runs, show: Showing, span: visceral.pipeline.Span, item: visceral.extraction.Item,
              limit: Limits) fails { Error } {
-    if out.pieces.len() == limit.pieces { fail Error { at: show.at, reason: .PieceLimit } }
+    if out.pieces.len() >= limit.pieces { fail Error { at: show.at, reason: .PieceLimit } }
     out.pieces.push(.{ page: show.page, object: out.objects - 1, run: out.runs, font: show.font,
                        source: .{ start: span.start, end: span.end }, item })
 }
@@ -95,7 +95,9 @@ priv fn string(mut out: Runs, show: Showing, span: visceral.pipeline.Span, bytes
     // The typed pipeline has already consumed escapes and hex whitespace.
     let width = span.end - span.start
     if width < 2 || bytes.len() > width - 2 { fail Error { at: show.at, reason: .InvalidSpan } }
-    if bytes.len() > limit.bytes - out.bytes.len() { fail Error { at: show.at, reason: .ByteLimit } }
+    if out.bytes.len() > limit.bytes || bytes.len() > limit.bytes - out.bytes.len() {
+        fail Error { at: show.at, reason: .ByteLimit }
+    }
     if bytes.is_empty() { emit(mut out, show, span, .EmptyString, limit)? }
     for byte in bytes {
         let start = out.bytes.len()
@@ -106,6 +108,7 @@ priv fn string(mut out: Runs, show: Showing, span: visceral.pipeline.Span, bytes
 
 priv fn display(mut out: Runs, show: Showing, operand: visceral.pipeline.Operand, limit: Limits) fails { Error } {
     let span = operand.source
+    if span.start >= span.end { fail Error { at: show.at, reason: .InvalidSpan } }
     match operand.value {
         .Bytes(bytes) => string(mut out, show, span, bytes, limit)?,
         .TextArray(elements) => {
@@ -127,6 +130,42 @@ priv fn display(mut out: Runs, show: Showing, operand: visceral.pipeline.Operand
     }
 }
 
+/// One content context. Copy the selected font into a form, but keep
+/// its graphics saves separate. All contexts append to the same Runs.
+pub struct Cursor {
+    pub selected: Option<u64> = .None,
+    priv saved: Vec<Option<u64>> = [],
+}
+
+pub fn Cursor.new(selected: Option<u64> = .None) -> Cursor { .{ selected } }
+
+/// Supply a validated instruction and the resolved font ID for Tf only.
+/// A resource-aware caller must execute Do before continuing the caller.
+pub fn Cursor.apply(mut cursor: Cursor, page: u64, at: u64, op: visceral.pipeline.Instruction,
+                    font: Option<u64>, mut out: Runs, limit: Limits) fails { Error } {
+    match op.operator {
+        .BT => out.objects = out.objects + 1,
+        .Tf => {
+            if font.is_none() { fail Error { at, reason: .UnknownFont } }
+            cursor.selected = font
+        },
+        .Save => cursor.saved.push(cursor.selected),
+        .Restore => {
+            let .Ok(previous) = try cursor.saved.pop() else { fail Error { at, reason: .Operator(.Underflow) } }
+            cursor.selected = previous
+        },
+        .Tj | .TJ | .Quote | .DoubleQuote => {
+            let .Some(selected) = cursor.selected else { fail Error { at, reason: .Operator(.MissingFont) } }
+            let args = op.group.operands
+            if args.is_empty() || out.objects == 0 { fail Error { at, reason: .Operator(.Operands) } }
+            display(mut out, .{ page, font: selected, at }, args[args.len() - 1], limit)?
+            out.runs = out.runs + 1
+        },
+        .Do => fail Error { at, reason: .Operator(.Unsupported) },
+        _ => {},
+    }
+}
+
 /// ISO 32000-1 §§8.4, 9.3–4, 9.6. Assemble one complete logical page.
 /// Object and showing-instruction IDs count from zero across the page.
 /// Fail atomically at an instruction index (len for incomplete input).
@@ -141,33 +180,19 @@ pub fn assemble(page: u64, source: [u8], instructions: [visceral.pipeline.Instru
         }
     }
     let state = visceral.instructions.State {}
-    let selected: Option<u64> = .None
-    let saved: Vec<Option<u64>> = []
+    let cursor = Cursor {}
     let out = Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
     let end = 0u64
     for at in 0u64..instructions.len() {
         let op = instructions[at]
         validate(mut state, source, op, end, at)?
         end = op.group.word.end
-        let args = op.group.operands
-        match op.operator {
-            .BT => out.objects = out.objects + 1,
-            .Tf => {
-                let .Name(name) = args[0].value else { fail Error { at, reason: .Operator(.Operands) } }
-                selected = .Some(select_font(name, bindings, at)?)
-            },
-            .Save => saved.push(selected),
-            .Restore => {
-                let .Ok(font) = try saved.pop() else { fail Error { at, reason: .Operator(.Underflow) } }
-                selected = font
-            },
-            .Tj | .TJ | .Quote | .DoubleQuote => {
-                let .Some(font) = selected else { fail Error { at, reason: .Operator(.MissingFont) } }
-                display(mut out, .{ page, font, at }, args[args.len() - 1], limit)?
-                out.runs = out.runs + 1
-            },
-            _ => {},
+        let font: Option<u64> = .None
+        if op.operator == .Tf {
+            let .Name(name) = op.group.operands[0].value else { fail Error { at, reason: .Operator(.Operands) } }
+            font = .Some(select_font(name, bindings, at)?)
         }
+        cursor.apply(page, at, op, font, mut out, limit)?
     }
     if !visceral.instructions.complete(state) { fail Error { at: instructions.len(), reason: .Incomplete } }
     out

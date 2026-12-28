@@ -72,6 +72,7 @@ def workloads(root):
             (b"visceral.xobject_example.", "tests/integration/xobject_pages.blood"),
             (b"xobjects.pdf", "fixtures/synthetic/xobjects.pdf"),
             (b"visceral.samples.", "fixtures/synthetic/streams.blood"),
+            (b"visceral.invocations.", "fixtures/synthetic/invocations.blood"),
             (b"visceral.page_text_cases.", "fixtures/synthetic/page_text.blood"),
             (b"visceral.page_text_cases.", "fixtures/synthetic/reader.blood"),
             (b"visceral.reader_cases.", "fixtures/synthetic/reader.blood"),

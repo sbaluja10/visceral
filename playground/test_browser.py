@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import zlib
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -27,6 +28,10 @@ def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=
     if extra_pages:
         objects[1] = b"<</Type/Pages/Count 3/Kids[3 0 R 8 0 R 7 0 R]/Resources<<>>/MediaBox[0 0 50 60]>>"
         objects.extend([b"<</Type/Page/Parent 2 0 R/Contents 5 0 R>>", b"<</Type/Page/Parent 2 0 R>>"])
+    return classic_pdf(objects)
+
+
+def classic_pdf(objects):
     size = len(objects) + 1
     pdf = b"%PDF-1.7\n"
     xref = b"xref\n0 %d\n0000000000 65535 f \n" % size
@@ -724,6 +729,46 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#pageTextValue")).to_be_empty()
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
+
+    def test_page_text_links_repeated_forms_without_joining_their_tokens(self):
+        def stream(fields, data):
+            return (b"<<" + fields + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream")
+
+        # Original one-page PDF. The page invokes an image and the same
+        # outer form twice. The inner form inherits its selected font.
+        source = b"/I Do /X Do /X Do"
+        outer = b"/F 9 Tf /Y Do"
+        inner = zlib.compress(b"BT(A)Tj ET")
+        objects = [
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R/Resources<</XObject<</I 5 0 R/X 6 0 R>>>>>>",
+            stream(b"", source),
+            stream(b"/Subtype/Image/Width 1/Height 1/ImageMask true", b"x"),
+            stream(b"/Subtype/Form/BBox[0 0 1 1]/Resources<</XObject<</Y 7 0 R>>"
+                   b"/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>", outer),
+            stream(b"/Subtype/Form/BBox[0 0 1 1]/Resources<<>>/Filter/FlateDecode", inner),
+        ]
+        raw = classic_pdf(objects)
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("AA")
+        expect(self.get("#contentTokens button")).to_have_count(6)
+        expect(self.get("#pageSources button")).to_have_count(5)
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button").last
+        start = len(source) + 2 * len(outer) + 10
+        expect(link).to_contain_text(f"Decoded [{start + 2}, {start + 5})")
+        link.click()
+        expect(self.get("#position")).to_have_text(f"Byte {start + 2}")
+        expect(self.get("#glyph")).to_have_text("(")
+        form = self.get("#pageSources button").last
+        expect(form).to_contain_text(f"Form 7 0 R · Decoded [{start}, {start + 10})")
+        form.click()
+        expect(self.get("#position")).to_have_text(f"Byte {raw.index(inner)}")
+        self.open_for_inspection(raw.replace(b"/Y 7 0 R", b"/Y 6 0 R"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Recursive form XObject")
+        expect(self.get("#pageTextValue")).to_be_empty()
 
     def test_page_text_uses_each_pages_resources_for_a_shared_stream(self):
         # Same incremental update as the independent page font reference.

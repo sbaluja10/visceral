@@ -79,7 +79,9 @@ priv fn reference(value: visceral.objects.Value) -> visceral.resolver.Reference 
 }
 
 priv fn dictionary(obj: Object) fails { Error } {
-    if obj.tree.stream.is_some() || obj.tree.nodes[obj.at].value != .Dictionary { fail .Malformed }
+    // An inline dictionary may live inside a form stream. A stream
+    // itself can never be a font, resource or category dictionary.
+    if (obj.at == 0 && obj.tree.stream.is_some()) || obj.tree.nodes[obj.at].value != .Dictionary { fail .Malformed }
 }
 
 @derive(Copy, Eq)
@@ -134,12 +136,11 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
         -> u64 fails { Error } {
     let owner = match resources.value { .Inline => resources.owner, .Dictionary(id) => id }
     let obj = fetch(file, index, owner.reference(), fonts.limits)?
-    dictionary(obj)?
     if resources.value == .Inline {
         let .Some(at) = obj.entry("Resources") else { fail .Malformed }
         obj.at = at
-        dictionary(obj)?
     }
+    dictionary(obj)?
     // At most two dictionary edges after /Resources. Check both ancestors
     // across calls in addition to follow's own alias and /Length path.
     let root = obj.id

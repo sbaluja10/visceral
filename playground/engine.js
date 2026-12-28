@@ -126,6 +126,8 @@ function inspectedText(words, length) {
       "Unsupported or unverified font encoding.", "Missing font resource.",
       "Page exceeds a text extraction limit.", "Couldn’t load this font or its ToUnicode map.",
       "Couldn’t assemble or map the text.",
+      "Recursive form XObject.", "Missing, malformed or unsupported XObject.",
+      "Couldn’t decode a form XObject.",
     ][status];
     if (!message) throw Error("Invalid page text status.");
     return { message };
@@ -159,7 +161,7 @@ function inspectedText(words, length) {
 }
 
 function inspectPageBytes(raw, index) {
-  const header = 5 + 6 * 64, words = header + 3 + 32768 + 4 * 16384, capacity = 1024 * 1024;
+  const header = 5 + 6 * 64 + 1, words = header + 3 + 32768 + 4 * 16384, capacity = 1024 * 1024;
   const size = words * 4 + capacity + raw.length;
   const p = api.blood_alloc(size, 16) >>> 0;
   if (!p) throw Error("Cannot allocate the page reader.");
@@ -181,20 +183,24 @@ function inspectPageBytes(raw, index) {
       ][status];
       return { count, note: note || "Cannot read the page." };
     }
-    if (index >= count || !object || length > capacity || parts > 64) throw Error("Invalid page metadata.");
+    const contents = info[header - 1];
+    if (index >= count || !object || length > capacity || parts > 64 || contents > parts)
+      throw Error("Invalid page metadata.");
     const sources = [];
     let cursor = 0;
     for (let i = 0; i < parts; i++) {
       const [id, gen, from, to, start, end] = info.subarray(5 + 6 * i, 11 + 6 * i);
       if (!id || from > to || to > raw.length || start !== cursor || start > end || end > length)
         throw Error("Invalid stream range.");
-      sources.push({ id, gen, from, to, start, end });
+      sources.push({ id, gen, from, to, start, end, form: i >= contents });
       cursor = end;
     }
     if (cursor !== length) throw Error("Incomplete stream ranges.");
     const bytes = new Uint8Array(api.memory.buffer, output, length).slice();
     const text = inspectedText(info.subarray(header), length);
-    return { count, object, generation, sources, bytes, text, preview: tokenPreview(bytes) };
+    // Each form has an independent EOF. Only /Contents is one token stream.
+    const end = contents ? sources[contents - 1].end : 0;
+    return { count, object, generation, sources, bytes, text, preview: tokenPreview(bytes.subarray(0, end)) };
   } finally { api.blood_free(p, size); }
 }
 

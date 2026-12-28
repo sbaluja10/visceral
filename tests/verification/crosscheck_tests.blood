@@ -51,6 +51,8 @@ test "independent graph traversal" {
             { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
         export_graph<CatalogModel, CatalogState, CatalogAction>("page-objects", CatalogModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<InvocationModel, CallState, Call>("invocation", InvocationModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTextModel, PageTransaction, ReadText>("page-text", PageTextModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<FileModel, FileState, SelectAction>("file-reader", FileModel {},

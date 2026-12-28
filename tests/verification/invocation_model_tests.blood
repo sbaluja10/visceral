@@ -1,0 +1,101 @@
+namespace visceral.proofs
+
+// §§7.8.3, 8.8–10. A page selects a font and invokes a name once or
+// twice before showing D. Each invocation costs one local unit, even
+// for an opaque image or an attempted recursive invocation.
+@derive(Copy, Eq, Hash, Show)
+pub enum Target { Image, Nested, Shadow, Cycle, Missing, Unknown, BadBody }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Call { Invoke(Target, u64, u64), Idle }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum ResultOfCall { Text(u64, u64, bool), Limit, Cycle, Missing, Unknown, BadBody }
+
+@derive(Copy, Eq, Hash)
+pub enum CallState { Ready, Done(Call, ResultOfCall) }
+
+@derive(Copy)
+pub struct InvocationModel { pub suppress_repeat: bool = false }
+
+priv fn call_actions(mut out: Vec<Call>) {
+    for target in [Target.Image, .Nested, .Shadow, .Cycle, .Missing, .Unknown, .BadBody] {
+        for times in 1u64..3 {
+            for budget in 0u64..5 { out.push(.Invoke(target, times, budget)) }
+        }
+    }
+}
+
+// Count B and C shows and observe whether D uses the page font. A nested
+// form shows B then calls Y. Y shows C unless shadowed by a local image.
+priv fn calls(target: Target, times: u64, budget: u64, once: bool) -> ResultOfCall {
+    let left = budget
+    let b = 0u64
+    let c = 0u64
+    for i in 0u64..times {
+        if left == 0 { return .Limit }
+        left = left - 1
+        match target {
+            .Image => continue,
+            .Missing => return .Missing,
+            .Unknown => return .Unknown,
+            .BadBody => return .BadBody,
+            _ => {},
+        }
+        if left == 0 { return .Limit }
+        left = left - 1
+        if target == .Cycle { return .Cycle }
+        if once && i > 0 { continue }
+        b = b + 1
+        if target == .Nested { c = c + 1 }
+    }
+    .Text(b, c, true)
+}
+
+impl verify.Model<CallState, Call> for InvocationModel {
+    fn init(_m: Self, mut out: Vec<CallState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: CallState, mut out: Vec<Call>) {
+        if s == .Ready { call_actions(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: CallState, a: Call) -> Option<CallState> {
+        if a is .Invoke(target, times, budget) {
+            return .Some(.Done(a, calls(target, times, budget, m.suppress_repeat)))
+        }
+        .Some(s)
+    }
+    fn check(_m: Self, s: CallState, mut broken: Vec<verify.FailureId>) {
+        let .Done(.Invoke(target, times, budget), value) = s else { return }
+        let cost = match target {
+            .Image => times, .Nested | .Shadow => 2 * times, .Cycle => 2, _ => 1,
+        }
+        obligation((value == .Limit) == (budget < cost), "call-budget", mut broken)
+        if budget < cost { return }
+        let expected: ResultOfCall = match target {
+            .Image => .Text(0, 0, true), .Nested => .Text(times, times, true), .Shadow => .Text(times, 0, true),
+            .Cycle => .Cycle, .Missing => .Missing, .Unknown => .Unknown, .BadBody => .BadBody,
+        }
+        obligation(value == expected, "invoke-each-occurrence", mut broken)
+    }
+}
+
+impl verify.Temporal<CallState, Call, Goal, Law> for InvocationModel {
+    fn holds(_m: Self, _p: Goal, s: CallState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model form invocation" {
+    provide { std.sys.Host } {
+        verify_model<InvocationModel, CallState, Call>("invocation", InvocationModel {})
+        let spec = verify.spec<InvocationModel, CallState, Call>(InvocationModel { suppress_repeat: true })
+        let bad = spec.try_explore(name: "suppress-repeat", deadlock: true, max_states: .Some(50000))
+        witness("suppress-repeat", bad.verdict)
+        verify.breaks("suppress-repeat", bad.verdict, op: .Some("invoke-each-occurrence"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("suppress-repeat")
+            assert steps == [Call.Invoke(.Nested, 2, 4)]
+        } else { assert false }
+    }
+}

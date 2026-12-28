@@ -72,6 +72,7 @@ REQUIRED_CASES = {
     "saved-parameters": ("9.3.1", b"q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q"),
     "hello": ("7.8.2", HELLO),
     "named-xobject": ("8.8", b"/Tile Do"),
+    "invoke-form": ("8.10", b"BT/F 9 Tf(A)Tj ET /I Do /#58 Do /X Do BT(D)Tj ET"),
 }
 
 # §7.3.4.2 maps an unescaped CRLF to one LF. Preserve both observations
@@ -500,6 +501,28 @@ class ReferenceTests(unittest.TestCase):
         self.assertTrue(reader.xref_free_entry[1][6])
         # pypdf keeps historical generations. Visceral exposes only current rows.
         self.assertEqual(reader.xref[0][6], 624)
+
+    def test_invocation_order(self):
+        # §§8.8–10. Read raw strings with pypdf, including the compressed
+        # inner stream. No font or layout heuristics enter this comparison.
+        form = read_object(BytesIO(
+            b"<</Subtype/Form/BBox[0 0 1 1]/Filter/FlateDecode/Length 18>>stream\n"
+            + bytes.fromhex("789c730ad170d60cc952700d01000e2702a2") + b"\nendstream"
+        ), PdfReader(PDFS / "xobjects.pdf", strict=True))
+        self.assertEqual(form.get_data(), b"BT(C)Tj ET")
+        child = b"/F 8 Tf BT(B)Tj ET /Y Do"
+
+        def codes(data, names):
+            for op, args in instructions(data):
+                if op == "Tj":
+                    yield bytes.fromhex(args[0]["bytes"])
+                if op == "Do":
+                    target = names[args[0]]
+                    if target is not None:
+                        yield from codes(*target)
+
+        names = {"/I": None, "/X": (child, {"/Y": (form.get_data(), {})})}
+        self.assertEqual(b"".join(codes(REQUIRED_CASES["invoke-form"][1], names)), b"ABCBCD")
 
     def test_xobject_empty_filters_and_device_spaces(self):
         reader = PdfReader(PDFS / "xobjects.pdf", strict=True)

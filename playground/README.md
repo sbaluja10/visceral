@@ -186,10 +186,14 @@ bytes in the original file. **Back to raw file** restores the previous raw posit
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
 
 **Unicode in content order** shows [Blood page text](../docs/page-text.md).
+Form XObjects run in invocation order. Each **Form** source links the decoded
+bytes of that call to its encoded stream, including repeated calls. The token
+preview covers the original page contents only. Images contribute no text.
 **Text sources** links the first 128 groups of like outcomes within source strings
 to decoded bytes, with exclusive scalar ranges. Missing or unmapped codes are
 counted and omitted. Unsupported instructions, fonts and metadata leave the
-decoded bytes available. The text step allows 64 KiB of decoded instructions,
+decoded bytes available. The text step allows 1,024 XObject calls, 32 nested
+forms, 64 KiB of decoded instructions including repeated forms,
 64 font names and fonts, 1 MiB of aggregate decoded maps, 16,384 code bytes
 and pieces, and 32,768 scalars. The worker converts the validated scalar values
 to a browser string. It performs no PDF font decoding in JavaScript.

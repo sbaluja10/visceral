@@ -66,14 +66,20 @@ priv fn device(name: [u8]) -> ColorSpace fails { Error } {
     fail .Unsupported
 }
 
-// §8.9.5, Table 89. Check dictionary metadata without multiplying the
-// dimensions, allocating sample storage or following an ICC profile.
-priv fn image<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
-        filter: Filter, mut budget: Limits) -> Image fails { Error } {
+// §8.9.5, Table 89. Even opaque images require positive dimensions.
+priv fn dimensions<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
+        mut budget: Limits) -> (u64, u64) fails { Error } {
     let .Some(w) = entry(file, index, obj, 0, b"Width", mut budget)? else { fail .Malformed }
     let width = positive(w, obj)?
     let .Some(h) = entry(file, index, obj, 0, b"Height", mut budget)? else { fail .Malformed }
     let height = positive(h, obj)?
+    (width, height)
+}
+
+// Check pixel metadata without allocating samples or following a profile.
+priv fn image<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
+        filter: Filter, mut budget: Limits) -> Image fails { Error } {
+    let (width, height) = dimensions(file, index, obj, mut budget)?
     let stencil = false
     if entry(file, index, obj, 0, b"ImageMask", mut budget)? is .Some(mask) {
         let .Boolean(flag) = body(mask, obj).nodes[mask.at].value else { fail .Malformed }

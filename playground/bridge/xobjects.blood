@@ -1,7 +1,7 @@
 namespace visceral.playground
 
 // Fixed ASCII example. The decoded name occupies [396,400). Pass it
-// straight to the resolver without adding Do to the instruction parser.
+// straight to the descriptor reader for this metadata-only example.
 @export("xobject")
 pub fn xobject(input: [u8], page: u32, mut out: [u32]) -> u32 {
     if input.len() != 998 || page >= 3 || out.len() < 12 { return 0 }

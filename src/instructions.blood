@@ -42,7 +42,7 @@ pub struct State {
 @derive(Copy, Eq, Show)
 pub enum Operator {
     BT, ET, Tf, Td, Tj, TJ,
-    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent,
+    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, Do,
     Tc, Tw, Tz, TL, Tr, Ts, TD, Tm, NextLine, Quote, DoubleQuote,
 }
 
@@ -70,6 +70,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
     match (word[0], word[1]) {
         ('B', 'T') => .BT, ('E', 'T') => .ET,
         ('c', 'm') => .Concat, ('r', 'i') => .Intent,
+        ('D', 'o') => .Do,
         ('T', 'f') => .Tf, ('T', 'd') => .Td,
         ('T', 'j') => .Tj, ('T', 'J') => .TJ,
         ('T', 'c') => .Tc, ('T', 'w') => .Tw, ('T', 'z') => .Tz,
@@ -86,7 +87,7 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
         .One(a) => match op {
             .Tj | .Quote => a.kind == .Bytes,
             .TJ => a.kind == .TextArray,
-            .Intent => a.kind == .Name,
+            .Intent | .Do => a.kind == .Name,
             .Tc | .Tw | .Tz | .TL | .Tr | .Ts | .Width | .Cap | .Join | .Miter | .Flatness =>
                 a.kind == .Number,
             _ => false,
@@ -208,7 +209,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
             if state.in_text { fail .TextScope }
             state.in_text = true
         },
-        .Concat => if state.in_text { fail .TextScope },
+        .Concat | .Do => if state.in_text { fail .TextScope },
         .ET | .Td | .TD | .Tm | .NextLine => {
             if !state.in_text { fail .TextScope }
             if op == .ET { state.in_text = false }
