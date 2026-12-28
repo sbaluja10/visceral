@@ -207,13 +207,15 @@ Blood, the page and its object identity. Select a stream range to visit its enco
 bytes in the original file. **Back to raw file** restores the previous raw position.
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
 
-**Unicode in content order** shows [Blood page text](../docs/page-text.md).
-**Text sources** links the first 128 groups of like outcomes within source strings
-to decoded bytes, with exclusive scalar ranges. Missing or unmapped codes are
-counted and omitted. Unsupported instructions, fonts and metadata leave the
+**Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
+Blood applies inline `ActualText` once per span and reads explicitly encoded
+Identity-H fonts with embedded ToUnicode maps. **Text sources** links up to
+128 groups to decoded bytes, with exclusive scalar ranges. Replacement strings
+and covered codes get priority. The links stay in content order. Missing or
+unmapped codes are counted and omitted. Unsupported instructions, fonts and metadata leave the
 decoded bytes available. The text step allows 64 KiB of decoded instructions,
 64 font names and fonts, 1 MiB of aggregate decoded maps, 16,384 code bytes
-and pieces, and 32,768 scalars. The worker converts the validated scalar values
+and pieces, 4,096 replacements and 32,768 scalars. The worker converts the validated scalar values
 to a browser string. It performs no PDF font decoding in JavaScript.
 
 Each selection has five seconds. Replacing the file, clearing it or leaving the explorer

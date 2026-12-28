@@ -89,6 +89,12 @@ wrapper, decoded catalog tree and nested reference. Throughput counts all 111
 physical bytes once. The `hello-packed` document workload adds xref discovery,
 Flate decoding, page traversal and content operations.
 
+[`bench_tagged_page_text`](features/tagged_page_text.blood) copies and opens
+an in-memory file, resolves a Type 0 Identity-H font, maps the page and
+checks one replacement spanning two shows. It checks `AfiA`, four records,
+eight code bytes and the covered range. Throughput counts the entire encoded
+file once. The whole-document operations stage ends before Unicode extraction.
+
 [`bench_page_text`](features/page_text.blood) measures a complete in-memory file
 through selected-page Unicode. It copies and opens the two-page PDF, decodes
 the first page, resolves two inline fonts and switches back to the embedded

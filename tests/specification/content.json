@@ -65,6 +65,17 @@
     ]
   },
   {
+    "id": "tagged-page-text",
+    "clause": "14.9.4",
+    "stream": "BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0021"}]],
+      ["BDC", ["/Span", {"/ActualText": {"bytes": "feff00660069"}}]],
+      ["Tj", [{"bytes": "0022"}]], ["Tj", [{"bytes": "0021"}]], ["EMC", []],
+      ["Tj", [{"bytes": "0021"}]], ["ET", []]
+    ]
+  },
+  {
     "id": "operator-in-string",
     "clause": "7.3.4.2",
     "stream": "(ET) Tj",

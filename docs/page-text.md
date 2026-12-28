@@ -4,9 +4,8 @@ Open a supported PDF once with the [file reader](file-reader.md). Give
 [page_text.extract](../src/page_text.blood) that reader, a zero-based page index and
 limits. It decodes the selected page once, in stream order, and reads its entire
 [Extended instruction sequence](specification.md#content-pipeline). Paths and device colours
-are validated without painting. For [marked content](specification.md#marked-content),
-use `visceral.marked.next` on the decoded bytes. Page text extraction does not apply
-`ActualText` substitutions or accept marked boundaries.
+are validated without painting. For [marked content](specification.md#marked-content)
+and Identity-H, use [`extract_tagged`](#tagged-page-text) with the same arguments.
 
 ```blood
 let reader = visceral.reader.open(move file, .{})?
@@ -48,8 +47,9 @@ Under ISO 32000-1:2008 §§7.8.3, 9.3–4 and 9.6, each distinct decoded `Tf` na
 resolves in the selected page's resources, including inheritance. Only referenced
 fonts are loaded. Names are sorted for run assembly. Aliases share a font ID.
 Repeated names reuse the same binding. The assembler restores the selected font
-across graphics saves and restores. Composite fonts are rejected because they
-require a separate code segmentation policy.
+across graphics saves and restores. A named graphics state (`gs`) may change the
+font. Showing text then requires another `Tf` or a restore of a known selection.
+The ordinary `extract` entry point rejects composite fonts and marked boundaries.
 
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
    This includes codes with no mapping. Invalid declared maps fail the selection's
@@ -66,6 +66,52 @@ require a separate code segmentation policy.
    requires direct metadata fields inside those dictionaries and direct font
    subtype and base names for fallback. Unsupported metadata fails explicitly.
 
+## Tagged page text
+
+[`visceral.page_text.extract_tagged(reader, index, limits)`](../src/tagged_page_text.blood)
+consumes [marked events](specification.md#marked-content) through EOF and sends every
+ordinary instruction to the same [run assembler](text-runs.md). A mark cannot interrupt
+a path or cross a text object boundary. All font, string and graphics checks still
+apply inside replacement text.
+
+For a Type 0 font this call requires an embedded ToUnicode map and an explicit
+`/Encoding /Identity-H` on the resolved dictionary. The name may be indirect.
+Each decoded showing string must contain complete two-byte codes (§9.7.5.2).
+Pairs cannot cross strings in a `TJ` array. Unicode comes from ToUnicode, including
+its usual unmapped and out-of-codespace outcomes. Other composite encodings fail.
+
+A `/Span` with inline `/ActualText` emits its text once (§14.9.4). This includes
+graphic-only scopes. An empty value suppresses the covered text. Adjacent
+replacements concatenate directly. The [text string decoder](../src/actual_text.blood)
+uses UTF-16BE after an initial `FE FF`, including surrogate pairs, and PDFDocEncoding
+otherwise (§7.9.2.2, Table D.2). Undefined bytes, malformed UTF-16, Unicode language
+escapes, named property lists, other tags with `ActualText` and nested replacements
+fail explicitly. Ordinary marks can nest. The call does not traverse structure trees.
+
+Use `out.text.scalars` for the complete result. Each `out.replacements` entry links
+three half-open ranges in content order.
+
+| Field | Range |
+| --- | --- |
+| `source` | Original value including delimiters in `page.decoded.bytes` |
+| `records` | Covered entries in `out.text.records`, possibly empty |
+| `scalars` | Replacement in `out.text.scalars`, possibly empty |
+
+Covered codes retain their original font, code bytes, source, object and run.
+Their outcome is `Covered`, with an empty scalar range at the end of the
+replacement. Adjustments and empty strings retain their outcomes. The scalar
+limit counts only emitted text. Marked and replacement errors carry decoded byte
+offsets. Instruction indices count ordinary events. Extraction errors keep their
+original piece indices.
+
+The [original example](../fixtures/synthetic/tagged_page_text.blood) is
+redistributable. At EOF (byte 95), `00 21 00 22 00 21 00 21` yields `AfiA`.
+The string at [39,53) supplies `fe ff 00 66 00 69` and covers records [1,3).
+The [reference](../tests/differential/reference.py) checks the raw fragment against
+pypdf. [Parser tests](../tests/specification/tagged_page_text_tests.blood)
+and [generated scopes](../tests/fuzz/tagged_page_text_tests.blood) check output,
+provenance and rejection.
+
 ## Local limits and checks
 
 The reader's decoding limits apply first. Before allocating pipeline scratch the
@@ -75,7 +121,10 @@ names, 262,144 decoded code bytes and 262,144 pieces. Unicode output defaults to
 1,048,576 scalars. `limits.fonts` bounds unique fonts, object loads, individual
 map streams and their combined decoded size. Each distinct fallback font reloads
 its owner once by terminal identity and dictionary offset, with at most two more
-bounded lookups for the descriptor and encoding. Each call starts fresh.
+bounded lookups for the descriptor and encoding. Each Type 0 font reloads its
+owner and may follow an encoding reference. Tagged extraction defaults to
+64 nested marks, 256 nodes per inline dictionary and 4,096 replacements.
+Each call starts fresh.
 
 The [examples](../tests/specification/page_text_tests.blood) check that the
 25-byte stream in `mapped.pdf` consumes through EOF and maps `<21>` at [15,19)

@@ -28,6 +28,10 @@ def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=
     if extra_pages:
         objects[1] = b"<</Type/Pages/Count 3/Kids[3 0 R 8 0 R 7 0 R]/Resources<<>>/MediaBox[0 0 50 60]>>"
         objects.extend([b"<</Type/Page/Parent 2 0 R/Contents 5 0 R>>", b"<</Type/Page/Parent 2 0 R>>"])
+    return classic_pdf(objects)
+
+
+def classic_pdf(objects):
     size = len(objects) + 1
     pdf = b"%PDF-1.7\n"
     xref = b"xref\n0 %d\n0000000000 65535 f \n" % size
@@ -860,6 +864,48 @@ class PlaygroundTests(unittest.TestCase):
         self.open_for_inspection(page(5))
         expect(self.get("#error")).to_contain_text("Unsupported or malformed stream or filter")
         expect(self.get("#pageSources")).to_be_hidden()
+
+    def test_tagged_page_text_links_replacements_and_covered_codes(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "tagged-page-text").encode("ascii")
+        cmap = (b"begincmap 1 begincodespacerange <0000><00ff> endcodespacerange "
+                b"1 beginbfchar <0021><0041> endbfchar endcmap")
+
+        def payload(data):
+            return b"<</Length %d>>\nstream\n" % len(data) + data + b"\nendstream"
+
+        objects = [
+            b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count 1/Kids[3 0 R]>>",
+            b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
+            payload(stream), b"<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>", payload(cmap),
+        ]
+        raw = classic_pdf(objects)
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("AfiA")
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 4 scalars · 1 replacement")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Identity-H · ToUnicode · Decoded [11, 17) → scalars [0, 1)",
+            "ActualText · Decoded [39, 53) → scalars [1, 3)",
+            "Covered by ActualText · Decoded [59, 65) → scalars [3, 3)",
+            "Covered by ActualText · Decoded [69, 75) → scalars [3, 3)",
+            "Identity-H · ToUnicode · Decoded [83, 89) → scalars [3, 4)",
+        ])
+        for index, offset in [(1, 39), (2, 59)]:
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {offset}")
+        self.open_for_inspection(raw.replace(b"FEFF00660069", b"FEFFD8000069"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#length")).to_have_text("95 bytes")
+        objects[3] = payload(stream.replace(b"<0021> Tj", b"<0021> Tj " * 129, 1) + b" /Span<</ActualText(!)>>BDC EMC")
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextValue")).to_have_text("A" * 129 + "fiA!")
+        expect(links).to_have_count(128)
+        expect(links.last).to_contain_text("ActualText · Decoded")
+        expect(links.last).to_contain_text("scalars [132, 133)")
 
     def test_page_text_map_precedence_sources_and_missing_mapping(self):
         self.page.set_viewport_size({"width": 360, "height": 800})

@@ -1,0 +1,41 @@
+namespace visceral.page_text_tests
+
+test "tagged page text generated scopes emit once including empty runs" (seed: u64, mut t: std.Tape) {
+    let content = "BT /F 9 Tf"
+    let expected: Vec<u32> = []
+    let covered = 0u64
+    let count = 1 + t.pick(4)
+    for _ in 0u64..count {
+        content.push(" <0021> Tj /Span<</ActualText")
+        expected.push(65)
+        match t.pick(3) {
+            0 => content.push("()"),
+            1 => { content.push("(xy)"); expected.push(120); expected.push(121) },
+            _ => { content.push("<FEFFD83DDE80>"); expected.push(0x1f680) },
+        }
+        content.push(">>BDC /P BMC")
+        for _ in 0u64..t.pick(4) {
+            content.push(if t.pick(2) == 0 { " <0021> Tj" } else { " [<0022>] TJ" })
+            covered = covered + 1
+        }
+        content.push(" EMC EMC")
+    }
+    content.push(" ET")
+    let reader = visceral.reader.open(visceral.page_text_cases.identity(content), .{})?
+    let result = visceral.page_text.extract_tagged(reader, 0, .{ scalars: expected.len(), replacements: count })?
+    let .Ok(out) = result.extraction else { assert false; return }
+    assert out.text.scalars == expected && out.replacements.len() == count
+    assert out.codes.len() == 2 * (covered + count) && out.text.records.len() == covered + count
+    let i = 0u64
+    for span in out.replacements {
+        assert span.records.start == i + 1 && out.text.records[i].outcome == .Mapped
+        for j in span.records.start..span.records.end {
+            let record = out.text.records[j]
+            assert record.outcome == .Covered && record.piece.run == j
+            assert record.piece.item == .Code(.{ start: 2 * j, end: 2 * j + 2 })
+            assert record.scalars == .{ start: span.scalars.end, end: span.scalars.end }
+        }
+        i = span.records.end
+    }
+    assert i == out.text.records.len()
+}

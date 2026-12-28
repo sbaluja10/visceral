@@ -1,0 +1,118 @@
+namespace visceral.page_text
+
+@derive(Copy, Eq, Show)
+pub enum ReplacementError {
+    NamedProperties, WrongTag, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit,
+}
+
+/// Opt in to marked content and explicitly encoded Identity-H fonts.
+/// A failure leaves the original decoded page available, without partial text.
+pub fn extract_tagged(reader: visceral.reader.Reader, index: u64, limits: Limits) -> Page fails { visceral.reader.Error } {
+    let decoded = reader.contents(index, limits.decode)?
+    let extraction = try read(reader, index, decoded.bytes, limits, true)
+    Page { decoded, extraction }
+}
+
+// fonts.resolve has already established /Type /Font and /Subtype /Type0.
+// Require the encoding on that exact dictionary, never infer it from a CMap.
+priv fn require_identity_h(reader: visceral.reader.Reader, key: visceral.fonts.Identity,
+                           limits: visceral.resolver.LoadLimits, at: u64) fails { Error } {
+    let tree = load(reader, key.owner, limits, at)?
+    for root in 0u64..tree.nodes.len() {
+        if tree.nodes[root].source.start != key.start || tree.nodes[root].value != .Dictionary { continue }
+        let .Some(i) = entry(tree, root, "Encoding") else { fail .Composite(at) }
+        if tree.nodes[i].value is .Reference { object, generation } {
+            let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
+            if name(target, 0, at)? == b"Identity-H" { return }
+        } else if name(tree, i, at)? == b"Identity-H" { return }
+        fail .Composite(at)
+    }
+    fail .Metadata(at)
+}
+
+priv struct Scope { value: visceral.marked.Bytes, end: u64 }
+
+// Preserve every ordinary instruction for the run validator, including gs,
+// saves and restores, even inside a scope whose glyphs will be suppressed.
+priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8], mut scopes: Vec<Scope>)
+        -> Vec<visceral.pipeline.Instruction> fails { Error } {
+    let nodes = Vec.filled<visceral.objects.Node>(std.num.min(limits.property_nodes, source.len()), .{})
+    let state = visceral.marked.State {}
+    let cursor = 0u64
+    let active = 0u64
+    let ops: Vec<visceral.pipeline.Instruction> = []
+    while true {
+        let event = try { visceral.marked.next(source, mut cursor, mut state, mut scratch, mut nodes, limits.marked_depth)? }
+                    catch { e => fail .Marked(e) }
+        let .Some(item) = event else { break }
+        match move item {
+            .Ordinary(op) => ops.push(move op),
+            .Begin { properties: .Some(.Named(key)), .. } => fail .ActualText(key.source.start, .NamedProperties),
+            .Begin { tag, properties: .Some(.Inline { actual_text: .Some(value), .. }), .. } => {
+                let at = value.source.start
+                if !std.bytes.eq(tag.data, b"Span") { fail .ActualText(at, .WrongTag) }
+                if active != 0 { fail .ActualText(at, .Nested) }
+                if scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
+                active = state.depth
+                scopes.push(.{ value: move value, end: 0 })
+            },
+            .End(word) if state.depth < active => {
+                let last = scopes.len() - 1
+                scopes[last].end = word.start
+                active = 0
+            },
+            _ => {},
+        }
+    }
+    ops
+}
+
+priv fn mapped(run: visceral.runs.Runs, maps: Maps, first: u64, end: u64, cap: u64)
+        -> visceral.extraction.Text fails { Error } {
+    match try visceral.extraction.extract(run.bytes, run.pieces[first..end], maps, .{ pieces: end - first, scalars: cap }) {
+        .Err(e) => fail .Extraction(.{ at: first + e.at, reason: e.reason }),
+        .Ok(value) => move value,
+    }
+}
+
+// Runs and scopes are both in source order. Map only the gaps so the
+// scalar budget counts emitted text, never replaced glyphs.
+priv fn substitute(run: visceral.runs.Runs, maps: Maps, scopes: [Scope], cap: u64, mut replacements: Vec<Replacement>)
+        -> visceral.extraction.Text fails { Error } {
+    let text = visceral.extraction.Text { scalars: [], records: [] }
+    let i = 0u64
+    for j in 0u64..scopes.len() + 1 {
+        let first = i
+        while i < run.pieces.len() && (j == scopes.len() || run.pieces[i].source.start < scopes[j].value.source.start) {
+            i = i + 1
+        }
+        if i > first {
+            let base = text.scalars.len()
+            let gap = mapped(run, maps, first, i, cap - base)?
+            for u in gap.scalars { text.scalars.push(u) }
+            for record in move gap.records {
+                record.scalars = .{ start: base + record.scalars.start, end: base + record.scalars.end }
+                text.records.push(move record)
+            }
+        }
+        if j == scopes.len() { break }
+        let scope = scopes[j]
+        let source = scope.value.source
+        let start = text.scalars.len()
+        try { actual_text(scope.value.data, mut text.scalars, cap)? }
+        catch { e => fail .ActualText(source.start, e) }
+        let end = text.scalars.len()
+        let covered = i
+        while i < run.pieces.len() && run.pieces[i].source.start < scope.end {
+            let piece = run.pieces[i]
+            let outcome: visceral.extraction.Outcome = match piece.item {
+                .Code(_) => .Covered, .EmptyString => .EmptyString, .Adjustment(_) => .Adjustment,
+            }
+            text.records.push(.{ piece, outcome, scalars: .{ start: end, end } })
+            i = i + 1
+        }
+        replacements.push(.{ source: .{ start: source.start, end: source.end },
+                             records: .{ start: covered, end: i }, scalars: .{ start, end } })
+    }
+    text
+}

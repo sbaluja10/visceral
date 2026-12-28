@@ -6,22 +6,41 @@ namespace visceral.proofs
 pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum ReadText { Read(PageFont, u8, u64), Idle }
+pub enum MarkedCase { Plain, Ligature, Empty, Vertical, Truncated, Stale }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum PageAnswer { Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit }
+pub enum ReadText { Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Idle }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum PageAnswer { Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed }
 
 @derive(Copy, Eq, Hash)
 pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 
 @derive(Copy)
-pub struct PageTextModel { pub fill_gaps: bool = false }
+pub struct PageTextModel { pub fill_gaps: bool = false, pub repeat: bool = false }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
     for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent] {
         for code in [33u8, 34, 128] {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
         }
+    }
+    for kind in [MarkedCase.Plain, .Ligature, .Empty, .Vertical, .Truncated, .Stale] {
+        for shows in 1u64..3 {
+            for capacity in 0u64..3 { out.push(.Tagged(kind, shows, capacity)) }
+        }
+    }
+}
+
+// §§8.4.5, 9.7.5.2, 14.9.4. One scope over one or two shows of A.
+// Replacement text belongs to the scope even if it has zero scalars.
+priv fn tagged_answer(kind: MarkedCase, shows: u64, capacity: u64, repeat: bool) -> PageAnswer {
+    match kind {
+        .Vertical | .Truncated | .Stale => .Rejected,
+        .Empty => .Suppressed,
+        .Ligature => if capacity < (if repeat { 2 * shows } else { 2 }) { .Limit } else { .Pair },
+        .Plain => if capacity < shows { .Limit } else if shows == 1 { .Single(65) } else { .DoubleA },
     }
 }
 
@@ -49,9 +68,23 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .Read(font, code, capacity) {
             return .Some(.Done(a, page_answer(font, code, capacity, m.fill_gaps)))
         }
+        if a is .Tagged(kind, shows, cap) {
+            return .Some(.Done(a, tagged_answer(kind, shows, cap, m.repeat)))
+        }
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Tagged(kind, shows, cap), answer) {
+            match kind {
+                .Ligature => obligation(answer == (if cap == 2 { PageAnswer.Pair } else { .Limit }), "once-per-scope", mut broken),
+                .Empty => obligation(answer == .Suppressed, "empty-replaces", mut broken),
+                .Plain => {
+                    let expected: PageAnswer = if shows == 1 { PageAnswer.Single(65) } else { .DoubleA }
+                    obligation(answer == (if cap >= shows { expected } else { .Limit }), "show-codes", mut broken)
+                },
+                _ => obligation(answer == .Rejected, "validate-covered-show", mut broken),
+            }
+        }
         let .Done(.Read(font, code, capacity), result) = s else { return }
         let supported = font == .Bare || font == .Embedded || font == .Latin
         obligation((result != .Rejected) == supported, "trust-font", mut broken)
@@ -88,6 +121,20 @@ test "model page text" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("fill-map-gap")
             assert steps == [ReadText.Read(.Embedded, 34, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model tagged page text rejects repeated replacement" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { repeat: true })
+        let bad = spec.try_explore(name: "repeat-replacement", deadlock: true, max_states: .Some(50000))
+        witness("repeat-replacement", bad.verdict)
+        verify.breaks("repeat-replacement", bad.verdict, op: .Some("once-per-scope"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("repeat-replacement")
+            assert steps == [ReadText.Tagged(.Ligature, 2, 2)]
         } else { assert false }
     }
 }
