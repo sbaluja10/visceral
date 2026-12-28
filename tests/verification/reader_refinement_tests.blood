@@ -18,13 +18,18 @@ impl verify.Named<SelectAction> for SelectionDomain {
 priv fn read_selection(c: Selection, lose_source: bool) -> Option<Selected> {
     let kids = if c.blank_first { "4 0 R 3 0 R" } else { "3 0 R 4 0 R" }
     let contents = match c.layout {
-        .Single | .External => "5 0 R",
+        .Single | .External | .IndirectFile | .NullFile | .MissingFile => "5 0 R",
         .Pair => "[5 0 R 6 0 R]",
         .Reverse => "[6 0 R 5 0 R]",
         .Repeat => "[5 0 R 5 0 R]",
     }
     let fields = if c.layout == .External { "/F(elsewhere)" } else { "" }
-    let file = visceral.reader_cases.build(kids, contents, b"A", b"B", fields)
+    let file = match c.layout {
+        .IndirectFile => visceral.reader_cases.file_entry(kids, "/F 6 0 R", "(external.pdf)"),
+        .NullFile => visceral.reader_cases.file_entry(kids, "/F 6 0 R", "null"),
+        .MissingFile => visceral.reader_cases.file_entry(kids, "/F 99 0 R", "12"),
+        _ => visceral.reader_cases.build(kids, contents, b"A", b"B", fields),
+    }
     let .Ok(reader) = try visceral.reader.open(move file.bytes, .{}) else { return .None }
     let pages = reader.pages()
     if pages.len() != 2 || pages[0].id.number != (if c.blank_first { 4u64 } else { 3u64 }) ||
@@ -57,7 +62,7 @@ priv fn read_selection(c: Selection, lose_source: bool) -> Option<Selected> {
 }
 
 @derive(Copy)
-pub struct FileReader { pub output: Option<Selected> = .None, pub lose_source: bool = false }
+pub struct FileReader { pub output: Option<Selected> = .None, pub lose_source: bool = false, pub ignore_file: bool = false }
 
 impl verify.Sut<Ready, SelectAction> for FileReader {
     fn reset(mut sut: Self) { sut.output = .None }
@@ -65,6 +70,9 @@ impl verify.Sut<Ready, SelectAction> for FileReader {
     fn apply(mut sut: Self, action: SelectAction) fails { verify.Refused } {
         let .Read(c) = action else { fail verify.Refused {} }
         sut.output = read_selection(c, sut.lose_source)
+        if sut.ignore_file && c.layout == .IndirectFile && sut.output == .Some(.External) {
+            sut.output = .Some(.A)
+        }
     }
 }
 
@@ -93,8 +101,17 @@ test "refinement file reader" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 90
+            assert states == 1 && edges == 144
             std.sys.Stdio.eprintln("REFINEMENT file-reader states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let unsafe_reader = FileReader { ignore_file: true }
+        let fault = spec.try_refine_out(graph.space, mut unsafe_reader, .{ name: "ignore-external-file" },
+                                        { state: Ready => state }, matches_page)
+        witness("ignore-external-file", fault)
+        verify.breaks("ignore-external-file", fault, op: .Some("read-page"), kind: .Some(.ConformOutput)).assert_caught()
+        if fault is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-external-file")
+            assert steps == [SelectAction.Read(.{ layout: .IndirectFile })] && stutters.len() == 0
         } else { assert false }
         let mutant = FileReader { lose_source: true }
         let bad = spec.try_refine_out(graph.space, mut mutant, .{ name: "drop-page-source" },

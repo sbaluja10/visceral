@@ -5,8 +5,9 @@ namespace visceral.playground
 // Preserve the actual page count even if the selected payload cannot decode.
 @export("inspect_page")
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) -> u32 {
-    if input.len() > 8388608 || info.len() < 389 || output.len() < 1048576 { return 1 }
+    if info.len() == 0 { return 1 }
     info[0] = 0
+    if input.len() > 8388608 || info.len() < 389 || output.len() < 1048576 { return 1 }
     let opened = try visceral.reader.open(input.to_vec(), .{
         document: .{ revisions: 32, entries: 4096 },
         tree: .{ nodes: 4096, streams: 4096 },

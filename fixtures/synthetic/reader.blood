@@ -5,6 +5,15 @@ namespace visceral.reader_cases
 pub struct File { pub bytes: Vec<u8>, pub first: u64, pub second: u64 }
 
 pub fn build(kids: str, contents: str, first: [u8], second: [u8], fields: str) -> File {
+    document(kids, contents, first, second, fields, .None)
+}
+
+// Give /F a separate target instead of a second content stream.
+pub fn file_entry(kids: str, fields: str, target: str) -> File {
+    document(kids, "5 0 R", b"A", b"", fields, .Some(target.clone()))
+}
+
+priv fn document(kids: str, contents: str, first: [u8], second: [u8], fields: str, target: Option<str>) -> File {
     let bytes = std.bytes.of_str("%PDF-1.7\n")
     let rows = "xref\n0 8\n0000000000 65535 f \n"
     let a = 0u64
@@ -25,6 +34,7 @@ pub fn build(kids: str, contents: str, first: [u8], second: [u8], fields: str) -
                 bytes.push_bytes(first)
                 bytes.push_bytes(b"\nendstream")
             },
+            6 if target.is_some() => bytes.push_bytes(target ?? ""),
             6 => {
                 bytes.push_bytes("<</Length ${second.len()}>>\nstream\n")
                 b = bytes.len()

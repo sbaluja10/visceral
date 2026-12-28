@@ -9,13 +9,13 @@ from pypdf import PdfReader
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NullObject
 
 
-def document(fragments, spare=b"12"):
+def document(fragments, spare=b"12", file_field=b""):
     # One dictionary per line, in physical order. Supply only the envelope,
     # stream objects and a spare object to make the xref contiguous.
     data = b"%PDF-1.7\n"
     entries = {0: b"0000000000 65535 f \n"}
     for obj in [*fragments.splitlines(), b"5 0 obj " + spare,
-                b"4 0 obj << /Length 2 >>\nstream\n%\n\nendstream",
+                b"4 0 obj << /Length 2" + file_field + b" >>\nstream\n%\n\nendstream",
                 b"9 1 obj << /Length 4 >>\nstream\nq Q\n\nendstream"]:
         number, generation, _ = obj.split(maxsplit=2)
         entries[int(number)] = b"%010d %05d n \n" % (len(data), int(generation))
@@ -29,6 +29,18 @@ def identity(ref):
 
 
 class PageTree(unittest.TestCase):
+    def test_stream_file_specification(self):
+        fragments = (Path(__file__).parent.parent / "specification/page_tree.txt").read_bytes()
+        for field, target in [(b" /F null", b"12"), (b" /F 5 0 R", b"null"), (b" /F 5 0 R", b"(external.pdf)")]:
+            with self.subTest(field=field, target=target):
+                pdf = PdfReader(BytesIO(document(fragments, target, field)), strict=True)
+                stream = pdf.pages[2]["/Contents"]
+                if target == b"(external.pdf)":
+                    self.assertEqual(stream["/F"], "external.pdf")
+                else:
+                    self.assertIsInstance(stream["/F"], NullObject)
+                    self.assertEqual(stream.get_data(), b"%\n")
+
     def test_null_root_parent(self):
         fragments = (Path(__file__).parent.parent / "specification/page_tree.txt").read_bytes()
         for parent in (b"null", b"5 0 R"):

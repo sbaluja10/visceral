@@ -13,7 +13,8 @@ The builder also checks for the linker bundled with Rust when `rustc` is availab
 The first build also uses curl to fetch [pdf-lib 1.17.1](https://www.npmjs.com/package/pdf-lib/v/1.17.1).
 The builder checks the npm archive against its pinned SHA-256, caches it under `build/` and embeds
 the library with its MIT license. The browser needs WebAssembly and Web Workers.
-The walkthrough uses Blood zlib. Uploaded Flate pages use the browser’s DecompressionStream. No server is required.
+The walkthrough and page inspector use Blood for Flate decoding. The race prepares local PDFs with
+pdf-lib and the browser’s DecompressionStream. No server is required.
 
 ## Walkthrough
 
@@ -96,7 +97,7 @@ The [Wasm bridge](bridge/page_tree.blood) parses the selected dictionary bytes a
 supplies the known fragment identities and two stream dictionaries. The example shows
 the ordered stream references without reading their payloads. The bridge encodes just
 three descriptors, small references, quarter turns from −1 to 1 and up to two streams per page.
-Uploaded documents use the independent page helper for the race and first-page inspection.
+For local files, the [inspector](#inspect-bytes) uses the Blood file reader. The race uses pdf-lib.
 
 ## One code, two fonts
 

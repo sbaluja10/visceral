@@ -1,6 +1,6 @@
 # From classic PDF bytes to a decoded page
 
-[Blood API](../src/reader.blood) · ISO 32000-1:2008 §§7.3.8, 7.4.1, 7.5.2–6, 7.7.2–3, 7.8.2
+[Blood API](../src/reader.blood) · ISO 32000-1:2008 §§7.3.7–10, 7.4.1, 7.5.2–6, 7.7.2–3, 7.8.2
 
 Give `open` an owned `Vec<u8>` and keep the resulting reader for the lifetime of the file.
 For a borrowed slice, pass `input.to_vec()`. The reader performs no I/O.
@@ -52,7 +52,8 @@ at `[0,44)`, with `next = 462`. The uncompressed fixture uses `[379,423)`.
   `hops` permits 32 per indirect field chain. Callers should cap the input before
   allocating the file and lower the per-object window and other limits as needed.
 - Each `DecodeLimits` permits 4,096 stream occurrences and 64 MiB of encoded data in total.
-  The reader makes at most one bounded loader call per occurrence. The filter defaults
+  Each occurrence uses one bounded stream load and, for indirect `/F`, one bounded
+  `follow` call with the same per-object limits and index. The filter defaults
   permit eight stages per stream and 16 MiB per intermediate stage. The **final**
   16 MiB output allowance is shared by all streams, including unfiltered bytes.
   Repetition spends the same allowances again. Callers processing multiple pages
@@ -60,6 +61,8 @@ at `[0,44)`, with `next = 462`. The uncompressed fixture uses `[379,423)`.
 - `Document`, `Object` and `Pages` retain the respective typed failures. `Object`
   includes the requested identity. `PageIndex`, `StreamLimit` and `EncodedLimit`
   identify selection failures. `External(id)` rejects a non-null `/F` before decoding.
+  Direct null, indirectly null and undefined targets count as absent. A cycle or
+  loader failure while resolving `/F` returns `Object` with the requested reference.
   `Decode(id, error)` preserves filter errors, including output exhaustion and
   unresolved indirect filter metadata. Only the selected page's payloads are decoded.
 

@@ -12,7 +12,7 @@ from benchmark_classify import check_classification
 from build import OUTPUT, ROOT
 
 
-def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=b"4 0 R 5 0 R"):
+def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=b"4 0 R 5 0 R", sixth=b"3"):
     """Original synthetic page for the browser tests, redistributable with Visceral."""
     # By default the LF is part of the first stream. A separate EOL before endstream
     # is optional. The two decoded streams must concatenate to BT LF ET.
@@ -22,7 +22,7 @@ def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources <<>> /Contents [" + refs + b"] >>",
         b"<< " + length + b" >>\nstream\n" + first + separator + b"endstream",
         b"<< /Length 2 >>\nstream\nET\nendstream",
-        b"3",
+        sixth,
     ]
     if extra_pages:
         objects[1] = b"<</Type/Pages/Count 3/Kids[3 0 R 8 0 R 7 0 R]/Resources<<>>/MediaBox[0 0 50 60]>>"
@@ -661,6 +661,17 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")
         expect(self.get("#pagePicker")).to_be_hidden()
         expect(self.get("#inspectPage")).to_have_text("Inspect page 1")
+
+    def test_blood_resolves_file_specifications_before_decoding(self):
+        self.page.click('[data-view="explore"]')
+        for field, target in [(b"null", b"3"), (b"6 0 R", b"null"), (b"99 0 R", b"3")]:
+            with self.subTest(field=field):
+                self.open_for_inspection(split_page(b"/Length 3 /F " + field, sixth=target))
+                expect(self.get("#filesize")).to_contain_text("Blood · Page 1 of 1")
+                expect(self.get("#contentTokens small")).to_have_text(["Operator [0, 2)", "Operator [3, 5)"])
+        self.open_for_inspection(split_page(b"/Length 3 /F 6 0 R", sixth=b"(elsewhere.pdf)"))
+        expect(self.get("#error")).to_contain_text("External streams")
+        expect(self.get("#pageSources")).to_be_hidden()
 
     def test_blood_inspection_fails_closed_but_allows_another_page(self):
         self.page.click('[data-view="explore"]')

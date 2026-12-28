@@ -59,14 +59,14 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.5, 7.5.8 | 481 | 960 | [Typed rows](#cross-reference-stream-refinement) |
-| [File reader](reader_model_tests.blood) | 7.7.3, 7.8.2 and local budget policy | 91 | 180 | [Page selection](#file-reader-refinement) |
+| [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.5.4 | 361 | 720 | [One-row sections](#cross-reference-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,704** | **110,492** | |
+| **Model totals** | | **54,758** | **110,600** | |
 
 These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -284,18 +284,19 @@ remain separate.
 ## File reader refinement
 
 The [selection model](reader_model_tests.blood) varies the order of a blank and a
-populated leaf, the index (0–2), the local output allowance (0–2) and five layouts
-(single A, AB, BA, AA or an external stream). A and B each represent one byte.
-The invariants check page selection, rejection of external data, sequence and
-aggregate capacity. Each of 90 actions reaches a terminal state with an idle
+populated leaf, the index (0–2), the local output allowance (0–2) and eight layouts.
+A and B each represent one byte. Four layouts use A, AB, BA or AA. The other four
+attach a file specification to A, either direct, indirect, indirectly null or undefined.
+The invariants check page selection, null semantics, rejection of external data, sequence
+and aggregate capacity. Each of 144 actions reaches a terminal state with an idle
 self-loop. No fairness is required.
 
 The [implementation check](reader_refinement_tests.blood) opens a fresh classic
 file for every action. It checks both page IDs, the selected result or typed error,
 every output byte, stream ID, encoded extent, next offset and decoded span.
-The generator records source starts as it writes the two streams. Each call
+The generator records source starts as it writes each stream. Each call
 overwrites the prior observation. Snapshot and projection are one Ready state
-with 90 edges and zero stutter. This assumes atomic termination and excludes
+with 144 edges and zero stutter. This assumes atomic termination and excludes
 other tree shapes, compression, repeated calls on one reader and the Wasm bridge.
 
 ## Catalog refinement
@@ -619,6 +620,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
 | CMap model ignores source width | singleton 11, query 0011 | `width-and-value` |
 | CMap adapter drops a leading zero | singleton 11, query 0011 | `read-cmap` / `conform.output` |
+| File model rejects a null file specification | Indirect null on page 0, blank last, capacity 1 | `external-data` |
+| File adapter ignores an indirect file specification | External file on page 0, blank last, capacity 0 | `read-page` / `conform.output` |
 | File model resets the output budget | AB on page 0, blank last, capacity 1 | `page-budget` |
 | File adapter drops provenance | A on page 0, blank last, capacity 1 | `read-page` / `conform.output` |
 | Catalog model drops the array identity | Valid indirect array, original order and inherited fields | `array-origin` |

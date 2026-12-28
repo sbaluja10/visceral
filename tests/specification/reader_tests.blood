@@ -127,3 +127,22 @@ test "file reader · empty streams retain their own source at a shared boundary"
     assert page.sources[1].start == 0 && page.sources[1].end == 1
     assert page.sources[2].start == 1 && page.sources[2].end == 1
 }
+
+test "file reader · indirect file specification obeys PDF null semantics" {
+    for (field, target) in [("/F null", "12"), ("/F 6 0 R", "null"), ("/F 99 0 R", "12"),
+                            ("/F 6 1 R", "(stale.pdf)"), ("/F 6 0 R", "99 0 R")] {
+        let file = visceral.reader_cases.file_entry("3 0 R 4 0 R", field, target)
+        let reader = visceral.reader.open(move file.bytes, .{})?
+        let result = try reader.contents(0, .{})
+        assert result.is_ok()
+        let .Ok(page) = result else { return }
+        assert std.bytes.eq(page.bytes, b"A") && page.sources.len() == 1
+        assert page.sources[0].id.number == 5 && page.sources[0].encoded.start == file.first
+    }
+    let file = visceral.reader_cases.file_entry("3 0 R 4 0 R", "/F 6 0 R", "(external.pdf)")
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    assert (try reader.contents(0, .{})) is .Err(.External(id)) && id.number == 5
+    let cyclic = visceral.reader_cases.file_entry("3 0 R 4 0 R", "/F 6 0 R", "6 0 R")
+    let cycle = visceral.reader.open(move cyclic.bytes, .{})?
+    assert (try cycle.contents(0, .{})) is .Err(.Object(key, .Cycle)) && key.object == 6
+}
