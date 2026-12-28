@@ -35,6 +35,7 @@ def build_wasm():
         shutil.copytree(HERE / "bridge", target, dirs_exist_ok=True)
         shutil.copytree(ROOT / "src", target / "src")
         shutil.copyfile(ROOT / "tests/integration/page_index.blood", target / "src/page_index.blood")
+        shutil.copyfile(ROOT / "tests/integration/xobject_pages.blood", target / "src/xobject_pages.blood")
         subprocess.run(
             ["blood", "build", "visceral", "--target", "wasm32-unknown-unknown",
              "--emit", "cdylib", "--release", "-o", "visceral.wasm"],
@@ -98,6 +99,7 @@ def samples():
         "xrefGap": encode(b"%PDF-1.7\nxref\n0 1\n0000000000 65535 f \n\n"
                           b"trailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n"),
         "flate": encode((ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()),
+        "xobjects": encode((ROOT / "fixtures/synthetic/xobjects.pdf").read_bytes()),
         "pageTree": encode((ROOT / "tests/specification/page_tree.txt").read_bytes()),
     }
 
@@ -114,6 +116,7 @@ def main():
         "WINANSI": (HERE / "winansi.js").read_text(encoding="utf-8"),
         "CMAP": (HERE / "tounicode.js").read_text(encoding="utf-8"),
         "XREF_STREAMS": (HERE / "xref_streams.js").read_text(encoding="utf-8"),
+        "XOBJECTS": (HERE / "xobjects.js").read_text(encoding="utf-8"),
         "PAGE_TREE": (HERE / "page_tree.js").read_text(encoding="utf-8"),
         "RUNS": (HERE / "runs.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),

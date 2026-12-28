@@ -1,10 +1,10 @@
 # Formal verification
 
-**31 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**32 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
-page traversal and selection, font resolution, ToUnicode lookup, text run assembly, WinAnsi, Unicode extraction and page text.
+page traversal and selection, font resolution, named XObjects, ToUnicode lookup, text run assembly, WinAnsi, Unicode extraction and page text.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -70,9 +70,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **56,736** | **114,548** | |
+| [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
+| **Model totals** | | **56,821** | **114,716** | |
 
-These are 31 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 32 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -562,6 +563,21 @@ arbitrary dictionaries, composite encodings, filtering, longer sequences and
 page traversal. [Concrete tests](../specification/page_fonts_tests.blood) cover
 a compressed stream and a shared page program separately.
 
+## Named XObject refinement
+
+The [model](xobject_model_tests.blood) crosses inherited inline or local indirect
+resources, an inline or indirect category, seven binding cases and budgets of
+1, 3 or 4 indexed requests. Local resources shadow inherited names. Invariants
+check the selected kind, exact budget boundary and missing, malformed or
+unsupported results. Each call terminates with an idle loop. No fairness is needed.
+
+The [refinement](xobject_refinement_tests.blood) builds indexed fragments and
+compares the complete descriptor or error for all 84 calls. A single stateless
+snapshot represents the caller before and after a returning call. Reset and restore
+clear the observation. Idle is model-only and no stutter is allowed. This assumes
+a supplied page scope and index. Alias chains, other dictionary shapes, arbitrary
+names and payloads are covered separately by concrete and generated tests.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -573,7 +589,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 26 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 27 models require no fairness assumption.
 
 ## Independent checks
 
@@ -755,6 +771,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |
 | Seventh number overlaps the sixth | seven numbers | `graphics-step` / `conform.output` |
 | Matrix translation spans reversed | six numbers, `cm` | `graphics-step` / `conform.output` |
+| Inherited image leaks into the local scope | local resources, inline category, bound name, budget 4 | `xobject-scope` |
+| Adapter includes the closing marker | inherited resources, inline category, bound name, budget 4 | `resolve-xobject` / `conform.output` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |
 | Flush bypasses the decoded budget | length 0, cap 0, LF, flush 1 | `output-cap` |

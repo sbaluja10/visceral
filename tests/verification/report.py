@@ -46,6 +46,7 @@ GRAPHS = {
     "xref-streams": (481, 960),
     "indexed-streams": (161, 320),
     "page-fonts": (145, 288),
+    "xobjects": (85, 168),
 }
 REFINEMENTS = {
     "winansi": (1, 256),
@@ -74,6 +75,7 @@ REFINEMENTS = {
     "xref-streams": (1, 480),
     "indexed-streams": (1, 160),
     "page-fonts": (1, 144),
+    "xobjects": (1, 84),
     "instructions": (170, 1178),
     "xref": (1, 1800),
     "document": (1, 105),
@@ -99,6 +101,7 @@ CONTROLS = {
     "flatten-xref", "lose-xref-index", "keep-xref", "count-ignored-xref",
     "search-payload", "drop-encoded-range",
     "cache-by-name", "wrong-font-id",
+    "reuse-xobject", "include-endstream",
     "drop-adjustment", "skip-bracket",
     "split-dictionary", "reverse-dictionary", "drop-first", "reverse-operands",
     "two-slots", "force-text",
