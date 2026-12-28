@@ -198,6 +198,12 @@ validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
 checks the counts and two destinations. Throughput counts decoded payload bytes.
 Dictionary parsing, decompression, revision merging and object lookup are excluded.
 
+[`bench_compact_object_zero`](features/compact_object_zero.blood) times the
+[opt-in reader](../docs/xref-streams.md#compact-object-zero) on 18 decoded bytes
+with a pre-parsed dictionary and reused output. Each iteration checks the
+original generation, file offset and compressed location. The classic file
+reader does not exercise this API.
+
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.

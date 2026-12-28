@@ -1,0 +1,24 @@
+namespace visceral.benchmarks
+
+pub fn bench_compact_object_zero(mut b: std.perf.Bencher) -> u64 {
+    let source = b"<</Type/XRef/Size 12/W[1 4 1]/Index[0 3]/Length 18>>"
+    let data = b"\x00\x00\x00\x00\x00\xff\x01\x00\x00\x00\x10\x00\x02\x00\x00\x00\x05\x01"
+    let nodes = Vec.filled<visceral.objects.Node>(24, .{})
+    let names = Vec.filled<u8>(32, 0)
+    let at = 0u64
+    let result = try visceral.objects.read(source, mut at, mut nodes, mut names, visceral.objects.Bare {})
+    let .Ok(dict) = result else { assert false; return 0 }
+    let rows = Vec.filled<visceral.xref_streams.Row>(3, .{})
+    b.set_bytes_per_iter(data.len())
+    let total = 0u64
+    while b.step() {
+        let parsed = try visceral.xref_streams.read_with_compact_object_zero(
+            nodes[..dict.count], names[..dict.written], 0u64.black_box(), data, mut rows)
+        assert parsed == .Ok(.{ size: 12, count: 3, width: 6 })
+        assert rows[0] == .{ object: 0, location: .Free { next: 0, generation: 255 } }
+        assert rows[1] == .{ object: 1, location: .InUse { offset: 16, generation: 0 } }
+        assert rows[2] == .{ object: 2, location: .Compressed { stream: 5, index: 1 } }
+        total = total.wrapping_add(rows[1].object + rows[2].object)
+    }
+    total
+}

@@ -60,7 +60,7 @@ A compressed location holds the object stream number and zero-based index.
 Both object and stream have implicit generation zero. Conversion fails with
 `visceral.resolver.Error.Unsupported`. Keep the original row for later decoding.
 
-When present, object zero must be free with generation 65,535 (§7.5.4).
+In `read`, object zero must be free with generation 65,535 (§7.5.4).
 Free links must be below `/Size`. Generations fit 16 bits and 65,535 is reserved
 for free entries. A compressed object must name another positive object below
 `/Size`. The file reader checks offset bounds and framing when resolving an object.
@@ -74,6 +74,36 @@ pypdf consumes free entries without retaining their links. Strict pypdf rejects
 unknown types. The [Blood cases](../tests/specification/xref_stream_tests.blood)
 check the null interpretation from §7.5.8.3 directly. [Generated cases](../tests/fuzz/xref_stream_tests.blood)
 vary field widths, sparse object numbers, values and payload lengths.
+
+## Compact object zero
+
+PyMuPDF 1.26.7 (MuPDF 1.26.12) produced a one-byte generation of 255
+when saving 1, 2 and 12 blank pages with `tobytes(use_objstms=1)`, both
+with and without deflate. pypdf 6.21.4 decoded the same six leading bytes
+in all six streams. The reference test checks the payload and both live
+locations below. Blood checks the free entry that pypdf discards.
+
+ISO 32000-1 §7.5.8.3 Table 18 maps type 0 to the
+free list. It gives no shorter equivalent for the generation required by
+§7.5.4. Strict `read` rejects this input with `Entry`.
+
+For this compatibility exception, call `read_with_compact_object_zero` with
+the same arguments. Only object 0 with `/W [1 4 1]` and the exact first row
+below qualifies. The stored generation stays 255 and `resolver_entry` returns
+`None`. All other validation and error handling remain unchanged.
+
+This original, redistributable reduction uses 18 decoded bytes and the dictionary
+`<</Type/XRef/Size 12/W[1 4 1]/Index[0 3]/Length 18>>`.
+
+| Decoded bytes | Range | Object | Location |
+| --- | --- | ---: | --- |
+| 00 00 00 00 00 ff | [0,6) | 0 | Free, next 0, generation 255 |
+| 01 00 00 00 10 00 | [6,12) | 1 | File byte 16, generation 0 |
+| 02 00 00 00 05 01 | [12,18) | 2 | Object stream 5, index 1 |
+
+Success consumes all 18 bytes. Discard the output on any error. The opt-in
+only covers decoded sections. It does not enable file loading, object stream
+resolution or playground support.
 
 ## Entries beyond the declared size
 
