@@ -42,9 +42,10 @@ The walkthrough highlights the emitted operands and keyword and shows their zero
 positions. It stops on unexpected tokens or offsets. A separate offset buffer allows even a
 one-byte `q` to emit its offset and the separator 255. The bridge accepts at most 255 input bytes.
 Expand **Explore a saved graphics state and two matrices** to select each instruction in a second
-synthetic example. Blood checks both six-operand matrices and balanced scopes. The interface
+synthetic example. Follow `re W n` between the two matrices to see the rectangle, pending clip
+and end of the path. Blood checks the operands and balanced scopes. The interface
 highlights the emitted spans and supplies the explanations. The [restricted scanner](../docs/specification.md#plain-tokens)
-cannot supply signed or decimal operands, `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
+cannot supply signed or decimal operands, starred operators like `W*` and `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
 The parser does not locate arbitrary page streams, resolve fonts or render pages.
 
 To regenerate [the page preview](hello.png) from the original fixture, run from the repository root with pypdfium2 5.16.1 and Pillow installed.

@@ -122,7 +122,7 @@ priv fn graphics_match(s: GraphicsState, a: GraphicEvent, sut: GraphicReader) ->
     if sut.invalid_span { return false }
     let t = graphics_rule(Graphics {}, s, a)
     let actual = sut.cursor.state
-    if actual.operands != exact_prefix(t.args) || actual.clipping || actual.profile != .Extended ||
+    if actual.operands != exact_prefix(t.args) || actual.path != .Empty || actual.clipping || actual.profile != .Extended ||
        actual.depth > 2 || (actual.saved & 10) != 0 || actual.saved >> (2 * actual.depth) != 0 { return false }
     if t.status != .Reading { return sut.output is .None }
     let .Some((op, start, end)) = graphic_word(a) else { return sut.output is .None }

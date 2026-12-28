@@ -575,15 +575,21 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click("#matrices summary")
         buttons = self.get("#matrixOps button")
-        expect(buttons).to_have_text(["q", "cm", "BT", "Tm", "TL", "ET", "Q"])
+        expect(buttons).to_have_text(["q", "cm", "re", "W", "n", "BT", "Tm", "TL", "ET", "Q"])
         for index, span, source in [
             (1, "Bytes 2–16", "2 0 0 3 17 9 cm"),
-            (3, "Bytes 21–34", "1 0 0 1 8 4 Tm"),
-            (0, "Byte 0", "q"), (4, "Bytes 36–40", "14 TL"), (6, "Byte 45", "Q"),
+            (2, "Bytes 18–29", "0 0 40 20 re"),
+            (3, "Byte 31", "W"), (4, "Byte 33", "n"),
+            (6, "Bytes 38–51", "1 0 0 1 8 4 Tm"),
+            (0, "Byte 0", "q"), (7, "Bytes 53–57", "14 TL"), (9, "Byte 62", "Q"),
         ]:
             buttons.nth(index).click()
             expect(self.get("#matrixSource mark")).to_have_text(source)
             expect(self.get("#matrixReading")).to_contain_text(span + " ·")
+            if source == "W":
+                expect(self.get("#matrixReading")).to_contain_text("still pending")
+            if source == "n":
+                expect(self.get("#matrixReading")).to_contain_text("without painting")
             self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         self.inject_fault("const groups = readInstructions(offsets, items);",
                           "offsets[8] = 13; const groups = readInstructions(offsets, items);")

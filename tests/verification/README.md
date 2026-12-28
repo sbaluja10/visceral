@@ -1,6 +1,6 @@
 # Formal verification
 
-**27 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**28 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, text and graphics instructions, marked content, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
@@ -52,6 +52,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
 | [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 9.3–4 | 830 | 5,668 | [Graphics refinement](#graphics-refinement) |
+| [Paths](path_model_tests.blood) | 8.2, 8.5 | 71 | 876 | [Path refinement](#path-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
 | [Filter chains](filter_chain_model_tests.blood) | 7.3.8, 7.4.1 and local budget policy | 271 | 540 | [Ordered decoding](#filter-chain-refinement) |
@@ -66,9 +67,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,632** | **110,403** | |
+| **Model totals** | | **54,703** | **111,279** | |
 
-These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 28 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -297,6 +298,26 @@ and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries
 The independent traversal checks all 414 EOF requests. The original two-slot graph and witnesses
 remain separate.
 
+## Path refinement
+
+The [model](path_model_tests.blood) and [adapter](path_refinement_tests.blood) each
+cover **71 states and 876 transitions**. Five modes (page, text, construction and
+two pending clip rules) combine with zero through six buffered numbers. Each of
+the 35 active states offers a number, every path word, `BT`, `ET`, `w` and EOF.
+Each rejection retains the prior state. One successful completion and 35 failures
+idle forever. Strong EOF fairness models finite input. There is no Release or
+stuttering. Checks cover operand consumption, atomic rejection, clip placement,
+termination and clean EOF. The second traversal checks all 35 EOF requests.
+
+The snapshot saves the real assembler and terminal status. Projection reads
+the text and path modes, operand count and status. The output comparison checks
+the remaining flags, every buffered and emitted span and the operator. An invalid
+span always fails. As for graphics, ranges come from a fixed token bank in order
+within an instruction. The proof assumes returning calls and excludes geometry,
+rendering, inter-instruction offsets, numeric parsing, nonnumeric arguments,
+other operators and individual rejection reasons. Concrete tests also cover
+mixed text and graphics state and operand types.
+
 ## Catalog refinement
 
 The [model](page_objects_model_tests.blood) offers one page with two streams.
@@ -500,7 +521,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators, graphics and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators, graphics, paths and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
 
 ## Independent checks
 
@@ -666,6 +687,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Model turns adjustments into spaces | two adjustments, scalar budget 0 | `exact-order` |
 | Adapter loses the second font | adjustment then OtherFont, scalar budget 1 | `extract` / `conform.output` |
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |
+| Accept EOF with a pending even-odd clip | two numbers, `m W*` | `path-eof` |
+| Swap rectangle dimensions | four numbers, `re` | `path-step` / `conform.output` |
 | Seventh number overlaps the sixth | seven numbers | `graphics-step` / `conform.output` |
 | Matrix translation spans reversed | six numbers, `cm` | `graphics-step` / `conform.output` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
