@@ -2,6 +2,7 @@
 
 import base64
 import json
+import struct
 import unittest
 import zlib
 from hashlib import sha256
@@ -55,6 +56,9 @@ REQUIRED_CASES = {
     "simple-runs": ("9.4.3", rb"BT /F#31 10 Tf [(A\041) -2.5 <> <00>] TJ /G 9 Tf (!) Tj ET"),
     "winansi-price": ("9.10.2", b"BT /F1 12 Tf <93436166E994207F2035A080> Tj ET"),
     "mapped": ("9.10.3", b"BT /F#31 12 Tf <21> Tj ET"),
+    "identity-h-runs": ("9.7.5.2", (
+        b"BT /f-1-1 9 Tf <0001> Tj [<00 73 0068> -25 <>] TJ (\\000 ) ' 2 3 <8140> \" ET"
+    )),
     "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
@@ -339,6 +343,19 @@ class ReferenceTests(unittest.TestCase):
         pages = PdfReader(BytesIO(pdf), strict=True).pages
         self.assertEqual([page.raw_get("/Contents").idnum for page in pages], [5, 5])
         self.assertEqual([page.extract_text() for page in pages], ["fi", "λ"])
+
+    def test_identity_h_runs(self):
+        # §9.7.5.2. Unpack each pypdf string separately as big-endian CIDs.
+        pieces = []
+        for op, args in instructions(REQUIRED_CASES["identity-h-runs"][1]):
+            if op in ("Tj", "TJ", "'", '"'):
+                for item in args[0] if op == "TJ" else args[-1:]:
+                    if isinstance(item, dict):
+                        pairs = struct.iter_unpack(">H", bytes.fromhex(item["bytes"]))
+                        pieces.extend([cid for cid, in pairs] or [""])
+                    else:
+                        pieces.append(item)
+        self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
 
     def test_font_switch(self):
         # Hand-supplied code boundaries and UTF-16BE destinations (§9.10.3).

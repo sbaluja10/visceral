@@ -67,13 +67,13 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
-| [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6 and local piece policy | 81 | 160 | [Font restoration and shows](#text-run-refinement) |
+| [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **57,286** | **123,089** | |
+| **Model totals** | | **57,530** | **123,577** | |
 
 These are 33 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -534,20 +534,23 @@ dictionaries, resolver conversion, object streams and revision handling.
 
 ## Text run refinement
 
-The [model](run_model_tests.blood) enumerates two outer and two inner font choices, four forms of
-the first show and piece caps 0 through 4. Each page saves the outer choice, selects the inner,
-shows in one object, restores and shows a single code in another object. The first show is a
-two-byte `Tj`, a `TJ` with code, adjustment and empty string, or either quote with a single byte.
-Safety requires the selected and restored identities, total piece count or first short run.
-Each call terminates in success or rejection with an idle loop. No fairness assumption is needed.
+The [model](run_model_tests.blood) enumerates three outer and three inner choices (two simple
+fonts and one Identity-H), six forms of the first show and local piece caps 0 through 5.
+Each page saves the outer choice, selects the inner, shows in one object, restores and shows
+one complete code in another object. The first show is a two-byte `Tj`, either quote with one
+byte or one of three `TJ` arrays. Two arrays contain a one- or two-byte string followed by
+an adjustment and empty string. The third has adjacent one-byte strings. Safety requires
+rejection of each incomplete pair before the piece check, or the selected and restored
+identities and exact piece count or first short run. Every call terminates in success or
+rejection with an idle loop. No fairness assumption is needed.
 
-The [adapter](run_refinement_tests.blood) has **one state and 80 transitions**. It reads typed
+The [adapter](run_refinement_tests.blood) has **one state and 324 transitions**. It reads typed
 instructions through the Extended pipeline, calls [assemble](../../src/runs.blood) and compares both counts,
-the entire pool, every piece including its spelling span, or the exact limit error and instruction
-index. The page call retains no state. Reset and restore clear its observation. Idle is model-only.
-Each call must return, with zero stuttering. The domain excludes malformed inputs, arbitrary strings,
+the entire pool, every piece including its spelling span, or the exact length or limit error
+and instruction index. The page call retains no state. Reset and restore clear its observation. Idle is model-only.
+Each call must return, with zero stuttering. The domain excludes malformed syntax, arbitrary strings,
 more stack frames and other caps. [Generated tests](../fuzz/run_tests.blood) exercise depths 0–32,
-binary codes, escaped names and short budgets separately.
+binary codes, arbitrary splits of up to 48 bytes, escaped names and short budgets separately.
 
 ## WinAnsi refinement
 
@@ -804,6 +807,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Assembler adapter reverses emitted operands | name, number, `Tf` | `assemble` / `conform.output` |
 | Model keeps inner font | outer 1, inner 2, two-byte `Tj`, cap 3 | `restore-selection` |
 | Adapter merges runs | outer 1, inner 1, two-byte `Tj`, cap 3 | `assemble` / `conform.output` |
+| Model joins adjacent one-byte strings | outer 1, inner 3, split `TJ`, cap 0 | `complete-per-string` |
+| Adapter shortens a two-byte code | outer 1, inner 3, two-byte `Tj`, cap 2 | `assemble` / `conform.output` |
 | Model turns adjustments into spaces | two adjustments, scalar budget 0 | `exact-order` |
 | Adapter loses the second font | adjustment then OtherFont, scalar budget 1 | `extract` / `conform.output` |
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |

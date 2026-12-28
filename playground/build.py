@@ -77,6 +77,7 @@ def samples():
         "fontStream": encode(inputs["font-switch"]),
         "simpleRuns": encode(inputs["simple-runs"]),
         "winansi": encode(inputs["winansi-price"]),
+        "identityRuns": encode(inputs["identity-h-runs"]),
         "hello": encode(stream),
         "escapedFont": encode(inputs["escaped-font-name"]),
         "tj": encode(inputs["mixed-text-array"]),
