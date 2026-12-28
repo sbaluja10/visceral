@@ -1,0 +1,51 @@
+namespace visceral.reader_cases
+
+// Original, redistributable two-page exercise. Object 4 is always blank.
+// Record physical offsets as we write, independently of the parser.
+pub struct File { pub bytes: Vec<u8>, pub first: u64, pub second: u64 }
+
+pub fn build(kids: str, contents: str, first: [u8], second: [u8], fields: str) -> File {
+    document(kids, contents, first, second, fields, .None)
+}
+
+// Give /F a separate target instead of a second content stream.
+pub fn file_entry(kids: str, fields: str, target: str) -> File {
+    document(kids, "5 0 R", b"A", b"", fields, .Some(target.clone()))
+}
+
+priv fn document(kids: str, contents: str, first: [u8], second: [u8], fields: str, target: Option<str>) -> File {
+    let bytes = std.bytes.of_str("%PDF-1.7\n")
+    let rows = "xref\n0 8\n0000000000 65535 f \n"
+    let a = 0u64
+    let b = 0u64
+    for i in 1u64..8u64 {
+        let offset = "${bytes.len()}"
+        for _ in offset.len()..10 { rows.push("0") }
+        rows.push("$offset 00000 n \n")
+        bytes.push_bytes("$i 0 obj\n")
+        match i {
+            1 => bytes.push_bytes(b"<</Type/Catalog/Pages 2 0 R>>"),
+            2 => bytes.push_bytes("<</Type/Pages/Kids[$kids]/Count 2/MediaBox[0 0 99 99]/Resources<<>>>>"),
+            3 => bytes.push_bytes("<</Type/Page/Parent 2 0 R/Contents $contents>>"),
+            4 => bytes.push_bytes(b"<</Type/Page/Parent 2 0 R>>"),
+            5 => {
+                bytes.push_bytes("<</Length 7 0 R$fields>>\nstream\n")
+                a = bytes.len()
+                bytes.push_bytes(first)
+                bytes.push_bytes(b"\nendstream")
+            },
+            6 if target.is_some() => bytes.push_bytes(target ?? ""),
+            6 => {
+                bytes.push_bytes("<</Length ${second.len()}>>\nstream\n")
+                b = bytes.len()
+                bytes.push_bytes(second)
+                bytes.push_bytes(b"\nendstream")
+            },
+            _ => bytes.push_bytes("${first.len()}"),
+        }
+        bytes.push_bytes(b"\nendobj\n")
+    }
+    let start = bytes.len()
+    bytes.push_bytes("${rows}trailer\n<</Root 1 0 R/Size 8>>\nstartxref\n$start\n%%EOF\n")
+    File { bytes, first: a, second: b }
+}

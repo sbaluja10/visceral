@@ -1,10 +1,10 @@
 # Formal verification
 
-**26 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**27 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
-page traversal, ToUnicode lookup and Unicode extraction.
+page traversal and selection, ToUnicode lookup and Unicode extraction.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -59,15 +59,16 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.5, 7.5.8 | 481 | 960 | [Typed rows](#cross-reference-stream-refinement) |
+| [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.5.4 | 361 | 720 | [One-row sections](#cross-reference-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,613** | **110,312** | |
+| **Model totals** | | **54,758** | **110,600** | |
 
-These are 26 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -280,6 +281,24 @@ and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries
 The independent traversal checks all 414 EOF requests. The original two-slot graph and witnesses
 remain separate.
 
+## File reader refinement
+
+The [selection model](reader_model_tests.blood) varies the order of a blank and a
+populated leaf, the index (0–2), the local output allowance (0–2) and eight layouts.
+A and B each represent one byte. Four layouts use A, AB, BA or AA. The other four
+attach a file specification to A, either direct, indirect, indirectly null or undefined.
+The invariants check page selection, null semantics, rejection of external data, sequence
+and aggregate capacity. Each of 144 actions reaches a terminal state with an idle
+self-loop. No fairness is required.
+
+The [implementation check](reader_refinement_tests.blood) opens a fresh classic
+file for every action. It checks both page IDs, the selected result or typed error,
+every output byte, stream ID, encoded extent, next offset and decoded span.
+The generator records source starts as it writes each stream. Each call
+overwrites the prior observation. Snapshot and projection are one Ready state
+with 144 edges and zero stutter. This assumes atomic termination and excludes
+other tree shapes, compression, repeated calls on one reader and the Wasm bridge.
+
 ## Catalog refinement
 
 The [model](page_objects_model_tests.blood) offers one page with two streams.
@@ -483,7 +502,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 22 models require no fairness assumption.
 
 ## Independent checks
 
@@ -601,6 +620,10 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
 | CMap model ignores source width | singleton 11, query 0011 | `width-and-value` |
 | CMap adapter drops a leading zero | singleton 11, query 0011 | `read-cmap` / `conform.output` |
+| File model rejects a null file specification | Indirect null on page 0, blank last, capacity 1 | `external-data` |
+| File adapter ignores an indirect file specification | External file on page 0, blank last, capacity 0 | `read-page` / `conform.output` |
+| File model resets the output budget | AB on page 0, blank last, capacity 1 | `page-budget` |
+| File adapter drops provenance | A on page 0, blank last, capacity 1 | `read-page` / `conform.output` |
 | Catalog model drops the array identity | Valid indirect array, original order and inherited fields | `array-origin` |
 | Catalog adapter swaps streams | Valid direct array, original order and inherited fields | `read-catalog` / `conform.output` |
 | Page model leaks branch rotation to B | Sound tree, only branch rotation present, A first | `nearest-rotation` |

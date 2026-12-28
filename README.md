@@ -22,6 +22,10 @@ The default `decoded` and `read_stream` calls retain the six text operators.
 Visceral can [decode chains of ASCII85 and Flate filters](docs/specification.md#filter-chains) and
 [map a character code to Unicode](docs/specification.md#tounicode-cmaps) using a decoded ToUnicode CMap.
 
+Use [`visceral.reader.open`](docs/file-reader.md) to list pages in a classic PDF and
+decode a selected page's contents with stream identities and file ranges.
+The offline [page inspector](playground/README.md#inspect-bytes) runs this reader in Blood WebAssembly.
+
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.
 Given a parsed dictionary and decoded bytes, it can [read a cross-reference stream](docs/xref-streams.md).
 With a current index, Visceral can [load typed objects and locate encoded streams](docs/indexed-objects.md).
@@ -98,7 +102,7 @@ make ci PYTHON=.venv/bin/python
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
 | `make reference` | Checks 30 streams, a standalone dictionary, four indirect object fragments, three cross-reference stream fragments, both PDFs, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Checks 26 finite models and 26 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks 27 finite models and 27 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
 | `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, ASCII85, zlib, object parsing and lookup, cross-reference tables and streams, document loading, page traversal, ToUnicode lookup and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
 

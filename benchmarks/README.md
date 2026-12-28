@@ -83,6 +83,13 @@ remain independent.
 
 ## Workloads
 
+[`bench_file_reader`](features/reader.blood) counts all encoded file bytes once.
+It copies an in-memory two-page PDF, opens the classic index, checks both page IDs
+in document order and decodes the second page. The array contains a Flate greeting
+with indirect length and a plain newline. Each iteration checks the 45 output bytes
+and source offsets. The whole-document pages and operations stages use the same
+[reader](../docs/file-reader.md). Their geometry and operator restrictions stay in the adapter.
+
 The [byte benchmarks](features/byte_class.blood) time each predicate separately over bytes 0 through 255 in order. One iteration checks 256 inputs. `black_box` keeps the inputs opaque to the compiler. The timed work includes the loop and a check of the hit count.
 
 `bench_byte_classes_hello` calls all three predicates on each of the 44 decoded bytes of the sample page. It counts 10 whitespace bytes, 3 delimiters and 31 regular bytes. The space inside `(Hello, Blood!)` counts too. Throughput counts each input byte once. This measures raw classification without tokenization or string handling.
