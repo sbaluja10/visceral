@@ -12,6 +12,8 @@ CI_JOBS = {
     "Wasm performance", "Native benchmarks", "Full-document text extraction",
     "Reference examples", "Formal verification", "Blood tests",
 }
+RESERVATION = "visceral-queue-pending"
+POLL_LIMIT = 120
 
 
 def api(path, *, method="GET", data=None):
@@ -29,6 +31,9 @@ def snapshot(number, head):
     """Only queue ready, same-repository PRs explicitly approved for this exact revision."""
     if not re.fullmatch(r"[1-9][0-9]*", number) or not re.fullmatch(r"[0-9a-f]{40}", head):
         raise ValueError("Supply the PR number and full reviewed head SHA")
+    # Check in both prepare and merge, including ordinary PRs and job retries.
+    if api(f"git/matching-refs/tags/{RESERVATION}") != []:
+        raise RuntimeError(f"Unresolved stack merge. Inspect refs/tags/{RESERVATION} before queuing another PR")
     for _ in range(8):
         pr = api(f"pulls/{number}")
         if (pr["state"] != "open" or pr["draft"] or pr["base"]["ref"] != "main"
@@ -56,6 +61,20 @@ def snapshot(number, head):
             "stack": str(stack["id"]) if stack else "none"}
 
 
+def associated_run(run, number, head, base):
+    """The title identifies the preview. GitHub must independently identify its PR."""
+    pulls = run.get("pull_requests")
+    if not isinstance(pulls, list) or len(pulls) != 1 or not isinstance(pulls[0], dict):
+        return False
+    pr = pulls[0]
+    target, source = pr.get("base") or {}, pr.get("head") or {}
+    repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
+    repositories = (run.get("repository"), run.get("head_repository"), target.get("repo"), source.get("repo"))
+    return (pr.get("number") == int(number) and target.get("ref") == "main"
+            and target.get("sha") == base and source.get("sha") == head
+            and all(isinstance(repo, dict) and repo.get("id") == repo_id for repo in repositories))
+
+
 def tested_run(number, head, item):
     """Return the exact successful Actions run and attempt, or request fresh validation."""
     base, candidate = item["base"], item["candidate"]
@@ -74,10 +93,9 @@ def tested_run(number, head, item):
     runs = api(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=100")
     matching = (run for run in runs["workflow_runs"]
                 if run["event"] == "pull_request" and run["path"] == CI and run["head_sha"] == head
-                and run["head_repository"] and run["head_repository"]["id"] == run["repository"]["id"]
                 and run["display_title"] == title)
     run = max(matching, key=lambda r: r["run_number"], default=None)
-    if not run:
+    if not run or not associated_run(run, number, head, base):
         return "fresh"
     if run["status"] != "completed" or run["conclusion"] != "success":
         raise ValueError(f"CI run {run['id']} has not passed for this merge. Check it before resubmitting")
@@ -90,22 +108,60 @@ def tested_run(number, head, item):
     return f"{run['id']}:{run['run_attempt']}"
 
 
-def merge_stack_bottom(number, head):
+def reserve(number, head, expected):
+    # One fixed ref makes creation exclusive. The annotated tag retains the
+    # reviewed commit and recovery details even if the runner is cancelled.
+    message = {"pr": number, "base": expected["base"], "tree": expected["tree"],
+               "run": os.environ["GITHUB_RUN_ID"], "attempt": os.environ["GITHUB_RUN_ATTEMPT"]}
+    tag = api("git/tags", method="POST",
+              data={"tag": RESERVATION, "message": json.dumps(message), "type": "commit", "object": head})
+    ref = f"refs/tags/{RESERVATION}"
+    created = api("git/refs", method="POST", data={"ref": ref, "sha": tag["sha"]})
+    if created["ref"] != ref or created["object"]["sha"] != tag["sha"]:
+        raise RuntimeError("Could not confirm the stack merge reservation")
+    return tag["sha"]
+
+
+def release(tag):
+    if api(f"git/ref/tags/{RESERVATION}")["object"]["sha"] != tag:
+        raise RuntimeError("Stack merge reservation changed. Inspect it before retrying")
+    api(f"git/refs/tags/{RESERVATION}", method="DELETE")
+
+
+def merge_stack_bottom(number, head, tag):
     path = f"pulls/{number}/merge-async"
     result = api(path, method="PUT", data={"sha": head, "merge_method": "merge", "merge_action": "direct_merge"})
-    # Leave time in the three-minute job to verify the merge and start coverage.
-    for _ in range(45):
+    request_id = None
+    # Allow ten minutes of waiting plus time for API calls, verification and dispatch.
+    for _ in range(POLL_LIMIT):
         if result["status"] != "pending":
             break
         pending = result["details"]
         if (pending["expected_head_sha"] != head or pending["merge_method"] != "merge"
-                or pending["merge_action"] != "direct_merge" or pending.get("bypass_rules")):
+                or pending["merge_action"] != "direct_merge" or pending.get("bypass_rules")
+                or not pending["uuid"] or (request_id and pending["uuid"] != request_id)):
             raise RuntimeError("Unexpected pending merge request. Inspect the PR before retrying")
-        time.sleep(2)
-        result = api(f"{path}/{pending['uuid']}")
+        if not request_id:
+            request_id = pending["uuid"]
+            print(f"Polling {path}/{request_id}", flush=True)
+        time.sleep(5)
+        result = api(f"{path}/{request_id}")
+    if result["status"] == "failed":
+        release(tag)
+        raise RuntimeError(f"GitHub failed to merge PR #{number}")
     if result["status"] != "merged":
         raise RuntimeError(f"Merge not confirmed ({result['status']}). Inspect PR #{number} before retrying")
-    return result["details"]["sha"]
+    sha = result["details"]["sha"]
+    # The PR endpoint can briefly lag the async result.
+    for _ in range(10):
+        pr = api(f"pulls/{number}")
+        if pr["merged"] is True:
+            break
+        time.sleep(2)
+    if (not re.fullmatch(r"[0-9a-f]{40}", sha) or pr["merged"] is not True or pr["merge_commit_sha"] != sha
+            or pr["head"]["sha"] != head or pr["base"]["ref"] != "main"):
+        raise RuntimeError(f"Cannot confirm the merge commit for PR #{number}")
+    return sha
 
 
 def merge(number, head, expected, ci_run="fresh"):
@@ -116,7 +172,9 @@ def merge(number, head, expected, ci_run="fresh"):
         raise ValueError("The tested merge changed. Queue the PR again")
     # GitHub applies branch protections and atomically checks the PR head.
     if current["stack"] != "none":
-        sha = merge_stack_bottom(number, head)
+        # Never release in a finally block. A lost response can hide a live merge.
+        tag = reserve(number, head, expected)
+        sha = merge_stack_bottom(number, head, tag)
     else:
         result = api(f"pulls/{number}/merge", method="PUT", data={"sha": head, "merge_method": "merge"})
         if not result["merged"]:
@@ -131,6 +189,8 @@ def merge(number, head, expected, ci_run="fresh"):
         data={"ref": "main", "inputs": {"revision": sha}})
     if not same:
         raise RuntimeError(f"Already merged at {sha}, but main changed during merge. Inspect the commit immediately")
+    if current["stack"] != "none":
+        release(tag)
 
 
 def main():

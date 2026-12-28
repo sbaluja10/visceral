@@ -9,6 +9,8 @@ from unittest.mock import patch
 from tests.ci import merge_queue as queue
 
 HEAD, BASE, MERGE, TREE = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
+TAG = "9" * 40
+REF = f"tags/{queue.RESERVATION}"
 STACK = {"id": 42, "position": 1, "base": {"ref": "main", "sha": BASE}}
 UUID = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"
 PENDING = {"status": "pending", "details": {"uuid": UUID, "expected_head_sha": HEAD,
@@ -21,7 +23,9 @@ class Queue(unittest.TestCase):
                        head=dict(sha=HEAD, repo={"id": 1}), mergeable=True)
         self.commit = {"parents": [{"sha": BASE}, {"sha": HEAD}], "tree": {"sha": TREE}}
         self.tested = {"base": BASE, "candidate": MERGE, "tree": TREE, "stack": "none"}
+        self.association = dict(number=5, base=dict(self.pr["base"]), head=dict(self.pr["head"]))
         self.run = dict(id=10, run_number=7, run_attempt=1, event="pull_request", head_sha=HEAD,
+                        pull_requests=[self.association],
                         path=".github/workflows/ci.yml", repository={"id": 1}, head_repository={"id": 1},
                         display_title=f"PR #5 merge {MERGE} on {BASE}", status="completed", conclusion="success")
         self.runs = [self.run]
@@ -30,10 +34,14 @@ class Queue(unittest.TestCase):
         self.jobs = [dict(name=name, status="completed", conclusion="success") for name in names]
         self.workflows = {MERGE: TREE, BASE: TREE}
         self.responses = [PENDING, {"status": "merged", "details": {"sha": "e" * 40}}]
+        self.reservation = None
+        self.confirmation = dict(self.pr, state="closed", merged=True, merge_commit_sha="e" * 40)
+        self.async_merged = False
         self.writes = []
         self.merged = True
         self.actual = self.commit
-        for fake in (patch.object(queue, "api", self.api), patch.dict(os.environ, GITHUB_SHA=BASE),
+        env = dict(GITHUB_SHA=BASE, GITHUB_REPOSITORY_ID="1", GITHUB_RUN_ID="27", GITHUB_RUN_ATTEMPT="2")
+        for fake in (patch.object(queue, "api", self.api), patch.dict(os.environ, env),
                      patch.object(queue.time, "sleep")):
             fake.start()
             self.addCleanup(fake.stop)
@@ -41,13 +49,27 @@ class Queue(unittest.TestCase):
     def api(self, path, *, method="GET", data=None):
         if method != "GET":
             self.writes.append((path, method, data))
+            if path == "git/tags":
+                return {"sha": TAG}
+            if path == "git/refs":
+                self.assertIsNone(self.reservation)
+                self.reservation = {"ref": data["ref"], "object": {"sha": data["sha"]}}
+                return self.reservation
+            if path == f"git/refs/{REF}" and method == "DELETE":
+                self.reservation = None
+                return None
             if path == "pulls/5/merge-async":
-                return self.responses.pop(0)
+                self.assertIsNotNone(self.reservation)
+                return self.async_response()
             return {"merged": self.merged, "sha": "e" * 40}
+        if path == f"git/matching-refs/{REF}":
+            return [self.reservation] if self.reservation else []
+        if path == f"git/ref/{REF}":
+            return self.reservation
         if path == f"pulls/5/merge-async/{UUID}":
-            return self.responses.pop(0)
+            return self.async_response()
         if path == "pulls/5":
-            return self.pr
+            return self.confirmation if self.async_merged else self.pr
         if path == "git/ref/pull/5/merge":
             return {"object": {"sha": MERGE}}
         if path.startswith("contents/.github/workflows/ci.yml?ref="):
@@ -63,6 +85,13 @@ class Queue(unittest.TestCase):
         if path == "git/commits/" + "e" * 40:
             return self.actual
         self.fail(path)
+
+    def async_response(self):
+        response = self.responses.pop(0)
+        if isinstance(response, BaseException):
+            raise response
+        self.async_merged = response["status"] == "merged"
+        return response
 
     def test_approved_head_and_exact_benchmark_revision(self):
         queue.merge("5", HEAD, self.tested)
@@ -128,11 +157,28 @@ class Queue(unittest.TestCase):
         item = dict(self.tested, base=new_base, candidate=new_preview)
         self.assertEqual(queue.tested_run("5", HEAD, item), "fresh")
         self.run["display_title"] = f"PR #5 merge {new_preview} on {new_base}"
+        self.assertEqual(queue.tested_run("5", HEAD, item), "fresh")
+        self.association["base"]["sha"] = new_base
         self.assertEqual(queue.tested_run("5", HEAD, item), "10:1")
+
+    def test_matching_title_needs_one_independent_pr_association(self):
+        pr = self.association
+        for pulls in [None, [], [None], [pr, pr], [dict(pr, number=6)], [dict(pr, base=None)],
+                      [dict(pr, base=dict(pr["base"], ref="other"))], [dict(pr, base=dict(pr["base"], sha=HEAD))],
+                      [dict(pr, head=dict(pr["head"], sha=BASE))], [dict(pr, head=None)],
+                      [dict(pr, base=dict(pr["base"], repo=None))], [dict(pr, head=dict(pr["head"], repo={"id": 7}))]]:
+            with self.subTest(pulls=pulls), patch.dict(self.run, pull_requests=pulls):
+                self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
+        del self.run["pull_requests"]
+        self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
+
+    def test_ambiguous_newer_run_cannot_fall_back_to_older_green(self):
+        self.runs.append(dict(self.run, run_number=8, id=11, pull_requests=[]))
+        self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
 
     def test_other_runs_cannot_authorize_reuse(self):
         for change in [dict(event="push"), dict(path=".github/workflows/other.yml"),
-                       dict(head_repository={"id": 7}), dict(head_sha=BASE),
+                       dict(head_repository={"id": 7}), dict(repository={"id": 7}), dict(head_sha=BASE),
                        dict(display_title=f"PR #4 merge {MERGE} on {BASE}"),
                        dict(display_title=f"PR #5 merge {TREE} on {BASE}"),
                        dict(display_title=f"PR #5 merge {MERGE} on {TREE}")]:
@@ -164,7 +210,7 @@ class Queue(unittest.TestCase):
 
     def test_run_rechecked_before_merge(self):
         for change in [dict(run_attempt=2), dict(status="in_progress"), dict(conclusion="failure"),
-                       dict(display_title="old merge")]:
+                       dict(display_title="old merge"), dict(pull_requests=[])]:
             with patch.dict(self.run, change), self.assertRaises(ValueError):
                 queue.merge("5", HEAD, self.tested, "10:1")
         self.assertFalse(self.writes)
@@ -198,12 +244,31 @@ class Queue(unittest.TestCase):
 
     def test_stack_waits_for_confirmed_merge_and_measures_only_that_commit(self):
         self.pr["stack"] = STACK
-        self.responses.insert(0, PENDING)
+        self.responses = [PENDING] * 60 + [self.responses[-1]]
         queue.merge("5", HEAD, dict(self.tested, stack="42"))
-        self.assertEqual(self.writes, [
+        self.assertEqual(self.writes[0][:2], ("git/tags", "POST"))
+        tag = self.writes[0][2]
+        self.assertEqual((tag["tag"], tag["type"], tag["object"]), (queue.RESERVATION, "commit", HEAD))
+        self.assertEqual(json.loads(tag["message"]),
+                         {"pr": "5", "base": BASE, "tree": TREE, "run": "27", "attempt": "2"})
+        self.assertEqual(self.writes[1:], [
+            ("git/refs", "POST", {"ref": f"refs/{REF}", "sha": TAG}),
             ("pulls/5/merge-async", "PUT", {"sha": HEAD, "merge_method": "merge", "merge_action": "direct_merge"}),
             ("actions/workflows/full-corpus.yml/dispatches", "POST",
-             {"ref": "main", "inputs": {"revision": "e" * 40}})])
+             {"ref": "main", "inputs": {"revision": "e" * 40}}),
+            (f"git/refs/{REF}", "DELETE", None)])
+        self.assertIsNone(self.reservation)
+
+    def assert_queue_blocked(self):
+        self.assertIsNotNone(self.reservation)
+        previous = self.writes.copy()
+        # Both a new entry and a retry of the write job must see the durable ref.
+        with self.assertRaisesRegex(RuntimeError, "Unresolved"):
+            queue.snapshot("6", HEAD)
+        for stack in ("none", "43"):
+            with self.assertRaisesRegex(RuntimeError, "Unresolved"):
+                queue.merge("6", HEAD, dict(self.tested, stack=stack))
+        self.assertEqual(self.writes, previous)
 
     def test_stack_detects_a_different_merge_tree(self):
         self.pr["stack"] = STACK
@@ -212,16 +277,72 @@ class Queue(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Already merged"):
             queue.merge("5", HEAD, dict(self.tested, stack="42"), "10:1")
         self.assertEqual(self.writes[-1][2]["inputs"]["revision"], "e" * 40)
+        self.assert_queue_blocked()
 
-    def test_async_failure_or_ambiguous_result_never_publishes(self):
+    def test_lost_reservation_receipt_never_submits(self):
         self.pr["stack"] = STACK
-        for responses in [[PENDING, {"status": "failed", "details": {"message": "Conflict"}}],
-                          [{"status": "enqueued", "details": {}}], [PENDING] * 100,
+
+        def lose_receipt(path, **kwargs):
+            result = self.api(path, **kwargs)
+            if path == "git/refs":
+                raise ConnectionError()
+            return result
+
+        with patch.object(queue, "api", lose_receipt), self.assertRaises(ConnectionError):
+            queue.merge("5", HEAD, dict(self.tested, stack="42"))
+        self.assertEqual([path for path, _, _ in self.writes], ["git/tags", "git/refs"])
+        self.assert_queue_blocked()
+
+    def test_release_leaves_a_replacement_tag_in_place(self):
+        self.reservation = {"ref": f"refs/{REF}", "object": {"sha": HEAD}}
+        with self.assertRaisesRegex(RuntimeError, "reservation changed"):
+            queue.release(TAG)
+        self.assertFalse(self.writes)
+        self.assert_queue_blocked()
+
+    def test_terminal_failure_releases_reservation_without_dispatch(self):
+        self.pr["stack"] = STACK
+        self.responses = [PENDING, {"status": "failed", "details": {"message": "Conflict"}}]
+        with self.assertRaisesRegex(RuntimeError, "failed"):
+            queue.merge("5", HEAD, dict(self.tested, stack="42"))
+        self.assertEqual([method for _, method, _ in self.writes], ["POST", "POST", "PUT", "DELETE"])
+        self.assertIsNone(self.reservation)
+        del self.pr["stack"]
+        queue.merge("5", HEAD, self.tested)
+
+    def test_ambiguous_result_or_lost_response_blocks_following_entries(self):
+        self.pr["stack"] = STACK
+        for responses in [[{"status": "enqueued", "details": {}}], [PENDING] * (queue.POLL_LIMIT + 1),
+                          [ConnectionError()], [PENDING, ConnectionError()], [PENDING, KeyboardInterrupt()],
+                          [PENDING, dict(PENDING, details=dict(PENDING["details"], uuid="other"))],
                           [dict(PENDING, details=dict(PENDING["details"], expected_head_sha=BASE))],
                           [dict(PENDING, details=dict(PENDING["details"], bypass_rules=True))],
                           [dict(PENDING, details=dict(PENDING["details"], merge_method="squash"))]]:
-            self.responses = responses
-            self.writes.clear()
-            with self.assertRaises(RuntimeError):
-                queue.merge("5", HEAD, dict(self.tested, stack="42"))
-            self.assertEqual(len(self.writes), 1)
+            with self.subTest(last=responses[-1]):
+                self.responses = responses
+                self.reservation = None
+                self.writes.clear()
+                with self.assertRaises((RuntimeError, ConnectionError, KeyboardInterrupt)):
+                    queue.merge("5", HEAD, dict(self.tested, stack="42"))
+                self.assertEqual([method for _, method, _ in self.writes], ["POST", "POST", "PUT"])
+                self.assert_queue_blocked()
+
+    def test_unconfirmed_merge_cannot_dispatch_or_release(self):
+        self.pr["stack"] = STACK
+        self.confirmation["merge_commit_sha"] = MERGE
+        with self.assertRaisesRegex(RuntimeError, "Cannot confirm"):
+            queue.merge("5", HEAD, dict(self.tested, stack="42"))
+        self.assertEqual(self.writes[-1][1], "PUT")
+        self.assert_queue_blocked()
+
+    def test_failed_dispatch_keeps_reservation_for_recovery(self):
+        self.pr["stack"] = STACK
+
+        def fail_dispatch(path, **kwargs):
+            if path == "actions/workflows/full-corpus.yml/dispatches":
+                raise ConnectionError()
+            return self.api(path, **kwargs)
+
+        with patch.object(queue, "api", fail_dispatch), self.assertRaises(ConnectionError):
+            queue.merge("5", HEAD, dict(self.tested, stack="42"))
+        self.assert_queue_blocked()

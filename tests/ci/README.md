@@ -30,8 +30,11 @@ current `main` and the reviewed head, in that order.
 
 Actions indexes PR runs by head SHA. The CI run title also records the PR number,
 tested merge SHA and comparison base. The queue checks the workflow file against
-`main` before trusting that title and selects the newest matching run from this
-repository's PR workflow. If `ci.yml` changed on `main` since dispatch, resubmit
+`main` and selects the newest matching run from this repository's PR workflow.
+GitHub must associate that run with exactly one PR matching the submitted number,
+`main` base ref and SHA, reviewed head SHA and repository IDs on both sides.
+Missing, ambiguous or inconsistent evidence requires fresh CI. The queue never
+falls back to an older green run. If `ci.yml` changed on `main` since dispatch, resubmit
 from current `main`. Keep `CI_JOBS` in [the controller](merge_queue.py) in sync with
 the workflow when renaming or adding jobs. **Blood tests** still requires all eight
 jobs to succeed. **Reference examples** and **Formal verification** remain separate
@@ -42,9 +45,7 @@ parents and tree again, then asks GitHub to merge the exact reviewed head.
 For a [stack](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests-apis-and-webhooks#merge-api),
 submit only the bottom PR. GitHub's asynchronous endpoint also merges any open PRs
 below the target, so the queue rejects higher positions. Wait for GitHub to update
-the next PR and check its head again before submitting it separately. If a merge
-request times out or another is already pending, check the PR in GitHub before
-retrying. Only a confirmed merge starts coverage.
+the next PR and check its head again before submitting it separately.
 
 This Actions queue is opt-in. Avoid direct merges during a run. The merge API
 can require a head SHA but cannot lock the base SHA. The controller verifies the
@@ -54,6 +55,31 @@ manually with the merged commit. Do not submit the merged PR again.
 
 The workflow files must reach `main` through the normal reviewed PR process before
 their manual triggers are available. No GitHub App, external worker or personal token is needed.
+
+### Recover an interrupted stack merge
+
+Before submitting an asynchronous merge, the writer creates the annotated tag
+`refs/tags/visceral-queue-pending` on the reviewed head. While it exists, **all**
+queue entries stop, including ordinary PRs and retries. The writer polls up to
+120 times at five-second intervals in a 15-minute job. It clears the tag only
+on a terminal `failed` response or after confirming the PR's merge SHA, checking
+the parents and tree, and dispatching coverage. Cancelling a run does not cancel
+GitHub's merge request. A timeout or lost response leaves the tag in place.
+
+If the tag remains, a maintainer should do the following.
+
+1. Wait for the writer to stop. Inspect `GET /repos/OWNER/REPO/git/ref/tags/visceral-queue-pending`
+   and look up its object SHA at `GET /repos/OWNER/REPO/git/tags/TAG_SHA`. The
+   tag points to the reviewed head and records the PR, base, tree, run and attempt.
+2. Check the run log for the request UUID and query
+   `GET /repos/OWNER/REPO/pulls/NUMBER/merge-async/UUID`. Leave the tag in place
+   if the outcome is pending or unknown. An open PR alone cannot rule out a live
+   request. If the UUID was lost, obtain confirmation from GitHub before clearing it.
+3. Confirm terminal failure or verify the PR's merged commit on `main` against the
+   recorded parents and tree. Investigate any discrepancy. For a completed merge,
+   check whether **Full PDF coverage** started for that SHA and dispatch it if missing.
+4. Only once resolved, verify the tag still has the inspected object SHA and delete
+   that tag. Resubmit stopped entries individually after rechecking their heads.
 
 ## Follow coverage after each merge
 

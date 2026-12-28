@@ -62,12 +62,12 @@ jobs:
     needs: [prepare, validate]
     # A skip is valid only for an identified PR run, checked again by the controller.
     if: >-
-      !cancelled() && needs.prepare.result == 'success' &&
+      !cancelled() && github.ref == 'refs/heads/main' && needs.prepare.result == 'success' &&
       ((needs.prepare.outputs.ci_run == 'fresh' && needs.validate.result == 'success') ||
        (needs.prepare.outputs.ci_run != '' && needs.prepare.outputs.ci_run != 'fresh' &&
         needs.validate.result == 'skipped'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write
