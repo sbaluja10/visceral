@@ -1,53 +1,53 @@
 {
-  "revision": "4ecea043b16ebafd48b2fe801183e2222eb5df12",
+  "revision": "053f0b1c390409febc7f1a51b937767b9a4ffa11",
   "documents": {
     "total": 11597,
-    "nonempty": 3369,
+    "nonempty": 3499,
     "blank": 568,
-    "failed": 7660,
+    "failed": 7530,
     "unopened": 1006,
-    "completed_pages": 38845,
-    "mupdf_compact": 3085,
+    "completed_pages": 39827,
+    "mupdf_compact": 3208,
     "mupdf_lines": 767,
-    "pdfium_compact": 1841,
-    "both_compact": 1829,
+    "pdfium_compact": 1847,
+    "both_compact": 1835,
     "pdfium_lines": 223,
     "both_lines": 223,
     "pdfium_raw": 23
   },
   "pages": {
     "total": 116272,
-    "nonempty": 37792,
+    "nonempty": 38774,
     "blank": 1053,
-    "failed": 77427,
+    "failed": 76445,
     "unopened": 24197,
-    "mupdf_compact": 36002,
-    "pdfium_compact": 21974,
-    "both_compact": 21945,
-    "mupdf_lines": 1790,
+    "mupdf_compact": 36968,
+    "pdfium_compact": 22031,
+    "both_compact": 22002,
+    "mupdf_lines": 1791,
+    "pdfium_lines": 812,
     "pdfium_raw": 86,
-    "pdfium_lines": 811,
-    "both_lines": 807
+    "both_lines": 808
   },
   "first_errors": {
-    "extract": 3566,
-    "mapping": 2444,
+    "extract": 3577,
+    "mapping": 2303,
     "open": 1006,
     "decode": 644
   },
   "failures": {
     "first": {
-      "content_syntax": 532,
-      "missing_map": 1792,
-      "path_scope": 530,
+      "content_syntax": 533,
+      "missing_map": 1824,
+      "path_scope": 539,
       "malformed_index": 853,
       "text_runs": 23,
       "index_limit": 1,
-      "unmapped": 632,
+      "unmapped": 459,
       "unsupported_operator": 103,
       "cmap_malformed": 455,
       "xref_stream": 4,
-      "font_metadata": 575,
+      "font_metadata": 576,
       "symbolic_encoding": 128,
       "form": 18,
       "font_selection": 363,
@@ -73,12 +73,12 @@
       "content_syntax": 3443,
       "text_runs": 175,
       "decode_limit": 16,
-      "missing_map": 19527,
+      "missing_map": 19646,
       "path_scope": 8156,
       "unsupported_operator": 565,
       "malformed_index": 22956,
       "index_limit": 103,
-      "unmapped": 3851,
+      "unmapped": 2750,
       "cmap_malformed": 8069,
       "xref_stream": 36,
       "font_metadata": 5078,
@@ -103,10 +103,10 @@
       "instruction": 1
     },
     "partial": {
-      "documents": 994,
-      "nonempty_pages": 21918,
-      "after_error": 16850,
-      "one_failed_page": 201
+      "documents": 931,
+      "nonempty_pages": 21929,
+      "after_error": 16528,
+      "one_failed_page": 207
     }
   },
   "membership": "c04597ca8b8fd077251a748e57cdf5fabf36ce4e70571cf97c57ca293d0b4130",
@@ -116,5 +116,5 @@
   },
   "invoice_controls": 1000,
   "wide_simple_codespace": true,
-  "run": 52331527744
+  "run": 52361420190
 }
