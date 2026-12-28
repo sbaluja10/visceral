@@ -27,7 +27,7 @@ pub enum Event {
 pub enum Reason {
     Syntax(visceral.pipeline.Reason), Operator(visceral.instructions.Error),
     Dictionary(visceral.objects.Error), Indirect, ActualText, Operands,
-    Underflow, DepthLimit, Crossing, Incomplete,
+    Underflow, DepthLimit, Crossing, Incomplete, ClippingState,
 }
 
 @derive(Copy, Eq, Show)

@@ -9,18 +9,18 @@ pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongTyp
 pub enum MarkedCase { Plain, Ligature, Empty, Vertical, Truncated, Stale }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum ReadText { Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Idle }
+pub enum ReadText { Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Idle }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum PageAnswer {
-    Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed, Order(u8, u8, u8),
+    Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed, Order(u8, u8, u8), Members(bool, bool),
 }
 
 @derive(Copy, Eq, Hash)
 pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 
 @derive(Copy)
-pub struct PageTextModel { pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false }
+pub struct PageTextModel { pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
     for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent,
@@ -39,6 +39,18 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             for cap in 0u64..5 { out.push(.Reverse(split, array, cap)) }
         }
     }
+    for left in 0u8..8 {
+        for right in 0u8..8 {
+            for replace in [false, true] { out.push(.Clipping(left, right, replace)) }
+        }
+    }
+}
+
+// §14.6.3. Two text objects. A visible peer excludes a pure clip from
+// membership. Invisible text is always a member and never excludes a clip.
+priv fn clip_answer(left: u8, right: u8) -> PageAnswer {
+    let visible = (left != 3 && left != 7) || (right != 3 && right != 7)
+    .Members(left != 7 || !visible, right != 7 || !visible)
 }
 
 // §14.8.2.3.3. Three code identities with expansion lengths 1, 2, 1.
@@ -94,9 +106,22 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .Reverse(split, _, cap) {
             return .Some(.Done(a, reverse_answer(split, cap, m.whole)))
         }
+        if a is .Clipping(left, right, _) {
+            let answer = if m.include_all { PageAnswer.Members(true, true) } else { clip_answer(left, right) }
+            return .Some(.Done(a, answer))
+        }
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Clipping(left, right, _), answer) {
+            let expected: PageAnswer = match (left, right) {
+                (7, 3) | (3, 7) | (7, 7) => .Members(true, true),
+                (7, _) => .Members(false, true),
+                (_, 7) => .Members(true, false),
+                _ => .Members(true, true),
+            }
+            obligation(answer == expected, "clip-membership", mut broken)
+        }
         if s is .Done(.Reverse(split, _, cap), answer) {
             let order: PageAnswer = if split == 1 { PageAnswer.Order(0, 2, 1) } else { .Order(1, 0, 2) }
             obligation(answer == (if cap == 4 { order } else { .Limit }), "within-string", mut broken)
@@ -178,6 +203,20 @@ test "model page text rejects reversing a whole scope" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("reverse-whole-scope")
             assert steps == [ReadText.Reverse(1, false, 4)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text excludes pure clips alongside painted text" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { include_all: true })
+        let bad = spec.try_explore(name: "include-all-clips", deadlock: true, max_states: .Some(50000))
+        witness("include-all-clips", bad.verdict)
+        verify.breaks("include-all-clips", bad.verdict, op: .Some("clip-membership"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("include-all-clips")
+            assert steps == [ReadText.Clipping(0, 7, false)]
         } else { assert false }
     }
 }

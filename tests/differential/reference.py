@@ -50,6 +50,9 @@ REQUIRED_CASES = {
     "tagged-page-text": ("14.9.4", (
         b"BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET"
     )),
+    "marked-clipping": ("14.6.3", (
+        b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
+    )),
     "reversed-chars": ("14.8.2.3.3", (
         b"BT /F 9 Tf /ReversedChars BMC <00210022> Tj [<00230021> -8 <> <00220023>] TJ EMC <00210022> Tj ET"
     )),
@@ -420,6 +423,18 @@ class ReferenceTests(unittest.TestCase):
                     else:
                         pieces.append(item)
         self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
+
+    def test_marked_clipping(self):
+        # §14.6.3. Check authored glyphs and modes independently of Blood.
+        shows = []
+        mode = 0
+        for op, args in instructions(REQUIRED_CASES["marked-clipping"][1]):
+            if op == "Tr":
+                mode = args[0]
+            elif op == "Tj":
+                shows.append((mode, bytes.fromhex(args[0]["bytes"])))
+        self.assertEqual(shows, [(7, b"AB"), (0, b"CD")])
+        self.assertEqual(shows[0][1] + shows[1][1][::-1], b"ABDC")
 
     def test_reversed_chars(self):
         # pypdf supplies raw operands. Apply §14.8.2.3.3 to each Identity-H

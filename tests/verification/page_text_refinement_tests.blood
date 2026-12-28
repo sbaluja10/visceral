@@ -165,18 +165,77 @@ priv fn read_reversed(split: u8, array: bool, cap: u64) -> Option<PageAnswer> {
     .Some(.Order(order[0], order[1], order[2]))
 }
 
+// Recover the two membership bits from actual covered records or original
+// code offsets. Check emitted scalars, source links and the replacement range.
+priv fn read_membership(left: u8, right: u8, replace: bool) -> Option<PageAnswer> {
+    let begin = if replace { "/Span <</ActualText(X)>> BDC" } else { "/ReversedChars BMC" }
+    let source = "$begin BT /F 9 Tf $left Tr (AB) Tj ET $right Tr BT (CD) Tj ET EMC"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let .Ok(reader) = try visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{}) else { return .None }
+    let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0, .{}) else { return .None }
+    let .Ok(out) = page.extraction else { return .None }
+    if !std.bytes.eq(page.decoded.bytes, source) || !std.bytes.eq(out.codes, b"ABCD") ||
+       out.fonts.len() != 1 || out.fonts[0].mapping != .WinAnsi || out.text.records.len() != 4 { return .None }
+    let members: Vec<bool> = []
+    let cursor = 0u64
+    let covered = 0u64
+    for pair in 0u64..2 {
+        let first = pair * 2
+        let record = out.text.records[first]
+        let member = if replace { record.outcome == .Covered }
+                     else { record.piece.item == .Code(.{ start: first + 1, end: first + 2 }) }
+        members.push(member)
+        if replace && member && covered == 0 {
+            if cursor >= out.text.scalars.len() || out.text.scalars[cursor] != 88 { return .None }
+            cursor = cursor + 1
+        }
+        for j in 0u64..2 {
+            let r = out.text.records[first + j]
+            let code = first + (if !replace && member { 1 - j } else { j })
+            let start = begin.len() + 17 + 19 * pair
+            if r.piece.run != pair || r.piece.object != pair || r.piece.page != 0 || r.piece.font != 1 ||
+               r.piece.source != .{ start, end: start + 4 } || r.piece.item != .Code(.{ start: code, end: code + 1 }) {
+                return .None
+            }
+            if replace && member {
+                if r.outcome != .Covered || r.scalars != .{ start: cursor, end: cursor } { return .None }
+                covered = covered + 1
+            } else {
+                if r.outcome != .Mapped || r.scalars != .{ start: cursor, end: cursor + 1 } ||
+                   cursor >= out.text.scalars.len() || out.text.scalars[cursor] != 65 + code.to_u32() { return .None }
+                cursor = cursor + 1
+            }
+        }
+    }
+    if cursor != out.text.scalars.len() { return .None }
+    if replace {
+        if out.replacements.len() != 1 || covered == 0 { return .None }
+        let r = out.replacements[0]
+        let start = if members[0] { 0u64 } else { 2u64 }
+        if r.source != .{ start: 19, end: 22 } || r.records != .{ start, end: start + covered } ||
+           r.scalars != .{ start, end: start + 1 } { return .None }
+    } else if !out.replacements.is_empty() { return .None }
+    .Some(.Members(members[0], members[1]))
+}
+
 @derive(Copy)
 pub struct PageTextReader {
     pub output: Option<PageAnswer> = .None,
     pub truncate: bool = false,
     pub discard: bool = false,
     pub ignore_order: bool = false,
+    pub cover_all: bool = false,
 }
 
 impl verify.Sut<Ready, ReadText> for PageTextReader {
     fn reset(mut sut: Self) { sut.output = .None }
     fn observe(_sut: Self) -> Ready { .{} }
     fn apply(mut sut: Self, action: ReadText) fails { verify.Refused } {
+        if action is .Clipping(left, right, replace) {
+            sut.output = read_membership(left, right, replace)
+            if sut.cover_all && replace { sut.output = .Some(.Members(true, true)) }
+            return
+        }
         if action is .Reverse(split, array, cap) {
             sut.output = read_reversed(split, array, cap)
             if sut.ignore_order && sut.output is .Some(.Order(_, _, _)) { sut.output = .Some(.Order(0, 1, 2)) }
@@ -199,6 +258,7 @@ impl verify.Snapshot<Ready> for PageTextReader {
 }
 
 priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> bool {
+    if action is .Clipping(left, right, _) { return sut.output == .Some(clip_answer(left, right)) }
     if action is .Reverse(split, _, cap) { return sut.output == .Some(reverse_answer(split, cap, false)) }
     if action is .Tagged(kind, shows, cap) { return sut.output == .Some(tagged_answer(kind, shows, cap, false)) }
     let .Read(font, code, capacity) = action else { return false }
@@ -220,7 +280,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 137
+            assert states == 1 && edges == 265
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -249,6 +309,15 @@ test "refinement page text" {
         if unordered is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("ignore-reversed")
             assert steps == [ReadText.Reverse(1, false, 4)] && stutters.len() == 0
+        } else { assert false }
+        let cover = PageTextReader { cover_all: true }
+        let over = spec.try_refine_out(graph.space, mut cover, .{ name: "cover-excluded-clip" },
+                                       { state: Ready => state }, matches_page_text)
+        witness("cover-excluded-clip", over)
+        verify.breaks("cover-excluded-clip", over, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if over is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("cover-excluded-clip")
+            assert steps == [ReadText.Clipping(0, 7, true)] && stutters.len() == 0
         } else { assert false }
     }
 }

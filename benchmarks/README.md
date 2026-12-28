@@ -89,6 +89,11 @@ wrapper, decoded catalog tree and nested reference. Throughput counts all 111
 physical bytes once. The `hello-packed` document workload adds xref discovery,
 Flate decoding, page traversal and content operations.
 
+[`bench_marked_clipping`](features/marked_clipping.blood) extracts a page with
+two rendering modes under `ReversedChars`. It checks `ABDC`, the original code
+order and source links. Throughput counts 68 decoded stream bytes. Opening the
+reader is outside the loop.
+
 [`bench_reversed_chars`](features/reversed.blood) copies and opens a complete
 file and checks the tagged result for mixed `Tj` and `TJ` strings, a two-scalar
 mapping and a trailing unmarked string. Throughput counts the encoded file once.
@@ -282,10 +287,11 @@ counts the resulting 376-byte or 382-byte file once per iteration.
 [`bench_object_streams`](features/object_streams.blood) prepares a two-field
 array of an integer and a reference for each of 128 compressed objects.
 Each iteration checks the dictionary, header, all member spans and 128
-type 2 lookups using one table. Count the 2,294 decoded bytes once.
+type 2 lookups on prepared decoded input using one table. Count the 2,294 decoded bytes once.
 Table and duplicate-set allocation and disposal are timed. Node storage,
 dictionary parsing, xref rows and decoded input are prepared outside the loop.
-The whole-document workloads do not resolve compressed members.
+The [`hello-packed` whole-document workload](documents/README.md) resolves
+the catalog, page tree and page in one Flate object stream.
 
 [`bench_text_runs`](features/runs.blood) assembles the six typed instructions in
 [`simple-runs`](../docs/text-runs.md#example) with two supplied font bindings. Each iteration

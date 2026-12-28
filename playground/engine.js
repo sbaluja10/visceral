@@ -152,7 +152,7 @@ function inspectedText(words, length) {
       last = { start, end, label, from: cursor, to: next };
       groups++;
       const bucket = outcome === 8 || outcome === 9 ? marked : ordinary;
-      if (bucket.length < 128) bucket.push(last);
+      if (bucket.length < 128) bucket.push({ index: i, link: last });
     }
     cursor = next;
   }
@@ -160,7 +160,9 @@ function inspectedText(words, length) {
   let value = "";
   for (let i = 0; i < count; i += 4096) value += String.fromCodePoint(...scalars.subarray(i, i + 4096));
   // Keep late replacements inspectable on pages with thousands of TJ adjustments.
-  const links = ordinary.slice(0, 128 - marked.length).concat(marked).sort((a, b) => a.start - b.start);
+  // ActualText can follow an excluded clip whose source bytes come after the BDC.
+  const links = ordinary.slice(0, 128 - marked.length).concat(marked)
+    .sort((a, b) => a.index - b.index).map(({ link }) => link);
   return { value, count, missed, replacements, links, groups };
 }
 

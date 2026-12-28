@@ -194,10 +194,9 @@ priv fn resolve_bindings(reader: visceral.reader.Reader, index: u64, ops: [visce
 priv fn read(reader: visceral.reader.Reader, index: u64, source: [u8], limits: Limits, tagged: bool) -> Output fails { Error } {
     if source.len() > limits.runs.source { fail .Runs(.{ at: 0, reason: .SourceLimit }) }
     let scratch = Vec.filled(source.len(), 0u8)
-    let scopes: Vec<Scope> = []
-    let reversed: Vec<visceral.pipeline.Span> = []
+    let marks = Membership {}
     let ops = if tagged {
-        marked_ops(source, limits, mut scratch, mut scopes, mut reversed)?
+        marked_ops(source, limits, mut scratch, mut marks)?
     } else {
         match visceral.pipeline.decoded_with_profile(source, .Extended, mut scratch) {
             .Err(e) => fail .Content(e),
@@ -212,9 +211,9 @@ priv fn read(reader: visceral.reader.Reader, index: u64, source: [u8], limits: L
         .Ok(value) => move value,
     }
     let replacements: Vec<Replacement> = []
-    let text = if scopes.is_empty() { mapped(run, maps, 0, run.pieces.len(), limits.scalars)? }
-               else { substitute(run, maps, scopes, limits.scalars, mut replacements)? }
-    if !reversed.is_empty() { order_strings(mut text, reversed) }
+    let text = if marks.scopes.is_empty() { mapped(run, maps, 0, run.pieces.len(), limits.scalars)? }
+               else { substitute(run, maps, marks, limits.scalars, mut replacements)? }
+    if !marks.include_clip.is_empty() { order_strings(mut text, marks) }
     Output { codes: move run.bytes, text, fonts, replacements }
 }
 

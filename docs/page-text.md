@@ -86,6 +86,21 @@ Each decoded showing string must contain complete two-byte codes (§9.7.5.2).
 Pairs cannot cross strings in a `TJ` array. Unicode comes from ToUnicode, including
 its usual unmapped and out-of-codespace outcomes. Other composite encodings fail.
 
+Membership follows §14.6.3 independently at each nesting level. A sequence
+containing a clipping object and no visible object includes its clips and
+forbids `q` and `Q` inside it. With visible content, `7 Tr` text and paths ending
+in `W n` or `W* n` fall outside the sequence. Excluded text still maps normally.
+Invisible `3 Tr` text and paths ending in plain `n` always belong. Modes 4–6
+paint as well as clip and count as visible, as do painted paths. The rendering
+mode persists across text objects and is saved and restored by `q` and `Q`.
+
+The original redistributable [marked-clipping example](../tests/specification/marked_clip_tests.blood)
+ends at byte 68. It keeps `AB` at [35,39) in authored order and reverses `CD`
+at [54,58), giving `ABDC`. With an inline `ActualText` value of `X` in place of
+the reverse tag, only the last two records are covered and the result is `ABX`.
+One replacement has one record interval. If an excluded show would split that
+interval, the selection fails with `Disjoint` and returns no partial text.
+
 The decoded tag `/ReversedChars` on `BMC` or inline `BDC` reverses character
 codes **within each show string** (§14.8.2.3.3). This includes `Tj`, both quote
 operators and each string of `TJ`. Strings, adjustments and operators stay in
@@ -98,8 +113,9 @@ After successful extraction, records follow the resulting code order, including
 misses. Each record still addresses its original string and its original bytes
 in `out.codes`, so code offsets can decrease. Scalar ranges follow the output.
 An expansion such as `fi` stays intact. The pass skips covered records and
-leaves replacement strings untouched. It scans disjoint outer scopes once
-and reorders in place. The source limit bounds the number of scopes.
+leaves replacement strings untouched. It visits records in order and reorders each
+eligible string in place. The source cap bounds show and scope counts. The
+marked depth cap bounds the active stack.
 
 The original, redistributable [example](../fixtures/synthetic/reversed.blood)
 ends at byte 97. The codes `0021`, `0022` and `0023` map to `A`, `fi` and `B`.

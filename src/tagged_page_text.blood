@@ -2,7 +2,7 @@ namespace visceral.page_text
 
 @derive(Copy, Eq, Show)
 pub enum ReplacementError {
-    NamedProperties, WrongTag, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit,
+    NamedProperties, WrongTag, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit, Disjoint,
 }
 
 /// Opt in to marked content and explicitly encoded Identity-H fonts.
@@ -25,53 +25,143 @@ priv fn require_identity_h(reader: visceral.reader.Reader, tree: visceral.resolv
     fail .Composite(at)
 }
 
-priv struct Scope { value: visceral.marked.Bytes, end: u64 }
+// Intervals use the same zero-based show IDs as runs.assemble, including
+// shows with no pieces. A replacement must cover one contiguous record range.
+priv struct Scope {
+    value: visceral.marked.Bytes,
+    start: u64,
+    end: u64 = 0,
+    first_member: Option<u64> = .None,
+    mixed: bool = false,
+}
 
-// Preserve every ordinary instruction for the run validator, including gs,
-// saves and restores, even inside a scope whose glyphs will be suppressed.
-priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8],
-                   mut scopes: Vec<Scope>, mut reversed: Vec<visceral.pipeline.Span>)
+@derive(Copy)
+priv struct ShowMark { clip: bool, reverse: u64 }
+priv struct Membership {
+    scopes: Vec<Scope> = [],
+    shows: Vec<ShowMark> = [],
+    // One entry per ReversedChars, indexed from one. Zero means outside.
+    include_clip: Vec<bool> = [],
+}
+
+@derive(Copy, Eq)
+priv enum Paint { Visible, Invisible, Clip }
+
+@derive(Copy)
+priv struct Mark { start: u64, reverse: u64, actual: bool }
+
+// §14.6.3. Only a clip with no visible sibling belongs to its sequence.
+// Last occurrence offsets answer that question for every nested mark at
+// EMC without walking the stack per object or rescanning the source.
+priv struct Graphics {
+    mode: Paint = .Visible,
+    saved: Vec<Paint> = [],
+    visible: u64 = 0,
+    clip: u64 = 0,
+    save_restore: u64 = 0,
+}
+
+priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: visceral.instructions.Path,
+                ended: bool, reverse: u64, actual: bool, mut marks: Membership) fails { Error } {
+    let at = op.group.word.start
+    let first = marks.shows.len()
+    let paint = match op.operator {
+        .Save => { g.saved.push(g.mode); g.save_restore = at; return },
+        .Restore => {
+            let .Ok(mode) = try g.saved.pop() else { fail .Marked(.{ at, reason: .Operator(.Underflow) }) }
+            g.mode = mode
+            g.save_restore = at
+            return
+        },
+        .Tr => {
+            // The instruction reader has already checked the integer and range.
+            g.mode = match op.group.operands[0].value {
+                .Number(.Integer(7)) => .Clip, .Number(.Integer(3)) => .Invisible, _ => .Visible,
+            }
+            return
+        },
+        .Tj | .TJ | .Quote | .DoubleQuote => {
+            marks.shows.push(.{ clip: g.mode == .Clip, reverse })
+            g.mode
+        },
+        .EndPath => if path == .Building { Paint.Invisible } else { Paint.Clip },
+        _ if ended => Paint.Visible,
+        _ => return,
+    }
+    if paint == .Clip { g.clip = at; return }
+    if paint == .Visible { g.visible = at }
+    if actual {
+        let i = marks.scopes.len() - 1
+        if marks.scopes[i].first_member.is_none() { marks.scopes[i].first_member = .Some(first) }
+        if marks.shows.len() > first { marks.scopes[i].end = marks.shows.len() }
+    }
+}
+
+// Keep ordinary instructions even inside replacements for full validation.
+// Rendering mode survives ET and is saved and restored independently of Tf.
+priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8], mut marks: Membership)
         -> Vec<visceral.pipeline.Instruction> fails { Error } {
     let nodes = Vec.filled<visceral.objects.Node>(std.num.min(limits.property_nodes, source.len()), .{})
     let state = visceral.marked.State {}
     let cursor = 0u64
-    let active = 0u64
-    let reverse_depth = 0u64
+    let actual = false
+    let reverse = 0u64
+    let stack: Vec<Mark> = []
+    let graphics = Graphics {}
     let ops: Vec<visceral.pipeline.Instruction> = []
     while true {
+        let path = state.instructions.path
         let event = try { visceral.marked.next(source, mut cursor, mut state, mut scratch, mut nodes, limits.marked_depth)? }
                     catch { e => fail .Marked(e) }
         let .Some(item) = event else { break }
         match move item {
-            .Ordinary(op) => ops.push(move op),
+            .Ordinary(op) => {
+                let ended = path != .Empty && state.instructions.path == .Empty
+                observe(mut graphics, op, path, ended, reverse, actual, mut marks)?
+                ops.push(move op)
+            },
             .Begin { properties: .Some(.Named(key)), .. } => fail .ActualText(key.source.start, .NamedProperties),
-            .Begin { tag, properties: .Some(.Inline { actual_text: .Some(value), .. }), .. } => {
+            .Begin { tag, properties: .Some(.Inline { actual_text: .Some(value), .. }), word } => {
                 let at = value.source.start
                 if !std.bytes.eq(tag.data, b"Span") { fail .ActualText(at, .WrongTag) }
-                if active != 0 { fail .ActualText(at, .Nested) }
-                if scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
-                active = state.depth
-                scopes.push(.{ value: move value, end: 0 })
+                if actual { fail .ActualText(at, .Nested) }
+                if marks.scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
+                actual = true
+                stack.push(.{ start: word.end, reverse, actual: true })
+                marks.scopes.push(.{ value: move value, start: marks.shows.len() })
             },
-            // A nested tag describes the same show order. Track only
-            // disjoint outer intervals, bounded by the source length.
             .Begin { tag, word, .. } => {
-                if reverse_depth == 0 && std.bytes.eq(tag.data, b"ReversedChars") {
-                    reverse_depth = state.depth
-                    reversed.push(.{ start: word.end, end: 0 })
+                stack.push(.{ start: word.end, reverse, actual: false })
+                if std.bytes.eq(tag.data, b"ReversedChars") {
+                    marks.include_clip.push(false)
+                    reverse = marks.include_clip.len()
                 }
             },
-            .End(word) if state.depth < reverse_depth => {
-                let last = reversed.len() - 1
-                reversed[last].end = word.start
-                reverse_depth = 0
+            .End(word) => {
+                let .Ok(mark) = try stack.pop() else { fail .Marked(.{ at: word.start, reason: .Underflow }) }
+                let clipping = graphics.clip >= mark.start && graphics.visible < mark.start
+                if clipping && graphics.save_restore >= mark.start {
+                    fail .Marked(.{ at: graphics.save_restore, reason: .ClippingState })
+                }
+                if reverse != mark.reverse {
+                    // The nearest reverse tag suffices. If it contains visible
+                    // content then every enclosing reverse tag does too.
+                    marks.include_clip[reverse - 1] = clipping
+                    reverse = mark.reverse
+                }
+                if mark.actual {
+                    actual = false
+                    let i = marks.scopes.len() - 1
+                    if graphics.clip >= mark.start && !clipping {
+                        // Insert at the first member, including a painted path.
+                        // Leave excluded leading and trailing clips in order.
+                        let start = marks.scopes[i].first_member ?? marks.shows.len()
+                        marks.scopes[i].start = start
+                        marks.scopes[i].end = std.num.max(start, marks.scopes[i].end)
+                        marks.scopes[i].mixed = true
+                    } else { marks.scopes[i].end = marks.shows.len() }
+                }
             },
-            .End(word) if state.depth < active => {
-                let last = scopes.len() - 1
-                scopes[last].end = word.start
-                active = 0
-            },
-            _ => {},
         }
     }
     ops
@@ -87,13 +177,14 @@ priv fn mapped(run: visceral.runs.Runs, maps: Maps, first: u64, end: u64, cap: u
 
 // Runs and scopes are both in source order. Map only the gaps so the
 // scalar budget counts emitted text, never replaced glyphs.
-priv fn substitute(run: visceral.runs.Runs, maps: Maps, scopes: [Scope], cap: u64, mut replacements: Vec<Replacement>)
+priv fn substitute(run: visceral.runs.Runs, maps: Maps, marks: Membership, cap: u64, mut replacements: Vec<Replacement>)
         -> visceral.extraction.Text fails { Error } {
+    let scopes = marks.scopes.view_of()
     let text = visceral.extraction.Text { scalars: [], records: [] }
     let i = 0u64
     for j in 0u64..scopes.len() + 1 {
         let first = i
-        while i < run.pieces.len() && (j == scopes.len() || run.pieces[i].source.start < scopes[j].value.source.start) {
+        while i < run.pieces.len() && (j == scopes.len() || run.pieces[i].run < scopes[j].start) {
             i = i + 1
         }
         if i > first {
@@ -113,8 +204,9 @@ priv fn substitute(run: visceral.runs.Runs, maps: Maps, scopes: [Scope], cap: u6
         catch { e => fail .ActualText(source.start, e) }
         let end = text.scalars.len()
         let covered = i
-        while i < run.pieces.len() && run.pieces[i].source.start < scope.end {
+        while i < run.pieces.len() && run.pieces[i].run < scope.end {
             let piece = run.pieces[i]
+            if scope.mixed && marks.shows[piece.run].clip { fail .ActualText(source.start, .Disjoint) }
             let outcome: visceral.extraction.Outcome = match piece.item {
                 .Code(_) => .Covered, .EmptyString => .EmptyString, .Adjustment(_) => .Adjustment,
             }
@@ -134,30 +226,32 @@ priv fn reverse_range<T>(mut items: Vec<T>, first: u64, end: u64) {
 // §14.8.2.3.3. Run assembly gives each string (including a TJ item) a
 // distinct source span. Reorder only after successful extraction, preserving
 // the original code pool, error indices, scalar limits and replacement spans.
-priv fn order_strings(mut text: visceral.extraction.Text, reversed: [visceral.pipeline.Span]) {
+priv fn order_strings(mut text: visceral.extraction.Text, marks: Membership) {
     let i = 0u64
-    for scope in reversed {
-        while i < text.records.len() && text.records[i].piece.source.start < scope.start { i = i + 1 }
-        while i < text.records.len() && text.records[i].piece.source.start < scope.end {
-            let first = i
-            let source = text.records[i].piece.source
+    while i < text.records.len() {
+        let show = marks.shows[text.records[i].piece.run]
+        if show.reverse == 0 || (show.clip && !marks.include_clip[show.reverse - 1]) {
             i = i + 1
-            while i < text.records.len() && text.records[i].piece.source == source { i = i + 1 }
-            if i == first + 1 || text.records[first].outcome == .Covered { continue }
+            continue
+        }
+        let first = i
+        let source = text.records[i].piece.source
+        i = i + 1
+        while i < text.records.len() && text.records[i].piece.source == source { i = i + 1 }
+        if i == first + 1 || text.records[first].outcome == .Covered { continue }
 
-            // Mirror the code records and their scalar blocks in place.
-            // Restore the internal order of every multi-scalar expansion.
-            let start = text.records[first].scalars.start
-            let end = text.records[i - 1].scalars.end
-            reverse_range(mut text.records, first, i)
-            reverse_range(mut text.scalars, start, end)
-            for j in first..i {
-                let old = text.records[j].scalars
-                let left = start + (end - old.end)
-                let right = start + (end - old.start)
-                text.records[j].scalars = .{ start: left, end: right }
-                reverse_range(mut text.scalars, left, right)
-            }
+        // Mirror the code records and their scalar blocks in place.
+        // Restore the internal order of every multi-scalar expansion.
+        let start = text.records[first].scalars.start
+        let end = text.records[i - 1].scalars.end
+        reverse_range(mut text.records, first, i)
+        reverse_range(mut text.scalars, start, end)
+        for j in first..i {
+            let old = text.records[j].scalars
+            let left = start + (end - old.end)
+            let right = start + (end - old.start)
+            text.records[j].scalars = .{ start: left, end: right }
+            reverse_range(mut text.scalars, left, right)
         }
     }
 }

@@ -1048,6 +1048,40 @@ class PlaygroundTests(unittest.TestCase):
         expect(links.last).to_contain_text("ActualText · Decoded")
         expect(links.last).to_contain_text("scalars [132, 133)")
 
+    def test_marked_clipping_keeps_excluded_text_and_links_in_output_order(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "marked-clipping").encode("ascii")
+
+        def inspect(source):
+            objects = identity_objects(source, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+
+        inspect(stream)
+        expect(self.get("#pageTextValue")).to_have_text("ABDC")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [35, 39) → scalars [0, 2)",
+            "WinAnsi · Decoded [54, 58) → scalars [2, 4)",
+        ])
+        actual = stream.replace(b"/ReversedChars BMC", b"/Span <</ActualText(X)>> BDC")
+        inspect(actual)
+        expect(self.get("#pageTextValue")).to_have_text("ABX")
+        self.page.click("#pageTextSummary")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [45, 49) → scalars [0, 2)",
+            "ActualText · Decoded [19, 22) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [64, 68) → scalars [3, 3)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 19")
+        inspect(actual.replace(b"7 Tr", b"(EF) Tj 7 Tr"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+
     def test_reversed_chars_links_each_string_in_content_order(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
