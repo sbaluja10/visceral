@@ -330,6 +330,8 @@ to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array
 Choose **Named graphics state · operand groups** to locate `/a#30 gs` at [10,18).
 The Extended profile leaves the resource unresolved. The following `Q` restores the saved
 font selection before `Tj`. The browser shows the original spelling of the name.
+**Line dash patterns · operand groups** also uses Extended. Select the odd-length pattern and
+fractional phase, then the `[] 0 d` solid-line reset. The example shows the parsed groups without rendering a stroke.
 This choice applies only to the example. The custom PDF page inspector still previews tokens.
 Select an instruction to find its first byte, or select any byte to find the instruction.
 Wasm checks the entire decoded source before exporting each operand count and half-open range.

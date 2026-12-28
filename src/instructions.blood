@@ -43,7 +43,7 @@ pub struct State {
 @derive(Copy, Eq, Show)
 pub enum Operator {
     BT, ET, Tf, Td, Tj, TJ,
-    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, ExtGState, Do,
+    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, ExtGState, Do, Dash,
     Tc, Tw, Tz, TL, Tr, Ts, TD, Tm, NextLine, Quote, DoubleQuote,
     MoveTo, LineTo, CurveTo, CurveV, CurveY, ClosePath, Rectangle, Clip, ClipEvenOdd,
     Stroke, CloseStroke, Fill, FillCompat, FillEvenOdd, FillStroke, FillStrokeEvenOdd,
@@ -68,7 +68,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
         return match word[0] {
             'q' => .Save, 'Q' => .Restore, 'w' => .Width, 'J' => .Cap, 'j' => .Join,
             'g' => .FillGray, 'G' => .StrokeGray, 'k' => .FillCMYK, 'K' => .StrokeCMYK,
-            'M' => .Miter, 'i' => .Flatness, 39 => .Quote, 34 => .DoubleQuote,
+            'M' => .Miter, 'i' => .Flatness, 'd' => .Dash, 39 => .Quote, 34 => .DoubleQuote,
             'm' => .MoveTo, 'l' => .LineTo, 'c' => .CurveTo, 'v' => .CurveV, 'y' => .CurveY,
             'h' => .ClosePath, 'W' => .Clip, 'n' => .EndPath, 'S' => .Stroke, 's' => .CloseStroke,
             'f' => .Fill, 'F' => .FillCompat, 'B' => .FillStroke, 'b' => .CloseFillStroke,
@@ -108,6 +108,7 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
             _ => false,
         },
         .Two(a, b) => b.kind == .Number && ((op == .Tf && a.kind == .Name) ||
+                                           (op == .Dash && a.kind == .TextArray) ||
                                            ((op is .Td | .TD | .MoveTo | .LineTo) && a.kind == .Number)),
         .Three(a, b, c) => a.kind == .Number && b.kind == .Number &&
             ((op == .DoubleQuote && c.kind == .Bytes) ||
@@ -118,6 +119,31 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
             a.kind == .Number && b.kind == .Number && c.kind == .Number &&
             d.kind == .Number && e.kind == .Number && f.kind == .Number,
         _ => false,
+    }
+}
+
+// §8.4.3.6. The flat array grammar is shared with TJ. Validate the
+// narrower dash domain only at d, including for callers replaying spans.
+// Track signs instead of summing lengths or expanding odd patterns.
+priv fn check_dash(source: [u8], args: Operands) fails { Error } {
+    let .Two(array, _) = args else { fail .Operands }
+    if array.start >= array.end || array.end > source.len() { fail .InvalidSpan }
+    let input = source[array.start..array.end]
+    if input[0] != '[' { fail .Operands }
+    let at = 1u64
+    let empty = true
+    let positive = false
+    while true {
+        let .Some(t) = visceral.lexer.next_boundary(input, mut at) else { fail .Operands }
+        if input[t.start] == ']' {
+            if at != input.len() || (!empty && !positive) { fail .Operands }
+            return
+        }
+        let .Ok(n) = try visceral.numbers.read(input[t.start..at]) else { fail .Operands }
+        let length = match n { .Integer(i) => i, .Real { coefficient, .. } => coefficient }
+        if length < 0 { fail .Operands }
+        if length > 0 { positive = true }
+        empty = false
     }
 }
 
@@ -225,6 +251,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
             state.clipping = check_parameter(op, source, args, state)?,
         .FillGray | .StrokeGray | .FillRGB | .StrokeRGB | .FillCMYK | .StrokeCMYK =>
             check_device_colour(source, args)?,
+        .Dash => check_dash(source, args)?,
         .Tf => state.font = true,
         // §8.4.5 Table 58 permits /Font. Without resource lookup, only
         // another Tf or a restore can establish a known selection again.

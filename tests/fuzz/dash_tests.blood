@@ -1,0 +1,41 @@
+namespace visceral.pipeline
+
+test "dash pattern generated lengths trivia and phase" (seed: u64, mut tape: std.Tape) {
+    let gaps = [" ", "%ignore ] d\r", "\x00", "\n", "\t"]
+    let input = "["
+    let items: Vec<Element> = []
+    let count = tape.pick(34)
+    let bad = tape.pick(count + 1)
+    let positive = false
+    for i in 0u64..count {
+        input.push(gaps[tape.pick(gaps.len())])
+        let start = input.len()
+        if i == bad {
+            input.push(if tape.pick(2) == 0 { "-.01" } else { "()" })
+            continue
+        }
+        let length = tape.pick(4).to_i64()
+        if length != 0 { positive = true }
+        input.push("+$length")
+        items.push(part(start, input.len(), .Adjustment(.Integer(length))))
+    }
+    input.push("]")
+    let phase = input.len()
+    let n = tape.pick(2001).to_i64() - 1000
+    input.push("$n")
+    let end = input.len()
+    input.push(gaps[tape.pick(gaps.len())])
+    let word = input.len()
+    input.push("d")
+    let scratch: Vec<u8> = []
+    let actual = decoded_with_profile(input, .Extended, mut scratch)
+    if bad < count || (count > 0 && !positive) {
+        assert actual == .Err(.Operator(.{ start: word, end: word + 1 }, .Operands))
+    } else {
+        assert actual == .Ok([op(.Dash, word, word + 1, [
+            arg(0, phase, .TextArray(items)), arg(phase, end, .Number(.Integer(n))),
+        ])])
+    }
+    assert decoded_with_profile(input[..phase - 1], .Extended, mut scratch) ==
+           .Err(.Syntax(.{ at: 0, reason: .Array(.Unfinished) }))
+}

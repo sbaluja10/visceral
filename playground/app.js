@@ -168,13 +168,13 @@ function classify(input, index = 0) {
   if (ready) requestClasses();
 }
 
-const groupSamples = ["moves", "shows", "extended", "extgstate"];
+const groupProfiles = { moves: "text", shows: "text", extended: "extended", extgstate: "extended", dashes: "extended" };
 
 function requestClasses() {
   const sample = $("examples").value;
   engine.postMessage({
     id: revision, action: "classify", bytes, decodedPage: showingPage(),
-    content: sample === "signed" || sample === "marked" || groupSamples.includes(sample) ? sample : null,
+    content: sample === "signed" || sample === "marked" ? sample : groupProfiles[sample] || null,
     ascii85: !$("ascii85").hidden,
     chain: !$("chainHint").hidden,
     png: !$("pngHint").hidden,
@@ -190,8 +190,8 @@ function previewByte(b) {
 function showContent(spans, preview = null) {
   const sample = $("examples").value;
   const marked = !preview && sample === "marked";
-  const groups = groupSamples.includes(sample);
-  const extended = sample === "extended" || sample === "extgstate";
+  const groups = Boolean(groupProfiles[sample]);
+  const extended = groupProfiles[sample] === "extended";
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
   if (marked) {
     $("spanTitle").textContent = "Marked content";
@@ -207,6 +207,8 @@ function showContent(spans, preview = null) {
     ][preview.status];
   } else if (sample === "extgstate") {
     $("spanHint").textContent = "Select /a#30 gs to find the resource name and operator. Blood leaves the resource unresolved. It could change the font, so Q restores the saved font before Tj.";
+  } else if (sample === "dashes") {
+    $("spanHint").textContent = "Each d takes two operands. The array gives alternating dash and gap lengths. The phase sets the starting offset. Select [] 0 d to find the solid-line reset.";
   } else if (extended) {
     $("spanHint").textContent = "This example uses the Extended profile. Between q and Q, cm and Tm each take six numbers. Select a group to see its first byte. The end offset is exclusive.";
   } else {

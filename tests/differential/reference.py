@@ -89,6 +89,7 @@ REQUIRED_CASES = {
     "rectangle-clip": ("8.5.4", b"0 -.5 40 20 re W* n"),
     "clipped-matrices": ("8.5.4", b"q 2 0 0 3 17 9 cm 0 0 40 20 re W n BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
     "clip-curves": ("8.5.2", b"1 2 m 3 4 l 1 2 3 4 5 6 c 7 8 9 0 v 1 2 3 4 y h W B*"),
+    "line-dashes": ("8.4.3.6", b"q [3 0 .5] 1.25 d [] 0 d Q"),
     "saved-matrices": ("8.4.4", b"q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
     "device-colours": ("8.6.8", b"0 .25 1 rg 1 0 .5 .75 K 0 g 1 G BT 1 0 0 RG 0 1 1 0 k ET"),
     "colour-pair": ("8.6.8", b"0 1 0 rg 1 0 0 1 K"),
