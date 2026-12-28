@@ -716,9 +716,15 @@ class PlaygroundTests(unittest.TestCase):
         self.inspect_stream(b"q " * 128)
         expect(self.get("#contentTokens button")).to_have_count(128)
         expect(self.get("#spanHint")).to_contain_text("next starts at byte 256")
+        self.page.set_viewport_size({"width": 360, "height": 800})
         self.inspect_stream(b" " * (1024 * 1024 - 2))
         expect(self.get("#length")).to_have_text("1,048,576 bytes")
         expect(self.get("#contentTokens small")).to_have_text("Operator [1048574, 1048576)")
+        links = self.get("#pageSources button")
+        expect(links).to_have_count(2)
+        self.assertTrue(links.evaluate_all(
+            "buttons => buttons.every(b => b.scrollHeight <= b.clientHeight && b.scrollWidth <= b.clientWidth)"
+        ))
         self.inspect_stream(b" " * (1024 * 1024 - 1))
         expect(self.get("#error")).to_contain_text("Couldn’t decode page 1")
         expect(self.get("#contentLesson")).to_be_hidden()
