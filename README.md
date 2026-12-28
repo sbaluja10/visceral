@@ -1,20 +1,20 @@
 # PDF text coverage
 
-[Tested commit `053f0b1c3904`](https://github.com/sbaluja10/visceral/commit/053f0b1c390409febc7f1a51b937767b9a4ffa11) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/52361420190) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
+[Tested commit `4594e4b9b17a`](https://github.com/sbaluja10/visceral/commit/4594e4b9b17a640982cd3e0000c1cdf152317170) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/52387692316) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
 
 **223 of 3,499 PDFs with text (6.37%)** matched both reference readers after removing only line breaks. This is 1.92% of all 11,597 PDFs. These rates measure whole-document agreement. Character accuracy is unknown.
 
-Changes since [`4ecea043b16e`](https://github.com/sbaluja10/visceral/compare/4ecea043b16ebafd48b2fe801183e2222eb5df12...053f0b1c390409febc7f1a51b937767b9a4ffa11).
+Changes since [`053f0b1c3904`](https://github.com/sbaluja10/visceral/compare/053f0b1c390409febc7f1a51b937767b9a4ffa11...4594e4b9b17a640982cd3e0000c1cdf152317170).
 
 | Outcome | PDFs | Change | Pages | Change |
 |---|---:|---:|---:|---:|
 | Total | 11,597 | +0 | 116,272 | +0 |
-| Complete with text | 3,499 | +130 | 38,774 | +982 |
+| Complete with text | 3,499 | +0 | 38,774 | +0 |
 | Complete but blank | 568 | +0 | 1,053 | +0 |
-| Failed | 7,530 | -130 | 76,445 | -982 |
+| Failed | 7,530 | +0 | 76,445 | +0 |
 | Agrees with both verbatim | 0 | +0 | 0 | +0 |
-| Agrees with both without CR/LF | 223 | +0 | 808 | +1 |
-| Agrees with both without whitespace | 1,835 | +6 | 22,002 | +57 |
+| Agrees with both without CR/LF | 223 | +0 | 808 | +0 |
+| Agrees with both without whitespace | 1,835 | +0 | 22,002 | +0 |
 
 The tagged reader uses compact cross-reference support and wide simple-font codespace repair. A complete PDF needs every page to succeed with no missing character mappings. Pages count independently after errors. The percentages exclude blank output from the numerator. Agreement with PyMuPDF and PDFium measures text consistency. A single character can change the result for a whole PDF.
 
@@ -26,13 +26,13 @@ Each PDF counts once at its first error. Each failed page counts under its own c
 
 | Stage | Reason | PDFs | Change | Pages | Change |
 |---|---|---:|---:|---:|---:|
-| mapping | missing map | 1,824 | +32 | 19,646 | +119 |
+| mapping | missing map | 1,824 | +0 | 19,646 | +0 |
 | open | malformed index | 853 | +0 | 22,956 | +0 |
 | decode | flate | 643 | +0 | 1,060 | +0 |
-| extract | font metadata | 576 | +1 | 5,078 | +0 |
-| extract | path scope | 539 | +9 | 8,156 | +0 |
-| extract | content syntax | 533 | +1 | 3,443 | +0 |
-| mapping | unmapped | 459 | -173 | 2,750 | -1,101 |
+| extract | font metadata | 576 | +0 | 5,078 | +0 |
+| extract | path scope | 539 | +0 | 8,156 | +0 |
+| extract | content syntax | 533 | +0 | 3,443 | +0 |
+| mapping | unmapped | 459 | +0 | 2,750 | +0 |
 | extract | cmap malformed | 455 | +0 | 8,069 | +0 |
 | extract | font selection | 363 | +0 | 366 | +0 |
 | extract | actual text | 280 | +0 | 338 | +0 |

@@ -1,5 +1,5 @@
 {
-  "revision": "053f0b1c390409febc7f1a51b937767b9a4ffa11",
+  "revision": "4594e4b9b17a640982cd3e0000c1cdf152317170",
   "documents": {
     "total": 11597,
     "nonempty": 3499,
@@ -25,8 +25,8 @@
     "pdfium_compact": 22031,
     "both_compact": 22002,
     "mupdf_lines": 1791,
-    "pdfium_lines": 812,
     "pdfium_raw": 86,
+    "pdfium_lines": 812,
     "both_lines": 808
   },
   "first_errors": {
@@ -116,5 +116,5 @@
   },
   "invoice_controls": 1000,
   "wide_simple_codespace": true,
-  "run": 52361420190
+  "run": 52387692316
 }
