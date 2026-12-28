@@ -28,7 +28,7 @@ decode a selected page's contents with stream identities and file ranges.
 Use [`visceral.page_text.extract`](docs/page-text.md) for Unicode in content order,
 including source ranges, unmapped codes and the selected simple fonts.
 The offline [page inspector](playground/README.md#inspect-bytes) runs this reader in Blood WebAssembly.
-Both default to strict cross-reference checks. For PyMuPDF files that need it,
+Both default to strict cross-reference checks. For affected TeX and PyMuPDF files,
 [allow compact object zero](docs/file-reader.md#compact-object-zero) per file.
 
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.

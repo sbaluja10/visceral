@@ -792,6 +792,25 @@ class PlaygroundTests(unittest.TestCase):
         self.assertTrue(self.page.evaluate("pageJob === null && !showingPage()"))
         expect(self.get("#inspectPage")).to_be_enabled()
 
+    def test_compact_object_zero_with_shorter_offsets(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes()
+        for width in (2, 3):
+            with self.subTest(width=width):
+                # Keep every object offset, rewriting only the final xref stream.
+                rows = b"".join(raw[i:i+1] + raw[i+5-width:i+6] for i in range(504, 552, 6))
+                header = b"/W[1 %d 1]/Length %d>>\nstream\n" % (width, len(rows))
+                pdf = raw[:raw.index(b"/W[1 4 1]")] + header + rows + raw[552:]
+                self.open_for_inspection(pdf)
+                expect(self.get("#allowCompactObjectZero")).not_to_be_checked()
+                expect(self.get("#error")).to_contain_text("malformed PDF")
+                self.get("#allowCompactObjectZero").check()
+                self.page.click("#inspectPage")
+                expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 255")
+                expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+                self.get("#pageSources button").click()
+                expect(self.get("#position")).to_have_text("Byte 144")
+
     def test_compact_object_zero_rejects_a_link_and_resets_on_clear(self):
         self.page.click('[data-view="explore"]')
         raw = bytearray((ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes())

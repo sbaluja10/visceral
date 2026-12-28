@@ -60,7 +60,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
-| [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 689 | 1,376 | [Typed rows](#cross-reference-stream-refinement) |
+| [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
 | [Page text](page_text_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local scalar cap | 55 | 108 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
@@ -73,7 +73,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **60,267** | **121,604** | |
+| **Model totals** | | **60,411** | **121,892** | |
 
 These are 34 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -525,15 +525,16 @@ output slot). Missing numeric fields other than the type use zero. Each of the
 four locations, an ignored second row and three errors. With size 2 a single
 output slot suffices, even though both rows must be present.
 
-The other 208 requests each offer just object zero with size 2, one output slot
+The other 352 requests each offer just object zero with size 2, one output slot
 and exact bytes. Cross both APIs, types 0–3, links 0 and 1, and generations
-0, 254 and 255 for widths `[1 4 1]`, `[1 3 1]`, `[2 4 1]` and `[1 4 2]`.
+0, 254 and 255 for widths `[1 n 1]` with n from 1 to 5, `[2 4 1]` and `[1 4 2]`.
 Include 65535 for the last layout. Require a free head with generation 65535
-except for the [single opt-in case](../../docs/xref-streams.md#compact-object-zero).
+except for [opt-in heads](../../docs/xref-streams.md#compact-object-zero)
+with n from 2 to 4, link 0 and generation 255.
 Acceptance and rejection both lead straight to idle. Neither family needs fairness.
 
 The [adapter](xref_stream_refinement_tests.blood) parses each dictionary
-and reads the corresponding binary fields. Its one stateless root has 688 edges,
+and reads the corresponding binary fields. Its one stateless root has 832 edges,
 zero stutter and no persistent cursor. Compare retained rows, object numbers, every
 location field, width, size and count or the precise error. For accepted heads
 also require no resolver entry. Discard scratch on error. This assumes returning

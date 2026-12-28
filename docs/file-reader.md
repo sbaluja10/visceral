@@ -49,7 +49,7 @@ at `[0,44)`, with `next = 462`. The uncompressed fixture uses `[379,423)`.
 ## Compact object zero
 
 By default, `open` returns `Document(Malformed)` for the nonstandard
-[compact free head](xref-streams.md#compact-object-zero) found in some PyMuPDF files.
+[compact free head](xref-streams.md#compact-object-zero) found in some TeX and PyMuPDF files.
 To accept it for one file, set the option on the document limits.
 
 ```blood
@@ -58,7 +58,8 @@ let reader = visceral.reader.open(move file, .{
 })?
 ```
 
-The exception requires object 0, `/W [1 4 1]` and exactly `00 00 00 00 00 ff`.
+The exception requires a free object 0 with next 0 and generation 255.
+The only accepted compact layouts are `/W [1 2 1]`, `/W [1 3 1]` and `/W [1 4 1]`.
 The index keeps generation 255 and marks the object free. Classic tables,
 other entries, revision checks and budgets use the same rules in both modes.
 Omit the option on the next open to return to strict handling.

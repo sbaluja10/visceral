@@ -93,20 +93,23 @@ free list. It gives no shorter equivalent for the generation required by
 §7.5.4. Strict `read` rejects this input with `Entry`.
 
 For this compatibility exception, call `read_with_compact_object_zero` with
-the same arguments. Only object 0 with `/W [1 4 1]` and the exact first row
-below qualifies. The stored generation stays 255 and `resolver_entry` returns
-`None`. All other validation and error handling remain unchanged.
+the same arguments. Object 0 must be free with next 0 and generation 255.
+Only the three layouts below qualify. The stored generation stays 255 and
+`resolver_entry` returns `None`. All other validation and error handling
+remain unchanged.
 
-This original, redistributable reduction uses 18 decoded bytes and the dictionary
-`<</Type/XRef/Size 12/W[1 4 1]/Index[0 3]/Length 18>>`.
+TeX Live documentation includes two- and three-byte offsets. In each original,
+redistributable example, use `<</Type/XRef/Size 12/W[1 n 1]/Index[0 3]/Length L>>`
+with the indicated integers for `n` and `L`. The three rows give the same
+locations. The cursor at success is exactly `L` bytes into the decoded payload.
 
-| Decoded bytes | Range | Object | Location |
-| --- | --- | ---: | --- |
-| 00 00 00 00 00 ff | [0,6) | 0 | Free, next 0, generation 255 |
-| 01 00 00 00 10 00 | [6,12) | 1 | File byte 16, generation 0 |
-| 02 00 00 00 05 01 | [12,18) | 2 | Object stream 5, index 1 |
+| n | L | Free object 0 | Object 1 at byte 16 | Object 2 in stream 5, slot 1 |
+| ---: | ---: | --- | --- | --- |
+| 2 | 12 | 00 0000 ff | 01 0010 00 | 02 0005 01 |
+| 3 | 15 | 00 000000 ff | 01 000010 00 | 02 000005 01 |
+| 4 | 18 | 00 00000000 ff | 01 00000010 00 | 02 00000005 01 |
 
-Success consumes all 18 bytes. Discard the output on any error. For original file bytes use the
+Discard the output on any error. For original file bytes use the
 [file reader option](file-reader.md#compact-object-zero) or the
 [offline inspector](../playground/README.md#inspect-bytes).
 
