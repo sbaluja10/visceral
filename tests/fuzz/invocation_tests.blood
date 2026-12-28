@@ -1,0 +1,41 @@
+namespace visceral.invocation_tests
+
+test "Do generated image and form sequences respect a cumulative call limit" (seed: u64, mut t: std.Tape) {
+    let content = "/F 8 Tf"
+    let codes: Vec<u8> = []
+    let calls = 0u64
+    let sources = 1u64
+    for _ in 0u64..1 + t.pick(6) {
+        content.push(if t.pick(2) == 0 { " q " } else { "\nq\n" })
+        match t.pick(4) {
+            0 => content.push("/I Do"),
+            1 => {
+                content.push("/Y Do")
+                codes.push(67)
+                sources = sources + 1
+            },
+            spelling => {
+                content.push(if spelling == 2 { "/X Do" } else { "/#58 Do" })
+                codes.push(66)
+                codes.push(67)
+                calls = calls + 1
+                sources = sources + 2
+            },
+        }
+        content.push(" Q BT(D)Tj ET")
+        calls = calls + 1
+        codes.push(68)
+    }
+    let file = visceral.invocations.build(content, "BT(B)Tj ET /Y Do", "BT(C)Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{ invocations: calls })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert page.decoded.sources.len() == sources && out.codes == codes && out.text.records.len() == codes.len()
+    for i in 0u64..codes.len() {
+        let record = out.text.records[i]
+        assert record.piece.run == i && record.piece.font == 1 && record.outcome == .Mapped
+        assert out.text.scalars[i] == codes[i].to_u32() && page.decoded.bytes[record.piece.source.start + 1] == codes[i]
+    }
+    let short = visceral.page_text.extract(reader, 0, .{ invocations: calls - 1 })?
+    assert short.extraction is .Err(.InvocationLimit(_))
+}

@@ -1,0 +1,38 @@
+namespace visceral.xobjects
+
+test "named XObject arbitrary escaped names, dimensions and opaque content" (seed: u64, mut t: std.Tape) {
+    let key = t.pick(255) + 1
+    let hex = "0123456789abcdef"
+    let name = [key.to_u8()]
+    let width = t.pick(51)
+    let height = t.pick(31)
+    let n = t.pick(64)
+    let file = std.bytes.of_str("1 0 obj <</Type/Page/Resources<</XObject<</#")
+    file.push(hex.byte(key / 16))
+    file.push(hex.byte(key % 16))
+    file.push_bytes(b" 2 0 R>>>>>> endobj\n")
+    let offset = file.len()
+    file.push_bytes("2 0 obj <</Subtype/Image/Width 3 0 R/Height $height/ImageMask true/Length $n>>stream\n")
+    let start = file.len()
+    for _ in 0u64..n { file.push(t.pick(256).to_u8()) }
+    let end = file.len()
+    file.push_bytes(b"\nendstream endobj\n")
+    let scalar = file.len()
+    file.push_bytes("3 0 obj $width endobj")
+    let index = std.Map.new<u64, visceral.resolver.Entry>()
+    index.insert(1, .{ id: .{ object: 1, generation: 0 }, location: .InUse { offset: 0 } })
+    index.insert(2, .{ id: .{ object: 2, generation: 0 }, location: .InUse { offset } })
+    index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: scalar } })
+    let scope = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 1 }, value: .Inline }
+    let result = try resolve(file, index, scope, name, .{ lookups: 3 })
+    if width == 0 || height == 0 {
+        assert result is .Err(.Malformed)
+    } else {
+        let .Ok(d) = result else { assert false; return }
+        assert d.kind == .Image(.{ width, height, bits: 1, color: .Stencil })
+        assert d.stream == .{ start, end, next: end + 10 }
+    }
+    assert (try resolve(file, index, scope, name, .{ lookups: 2 })) is .Err(.LookupLimit)
+    let cut = t.pick(file.len())
+    assert (try resolve(file[..cut], index, scope, name, .{})) is .Err(_)
+}

@@ -114,8 +114,18 @@ priv fn append(reader: Reader, id: visceral.pages.Ref, mut limits: DecodeLimits,
         .Ok(.Null(_)) => fail .Pages(.Missing),
         .Ok(.Found { value: object, .. }) => move object,
     }
-    let .Some(span) = value.stream else { fail .Pages(.Malformed) }
     check_file(reader, id, value)?
+    reader.append_content(id, value, mut limits, mut out)?
+}
+
+/// Append one indexed, internal content stream. The page loader and the
+/// XObject resolver have already excluded external streams.
+pub fn Reader.append_content(reader: Reader, id: visceral.pages.Ref, value: visceral.resolver.Loaded,
+                             mut limits: DecodeLimits, mut out: Decoded) fails { Error } {
+    let .Some(span) = value.stream else { fail .Pages(.Malformed) }
+    if span.start > span.end || span.end > reader.file.len() { fail .Pages(.Malformed) }
+    if limits.streams == 0 { fail .StreamLimit }
+    limits.streams = limits.streams - 1
     if span.length() > limits.encoded { fail .EncodedLimit }
     limits.encoded = limits.encoded - span.length()
     let filter = visceral.objects.lookup(value.nodes, value.bytes, 0, b"Filter")
@@ -134,17 +144,22 @@ priv fn append(reader: Reader, id: visceral.pages.Ref, mut limits: DecodeLimits,
 /// Zero-based document order. Each stream occurrence contributes a half-open
 /// range in the concatenation, including empty and repeated streams.
 pub fn Reader.contents(reader: Reader, index: u64, limits: DecodeLimits) -> Decoded fails { Error } {
+    let remaining = limits
+    reader.contents_bounded(index, mut remaining)?
+}
+
+/// Retain the unused page allowance for forms reached during execution.
+pub fn Reader.contents_bounded(reader: Reader, index: u64, mut remaining: DecodeLimits) -> Decoded fails { Error } {
     if index >= reader.ordered.len() { fail .PageIndex }
     let out = Decoded {}
-    let remaining = limits
     match reader.ordered[index].contents {
         .Absent => {},
         .Stream(id) => {
-            if limits.streams == 0 { fail .StreamLimit }
+            if remaining.streams == 0 { fail .StreamLimit }
             append(reader, id, mut remaining, mut out)?
         },
         .Array { streams, .. } => {
-            if streams.len() > limits.streams { fail .StreamLimit }
+            if streams.len() > remaining.streams { fail .StreamLimit }
             for id in streams { append(reader, id, mut remaining, mut out)? }
         },
     }

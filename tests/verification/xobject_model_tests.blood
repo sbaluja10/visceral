@@ -1,0 +1,95 @@
+namespace visceral.proofs
+
+// §§7.8.3 and 8.8–10. Two scopes define the same name. A local
+// dictionary replaces the inherited one even if the name is absent.
+@derive(Copy, Eq, Hash, Show)
+pub enum XBinding { Bound, Absent, Stale, Plain, InvalidGeometry, External, Unknown }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct XCase {
+    pub local: bool = false,
+    pub linked: bool = false,
+    pub binding: XBinding = .Bound,
+    pub budget: u64 = 4,
+}
+
+@derive(Copy, Eq, Show)
+pub enum XAction { Resolve(XCase), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum XAnswer { Image, Form, Missing, Malformed, Unsupported, Limit }
+
+@derive(Copy, Eq, Hash)
+pub enum XState { Ready, Done(XCase, XAnswer) }
+
+@derive(Copy)
+pub struct XScopes { leak: bool = false }
+
+priv fn x_cases(mut out: Vec<XAction>) {
+    for local in [false, true] {
+        for linked in [false, true] {
+            for binding in [XBinding.Bound, .Absent, .Stale, .Plain, .InvalidGeometry, .External, .Unknown] {
+                for budget in [4u64, 3, 1] { out.push(.Resolve(.{ local, linked, binding, budget })) }
+            }
+        }
+    }
+}
+
+priv fn x_answer(m: XScopes, q: XCase) -> XAnswer {
+    let reads = if q.local { 2u64 } else { 1u64 }
+    if q.linked { reads = reads + 1 }
+    if q.binding != .Absent { reads = reads + 1 }
+    if q.budget < reads { return .Limit }
+    match q.binding {
+        .Absent | .Stale => .Missing,
+        .Plain | .InvalidGeometry => .Malformed,
+        .External | .Unknown => .Unsupported,
+        .Bound => if q.local && !m.leak { .Form } else { .Image },
+    }
+}
+
+impl verify.Model<XState, XAction> for XScopes {
+    fn init(_m: Self, mut out: Vec<XState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: XState, mut out: Vec<XAction>) {
+        if s == .Ready { x_cases(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: XState, a: XAction) -> Option<XState> {
+        if a is .Resolve(q) { return .Some(.Done(q, x_answer(m, q))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: XState, mut broken: Vec<verify.FailureId>) {
+        let .Done(q, r) = s else { return }
+        let extra = if q.local && q.linked { 2u64 } else if q.local || q.linked { 1u64 } else { 0u64 }
+        let enough = if q.binding == .Absent { q.budget > extra } else { q.budget > extra + 1 }
+        obligation((r == .Limit) == !enough, "xobject-lookups", mut broken)
+        if !enough { return }
+        obligation((r == .Image) == (!q.local && q.binding == .Bound) &&
+                   (r == .Form) == (q.local && q.binding == .Bound), "xobject-scope", mut broken)
+        obligation((r == .Missing) == (q.binding is .Absent | .Stale) &&
+                   (r == .Malformed) == (q.binding is .Plain | .InvalidGeometry) &&
+                   (r == .Unsupported) == (q.binding is .External | .Unknown), "xobject-kind", mut broken)
+    }
+}
+
+impl verify.Temporal<XState, XAction, Goal, Law> for XScopes {
+    fn holds(_m: Self, _p: Goal, s: XState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model named XObjects" {
+    provide { std.sys.Host } {
+        verify_model<XScopes, XState, XAction>("xobjects", XScopes {})
+        let sp = verify.spec<XScopes, XState, XAction>(XScopes { leak: true })
+        let bad = sp.try_explore(name: "reuse-xobject", deadlock: true, max_states: .Some(50000))
+        witness("reuse-xobject", bad.verdict)
+        verify.breaks("reuse-xobject", bad.verdict, op: .Some("xobject-scope"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("reuse-xobject")
+            assert steps == [XAction.Resolve(.{ local: true })]
+        } else { assert false }
+    }
+}

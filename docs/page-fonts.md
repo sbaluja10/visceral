@@ -29,7 +29,8 @@ let text = visceral.extraction.extract(b"!", pieces, fonts, .{ pieces: 1, scalar
 
 Reuse the table across pages and keep the same file and index throughout.
 Each `resolve` call starts a new resource lookup. [Page text](page-text.md)
-shares one parsed font category across the names in a single extraction.
+shares the parsed font category within each page or form frame. Returning
+from a form restores the caller's category and selected font.
 For inline resources the provider loads the defining owner. For an indirect
 resource dictionary it starts at the resolved dictionary itself. It looks up
 only the selected name in that context. Both `/Font` and its entries may

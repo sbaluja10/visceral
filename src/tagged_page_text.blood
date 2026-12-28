@@ -8,9 +8,7 @@ pub enum ReplacementError {
 /// Opt in to marked content and explicitly encoded Identity-H fonts.
 /// A failure leaves the original decoded page available, without partial text.
 pub fn extract_tagged(reader: visceral.reader.Reader, index: u64, limits: Limits) -> Page fails { visceral.reader.Error } {
-    let decoded = reader.contents(index, limits.decode)?
-    let extraction = try read(reader, index, decoded.bytes, limits, true)
-    Page { decoded, extraction }
+    extract_page(reader, index, limits, true)?
 }
 
 // Font selection has already established /Type /Font and /Subtype /Type0.
@@ -25,56 +23,58 @@ priv fn require_identity_h(reader: visceral.reader.Reader, tree: visceral.resolv
     fail .Composite(at)
 }
 
-priv struct Scope { value: visceral.marked.Bytes, end: u64 }
+// Form bytes are appended after all caller bytes. A return can therefore
+// move the source cursor backwards. Scope bounds count pieces in execution
+// order, while each value and piece retains its own decoded source span.
+priv struct Scope { value: visceral.marked.Bytes, start: u64, end: u64 }
 
-// Preserve every ordinary instruction for the run validator, including gs,
-// saves and restores, even inside a scope whose glyphs will be suppressed.
-priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8],
-                   mut scopes: Vec<Scope>, mut reversed: Vec<visceral.pipeline.Span>)
-        -> Vec<visceral.pipeline.Instruction> fails { Error } {
-    let nodes = Vec.filled<visceral.objects.Node>(std.num.min(limits.property_nodes, source.len()), .{})
-    let state = visceral.marked.State {}
-    let cursor = 0u64
-    let active = 0u64
-    let reverse_depth = 0u64
-    let ops: Vec<visceral.pipeline.Instruction> = []
-    while true {
-        let event = try { visceral.marked.next(source, mut cursor, mut state, mut scratch, mut nodes, limits.marked_depth)? }
-                    catch { e => fail .Marked(e) }
-        let .Some(item) = event else { break }
+priv struct Marks {
+    active: u64 = 0,
+    reverse_depth: u64 = 0,
+    scopes: Vec<Scope> = [],
+    reversed: Vec<visceral.extraction.Span> = [],
+}
+
+priv fn next_tagged(source: [u8], mut frame: Frame, mut marks: Marks, piece: u64, limits: Limits,
+                    mut scratch: [u8], mut nodes: [visceral.objects.Node])
+        -> Option<visceral.pipeline.Instruction> fails { Error } {
+    loop {
+        let event = try {
+            visceral.marked.next(source, mut frame.cursor, mut frame.state, mut scratch, mut nodes,
+                                 limits.marked_depth - frame.base_depth)?
+        } catch { e => fail .Marked(e) }
+        let .Some(item) = event else { return .None }
+        let depth = frame.base_depth + frame.state.depth
         match move item {
-            .Ordinary(op) => ops.push(move op),
+            .Ordinary(op) => return .Some(move op),
             .Begin { properties: .Some(.Named(key)), .. } => fail .ActualText(key.source.start, .NamedProperties),
             .Begin { tag, properties: .Some(.Inline { actual_text: .Some(value), .. }), .. } => {
                 let at = value.source.start
                 if !std.bytes.eq(tag.data, b"Span") { fail .ActualText(at, .WrongTag) }
-                if active != 0 { fail .ActualText(at, .Nested) }
-                if scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
-                active = state.depth
-                scopes.push(.{ value: move value, end: 0 })
+                if marks.active != 0 { fail .ActualText(at, .Nested) }
+                if marks.scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
+                marks.active = depth
+                marks.scopes.push(.{ value: move value, start: piece, end: 0 })
             },
-            // A nested tag describes the same show order. Track only
-            // disjoint outer intervals, bounded by the source length.
-            .Begin { tag, word, .. } => {
-                if reverse_depth == 0 && std.bytes.eq(tag.data, b"ReversedChars") {
-                    reverse_depth = state.depth
-                    reversed.push(.{ start: word.end, end: 0 })
+            .Begin { tag, .. } => {
+                if marks.reverse_depth == 0 && std.bytes.eq(tag.data, b"ReversedChars") {
+                    marks.reverse_depth = depth
+                    marks.reversed.push(.{ start: piece, end: 0 })
                 }
             },
-            .End(word) if state.depth < reverse_depth => {
-                let last = reversed.len() - 1
-                reversed[last].end = word.start
-                reverse_depth = 0
+            .End(_) if depth < marks.reverse_depth => {
+                let last = marks.reversed.len() - 1
+                marks.reversed[last].end = piece
+                marks.reverse_depth = 0
             },
-            .End(word) if state.depth < active => {
-                let last = scopes.len() - 1
-                scopes[last].end = word.start
-                active = 0
+            .End(_) if depth < marks.active => {
+                let last = marks.scopes.len() - 1
+                marks.scopes[last].end = piece
+                marks.active = 0
             },
             _ => {},
         }
     }
-    ops
 }
 
 priv fn mapped(run: visceral.runs.Runs, maps: Maps, first: u64, end: u64, cap: u64)
@@ -85,7 +85,7 @@ priv fn mapped(run: visceral.runs.Runs, maps: Maps, first: u64, end: u64, cap: u
     }
 }
 
-// Runs and scopes are both in source order. Map only the gaps so the
+// Runs and scopes are both in execution order. Map only the gaps so the
 // scalar budget counts emitted text, never replaced glyphs.
 priv fn substitute(run: visceral.runs.Runs, maps: Maps, scopes: [Scope], cap: u64, mut replacements: Vec<Replacement>)
         -> visceral.extraction.Text fails { Error } {
@@ -93,9 +93,7 @@ priv fn substitute(run: visceral.runs.Runs, maps: Maps, scopes: [Scope], cap: u6
     let i = 0u64
     for j in 0u64..scopes.len() + 1 {
         let first = i
-        while i < run.pieces.len() && (j == scopes.len() || run.pieces[i].source.start < scopes[j].value.source.start) {
-            i = i + 1
-        }
+        i = if j == scopes.len() { run.pieces.len() } else { scopes[j].start }
         if i > first {
             let base = text.scalars.len()
             let gap = mapped(run, maps, first, i, cap - base)?
@@ -113,7 +111,7 @@ priv fn substitute(run: visceral.runs.Runs, maps: Maps, scopes: [Scope], cap: u6
         catch { e => fail .ActualText(source.start, e) }
         let end = text.scalars.len()
         let covered = i
-        while i < run.pieces.len() && run.pieces[i].source.start < scope.end {
+        while i < scope.end {
             let piece = run.pieces[i]
             let outcome: visceral.extraction.Outcome = match piece.item {
                 .Code(_) => .Covered, .EmptyString => .EmptyString, .Adjustment(_) => .Adjustment,
@@ -134,15 +132,14 @@ priv fn reverse_range<T>(mut items: Vec<T>, first: u64, end: u64) {
 // §14.8.2.3.3. Run assembly gives each string (including a TJ item) a
 // distinct source span. Reorder only after successful extraction, preserving
 // the original code pool, error indices, scalar limits and replacement spans.
-priv fn order_strings(mut text: visceral.extraction.Text, reversed: [visceral.pipeline.Span]) {
-    let i = 0u64
+priv fn order_strings(mut text: visceral.extraction.Text, reversed: [visceral.extraction.Span]) {
     for scope in reversed {
-        while i < text.records.len() && text.records[i].piece.source.start < scope.start { i = i + 1 }
-        while i < text.records.len() && text.records[i].piece.source.start < scope.end {
+        let i = scope.start
+        while i < scope.end {
             let first = i
             let source = text.records[i].piece.source
             i = i + 1
-            while i < text.records.len() && text.records[i].piece.source == source { i = i + 1 }
+            while i < scope.end && text.records[i].piece.source == source { i = i + 1 }
             if i == first + 1 || text.records[first].outcome == .Covered { continue }
 
             // Mirror the code records and their scalar blocks in place.

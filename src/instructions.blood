@@ -43,7 +43,7 @@ pub struct State {
 @derive(Copy, Eq, Show)
 pub enum Operator {
     BT, ET, Tf, Td, Tj, TJ,
-    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, ExtGState,
+    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, ExtGState, Do,
     Tc, Tw, Tz, TL, Tr, Ts, TD, Tm, NextLine, Quote, DoubleQuote,
     MoveTo, LineTo, CurveTo, CurveV, CurveY, ClosePath, Rectangle, Clip, ClipEvenOdd,
     Stroke, CloseStroke, Fill, FillCompat, FillEvenOdd, FillStroke, FillStrokeEvenOdd,
@@ -83,6 +83,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
         ('c', 'm') => .Concat, ('r', 'i') => .Intent,
         ('r', 'g') => .FillRGB, ('R', 'G') => .StrokeRGB,
         ('g', 's') => .ExtGState,
+        ('D', 'o') => .Do,
         ('T', 'f') => .Tf, ('T', 'd') => .Td,
         ('T', 'j') => .Tj, ('T', 'J') => .TJ,
         ('T', 'c') => .Tc, ('T', 'w') => .Tw, ('T', 'z') => .Tz,
@@ -100,7 +101,7 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
         .One(a) => match op {
             .Tj | .Quote => a.kind == .Bytes,
             .TJ => a.kind == .TextArray,
-            .Intent | .ExtGState => a.kind == .Name,
+            .Intent | .ExtGState | .Do => a.kind == .Name,
             .FillGray | .StrokeGray => a.kind == .Number,
             .Tc | .Tw | .Tz | .TL | .Tr | .Ts | .Width | .Cap | .Join | .Miter | .Flatness =>
                 a.kind == .Number,
@@ -232,7 +233,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
             if state.in_text { fail .TextScope }
             state.in_text = true
         },
-        .Concat => if state.in_text { fail .TextScope },
+        .Concat | .Do => if state.in_text { fail .TextScope },
         .ET | .Td | .TD | .Tm | .NextLine => {
             if !state.in_text { fail .TextScope }
             if op == .ET { state.in_text = false }

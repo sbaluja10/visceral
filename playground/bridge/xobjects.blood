@@ -1,0 +1,42 @@
+namespace visceral.playground
+
+// Fixed ASCII example. The decoded name occupies [396,400). Pass it
+// straight to the descriptor reader for this metadata-only example.
+@export("xobject")
+pub fn xobject(input: [u8], page: u32, mut out: [u32]) -> u32 {
+    if input.len() != 998 || page >= 3 || out.len() < 12 { return 0 }
+    let .Ok(doc) = try visceral.document.load(input, visceral.objects.Full {}, .{ entries: 11 }) else { return 0 }
+    let file = Vec.with_capacity<u8>(input.len())
+    file.push_bytes(input)
+    let root = doc.root
+    let adapter = visceral.pages.Adapter { source: visceral.xobject_example.Source { file, doc }, lookups: 24 }
+    let .Ok(pages) = try visceral.pages.from_catalog(root, mut adapter, .{ nodes: 4, streams: 3 }) else { return 0 }
+    if pages.len() != 3 { return 0 }
+    let resources = pages[page.to_u64()].resources
+    let result = try visceral.xobjects.resolve(input, adapter.source.doc.index, resources, input[396..400], .{})
+    let .Ok(d) = result else { return 0 }
+    out[0] = resources.owner.number.to_u32()
+    out[1] = resources.owner.generation.to_u32()
+    out[2] = d.id.object.to_u32()
+    out[3] = d.id.generation.to_u32()
+    out[4] = d.dictionary.start.to_u32()
+    out[5] = d.stream.start.to_u32()
+    out[6] = d.stream.end.to_u32()
+    match d.kind {
+        .Image(image) => {
+            if image.width > 65535 || image.height > 65535 { return 0 }
+            out[7] = 1
+            out[8] = image.width.to_u32()
+            out[9] = image.height.to_u32()
+        },
+        .Form(form) => {
+            out[7] = 2
+            for i in 0u64..4 {
+                let .Integer(n) = form.bbox.corners[i] else { return 0 }
+                if n < -32768 || n > 32767 { return 0 }
+                out[8 + i] = (n + 32768).to_u32()
+            }
+        },
+    }
+    12
+}

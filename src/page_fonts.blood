@@ -80,7 +80,9 @@ priv fn reference(value: visceral.objects.Value) -> visceral.resolver.Reference 
 }
 
 priv fn dictionary(obj: Object, at: u64 = 0) fails { Error } {
-    if obj.tree.stream.is_some() || obj.tree.nodes[at].value != .Dictionary { fail .Malformed }
+    // An inline dictionary may live inside a form stream. A stream
+    // itself can never be a font, resource or category dictionary.
+    if (at == 0 && obj.tree.stream.is_some()) || obj.tree.nodes[at].value != .Dictionary { fail .Malformed }
 }
 
 @derive(Copy, Eq)
@@ -155,13 +157,12 @@ priv fn category<I: visceral.resolver.Index>(file: [u8], index: I,
         resources: visceral.pages.Located<visceral.pages.Resource>, limits: Limits) -> Category fails { Error } {
     let owner = match resources.value { .Inline => resources.owner, .Dictionary(id) => id }
     let obj = fetch(file, index, owner.reference(), limits)?
-    dictionary(obj)?
     let base = 0u64
     if resources.value == .Inline {
         let .Some(at) = obj.entry("Resources") else { fail .Malformed }
-        dictionary(obj, at)?
         base = at
     }
+    dictionary(obj, base)?
     let .Some(at) = obj.entry("Font", base) else { fail .MissingFont }
     let root = obj.id
     if child(file, index, obj, root, at, limits)? is .Some(next) {
@@ -226,18 +227,19 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
     select(file, index, group, name, mut fonts)?.id
 }
 
-// This private bridge keeps the borrowed dictionary inside one page call.
+// This private bridge keeps the borrowed dictionary inside one execution frame.
 // The public provider can still be reused across unrelated page contexts.
 namespace visceral.page_text
 
 priv struct FontResources { group: Option<visceral.fonts.Category> = .None }
 
-priv fn select_font(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64, tagged: bool,
+priv fn select_font(reader: visceral.reader.Reader, scope: visceral.pages.Located<visceral.pages.Resource>,
+        name: [u8], at: u64, tagged: bool,
         mut resources: FontResources, mut maps: Maps, mut fonts: Vec<Font>) -> u64 fails { Error } {
     let file = reader.bytes()
     let rows = reader.document().index
     if resources.group.is_none() {
-        let group = try { visceral.fonts.category(file, rows, reader.pages()[index].resources, maps.embedded.limits)? }
+        let group = try { visceral.fonts.category(file, rows, scope, maps.embedded.limits)? }
                     catch { e => fail .Font(at, e) }
         resources.group = .Some(move group)
     }
