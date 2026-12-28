@@ -634,6 +634,13 @@ class PlaygroundTests(unittest.TestCase):
         self.page.press("#offset", "Enter")
         expect(self.get("#glyph")).to_have_text("B")
 
+    def test_page_preview_distinguishes_binary_from_escape_text(self):
+        self.page.click('[data-view="explore"]')
+        self.inspect_stream(b"(\x00) (\\x00) ")
+        buttons = self.get("#contentTokens button")
+        expect(buttons.nth(0)).to_contain_text(r"(\x00)")
+        expect(buttons.nth(1)).to_contain_text(r"(\\x00)")
+
     def test_page_preview_limit_and_decode_failure(self):
         self.page.click('[data-view="explore"]')
         self.inspect_stream(b"q " * 127)
@@ -674,6 +681,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#length")).to_have_text("653 bytes")
         self.page.click("#inspectPage")
         expect(self.get("#contentTokens button")).to_have_count(10)
+
+    def test_engine_failure_stops_page_inspection(self):
+        self.page.click('[data-view="explore"]')
+        self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")
+        expect(self.get("#length")).to_have_text("624 bytes")
+        self.page.evaluate("""() => {
+          $("inspectPage").click();
+          if (!pageJob) throw Error("Expected page reader");
+          engineError("Lost Wasm");
+          inspectPage();
+        }""")
+        expect(self.get("#error")).to_contain_text("Lost Wasm")
+        expect(self.get("#inspectPage")).to_be_disabled(timeout=1000)
+        expect(self.get("#inspectRace")).to_be_disabled()
+        self.assertTrue(self.page.evaluate("pageJob === null && !showingPage()"))
 
     def test_race_custom_page_and_whole_file(self):
         self.page.goto(OUTPUT.as_uri() + "#compare")
@@ -916,6 +938,11 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get(".cell")).to_have_count(0)
         self.page.select_option("#examples", "tj")
         self.assertTrue(self.page.evaluate("tjWorker === null && $('tjLesson').hidden"))
+        self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")
+        expect(self.get("#file")).to_be_visible()
+        expect(self.get("#inspectPage")).to_be_disabled(timeout=1000)
+        self.page.evaluate("inspectPage()")
+        self.assertTrue(self.page.evaluate("!pageJob && !showingPage()"))
         self.page.click('[data-view="race"]')
         expect(self.get("#start")).to_be_disabled()
 

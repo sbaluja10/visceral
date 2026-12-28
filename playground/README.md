@@ -158,7 +158,8 @@ The [Blood content tokenizer](../src/content.blood) reads the decoded page with 
 [name and string readers](../src/content_objects.blood). Select a token to jump to its first
 byte. The [Wasm bridge](bridge/web.blood) returns the kind and two 32-bit offsets from the
 start of decoded content, excluding the end. The preview shows up to 128 tokens and 48 source
-bytes per label. Nonprinting and non-ASCII bytes appear as `\xHH`. Operator labels identify
+bytes per label. Nonprinting and non-ASCII bytes appear as `\xHH` and literal backslashes are doubled.
+The controls stay disabled until the Wasm startup checks pass. Operator labels identify
 candidate words without validating their operands. If the tokenizer stops on syntax such as
 an inline image, the inspector shows the stop offset and keeps the entire decoded byte map.
 

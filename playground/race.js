@@ -91,6 +91,7 @@ $("raceUpload").onchange = e => { compareFile(e.target.files[0]); e.target.value
 $("choose").onclick = $("compare").onclick = () => $("raceUpload").click();
 $("raceFile").onclick = () => compareFile(new File([inspectedFile.raw], inspectedFile.name));
 $("inspectRace").onclick = () => {
+  if (!ready || !customFile) return;
   show("explore");
   inspectFile(customFile.name, customFile.raw);
   inspectPage();

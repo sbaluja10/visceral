@@ -179,6 +179,11 @@ function requestClasses() {
   });
 }
 
+function previewByte(b) {
+  if (b === 92) return "\\\\";
+  return b >= 32 && b <= 126 ? String.fromCharCode(b) : "\\x" + hexByte(b);
+}
+
 function showContent(spans, preview = null) {
   const groups = ["moves", "shows"].includes($("examples").value);
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
@@ -208,8 +213,7 @@ function showContent(spans, preview = null) {
     token.dataset.end = end;
     // File strings can contain binary data. Show a bounded, escaped prefix.
     token.textContent = preview
-      ? Array.from(bytes.subarray(start, Math.min(start + 48, end)),
-          b => b >= 32 && b <= 126 ? String.fromCharCode(b) : "\\x" + hexByte(b)).join("") + (end - start > 48 ? "…" : "")
+      ? Array.from(bytes.subarray(start, Math.min(start + 48, end)), previewByte).join("") + (end - start > 48 ? "…" : "")
       : new TextDecoder().decode(bytes.subarray(start, end));
     const caption = document.createElement("small");
     caption.textContent = kind + " [" + start + ", " + end + ")";
@@ -253,6 +257,7 @@ function handleMessage({ data }) {
       setupMatrices(data.matrices);
     } catch (err) { return engineError(err.message); }
     ready = true;
+    $("inspectPage").disabled = $("inspectRace").disabled = false;
     $("reference").disabled = false;
     $("reference").onchange = resolveExample;
     resolveExample();
@@ -352,6 +357,8 @@ function handleMessage({ data }) {
 
 function engineError(message) {
   ready = false;
+  cancelPage();
+  $("inspectPage").disabled = $("inspectRace").disabled = true;
   pauseTour();
   stopRace();
   for (const id of ["play", "nextStep", "previousStep", "start", "compare", "choose", "raceFile"]) $(id).disabled = true;
@@ -523,11 +530,12 @@ function cancelPage() {
   clearTimeout(pageJob.timer);
   pageJob.worker.terminate();
   pageJob = null;
-  $("inspectPage").disabled = false;
+  $("inspectPage").disabled = !ready;
   $("inspectPage").textContent = "Inspect page 1";
 }
 
 function inspectPage() {
+  if (!ready || !inspectedFile || pageJob) return;
   if (showingPage()) return showFile(false);
   if (inspectedFile.page) {
     inspectedFile.rawOffset = at;

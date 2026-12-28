@@ -127,7 +127,8 @@ function tokenPreview(bytes) {
     if (used < 2 || used > capacity || (used - 2) % 3) throw new Error("Invalid token preview.");
     const output = new Uint32Array(api.memory.buffer, p, used);
     const [status, stop] = output;
-    if (status > 2 || stop > bytes.length || (!status && stop !== bytes.length))
+    if (status > 2 || stop > bytes.length || (!status && stop !== bytes.length) ||
+        (status === 1 && (stop === bytes.length || used !== capacity)))
       throw new Error("Invalid token boundary.");
     return { status, stop, spans: output.slice(2) };
   } finally { api.blood_free(p, size); }
