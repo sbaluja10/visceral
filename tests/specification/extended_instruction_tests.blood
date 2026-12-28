@@ -102,6 +102,7 @@ test "instruction bounds and scope fail without partial effects" {
     rejected(state, b"Q", at(.Word, 0, 1), .Underflow)
     let text = State { in_text: true, font: true }
     for s in ["q", "Q"] { rejected(text, s, at(.Word, 0, 1), .TextScope) }
+    rejected(State { depth: 32, ..text }, b"q", at(.Word, 0, 1), .TextScope)
     for s in ["T*", "ET"] { rejected(state, s, at(.Word, 0, 2), .TextScope) }
     for s in ["d", "gs", "Do", "RG", "m", "h", "BI", "BX", "EX", "BMC", "cmx", "tD", "T**", "''"] {
         rejected(state, s, at(.Word, 0, s.len()), .Unsupported)
@@ -113,6 +114,8 @@ test "instruction bounds and scope fail without partial effects" {
         rejected(state, source, at(.Word, 17, 19), .Operands)
         assert step(mut state, source, at(.Number, i * 2, i * 2 + 1))? == .None
         assert !complete(state)
+        // Both paths must reject overlap before dispatch or slot limits.
+        rejected(state, source, at(.Word, i * 2, i * 2 + 1), .InvalidSpan)
         rejected(state, source, at(.Number, i * 2, i * 2 + 1), .InvalidSpan)
         rejected(state, source, at(.Word, 26, 27), .Operands)
     }

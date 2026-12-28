@@ -135,53 +135,60 @@ priv fn check_parameter(op: Operator, source: [u8], args: Operands, state: State
 /// order against one stable buffer. Stop on error. Errors leave state intact.
 @inline(always)
 pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction> fails { Error } {
-    let previous_end = match state.operands {
-        .Empty => 0u64,
-        .One(a) => a.end,
-        .Two(_, b) => b.end,
-        .Three(_, _, c) => c.end,
-        .Four(_, _, _, d) => d.end,
-        .Five(_, _, _, _, e) => e.end,
-        .Six(_, _, _, _, _, f) => f.end,
+    if token.start >= token.end || token.end > source.len() { fail .InvalidSpan }
+    // Check the last occupied slot and append in one dispatch. Even a
+    // full buffer must report overlap before an operand or keyword error.
+    let word = token.kind == .Word
+    match state.operands {
+        .Empty => if !word { state.operands = .One(token) },
+        .One(a) => {
+            if token.start < a.end { fail .InvalidSpan }
+            if !word { state.operands = .Two(a, token) }
+        },
+        .Two(a, b) => {
+            if token.start < b.end { fail .InvalidSpan }
+            if !word {
+                if state.profile == .TextOnly { fail .Operands }
+                state.operands = .Three(a, b, token)
+            }
+        },
+        .Three(a, b, c) => {
+            if token.start < c.end { fail .InvalidSpan }
+            if !word { state.operands = .Four(a, b, c, token) }
+        },
+        .Four(a, b, c, d) => {
+            if token.start < d.end { fail .InvalidSpan }
+            if !word { state.operands = .Five(a, b, c, d, token) }
+        },
+        .Five(a, b, c, d, e) => {
+            if token.start < e.end { fail .InvalidSpan }
+            if !word { state.operands = .Six(a, b, c, d, e, token) }
+        },
+        .Six(_, _, _, _, _, f) => {
+            if token.start < f.end { fail .InvalidSpan }
+            if !word { fail .Operands }
+        },
     }
-    if token.start < previous_end || token.start >= token.end || token.end > source.len() {
-        fail .InvalidSpan
-    }
-    if token.kind != .Word {
-        state.operands = match state.operands {
-            .Empty => .One(token),
-            .One(a) => .Two(a, token),
-            .Two(a, b) if state.profile == .Extended => .Three(a, b, token),
-            .Three(a, b, c) => .Four(a, b, c, token),
-            .Four(a, b, c, d) => .Five(a, b, c, d, token),
-            .Five(a, b, c, d, e) => .Six(a, b, c, d, e, token),
-            _ => fail .Operands,
-        }
-        return .None
-    }
+    if !word { return .None }
 
     let args = state.operands
     let op = identify(source[token.start..token.end])?
     if state.profile == .TextOnly && !(op is .BT | .ET | .Tf | .Td | .Tj | .TJ) { fail .Unsupported }
     if !accepts(op, args) { fail .Operands }
-    let allowed = match op {
-        .BT | .Save | .Restore | .Concat => !state.in_text,
-        .ET | .Td | .TD | .Tm | .NextLine | .Tj | .TJ | .Quote | .DoubleQuote => state.in_text,
-        _ => true,
-    }
-    if !allowed { fail .TextScope }
-    if (op is .Tj | .TJ | .Quote | .DoubleQuote) && !state.font { fail .MissingFont }
 
+    // Check scope before any frame, font or state change.
     // Two validation bits per saved frame. Consumers apply the emitted
     // graphics and text parameters (including matrices) to their own state.
     match op {
         .Save => {
+            if state.in_text { fail .TextScope }
             if state.depth >= 32 { fail .StackLimit }
             let flags = (if state.font { 1u64 } else { 0u64 }) + (if state.clipping { 2u64 } else { 0u64 })
             state.saved = (state.saved << 2) | flags
             state.depth = state.depth + 1
         },
         .Restore => {
+            if state.in_text { fail .TextScope }
             if state.depth == 0 { fail .Underflow }
             state.font = (state.saved & 1) != 0
             state.clipping = (state.saved & 2) != 0
@@ -191,8 +198,19 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         .Tr | .Cap | .Join | .Width | .Miter | .Flatness =>
             state.clipping = check_parameter(op, source, args, state)?,
         .Tf => state.font = true,
-        .BT => state.in_text = true,
-        .ET => state.in_text = false,
+        .BT => {
+            if state.in_text { fail .TextScope }
+            state.in_text = true
+        },
+        .Concat => if state.in_text { fail .TextScope },
+        .ET | .Td | .TD | .Tm | .NextLine => {
+            if !state.in_text { fail .TextScope }
+            if op == .ET { state.in_text = false }
+        },
+        .Tj | .TJ | .Quote | .DoubleQuote => {
+            if !state.in_text { fail .TextScope }
+            if !state.font { fail .MissingFont }
+        },
         _ => {},
     }
     state.operands = .Empty
