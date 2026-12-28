@@ -123,6 +123,9 @@ pub fn next(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
     let pending = state.clone()
     let event = read_event(input, mut cursor, mut pending, mut scratch, mut nodes)?
     match event {
+        // §14.6.1: a mark may surround a path, but cannot split it.
+        .Some(.Begin { word, .. }) | .Some(.End(word)) if pending.instructions.path != .Empty =>
+            fail Error { at: word.start, reason: .Operator(.PathScope) },
         .Some(.Begin { word, .. }) => {
             if pending.depth >= max_depth { fail Error { at: word.start, reason: .DepthLimit } }
             pending.depth = pending.depth + 1

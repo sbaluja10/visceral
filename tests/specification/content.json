@@ -135,6 +135,15 @@
     "expect": [["BMC", ["/P"]], ["BDC", ["/Span", "/P1"]], ["EMC", []], ["EMC", []]]
   },
   {
+    "id": "marked-graphics",
+    "clause": "14.6.1",
+    "stream": "q /P BMC 0 0 40 20 re W* n 0 0 0 rg BT /F 9 Tf /Span<</ActualText(A)>>BDC 1 2 (B) \" EMC ET 1 0 0 1 K EMC Q",
+    "expect": [["q", []], ["BMC", ["/P"]], ["re", [0, 0, 40, 20]], ["W*", []], ["n", []],
+               ["rg", [0, 0, 0]], ["BT", []], ["Tf", ["/F", 9]],
+               ["BDC", ["/Span", {"/ActualText": {"bytes": "41"}}]], ["\"", [1, 2, {"bytes": "42"}]],
+               ["EMC", []], ["ET", []], ["K", [1, 0, 0, 1]], ["EMC", []], ["Q", []]]
+  },
+  {
     "id": "dictionary-operand",
     "clause": "7.3.7",
     "stream": "/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC",
