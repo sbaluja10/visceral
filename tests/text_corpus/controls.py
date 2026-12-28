@@ -50,6 +50,12 @@ def controls(before, after, *, tagged):
         failed = (old["status"] in FATAL or new["status"] in FATAL or new["status"] == "empty" or
                   (new != oracle and (mandatory or old == oracle or new["status"] in COMPLETE)))
         results.append(dict(name=name, base=old["status"], head=new["status"], failed=failed))
+    # Page one shows text before the invalid operator. None of it may leak.
+    broken = two_pages("InvalidOperator", last_content="BT /F 9 Tf (second) Tj ET")
+    oracle = describe([{"status": "extract"}, "second"])
+    old, new = worker(before, broken), worker(after, broken)
+    results.append(dict(name="after-error", base=old["status"], head=new["status"],
+                        failed=old != oracle or new != oracle))
     invalid = worker(after, b"not a PDF")
     results.append(dict(name="malformed", head=invalid["status"], failed=invalid["status"] != "open"))
     return results

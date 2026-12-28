@@ -1,4 +1,4 @@
-"""Compare complete ordered Unicode page strings on a stable public panel."""
+"""Compare individual pages and complete documents on a stable public panel."""
 
 from collections import Counter
 from hashlib import sha256
@@ -34,16 +34,32 @@ def build(source, directory, *, tagged):
     return directory / "worker"
 
 
-def describe(pages):
+def text_result(pages):
     def digest(strings):
         return sha256(json.dumps(strings, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
-    if not pages:
-        raise ValueError("expected at least one page")
     compact = ["".join(p.split()) for p in pages]
     lines = [p.replace("\r", "").replace("\n", "") for p in pages]
-    return dict(status="nonempty" if any(compact) else "blank", pages=len(pages), done=len(pages),
+    return dict(status="nonempty" if any(compact) else "blank",
                 raw=digest(pages), lines=digest(lines), compact=digest(compact))
+
+
+def describe(pages):
+    """Keep successful pages after an error, but never hash an incomplete document."""
+    if not pages:
+        raise ValueError("expected at least one page")
+    results = [text_result([p]) if isinstance(p, str) else p for p in pages]
+    failures = [p for p in results if p["status"] not in COMPLETE]
+    document = failures[0] if failures else text_result(pages)
+    return dict(document, pages=len(pages), done=len(pages) - len(failures), page_results=results)
+
+
+def decode_page(row):
+    if isinstance(row, str) and row in {"decode", "extract", "mapping"}:
+        return {"status": row}
+    if not isinstance(row, list) or any(type(c) is not int for c in row):
+        raise ValueError("invalid worker page")
+    return "".join(map(chr, row))
 
 
 def worker(command, data, timeout=5):
@@ -57,15 +73,9 @@ def worker(command, data, timeout=5):
     try:
         if proc.stdout.startswith(b"["):
             rows = json.loads(proc.stdout)
-            if not isinstance(rows, list) or any(not isinstance(p, list) for p in rows):
-                raise ValueError
-            if any(type(c) is not int for p in rows for c in p):
-                raise ValueError
-            return describe(["".join(map(chr, p)) for p in rows])
-        status, total, done = proc.stdout.decode("ascii").split()
-        if ((status in {"open", "empty"} and total == done == "0")
-                or (status in {"decode", "extract", "mapping"} and 0 <= int(done) < int(total))):
-            return dict(status=status, pages=int(total), done=int(done))
+            return describe([decode_page(row) for row in rows])
+        if proc.stdout in (b"open 0 0", b"empty 0 0"):
+            return dict(status=proc.stdout.split()[0].decode("ascii"), pages=0, done=0)
     except (ValueError, OverflowError, RecursionError):
         pass
     return {"status": "protocol_error"}
@@ -111,10 +121,16 @@ def compare(old, new, refs):
         if (old["pages"] and not new["pages"]) or new["done"] < old["done"]:
             return "lost_pages"
         return "advanced" if new["done"] > old["done"] or new["pages"] > old["pages"] else "blocked"
+    return compare_text(old, new, refs, "document")
+
+
+def compare_text(old, new, refs, unit):
+    if new["status"] not in COMPLETE:
+        return "lost_page" if old["status"] in COMPLETE else "blocked"
     if all(new["status"] != r["status"] for r in refs.values()):
         return "wrong_blank_status"
     if old["status"] not in COMPLETE:
-        return "new_document"
+        return "new_" + unit
     left, right = agreements(old, refs), agreements(new, refs)
     if left - right:
         return "lost_agreement"
@@ -126,7 +142,31 @@ def compare(old, new, refs):
 
 
 FAILURES = {"worker_failure", "wrong_page_count", "wrong_blank_status", "lost_document",
-            "lost_pages", "lost_agreement", "changed_text"}
+            "lost_pages", "lost_page", "lost_agreement", "changed_text"}
+
+
+def compare_file(case, old, new, refs):
+    n = refs["mupdf"]["pages"]
+    if refs["pdfium"]["pages"] != n:
+        raise ValueError("reference page counts disagree")
+
+    def page(doc, i):
+        if doc["status"] in FATAL or doc["status"] == "open":
+            return {"status": doc["status"]}
+        if doc["pages"] != n:
+            return {"status": "wrong_page_count"}
+        return doc["page_results"][i]
+
+    pages = []
+    for i in range(n):
+        before, after = page(old, i), page(new, i)
+        targets = {e: page(refs[e], i) for e in REFERENCES}
+        pages.append(dict(page=i + 1, base=before, head=after, **targets,
+                          change=compare_text(before, after, targets, "page")))
+    # Store each digest only once, beside the matching physical page.
+    documents = {k: {key: v for key, v in doc.items() if key != "page_results"}
+                 for k, doc in dict(base=old, head=new, **refs).items()}
+    return dict(case, **documents, change=compare(old, new, refs), pages=pages)
 
 
 def evaluate(directory, before, after):
@@ -137,16 +177,21 @@ def evaluate(directory, before, after):
         data = inputs.read(directory, case)
         refs = references(data)
         old, new = worker(before, data), worker(after, data)
-        rows.append(dict(case, base=old, head=new, **refs, change=compare(old, new, refs)))
+        rows.append(compare_file(case, old, new, refs))
+    if sum(len(r["pages"]) for r in rows) != 973:
+        raise ValueError("unexpected public panel page count")
     return rows
 
 
 def counts(rows, side):
-    result = Counter()
+    result = Counter(total=len(rows), nonempty=0, blank=0, failed=0, unopened=0)
     for r in rows:
         item = r[side]
         result[item["status"] if item["status"] in COMPLETE else "failed"] += 1
-        result["completed_pages"] += item.get("done", 0)
+        if item["status"] == "open":
+            result["unopened"] += 1
+        if "done" in item:
+            result["completed_pages"] += item["done"]
         matches = agreements(item, {e: r[e] for e in REFERENCES})
         result.update(matches)
         for mode in MODES:

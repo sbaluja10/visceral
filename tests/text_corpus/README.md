@@ -2,8 +2,8 @@
 
 The **Full-document text extraction** job compares the same 128 public files on
 both sides of a change. Open the GitHub Actions run summary for before/after
-counts and flagged file IDs. Download the `text-corpus` artifact for per-file
-digests, page counts, stages, control results and revision IDs (90 days).
+counts, flagged file IDs and page numbers. Download the `text-corpus` artifact
+for document and page digests, failure stages, controls and revisions (90 days).
 There are no PDFs or extracted strings in the artifact.
 
 - Pull requests compare the PR base to GitHub's test merge.
@@ -40,16 +40,34 @@ must match its SHA-256. Missing, changed or oversized inputs fail the run.
 Changing the panel requires reviewing the new hashes and updating the
 membership test. Keep comparisons on identical inputs.
 
-The 13 separate controls use three existing synthetic PDFs, four original
+The 14 separate controls use three existing synthetic PDFs, four original
 redistributable greeting variants from the Visceral compressed-reader tests
 at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
-a malformed byte string and five original, redistributable two-page cases
+a malformed byte string and six original, redistributable two-page cases
 generated in memory. Every reader must return `A B` on page one and `second`
-on page two of the page-order control. Other cases exercise literal spaces,
+on page two of the page-order control. The after-error control inserts an
+invalid operator on page one. Its text must be discarded while page two
+must still return `second`. Other cases exercise literal spaces,
 blank pages, compressed files, font mapping, compact cross-references,
-ActualText and ReversedChars. Dash, colour
-and form probes can reject while unimplemented. Once a probe succeeds its
+ActualText and ReversedChars. Dash, colour and form probes can reject
+while unimplemented. Once a probe succeeds its
 exact output must keep matching, including text inside the form.
+
+## Reading the two coverage measures
+
+Each PDF counts once in `totals`. A complete document requires extraction
+on every page. Each physical page counts once in `page_totals`, even after
+a previous page failed. Percentages use all 973 pages, so long files have
+more weight. Both references must agree on the page count of each file.
+An open failure counts every page as failed and also contributes to the
+`unopened` subset. A crash, timeout or wrong page count earns no page credit.
+
+In the JSON artifact, `files[].pages[]` holds the one-based page number,
+the results from both builds, PyMuPDF and PDFium, and the change
+for that position. The first failed page determines the document's failure
+stage. `done` counts all successful pages, including blanks. A file with a
+failed first page and two successful later pages has no document digest
+and earns credit for those two pages only. Controls never enter either total.
 
 ## Interpreting a failure
 
@@ -59,12 +77,13 @@ cross-reference offsets and tagged extraction on every page. The candidate
 cannot fall back once the base has tagged support. The isolated worker has
 a five-second deadline per file and the existing corpus worker's 512 MiB
 Linux address-space limit. A failure on any page, missing map or unmapped
-code rejects the document. Partial pages count only in the progress metric.
+code rejects the document. A rejected page never contributes partial text.
 
 The pinned PyMuPDF and pypdfium2 engines extract fresh reference strings.
-Hash the ordered list of page strings verbatim, with CR and LF removed,
-and with all whitespace removed. No normalization crosses a page boundary.
-Only nonempty documents earn agreement. Neither reference provides ground
+The job hashes each page and the complete ordered list of page strings
+verbatim, with CR and LF removed, and with all whitespace removed. No
+normalization crosses a page boundary. Only nonempty pages or documents
+earn agreement in their respective tables. Neither reference provides ground
 truth. In particular a newly completed file can still have divergent text.
 
 A lost document, lost page progress, lost agreement with either reference,
@@ -73,7 +92,8 @@ references, malformed worker output, crash or timeout fails the job.
 An output change is accepted when it gains a reference match without
 losing another. Existing rejections can persist. Opening a public file with
 zero pages always fails the page-count check. A gain never cancels a
-loss on another file. Review flagged IDs against the two reference outputs
+loss on another file or page, even when the document remains incomplete.
+Review flagged IDs and page numbers against the two reference outputs
 and the PDF before changing any expectation.
 
 ## Reproduce
