@@ -55,6 +55,8 @@ REQUIRED_CASES = {
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
     "filter-chain": ("7.4.1", b"3 4 m S"),
+    "marked-actual-text": ("14.9.4", b"/Span << /ActualText <FEFF0041> >> BDC EMC"),
+    "marked-named": ("14.6.2", b"/P BMC /Span/P1 BDC EMC EMC"),
     "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
     "pipeline-nul-font": ("7.2.2", b"/#4E1\x001 Tf"),
     "pipeline-moves": ("7.8.2", b"BT 12 -.5 Td%up\r3 4 Td ET"),
@@ -100,6 +102,8 @@ REQUIRED_PDFS = {
 def operand(value):
     if isinstance(value, bytes):
         return {"bytes": value.hex()}
+    if isinstance(value, dict):
+        return {key: operand(item) for key, item in value.items()}
     if isinstance(value, list):
         return [operand(item) for item in value]
     return value

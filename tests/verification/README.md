@@ -1,8 +1,8 @@
 # Formal verification
 
-**26 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**27 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
-hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
+hexadecimal strings, `TJ` arrays, text and graphics instructions, marked content, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
 page traversal, ToUnicode lookup and Unicode extraction.
 
@@ -50,6 +50,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Hexadecimal strings](hex_string_tests.blood) | 7.3.4.3 | 11,369 | 22,680 | [Bounded calls](#hexadecimal-string-refinement) |
 | [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
+| [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
 | [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 9.3–4 | 830 | 5,668 | [Graphics refinement](#graphics-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
@@ -65,9 +66,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,613** | **110,312** | |
+| **Model totals** | | **54,632** | **110,403** | |
 
-These are 26 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -249,6 +250,22 @@ The proof uses fixed, distinct two-byte ranges per kind and slot, including a th
 overflow. It checks a step at a time and assumes each call returns. Other offsets, other spellings,
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
+
+## Marked content refinement
+
+The [model](marked_model_tests.blood) counts marks outside and inside a text object separately.
+Its local cap of two admits three states outside text and six inside. Each offers `BMC`, named or
+inline `BDC`, `EMC`, `BT`, `ET`, a string tag, an unknown word and EOF. Each rejection preserves
+both counts. Nine failed states and one successful terminal state loop on idle. The model checks
+balanced EOF, inverse push/pop, nesting and the cap. Strongly fair EOF forces termination.
+Accepting EOF with an open mark violates `marked-eof` after `Plain`.
+
+The [adapter](marked_refinement_tests.blood) calls the actual reader once per complete fragment from
+offset zero, retaining the full parser state between calls. It projects depth and the depth at `BT`
+to the two counts. It checks cursor, exact events, bytes, ranges, errors and instruction state with
+zero stutter across **19 states and 91 transitions**. Dropping the first inline event gives
+`ConformOutput` after `Inline`. Calls are assumed to return. The proof excludes arbitrary spellings,
+cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
 
 ## Graphics refinement
 
@@ -483,7 +500,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators, graphics and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
 
 ## Independent checks
 

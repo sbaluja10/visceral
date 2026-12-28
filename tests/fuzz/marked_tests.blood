@@ -1,0 +1,35 @@
+namespace visceral.marked
+
+test "marked generated nesting escapes cuts and near miss words" (seed: u64, mut t: std.Tape) {
+    let depth = 1 + t.pick(8)
+    let gap = if t.pick(2) == 0 { "%EMC\r" } else { "\x00" }
+    let key = if t.pick(2) == 0 { "ActualText" } else { "Actu#61lText" }
+    let value = if t.pick(2) == 0 { "(B\\104C)" } else { "<424443>" }
+    let prefix = ""
+    for _ in 1u64..depth { prefix.push("/P BMC") }
+    prefix.push("/Span${gap}<</$key$value>>$gap")
+    let source = "${prefix}BDC"
+    for _ in 0u64..depth { source.push("${gap}EMC") }
+    let state = State {}
+    let at = 0u64
+    let scratch = Vec.filled(13, 0u8)
+    let nodes = Vec.filled<visceral.objects.Node>(3, .{})
+    for _ in 1u64..depth {
+        assert next(source, mut at, mut state, mut scratch, mut nodes, depth)? is .Some(.Begin { properties: .None, .. })
+    }
+    let before = state.clone()
+    let start = at
+    let near = "${prefix}BDC${t.pick(10)} EMC"
+    assert (try next(near, mut at, mut state, mut scratch, mut nodes, depth)) is .Err(_)
+    let cut = start + 1 + t.pick(prefix.len() + 2 - start)
+    assert (try next(source[..cut], mut at, mut state, mut scratch, mut nodes, depth)) is .Err(_)
+    assert at == start && state == before
+    let open = next(source, mut at, mut state, mut scratch, mut nodes, depth)?
+    let .Some(.Begin { properties: .Some(.Inline { actual_text: .Some(bytes), .. }), .. }) = open else {
+        assert false; return
+    }
+    assert std.bytes.eq(bytes.data, "BDC") && source[bytes.source.start..bytes.source.end] == value
+    assert at == prefix.len() + 3 && state.depth == depth
+    for _ in 0u64..depth { assert next(source, mut at, mut state, mut scratch, mut nodes, depth)? is .Some(.End(_)) }
+    assert next(source, mut at, mut state, mut scratch, mut nodes, depth)? == .None && at == source.len()
+}

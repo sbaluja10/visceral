@@ -373,6 +373,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#literalSpan")).to_have_text("Unfinished string starting at byte 0.")
         expect(self.get("#literalBytes")).to_be_empty()
 
+    def test_marked_content_ranges(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "marked")
+        expect(self.get("#spanHint")).to_contain_text("FE FF 00 41")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "Tag [0, 5)", "ActualText [21, 31)", "Begin [35, 38)", "End [39, 42)",
+        ])
+        self.get("#contentTokens button").nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 21")
+        self.page.evaluate('samples.marked = btoa("/Span<</ActualText(EMC)>>BDC")')
+        self.page.select_option("#examples", "moves")
+        self.page.select_option("#examples", "marked")
+        expect(self.get("#error")).to_contain_text("Invalid marked content")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_pipeline_operand_groups(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "moves")

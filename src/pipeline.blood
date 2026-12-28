@@ -133,8 +133,9 @@ pub struct Instruction { pub operator: visceral.instructions.Operator, pub group
 @derive(Copy, Eq, Show)
 pub enum Failure { Syntax(Error), Operator(Span, visceral.instructions.Error), Incomplete(u64) }
 
-// The instruction reader owns signatures, text scope, font state and EOF.
-priv fn accept(mut state: visceral.instructions.State, input: [u8], group: Group)
+/// Validate one group from next_group against the current profile.
+/// Commit the updated instruction state only on success.
+pub fn accept(mut state: visceral.instructions.State, input: [u8], group: Group)
     -> Result<visceral.instructions.Operator, visceral.instructions.Error> {
     let pending = state
     for operand in group.operands {

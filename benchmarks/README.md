@@ -100,6 +100,10 @@ This isolates dispatch with whitespace, regular words and numeric conversion. No
 collection and EOF. The timed loop checks four word ends, a range checksum and the final cursor.
 No stream decoder or operator validator runs.
 
+[`bench_marked`](features/marked.blood) reads all 42 decoded bytes of `marked-actual-text` through
+EOF with reusable scratch and node storage. It includes owned output allocation and checks the tag,
+replacement bytes, ranges, depth and final cursor. There is no file, font or layout work.
+
 [`bench_pipeline_flate`](features/pipeline.blood) takes a framed Flate stream through bounded
 decoding, tokenization, owned operands, operator validation and EOF. Throughput counts the 44
 decoded bytes. The timed loop checks the end of the frame, instruction count, show range and

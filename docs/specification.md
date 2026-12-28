@@ -31,6 +31,7 @@
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
+| 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
 The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. Automatic font selection and rendering remain outside this suite.
@@ -429,6 +430,35 @@ matrix concatenation for `cm`, replacement for `Tm`, leading for `TD`, word then
 are outside this interface. [Generated cases](../tests/fuzz/graphics_tests.blood) vary number spellings,
 gaps, bad slots, font selection and clipping through the full stack limit.
 
+## Marked content
+
+For decoded content, start at byte zero with `visceral.marked.State {}`. Call
+[`visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, max_depth)`](../src/marked.blood)
+through `None` on the same source. For an array of page streams, supply their concatenated decoded bytes.
+Each successful call returns one event with absolute half-open ranges and owned bytes.
+
+- `Begin` gives the decoded tag, operator span and either no properties (`BMC`), a decoded resource
+  name or an inline dictionary span (`BDC`). Named lists remain unresolved. Inline values must be direct,
+  including inside arrays. Use the dictionary range to revisit other entries with the object reader.
+- A direct `ActualText` string preserves its original range and decoded string bytes. Null means absent.
+  The reader exposes this key regardless of tag. Section 14.9.4 defines replacement semantics for
+  `Span`. The caller chooses how to handle the bytes. The reader never substitutes or decodes characters.
+- `End` gives the `EMC` span. Use a caller stack to associate each end with the innermost begin.
+  Marks can enclose text objects or nest inside them. Crossing a `BT` or `ET` boundary fails.
+- `Ordinary` carries a validated [extended instruction](#text-instructions). Unknown words fail.
+  The existing text-only pipeline still rejects marked content.
+
+Keep the same depth limit throughout. The scratch byte slice must fit each individual token, all decoded
+bytes of one inline dictionary or all strings in one text array. Supply enough object nodes for the
+largest dictionary, including keys. The [object limits](#dictionaries-and-references) also apply.
+An error leaves the cursor and state unchanged. Discard scratch contents. Only successful EOF confirms
+balanced scopes, text and saved graphics state. Stop at the first error or retry with more storage.
+
+The original redistributable [examples](../tests/specification/content.json) isolate a named list and
+the shape of a Span in RFC 9279 without copying any page content. In `marked-actual-text`, the
+string at [21,31) yields `fe ff 00 41`. The cursor reaches 38 after `BDC` and 42 after `EMC`.
+[Generated examples](../tests/fuzz/marked_tests.blood) vary nesting, spelling, gaps, cuts and operator suffixes.
+
 ## TJ arrays
 
 Call [`visceral.tj.read(input, start, mut elements, mut output, decode)`](../src/tj.blood) at the opening `[` in decoded content. Section 7.3.6 permits empty arrays and preserves order. Section 9.4.3 restricts each element of a `TJ` operand to a string or number. An adjustment retains the exact [numeric value](#numeric-objects) and its sign. The text instruction interpreter owns positioning and the following operator.
@@ -714,7 +744,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 30 streams, including one decoded ToUnicode CMap. Twenty-eight agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 32 streams, including one decoded ToUnicode CMap. Thirty agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

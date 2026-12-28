@@ -83,6 +83,7 @@ def samples():
         "hello": encode(stream),
         "escapedFont": encode(inputs["escaped-font-name"]),
         "tj": encode(inputs["mixed-text-array"]),
+        "marked": encode(inputs["marked-actual-text"]),
         "shows": encode(inputs["pipeline-shows"]),
         "moves": encode(inputs["pipeline-moves"]),
         "extended": encode(inputs["pipeline-extended"]),
