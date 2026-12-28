@@ -71,3 +71,74 @@ test "Type 3 Do keeps invisible mode distinct in marks inside a form" {
         else { std.test.assert_eq("painted Type 3 excludes ordinary clip", out.text.scalars, [66u32, 65, 67, 68]) }
     }
 }
+
+// §§8.4.3.6, 8.6.8, 8.10, 9.3.6, 14.6.3. In the first mark an empty
+// Type 3 show leaves CD as the only clip. After Q the painted AB excludes
+// EF from reversal. The second invocation reuses both scoped /F bindings.
+test "Type 3 Do inherits both colour spaces and restores marked shows across a dash reset" {
+    let source = "/F 9 Tf 7 Tr [3 1] 0 d /DeviceRGB cs 0 1 1 0 K /X Do 0 0 1 sc 1 0 0 0 SC /G gs /F 9 Tf /X Do BT(AB)Tj ET"
+    let first = "1 0 0 sc 0 0 0 1 SC [] 0 d q 0 g 1 G /ReversedChars BMC BT[() -1]TJ ET /F 8 Tf BT(CD)Tj ET EMC"
+    let last = "3 Tr Q 0 1 0 scn 0 1 0 0 SCN /ReversedChars BMC BT(AB)Tj ET /F 8 Tf BT(EF)Tj ET EMC 0 g 1 G 0 Tr"
+    let reader = painted_form(source, "$first $last")?
+    let exact = visceral.page_text.Limits {
+        depth: 1, invocations: 2, marked_depth: 1, fonts: .{ fonts: 2 },
+        runs: .{ source: 486, bindings: 2, bytes: 14, pieces: 18 }, scalars: 14,
+    }
+    let page = visceral.page_text.extract_tagged(reader, 0, exact)?
+    if page.extraction is .Err(error) { dbg(error) }
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("DCBAEFDCBAEFAB", out.text.scalars, [68u32, 67, 66, 65, 69, 70, 68, 67, 66, 65, 69, 70, 65, 66])
+    assert std.bytes.eq(out.codes, "CDABEFCDABEFAB") && out.text.records.len() == 18
+    assert out.fonts.len() == 2 && out.fonts[0].info.type3 && !out.fonts[1].info.type3
+    assert out.fonts[0].info.identity.owner.object == 5 && out.fonts[1].info.identity.owner.object == 8
+    assert out.fonts[0].mapping == .ToUnicode && out.fonts[1].mapping == .WinAnsi
+    let sources = page.decoded.sources
+    assert sources.len() == 3 && sources[0].end == 104
+    assert sources[1].start == 104 && sources[1].end == 295 && sources[2].start == 295 && sources[2].end == 486
+    assert sources[1].id.number == 8 && sources[1].encoded == sources[2].encoded
+    let starts = [163u64, 185, 249, 269, 354, 376, 440, 460, 95]
+    for i in 0u64..18 {
+        let r = out.text.records[i]
+        let show = i / 2
+        assert r.piece.run == show && r.piece.font == 1 + show % 2
+        if show == 0 || show == 4 {
+            let at = starts[show] + 3 * (i % 2)
+            assert r.piece.source == .{ start: at, end: at + 2 }
+            if i % 2 == 0 { assert r.outcome == .EmptyString && r.piece.item == .EmptyString }
+            else { assert r.outcome == .Adjustment && r.piece.item == .Adjustment(.Integer(-1)) }
+        } else {
+            assert r.outcome == .Mapped && r.piece.source == .{ start: starts[show], end: starts[show] + 4 }
+            let .Code(code) = r.piece.item else { assert false; return }
+            assert code.end == code.start + 1 && out.codes[code.start] == out.text.scalars[r.scalars.start]
+        }
+    }
+    let short = exact.clone()
+    short.runs.bindings = 1
+    assert visceral.page_text.extract_tagged(reader, 0, short)?.extraction is .Err(.Runs(e)) && e.at == 15 && e.reason == .BindingLimit
+    short = exact.clone()
+    short.fonts.fonts = 1
+    assert visceral.page_text.extract_tagged(reader, 0, short)?.extraction is .Err(.Font(15, .FontLimit))
+    short = exact.clone()
+    short.runs.source = 485
+    assert visceral.page_text.extract_tagged(reader, 0, short)?.extraction is .Err(.Form(37, .Decode(_, .OutputLimit)))
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Content(.Operator(_, .Unsupported)))
+}
+
+test "Type 3 Do rejects bad graphics at the form word under both page APIs" {
+    let source = "q /F 9 Tf 7 Tr [2] 0 d /DeviceRGB cs 1 0 0 0 K /X Do Q"
+    for (args, word, reason) in [
+        ("[0 0] 0 ", "d", visceral.instructions.Error.Operands),
+        ("0 ", "sc", .Operands), ("0 0 1 ", "SCN", .Operands),
+        ("0 0 m W /G ", "gs", .PathScope), ("", "n", .PathScope),
+        ("/G gs BT() ", "Tj", .MissingFont), ("", "Q", .Underflow),
+    ] {
+        let body = "BT(AB)Tj ET $args$word"
+        let reader = painted_form(source, body)?
+        let at = source.len() + body.len() - word.len()
+        let plain = visceral.page_text.extract(reader, 0, .{})?
+        let tagged = visceral.page_text.extract_tagged(reader, 0, .{})?
+        assert plain.extraction is .Err(.Content(.Operator(span, e))) && span.start == at && span.end == at + word.len() && e == reason
+        assert tagged.extraction is .Err(.Marked(e)) && e.at == at && e.reason == .Operator(reason)
+        assert tagged.decoded.sources.len() == 2 && std.bytes.eq(tagged.decoded.bytes[at..], word)
+    }
+}

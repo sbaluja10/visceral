@@ -1,0 +1,28 @@
+namespace visceral.benchmarks
+
+// Count the entire decoded stream, including separators. Validate both
+// channels, saved state and operand spans through the actual Extended API.
+pub fn bench_colour_spaces(mut b: std.perf.Bencher) -> u64 {
+    let input = b"/DeviceR#47B cs 1 .5 0 sc q /C#30 CS BT /F 9 Tf .25 SCN (A) Tj ET Q 0 SC"
+    let expected = [visceral.instructions.Operator.FillSpace, .FillColour, .Save, .StrokeSpace, .BT,
+                    .Tf, .StrokeColourN, .Tj, .ET, .Restore, .StrokeColour]
+    let scratch = [0u8; 9]
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let result = visceral.pipeline.decoded_with_profile(input[0u64.black_box()..], .Extended, mut scratch)
+        let .Ok(ops) = result else { assert false; break }
+        assert ops.len() == expected.len()
+        let sum = 0u64
+        for i in 0u64..ops.len() {
+            assert ops[i].operator == expected[i]
+            let group = ops[i].group
+            sum = sum + group.word.start + group.word.end
+            for arg in group.operands { sum = sum + arg.source.start + arg.source.end }
+        }
+        let .Name(name) = ops[0].group.operands[0].value else { assert false; break }
+        assert sum == 1706 && std.bytes.eq(name, "DeviceRGB")
+        total = total.wrapping_add(sum)
+    }
+    total
+}

@@ -16,7 +16,7 @@ Use `visceral.content.Objects {}` to read names and strings. A [simpler tokenize
 Given a resolved stream offset, length and filter, the [content pipeline](docs/specification.md#content-pipeline)
 reads unfiltered or Flate data and returns [typed text instructions](docs/specification.md#text-instructions)
 with byte ranges and ordered [`TJ` adjustments](docs/specification.md#tj-arrays).
-For decoded bytes, opt into all 53 operators, including paths, device colours, named graphics states and `Do`, with
+For decoded bytes, opt into all 60 operators, including [line dashes](docs/specification.md#line-dash-patterns), paths, [colour spaces](docs/specification.md#colour-spaces), device colours, named graphics states and `Do`, with
 `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`.
 The default `decoded` and `read_stream` calls retain the six text operators.
 The opt-in [marked-content reader](docs/specification.md#marked-content) interleaves these instructions
@@ -122,9 +122,9 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 54 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make reference` | Checks 57 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi results match Annex D.2 and the glyph list. |
-| `make verify` | Checks 38 finite models and 38 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks 40 finite models and 40 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
 | `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
 

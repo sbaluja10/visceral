@@ -1,0 +1,81 @@
+namespace visceral.pipeline
+
+test "dash pattern preserves lengths phase and solid reset" {
+    let input = b"q [3 0 .5] 1.25 d [] 0 d Q"
+    let scratch: Vec<u8> = []
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    let want: Vec<Instruction> = [
+        op(.Save, 0, 1, []),
+        op(.Dash, 16, 17, [
+            arg(2, 10, .TextArray([
+                part(3, 4, .Adjustment(.Integer(3))),
+                part(5, 6, .Adjustment(.Integer(0))),
+                part(7, 9, .Adjustment(.Real { coefficient: 5, exponent: -1 })),
+            ])),
+            arg(11, 15, .Number(.Real { coefficient: 125, exponent: -2 })),
+        ]),
+        op(.Dash, 23, 24, [arg(18, 20, .TextArray([])), arg(21, 22, .Number(.Integer(0)))]),
+        op(.Restore, 25, 26, []),
+    ]
+    std.test.assert_eq("dash pattern returned $result", result, .Ok(want))
+}
+
+test "dash pattern keeps numeric arrays available for TJ and preserves text scope" {
+    let input = b"q [2 3] 11 d BT [] 0 d /F 9 Tf (A)Tj [0 .5] -.2 d [(B)-2<43>]TJ ET Q"
+    let scratch = [0u8, 0u8]
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    let .Ok(ops) = result else { assert false; return }
+    let expected = [visceral.instructions.Operator.Save, .Dash, .BT, .Dash, .Tf, .Tj, .Dash, .TJ, .ET, .Restore]
+    assert ops.len() == expected.len()
+    for i in 0u64..ops.len() { assert ops[i].operator == expected[i] }
+    assert ops[1].group.operands[1].value == .Number(.Integer(11))
+    assert ops[5].group.operands[0].value == .Bytes([65])
+    assert ops[6].group.operands[1].value == .Number(.Real { coefficient: -2, exponent: -1 })
+    let .TextArray(items) = ops[7].group.operands[0].value else { assert false; return }
+    assert items.len() == 3 && items[0].item == .String([66]) &&
+           items[1].item == .Adjustment(.Integer(-2)) && items[2].item == .String([67])
+    let arrays = b"BT /F 9 Tf []TJ [0 0]TJ [-2]TJ ET"
+    assert decoded(arrays, mut scratch) == decoded_with_profile(arrays, .Extended, mut scratch)
+    assert decoded(arrays, mut scratch).is_ok()
+    rejects("[1] 0 d", .Operator(.{ start: 6, end: 7 }, .Unsupported))
+    rejects("[] 0 1 d", .Syntax(.{ at: 5, reason: .TooManyOperands }))
+    extended_error("BT [] 0 d (x)Tj", .Operator(.{ start: 13, end: 15 }, .MissingFont))
+    extended_error("BT 4 Tr [] 0 d 0 Tr", .Operator(.{ start: 17, end: 19 }, .TextScope))
+}
+
+test "dash pattern checks array and phase in their exact positions" {
+    let scratch = [0u8, 0u8]
+    for input in ["d", "[] d", "0 d", "0 []d", "0 1 d", "[] []d", "[] /F d", "[1](x)d",
+                  "1 [] 0 d", "[] 1 2 d", "[] 0 0 0 0 0 d", "[(a)] 0 d", "[1 <FF>] 0 d",
+                  "[0] 0 d", "[-0 0. +.0] 1 d", "[-1 2] 0 d", "[2 -.0001] 0 d",
+                  "[2 -9223372036854775808] 0 d"] {
+        let actual = decoded_with_profile(input, .Extended, mut scratch)
+        let word = Span { start: input.len() - 1, end: input.len() }
+        std.test.assert_eq("$input returned $actual", actual, .Err(.Operator(word, .Operands)))
+    }
+    extended_error("1 2 3 4 5 6 [1] 0 d", .Syntax(.{ at: 12, reason: .TooManyOperands }))
+    extended_error("[] 0 1 2 3 4 5 d", .Syntax(.{ at: 13, reason: .TooManyOperands }))
+    extended_error("[] 0", .Syntax(.{ at: 4, reason: .MissingOperator }))
+    extended_error("[] 1x d", .Syntax(.{ at: 3, reason: .Token(.Number(.Malformed)) }))
+    extended_error("[] 9223372036854775808 d", .Syntax(.{ at: 3, reason: .Token(.Number(.OutOfRange)) }))
+    extended_error("[(abc)] 0 d", .Syntax(.{ at: 0, reason: .Array(.OutputTooSmall) }))
+    for body in ["[1x]", "[.]", "[[1]]", "[/X]", "[true]", "[<<>>]"] {
+        stopped("q $body 0 d", 1, 2, .Array(.Malformed))
+    }
+    stopped("q [1%", 1, 2, .Array(.Unfinished))
+    stopped("q [9223372036854775808] 0 d", 1, 2, .Array(.OutOfRange))
+}
+
+test "dash pattern grows beyond eight lengths and handles comments and exact limits" {
+    let input = b"[0 -0. .0 0 0 0 0 0%] d\r.00000000000000000001 9223372036854775807 1]11 d%ok"
+    let scratch: Vec<u8> = []
+    let .Ok(ops) = decoded_with_profile(input, .Extended, mut scratch) else { assert false; return }
+    assert ops.len() == 1 && ops[0].operator == .Dash
+    let .TextArray(v) = ops[0].group.operands[0].value else { assert false; return }
+    assert v.len() == 11 && v[8].item == .Adjustment(.Real { coefficient: 1, exponent: -20 })
+    assert v[9].item == .Adjustment(.Integer(9223372036854775807))
+    let at = 0u64
+    let .Some(group) = next_group(input, mut at, mut scratch, 2)? else { assert false; return }
+    assert group == ops[0].group && at == input.len() - 3
+    assert next_group(input, mut at, mut scratch, 2)? is .None && at == input.len()
+}

@@ -1,8 +1,8 @@
 # Formal verification
 
-**38 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**40 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
-hexadecimal strings, `TJ` arrays, text and graphics instructions, paths, device colours, marked content,
+hexadecimal strings, `TJ` arrays, line dashes, text and graphics instructions, paths, device colours, colour spaces, marked content,
 streams, ASCII85, filter chains, PNG prediction,
 objects, compressed members and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
 page traversal and selection, font resolution, named XObjects, form invocation, ToUnicode lookup, text run assembly, WinAnsi, Unicode extraction and page text.
@@ -26,6 +26,8 @@ BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native 
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'boundary'
 # Check the TJ array model and implementation with prevalidated string events
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'TJ arrays'
+# Check dash arrays and phases through the decoded pipeline
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'dash patterns'
 # Check the number model and actual reader on the same short spellings
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k numbers
 # Check the section model and supplied-offset reader
@@ -45,6 +47,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Content tokens](content_model_tests.blood) | 7.2–3, 7.8.2 | 1,168 | 1,638 | [Dispatch through handoff](#content-token-refinement) |
 | [Operand grouping](pipeline_model_tests.blood) | 7.8.2 | 1,995 | 2,775 | [Ordered groups and EOF](#pipeline-refinement) |
 | [Pipeline profiles](profile_model_tests.blood) | 7.8.2, 8.4, 9.4 | 241 | 480 | [Decoded numeric instructions](#pipeline-profiles) |
+| [Dash patterns](dash_model_tests.blood) | 8.2, 8.4.3.6, 8.4.4 | 2,041 | 4,080 | [Both decoded profiles](#dash-refinement) |
 | [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
 | [Names](name_tests.blood) | 7.3.5 | 14,916 | 28,958 | [Short names](#name-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | [Bounded step](#literal-refinement) |
@@ -54,6 +57,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
 | [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 8.6.8, 9.3–4 | 1,290 | 13,242 | [Graphics refinement](#graphics-refinement) |
 | [Paths](path_model_tests.blood) | 8.2, 8.5 | 71 | 876 | [Path refinement](#path-refinement) |
+| [Colour spaces](colour_space_model_tests.blood) | 8.4.2, 8.6.8 | 2,625 | 40,375 | [Typed selections and colour settings](#colour-space-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
 | [Filter chains](filter_chain_model_tests.blood) | 7.3.8, 7.4.1 and local budget policy | 271 | 540 | [Ordered decoding](#filter-chain-refinement) |
@@ -78,9 +82,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **61,848** | **132,203** | |
+| **Model totals** | | **66,514** | **176,658** | |
 
-These are 38 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -187,6 +191,23 @@ and all ranges or the precise error and offset. Both graphs exhaust 241 states a
 (240 calls and 240 idle loops) with zero stutter. Calls are assumed to return. The proof excludes
 arbitrary syntax, nested saves, byte objects, arrays and rendering. [Mixed streams](../specification/extended_pipeline_tests.blood)
 and [generated cases](../fuzz/extended_pipeline_tests.blood) exercise the wider parser domain.
+
+## Dash refinement
+
+The [model](dash_model_tests.blood) offers every array of zero through three items over zero,
+one half, a negative integer and a string. Cross the 85 arrays with those four phases, bare,
+saved and text contexts, and both profiles. Each call reaches a terminal idle loop without
+fairness. Safety checks that only Extended accepts `d`, that the phase is numeric and that
+every nonempty accepted array contains a positive value and only nonnegative numbers.
+Allowing all-zero arrays fails `dash-values` on a single zero length with zero phase.
+
+The [adapter](dash_refinement_tests.blood) spells the values `+0`, `.5`, `-2`, `()` and calls
+`decoded_with_profile` with empty scratch. Snapshots retain readiness or the request and outcome.
+Every call compares the exact error and word span or every emitted instruction, value and range,
+including `q Q` and `BT ET` when present. Both graphs exhaust 2,041 states and 4,080 transitions
+with zero stutter. Changing a negative phase to positive fails the output check on `[]-2 d`.
+Calls are assumed to return. This excludes rendering, arbitrary numbers and larger arrays.
+[Generated calls](../fuzz/dash_tests.blood) also vary length, comments and truncation.
 
 ## Number refinement
 
@@ -299,9 +320,9 @@ zero stutter across **19 states and 91 transitions**. Dropping the first inline 
 `ConformOutput` after `Inline`. Calls are assumed to return. The proof excludes arbitrary spellings,
 cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
 
-The [combined tests](../specification/marked_graphics_tests.blood) separately check all 33 pairs
-of three unfinished path states and eleven interruptions (four boundary forms, `gs` and six colour
-words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
+The [combined tests](../specification/marked_graphics_tests.blood) separately check all 57 pairs
+of three unfinished path states and 19 interruptions (four boundary forms, `gs`, `d`, `Do`, six device
+words and six colour space words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
 paths and graphics remain separate. Their totals do not include this cross-check.
 
 ## Graphics refinement
@@ -321,19 +342,27 @@ one name in either scope and clears the current known-font flag. Together with `
 allows every combination of saved and current flags through two saves. The model fault that
 keeps the font violates `external-font` after Name, Number, Font, Name when checking the next
 `gs` transition. The adapter that drops its output fails on Name, External.
-Device colours require one, three or four numbers in either scope. Success clears only the pending operands.
+Device colours require one, three or four numbers in either scope. Success clears the pending
+operands and selects the indicated fill or stroke space.
 
 Each edge calls the default assembler or checks EOF, except terminal idle. A fixed token bank
 provides disjoint, ordered ranges within each instruction. A separate digit follows the sixth
 slot for overflow checks. Any `InvalidSpan` fails the output check, including on rejection. As in the original
 refinement the caller supplies a new token per step, without modelling inter-instruction offsets.
-Snapshots save the complete assembler and terminal status. Projection reads the scope, font,
-saved frames, operand shape and status. The separate output check compares exact pending and
-emitted tokens and rejects stray state bits. A model fault keeps the current font on restore.
+The adapter observes both colour channels after each step, then resets them to DeviceGray
+before saving the assembler and terminal status. No word in this alphabet consults a prior
+colour space to validate operands or emit tokens. The output check compares the selected
+channel against the action and requires all saved colour slots to remain at their defaults.
+The [colour space refinement](#colour-space-refinement) carries both channels through `q` and `Q`.
+The [combined tests](../specification/colour_space_pipeline_tests.blood) check persistence across
+device and generic words in 300 cases (25 starting pairs, six device words and both scopes).
+Projection reads the scope, font, saved frames, operand shape and status. The separate output
+check compares exact pending and emitted tokens and rejects stray state bits.
+A model fault keeps the current font on restore.
 One adapter fault exchanges the two translation operands of a six-number instruction.
 Another repeats the sixth digit span instead of offering the seventh. The first four numeric
 slots contain `1 0 1 0`. A model fault accepts `k` after three numbers. An adapter fault
-exchanges the yellow and black spans.
+exchanges the yellow and black spans. A further fault reports an RGB stroke for an RGB fill.
 
 The proof assumes returning calls. It excludes a third save, numeric value restrictions, clipping,
 other pending shapes, other words, error distinctions beyond `InvalidSpan`, resource resolution
@@ -343,6 +372,35 @@ and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries
 in every slot. [Generated thousandths](../fuzz/device_colour_tests.blood) vary sign and padding.
 The independent traversal checks all 644 EOF requests. The original two-slot graph and witnesses
 remain separate.
+
+## Colour space refinement
+
+The [model](colour_space_model_tests.blood) starts with DeviceGray on both channels.
+Each channel can select DeviceGray, DeviceRGB, DeviceCMYK, Pattern or an opaque resource.
+The 1,300 active states combine 25 current pairs, 26 saved configurations (empty or one pair)
+and two text scopes. Each offers both channels' five selections and eight colour settings,
+`Q`, `BT`, `ET` and EOF. Offer `q` only without a saved frame. The setting alphabet includes
+one to four numbers for `sc` or `SC`, a value above one, two or three numbers for `scn`
+or `SCN`, and a single pattern name for those same N forms. Rejection preserves the pair
+and scope. Successful EOF requires balanced scopes. The 1,300 failures and 25 completions
+idle forever. Strong EOF fairness models a finite source. Independent traversal checks
+all 1,300 EOF requests.
+
+Each [adapter](colour_space_refinement_tests.blood) edge feeds one instruction's typed
+operands and word to the real assembler, checks EOF or idles. The snapshot retains all
+concrete slots, spaces and stack entries. Projection reads both channels, the saved pair,
+text scope and completion status. The zero-stutter output check compares exact words,
+ordered spans, pending operands on rejection and error kinds. Unused frames must be clear.
+Across the 25 current pairs, 112 different combinations of pair and nonempty rejected
+operand prefix each have 52 saved-frame and text configurations. Their extra terminal
+states and idle loops give **8,449 states and 46,199 transitions** in the refinement.
+
+The proof assumes returning calls and prevalidated tokens at fixed offsets per action.
+It covers selected escaped names, one save, representative operand shapes and the initial
+font and clipping flags. Lexical errors, other component values, names and deeper stacks
+have [concrete](../specification/colour_space_pipeline_tests.blood) and
+[generated](../fuzz/colour_space_tests.blood) checks. Resource lookup, pattern definitions,
+default colour space substitution and rendering are outside this model.
 
 ## Path refinement
 
@@ -816,7 +874,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators, graphics, paths and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 31 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators, graphics, paths, colour spaces and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 32 models require no fairness assumption.
 
 ## Independent checks
 
@@ -1030,12 +1088,15 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Matrix translation spans reversed | six numbers, `cm` | `graphics-step` / `conform.output` |
 | Model accepts CMYK without black | three numbers (invariant probes `k`) | `colour-components` |
 | Adapter exchanges yellow and black | four numbers, `k` | `graphics-step` / `conform.output` |
+| Adapter selects stroke instead of fill | three numbers, `rg` | `graphics-step` / `conform.output` |
 | Inherited image leaks into the local scope | local resources, inline category, bound name, budget 4 | `xobject-scope` |
 | Adapter includes the closing marker | inherited resources, inline category, bound name, budget 4 | `resolve-xobject` / `conform.output` |
 | Second form invocation suppressed | nested form, twice, budget 4 | `invoke-each-occurrence` |
 | Form adjustment counts as a glyph | local reversal, empty final string | `form-show-membership` |
 | Adapter splits coverage at an empty form show | caller replacement, empty final string | `execute-do` / `conform.output` |
 | Form font leaks into the caller | nested form, once, budget 2 | `execute-do` / `conform.output` |
+| Keep the current fill space on restore | `q /DeviceRGB cs`, then check `Q` | `restore-spaces` |
+| Emit a stroking selection for a nonstroking word | `/DeviceGray cs` | `colour-step` / `conform.output` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |
 | Flush bypasses the decoded budget | length 0, cap 0, LF, flush 1 | `output-cap` |

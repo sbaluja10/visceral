@@ -605,6 +605,45 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#error")).to_contain_text("unsupported extended instructions")
             expect(self.get("#contentLesson")).to_be_hidden()
 
+    def test_pipeline_dash_groups(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "dashes")
+        expect(self.get("#spanHint")).to_contain_text("dash and gap lengths")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "0 operands [0, 1)", "2 operands [2, 17)", "2 operands [18, 24)", "0 operands [25, 26)",
+        ])
+        self.get("#contentTokens button").nth(2).click()
+        expect(self.get("#position")).to_have_text("Byte 18")
+        expect(self.get("#highlight mark")).to_have_text("[")
+        self.page.click('[data-index="11"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("[3 0 .5] 1.25 d")
+        self.page.select_option("#examples", "hello")
+        self.page.evaluate('samples.dashes = btoa("[0 0] 0 d")')
+        self.page.select_option("#examples", "dashes")
+        expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
+    def test_colour_spaces_use_extended_groups_and_original_bytes(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "colourSpaces")
+        expect(self.get("#spanHint")).to_contain_text("DeviceRGB")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "1 operand [0, 15)", "3 operands [16, 25)", "0 operands [26, 27)",
+            "1 operand [28, 36)", "0 operands [37, 39)", "2 operands [40, 47)",
+            "1 operand [48, 55)", "1 operand [56, 62)", "0 operands [63, 65)",
+            "0 operands [66, 67)", "1 operand [68, 72)",
+        ])
+        self.page.click('[data-index="8"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("/DeviceR#47B cs")
+        self.get("#contentTokens button").nth(3).click()
+        expect(self.get("#position")).to_have_text("Byte 28")
+        expect(self.get("#highlight mark")).to_have_text("/")
+        self.page.select_option("#examples", "moves")
+        self.page.evaluate('samples.colourSpaces = btoa("/DeviceR#47B cs 1 sc")')
+        self.page.select_option("#examples", "colourSpaces")
+        expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")
@@ -1414,6 +1453,45 @@ class PlaygroundTests(unittest.TestCase):
         expect(sources.last).to_contain_text("Form 5 0 R · Decoded [205, 298)")
         sources.last.click()
         expect(self.get("#position")).to_have_text(f"Byte {raw.index(outer)}")
+
+    def test_tagged_forms_inherit_colours_across_dashed_paths(self):
+        source = (b"/F 9 Tf BT(A)Tj ET [3 1] 0 d /DeviceRGB cs 0 1 1 0 K /X Do "
+                  b"0 0 1 sc 0 0 0 1 SC BT(D)Tj ET")
+        outer = (b"1 0 0 sc 0 0 0 1 SC q .5 g 0 sc 1 G 1 SC Q 0 1 0 sc 0 0 1 0 SC "
+                 b"[] 0 d 1 2 m 3 4 l S /F 8 Tf BT(B)Tj ET /Y Do 0 g 0 G")
+        inner = b"0 1 0 scn 1 0 0 0 SCN /Span<</ActualText(C)>>BDC BT(X)Tj ET EMC"
+        form = b"/Subtype/Form/BBox[0 0 1 1]/Resources"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources"
+            b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+            b"/XObject<</X 5 0 R>>>>>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            payload(source),
+            payload(outer, form + b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica"
+                    b"/Encoding/WinAnsiEncoding>>>>/XObject<</Y 6 0 R>>>>"),
+            payload(inner, form + b"<<>>"),
+        ])
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("ABCD")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [10, 13) → scalars [0, 1)",
+            "WinAnsi · Decoded [183, 186) → scalars [1, 2)",
+            "ActualText · Decoded [245, 248) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [256, 259) → scalars [3, 3)",
+            "WinAnsi · Decoded [81, 84) → scalars [3, 4)",
+        ])
+        for index, offset in enumerate([10, 183, 245, 256, 81]):
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {offset}")
+        sources = self.get("#pageSources button")
+        expect(sources).to_have_count(3)
+        expect(sources.last).to_contain_text("Form 6 0 R · Decoded [205, 268)")
+        sources.last.click()
+        expect(self.get("#position")).to_have_text(f"Byte {raw.index(inner)}")
 
     def test_page_text_links_repeated_forms_without_joining_their_tokens(self):
         def stream(fields, data):

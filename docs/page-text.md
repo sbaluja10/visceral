@@ -3,8 +3,10 @@
 Open a supported PDF once with the [file reader](file-reader.md). Give
 [page_text.extract](../src/page_text.blood) that reader, a zero-based page index and
 limits. It decodes the selected page once, in stream order, and reads its entire
-[Extended instruction sequence](specification.md#content-pipeline). Paths and device colours
-are validated without painting. For [marked content](specification.md#marked-content)
+[Extended instruction sequence](specification.md#content-pipeline). Both page readers validate paths,
+dash patterns and colour instructions without painting. Named colour spaces receive
+[operand checks](specification.md#colour-spaces) without resolving their definitions.
+For [marked content](specification.md#marked-content)
 and Identity-H, use [`extract_tagged`](#tagged-page-text) with the same arguments.
 
 ```blood
@@ -56,9 +58,9 @@ dictionary and checks the terminal stream identity and framing.
 - A form executes at the call site (§8.10). Its `/Resources` replaces the
   caller's dictionary in full. With that entry absent the legacy rule in
   §7.8.3 selects the page resources, including for nested forms. Graphics
-  state starts with the caller's selected font and clipping mode. The form
-  has independent operand, text and save scopes. At a clean EOF the caller
-  resumes unchanged. Matrices and bounding boxes are validated without
+  state starts with the caller's selected font and subtype, rendering mode
+  and both colour spaces. The form has independent operand, text and save
+  scopes. At a clean EOF the caller resumes unchanged. Matrices and bounding boxes are validated without
   computing layout, clipping or visibility.
 - The first `page.contents` entries of `page.decoded.sources` describe the
   concatenated page streams. Every decoded form occurrence appends one source
@@ -77,6 +79,13 @@ form showing C. The resulting code bytes are `41 42 43 42 43 44`. Each
 three-byte source string starts at 9, 58, 74, 92, 108 or 40 in show order.
 The [reference check](../tests/differential/reference.py) uses pypdf to read
 the operations and compressed bytes independently of Blood.
+
+In the [mixed tagged example](../tests/specification/invocation_tests.blood), the page
+selects RGB fill, CMYK stroke and a dash pattern. The outer form saves and restores both
+channels around a switch to gray, resets the dash pattern and strokes a path. A nested
+form uses the inherited spaces with `scn` and `SCN`. The four string spellings start at
+decoded bytes 10, 183, 256 and 81. Inline `ActualText` at [245,248) replaces X with C,
+so the original codes read `ABXD` and the text reads `ABCD`.
 
 Both page APIs execute forms. In tagged mode a caller's open marks also
 cover the pieces produced by a form. Each form must balance its own marks.
@@ -186,6 +195,14 @@ In the [painted form example](../tests/specification/type3_form_tests.blood),
 the page and the form each bind `/F`. The form inherits Type 3, then selects
 its own Type 1 at `7 Tr`. Only the Type 3 shows paint. The repeated calls
 and returns give `BACDBAEFBABACDBAEFBA` under `ReversedChars`.
+
+The [dash reset example](../tests/specification/type3_form_tests.blood) calls
+the same form twice with RGB fill and CMYK stroke. The first mark contains
+an empty Type 3 show and the Type 1 clip `CD`, so it yields `DC`. After `Q`
+restores both colours and the inherited font at `7 Tr`, the painted `AB`
+in the second mark reverses and the clip `EF` stays in order. The two calls
+occupy decoded bytes [104,295) and [295,486). With the caller's final `AB`
+at [95,99), the result is `DCBAEFDCBAEFAB` using two font bindings.
 
 The original redistributable [marked-clipping example](../tests/specification/marked_clip_tests.blood)
 ends at byte 68. It keeps `AB` at [35,39) in authored order and reverses `CD`
