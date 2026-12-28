@@ -1,0 +1,26 @@
+namespace visceral.playground
+
+// One inline BDC/EMC pair. Four span records followed by the string bytes.
+@export("markedSpans")
+pub fn marked_spans(input: [u8], mut output: [u8]) -> u32 {
+    if input.len() > 255 { return 0 }
+    let at = 0u64
+    let state = visceral.marked.State {}
+    let nodes = Vec.filled<visceral.objects.Node>(16, .{})
+    let scratch = Vec.filled(input.len(), 0u8)
+    let begin = try visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 1)
+    let .Ok(.Some(.Begin { tag, properties: .Some(.Inline { actual_text: .Some(text), .. }), word })) = begin
+        else { return 0 }
+    let end = try visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 1)
+    let .Ok(.Some(.End(close))) = end else { return 0 }
+    if (try visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 1)) != .Ok(.None) { return 0 }
+    if output.len() < 12 + text.data.len() { return 0 }
+    let spans = [tag.source, text.source, word, close]
+    for i in 0u64..4 {
+        output[3 * i] = i.to_u8()
+        output[3 * i + 1] = spans[i].start.to_u8()
+        output[3 * i + 2] = spans[i].end.to_u8()
+    }
+    for i in 0u64..text.data.len() { output[12 + i] = text.data[i] }
+    (12 + text.data.len()).to_u32()
+}

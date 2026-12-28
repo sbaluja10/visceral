@@ -144,6 +144,11 @@ function contentSpans(bytes, sample) {
   if (!p) throw new Error("Could not allocate the token lesson.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
+    if (sample === "marked") {
+      const size = api.markedSpans(p, n, p + n, 3 * n);
+      if (size < 12 || size > 3 * n) throw new Error("Invalid marked content example.");
+      return new Uint8Array(api.memory.buffer, p + n, size).slice();
+    }
     const extended = sample === "extended";
     const size = api.groupSpans(p, n, p + n, 3 * n, extended);
     if (!size || size % 3 || size > 3 * n)

@@ -123,6 +123,18 @@
     "expect": [["m", [3, 4]], ["S", []]]
   },
   {
+    "id": "marked-actual-text",
+    "clause": "14.9.4",
+    "stream": "/Span << /ActualText <FEFF0041> >> BDC EMC",
+    "expect": [["BDC", ["/Span", {"/ActualText": {"bytes": "feff0041"}}]], ["EMC", []]]
+  },
+  {
+    "id": "marked-named",
+    "clause": "14.6.2",
+    "stream": "/P BMC /Span/P1 BDC EMC EMC",
+    "expect": [["BMC", ["/P"]], ["BDC", ["/Span", "/P1"]], ["EMC", []], ["EMC", []]]
+  },
+  {
     "id": "dictionary-operand",
     "clause": "7.3.7",
     "stream": "/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC",

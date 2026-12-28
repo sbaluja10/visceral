@@ -174,7 +174,7 @@ function requestClasses() {
   const sample = $("examples").value;
   engine.postMessage({
     id: revision, action: "classify", bytes, decodedPage: showingPage(),
-    content: sample === "signed" || groupSamples.includes(sample) ? sample : null,
+    content: sample === "signed" || sample === "marked" || groupSamples.includes(sample) ? sample : null,
     ascii85: !$("ascii85").hidden,
     chain: !$("chainHint").hidden,
     objects: !$("editor").hidden,
@@ -188,10 +188,16 @@ function previewByte(b) {
 
 function showContent(spans, preview = null) {
   const sample = $("examples").value;
+  const marked = !preview && sample === "marked";
   const groups = groupSamples.includes(sample);
   const extended = sample === "extended";
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
-  if (preview) {
+  if (marked) {
+    $("spanTitle").textContent = "Marked content";
+    $("spanHint").textContent = "ActualText bytes from Blood · " + Array.from(spans.subarray(12), hexByte).join(" ") +
+      ". Select a range to inspect the source. No replacement is applied.";
+    spans = spans.subarray(0, 12);
+  } else if (preview) {
     $("spanTitle").textContent = "Page 1 tokens";
     $("spanHint").textContent = [
       spans.length ? "Select a token to find its first byte. Each range excludes the end offset. Operator names are unverified." : "No tokens on this page.",
@@ -205,7 +211,8 @@ function showContent(spans, preview = null) {
       ? "Blood checks each instruction and groups the operator with its operands. Select a group to see its first byte. The end offset is exclusive."
       : "Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.";
   }
-  const kinds = groups ? Array.from({ length: extended ? 7 : 3 }, (_, n) => n === 1 ? "1 operand" : n + " operands") :
+  const kinds = marked ? ["Tag", "ActualText", "Begin", "End"] :
+    groups ? Array.from({ length: extended ? 7 : 3 }, (_, n) => n === 1 ? "1 operand" : n + " operands") :
     ["", "Integer", "Real", "Operator", "Name", "Literal", "Hex string", "Array open", "Array close",
       "Dictionary open", "Dictionary close", "Boolean", "Null"];
   const tokens = document.createDocumentFragment();

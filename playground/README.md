@@ -144,6 +144,10 @@ Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
 
 ## Inspect bytes
 
+Select **Marked content · ActualText** to see the decoded string bytes. Select the tag, string or
+either operator to jump to its first source byte. This [Wasm example](bridge/marked.blood) accepts
+one inline pair, at most 255 input bytes and 16 object nodes. It leaves replacement to the caller.
+
 Use the arrow keys or select a byte. Try **Whitespace traps** to compare a null byte (`00`, whitespace)
 with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s line endings. Use Hex for exact bytes.
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
