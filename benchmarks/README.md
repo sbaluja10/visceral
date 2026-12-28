@@ -218,6 +218,12 @@ validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
 checks the counts and two destinations. Throughput counts decoded payload bytes.
 Dictionary parsing, decompression, revision merging and object lookup are excluded.
 
+[`bench_compact_object_zero`](features/compact_object_zero.blood) times the
+[opt-in reader](../docs/xref-streams.md#compact-object-zero) on 18 decoded bytes
+with a pre-parsed dictionary and reused output. Each iteration checks the
+original generation, file offset and compressed location. The classic file
+reader does not exercise this API.
+
 [`bench_object_streams`](features/object_streams.blood) prepares a two-field
 array of an integer and a reference for each of 128 compressed objects.
 Each iteration checks the dictionary, header, all member spans and 128

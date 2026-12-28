@@ -20,7 +20,7 @@ pub struct Parsed { pub size: u64, pub count: u64, pub width: u64 }
 @derive(Copy, Eq, Show)
 pub enum Error { Type, Size, Width, Index, Entry, Overflow, Truncated, Trailing, OutputTooSmall }
 
-@derive(Copy)
+@derive(Copy, Eq)
 priv struct Widths { kind: u64, field: u64, last: u64 }
 
 priv fn integer(node: visceral.objects.Node, error: Error) -> u64 fails { Error } {
@@ -64,8 +64,12 @@ priv fn unsigned(data: [u8], mut at: u64, width: u64) -> u64 {
     n
 }
 
-priv fn location(object: u64, size: u64, kind: u64, field: u64, last: u64) -> Location fails { Error } {
-    if object == 0 && (kind != 0 || last != 65535) { fail .Entry }
+priv fn location(object: u64, size: u64, kind: u64, field: u64, last: u64,
+                 allow_compact_head: bool) -> Location fails { Error } {
+    if object == 0 {
+        let compact = allow_compact_head && field == 0 && last == 255
+        if kind != 0 || (last != 65535 && !compact) { fail .Entry }
+    }
     match kind {
         0 => {
             if field >= size || last > 65535 { fail .Entry }
@@ -89,6 +93,18 @@ priv fn location(object: u64, size: u64, kind: u64, field: u64, last: u64) -> Lo
 /// declared row. On failure discard the output.
 pub fn read(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
             data: [u8], mut rows: [Row]) -> Parsed fails { Error } {
+    read_section(nodes, bytes, dictionary, data, false, mut rows)?
+}
+
+/// Like read, also accepting PyMuPDF's nonstandard object-zero free head
+/// with /W [1 4 1], next 0 and generation 255. Preserve the encoded value.
+pub fn read_with_compact_object_zero(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
+                                     data: [u8], mut rows: [Row]) -> Parsed fails { Error } {
+    read_section(nodes, bytes, dictionary, data, true, mut rows)?
+}
+
+priv fn read_section(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
+                     data: [u8], compact: bool, mut rows: [Row]) -> Parsed fails { Error } {
     let .Some(t) = visceral.objects.lookup(nodes, bytes, dictionary, b"Type") else { fail .Type }
     let .Bytes(.Name, span) = nodes[t].value else { fail .Type }
     if span.start > span.end || span.end > bytes.len() ||
@@ -98,6 +114,7 @@ pub fn read(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
     if size == 0 { fail .Size }
     let .Some(w) = visceral.objects.lookup(nodes, bytes, dictionary, b"W") else { fail .Width }
     let widths = widths(nodes, w)?
+    let allow_compact_head = compact && widths == Widths { kind: 1, field: 4, last: 1 }
     let width = widths.kind + widths.field + widths.last
 
     // An absent /Index means a single implicit [0 Size] subsection.
@@ -135,7 +152,7 @@ pub fn read(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
             let kind = if widths.kind == 0 { 1u64 } else { unsigned(data, mut at, widths.kind) }
             let field = unsigned(data, mut at, widths.field)
             let last = unsigned(data, mut at, widths.last)
-            rows[count] = .{ object, location: location(object, size, kind, field, last)? }
+            rows[count] = .{ object, location: location(object, size, kind, field, last, allow_compact_head)? }
             count = count + 1
         }
         at = next_at
