@@ -53,6 +53,8 @@ test "independent graph traversal" {
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<ObjectStreams, MemberState, MemberAction>("object-streams", ObjectStreams {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<XrefStreams, XrefStreamState, XrefStreamAction>("xref-streams", XrefStreams {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Extraction, Transaction, TextAction>("extraction", Extraction {},

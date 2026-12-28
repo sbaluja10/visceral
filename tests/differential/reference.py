@@ -81,6 +81,10 @@ NUL_FONT_PYPDF = [["Tf", ["/N1\x001"]]]
 # Object 5's dictionary and encoded bytes, then the whole-file identity.
 # These are the reviewed synthetic fixtures, independent of Blood's samples.
 REQUIRED_PDFS = {
+    "hello-objects.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "5ce53dea9f61a7582913d1907bc24972899fdb98b2c0866a9374bd1adffd3484",
+    ),
     "hello.pdf": (
         b"<< /Length 44 >>",
         HELLO,
@@ -153,6 +157,19 @@ class ReferenceTests(unittest.TestCase):
         self.assertIsInstance(ref, IndirectObject)
         self.assertEqual((ref.idnum, ref.generation), (9, 2))
         self.assertIsInstance(nested.raw_get("/X"), NullObject)
+
+    def test_object_stream_members(self):
+        reader = PdfReader(PDFS / "hello-objects.pdf", strict=True)
+        self.assertEqual(reader.xref_objStm, {7: (6, 1), 8: (6, 0)})
+        stream = reader.get_object(6)
+        self.assertEqual((stream["/Type"], stream["/N"], stream["/First"]), ("/ObjStm", 2, 8))
+        self.assertEqual(stream.get_data(), rb"8 0 7 8 (Blood) <</Title(A\053B)/Subject 8 0 R>>")
+        info = reader.trailer["/Info"]
+        self.assertEqual(info.indirect_reference.idnum, 7)
+        self.assertEqual(info["/Title"].original_bytes, b"A+B")
+        subject = info.raw_get("/Subject")
+        self.assertEqual((subject.idnum, subject.generation), (8, 0))
+        self.assertEqual(subject.get_object().original_bytes, b"Blood")
 
     def test_xref_stream_rows(self):
         # Feed independent section fragments to pypdf's binary xref reader.
@@ -337,7 +354,7 @@ class ReferenceTests(unittest.TestCase):
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
         header = b"5 0 obj\n" + dictionary + b"\nstream\n"
-        # Both synthetic files place object 5 at byte 347.
+        # All three synthetic files place object 5 at byte 347.
         start = 347 + len(header)
         self.assertEqual(pdf[347:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")

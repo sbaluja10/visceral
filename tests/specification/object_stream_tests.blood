@@ -1,0 +1,174 @@
+namespace visceral.object_streams
+
+test "§7.5.7 compressed information dictionary" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-objects.pdf")?
+        let dict = Vec.filled<visceral.objects.Node>(24, .{})
+        let names = Vec.filled<u8>(64, 0)
+        // Known file addresses isolate the two stream readers from xref discovery.
+        let at = 595u64
+        let full = visceral.objects.Full {}
+        let xref = visceral.objects.read(file, mut at, mut dict, mut names, full)?
+        assert at == 658
+        let rows = Vec.filled<visceral.xref_streams.Row>(10, .{})
+        let data = visceral.streams.read(file, at + 1, 50, .Unfiltered, 50)?
+        let section = visceral.xref_streams.read(dict[..xref.count], names[..xref.written], 0, data.decoded, mut rows)?
+        assert section.count == 10
+        assert rows[7].location == .Compressed { stream: 6, index: 1 }
+        let .InUse { offset, generation } = rows[6].location else { assert false; return }
+        let owner = visceral.resolver.Reference { object: rows[6].object, generation }
+        at = visceral.resolver.header_end(file, offset, owner, 16)?
+        let parsed = visceral.objects.read(file, mut at, mut dict, mut names, full)?
+        assert at == 506
+        let stream = visceral.streams.read(file, at + 1, 55, .FlateDecode, 48)?
+        assert std.bytes.eq(stream.decoded, b"8 0 7 8 (Blood) <</Title(A\\053B)/Subject 8 0 R>>")
+        let nodes = Vec.filled<visceral.objects.Node>(6, .{})
+        let bytes = Vec.filled<u8>(20, 0)
+        let table = read(dict[..parsed.count], names[..parsed.written], 0, owner, stream.decoded, 2,
+                         mut nodes, mut bytes)?
+        assert table.first == 8 && table.count() == 2
+        assert table.pair(0) == .Some(.{ object: 8, offset: 0 })
+        assert table.pair(1) == .Some(.{ object: 7, offset: 8 })
+        let info = table.lookup(.{ object: 7, generation: 0 }, rows[7])?
+        assert info.value == .Dictionary
+        assert info.source == .{ start: 16, end: 48 }
+        assert info.nodes == .{ start: 1, end: 6 }
+        assert info.bytes == .{ start: 5, end: 20 }
+        let tree = nodes[info.nodes.start..info.nodes.end]
+        let text = bytes[info.bytes.start..info.bytes.end]
+        assert visceral.objects.lookup(tree, text, 0, "Title") == .Some(2)
+        assert tree[2].value == .Bytes(.Literal, .{ start: 5, end: 8 })
+        assert std.bytes.eq(text[5..8], b"A+B")
+        assert visceral.objects.lookup(tree, text, 0, "Subject") == .Some(4)
+        assert tree[4].value == .Reference { object: 8, generation: 0 }
+        assert tree[4].source == .{ start: 41, end: 46 }
+        let subject = table.lookup(.{ object: 8, generation: 0 }, rows[8])?
+        assert subject.source == .{ start: 8, end: 15 }
+        assert subject.value == .Bytes(.Literal, .{ start: 0, end: 5 })
+        assert std.bytes.eq(bytes[subject.bytes.start..subject.bytes.end], b"Blood")
+    }
+}
+
+priv fn sample(source: [u8], data: [u8], mut nodes: [visceral.objects.Node], mut bytes: [u8],
+               limit: u64 = 4, owner: visceral.resolver.Reference = .{ object: 6, generation: 0 })
+    -> Table fails { Error } {
+    let dict = Vec.filled<visceral.objects.Node>(32, .{})
+    let names = Vec.filled<u8>(64, 0)
+    let at = 0u64
+    let result = try visceral.objects.read(source, mut at, mut dict, mut names, visceral.objects.Full {})
+    let .Ok(parsed) = result else { assert false; fail .Type }
+    let root = if dict[0].value == .Array { 1u64 } else { 0u64 }
+    read(dict[..parsed.count], names[..parsed.written], root, owner, data, limit, mut nodes, mut bytes)?
+}
+
+priv fn reject(source: [u8], data: [u8], expected: Error) {
+    let nodes = Vec.filled<visceral.objects.Node>(12, .{})
+    let bytes = Vec.filled<u8>(24, 0)
+    let .Err(error) = try sample(source, data, mut nodes, mut bytes) else { assert false; return }
+    assert error == expected
+}
+
+test "§7.5.7 direct fields and exact header" {
+    for field in ["", "/Type/Objstm", "/Type(ObjStm)", "/Type 2 0 R", "/Type null"] {
+        reject("<<$field/N 1/First 4>>", b"7 0 5", .Type)
+    }
+    for field in ["", "/N 0", "/N -1", "/N 1.0", "/N 1 0 R", "/N null"] {
+        reject("<</Type/ObjStm$field/First 4>>", b"7 0 5", .Count)
+    }
+    for field in ["", "/First -1", "/First 0", "/First 4.0", "/First 4 0 R", "/First null",
+                  "/First 5", "/First 9223372036854775807"] {
+        reject("<</Type/ObjStm/N 1$field>>", b"7 0 5", .First)
+    }
+    reject("<</Type/ObjStm/N 9223372036854775807/First 4>>", b"7 0 5", .Limit)
+    reject("<</Type/ObjStm/N 1/First 4/Length 7 0 R>>", b"7 0 5", .Length)
+    for link in ["[]", "6 0 R", "7 0 R", "8 1 R"] {
+        reject("<</Type/ObjStm/N 1/First 4/Extends $link>>", b"7 0 5", .Extends)
+    }
+    for h in ["7 ", "7 x ", "7 -1 ", "-7 0 ", "7 0. ", "7 0 8 ", "7 0 %unclosed ", "7 /0 ", "7.0 0 "] {
+        reject("<</Type/ObjStm/N 1/First ${h.len()}>>", "${h}true", .Header)
+    }
+    for h in ["9223372036854775808 0 ", "7 18446744073709551616 "] {
+        reject("<</Type/ObjStm/N 1/First ${h.len()}>>", "${h}true", .Overflow)
+    }
+    reject("<</Type/ObjStm/N 1/First 22>>", b"7 9223372036854775807 0", .Offset)
+    reject("<</Type/ObjStm/N 1/First 3>>", b"7 012", .Offset)
+    reject("<</Type/ObjStm/N 1/First 4>>", b"7 0  true", .Offset)
+    reject("<</Type/ObjStm/N 1/First 4>>", b"0 0 5", .Identity)
+    reject("<</Type/ObjStm/N 1/First 4>>", b"6 0 5", .Identity)
+}
+
+test "§7.5.7 offsets cannot hide incomplete tokens or extra objects" {
+    let two = b"<</Type/ObjStm/N 2/First 8>>"
+    reject(two, b"7 1 8 2 1 2", .Offset)
+    reject(two, b"7 0 8 0 1 2", .Offset)
+    reject(two, b"7 0 8 3 1 2", .Offset)
+    reject(two, b"7 0 8 4 1 2", .Offset)
+    reject(two, b"7 0 7 2 1 2", .Duplicate)
+    reject(two, b"7 0 8 1 12", .Offset)
+    reject(two, b"7 0 8 1 /7", .Offset)
+    reject(two, b"7 0 8 2 /A7", .Offset)
+    reject(two, b"7 0 8 3 1% 2", .Trailing)
+    reject(two, b"7 0 8 3 (a (b))", .Object(.Unfinished))
+    reject(two, b"7 0 8 2 [ 2]", .Object(.Unfinished))
+    reject(two, b"7 0 8 2 1 (", .Object(.Unfinished))
+    reject(two, b"7 0 8 4 1 2 3", .Trailing)
+    let three = b"<</Type/ObjStm/N 3/First 12>>"
+    reject(three, b"7 0 8 4 9 2 1 2 3", .Offset)
+    reject(three, b"7 0 8 2 7 4 1 2 3", .Duplicate)
+    let one = b"<</Type/ObjStm/N 1/First 4>>"
+    for body in ["7 0 obj 1 endobj", "1 endobj", "<<>>stream\nx\nendstream", "null true", "1 2"] {
+        reject(one, "7 0 $body", .Trailing)
+    }
+    reject(one, b"7 0 8 0 R", .Reference)
+    reject(one, b"7 0 <</A 1/A 2>>", .Object(.DuplicateKey))
+}
+
+test "§7.5.7 exact identities and aggregate output limits" {
+    let src = b"[<</Ty#70e/Obj#53tm/N 2/F#69rst 8/Extends 5 0 R>>]"
+    let data = b"7 0 8 3 (A)[9 3 R<42>]% eof"
+    let nodes = Vec.filled<visceral.objects.Node>(5, .{ next: 99 })
+    let bytes = Vec.filled<u8>(3, 255)
+    let table = sample(src, data, mut nodes[..4], mut bytes[..2], 2)?
+    assert table.pair(2) == .None && table.pair(std.u64.MAX) == .None
+    assert nodes[4].next == 99 && bytes[2] == 255
+    assert std.bytes.eq(bytes[..2], b"AB")
+    let row = visceral.xref_streams.Row { object: 8, location: .Compressed { stream: 6, index: 1 } }
+    let id = visceral.resolver.Reference { object: 8, generation: 0 }
+    let array = table.lookup(id, row)?
+    assert array.source == .{ start: 11, end: 22 }
+    assert array.value == .Array && nodes[1].next == 3
+    assert nodes[2].value == .Reference { object: 9, generation: 3 }
+    assert (try table.lookup(.{ object: 8, generation: 1 }, row)) is .Err(.Identity)
+    assert (try table.lookup(.{ object: 7, generation: 0 }, row)) is .Err(.Identity)
+    row.object = 7
+    assert (try table.lookup(id, row)) is .Err(.Identity)
+    row.object = 8
+    row.location = .Compressed { stream: 6, index: 0 }
+    assert (try table.lookup(id, row)) is .Err(.Identity)
+    row.location = .Compressed { stream: 5, index: 1 }
+    assert (try table.lookup(id, row)) is .Err(.Location)
+    row.location = .Compressed { stream: 6, index: std.u64.MAX }
+    assert (try table.lookup(id, row)) is .Err(.Index)
+    row.location = .InUse { offset: 1, generation: 0 }
+    assert (try table.lookup(id, row)) is .Err(.Location)
+    for owner in [visceral.resolver.Reference { object: 0, generation: 0 },
+                  .{ object: 6, generation: 1 }, .{ object: std.u64.MAX, generation: 0 }] {
+        assert (try sample(src, data, mut nodes, mut bytes, 4, owner)) is .Err(.Identity)
+    }
+    assert (try sample(src, data, mut nodes, mut bytes, 1)) is .Err(.Limit)
+    assert (try sample(src, data, mut nodes[..1], mut bytes)) is .Err(.Object(.NodesFull))
+    assert (try sample(src, data, mut nodes[..3], mut bytes)) is .Err(.Object(.NodesFull))
+    assert (try sample(src, data, mut nodes, mut bytes[..1])) is .Err(.Object(.OutputTooSmall))
+}
+
+test "§7.5.7 trivia and adjacent delimiters" {
+    let nodes = Vec.filled<visceral.objects.Node>(4, .{})
+    let bytes = Vec.filled<u8>(8, 0)
+    let h = "+9% header\r-0\x00+7\t+5\n"
+    let src = "<</Type/ObjStm/N 2/First ${h.len()}>>"
+    let table = sample(src, "${h}0%x\r\nnull", mut nodes, mut bytes)?
+    assert table.pair(1) == .Some(.{ object: 7, offset: 5 })
+    assert nodes[0].value == .Number(.Integer(0)) && nodes[1].value == .Null
+    let adjacent = sample(b"<</Type/ObjStm/N 2/First 7>>", b"7 0 8 2[]/A", mut nodes, mut bytes)?
+    assert adjacent.count() == 2 && nodes[1].value == .Bytes(.Name, .{ start: 0, end: 1 })
+}

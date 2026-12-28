@@ -191,6 +191,14 @@ validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
 checks the counts and two destinations. Throughput counts decoded payload bytes.
 Dictionary parsing, decompression, revision merging and object lookup are excluded.
 
+[`bench_object_streams`](features/object_streams.blood) prepares a two-field
+array of an integer and a reference for each of 128 compressed objects.
+Each iteration checks the dictionary, header, all member spans and 128
+type 2 lookups using one table. Count the 2,294 decoded bytes once.
+Table and duplicate-set allocation and disposal are timed. Node storage,
+dictionary parsing, xref rows and decoded input are prepared outside the loop.
+The classic document workloads do not resolve compressed members.
+
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.

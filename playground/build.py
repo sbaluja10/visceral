@@ -99,6 +99,7 @@ def samples():
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
         "flate": encode((ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()),
+        "objectFile": encode((ROOT / "fixtures/synthetic/hello-objects.pdf").read_bytes()),
         "pageTree": encode((ROOT / "tests/specification/page_tree.txt").read_bytes()),
     }
 
@@ -114,6 +115,7 @@ def main():
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
         "CMAP": (HERE / "tounicode.js").read_text(encoding="utf-8"),
         "XREF_STREAMS": (HERE / "xref_streams.js").read_text(encoding="utf-8"),
+        "OBJECT_STREAMS": (HERE / "object_streams.js").read_text(encoding="utf-8"),
         "PAGE_TREE": (HERE / "page_tree.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
         "RACE": (HERE / "race.js").read_text(encoding="utf-8"),

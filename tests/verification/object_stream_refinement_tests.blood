@@ -1,0 +1,122 @@
+namespace visceral.proofs
+
+// Each action supplies two complete streams. No parser state survives.
+@derive(Copy)
+pub struct MemberDomain {}
+
+impl verify.Model<Ready, MemberAction> for MemberDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<MemberAction>) { member_cases(mut out) }
+    fn step(_m: Self, s: Ready, a: MemberAction) -> Option<Ready> {
+        if a is .Select(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<MemberAction> for MemberDomain {
+    fn action_name(_m: Self, _a: MemberAction) -> str { "select-member" }
+}
+
+pub struct MemberReader {
+    output: Option<Result<visceral.object_streams.Member, visceral.object_streams.Error>> = .None,
+    wrong_origin: bool = false,
+}
+
+impl verify.Sut<Ready, MemberAction> for MemberReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: MemberAction) fails { verify.Refused } {
+        let .Select(q) = a else { fail verify.Refused {} }
+        sut.output = .None
+        let dict = Vec.filled<visceral.objects.Node>(20, .{})
+        let names = Vec.filled<u8>(32, 0)
+        let full = visceral.objects.Full {}
+        let at = 0u64
+        let x = "<</Type/XRef/Size 10/W[1 1 1]/Index[${q.request} 1]>>"
+        let .Ok(xref) = try visceral.objects.read(x, mut at, mut dict, mut names, full) else { return }
+        let rows = Vec.filled<visceral.xref_streams.Row>(1, .{})
+        let row = [2u8, q.stream.to_u8(), q.index.to_u8()]
+        let decoded = try visceral.xref_streams.read(dict[..xref.count], names[..xref.written], 0, row, mut rows)
+        let .Ok(_) = decoded else { return }
+        at = 0
+        let d = "<</Type/ObjStm/N 2/First 8>>"
+        let .Ok(obj) = try visceral.objects.read(d, mut at, mut dict, mut names, full) else { return }
+        let tail = match q.tail { .Boolean => "true", .Alias => "1 0 R", .Extra => "[] []", .Open => "[" }
+        let data = "9 0 ${q.second} ${q.offset} 12 $tail"
+        let nodes = Vec.filled<visceral.objects.Node>(2, .{})
+        let bytes = Vec.new<u8>()
+        let parsed = try visceral.object_streams.read(dict[..obj.count], names[..obj.written], 0,
+            .{ object: 4, generation: 0 }, data, q.limit, mut nodes, mut bytes)
+        match parsed {
+            .Err(e) => sut.output = .Some(.Err(e)),
+            .Ok(table) => {
+                if table.first != 8 || table.count() != 2 ||
+                   table.pair(0) != .Some(.{ object: 9, offset: 0 }) ||
+                   table.pair(1) != .Some(.{ object: 7, offset: 3 }) { return }
+                let selected = try table.lookup(.{ object: q.request, generation: 0 }, rows[0])
+                match selected {
+                    .Err(e) => sut.output = .Some(.Err(e)),
+                    .Ok(m) => {
+                        if m.nodes.start >= 2 || nodes[m.nodes.start].value != m.value ||
+                           nodes[m.nodes.start].source != m.source || nodes[m.nodes.start].next != 1 { return }
+                        let source = m.source
+                        if sut.wrong_origin { source.start = source.start - table.first }
+                        sut.output = .Some(.Ok(.{ pair: m.pair, source, value: m.value, nodes: m.nodes, bytes: m.bytes }))
+                    },
+                }
+            },
+        }
+    }
+}
+
+impl verify.Snapshot<Ready> for MemberReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { verify.Sut.reset(mut sut) }
+}
+
+priv fn matches_member(_s: Ready, a: MemberAction, sut: MemberReader) -> bool {
+    let .Some(.Done(_, result)) = verify.Model.step(ObjectStreams {}, MemberState.Ready, a) else { return false }
+    let error: visceral.object_streams.Error = match result {
+        .Full => .Limit, .Duplicate => .Duplicate, .Offset => .Offset,
+        .Alias => .Reference, .Extra => .Trailing, .Open => .Object(.Unfinished),
+        .Owner => .Location, .Index => .Index, .Identity => .Identity,
+        .Twelve => return sut.output == .Some(.Ok(.{
+            pair: .{ object: 9, offset: 0 }, source: .{ start: 8, end: 10 }, value: .Number(.Integer(12)),
+            nodes: .{ start: 0, end: 1 }, bytes: .{ start: 0, end: 0 },
+        })),
+        .True => return sut.output == .Some(.Ok(.{
+            pair: .{ object: 7, offset: 3 }, source: .{ start: 11, end: 15 }, value: .Boolean(true),
+            nodes: .{ start: 1, end: 2 }, bytes: .{ start: 0, end: 0 },
+        })),
+    }
+    sut.output == .Some(.Err(error))
+}
+
+@tag("verification")
+test "refinement object streams" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<MemberDomain, Ready, MemberAction>(MemberDomain {})
+        let walk = sp.try_explore(name: "object-streams", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = MemberReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "object-streams" },
+                                      { state: Ready => state }, matches_member)
+        witness("object-streams", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 960
+            std.sys.Stdio.eprintln("REFINEMENT object-streams states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = MemberReader { wrong_origin: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "body-relative" },
+                                    { state: Ready => state }, matches_member)
+        witness("body-relative", bad)
+        verify.breaks("body-relative", bad, op: .Some("select-member"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("body-relative")
+            assert steps == [MemberAction.Select(.{})] && stutters.len() == 0
+        } else { assert false }
+    }
+}

@@ -58,7 +58,7 @@ Free entries retain their next-free number in the row. For positive object
 numbers the bridge maps free and in-use entries to [resolver entries](specification.md#indirect-objects).
 A compressed location holds the object stream number and zero-based index.
 Both object and stream have implicit generation zero. Conversion fails with
-`visceral.resolver.Error.Unsupported`. Keep the original row for later decoding.
+`visceral.resolver.Error.Unsupported`. Pass the original row to the [object stream table](object-streams.md#select-a-member).
 
 When present, object zero must be free with generation 65,535 (§7.5.4).
 Free links must be below `/Size`. Generations fit 16 bits and 65,535 is reserved

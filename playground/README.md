@@ -75,6 +75,17 @@ four rows. Set `/Size` to 8 to see objects 8 and 9 disappear from the list
 while the decoded bytes stay visible. It shows an object stream number and index without decoding
 the compressed object. Uploaded files are separate from this example.
 
+## Compressed objects
+
+Expand **Read a compressed object** to select either member of the
+[third greeting PDF](../fixtures/synthetic/hello-objects.pdf). The
+[Blood bridge](bridge/object_streams.blood) uses its known xref address,
+loads both streams, decodes Flate, and reads both type 2 rows against one
+[object stream table](../docs/object-streams.md). Choose 7 0 R for a dictionary
+or 8 0 R for its subject string. The highlighted bytes belong to the decoded
+stream. The offline lesson uses ASCII for these literals, a 64-byte decoded
+limit and two ten-byte previews. Uploaded PDFs use a separate path.
+
 ## Follow an indirect reference
 
 Expand **Follow an indirect reference** below the walkthrough. A separate synthetic fragment and a

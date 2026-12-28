@@ -39,6 +39,7 @@ GRAPHS = {
     "streams": (942, 1548),
     "tj-arrays": (937, 1872),
     "resolver": (491, 970),
+    "object-streams": (961, 1920),
     "xref-streams": (481, 960),
     "indexed-streams": (161, 320),
 }
@@ -62,6 +63,7 @@ REFINEMENTS = {
     "hex-strings": (1, 11312),
     "streams": (1, 576),
     "resolver": (1, 480),
+    "object-streams": (1, 960),
     "xref-streams": (1, 480),
     "indexed-streams": (1, 160),
     "instructions": (170, 1178),
@@ -82,6 +84,7 @@ CONTROLS = {
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
     "reuse-generation", "short-object",
+    "ignore-member-id", "body-relative",
     "flatten-xref", "lose-xref-index", "keep-xref", "count-ignored-xref",
     "search-payload", "drop-encoded-range",
     "drop-adjustment", "skip-bracket",
