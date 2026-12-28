@@ -146,7 +146,7 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
     let .Some(id) = field.id else { fail .Malformed }
     let .Some(obj) = field.indirect else { fail .Malformed }
     let .Some(stream) = obj.stream else { fail .Malformed }
-    if visceral.objects.lookup(obj.nodes, obj.bytes, 0, b"F").is_some() { fail .Unsupported }
+    if entry(file, index, obj, 0, b"F", mut budget)?.is_some() { fail .Unsupported }
     if entry(file, index, obj, 0, b"Type", mut budget)? is .Some(t) {
         if !std.bytes.eq(name_of(body(t, obj), t.at)?, b"XObject") { fail .Malformed }
     }

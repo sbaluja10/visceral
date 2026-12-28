@@ -56,8 +56,9 @@ targets. Required metadata with a null or wrong value is `Malformed`.
 `WrongObject` reports a mismatch with the supplied resource descriptor.
 `Unsupported` covers other subtypes, external streams (`/F`), reference
 forms (`/Ref`), filter chains, JPX, unknown filters and other colour spaces.
-For external and reference keys the presence of an indirect reference is
-enough to reject the request. Direct null counts as absent.
+Direct and indirect nulls count as absent, including for `/F` and `/Ref`.
+Their lookup consumes the same budget as other metadata. A non-null file
+specification is rejected without opening its target.
 `Load` retains index, syntax, wrapper, framing, cycle and loader limit errors.
 Failures return no partial data.
 

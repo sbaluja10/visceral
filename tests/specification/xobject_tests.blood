@@ -83,7 +83,7 @@ test "named XObject dictionary policy and mask defaults" {
                  "/Matrix[1 0 0 1 0 true]", "/Resources[]", "/Filter false"] {
         assert (try inspect("$form_keys$tail")) is .Err(.Malformed)
     }
-    for tail in ["/F(file)", "/#46 5 0 R", "/Ref<<>>", "/Filter[/FlateDecode/ASCII85Decode]"] {
+    for tail in ["/F(file)", "/#46(other)", "/Ref<<>>", "/Filter[/FlateDecode/ASCII85Decode]"] {
         assert (try inspect("$form_keys$tail")) is .Err(.Unsupported)
     }
     assert (try inspect("/Subtype/PS")) is .Err(.Unsupported)
@@ -267,5 +267,23 @@ test "bounded follow detects repeated second and later identities before spendin
         let result = try visceral.resolver.follow_bounded(s.file, s.index, id, .{ hops: 4 }, mut remaining)
         assert result is .Err(.Cycle)
         assert remaining == 1
+    }
+}
+
+test "named XObject null external entries" {
+    for field in ["#46", "Ref"] {
+        let s = Sample {}
+        s.add(1, 0, "<</Type/Page/Resources<</XObject<</I 2 0 R>>>>>>")
+        s.add(2, 0, "<</Subtype/Form/BBox[0 0 1 1]/$field 3 0 R/Length 3>>stream\nq Q\nendstream")
+        s.add(3, 0, "4 0 R")
+        let scope = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 1 }, value: .Inline }
+        assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 4 })) is .Ok(_)
+        s.add(4, 0, "null")
+        assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 4 })) is .Ok(_)
+        assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 3 })) is .Err(.LookupLimit)
+        s.add(4, 0, if field == "Ref" { "<</F(other)/Page 0>>" } else { "(other)" })
+        assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Unsupported)
+        s.add(4, 0, "3 0 R")
+        assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Load(.Cycle))
     }
 }

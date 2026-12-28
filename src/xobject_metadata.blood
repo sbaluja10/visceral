@@ -112,7 +112,7 @@ priv fn numbers<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.
 // optional resource dictionary itself without reading its bindings.
 priv fn form<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
         mut budget: Limits) -> Form fails { Error } {
-    if visceral.objects.lookup(obj.nodes, obj.bytes, 0, b"Ref").is_some() { fail .Unsupported }
+    if entry(file, index, obj, 0, b"Ref", mut budget)?.is_some() { fail .Unsupported }
     if entry(file, index, obj, 0, b"FormType", mut budget)? is .Some(t) {
         if positive(t, obj)? != 1 { fail .Malformed }
     }
