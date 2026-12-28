@@ -168,7 +168,7 @@ function classify(input, index = 0) {
   if (ready) requestClasses();
 }
 
-const groupSamples = ["moves", "shows", "extended"];
+const groupSamples = ["moves", "shows", "extended", "extgstate"];
 
 function requestClasses() {
   const sample = $("examples").value;
@@ -190,7 +190,7 @@ function showContent(spans, preview = null) {
   const sample = $("examples").value;
   const marked = !preview && sample === "marked";
   const groups = groupSamples.includes(sample);
-  const extended = sample === "extended";
+  const extended = sample === "extended" || sample === "extgstate";
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
   if (marked) {
     $("spanTitle").textContent = "Marked content";
@@ -204,6 +204,8 @@ function showContent(spans, preview = null) {
       "Showing the first " + spans.length / 3 + " tokens. The next starts at byte " + preview.stop + ".",
       "Blood stopped at byte " + preview.stop + " on unsupported or malformed syntax. You can still inspect every byte.",
     ][preview.status];
+  } else if (sample === "extgstate") {
+    $("spanHint").textContent = "Select /a#30 gs to find the resource name and operator. Blood leaves the resource unresolved. It could change the font, so Q restores the saved font before Tj.";
   } else if (extended) {
     $("spanHint").textContent = "This example uses the Extended profile. Between q and Q, cm and Tm each take six numbers. Select a group to see its first byte. The end offset is exclusive.";
   } else {

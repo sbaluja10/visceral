@@ -1,11 +1,11 @@
 namespace visceral.proofs
 
-// §§8.2, 8.4.2, 8.4.4, 8.6.8, 9.3.1, 9.4. Already typed input. Restrict
+// §§8.2, 8.4.2, 8.4.4–5, 8.6.8, 9.3.1, 9.4. Already typed input. Restrict
 // operand prefixes and omit a third save to keep this graph finite.
 @derive(Copy, Eq, Hash, Show)
 pub enum GraphicEvent {
     Number, Name, String, Save, Restore, Begin, EndText, Font, Concat, Matrix,
-    Down, Next, Quote, Spaced, Gray, GrayStroke, RGB, RGBStroke, CMYK, CMYKStroke, End, Idle,
+    Down, Next, Quote, Spaced, External, Gray, GrayStroke, RGB, RGBStroke, CMYK, CMYKStroke, End, Idle,
 }
 
 @derive(Copy, Eq, Hash)
@@ -33,7 +33,7 @@ pub struct GraphicsState {
 }
 
 @derive(Copy)
-pub struct Graphics { pub leak: bool = false, pub short_cmyk: bool = false }
+pub struct Graphics { pub leak: bool = false, pub short_cmyk: bool = false, pub stale: bool = false }
 
 pub fn graphics_rule(m: Graphics, s: GraphicsState, a: GraphicEvent) -> GraphicsState {
     let bad = GraphicsState { status: .Failed, ..s }
@@ -71,6 +71,8 @@ pub fn graphics_rule(m: Graphics, s: GraphicsState, a: GraphicEvent) -> Graphics
         .Begin if empty && !s.text => next.text = true,
         .EndText if empty && s.text => next.text = false,
         .Font if s.args == .Named(2) => next.font = true,
+        // Local policy without a resolver. A dictionary may replace the font.
+        .External if s.args == .Named(1) => next.font = m.stale && s.font,
         .Concat if !s.text && s.args == .Numbers(6) => {},
         .Matrix if s.text && s.args == .Numbers(6) => {},
         .Gray | .GrayStroke if s.args == .Numbers(1) => {},
@@ -95,7 +97,7 @@ impl verify.Model<GraphicsState, GraphicEvent> for Graphics {
         if s.args == .Numbers(0) || s.args == .Numbers(2) { out.push(.String) }
         if !(s.frames is .Two(_, _)) { out.push(.Save) }
         for a in [GraphicEvent.Restore, .Begin, .EndText, .Font, .Concat, .Matrix, .Down,
-                  .Next, .Quote, .Spaced, .Gray, .GrayStroke, .RGB, .RGBStroke,
+                  .Next, .Quote, .Spaced, .External, .Gray, .GrayStroke, .RGB, .RGBStroke,
                   .CMYK, .CMYKStroke, .End] { out.push(a) }
     }
     fn step(m: Self, s: GraphicsState, a: GraphicEvent) -> Option<GraphicsState> {
@@ -115,6 +117,10 @@ impl verify.Model<GraphicsState, GraphicEvent> for Graphics {
             }
             obligation(restored, "restore-font", mut broken)
         }
+        let external = graphics_rule(m, s, .External)
+        obligation(if s.args == .Named(1) {
+                       external == GraphicsState { text: s.text, frames: s.frames }
+                   } else { external.status == .Failed }, "external-font", mut broken)
         let number = graphics_rule(m, s, .Number)
         let count = prefix_size(s.args)
         obligation(if count == 6 { number.status == .Failed }
@@ -187,6 +193,15 @@ test "model graphics" {
             assert id.suite_name() == .Some("short-cmyk")
             let trace: Vec<GraphicEvent> = [.Number, .Number, .Number]
             assert steps == trace
+        } else { assert false }
+        let stale = verify.spec<Graphics, GraphicsState, GraphicEvent>(Graphics { stale: true })
+        let wrong = stale.try_explore(name: "stale-gs-font", deadlock: true, max_states: .Some(50000))
+        witness("stale-gs-font", wrong.verdict)
+        verify.breaks("stale-gs-font", wrong.verdict, op: .Some("external-font"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if wrong.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("stale-gs-font")
+            assert steps == [GraphicEvent.Name, .Number, .Font, .Name]
         } else { assert false }
     }
 }

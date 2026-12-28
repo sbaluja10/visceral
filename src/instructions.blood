@@ -33,7 +33,7 @@ pub struct State {
     pub profile: Profile = .Extended,
     pub operands: Operands = .Empty,
     pub in_text: bool = false,
-    pub font: bool = false,
+    pub font: bool = false, // A Tf selection is known in this frame.
     pub clipping: bool = false,
     pub depth: u8 = 0,
     pub path: Path = .Empty,
@@ -43,7 +43,7 @@ pub struct State {
 @derive(Copy, Eq, Show)
 pub enum Operator {
     BT, ET, Tf, Td, Tj, TJ,
-    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent,
+    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, ExtGState,
     Tc, Tw, Tz, TL, Tr, Ts, TD, Tm, NextLine, Quote, DoubleQuote,
     MoveTo, LineTo, CurveTo, CurveV, CurveY, ClosePath, Rectangle, Clip, ClipEvenOdd,
     Stroke, CloseStroke, Fill, FillCompat, FillEvenOdd, FillStroke, FillStrokeEvenOdd,
@@ -82,6 +82,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
         ('B', '*') => .FillStrokeEvenOdd, ('b', '*') => .CloseFillStrokeEvenOdd,
         ('c', 'm') => .Concat, ('r', 'i') => .Intent,
         ('r', 'g') => .FillRGB, ('R', 'G') => .StrokeRGB,
+        ('g', 's') => .ExtGState,
         ('T', 'f') => .Tf, ('T', 'd') => .Td,
         ('T', 'j') => .Tj, ('T', 'J') => .TJ,
         ('T', 'c') => .Tc, ('T', 'w') => .Tw, ('T', 'z') => .Tz,
@@ -99,7 +100,7 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
         .One(a) => match op {
             .Tj | .Quote => a.kind == .Bytes,
             .TJ => a.kind == .TextArray,
-            .Intent => a.kind == .Name,
+            .Intent | .ExtGState => a.kind == .Name,
             .FillGray | .StrokeGray => a.kind == .Number,
             .Tc | .Tw | .Tz | .TL | .Tr | .Ts | .Width | .Cap | .Join | .Miter | .Flatness =>
                 a.kind == .Number,
@@ -224,6 +225,9 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         .FillGray | .StrokeGray | .FillRGB | .StrokeRGB | .FillCMYK | .StrokeCMYK =>
             check_device_colour(source, args)?,
         .Tf => state.font = true,
+        // §8.4.5 Table 58 permits /Font. Without resource lookup, only
+        // another Tf or a restore can establish a known selection again.
+        .ExtGState => state.font = false,
         .BT => {
             if state.in_text { fail .TextScope }
             state.in_text = true

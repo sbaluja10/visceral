@@ -269,6 +269,13 @@
                ["'", [{"bytes": "41"}]], ["\"", [2, 0.25, {"bytes": "42"}]], ["ET", []]]
   },
   {
+    "id": "named-graphics-state",
+    "clause": "8.4.5",
+    "stream": "/A 9 Tf q /a#30 gs Q BT(x)Tj ET",
+    "expect": [["Tf", ["/A", 9]], ["q", []], ["gs", ["/a0"]], ["Q", []],
+               ["BT", []], ["Tj", [{"bytes": "78"}]], ["ET", []]]
+  },
+  {
     "id": "saved-parameters",
     "clause": "9.3.1",
     "stream": "q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q",

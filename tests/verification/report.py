@@ -38,7 +38,7 @@ GRAPHS = {
     "names": (14916, 28958),
     "hex-strings": (11369, 22680),
     "operators": (1176, 2184),
-    "graphics": (830, 8152),
+    "graphics": (1290, 13242),
     "marked": (19, 91),
     "paths": (71, 876),
     "progress": (22, 38),
@@ -80,7 +80,7 @@ REFINEMENTS = {
     "xref": (1, 1800),
     "document": (1, 105),
     "tj-arrays": (1, 936),
-    "graphics": (830, 8152),
+    "graphics": (1290, 13242),
     "marked": (19, 91),
     "paths": (71, 876),
 }
@@ -115,6 +115,7 @@ CONTROLS = {
     "open-mark", "drop-mark",
     "accept-pending-clip", "swap-dimensions",
     "short-cmyk", "swap-inks", "leak-font", "swap-translation", "overlap-seventh",
+    "stale-gs-font", "omit-gs",
 }
 
 

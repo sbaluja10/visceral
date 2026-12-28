@@ -1,0 +1,21 @@
+namespace visceral.benchmarks
+
+// Count all decoded bytes, including the q/Q around the unresolved resource.
+pub fn bench_pipeline_extgstate(mut b: std.perf.Bencher) -> u64 {
+    let input = b"/A 9 Tf q /a#30 gs Q BT(x)Tj ET"
+    let scratch = [0u8, 0u8]
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let result = visceral.pipeline.decoded_with_profile(input[0u64.black_box()..], .Extended, mut scratch)
+        let .Ok(ops) = result else { assert false; break }
+        assert ops.len() == 7 && ops[2].operator == .ExtGState && ops[5].operator == .Tj
+        let g = ops[2].group
+        let .Name(name) = g.operands[0].value else { assert false; break }
+        assert std.bytes.eq(name, "a0")
+        let sum = g.operands[0].source.start + g.operands[0].source.end + g.word.start + g.word.end + ops[6].group.word.end
+        assert sum == 90
+        total = total.wrapping_add(sum)
+    }
+    total
+}
