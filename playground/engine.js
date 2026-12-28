@@ -134,8 +134,8 @@ function tokenPreview(bytes) {
   } finally { api.blood_free(p, size); }
 }
 
-function contentSpans(bytes, groups) {
-  if (!groups) {
+function contentSpans(bytes, sample) {
+  if (sample === "signed") {
     const preview = tokenPreview(bytes);
     if (preview.status || !preview.spans.length) throw new Error("Incomplete content tokens.");
     return preview.spans;
@@ -144,8 +144,10 @@ function contentSpans(bytes, groups) {
   if (!p) throw new Error("Could not allocate the token lesson.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const size = api.groupSpans(p, n, p + n, 3 * n);
-    if (!size || size % 3 || size > 3 * n) throw new Error("Invalid text instructions.");
+    const extended = sample === "extended";
+    const size = api.groupSpans(p, n, p + n, 3 * n, extended);
+    if (!size || size % 3 || size > 3 * n)
+      throw new Error(extended ? "Invalid or unsupported extended instructions." : "Invalid text instructions.");
     return new Uint8Array(api.memory.buffer, p + n, size).slice();
   } finally {
     api.blood_free(p, 4 * n);
@@ -332,7 +334,7 @@ self.onmessage = async ({ data }) => {
       try {
         if (!batch.classify()) throw new Error("Incomplete classification.");
         const result = batch.output.slice();
-        const spans = data.content ? contentSpans(bytes, data.content !== "signed") : null;
+        const spans = data.content ? contentSpans(bytes, data.content) : null;
         const section = data.decodedPage ? null : batch.section();
         const ascii85 = data.ascii85 ? readAscii85(bytes, data) : null;
         const tree = data.objects ? objectTree(bytes) : null;

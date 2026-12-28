@@ -421,6 +421,29 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("Invalid text instructions")
         expect(self.get("#contentLesson")).to_be_hidden()
 
+    def test_pipeline_extended_is_opt_in(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "extended")
+        expect(self.get("#spanHint")).to_contain_text("Extended profile")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "0 operands [0, 1)", "6 operands [2, 21)", "2 operands [22, 32)", "0 operands [33, 35)",
+            "6 operands [36, 50)", "1 operand [51, 55)", "1 operand [56, 60)", "3 operands [61, 72)",
+            "1 operand [73, 87)", "0 operands [88, 90)", "0 operands [91, 92)",
+        ])
+        self.get("#contentTokens button").nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 36")
+        self.page.click("#nextPage")
+        self.page.click('[data-index="71"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text('2 .25 <42>"')
+        self.page.evaluate("samples.moves = samples.extended")
+        self.page.select_option("#examples", "moves")
+        expect(self.get("#error")).to_contain_text("Invalid text instructions")
+        expect(self.get("#contentLesson")).to_be_hidden()
+        self.page.evaluate('samples.extended = btoa("q /X gs Q")')
+        self.page.select_option("#examples", "extended")
+        expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")

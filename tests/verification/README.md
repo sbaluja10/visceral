@@ -1,6 +1,6 @@
 # Formal verification
 
-**26 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**27 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains, PNG prediction,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
@@ -43,6 +43,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Plain tokens](plain_model_tests.blood) | 7.2.2, 7.3.3–5 | 7 | 1,287 | [Byte transition and EOF](#plain-token-refinement) |
 | [Content tokens](content_model_tests.blood) | 7.2–3, 7.8.2 | 1,168 | 1,638 | [Dispatch through handoff](#content-token-refinement) |
 | [Operand grouping](pipeline_model_tests.blood) | 7.8.2 | 1,995 | 2,775 | [Ordered groups and EOF](#pipeline-refinement) |
+| [Pipeline profiles](profile_model_tests.blood) | 7.8.2, 8.4, 9.4 | 241 | 480 | [Decoded numeric instructions](#pipeline-profiles) |
 | [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
 | [Names](name_tests.blood) | 7.3.5 | 14,916 | 28,958 | [Short names](#name-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | [Bounded step](#literal-refinement) |
@@ -65,9 +66,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **55,141** | **111,368** | |
+| **Model totals** | | **55,382** | **111,848** | |
 
-These are 26 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -157,6 +158,23 @@ projected successor with zero stutter. Load and Idle provide bookkeeping. Both e
 objects, array internals and arbitrary word spellings. Operator semantics, allocation, streams
 and filter decoding are outside this proof. The [integration cases](../../docs/specification.md#reproducing-the-pipeline-checks)
 check those handoffs separately.
+
+## Pipeline profiles
+
+The [model](profile_model_tests.blood) offers one complete source per call. Cross both profiles
+with bare, saved (`q`) and text (`BT`) contexts, zero to seven consecutive integers starting at 1,
+and `cm`, `Tm`, `Td`, `XX` or EOF. Each word is followed by the matching `Q` or `ET` when applicable.
+EOF leaves the context open. The two- and six-operand limits are local policies. Safety checks
+first-word rejection, the first excess operand and exactly which complete instructions succeed.
+Every call reaches a terminal idle loop without fairness.
+
+The [adapter](profile_refinement_tests.blood) constructs the bytes with spaces and a final `%ok`
+comment, then calls `decoded_with_profile` with empty scratch. It snapshots readiness or the completed
+call and clears observations on restore. Each edge compares the returned instructions, integer values
+and all ranges or the precise error and offset. Both graphs exhaust 241 states and 480 transitions
+(240 calls and 240 idle loops) with zero stutter. Calls are assumed to return. The proof excludes
+arbitrary syntax, nested saves, byte objects, arrays and rendering. [Mixed streams](../specification/extended_pipeline_tests.blood)
+and [generated cases](../fuzz/extended_pipeline_tests.blood) exercise the wider parser domain.
 
 ## Number refinement
 
@@ -486,7 +504,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 22 models require no fairness assumption.
 
 ## Independent checks
 
@@ -613,6 +631,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter emits a closing dictionary for `<<` | load `<<`, next | `next-token` / `conform.output` |
 | Group model drops first operand | load `7 7 q ` | `all-operands` |
 | Group adapter reverses equal-valued operands | load `7 7 q `, next | `next-group` / `conform.output` |
+| Model limits Extended to two operands | Extended, bare, three numbers, `cm` | `profile-bound` |
+| Adapter forces TextOnly | Extended, bare, zero numbers, `cm` | `read-profile` / `conform.output` |
 | Plain model accepts EOF in an unfinished string | opening parenthesis | `closed-at-eof` |
 | Plain reader splits a space inside a string | opening parenthesis, space | `mark` / `conform.output` |
 | Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |

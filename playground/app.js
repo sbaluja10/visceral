@@ -168,11 +168,13 @@ function classify(input, index = 0) {
   if (ready) requestClasses();
 }
 
+const groupSamples = ["moves", "shows", "extended"];
+
 function requestClasses() {
   const sample = $("examples").value;
   engine.postMessage({
     id: revision, action: "classify", bytes, decodedPage: showingPage(),
-    content: ["signed", "moves", "shows"].includes(sample) ? sample : null,
+    content: sample === "signed" || groupSamples.includes(sample) ? sample : null,
     ascii85: !$("ascii85").hidden,
     chain: !$("chainHint").hidden,
     png: !$("pngHint").hidden,
@@ -186,7 +188,9 @@ function previewByte(b) {
 }
 
 function showContent(spans, preview = null) {
-  const groups = ["moves", "shows"].includes($("examples").value);
+  const sample = $("examples").value;
+  const groups = groupSamples.includes(sample);
+  const extended = sample === "extended";
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
   if (preview) {
     $("spanTitle").textContent = "Page 1 tokens";
@@ -195,12 +199,14 @@ function showContent(spans, preview = null) {
       "Showing the first " + spans.length / 3 + " tokens. The next starts at byte " + preview.stop + ".",
       "Blood stopped at byte " + preview.stop + " on unsupported or malformed syntax. You can still inspect every byte.",
     ][preview.status];
+  } else if (extended) {
+    $("spanHint").textContent = "This example uses the Extended profile. Between q and Q, cm and Tm each take six numbers. Select a group to see its first byte. The end offset is exclusive.";
   } else {
     $("spanHint").textContent = groups
       ? "Blood checks each instruction and groups the operator with its operands. Select a group to see its first byte. The end offset is exclusive."
       : "Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.";
   }
-  const kinds = groups ? ["0 operands", "1 operand", "2 operands"] :
+  const kinds = groups ? Array.from({ length: extended ? 7 : 3 }, (_, n) => n === 1 ? "1 operand" : n + " operands") :
     ["", "Integer", "Real", "Operator", "Name", "Literal", "Hex string", "Array open", "Array close",
       "Dictionary open", "Dictionary close", "Boolean", "Null"];
   const tokens = document.createDocumentFragment();

@@ -43,6 +43,8 @@ test "independent graph traversal" {
         std.sys.Fs.make_dir_all(".reports/verification/graphs")?
         export_graph<Grouping, ContentState, ContentAction>("pipeline", Grouping {},
             { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
+        export_graph<Profiles, ProfileState, ProfileAction>("profiles", Profiles {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<ContentGrammar, ContentState, ContentAction>("content", ContentGrammar {},
             { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
         export_graph<ObjectGrammar, ObjectState, ObjectAction>("objects", ObjectGrammar {},
