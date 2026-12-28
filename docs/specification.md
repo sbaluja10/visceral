@@ -883,7 +883,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 50 streams, including one decoded ToUnicode CMap. Forty-eight agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 51 streams, including one decoded ToUnicode CMap. Forty-nine agree with pypdf 6.21.4. Two deliberately record differences.
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
