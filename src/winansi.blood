@@ -1,0 +1,68 @@
+namespace visceral.winansi
+
+/// The Adobe Glyph List value for the glyph name, and the text meaning
+/// of this particular code. D.2 notes 5 and 6 distinguish duplicate codes.
+@derive(Copy, Eq, Show)
+pub struct Character { pub glyph: u32, pub text: u32 }
+
+/// ISO 32000-1:2008 Annex D.2 WIN column and §9.10.2. Call only for an
+/// established WinAnsi base. See docs/winansi.md for the derivation.
+pub fn character(code: u8) -> Option<Character> {
+    if code < 0x20 { return .None }
+    let text: u32 = match code {
+        0x7f | 0x81 | 0x8d | 0x8f | 0x90 | 0x9d | 0x95 => 0x2022,
+        0x80 => 0x20ac, 0x82 => 0x201a, 0x83 => 0x0192, 0x84 => 0x201e,
+        0x85 => 0x2026, 0x86 => 0x2020, 0x87 => 0x2021, 0x88 => 0x02c6,
+        0x89 => 0x2030, 0x8a => 0x0160, 0x8b => 0x2039, 0x8c => 0x0152,
+        0x8e => 0x017d, 0x91 => 0x2018, 0x92 => 0x2019, 0x93 => 0x201c,
+        0x94 => 0x201d, 0x96 => 0x2013, 0x97 => 0x2014, 0x98 => 0x02dc,
+        0x99 => 0x2122, 0x9a => 0x0161, 0x9b => 0x203a, 0x9c => 0x0153,
+        0x9e => 0x017e, 0x9f => 0x0178,
+        _ => code.to_u32(),
+    }
+    let glyph = match code { 0xa0 => 0x20u32, 0xad => 0x2du32, _ => text }
+    .Some(.{ glyph, text })
+}
+
+@derive(Copy, Eq, Show)
+pub enum Unsupported { Subtype, Symbolic, Differences, Encoding }
+
+@derive(Copy)
+pub struct Flags { pub nonsymbolic: bool, pub differences: bool }
+
+pub struct Font {
+    priv id: u64,
+    priv to_unicode: Option<visceral.tounicode.CMap>,
+}
+
+/// Bind one resolved font ID. Pass decoded names without slashes, explicit
+/// nonsymbolic status and presence of Differences (even an empty array).
+/// None means ToUnicode was absent. Propagate load errors before binding.
+pub fn bind(id: u64, subtype: [u8], base: [u8], flags: Flags,
+            move to_unicode: Option<visceral.tounicode.CMap>) -> Font fails { Unsupported } {
+    if to_unicode.is_none() {
+        if subtype != b"Type1" && subtype != b"TrueType" { fail .Subtype }
+        if !flags.nonsymbolic { fail .Symbolic }
+        if flags.differences { fail .Differences }
+        if base != b"WinAnsiEncoding" { fail .Encoding }
+    }
+    Font { id, to_unicode: move to_unicode }
+}
+
+impl visceral.extraction.FontMap for Font {
+    fn lookup(map: Self, font: u64, code: [u8]) -> visceral.extraction.Mapping {
+        if font != map.id { return .MissingMap }
+        // A supplied CMap owns the entire codespace, including misses.
+        if map.to_unicode is .Some(cmap) {
+            let result = visceral.tounicode.lookup(cmap, code)
+            return match move result {
+                .OutsideCodespace => .OutsideCodespace,
+                .Unmapped => .Unmapped,
+                .Mapped { scalars, .. } => .Mapped(scalars),
+            }
+        }
+        if code.len() != 1 { return .OutsideCodespace }
+        let .Some(c) = character(code[0]) else { return .Unmapped }
+        .Mapped([c.text])
+    }
+}

@@ -14,7 +14,7 @@ test "filter chain Python round trips" {
     provide { std.sys.Host } {
         let data = std.sys.Fs.read_text(".reports/assurance/filter_chains.json")?
         let cases = std.json.decode<Vec<ChainTrial>>(data)?
-        assert cases.len() == 315
+        assert cases.len() == 315 + 450
         for c in cases {
             let limits = visceral.filters.Limits { filters: c.count, intermediate: c.intermediate, output: c.raw.len() }
             let result = filter_example(c.dictionary, c.encoded, limits)?

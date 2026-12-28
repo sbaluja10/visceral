@@ -1,0 +1,60 @@
+namespace visceral.filters
+
+// ISO 32000-1 §7.4.4.4. Round a whole row and a single pixel
+// independently. Packed samples can share bytes, even across pixels.
+@derive(Copy, Eq)
+priv struct Png { width: u64, stride: u64 }
+
+priv fn png_geometry(colors: u64, bits: u64, columns: u64) -> Png fails { Error } {
+    // Parameters are positive. Subtract before rounding so even a full
+    // u64 bit count leaves room for the selector in width + 1.
+    try {
+        let pixel = colors.checked_mul(bits)?
+        let row = pixel.checked_mul(columns)?
+        Png { width: (row - 1) / 8 + 1, stride: (pixel - 1) / 8 + 1 }
+    } catch { std.Overflow { .. } => fail .MalformedParms }
+}
+
+// RFC 2083 §6.6. Use signed distances from left + up - corner.
+// Ties prefer left, then up, then the upper-left byte.
+priv fn paeth(left: u8, up: u8, corner: u8) -> u8 {
+    let a = up.to_i64() - corner.to_i64()
+    let b = left.to_i64() - corner.to_i64()
+    let c = (a + b).abs()
+    if a.abs() <= b.abs() && a.abs() <= c { return left }
+    if b.abs() <= c { up } else { corner }
+}
+
+// Compact in place. Each selector puts the read cursor one more byte
+// ahead of the write cursor. All neighbors refer to reconstructed bytes.
+priv fn undo_png(png: Png, mut data: Vec<u8>) fails { Error } {
+    let width = png.width
+    if data.len() % (width + 1) != 0 { fail .MalformedPredictor }
+    let read = 0u64
+    let row = 0u64
+    while read < data.len() {
+        let tag = data[read]
+        read = read + 1
+        if tag > 4 { fail .MalformedPredictor }
+        for x in 0u64..width {
+            let at = row + x
+            let delta = data[read + x]
+            let up = if row == 0 { 0u8 } else { data[at - width] }
+            let left = if x < png.stride { 0u8 } else { data[at - png.stride] }
+            let prediction = match tag {
+                0 => 0u8,
+                1 => left,
+                2 => up,
+                3 => ((left.to_u64() + up.to_u64()) / 2).to_u8(),
+                _ => {
+                    let corner = if row == 0 || x < png.stride { 0u8 } else { data[at - width - png.stride] }
+                    paeth(left, up, corner)
+                },
+            }
+            data[at] = delta.wrapping_add(prediction)
+        }
+        read = read + width
+        row = row + width
+    }
+    data.truncate(row)
+}

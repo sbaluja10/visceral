@@ -1,0 +1,80 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§8.4.2, 9.3, 9.4. Save an outer selection, show once
+// under an inner selection, restore, and show a single code in another BT.
+@derive(Copy, Eq, Hash, Show)
+pub enum ShowForm { String, Array, Quote, Spaced }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum RunAction { Page(u64, u64, ShowForm, u64), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum RunAnswer { Full(u64, u64, u64), Short(u64) }
+
+@derive(Copy, Eq, Hash)
+pub enum RunState { Ready, Done(RunAction, RunAnswer) }
+
+@derive(Copy)
+pub struct RunModel { leak: bool = false }
+
+priv fn run_pages(mut out: Vec<RunAction>) {
+    for outer in 1u64..=2u64 {
+        for inner in 1u64..=2u64 {
+            for form in [ShowForm.String, .Array, .Quote, .Spaced] {
+                for cap in 0u64..=4u64 { out.push(.Page(outer, inner, form, cap)) }
+            }
+        }
+    }
+}
+
+impl verify.Model<RunState, RunAction> for RunModel {
+    fn init(_m: Self, mut out: Vec<RunState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: RunState, mut out: Vec<RunAction>) {
+        if s == .Ready { run_pages(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: RunState, a: RunAction) -> Option<RunState> {
+        let .Page(outer, inner, form, cap) = a else { return .Some(s) }
+        // Array has a code, adjustment and empty string. Tj has two
+        // codes. Each quote has one. The second show always has one.
+        let first = match form { .Array => 3u64, .String => 2u64, _ => 1u64 }
+        let answer: RunAnswer = if cap < first { RunAnswer.Short(0) }
+                     else if cap == first { .Short(1) }
+                     else { .Full(inner, if m.leak { inner } else { outer }, first + 1) }
+        .Some(.Done(a, answer))
+    }
+    fn check(_m: Self, s: RunState, mut broken: Vec<verify.FailureId>) {
+        let .Done(.Page(outer, inner, form, cap), answer) = s else { return }
+        let total = match form { .Quote | .Spaced => 2u64, .String => 3u64, .Array => 4u64 }
+        match answer {
+            .Short(run) => obligation(cap < total && run == (if cap + 1 == total { 1u64 } else { 0u64 }),
+                                      "first-short-run", mut broken),
+            .Full(a, b, count) => {
+                obligation(count == total && count <= cap, "ordered-piece-count", mut broken)
+                obligation(a == inner && b == outer, "restore-selection", mut broken)
+            },
+        }
+    }
+}
+
+impl verify.Temporal<RunState, RunAction, Goal, Law> for RunModel {
+    fn holds(_m: Self, _p: Goal, s: RunState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model text runs" {
+    provide { std.sys.Host } {
+        verify_model<RunModel, RunState, RunAction>("text-runs", RunModel {})
+        let sp = verify.spec<RunModel, RunState, RunAction>(RunModel { leak: true })
+        let bad = sp.try_explore(name: "retain-inner-font", deadlock: true, max_states: .Some(50000))
+        witness("retain-inner-font", bad.verdict)
+        verify.breaks("retain-inner-font", bad.verdict, op: .Some("restore-selection"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("retain-inner-font")
+            assert steps == [RunAction.Page(1, 2, .String, 3)]
+        } else { assert false }
+    }
+}

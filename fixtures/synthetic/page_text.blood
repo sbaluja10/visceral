@@ -1,0 +1,16 @@
+namespace visceral.page_text_cases
+
+// Original, redistributable in-memory PDF exercises. The first stream is
+// page 1's contents, the second its optional ToUnicode stream. Page 2 is blank.
+pub fn build(fonts: str, content: [u8], cmap: [u8]) -> Vec<u8> {
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, cmap, "",
+        "<</Font<<${fonts}>>>>")
+    move pdf.bytes
+}
+
+pub fn mixed() -> Vec<u8> {
+    let fonts = "/Z<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>/A<</Type/Font/Subtype/Type1/BaseFont/Times-Italic/Encoding/WinAnsiEncoding>>"
+    let content = "q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"
+    let cmap = "begincmap 1 begincodespacerange <00><7f> endcodespacerange 1 beginbfchar <21><00660069> endbfchar endcmap"
+    build(fonts, content, cmap)
+}

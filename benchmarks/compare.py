@@ -70,6 +70,9 @@ def workloads(root):
         digest = hashlib.sha256(source)
         for marker, fixture in (
             (b"visceral.samples.", "fixtures/synthetic/streams.blood"),
+            (b"visceral.page_text_cases.", "fixtures/synthetic/page_text.blood"),
+            (b"visceral.page_text_cases.", "fixtures/synthetic/reader.blood"),
+            (b"visceral.reader_cases.", "fixtures/synthetic/reader.blood"),
             (b"visceral.pages.Example", "examples/page_tree.blood"),
             (b"visceral.page_tests.", "tests/integration/page_index.blood"),
         ):

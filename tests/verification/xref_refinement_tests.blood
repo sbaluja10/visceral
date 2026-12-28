@@ -22,9 +22,10 @@ pub enum Observation { Wrong, Malformed, Parsed(visceral.xref.Entry) }
 pub struct TableReader {
     pub output: Observation = .Wrong,
     pub lose_link: bool = false,
+    pub reject_gap: bool = false,
 }
 
-// Build bytes from the chosen fields, with the dictionary at [46,50).
+// Without separators the dictionary is at [46,50).
 // The nine-byte prefix is opaque. No dereferencing occurs in this layer.
 priv fn observe_row(r: Row, lose_link: bool) -> Observation {
     let line = std.bytes.Bytes.new()
@@ -36,13 +37,19 @@ priv fn observe_row(r: Row, lose_link: bool) -> Observation {
     line.push_str(match r.ending {
         .SpaceLF => " \n", .SpaceCR => " \r", .CRLF => "\r\n", .LFLF => "\n\n",
     })
+    let gap = match r.gap {
+        .Adjacent => "", .LF => "\n", .CRLF => "\r\n",
+        .Comment => "% trailer<<>>\r", .FalseKeyword => "\ntrailerX<<>>\n",
+    }
+    line.push_str(gap)
     line.push_str("trailer\n<<>>")
     let result = try visceral.xref.read_at(line, 9, 1)
     if result is .Err(.Malformed) { return .Malformed }
     let .Ok(section) = result else { return .Wrong }
-    if section.offset != 9 || section.dictionary != 46 || section.footer.is_some() { return .Wrong }
+    if section.offset != 9 || section.dictionary != 46 + gap.len() || section.footer.is_some() ||
+       visceral.xref.row_count(section) != .Some(1) { return .Wrong }
     let .Ok(entries) = try visceral.xref.finish(line, move section,
-        .Trailer { end: 50, has_xref_stm: false }) else { return .Wrong }
+        .Trailer { end: 50 + gap.len(), has_xref_stm: false }) else { return .Wrong }
     if entries.len() != 1 { return .Wrong }
     let entry = entries[0]
     if lose_link && entry.target is .Free { .. } { entry.target = .Free { next: 0 } }
@@ -55,6 +62,7 @@ impl verify.Sut<Ready, XrefAction> for TableReader {
     fn apply(mut sut: Self, a: XrefAction) fails { verify.Refused } {
         let .Read(r) = a else { fail verify.Refused {} }
         sut.output = observe_row(r, sut.lose_link)
+        if sut.reject_gap && r.gap != .Adjacent { sut.output = .Malformed }
     }
 }
 
@@ -90,8 +98,20 @@ test "refinement xref" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 360
+            assert states == 1 && edges == 1800
             std.sys.Stdio.eprintln("REFINEMENT xref states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let strict = TableReader { reject_gap: true }
+        let rejected = sp.try_refine_out(walk.space, mut strict, .{ name: "reject-trailer-gap" },
+                                         { state: Ready => state }, matches_row)
+        witness("reject-trailer-gap", rejected)
+        verify.breaks("reject-trailer-gap", rejected, op: .Some("read-xref"), kind: .Some(.ConformOutput)).assert_caught()
+        if rejected is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("reject-trailer-gap")
+            assert steps == [XrefAction.Read(Row { object: 0, field: 0, generation: 65535,
+                                                    flag: 'f', ending: .SpaceLF, gap: .LF })]
+            assert stutters.len() == 0
         } else { assert false }
 
         let mutant = TableReader { lose_link: true }

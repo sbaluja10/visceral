@@ -47,7 +47,7 @@ impl verify.Sut<Ready, ChainAction> for ChainReader {
             .FA => if sut.reverse { af } else { fa },
             .Unknown => "<</Filter /RunLengthDecode>>",
             .ShortParms => "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null]>>",
-            .Predictor => "<</Filter /FlateDecode /DecodeParms <</Predictor 12>>>>",
+            .Predictor => "<</Filter /FlateDecode /DecodeParms <</Predictor 2>>>>",
         }
         let nodes = Vec.filled<visceral.objects.Node>(12, .{})
         let bytes = Vec.filled<u8>(64, 0)

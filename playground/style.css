@@ -86,6 +86,14 @@ textarea::selection { background: #ffe2bd }
 #hexBytes { display: block; margin: 6px 0; font: 600 15px/1.5 var(--mono); max-height: 7.5em; overflow: auto }
 .cell.hex-source { border-bottom: 3px solid var(--color) }
 #file, #empty, #noByte { padding: 22px; overflow-wrap: anywhere }
+#pagePicker { font-size: 13px }
+#pageChoice { padding: 5px; border: 1px solid var(--line); border-radius: 5px }
+#pageSources { margin-bottom: 14px }
+#pageText { padding: 12px; margin-bottom: 14px; background: var(--paper); border-radius: 6px; font-size: 13px }
+#pageTextValue:not(:empty) { margin-top: 6px; white-space: pre-wrap; font: 16px/1.5 var(--mono); max-height: 12em; overflow: auto }
+#pageTextDetails { margin-top: 8px }
+#pageTextSummary { cursor: pointer; color: var(--muted) }
+#pageTextLinks { max-height: 12em; overflow: auto; margin-top: 8px }
 #file p { font-size: 13px; margin: 6px 0 14px }
 #length { font: 12px var(--mono) }
 #legend { gap: 14px; flex-wrap: wrap }
@@ -109,6 +117,7 @@ textarea::selection { background: #ffe2bd }
 #literalBytes { font: 14px/1.6 var(--mono) }
 #pages { border-top: 1px solid var(--line); justify-content: space-between; padding: 11px 16px; flex-wrap: wrap; font-size: 12px }
 #pages button, #file button { font-size: 12px; height: 30px; padding: 0 9px }
+#pageSources button, #pageTextLinks button { height: auto; min-height: 30px; white-space: normal; text-align: left; padding-block: 5px }
 #offset { width: 87px; border: 1px solid var(--line); border-radius: 5px; padding: 5px; font-family: var(--mono) }
 #loupe { position: relative; margin: 18px; display: grid; place-items: center; min-height: 188px; color: var(--color); border-radius: 10px;
   background-color: var(--tint); background-image: radial-gradient(color-mix(in srgb, var(--color) 18%, transparent) .8px, transparent 1px); background-size: 12px 12px }
@@ -231,13 +240,13 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
 .s { --token: #0a705e; --wash: #d9f5ec }
 .extraction { grid-column: 1 / -1; padding: 22px; min-width: 0 }
 .extraction h2 { margin-bottom: 6px }
-#fontStream { display: block; font: 14px/1.7 var(--mono); overflow-wrap: anywhere; margin: 16px 0 }
-#fontStream mark { color: var(--red); background: #fce9e9 }
-#fontPieces, .fontResult { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
-#fontPieces button[aria-pressed=true] { border-color: var(--red); color: var(--red) }
-#fontDetail { margin: 10px 0 14px; font-size: 13px }
+#fontStream, #runSource, #winSource { display: block; font: 14px/1.7 var(--mono); overflow-wrap: anywhere; margin: 16px 0 }
+#fontStream mark, #runSource mark, #winSource mark { color: var(--red); background: #fce9e9 }
+#fontPieces, #runPieces, #winCodes, .fontResult { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.extraction button[aria-pressed=true] { border-color: var(--red); color: var(--red) }
+#fontDetail, #runDetail, #winDetail { margin: 10px 0 14px; font-size: 13px }
 .fontResult { padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted) }
-#fontText { margin-left: 6px; font: 600 21px var(--mono); color: var(--ink); white-space: pre }
+#fontText, #winText { margin-left: 6px; font: 600 21px var(--mono); color: var(--ink); white-space: pre }
 .lesson { display: flex; flex-direction: column; padding: 25px 0 14px; min-width: 0 }
 .lessonHead, .controlRow, #focus, .laneName, .raceMeta, .plotLabel { display: flex; align-items: center; gap: 12px }
 .lessonHead { font-size: 13px; font-weight: 600; color: var(--muted) }
@@ -312,15 +321,15 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
 details { padding: 12px 0; font-size: 13px }
 summary { cursor: pointer; font-weight: 550; padding: 5px 0 }
 details p { margin: 6px 0 }
-#xrefStream { min-width: 0 }
-#xrefDict, #xrefBytes, #xrefHeaders, #packedOutput { display: block; white-space: pre-wrap; overflow-wrap: anywhere }
+#xrefStream, #objectStream { min-width: 0 }
+#xrefDict, #xrefBytes, #xrefHeaders, #memberBytes, #packedOutput { display: block; white-space: pre-wrap; overflow-wrap: anywhere }
 #xrefDict { margin: 12px 0 }
-#lookup, #xrefStream { grid-column: 1 / -1; padding: 16px 20px }
-#lookup summary, #xrefStream summary { font-size: 15px; font-weight: 600 }
-#lookup select, #xrefStream select { margin: 6px 10px 6px 4px; padding: 4px; border: 1px solid var(--line); border-radius: 6px }
-#resolved, #xrefResult { display: inline-block; font: 13px var(--mono) }
-#objectSource, #xrefBytes, #xrefHeaders, #packedOutput { margin: 10px 0 0; padding: 12px 16px; background: #222329; color: white; border-radius: 8px; font: 14px/1.5 var(--mono) }
-#objectSource mark, #xrefBytes mark, #xrefHeaders mark, #packedOutput mark { color: #211e20; background: #ffcf87; border-radius: 3px }
+#lookup, #xrefStream, #objectStream { grid-column: 1 / -1; padding: 16px 20px }
+#lookup summary, #xrefStream summary, #objectStream summary { font-size: 15px; font-weight: 600 }
+#lookup select, #xrefStream select, #objectStream select { margin: 6px 10px 6px 4px; padding: 4px; border: 1px solid var(--line); border-radius: 6px }
+#resolved, #xrefResult, #memberResult { display: inline-block; font: 13px var(--mono) }
+#objectSource, #xrefBytes, #xrefHeaders, #memberBytes, #packedOutput { margin: 10px 0 0; padding: 12px 16px; background: #222329; color: white; border-radius: 8px; font: 14px/1.5 var(--mono) }
+#objectSource mark, #xrefBytes mark, #xrefHeaders mark, #memberBytes mark, #packedOutput mark { color: #211e20; background: #ffcf87; border-radius: 3px }
 @media(prefers-reduced-motion: no-preference) {
   #focus .piece.w, .part.lit, .reveal .marker, #focus .piece.regular,
   #focus .piece.whitespace, #focus .piece.s, #focus .piece.i, #focus .piece.n { animation: arrive .32s ease-out both }

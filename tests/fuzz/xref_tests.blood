@@ -40,6 +40,10 @@ test "xref generated layouts preserve every row and reject damaged rows" (seed: 
             file.push_str(endings[t.pick(3)])
         }
     }
+    // An LF immediately after SP CR would extend the row to 21 bytes.
+    for _ in 0u64..t.pick(5) {
+        file.push_str([" ", "\r", "\r\n", "\x00\t\x0c", "% trailer<<>>\n"][t.pick(5)])
+    }
     file.push_str("trailer% decoy <<\r")
     let dictionary = file.len()
     file.push_str("<<>>\nstartxref\n$offset\n%%EOF")

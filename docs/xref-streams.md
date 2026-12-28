@@ -63,6 +63,7 @@ A compressed location holds the object stream number and zero-based index.
 Both object and stream have implicit generation zero. Conversion preserves
 `Compressed { stream, index }`. Use [resolver.load](indexed-objects.md#compressed-members)
 with the current index to read the selected value.
+For a prepared table, pass the original row to [table.lookup](object-streams.md#select-a-member).
 
 When present, object zero must be free with generation 65,535 (§7.5.4).
 Free links must be below `/Size`. Generations fit 16 bits and 65,535 is reserved

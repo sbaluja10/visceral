@@ -44,6 +44,7 @@ REQUIRED_CASES = {
     "two-percent-signs": ("7.2.3", b"BT/F1 18 Tf% choose a font\r\n(50% off) Tj ET"),
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
+    "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
     "operator-in-string": ("7.3.4.2", b"(ET) Tj"),
     "balanced-parentheses": ("7.3.4.2", b"(a(b)c) Tj"),
     "escaped-parentheses-and-backslash": ("7.3.4.2", rb"(\(\)\\) Tj"),
@@ -51,9 +52,13 @@ REQUIRED_CASES = {
     "unescaped-crlf": ("7.3.4.2", b"(X\r\nY) Tj"),
     "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
+    "simple-runs": ("9.4.3", rb"BT /F#31 10 Tf [(A\041) -2.5 <> <00>] TJ /G 9 Tf (!) Tj ET"),
+    "winansi-price": ("9.10.2", b"BT /F1 12 Tf <93436166E994207F2035A080> Tj ET"),
+    "mapped": ("9.10.3", b"BT /F#31 12 Tf <21> Tj ET"),
     "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
+    "png-up": ("7.4.4.4", b"3 4 m 5 6 l "),
     "filter-chain": ("7.4.1", b"3 4 m S"),
     "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
     "pipeline-nul-font": ("7.2.2", b"/#4E1\x001 Tf"),
@@ -81,6 +86,15 @@ NUL_FONT_PYPDF = [["Tf", ["/N1\x001"]]]
 # Object 5's dictionary and encoded bytes, then the whole-file identity.
 # These are the reviewed synthetic fixtures, independent of Blood's samples.
 REQUIRED_PDFS = {
+    "hello-objects.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "5ce53dea9f61a7582913d1907bc24972899fdb98b2c0866a9374bd1adffd3484",
+    ),
+    "mapped.pdf": (
+        b"<< /Length 25 >>",
+        b"BT /F#31 12 Tf <21> Tj ET",
+        "44bcee016a8b145f360026361300f9ea9917abd2866d6c283a4729cb917b7e64",
+    ),
     "hello.pdf": (
         b"<< /Length 44 >>",
         HELLO,
@@ -163,6 +177,19 @@ class ReferenceTests(unittest.TestCase):
         self.assertIsInstance(ref, IndirectObject)
         self.assertEqual((ref.idnum, ref.generation), (9, 2))
         self.assertIsInstance(nested.raw_get("/X"), NullObject)
+
+    def test_object_stream_members(self):
+        reader = PdfReader(PDFS / "hello-objects.pdf", strict=True)
+        self.assertEqual(reader.xref_objStm, {7: (6, 1), 8: (6, 0)})
+        stream = reader.get_object(6)
+        self.assertEqual((stream["/Type"], stream["/N"], stream["/First"]), ("/ObjStm", 2, 8))
+        self.assertEqual(stream.get_data(), rb"8 0 7 8 (Blood) <</Title(A\053B)/Subject 8 0 R>>")
+        info = reader.trailer["/Info"]
+        self.assertEqual(info.indirect_reference.idnum, 7)
+        self.assertEqual(info["/Title"].original_bytes, b"A+B")
+        subject = info.raw_get("/Subject")
+        self.assertEqual((subject.idnum, subject.generation), (8, 0))
+        self.assertEqual(subject.get_object().original_bytes, b"Blood")
 
     def test_xref_stream_rows(self):
         # Feed independent section fragments to pypdf's binary xref reader.
@@ -270,6 +297,25 @@ class ReferenceTests(unittest.TestCase):
             stream = read_object(BytesIO(source), SimpleNamespace(strict=True))
             self.assertEqual(stream.get_data(), drawing)
 
+    def test_png_prediction(self):
+        case = next(c for c in CASES if c["id"] == "png-up")
+        encoded = case["encoded"].encode("ascii")
+        self.assertEqual(encoded, rb"Gar8!<\RCl<FB9F?t/oW!!!M7!^$~>")
+        self.assertEqual(zlib.decompress(base64.a85decode(encoded[:-2])),
+                         bytes.fromhex("02 33 20 34 20 6d 20 02 02 00 02 00 ff 00"))
+        for filters, data, expected in [
+            (b"[/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 12 /Columns 6>>]",
+             encoded, case["stream"].encode("ascii")),
+            (b"/FlateDecode /DecodeParms <</Predictor 12 /Columns 5>>",
+             bytes.fromhex("789c63626060f8ff9f8991418b91918981f13a0303001f5c030a"),
+             bytes.fromhex("00 0000 ffff 01 002a 0000 01 0101 0000")),
+            (b"/FlateDecode /DecodeParms <</Predictor 10 /Columns 3>>",
+             bytes.fromhex("789c6360646266fcffff3f1313330b332b1b3b0b072717002b9a0344"),
+             bytes.fromhex("010203 fffefd 010101 05090c 0d1620")),
+        ]:
+            source = b"<</Length %d /Filter " % len(data) + filters + b">>\nstream\n" + data + b"\nendstream"
+            self.assertEqual(read_object(BytesIO(source), SimpleNamespace(strict=True)).get_data(), expected)
+
     def test_ascii85(self):
         example = next(c for c in CASES if c["id"] == "ascii85")
         encoded = example["encoded"].encode("ascii")
@@ -278,6 +324,55 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(ASCII85Decode.decode(b"z87cURD Z~>"), bytes(4) + b"Hello")
         compressed = base64.a85decode(b"Gar8O?srce^s9_(!!aJEM?")
         self.assertEqual(zlib.decompress(compressed), bytes.fromhex("00000000ff80070003"))
+
+    def test_simple_runs(self):
+        # Synthetic single-byte tables. pypdf decodes names and strings.
+        tables = {"/F1": {65: "α", 33: "fi", 0: " "}, "/G": {33: "★"}}
+        pieces = []
+        for op, args in instructions(REQUIRED_CASES["simple-runs"][1]):
+            if op == "Tf":
+                table = tables[args[0]]
+            elif op in ("TJ", "Tj"):
+                for item in args[0] if op == "TJ" else args:
+                    if isinstance(item, dict):
+                        pieces.extend([table[b] for b in bytes.fromhex(item["bytes"])] or [""])
+                    else:
+                        pieces.append(item)
+        self.assertEqual(pieces, ["α", "fi", -2.5, "", " ", "★"])
+
+    def test_winansi_price(self):
+        ops = instructions(REQUIRED_CASES["winansi-price"][1])
+        codes = bytes.fromhex(ops[2][1][0]["bytes"])
+        # Here only 7F differs from CP1252. Preserve D.2 note 6's nonbreaking space.
+        self.assertEqual(codes.decode("cp1252").replace("\x7f", "•"), "“Café” • 5\u00a0€")
+
+    def test_inherited_font_map(self):
+        pdf = (PDFS / "mapped.pdf").read_bytes()
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertNotIn("/Resources", reader.get_object(3))
+        page = reader.pages[0]
+        fonts = page["/Resources"]["/Font"]
+        self.assertEqual(fonts.indirect_reference.idnum, 6)
+        self.assertEqual(fonts.raw_get("/F1"), fonts.raw_get("/Alias"))
+        self.assertNotIn("/ToUnicode", fonts["/Bare"])
+        stream = fonts["/F1"]["/ToUnicode"]
+        self.assertEqual((stream.indirect_reference.idnum, stream["/Filter"]), (7, "/FlateDecode"))
+        data = stream.get_data()
+        self.assertEqual(data, zlib.decompress(pdf[555:778]))
+        self.assertEqual(len(data), 331)
+        self.assertIn(b"<21> <00660069>", data)
+        self.assertEqual(page.extract_text(), "fi")
+
+    def test_same_content_different_resources(self):
+        pdf = ((PDFS / "mapped.pdf").read_bytes()
+               + (ROOT / "tests/specification/font_pages.txt").read_bytes()
+               + b"xref\n2 1\n0000001019 00000 n \n8 3\n0000001134 00000 n \n0000001214 00000 n \n0000001324 00000 n \n"
+                 b"trailer\n<< /Size 11 /Root 1 0 R /Prev 796 >>\nstartxref\n1479\n%%EOF\n")
+        self.assertEqual(sha256(pdf).hexdigest(),
+                         "2394030dc694bec678962db10e6d678b088aa2547a7fc146ce47639f934eb285")
+        pages = PdfReader(BytesIO(pdf), strict=True).pages
+        self.assertEqual([page.raw_get("/Contents").idnum for page in pages], [5, 5])
+        self.assertEqual([page.extract_text() for page in pages], ["fi", "λ"])
 
     def test_font_switch(self):
         # Hand-supplied code boundaries and UTF-16BE destinations (§9.10.3).
@@ -347,7 +442,7 @@ class ReferenceTests(unittest.TestCase):
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
         header = b"5 0 obj\n" + dictionary + b"\nstream\n"
-        offset = 112 if name == "hello-packed.pdf" else 347
+        offset = {"mapped.pdf": 323, "hello-packed.pdf": 112}.get(name, 347)
         start = offset + len(header)
         self.assertEqual(pdf[offset:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
@@ -356,7 +451,10 @@ class ReferenceTests(unittest.TestCase):
 
     def check_pdf_inventory(self, cases, filenames):
         links = [(case["id"], name) for case in cases for name in case.get("pdfs", [])]
-        self.assertCountEqual(links, [("hello", name) for name in REQUIRED_PDFS])
+        self.assertCountEqual(links, [
+            ("mapped", "mapped.pdf"), ("hello", "hello.pdf"), ("hello", "hello-flate.pdf"),
+            ("hello", "hello-xref.pdf"), ("hello", "hello-objects.pdf"), ("hello", "hello-packed.pdf"),
+        ])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
 
     def test_packed_catalog_and_page(self):
@@ -414,6 +512,18 @@ class ReferenceTests(unittest.TestCase):
             self.assertTrue(reader.xref_free_entry[65535][0])
             self.assertEqual(pdf.index(b"<<", offset), dictionary)
             self.assertEqual(reader.trailer["/Size"], 6)
+
+    def test_classic_trailer_separators(self):
+        # Section-only example. No catalog or page lookup is needed.
+        for gap in (b"", b"\n", b"\r\n", b"\r", b"\x00\t\x0c ", b"% hidden trailer<<>>\n"):
+            pdf = (b"%PDF-1.7\nxref\n0 1\n0000000000 65535 f \n" + gap +
+                   b"trailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n")
+            reader = PdfReader(BytesIO(pdf), strict=True)
+            self.assertEqual(reader._startxref, 9)
+            self.assertEqual(reader.xref_free_entry, {65535: {0: True}})
+            self.assertEqual(reader.trailer["/Size"], 1)
+            self.assertEqual(pdf.rindex(b"<<"), 46 + len(gap))
+            self.assertEqual(pdf.index(b"startxref"), 60 + len(gap))
 
     def test_reordered_increment(self):
         # §7.5.6. The new catalog supersedes object 1. pypdf follows /Prev
@@ -481,14 +591,14 @@ class ReferenceTests(unittest.TestCase):
 
     def test_complete_files(self):
         self.check_pdf_inventory(CASES, [pdf.name for pdf in PDFS.glob("*.pdf")])
-        hello = next(case for case in CASES if case["id"] == "hello")
         for name in REQUIRED_PDFS:
+            case = next(c for c in CASES if name in c.get("pdfs", []))
             with self.subTest(pdf=name):
                 pdf = (PDFS / name).read_bytes()
                 self.check_pdf(name, pdf)
                 data = page_bytes(BytesIO(pdf))
-                self.assertEqual(data, hello["stream"].encode("latin-1"))
-                self.check_answer(hello, instructions(data))
+                self.assertEqual(data, case["stream"].encode("latin-1"))
+                self.check_answer(case, instructions(data))
 
     def test_rejects_missing_pdf_even_if_link_removed(self):
         plain_only = ["hello.pdf"]

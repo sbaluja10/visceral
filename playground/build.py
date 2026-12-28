@@ -73,13 +73,10 @@ def samples():
     stream = pdf[379:423]
     if stream != inputs["hello"] or len(pdf) != 624:
         raise ValueError("Review hello.pdf, its page preview and the walkthrough together")
-    # Fixed string spans for the second lesson. Only the input goes into
-    # the page. Blood supplies every output scalar and source range.
-    font_stream = inputs["font-switch"]
-    codes = bytes.fromhex((font_stream[17:21] + font_stream[29:34]).decode("ascii")) + font_stream[52:53]
     return {
-        "fontStream": encode(font_stream),
-        "fontCodes": encode(codes),
+        "fontStream": encode(inputs["font-switch"]),
+        "simpleRuns": encode(inputs["simple-runs"]),
+        "winansi": encode(inputs["winansi-price"]),
         "hello": encode(stream),
         "escapedFont": encode(inputs["escaped-font-name"]),
         "tj": encode(inputs["mixed-text-array"]),
@@ -89,6 +86,7 @@ def samples():
         "signed": encode(inputs["signed-and-decimal-numbers"]),
         "ascii85": encode(next(c["encoded"] for c in cases if c["id"] == "ascii85").encode("ascii")),
         "chain": encode(next(c["encoded"] for c in cases if c["id"] == "filter-chain").encode("ascii")),
+        "png": encode(next(c["encoded"] for c in cases if c["id"] == "png-up").encode("ascii")),
         "tounicode": encode(inputs["tounicode"]),
         "matrices": encode(inputs["saved-matrices"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
@@ -98,9 +96,12 @@ def samples():
         "objects": encode(b"<</Parts[4 9 2 R<</Flag true>>]>>"),
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
+        "xrefGap": encode(b"%PDF-1.7\nxref\n0 1\n0000000000 65535 f \n\n"
+                          b"trailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n"),
         "flate": encode((ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()),
         "packedFile": encode((ROOT / "fixtures/synthetic/hello-packed.pdf").read_bytes()),
         "xrefFile": encode((ROOT / "fixtures/synthetic/hello-xref.pdf").read_bytes()),
+        "objectFile": encode((ROOT / "fixtures/synthetic/hello-objects.pdf").read_bytes()),
         "pageTree": encode((ROOT / "tests/specification/page_tree.txt").read_bytes()),
     }
 
@@ -114,9 +115,12 @@ def main():
         "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
         "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
+        "WINANSI": (HERE / "winansi.js").read_text(encoding="utf-8"),
         "CMAP": (HERE / "tounicode.js").read_text(encoding="utf-8"),
         "XREF_STREAMS": (HERE / "xref_streams.js").read_text(encoding="utf-8"),
+        "OBJECT_STREAMS": (HERE / "object_streams.js").read_text(encoding="utf-8"),
         "PAGE_TREE": (HERE / "page_tree.js").read_text(encoding="utf-8"),
+        "RUNS": (HERE / "runs.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
         "RACE": (HERE / "race.js").read_text(encoding="utf-8"),
         "WASM": encode(wasm),

@@ -51,11 +51,21 @@ test "independent graph traversal" {
             { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
         export_graph<CatalogModel, CatalogState, CatalogAction>("page-objects", CatalogModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<PageTextModel, PageTransaction, ReadText>("page-text", PageTextModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<FileModel, FileState, SelectAction>("file-reader", FileModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<ObjectStreams, MemberState, MemberAction>("object-streams", ObjectStreams {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<XrefStreams, XrefStreamState, XrefStreamAction>("xref-streams", XrefStreams {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<WinAnsi, WinState, WinAction>("winansi", WinAnsi {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Extraction, Transaction, TextAction>("extraction", Extraction {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<RunModel, RunState, RunAction>("text-runs", RunModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},
             { s => s is .Complete | .Rejected },
@@ -69,6 +79,8 @@ test "independent graph traversal" {
             { s => (s.now.mode is .Closed | .TooDeep | .Truncated) && s.event is .None },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
             { s => LiteralState { now: s.now } })?
+        export_graph<PngRows, PngState, PngAction>("png", PngRows {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Chains, ChainState, ChainAction>("filter-chains", Chains {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Ascii85, GroupState, GroupAction>("ascii85", Ascii85 {},
@@ -80,6 +92,8 @@ test "independent graph traversal" {
             { a => if a == .Release { "release" } else { "step" } },
             { s => if s is .Observed(_, value) { CMapState.Done(value) } else { CMapState.Ready } })?
         export_graph<PackedModel, PackedState, PackedAction>("packed-lookup", PackedModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<PageFonts, FontState, FontAction>("page-fonts", PageFonts {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<IndexedStreams, LoadState, LoadAction>("indexed-streams", IndexedStreams {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?

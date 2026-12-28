@@ -1,0 +1,182 @@
+namespace visceral.fonts
+
+pub struct Limits {
+    pub load: visceral.resolver.LoadLimits = .{ window: 8388608 },
+    pub encoded: u64 = 4194304,
+    pub decode: visceral.filters.Limits = .{ filters: 8, intermediate: 4194304, output: 4194304 },
+    pub fonts: u64 = 1024,
+    pub total_decoded: u64 = 16777216,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    Undefined(visceral.resolver.Missing), Load(visceral.resolver.LoadError),
+    MissingFont, Malformed, Unsupported, FontLimit, EncodedLimit,
+    Filter(visceral.filters.Error), CMap(visceral.tounicode.Error), SimpleCodespace,
+}
+
+/// Direct fonts share an owner. The opening offset distinguishes them
+/// in file bytes or, for compressed members, decoded object stream bytes.
+/// An indirect font uses the terminal object's identity.
+@derive(Copy, Eq, Hash, Show)
+pub struct Identity { pub owner: visceral.resolver.Reference, pub start: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct Info {
+    pub identity: Identity,
+    pub composite: bool,
+    pub to_unicode: Option<visceral.resolver.Reference>,
+}
+
+priv struct Font { info: Info, map: Option<visceral.tounicode.CMap> }
+
+/// Keep one table per immutable document revision. IDs are one-based.
+pub struct Fonts {
+    priv limits: Limits = .{},
+    priv ids: Map<Identity, u64> = Map.new<Identity, u64>(),
+    priv entries: Vec<Font> = [],
+    priv decoded: u64 = 0,
+}
+
+pub fn Fonts.new(move limits: Limits) -> Fonts { Fonts { limits } }
+
+pub fn Fonts.info(fonts: Fonts, id: u64) -> Option<Info> {
+    if id == 0 || id > fonts.entries.len() { return .None }
+    .Some(fonts.entries[id - 1].info)
+}
+
+impl visceral.extraction.FontMap for Fonts {
+    fn lookup(fonts: Self, font: u64, code: [u8]) -> visceral.extraction.Mapping {
+        if font == 0 || font > fonts.entries.len() { return .MissingMap }
+        let .Some(map) = fonts.entries[font - 1].map else { return .MissingMap }
+        let result = visceral.tounicode.lookup(map, code)
+        match move result {
+            .OutsideCodespace => .OutsideCodespace,
+            .Unmapped => .Unmapped,
+            .Mapped { scalars, .. } => .Mapped(scalars),
+        }
+    }
+}
+
+priv struct Object { id: visceral.resolver.Reference, tree: visceral.resolver.Loaded, at: u64 = 0 }
+
+priv fn fetch<I: visceral.resolver.Index>(file: [u8], index: I, id: visceral.resolver.Reference,
+        limits: Limits) -> Object fails { Error } {
+    let result = try visceral.resolver.follow(file, index, id, limits.load)
+    match move result {
+        .Err(e) => fail .Load(e),
+        .Ok(.Null(reason)) => fail .Undefined(reason),
+        .Ok(.Found { id: actual, value, .. }) => Object { id: actual, tree: move value },
+    }
+}
+
+priv fn Object.entry(obj: Object, key: [u8]) -> Option<u64> {
+    visceral.objects.lookup(obj.tree.nodes, obj.tree.bytes, obj.at, key)
+}
+
+priv fn reference(value: visceral.objects.Value) -> visceral.resolver.Reference fails { Error } {
+    let .Reference { object, generation } = value else { fail .Malformed }
+    .{ object: object.to_u64(), generation: generation.to_u64() }
+}
+
+priv fn dictionary(obj: Object) fails { Error } {
+    if obj.tree.stream.is_some() || obj.tree.nodes[obj.at].value != .Dictionary { fail .Malformed }
+}
+
+@derive(Copy, Eq)
+priv enum Name { Font, Simple, Composite, Other }
+
+priv fn classify(tree: visceral.resolver.Loaded, at: u64) -> Name fails { Error } {
+    let .Bytes(.Name, span) = tree.nodes[at].value else { fail .Malformed }
+    let name = tree.bytes[span.start..span.end]
+    if std.bytes.eq(name, "Font") { return .Font }
+    if std.bytes.eq(name, "Type0") { return .Composite }
+    if std.bytes.eq(name, "Type1") || std.bytes.eq(name, "MMType1") ||
+       std.bytes.eq(name, "TrueType") || std.bytes.eq(name, "Type3") { return .Simple }
+    .Other
+}
+
+priv fn field_name<I: visceral.resolver.Index>(file: [u8], index: I, font: Object,
+        limits: Limits, key: [u8]) -> Name fails { Error } {
+    let .Some(at) = font.entry(key) else { fail .Malformed }
+    let value = font.tree.nodes[at].value
+    if value is .Reference { .. } {
+        let obj = fetch(file, index, reference(value)?, limits)?
+        return classify(obj.tree, 0)?
+    }
+    classify(font.tree, at)?
+}
+
+priv fn read_map(file: [u8], obj: Object, fonts: Fonts, composite: bool)
+        -> visceral.tounicode.CMap fails { Error } {
+    let .Some(span) = obj.tree.stream else { fail .Malformed }
+    if obj.entry("F").is_some() || obj.entry("UseCMap").is_some() { fail .Unsupported }
+    if span.length() > fonts.limits.encoded { fail .EncodedLimit }
+    let budget = fonts.limits.decode
+    budget.output = std.num.min(budget.output, fonts.limits.total_decoded - fonts.decoded)
+    let data = match try visceral.filters.decode(file[span.start..span.end], obj.tree.nodes, obj.tree.bytes,
+                        obj.entry("Filter"), obj.entry("DecodeParms"), budget) {
+        .Err(e) => fail .Filter(e),
+        .Ok(bytes) => move bytes,
+    }
+    let map = match try visceral.tounicode.read(data) {
+        .Err(e) => fail .CMap(e),
+        .Ok(parsed) => move parsed,
+    }
+    if !composite && !map.single_byte() { fail .SimpleCodespace }
+    move map
+}
+
+/// §§7.7.3, 7.8.3, 9.3.1 and 9.10.2–3. Supply page.resources and the
+/// decoded Tf name without a slash. Only commit a font after full validation.
+/// Complete code boundaries still come from the caller's font encoding.
+pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
+        resources: visceral.pages.Located<visceral.pages.Resource>, name: [u8], mut fonts: Fonts)
+        -> u64 fails { Error } {
+    let owner = match resources.value { .Inline => resources.owner, .Dictionary(id) => id }
+    let obj = fetch(file, index, owner.reference(), fonts.limits)?
+    dictionary(obj)?
+    if resources.value == .Inline {
+        let .Some(at) = obj.entry("Resources") else { fail .Malformed }
+        obj.at = at
+        dictionary(obj)?
+    }
+    // At most two dictionary edges after /Resources. Check both ancestors
+    // across calls in addition to follow's own alias and /Length path.
+    let root = obj.id
+    for category in [true, false] {
+        let key: [u8] = if category { b"Font" } else { name }
+        let .Some(at) = obj.entry(key) else { fail .MissingFont }
+        let value = obj.tree.nodes[at].value
+        if value is .Reference { .. } {
+            let next = fetch(file, index, reference(value)?, fonts.limits)?
+            if next.tree.nodes[0].value == .Null { fail .MissingFont }
+            if next.id == obj.id || next.id == root { fail .Load(.Cycle) }
+            obj = move next
+        } else { obj.at = at }
+        dictionary(obj)?
+    }
+    let identity = Identity { owner: obj.id, start: obj.tree.nodes[obj.at].source.start }
+    if fonts.ids.lookup(identity) is .Some(id) { return id }
+    if fonts.entries.len() >= fonts.limits.fonts { fail .FontLimit }
+    if field_name(file, index, obj, fonts.limits, "Type")? != .Font { fail .Malformed }
+    let composite = match field_name(file, index, obj, fonts.limits, "Subtype")? {
+        .Composite => true, .Simple => false, _ => fail .Unsupported,
+    }
+    let info = Info { identity, composite, to_unicode: .None }
+    let map: Option<visceral.tounicode.CMap> = .None
+    if obj.entry("ToUnicode") is .Some(at) {
+        let target = reference(obj.tree.nodes[at].value)?
+        let stream = fetch(file, index, target, fonts.limits)?
+        if stream.tree.nodes[0].value != .Null {
+            let parsed = read_map(file, stream, fonts, composite)?
+            info.to_unicode = .Some(stream.id)
+            fonts.decoded = fonts.decoded + parsed.end
+            map = .Some(move parsed)
+        }
+    }
+    fonts.entries.push(.{ info, map: move map })
+    let id = fonts.entries.len()
+    fonts.ids.insert(identity, id)
+    id
+}

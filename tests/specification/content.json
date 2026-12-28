@@ -48,6 +48,16 @@
     "expect": [["m", [123, 43445]], ["l", [17, -98]], ["c", [0, 34.5, -3.62, 123.6, 4.0, -0.002]], ["n", []], ["w", [0.0]]]
   },
   {
+    "id": "page-text",
+    "clause": "9.10.2",
+    "stream": "q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q",
+    "expect": [
+      ["q", []], ["BT", []], ["Tf", ["/Z", 12]], ["Tj", [{"bytes": "212280"}]],
+      ["Tf", ["/A", 10]], ["TJ", [[{"bytes": "80"}, -12, {"bytes": "e9"}]]],
+      ["Tf", ["/Z", 7]], ["Tj", [{"bytes": "21"}]], ["ET", []], ["Q", []]
+    ]
+  },
+  {
     "id": "operator-in-string",
     "clause": "7.3.4.2",
     "stream": "(ET) Tj",
@@ -90,6 +100,29 @@
     "expect": [["Tf", ["/F1", 18]]]
   },
   {
+    "id": "simple-runs",
+    "clause": "9.4.3",
+    "stream": "BT /F#31 10 Tf [(A\\041) -2.5 <> <00>] TJ /G 9 Tf (!) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F1", 10]],
+      ["TJ", [[{"bytes": "4121"}, -2.5, {"bytes": ""}, {"bytes": "00"}]]],
+      ["Tf", ["/G", 9]], ["Tj", [{"bytes": "21"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "winansi-price",
+    "clause": "9.10.2",
+    "stream": "BT /F1 12 Tf <93436166E994207F2035A080> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F1", 12]], ["Tj", [{"bytes": "93436166e994207f2035a080"}]], ["ET", []]]
+  },
+  {
+    "id": "mapped",
+    "clause": "9.10.3",
+    "stream": "BT /F#31 12 Tf <21> Tj ET",
+    "pdfs": ["mapped.pdf"],
+    "expect": [["BT", []], ["Tf", ["/F1", 12]], ["Tj", [{"bytes": "21"}]], ["ET", []]]
+  },
+  {
     "id": "font-switch",
     "clause": "9.4.3",
     "stream": "BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET",
@@ -121,6 +154,13 @@
     "encoded": "GapQj0N#nk#R184M?/M~>",
     "stream": "3 4 m S",
     "expect": [["m", [3, 4]], ["S", []]]
+  },
+  {
+    "id": "png-up",
+    "clause": "7.4.4.4",
+    "encoded": "Gar8!<\\RCl<FB9F?t/oW!!!M7!^$~>",
+    "stream": "3 4 m 5 6 l ",
+    "expect": [["m", [3, 4]], ["l", [5, 6]]]
   },
   {
     "id": "dictionary-operand",
@@ -192,7 +232,7 @@
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",
-    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-packed.pdf"],
+    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf"],
     "expect": [
       ["BT", []],
       ["Tf", ["/F1", 18]],

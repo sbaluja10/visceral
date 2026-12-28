@@ -1,0 +1,91 @@
+# Page fonts and embedded ToUnicode maps
+
+ISO 32000-1 §§7.7.3, 7.8.3 and 9.3.1 give a `Tf` name meaning in a resource
+dictionary. In [the synthetic PDF](../fixtures/synthetic/mapped.pdf),
+`BT /F#31 12 Tf <21> Tj ET` selects `F1` and shows byte `21`. The page inherits
+an inline dictionary from `2 0 R`. Its `/Font 6 0 R` entry leads to font
+`4 0 R` and `/ToUnicode 7 0 R`. Blood inflates the 223 bytes at [555,778)
+and reads all 331 decoded bytes. The destination `00660069` gives two Unicode
+scalars, `fi`, under §§9.10.2–3. The content stream occupies [355,380) in the
+file. The spelling `<21>` occupies [15,19) within the decoded content.
+
+## Using the provider
+
+Create one [table](../src/page_fonts.blood) per immutable document revision.
+Pass that revision's file bytes, [index](indexed-objects.md), the
+[page descriptor](page-tree.md#from-a-catalog)'s resources and the decoded
+name bytes from the `Tf` instruction, without a slash. Names can contain
+non-UTF-8 bytes. Keep the selected ID with the text state.
+
+```blood
+let fonts = visceral.fonts.Fonts.new(.{})
+let font = visceral.fonts.resolve(file, index, page.resources, name, mut fonts)?
+let pieces: Vec<visceral.extraction.Piece> = [
+    .{ page: page.id.number, object: 0, run: 0, font, source: .{ start: 15, end: 19 },
+       item: .Code(.{ start: 0, end: 1 }) },
+]
+let text = visceral.extraction.extract(b"!", pieces, fonts, .{ pieces: 1, scalars: 2 })?
+```
+
+Reuse the table across pages and keep the same file and index throughout.
+For inline resources the provider reloads the defining owner. For an indirect
+resource dictionary it starts at the resolved dictionary itself. It looks up
+only the selected name in that context. Both `/Font` and its entries may
+be direct or indirect. Aliases of a font share one ID. `fonts.info(id)`
+returns the terminal object number and generation containing the font,
+the dictionary's opening offset, whether it is composite and the
+optional terminal ToUnicode stream reference. The offset distinguishes
+several direct fonts in one object. It addresses the original file for a
+physical owner and the decoded object stream for a [compressed owner](indexed-objects.md#compressed-members).
+IDs are one-based and local to the table.
+
+Supply the exact bytes of each complete character code to
+[extraction](specification.md#unicode-extraction). A missing or null
+`/ToUnicode` yields `MissingMap`, as does an unknown provider ID. An existing
+map distinguishes `Unmapped` from `OutsideCodespace`. All three emit no text.
+This provider implements the embedded map step only. The caller still owns
+code boundaries, text and graphics state, run order and layout. No encoding,
+glyph or whitespace fallback is applied.
+
+## Bounds and errors
+
+Each selection makes at most six [follow calls](indexed-objects.md), one each
+for the initial object, font category, font, type, subtype and map. Each has
+its own alias and length budget (64 lookups by default), 8 MiB read window per
+indexed object, 65,536 nodes and 1 MiB of name and string bytes per tree.
+A repeated dictionary on the selection path or a cycle within a chain fails.
+The caller bounds the number of selections and work inside its index.
+
+The default `visceral.fonts.Limits` permits 1,024 distinct fonts, 4 MiB per
+encoded map, eight [filters](specification.md#filter-chains), 4 MiB per
+intermediate or decoded result and 16 MiB of decoded source across retained
+maps. The remaining total limits output before inflation. The
+[CMap reader](specification.md#tounicode-cmaps) imposes its own additional caps.
+The table retains parsed maps. Rebinding the same font rechecks the dictionary
+path and reuses its map. Different font dictionaries count separately even
+when they reference the same stream.
+
+The provider requires `/Type /Font` and a Type0, Type1, MMType1, TrueType or
+Type3 subtype. It checks one-byte codespaces for simple fonts. It does not
+validate glyph programs, metrics, descendant fonts or compatibility with a
+composite encoding. Use an unencrypted file. External streams and `/UseCMap`
+are unsupported. Indirect `/F` and `/UseCMap` entries are rejected without
+following their targets, even if a target is null. Indirect filter declarations
+fail as unresolved. A missing or null name entry or font category gives
+`MissingFont`, including when the null value is indirect. As a strict diagnostic,
+an explicit dangling, free or stale reference on this path gives `Undefined`,
+including for a supplied map reference. Wrong types, malformed streams,
+unsupported forms and exhausted limits return errors without publishing a
+font or charging decoded bytes. No file cursor changes.
+
+## Evidence
+
+The PDF, [incremental objects](../tests/specification/font_pages.txt), lesson,
+benchmark and test fragments are original synthetic examples redistributable
+with Visceral. [Blood](../tests/specification/page_fonts_tests.blood) and
+[pypdf](../tests/differential/reference.py) also check a two-page update.
+Both pages share object 5. The second page overrides the resources with
+`9 0 R`, so the same code under `/F1` yields λ. The combined text is `fiλ`.
+[Generated cases](../tests/fuzz/page_fonts_tests.blood) vary names,
+generations, destinations and budgets. The [finite proof](../tests/verification/README.md#page-font-refinement)
+checks a smaller pair of contexts.

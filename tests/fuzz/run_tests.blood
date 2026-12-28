@@ -1,0 +1,46 @@
+namespace visceral.runs
+
+// Vary the stack depth, select a different page-local font at each
+// level, then unwind. Every show has a random code, a gap and an empty
+// string. Expected IDs follow the original selections in reverse.
+test "text runs unwind generated selections and binary codes" (seed: u64, mut tape: std.Tape) {
+    let page = tape.pick(10000)
+    let depth = tape.pick(33)
+    let input = std.bytes.Bytes.new()
+    let ids: Vec<u64> = []
+    for i in 0u64..=depth {
+        if i > 0 { input.push_str("q ") }
+        let id = tape.pick(3)
+        ids.push(id)
+        input.push_str(if id == 0 { "/A" } else if id == 1 { "/A#42" } else { "/#FF" })
+        input.push_str(" 8 Tf ")
+    }
+    let digits = b"0123456789abcdef"
+    let bytes: Vec<u8> = []
+    for i in 0u64..=depth {
+        if i > 0 { input.push_str("Q ") }
+        let n = tape.pick(256)
+        bytes.push(n.to_u8())
+        input.push_str("BT [<")
+        input.push_byte(digits[n / 16])
+        input.push_byte(digits[n % 16])
+        input.push_str("> -1 ()] TJ ET ")
+    }
+    let fonts = [simple(b"A", 0), simple(b"AB", 1), simple(b"\xff", 2)]
+    let ops = typed(input)?
+    let count = bytes.len()
+    let limit = Limits { source: input.len(), bindings: 3, bytes: count, pieces: 3 * count }
+    let out = assemble(page, input, ops, fonts, limit)?
+    assert out.bytes == bytes && out.objects == count && out.runs == count && out.pieces.len() == 3 * count
+    for i in 0u64..count {
+        for p in out.pieces[3 * i..3 * i + 3] {
+            assert p.page == page && p.object == i && p.run == i && p.font == ids[depth - i]
+        }
+        assert out.pieces[3 * i].item == .Code(.{ start: i, end: i + 1 })
+        assert out.pieces[3 * i + 1].item == .Adjustment(.Integer(-1))
+        assert out.pieces[3 * i + 2].item == .EmptyString
+    }
+    limit.pieces = tape.pick(3 * count)
+    let short = try assemble(page, input, ops, fonts, limit)
+    assert short == .Err(.{ at: 2 * depth + 2 + 4 * (limit.pieces / 3), reason: .PieceLimit })
+}

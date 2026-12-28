@@ -70,3 +70,18 @@ test "packed page dependencies propagate the exact failure" {
         assert (try visceral.reader.open(move file, .{})) is .Err(.Object(_, .ObjectStream(.Index)))
     }
 }
+
+test "packed page text resolves fonts through the compressed resource owner" {
+    provide { std.sys.Host } {
+        for name in ["hello-packed", "hello-objects"] {
+            let file = std.sys.Fs.read("fixtures/synthetic/$name.pdf")?
+            let reader = visceral.reader.open(move file, .{})?
+            let page = visceral.page_text.extract(reader, 0, .{})?
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert std.bytes.eq(out.codes, "Hello, Blood!")
+            assert out.text.scalars == [72u32,101,108,108,111,44,32,66,108,111,111,100,33]
+            assert out.fonts.len() == 1 && out.fonts[0].mapping == .WinAnsi
+            assert out.fonts[0].info.identity.owner == .{ object: 4, generation: 0 }
+        }
+    }
+}
