@@ -1,4 +1,9 @@
 name: CI
+# Actions indexes pull_request runs by head SHA. Record the actual checkout and comparison base too.
+run-name: >-
+  ${{ github.event_name == 'pull_request' &&
+      format('PR #{0} merge {1} on {2}', github.event.pull_request.number, github.sha, github.event.pull_request.base.sha)
+      || '' }}
 on:
   push:
     branches: [main]

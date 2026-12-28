@@ -18,16 +18,34 @@ withdraw it. A new head requires a new review and submission.
 
 The [Actions concurrency group](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 runs one entry at a time with up to 100 pending entries in order of arrival at the group.
-Each entry checks GitHub's temporary merge commit and both parents against the current
-base and the reviewed head. Eight jobs run in parallel on the exact merge commit with
-read-only access. The existing required **Blood tests** check fails if any dependency
-fails, stops or skips. **Reference examples** and **Formal verification** remain separate
-required checks. The queue uses the trusted workflow definition from the dispatch revision.
-Requeue pending changes if the CI workflow itself changes.
+Each entry reads `refs/pull/NUMBER/merge` and verifies that its two parents are the
+current `main` and the reviewed head, in that order.
 
-The final job uses only the controller from `main`. It checks the PR, base, parents and
-tree again, then asks GitHub to merge the exact reviewed head. A failure releases the
-queue for the next entry. Fix any conflict or failed check before resubmission.
+| What the queue finds | What happens |
+| --- | --- |
+| Matching PR run with all nine jobs green | Recheck the run ID, attempt and jobs immediately before merge. Skip duplicate validation. |
+| New merge commit, no matching run, or a PR that edits `ci.yml` | Run the trusted eight jobs and their aggregate on the proposed merge. |
+| Matching run pending, failed, cancelled or missing a job | Stop. Finish or fix the PR checks before resubmitting. |
+| Reviewed head or preview changes during validation | Stop. Check the new revision and resubmit. |
+
+Actions indexes PR runs by head SHA. The CI run title also records the PR number,
+tested merge SHA and comparison base. The queue checks the workflow file against
+`main` before trusting that title and selects the newest matching run from this
+repository's PR workflow. If `ci.yml` changed on `main` since dispatch, resubmit
+from current `main`. Keep `CI_JOBS` in [the controller](merge_queue.py) in sync with
+the workflow when renaming or adding jobs. **Blood tests** still requires all eight
+jobs to succeed. **Reference examples** and **Formal verification** remain separate
+required checks.
+
+The final job uses only the controller from `main`. It checks the PR, stack, base,
+parents and tree again, then asks GitHub to merge the exact reviewed head.
+For a [stack](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests-apis-and-webhooks#merge-api),
+submit only the bottom PR. GitHub's asynchronous endpoint also merges any open PRs
+below the target, so the queue rejects higher positions. Wait for GitHub to update
+the next PR and check its head again before submitting it separately. If a merge
+request times out or another is already pending, check the PR in GitHub before
+retrying. Only a confirmed merge starts coverage.
+
 This Actions queue is opt-in. Avoid direct merges during a run. The merge API
 can require a head SHA but cannot lock the base SHA. The controller verifies the
 actual parents and tree after merging and signals a failure on any discrepancy.
