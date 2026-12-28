@@ -5,7 +5,7 @@ Files stay in browser memory. There is no upload endpoint or analytics.
 
 ## Build offline HTML
 
-Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes five sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
+Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes six sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
 
 The build needs Python 3.12+, [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 and LLVM’s `wasm-ld`. Set `BLOOD_WASM_LD` to the linker path if necessary.
@@ -141,6 +141,16 @@ The [Wasm bridge](bridge/winansi.blood) reads the fixed string and looks up each
 nonsymbolic Type 1 font with no ToUnicode map. Each row returns one scalar and the two source
 digits that produced it. This lesson uses only the built-in fragment and supplied font metadata.
 
+## One name, two XObjects
+
+Open **How can the same name select an image or a form?** and change pages.
+The [Wasm bridge](bridge/xobjects.blood) indexes the [three-page example](../docs/xobjects.md#examples),
+walks the page tree with the [sample lookup](../tests/integration/xobject_pages.blood)
+and resolves the decoded name at [396,400). It supplies the owner, target, dimensions
+or box and the highlighted byte range. The example uses fixed ASCII name offsets,
+small references, dimensions up to 65,535 and signed 16-bit integral form coordinates.
+It leaves uploaded files and operator dispatch unchanged.
+
 ## One code, two fonts
 
 Select a piece below the walkthrough to highlight its half-open byte range in the synthetic
@@ -229,11 +239,15 @@ codes within each member string and preserves the order of strings and replaceme
 In a mixed sequence, clipping-only text keeps its own links and ordinary mapping.
 Mode 7 preserves painted Type 3 text inside the mark. Only mode 3 makes it invisible.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
+Form XObjects run in invocation order. Each **Form** source links the decoded
+bytes of that call to its encoded stream, including repeated calls. The token
+preview covers the original page contents only. Images contribute no text.
 **Text sources** links up to
 128 groups to decoded bytes, with exclusive scalar ranges. Replacement strings
 and covered codes get priority. The links stay in content order. Missing or
 unmapped codes are counted and omitted. Unsupported instructions, fonts and metadata leave the
-decoded bytes available. The text step allows 64 KiB of decoded instructions,
+decoded bytes available. The text step allows 1,024 XObject calls, 32 nested
+forms, 64 KiB of decoded instructions including repeated forms,
 64 font names and fonts, 1 MiB of aggregate decoded maps, 16,384 code bytes
 and pieces, 4,096 replacements and 32,768 scalars. The worker converts the validated scalar values
 to a browser string. It performs no PDF font decoding in JavaScript.
@@ -344,7 +358,8 @@ lookups, cross-reference locations, checksum failures, compressed objects, stale
 They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
 One session checks a tagged page with 64 stream occurrences, an opt-in compact file,
 strict rejection on re-upload and a fresh mapped page. A separate page fills all 16,384
-code slots before a final replacement.
+code slots before a final replacement. A mixed page checks the links for repeated forms,
+caller and form replacements, per-string reversal and restoration of the page font.
 Faults change the stream budget, font name, instruction offsets and a reference class at startup.
 Other faults corrupt race results after warmup, including a byte beyond the visible preview. No test requires a particular winner.
 
@@ -357,7 +372,7 @@ The default route starts the walkthrough.
 
 ## Extend it with the parser
 
-1. Keep implementation code in [src](../src/). The builder copies those sources and the [page test index](../tests/integration/page_index.blood)
+1. Keep implementation code in [src](../src/). The builder copies those sources, the [page test index](../tests/integration/page_index.blood) and the [XObject example lookup](../tests/integration/xobject_pages.blood)
    into a temporary package with [web-only exports](bridge/). This keeps browser-specific FFI out of the native package.
 2. Expose the smallest useful result with source byte offsets. Show the output in the lesson. Explain any interpretation or preview supplied by the interface.
 3. Add a small example and a [browser check](test_browser.py). For specification examples, embed just the [input bytes](../tests/specification/content.json) and keep expected answers independent. The inspector also includes a generated byte range, an extra vertical tab and the raw bytes of `hello.pdf` and `hello-flate.pdf`.

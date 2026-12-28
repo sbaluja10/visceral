@@ -119,6 +119,12 @@ once, then extracts tagged text from 64 distinct WinAnsi fonts in one inherited
 the last scalar, font ID and source range. Throughput counts the 1,083 decoded
 content bytes per selection. The font dictionary is outside that byte count.
 
+[`bench_form_text`](features/invocations.blood) opens a complete in-memory PDF,
+resolves an image and executes two calls to a form with a local font and a
+compressed child. It checks the six scalars, caller font restoration, five
+source occurrences and 116 decoded bytes. Throughput counts the encoded
+file once per iteration, including shared streams only once.
+
 [`bench_page_text`](features/page_text.blood) measures a complete in-memory file
 through selected-page Unicode. It copies and opens the two-page PDF, decodes
 the first page, resolves two inline fonts and switches back to the embedded
@@ -348,6 +354,18 @@ It excludes disk I/O, body parsing, page traversal and decoding.
 file once per load, including the 20-byte Flate payload. Timed work covers dictionary
 parsing, decoding, all three index rows, header checks, allocation and disposal.
 It checks the root address, self-entry and dictionary end. The source is built before timing.
+
+[Named XObjects](features/xobjects.blood) uses the [three-page PDF](../docs/xobjects.md#examples).
+A test compares the in-memory input byte for byte with the fixture. Both workloads
+check terminal identities, payload ranges and image or form metadata.
+
+- `bench_xobjects` resolves Tile twice on existing page descriptors and an existing
+  index. Count 480 bytes across the six indexed wrappers, excluding line feeds
+  between objects and five payload bytes skipped by framing.
+- `bench_xobject_document` counts all 998 bytes once. It copies the file into
+  the page source, builds the classic index, walks the catalog and resolves
+  Tile on all three pages. The name is supplied directly. This measures
+  opening through resource lookup without operator dispatch or rendering.
 
 ## Whole-file Wasm classification
 

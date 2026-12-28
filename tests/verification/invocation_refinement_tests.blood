@@ -1,0 +1,127 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct CallDomain {}
+
+impl verify.Model<Ready, Call> for CallDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<Call>) { call_actions(mut out) }
+    fn step(_m: Self, s: Ready, a: Call) -> Option<Ready> {
+        if a == .Idle { .None } else { .Some(s) }
+    }
+}
+
+impl verify.Named<Call> for CallDomain {
+    fn action_name(_m: Self, _a: Call) -> str { "execute-do" }
+}
+
+priv fn invocation_file(target: Target, times: u64) -> Vec<u8> {
+    let name = match target { .Image | .Unknown => "I", .Missing => "M", _ => "X" }
+    let page = "/F 9 Tf"
+    for _ in 0u64..times { page.push(" /$name Do") }
+    page.push(" BT(D)Tj ET")
+    let options = visceral.invocations.Options {}
+    if target == .Unknown { options.image = "/Subtype/PS" }
+    if target == .Nested || target == .Shadow {
+        let y: u64 = if target == .Shadow { 5 } else { 7 }
+        options.fields = "/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>/XObject<</Y $y 0 R>>>>"
+    }
+    let body = match target { .Cycle => "/X Do", .BadBody => "/G GS", _ => "/F 7 Tf BT(B)Tj ET /Y Do" }
+    visceral.invocations.build(page, body, "BT(C)Tj ET", options)
+}
+
+// Observe one complete, atomic page selection. Count only ordered, mapped
+// records whose source bytes, runs, text object and font match the show.
+priv fn observe_call(target: Target, times: u64, budget: u64) -> Option<ResultOfCall> {
+    let .Ok(reader) = try visceral.reader.open(invocation_file(target, times), .{}) else { return .None }
+    let .Ok(page) = try visceral.page_text.extract(reader, 0, .{ invocations: budget }) else { return .None }
+    if page.extraction is .Err(e) {
+        return match e {
+            .InvocationLimit(_) => .Some(.Limit),
+            .Cycle(_, id) if id.number == 6 => .Some(.Cycle),
+            .XObject(_, .Missing) => .Some(.Missing),
+            .XObject(_, .Unsupported) => .Some(.Unknown),
+            .Content(.Operator(span, .Unsupported)) => {
+                if std.bytes.eq(page.decoded.bytes[span.start..span.end], "GS") { .Some(.BadBody) } else { .None }
+            },
+            _ => .None,
+        }
+    }
+    let .Ok(out) = page.extraction else { return .None }
+    let n = out.codes.len()
+    if n == 0 || out.text.scalars.len() != n || out.text.records.len() != n { return .None }
+    let b = 0u64
+    let c = 0u64
+    for i in 0u64..n {
+        let code = out.codes[i]
+        let record = out.text.records[i]
+        let p = record.piece
+        if record.outcome != .Mapped || out.text.scalars[i] != code.to_u32() || p.run != i || p.object != i ||
+           p.source.end != p.source.start + 3 || p.source.end > page.decoded.bytes.len() ||
+           page.decoded.bytes[p.source.start + 1] != code { return .None }
+        if i == n - 1 {
+            if code != 'D' { return .None }
+            return .Some(.Text(b, c, p.font == 1))
+        }
+        if p.font != 2 { return .None }
+        if code == 'B' { b = b + 1 }
+        else if code == 'C' && i > 0 && out.codes[i - 1] == 'B' { c = c + 1 }
+        else { return .None }
+    }
+    .None
+}
+
+@derive(Copy)
+pub struct CallReader { pub output: Option<ResultOfCall> = .None, pub leak: bool = false }
+
+impl verify.Sut<Ready, Call> for CallReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { .{} }
+    fn apply(mut sut: Self, action: Call) fails { verify.Refused } {
+        let .Invoke(target, times, budget) = action else { fail verify.Refused {} }
+        sut.output = observe_call(target, times, budget)
+        if sut.leak && sut.output is .Some(.Text(b, c, _)) && b > 0 {
+            sut.output = .Some(.Text(b, c, false))
+        }
+    }
+}
+
+impl verify.Snapshot<Ready> for CallReader {
+    fn save(_sut: Self) -> Ready { .{} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_call(_s: Ready, action: Call, sut: CallReader) -> bool {
+    let .Invoke(target, times, budget) = action else { return false }
+    sut.output == .Some(calls(target, times, budget, false))
+}
+
+@tag("verification")
+test "refinement form invocation" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let spec = verify.spec<CallDomain, Ready, Call>(CallDomain {})
+        let graph = spec.try_explore(name: "invocation", deadlock: true)
+        graph.verdict.assert_proved()
+        assert graph.space.is_exhausted()
+        let sut = CallReader {}
+        let proof = spec.try_refine_out(graph.space, mut sut, .{ name: "invocation" },
+                                        { state: Ready => state }, matches_call)
+        witness("invocation", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 70
+            std.sys.Stdio.eprintln("REFINEMENT invocation states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = CallReader { leak: true }
+        let bad = spec.try_refine_out(graph.space, mut mutant, .{ name: "leak-form-font" },
+                                      { state: Ready => state }, matches_call)
+        witness("leak-form-font", bad)
+        verify.breaks("leak-form-font", bad, op: .Some("execute-do"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("leak-form-font")
+            assert steps == [Call.Invoke(.Nested, 1, 2)] && stutters.len() == 0
+        } else { assert false }
+    }
+}

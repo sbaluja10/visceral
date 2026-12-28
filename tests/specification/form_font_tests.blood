@@ -1,0 +1,38 @@
+namespace visceral.invocation_tests
+
+// §§7.8.3, 8.10, 9.3.1. The first /G lookup occurs after /Y returns.
+// It must use /X's retained /Font dictionary. All three scopes define /F.
+test "form font categories survive nested calls and charge each scoped name once" {
+    let source = "/F 9 Tf /X Do /X Do BT(H)Tj ET"
+    let outer = "/F 8 Tf BT(A)Tj ET /Y Do BT(C)Tj ET /G 7 Tf BT(D)Tj ET"
+    let inner = "/F 6 Tf BT(B)Tj ET"
+    let font = "<</Type/Font/Subtype/Type1/Encoding/WinAnsiEncoding/BaseFont"
+    let options = visceral.invocations.Options {
+        fields: "/Resources<</XObject<</Y 7 0 R>>/Font<</F$font/Helvetica>>/G$font/Courier-Oblique>>>>>>",
+        nested: "/Resources<</Font<</F$font/Times-Roman>>>>>>",
+    }
+    let reader = visceral.reader.open(visceral.invocations.build(source, outer, inner, options), .{})?
+    let exact = visceral.page_text.Limits { runs: .{ source: 174, bindings: 4, bytes: 9, pieces: 9 } }
+    let short = exact.clone()
+    short.runs.bindings = 3
+    let failed = visceral.page_text.extract_tagged(reader, 0, short)?
+    std.test.assert_eq("four scoped names", failed.extraction is .Err(.Runs(e)) && e.at == 14 && e.reason == .BindingLimit, true)
+    let offsets = [40u64, 94, 57, 76, 112, 166, 129, 148, 22]
+    let fonts = [2u64, 3, 2, 4, 2, 3, 2, 4, 1]
+    let owners = [2u64, 6, 7, 6]
+    for tagged in [true, false] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, exact)? }
+                   else { visceral.page_text.extract(reader, 0, exact)? }
+        if page.extraction is .Err(error) { dbg(error) }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert page.decoded.bytes.len() == 174 && page.decoded.sources.len() == 5
+        std.test.assert_eq("ABCDABCDH", out.text.scalars, [65u32, 66, 67, 68, 65, 66, 67, 68, 72])
+        assert out.fonts.len() == 4 && out.text.records.len() == 9
+        for i in 0u64..4 { assert out.fonts[i].info.identity.owner.object == owners[i] }
+        assert out.fonts[1].info.identity.start < out.fonts[3].info.identity.start
+        for i in 0u64..9 {
+            let piece = out.text.records[i].piece
+            assert piece.font == fonts[i] && piece.source == .{ start: offsets[i], end: offsets[i] + 3 }
+        }
+    }
+}

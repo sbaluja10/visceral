@@ -170,6 +170,8 @@ pub fn decoded(input: [u8], mut scratch: [u8]) -> Result<Vec<Instruction>, Failu
 
 /// Choose one instruction profile for the whole decoded buffer. All ranges
 /// index input. Return ordered, owned operands only after a successful EOF.
+/// Keep the operand bound outside the batch loop and append directly.
+/// The page executor uses next_instruction when it must suspend at Do.
 pub fn decoded_with_profile(input: [u8], profile: visceral.instructions.Profile,
                             mut scratch: [u8]) -> Result<Vec<Instruction>, Failure> {
     let state = visceral.instructions.State { profile }
@@ -189,6 +191,22 @@ pub fn decoded_with_profile(input: [u8], profile: visceral.instructions.Profile,
     }
     if !visceral.instructions.complete(state) { return .Err(.Incomplete(at)) }
     .Ok(out)
+}
+
+/// Consume one group, checking scope and EOF independently for each content
+/// stream. The page executor suspends this cursor while a form is active.
+pub fn next_instruction(input: [u8], mut at: u64, mut scratch: [u8], mut state: visceral.instructions.State)
+        -> Option<Instruction> fails { Failure } {
+    let limit = visceral.instructions.operand_limit(state.profile)
+    let next = try { next_group(input, mut at, mut scratch, limit)? } catch { e => fail .Syntax(e) }
+    let .Some(group) = next else {
+        if !visceral.instructions.complete(state) { fail .Incomplete(at) }
+        return .None
+    }
+    match accept(mut state, input, group) {
+        .Err(e) => fail .Operator(group.word, e),
+        .Ok(operator) => .Some(.{ operator, group }),
+    }
 }
 
 pub struct PageContent {
