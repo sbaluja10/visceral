@@ -2,16 +2,17 @@
 
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from . import inputs
+from . import diagnostics, inputs
 from .__main__ import make_report, summary
 from .controls import cases, controls
-from .runner import FAILURES, agreements, compare, compare_file, counts, describe, worker
+from .runner import FAILURES, adapter_source, agreements, compare, compare_file, counts, describe, worker
 
 
 class TextGate(unittest.TestCase):
@@ -55,7 +56,8 @@ class TextGate(unittest.TestCase):
             with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, data)):
                 return worker("worker", b"")
 
-        rejected = outcome(b"open 0 0")
+        rejected = outcome(b"malformed_index")
+        self.assertEqual(rejected["reason"], "malformed_index")
         empty = outcome(b"empty 0 0")
         self.assertEqual(compare(rejected, rejected, self.refs), "blocked")
         self.assertEqual(compare(rejected, empty, self.refs), "wrong_page_count")
@@ -98,24 +100,53 @@ class TextGate(unittest.TestCase):
         for failure in ("crash", "timeout", "protocol_error"):
             self.assertIn(compare(self.blocked, dict(status=failure), self.refs), FAILURES)
 
+    def test_worker_compares_pre_tagged_and_pre_form_readers(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "src").mkdir()
+            for paths, marked, forms in ((False, False, False), (True, False, False),
+                                         (True, True, False), (True, True, True)):
+                (source / "src/instructions.blood").write_text("PathScope" if paths else "")
+                (source / "src/page_text.blood").write_text("Marked(" * marked + "XObject(" * forms)
+                code = adapter_source(source, tagged=marked)
+                self.assertNotIn("@", code)
+                self.assertIn('.Unsupported => "unsupported_operator"', code)
+                self.assertEqual(".PathScope" in code, paths)
+                for match in (".Marked(", ".ActualText(", "extract_tagged("):
+                    self.assertEqual(match in code, marked)
+                for match in (".XObject(", ".Form(", ".Cycle(", ".DepthLimit(", ".InvocationLimit("):
+                    self.assertEqual(match in code, forms)
+
+    def test_worker_reason_vocabulary(self):
+        source = Path(__file__).with_name("adapter.blood.in").read_text()
+        labels = set(re.findall(r'"([a-z_0-9]+)"', source))
+        self.assertEqual(labels, diagnostics.STAGE.keys())
+        for reason, stage in diagnostics.STAGE.items():
+            payload = reason.encode() if stage == "open" else json.dumps([reason]).encode()
+            with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, payload)):
+                doc = worker("worker", b"")
+            self.assertEqual((doc["status"], doc["reason"]), (stage, reason))
+
     def test_worker_continues_past_errors_without_returning_partial_text(self):
-        output = b'[[65],"decode","extract","mapping",[66],[]]'
+        output = b'[[65],"flate","font_metadata","missing_map",[66],[]]'
         with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, output)):
             doc = worker("worker", b"")
         self.assertEqual((doc["status"], doc["pages"], doc["done"]), ("decode", 6, 3))
         self.assertNotIn("raw", doc)
+        self.assertEqual(doc["reason"], "flate")
+        self.assertEqual([p["reason"] for p in doc["page_results"][1:4]], ["flate", "font_metadata", "missing_map"])
         self.assertEqual([p["status"] for p in doc["page_results"]],
                          ["nonempty", "decode", "extract", "mapping", "nonempty", "blank"])
         self.assertEqual(doc["page_results"][4]["raw"], describe(["B"])["raw"])
         self.assertNotIn('"B"', json.dumps(doc))
-        for data in (b'["bogus"]', b'["open"]', b'[null]', b'[1]', b'["decode",[true]]',
+        for data in (b'["bogus"]', b'["open"]', b'["malformed_index"]', b"font_metadata", b'[null]', b'[1]', b'["flate",[true]]',
                      b'[[65],[55296]]', b"decode 4 2"):
             with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, data)):
                 self.assertEqual(worker("worker", b"")["status"], "protocol_error")
 
     def test_page_loss_cannot_hide_behind_gain_on_same_document(self):
         refs = {name: describe(["xyz", "abc", ""]) for name in self.refs}
-        error = {"status": "extract"}
+        error = {"status": "extract", "reason": "font_metadata"}
         old = describe([error, "abc", ""])
         new = describe(["xyz", error, ""])
         row = compare_file({"sha256": "c" * 64}, old, new, refs)
@@ -128,10 +159,13 @@ class TextGate(unittest.TestCase):
         self.assertEqual(report["totals"]["head"]["nonempty"], 0)
         self.assertIn("1 (33.3%)", summary(report))
         self.assertIn("page 2", summary(report))
+        self.assertIn("| extract | font metadata | 1 | +0 | 1 | +0 |", summary(report))
+        self.assertEqual(report["failures"]["base"]["partial"]["after_error"], 1)
+        self.assertEqual(report["failures"]["head"]["partial"]["after_error"], 0)
         self.assertNotIn("xyz", str(report))
 
     def test_partial_text_and_reference_changes_are_checked_by_page(self):
-        error = {"status": "mapping"}
+        error = {"status": "mapping", "reason": "unmapped"}
 
         def result(old, new):
             row = compare_file({}, describe([old, error]), describe([new, error]), self.refs)
@@ -144,7 +178,7 @@ class TextGate(unittest.TestCase):
         self.assertEqual(result(error, "abc"), ("new_page", False))
 
     def test_reference_denominator_includes_unopened_and_fatal_files(self):
-        rejected = dict(status="open", pages=0, done=0)
+        rejected = dict(status="open", reason="object_load", pages=0, done=0)
         for new in (rejected, {"status": "timeout"}, describe(["abc"])):
             row = compare_file({}, rejected, new, self.refs)
             report = make_report([row], [], "a", "b", False, False)
