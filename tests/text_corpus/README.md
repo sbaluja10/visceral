@@ -13,12 +13,9 @@ There are no PDFs or extracted strings in the artifact.
 
 The existing [page-tree checks](../corpus/README.md) and native performance
 comparisons run independently. This job measures text coverage and agreement.
-It has no speed threshold. The default runner is GitHub-hosted Ubuntu 24.04.
-To route this job to Boat, connect the Boat CI GitHub App to this repository,
-enable the repository in Boat's CI settings (including public-repo access if
-applicable), and set the Actions repository variable `TEXT_CORPUS_RUNNER`
-to `boat`. Fork PRs stay on GitHub-hosted runners. No Boat token is needed
-in the workflow. A required merge check must be configured in repository rules.
+It has no speed threshold. This workflow uses GitHub-hosted Ubuntu 24.04.
+The [merge queue](../ci/README.md) compares the current main tip to the exact proposed merge.
+A separate job runs the full public corpus after each merge.
 
 ## Inputs and coverage
 

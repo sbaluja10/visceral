@@ -20,12 +20,13 @@ COMPLETE = {"nonempty", "blank"}
 FATAL = {"timeout", "crash", "protocol_error"}
 
 
-def build(source, directory, *, tagged):
+def build(source, directory, *, tagged, input_limit=inputs.MAX_PDF):
     shutil.copytree(source / "src", directory / "src")
     for name in ("package.blood", "package.lock"):
         shutil.copy(source / name, directory)
     code = (HERE / "adapter.blood.in").read_text()
     limits = ".{ document: .{ allow_compact_object_zero: true } }" if tagged else ".{}"
+    code = code.replace("@INPUT_LIMIT@", str(input_limit))
     code = code.replace("@LIMITS@", limits).replace("@EXTRACT@", "extract_tagged" if tagged else "extract")
     (directory / "adapter.blood").write_text(code)
     subprocess.run(["blood", "--frozen", "build", "visceral.text_corpus.main",
@@ -62,10 +63,10 @@ def decode_page(row):
     return "".join(map(chr, row))
 
 
-def worker(command, data, timeout=5):
+def worker(command, data, timeout=5, *, limits=child_limits):
     try:
         proc = subprocess.run([command], input=data, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, timeout=timeout, preexec_fn=child_limits)
+                              stderr=subprocess.DEVNULL, timeout=timeout, preexec_fn=limits)
     except subprocess.TimeoutExpired:
         return {"status": "timeout"}
     if proc.returncode:
@@ -81,7 +82,7 @@ def worker(command, data, timeout=5):
     return {"status": "protocol_error"}
 
 
-def references(data):
+def references(data, *, record_unicode_errors=False):
     import pymupdf
     import pypdfium2
 
@@ -94,6 +95,10 @@ def references(data):
                 text = page.get_textpage()
                 try:
                     strings.append(text.get_text_bounded(errors="strict"))
+                except UnicodeDecodeError:
+                    if not record_unicode_errors:
+                        raise
+                    strings.append({"status": "unicode_error"})
                 finally:
                     text.close()
             finally:
@@ -105,7 +110,7 @@ def agreements(result, refs):
     if result["status"] != "nonempty":
         return set()
     return {f"{name}_{key}" for name, ref in refs.items() for key in MODES
-            if result[key] == ref[key]}
+            if ref["status"] == "nonempty" and result[key] == ref[key]}
 
 
 def compare(old, new, refs):

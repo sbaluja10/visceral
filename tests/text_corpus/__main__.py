@@ -101,7 +101,9 @@ def main():
         tmp = Path(tmp)
         source = args.base_dir or tmp / "source"
         base = args.base if args.base_dir else export_base(args.base, source)
-        head = os.environ.get("GITHUB_SHA", "working tree")
+        # A queue dispatch runs on main but checks out the proposed merge.
+        head = (subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+                if os.environ.get("GITHUB_ACTIONS") else "working tree")
         # Allow an initial landing on pre-tagged main, but never silently
         # fall back to the legacy API once tagged extraction is available.
         old_tagged = (source / "src/tagged_page_text.blood").is_file()
