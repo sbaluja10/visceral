@@ -117,13 +117,65 @@ priv fn read_tagged(kind: MarkedCase, shows: u64, cap: u64) -> Option<PageAnswer
     .None
 }
 
+// Observe the order of original code indices. Check the complete expansion
+// belonging to each index, so a reversed ligature cannot refine the model.
+priv fn read_reversed(split: u8, array: bool, cap: u64) -> Option<PageAnswer> {
+    let prefix = "BT /F 9 Tf /ReversedChars BMC "
+    let left = if split == 1 { "<0001>" } else { "<00010002>" }
+    let right = if split == 1 { "<00020003>" } else { "<0003>" }
+    let source = if array { "$prefix[$left $right] TJ EMC ET" } else { "$prefix$left Tj $right Tj EMC ET" }
+    let fonts = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let map = "begincmap 1 begincodespacerange <0000><00ff> endcodespacerange 3 beginbfchar <0001><0058> <0002><0066006C> <0003><0059> endbfchar endcmap"
+    let .Ok(reader) = try visceral.reader.open(visceral.page_text_cases.build(fonts, source, map), .{}) else { return .None }
+    let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0, .{ scalars: cap }) else { return .None }
+    if !std.bytes.eq(page.decoded.bytes, source) { return .None }
+    if page.extraction is .Err(.Extraction(e)) {
+        let at = if cap == 0 { 0u64 } else if cap < 3 { 1u64 } else { 2u64 }
+        if e.reason == .ScalarLimit && e.at == at { return .Some(.Limit) }
+    }
+    let .Ok(out) = page.extraction else { return .None }
+    if out.codes != [0u8, 1, 0, 2, 0, 3] || out.text.records.len() != 3 || out.text.scalars.len() != 4 ||
+       !out.replacements.is_empty() || out.fonts.len() != 1 || !out.fonts[0].info.composite { return .None }
+    let order: Vec<u8> = []
+    let cursor = 0u64
+    for record in out.text.records {
+        let piece = record.piece
+        let .Code(span) = piece.item else { return .None }
+        if span.start > 4 || span.start % 2 != 0 || span.end != span.start + 2 { return .None }
+        let index = (span.start / 2).to_u8()
+        let second = index >= split
+        let start = if second { prefix.len() + left.len() + (if array { 2 } else { 4 }) }
+                    else { prefix.len() + (if array { 1 } else { 0 }) }
+        let end = start + (if second { right.len() } else { left.len() })
+        if record.outcome != .Mapped || piece.font != 1 || piece.page != 0 || piece.object != 0 ||
+           piece.run != (if second && !array { 1 } else { 0 }) || piece.source != .{ start, end } { return .None }
+        let expected: Vec<u32> = match index { 0 => [88], 1 => [102, 108], _ => [89] }
+        let next = cursor + expected.len()
+        if record.scalars != .{ start: cursor, end: next } || next > 4 ||
+           out.text.scalars[cursor..next] != expected.view_of() { return .None }
+        order.push(index)
+        cursor = next
+    }
+    .Some(.Order(order[0], order[1], order[2]))
+}
+
 @derive(Copy)
-pub struct PageTextReader { pub output: Option<PageAnswer> = .None, pub truncate: bool = false, pub discard: bool = false }
+pub struct PageTextReader {
+    pub output: Option<PageAnswer> = .None,
+    pub truncate: bool = false,
+    pub discard: bool = false,
+    pub ignore_order: bool = false,
+}
 
 impl verify.Sut<Ready, ReadText> for PageTextReader {
     fn reset(mut sut: Self) { sut.output = .None }
     fn observe(_sut: Self) -> Ready { .{} }
     fn apply(mut sut: Self, action: ReadText) fails { verify.Refused } {
+        if action is .Reverse(split, array, cap) {
+            sut.output = read_reversed(split, array, cap)
+            if sut.ignore_order && sut.output is .Some(.Order(_, _, _)) { sut.output = .Some(.Order(0, 1, 2)) }
+            return
+        }
         if action is .Tagged(kind, shows, cap) {
             sut.output = read_tagged(kind, shows, cap)
             if sut.discard && sut.output == .Some(.Pair) { sut.output = .Some(.Suppressed) }
@@ -141,6 +193,7 @@ impl verify.Snapshot<Ready> for PageTextReader {
 }
 
 priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> bool {
+    if action is .Reverse(split, _, cap) { return sut.output == .Some(reverse_answer(split, cap, false)) }
     if action is .Tagged(kind, shows, cap) { return sut.output == .Some(tagged_answer(kind, shows, cap, false)) }
     let .Read(font, code, capacity) = action else { return false }
     sut.output == .Some(page_answer(font, code, capacity, false))
@@ -161,7 +214,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 90
+            assert states == 1 && edges == 110
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -181,6 +234,15 @@ test "refinement page text" {
         if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("discard-replacement")
             assert steps == [ReadText.Tagged(.Ligature, 1, 2)] && stutters.len() == 0
+        } else { assert false }
+        let ignore = PageTextReader { ignore_order: true }
+        let unordered = spec.try_refine_out(graph.space, mut ignore, .{ name: "ignore-reversed" },
+                                            { state: Ready => state }, matches_page_text)
+        witness("ignore-reversed", unordered)
+        verify.breaks("ignore-reversed", unordered, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if unordered is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-reversed")
+            assert steps == [ReadText.Reverse(1, false, 4)] && stutters.len() == 0
         } else { assert false }
     }
 }

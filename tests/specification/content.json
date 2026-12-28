@@ -69,6 +69,16 @@
     ]
   },
   {
+    "id": "reversed-chars",
+    "clause": "14.8.2.3.3",
+    "stream": "BT /F 9 Tf /ReversedChars BMC <00210022> Tj [<00230021> -8 <> <00220023>] TJ EMC <00210022> Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["BMC", ["/ReversedChars"]], ["Tj", [{"bytes": "00210022"}]],
+      ["TJ", [[{"bytes": "00230021"}, -8, {"bytes": ""}, {"bytes": "00220023"}]]],
+      ["EMC", []], ["Tj", [{"bytes": "00210022"}]], ["ET", []]
+    ]
+  },
+  {
     "id": "operator-in-string",
     "clause": "7.3.4.2",
     "stream": "(ET) Tj",

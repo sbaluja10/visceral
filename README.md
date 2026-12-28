@@ -29,7 +29,8 @@ decode a selected page's contents with stream identities and file ranges.
 Use [`visceral.page_text.extract`](docs/page-text.md) for Unicode in content order,
 including source ranges, unmapped codes and the selected simple fonts.
 Use [`visceral.page_text.extract_tagged`](docs/page-text.md#tagged-page-text) to include
-Identity-H fonts and apply inline `ActualText` while retaining the covered codes.
+Identity-H fonts, apply inline `ActualText` and reverse codes within each
+`ReversedChars` show string while retaining original code and source ranges.
 The offline [page inspector](playground/README.md#inspect-bytes) uses this call in Blood WebAssembly.
 
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.
