@@ -51,6 +51,7 @@ REQUIRED_CASES = {
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
+    "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
     "tagged-page-text": ("14.9.4", (
         b"BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET"
@@ -328,6 +329,17 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(read_object(source, reader).get_data(), b"A endobj B")
         self.assertEqual(source.tell(), 49)
         self.assertEqual(source.read(), b"\nendobj%")
+
+    def test_type1_differences(self):
+        for changes, codes, expected in [
+            (b"65/B/A", b"AB", "BA"),
+            (b"2/fi/fl", bytes([2, 3]), "ﬁﬂ"),
+            (b"128/Adieresis/Aring 39/quotesingle 96/grave", bytes([39, 96, 128, 129]), "'`ÄÅ"),
+        ]:
+            source = b"<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding<</Differences[" + changes + b"]>>>>"
+            font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+            encoding = _cmap._parse_encoding(font)
+            self.assertEqual("".join(encoding[code] for code in codes), expected)
 
     def test_content_streams(self):
         self.check_inventory(CASES)

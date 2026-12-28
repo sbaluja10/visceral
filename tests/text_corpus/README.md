@@ -3,7 +3,7 @@
 The **Full-document text extraction** job compares the same 128 public files on
 both sides of a change. Open the GitHub Actions run summary for before/after
 counts, flagged file IDs and page numbers. Download the `text-corpus` artifact
-for document and page digests, failure stages, controls and revisions (90 days).
+for document and page digests, failure stages and reasons, controls and revisions (90 days).
 There are no PDFs or extracted strings in the artifact.
 
 - Pull requests compare the PR base to GitHub's test merge.
@@ -53,6 +53,13 @@ while unimplemented. Once a probe succeeds its
 exact output must keep matching, including text inside the form.
 
 ## Reading the two coverage measures
+
+The **Why PDFs failed** table compares the first failure of each PDF and the
+failure of each physical page separately. For example, a PDF with a broken
+ToUnicode range, a readable page and a missing map counts once under
+`cmap_range`. The page results also count the `missing_map` and the readable
+page. A change in reason alone earns no coverage credit. Only fixed
+[diagnostic labels](diagnostics.py) cross the worker boundary.
 
 Each PDF counts once in `totals`. A complete document requires extraction
 on every page. Each physical page counts once in `page_totals`, even after

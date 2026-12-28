@@ -25,6 +25,9 @@ resources, validates font dictionaries, decodes strings and segments codes.
   return `OutsideCodespace`. Undefined bytes return `Unmapped` and emit nothing. Lookup takes
   constant work and returns at most one scalar. A supplied CMap keeps its own bounds.
 
+The page reader handles [Type 1 Differences](page-text.md#type-1-differences)
+separately. The standalone WinAnsi binding above still rejects them.
+
 ## From glyph names to text
 
 [ISO 32000-1:2008](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf)

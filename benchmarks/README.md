@@ -140,6 +140,11 @@ map. It checks six scalars, seven records, an out-of-codespace result, the font
 count and one source stream. Throughput counts each encoded file byte once.
 The document harness's operations stage has a separate contract without mapping.
 
+[`bench_type1_differences`](features/differences.blood) copies and opens an
+in-memory PDF, binds a Type 1 encoding dictionary with two overrides and no
+explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
+`BA` and the decoded source range. Throughput counts the encoded file once.
+
 [`bench_wide_simple_codespace`](features/wide_simple_codespace.blood) opens an in-memory
 PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
 It checks the repair flag, four scalars from three codes and a fourth unmapped

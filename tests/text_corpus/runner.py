@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 from ..corpus.runner import child_limits
-from . import inputs
+from . import diagnostics, inputs
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -20,16 +20,28 @@ COMPLETE = {"nonempty", "blank"}
 FATAL = {"timeout", "crash", "protocol_error"}
 
 
-def build(source, directory, *, tagged, wide=False, input_limit=inputs.MAX_PDF):
-    shutil.copytree(source / "src", directory / "src")
-    for name in ("package.blood", "package.lock"):
-        shutil.copy(source / name, directory)
+def adapter_source(source, *, tagged, wide=False, input_limit=inputs.MAX_PDF):
+    """Match only error variants available in the revision being measured."""
     code = (HERE / "adapter.blood.in").read_text()
+    page = (source / "src/page_text.blood").read_text()
+    instructions = (source / "src/instructions.blood").read_text()
+    for name, available in (("paths", "PathScope" in instructions),
+                            ("marked", "Marked(" in page), ("forms", "XObject(" in page)):
+        before, rest = code.split(f"// @if {name}\n")
+        section, after = rest.split("// @end\n", 1)
+        code = before + (section if available else "") + after
     limits = ".{ document: .{ allow_compact_object_zero: true } }" if tagged else ".{}"
     page_limits = ".{ fonts: .{ allow_wide_simple_codespace: true } }" if wide else ".{}"
     code = code.replace("@PAGE_LIMITS@", page_limits)
     code = code.replace("@INPUT_LIMIT@", str(input_limit))
-    code = code.replace("@LIMITS@", limits).replace("@EXTRACT@", "extract_tagged" if tagged else "extract")
+    return code.replace("@LIMITS@", limits).replace("@EXTRACT@", "extract_tagged" if tagged else "extract")
+
+
+def build(source, directory, *, tagged, wide=False, input_limit=inputs.MAX_PDF):
+    shutil.copytree(source / "src", directory / "src")
+    for name in ("package.blood", "package.lock"):
+        shutil.copy(source / name, directory)
+    code = adapter_source(source, tagged=tagged, wide=wide, input_limit=input_limit)
     (directory / "adapter.blood").write_text(code)
     subprocess.run(["blood", "--frozen", "build", "visceral.text_corpus.main",
                     "--release", "-o", "worker"], cwd=directory, check=True,
@@ -58,8 +70,8 @@ def describe(pages):
 
 
 def decode_page(row):
-    if isinstance(row, str) and row in {"decode", "extract", "mapping"}:
-        return {"status": row}
+    if isinstance(row, str) and diagnostics.STAGE.get(row) in {"decode", "extract", "mapping"}:
+        return {"status": diagnostics.STAGE[row], "reason": row}
     if not isinstance(row, list) or any(type(c) is not int for c in row):
         raise ValueError("invalid worker page")
     return "".join(map(chr, row))
@@ -77,8 +89,11 @@ def worker(command, data, timeout=5, *, limits=child_limits):
         if proc.stdout.startswith(b"["):
             rows = json.loads(proc.stdout)
             return describe([decode_page(row) for row in rows])
-        if proc.stdout in (b"open 0 0", b"empty 0 0"):
-            return dict(status=proc.stdout.split()[0].decode("ascii"), pages=0, done=0)
+        if proc.stdout == b"empty 0 0":
+            return dict(status="empty", pages=0, done=0)
+        reason = proc.stdout.decode("ascii")
+        if reason in diagnostics.REASONS["open"]:
+            return dict(status="open", reason=reason, pages=0, done=0)
     except (ValueError, OverflowError, RecursionError):
         pass
     return {"status": "protocol_error"}
@@ -165,7 +180,7 @@ def compare_file(case, old, new, refs):
 
     def page(doc, i):
         if "page_results" not in doc:
-            return {"status": doc["status"]}
+            return {key: doc[key] for key in ("status", "reason") if key in doc}
         return doc["page_results"][i]
 
     old, new = checked(old), checked(new)

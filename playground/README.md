@@ -248,6 +248,10 @@ Mode 7 preserves painted Type 3 text inside the mark. Only mode 3 makes it invis
 Empty strings and spacing adjustments keep their source links. A show with no
 character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
+[Type 1 Differences](../docs/page-text.md#type-1-differences) links distinguish
+an explicit glyph override from a byte inherited from StandardEncoding,
+WinAnsi or MacRoman. An unsupported override shows **Unmapped**. An untouched
+code without a known base shows **Missing map**. Both count as omitted.
 Form XObjects run in invocation order. Each **Form** source links the decoded
 bytes of that call to its encoded stream, including repeated calls. The token
 preview covers the original page contents only. Images contribute no text.

@@ -1,32 +1,106 @@
 namespace visceral.text_corpus
 
-// Keep each physical position. A rejected page contributes only its error stage.
+// Only fixed labels cross the worker boundary. Never echo an operator,
+// a font name, parser error text or a partial page.
+priv fn opening(error: visceral.reader.Error) -> str {
+    match error {
+        .Document(.Malformed) => "malformed_index",
+        .Document(.UnsupportedHybrid) => "hybrid_index",
+        .Document(.UnsupportedStream) => "xref_stream",
+        .Document(.UnsupportedEncrypted) => "encrypted",
+        .Document(.Limit) => "index_limit",
+        .Object(_, _) => "object_load",
+        .Pages(_) => "page_tree",
+        _ => "document",
+    }
+}
+
+priv fn decoding(error: visceral.reader.Error) -> str {
+    match error {
+        .Decode(_, .Flate(_)) => "flate",
+        .Decode(_, .Ascii85(_)) => "ascii85",
+        .Decode(_, .UnsupportedFilter) => "unsupported_filter",
+        .Decode(_, .OutputLimit) | .Decode(_, .IntermediateLimit) | .StreamLimit | .EncodedLimit => "decode_limit",
+        .Decode(_, _) => "filter_chain",
+        .External(_) => "external_stream",
+        _ => "page_data",
+    }
+}
+
+priv fn instruction(error: visceral.instructions.Error) -> str {
+    match error {
+        .Unsupported => "unsupported_operator",
+// @if paths
+        .PathScope => "path_scope",
+// @end
+        .MissingFont => "font_selection",
+        _ => "instruction",
+    }
+}
+
+priv fn extraction(error: visceral.page_text.Error) -> str {
+    match error {
+        .Font(_, .CMap(.Range)) => "cmap_range",
+        .Font(_, .CMap(.Utf16)) => "cmap_utf16",
+        .Font(_, .CMap(.Malformed)) => "cmap_malformed",
+        .Font(_, .CMap(_)) => "cmap",
+        .Font(_, .SimpleCodespace) => "simple_codespace",
+        .Font(_, _) => "font_resolution",
+        .Metadata(_) => "font_metadata",
+        .Encoding(_, .Symbolic) => "symbolic_encoding",
+        .Encoding(_, .Differences) => "differences",
+        .Encoding(_, _) => "font_encoding",
+        .Composite(_) => "composite_font",
+        .Runs(_) => "text_runs",
+// @if marked
+        .ActualText(_, _) => "actual_text",
+        .Marked(e) => match e.reason {
+            .Operator(err) => instruction(err),
+            .Syntax(_) => "content_syntax",
+            _ => "marked_content",
+        },
+// @end
+        .Content(.Operator(_, err)) => instruction(err),
+        .Content(.Syntax(_)) => "content_syntax",
+        .Content(_) => "instruction",
+// @if forms
+        .XObject(_, _) => "xobject",
+        .Form(_, _) | .Cycle(_, _) | .DepthLimit(_) | .InvocationLimit(_) => "form",
+// @end
+        .Extraction(_) => "text_output",
+    }
+}
+
 priv fn extract(move file: Vec<u8>) -> str {
-    let .Ok(reader) = try visceral.reader.open(move file, @LIMITS@) else {
-        return "open 0 0"
+    let reader = match try visceral.reader.open(move file, @LIMITS@) {
+        .Ok(value) => move value,
+        .Err(e) => return opening(e),
     }
     let n = reader.pages().len()
     if n == 0 { return "empty 0 0" }
     let result = "["
     for i in 0u64..n {
         if i > 0 { result.push(",") }
-        let .Ok(page) = try visceral.page_text.@EXTRACT@(reader, i, @PAGE_LIMITS@) else {
-            result.push("\"decode\"")
-            continue
+        let page = match try visceral.page_text.@EXTRACT@(reader, i, @PAGE_LIMITS@) {
+            .Ok(value) => move value,
+            .Err(e) => { result.push("\"${decoding(e)}\""); continue },
         }
-        let .Ok(data) = page.extraction else {
-            result.push("\"extract\"")
-            continue
+        let data = match page.extraction {
+            .Ok(value) => value,
+            .Err(e) => { result.push("\"${extraction(e)}\""); continue },
         }
-        let mapped = true
+        let missing = ""
         for record in data.text.records {
-            if record.outcome is .MissingMap | .Unmapped | .OutsideCodespace {
-                mapped = false
-                break
+            match record.outcome {
+                .MissingMap => missing = "missing_map",
+                .Unmapped => missing = "unmapped",
+                .OutsideCodespace => missing = "outside_codespace",
+                _ => continue,
             }
+            break
         }
-        if !mapped {
-            result.push("\"mapping\"")
+        if !missing.is_empty() {
+            result.push("\"$missing\"")
             continue
         }
         result.push("[")

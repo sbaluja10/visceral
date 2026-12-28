@@ -1,0 +1,8 @@
+namespace visceral.page_text_cases
+
+// Original redistributable in-memory case. The two shown codes select
+// replacement glyph names in the opposite order, without a BaseEncoding.
+pub fn differences() -> Vec<u8> {
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding<</Type/Encoding/Differences[65/B/A]>>>>"
+    build(fonts, b"BT /F 12 Tf 20 100 Td (AB) Tj ET", b"")
+}

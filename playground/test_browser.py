@@ -1425,6 +1425,47 @@ class PlaygroundTests(unittest.TestCase):
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
 
+    def test_type1_differences_sources_misses_and_invalid_runs(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (AB) Tj <0203274380> Tj\n"
+
+        def inspect(changes, base=b""):
+            resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding<<"
+                         + base + b"/Differences 6 0 R>>>>>>>>")
+            self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first,
+                                                sixth=changes, resources=resources))
+
+        runs = b"[65/B/A/.notdef 2/fi/fl]"
+        inspect(runs)
+        expect(self.get("#pageTextValue")).to_have_text("BAﬁﬂ’")
+        expect(self.get("#pageTextStatus")).to_contain_text("5 scalars · 2 unmapped codes omitted")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Type 1 Differences · Decoded [11, 15) → scalars [0, 2)",
+            "Type 1 Differences · Decoded [19, 31) → scalars [2, 4)",
+            "StandardEncoding · Decoded [19, 31) → scalars [4, 5)",
+            "Unmapped · Decoded [19, 31) → scalars [5, 5)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 19")
+        expect(self.get("#glyph")).to_have_text("<")
+        inspect(runs, b"/BaseEncoding/WinAnsiEncoding")
+        expect(self.get("#pageTextValue")).to_have_text("BAﬁﬂ'€")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        expect(links.last).to_contain_text("WinAnsi")
+        inspect(runs, b"/BaseEncoding/MacRomanEncoding")
+        expect(self.get("#pageTextValue")).to_have_text("BAﬁﬂ'Ä")
+        expect(links.last).to_contain_text("MacRoman")
+        inspect(runs, b"/BaseEncoding/MacExpertEncoding")
+        expect(self.get("#pageTextValue")).to_have_text("BAﬁﬂ")
+        expect(self.get("#pageTextStatus")).to_contain_text("3 unmapped codes omitted")
+        expect(links.last).to_contain_text("Missing map")
+        inspect(b"[65/B/A 66/C]")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
+        expect(links).to_have_count(0)
+
     def test_page_text_encoding_type_and_indirect_null(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <80> Tj\n"

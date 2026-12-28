@@ -72,6 +72,12 @@
                ["TL", [24]], ["Tj", [{"bytes": "4180"}]], ["ET", []], ["Q", []]]
   },
   {
+    "id": "type1-differences",
+    "clause": "9.6.6.1",
+    "stream": "BT /F 12 Tf 20 100 Td (AB) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 12]], ["Td", [20, 100]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
+  },
+  {
     "id": "page-text",
     "clause": "9.10.2",
     "stream": "q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q",
