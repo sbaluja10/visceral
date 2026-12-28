@@ -96,7 +96,7 @@ The [Wasm bridge](bridge/page_tree.blood) parses the selected dictionary bytes a
 supplies the known fragment identities and two stream dictionaries. The example shows
 the ordered stream references without reading their payloads. The bridge encodes just
 three descriptors, small references, quarter turns from −1 to 1 and up to two streams per page.
-Uploaded documents use the independent page helper for the race and first-page inspection.
+Uploaded documents use the Blood file reader for inspection. The race prepares its input separately.
 
 ## One code, two fonts
 
@@ -156,6 +156,15 @@ the selected page. Use **Page** to change pages in document order. The readout n
 Blood, the page and its object identity. Select a stream range to visit its encoded
 bytes in the original file. **Back to raw file** restores the previous raw position.
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
+
+**Unicode in content order** shows [Blood page text](../docs/page-text.md).
+**Text sources** links the first 128 groups of like outcomes within source strings
+to decoded bytes, with exclusive scalar ranges. Missing or unmapped codes are
+counted and omitted. Unsupported instructions, fonts and metadata leave the
+decoded bytes available. The text step allows 64 KiB of decoded instructions,
+64 font names and fonts, 1 MiB of aggregate decoded maps, 16,384 code bytes
+and pieces, and 32,768 scalars. The worker converts the validated scalar values
+to a browser string. It performs no PDF font decoding in JavaScript.
 
 Each selection has five seconds. Replacing the file, clearing it or leaving the explorer
 cancels pending work. The [Wasm bridge](bridge/reader.blood) caps opening at 32 revisions,

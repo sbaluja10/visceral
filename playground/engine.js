@@ -116,8 +116,50 @@ function readStream(file, offset, flate, budget) {
 }
 
 // Called only in a disposable worker. The page inspector never loads pdf-lib.
+// The bridge returns Unicode scalars, never a byte string for JS to decode.
+// Records from one string share a source range. Group adjacent like outcomes.
+function inspectedText(words, length) {
+  const [status, count, records] = words;
+  if (status) {
+    const message = [
+      "", "Unsupported or malformed page instructions.", "Composite fonts are unsupported.",
+      "Unsupported or unverified font encoding.", "Missing font resource.",
+      "Page exceeds a text extraction limit.", "Couldn’t load this font or its ToUnicode map.",
+      "Couldn’t assemble or map the text.",
+    ][status];
+    if (!message) throw Error("Invalid page text status.");
+    return { message };
+  }
+  if (count > 32768 || records > 16384) throw Error("Invalid page text size.");
+  const scalars = words.subarray(3, 3 + count);
+  for (const value of scalars) {
+    if (value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) throw Error("Invalid Unicode scalar.");
+  }
+  const labels = ["", "ToUnicode", "WinAnsi", "Missing map", "Outside codespace", "Unmapped", "Adjustment", "Empty string"];
+  const links = [];
+  let missed = 0, cursor = 0, groups = 0, last;
+  for (let i = 0, at = 3 + count; i < records; i++, at += 4) {
+    const [start, end, next, outcome] = words.subarray(at, at + 4);
+    const label = labels[outcome];
+    if (!label || start >= end || end > length || next < cursor || next > count || (outcome > 2 && next !== cursor))
+      throw Error("Invalid page text range.");
+    if (outcome >= 3 && outcome <= 5) missed++;
+    if (last && last.start === start && last.end === end && last.label === label) last.to = next;
+    else {
+      last = { start, end, label, from: cursor, to: next };
+      groups++;
+      if (groups <= 128) links.push(last);
+    }
+    cursor = next;
+  }
+  if (cursor !== count) throw Error("Incomplete page text.");
+  let value = "";
+  for (let i = 0; i < count; i += 4096) value += String.fromCodePoint(...scalars.subarray(i, i + 4096));
+  return { value, count, missed, links, groups };
+}
+
 function inspectPageBytes(raw, index) {
-  const words = 5 + 6 * 64, capacity = 1024 * 1024;
+  const header = 5 + 6 * 64, words = header + 3 + 32768 + 4 * 16384, capacity = 1024 * 1024;
   const size = words * 4 + capacity + raw.length;
   const p = api.blood_alloc(size, 16) >>> 0;
   if (!p) throw Error("Cannot allocate the page reader.");
@@ -151,7 +193,8 @@ function inspectPageBytes(raw, index) {
     }
     if (cursor !== length) throw Error("Incomplete stream ranges.");
     const bytes = new Uint8Array(api.memory.buffer, output, length).slice();
-    return { count, object, generation, sources, bytes, preview: tokenPreview(bytes) };
+    const text = inspectedText(info.subarray(header), length);
+    return { count, object, generation, sources, bytes, text, preview: tokenPreview(bytes) };
   } finally { api.blood_free(p, size); }
 }
 

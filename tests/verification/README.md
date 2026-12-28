@@ -1,6 +1,6 @@
 # Formal verification
 
-**27 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**28 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
@@ -59,6 +59,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.5, 7.5.8 | 481 | 960 | [Typed rows](#cross-reference-stream-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local scalar cap | 55 | 108 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.7.3, 7.8.2 and local budget policy | 91 | 180 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -66,9 +67,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,704** | **110,492** | |
+| **Model totals** | | **54,759** | **110,600** | |
 
-These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 28 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -280,6 +281,23 @@ other pending shapes, other words, error distinctions beyond `InvalidSpan` and r
 and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries and the 32-frame limit.
 The independent traversal checks all 414 EOF requests. The original two-slot graph and witnesses
 remain separate.
+
+## Page text refinement
+
+The [model](page_text_model_tests.blood) crosses six resource environments
+(embedded with WinAnsi, WinAnsi alone, bare, symbolic, composite and absent)
+with bytes 21, 22 and 80 in hex and scalar caps 0–2. Only 21 has a map entry.
+The map ends at 7F. Each read goes directly to an idle terminal state.
+Safety checks mapping priority, both kinds of miss, missing metadata, trusted
+encoding and atomic scalar exhaustion. Termination needs no fairness.
+
+The [adapter](page_text_refinement_tests.blood) builds and opens a fresh PDF,
+then runs a whole selection. It checks decoded input, code, page, font ID,
+source and scalar ranges, exact output or the specific error. The call retains
+no state. The snapshot and projection are Ready, with 54 edges and zero
+stutter. This assumes returning calls. Multiple strings and fonts, descriptor
+flags, compressed maps, other limits and the Wasm interface have concrete
+tests only.
 
 ## File reader refinement
 
@@ -501,7 +519,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 22 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 23 models require no fairness assumption.
 
 ## Independent checks
 
@@ -611,6 +629,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
+| Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |
+| Adapter drops the second scalar | Embedded, code 21 hex, capacity 2 | `read-text` / `conform.output` |
 | Search payload for closing word | Direct length 9, plain key, decoy, correct ending, three lookups | `declared-extent` |
 | Adapter discards encoded range | Direct length 9, plain key, ordinary bytes, correct ending, three lookups | `load` / `conform.output` |
 | Ignore the intermediate limit | ASCII85 then Flate, two filters allowed, both byte caps zero | `intermediate-budget` |

@@ -610,6 +610,8 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#length")).to_have_text("44 bytes")
             expect(self.get("#xref")).to_be_hidden()
             expect(self.get("#filesize")).to_contain_text("Blood · Page 1 of 1 · 3 0 R")
+            expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+            expect(self.get("#pageTextLinks button")).to_contain_text("WinAnsi · Decoded [23, 38)")
             span = "[379, 423)" if size == 624 else "[400, 452)"
             expect(self.get("#pageSources button")).to_have_text(f"5 0 R · Decoded [0, 44) → file {span}")
             expect(self.get("#contentTokens small")).to_have_text([
@@ -632,6 +634,56 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#length")).to_have_text(f"{len(raw):,} bytes")
         self.page.click("#inspectPage")
 
+    def test_page_text_map_precedence_sources_and_missing_mapping(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/mapped.pdf").read_bytes()
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        expect(self.get("#pageTextStatus")).to_contain_text("2 scalars")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("ToUnicode · Decoded [15, 19) → scalars [0, 2)")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 15")
+        expect(self.get("#glyph")).to_have_text("<")
+        self.page.click("#inspectPage")
+        expect(self.get("#pageText")).to_be_hidden()
+        for pdf, label in [(raw.replace(b"<21>", b"<22>"), "Unmapped"),
+                           (raw.replace(b"/ToUnicode", b"/NoUnicode"), "Missing map")]:
+            self.open_for_inspection(pdf)
+            expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+            expect(self.get("#pageTextValue")).to_be_empty()
+            self.page.click("#pageTextSummary")
+            expect(link).to_contain_text(label)
+
+    def test_page_text_uses_each_pages_resources_for_a_shared_stream(self):
+        # Same incremental update as the independent page font reference.
+        pdf = (ROOT / "fixtures/synthetic/mapped.pdf").read_bytes()
+        pdf += (ROOT / "tests/specification/font_pages.txt").read_bytes()
+        pdf += (b"xref\n2 1\n0000001019 00000 n \n8 3\n0000001134 00000 n \n0000001214 00000 n \n0000001324 00000 n \n"
+                b"trailer\n<< /Size 11 /Root 1 0 R /Prev 796 >>\nstartxref\n1479\n%%EOF\n")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(pdf)
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        self.page.select_option("#pageChoice", "2")
+        expect(self.get("#pageTextValue")).to_have_text("λ")
+        expect(self.get("#pageTextLinks button")).to_have_text("ToUnicode · Decoded [15, 19) → scalars [0, 1)")
+        self.page.select_option("#pageChoice", "1")
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+
+    def test_page_text_does_not_hide_decoded_bytes_on_failure(self):
+        self.page.click('[data-view="explore"]')
+        pdf = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes()
+        self.open_for_inspection(pdf.replace(b"/Helvetica", b"/Symbol   "))
+        expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#length")).to_have_text("44 bytes")
+        self.open_for_inspection(split_page(b"/Length 65537", first=b" " * 65536 + b"\n"))
+        expect(self.get("#pageTextStatus")).to_contain_text("exceeds a text extraction limit")
+        expect(self.get("#length")).to_have_text("65,539 bytes")
+
     def test_blood_selects_pages_and_links_raw_sources(self):
         self.page.click('[data-view="explore"]')
         # pdf-lib loses the final LF here. The native reader resolves object 6.
@@ -652,6 +704,7 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#length")).to_have_text("0 bytes")
         expect(self.get("#pageSources")).to_be_hidden()
         expect(self.get("#spanHint")).to_contain_text("No tokens")
+        expect(self.get("#pageTextStatus")).to_have_text("No text on this page")
         self.page.select_option("#pageChoice", "3")
         expect(self.get("#filesize")).to_contain_text("Blood · Page 3 of 3 · 7 0 R")
         expect(self.get("#spanTitle")).to_have_text("Page 3 tokens")

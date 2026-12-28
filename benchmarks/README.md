@@ -83,6 +83,13 @@ remain independent.
 
 ## Workloads
 
+[`bench_page_text`](features/page_text.blood) measures a complete in-memory file
+through selected-page Unicode. It copies and opens the two-page PDF, decodes
+the first page, resolves two inline fonts and switches back to the embedded
+map. It checks six scalars, seven records, an out-of-codespace result, the font
+count and one source stream. Throughput counts each encoded file byte once.
+The document harness's operations stage has a separate contract without mapping.
+
 [`bench_file_reader`](features/reader.blood) counts all encoded file bytes once.
 It copies an in-memory two-page PDF, opens the classic index, checks both page IDs
 in document order and decodes the second page. The array contains a Flate greeting
