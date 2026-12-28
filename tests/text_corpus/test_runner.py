@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from . import inputs
-from .controls import cases
+from .controls import cases, controls
 from .runner import FAILURES, agreements, compare, counts, describe, worker
 
 
@@ -36,11 +36,28 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 11)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 11)
+        self.assertEqual(len(samples), 12)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 12)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
+
+    def test_page_order_is_required_before_tagged_support(self):
+        for result in (self.blocked, describe(["second", "A B"]), describe(["A B", ""])):
+            with patch("tests.text_corpus.controls.worker", return_value=result):
+                rows = controls("base", "head", tagged=False)
+                self.assertTrue(next(r for r in rows if r["name"] == "page-order")["failed"])
+
+    def test_empty_open_is_not_an_open_failure(self):
+        def outcome(data):
+            with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, data)):
+                return worker("worker", b"")
+
+        rejected = outcome(b"open 0 0")
+        empty = outcome(b"empty 0 0")
+        self.assertEqual(compare(rejected, rejected, self.refs), "blocked")
+        self.assertEqual(compare(rejected, empty, self.refs), "wrong_page_count")
+        self.assertIn("wrong_page_count", FAILURES)
 
     def test_whitespace_page_boundaries_and_blanks(self):
         result = describe(["a b\nc", ""])

@@ -4,7 +4,7 @@ from ..corpus.generate import Document
 from .runner import COMPLETE, FATAL, HERE, ROOT, describe, worker
 
 
-def two_pages(operators):
+def two_pages(operators, *, last_content=""):
     pdf = Document(1)
     catalog, pages, first, last = [pdf.add() for _ in range(4)]
     font = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
@@ -20,7 +20,8 @@ def two_pages(operators):
     pdf.bodies[pages] = (f"<< /Type /Pages /Kids [{first} {last}] /Count 2 /MediaBox [0 0 100 100] "
                          f"/Resources << {fonts} /XObject << /X {form} >> >> >>")
     pdf.bodies[first] = f"<< /Type /Page /Parent {pages} /Contents {content} >>"
-    pdf.bodies[last] = f"<< /Type /Page /Parent {pages} >>"
+    contents = f" /Contents {stream(last_content)}" if last_content else ""
+    pdf.bodies[last] = f"<< /Type /Page /Parent {pages}{contents} >>"
     return pdf.render(catalog, None)
 
 
@@ -28,6 +29,7 @@ def cases():
     for name in ("hello", "hello-flate", "mapped"):
         data = (ROOT / "fixtures/synthetic" / (name + ".pdf")).read_bytes()
         yield name, data, ["fi" if name == "mapped" else "Hello, Blood!"], True
+    yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
     for name in ("hello-xref", "hello-objects", "hello-packed", "hello-compact"):
         yield name, (HERE / "fixtures" / (name + ".pdf")).read_bytes(), ["Hello, Blood!"], True
     yield "tagged", two_pages(
@@ -44,8 +46,8 @@ def controls(before, after, *, tagged):
         old, new = worker(before, data), worker(after, data)
         oracle = describe(expected)
         # A pending operator may reject. Once supported it must remain correct.
-        mandatory = name in ("hello", "hello-flate", "mapped") or (tagged and required)
-        failed = (old["status"] in FATAL or new["status"] in FATAL or
+        mandatory = name in ("hello", "hello-flate", "mapped", "page-order") or (tagged and required)
+        failed = (old["status"] in FATAL or new["status"] in FATAL or new["status"] == "empty" or
                   (new != oracle and (mandatory or old == oracle or new["status"] in COMPLETE)))
         results.append(dict(name=name, base=old["status"], head=new["status"], failed=failed))
     invalid = worker(after, b"not a PDF")

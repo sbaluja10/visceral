@@ -40,12 +40,14 @@ must match its SHA-256. Missing, changed or oversized inputs fail the run.
 Changing the panel requires reviewing the new hashes and updating the
 membership test. Keep comparisons on identical inputs.
 
-The 12 separate controls use three existing synthetic PDFs, four original
+The 13 separate controls use three existing synthetic PDFs, four original
 redistributable greeting variants from the Visceral compressed-reader tests
 at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
-a malformed byte string and four original, redistributable two-page cases
-generated in memory. They exercise literal spaces, blank pages, compressed files, font
-mapping, compact cross-references, ActualText and ReversedChars. Dash, colour
+a malformed byte string and five original, redistributable two-page cases
+generated in memory. Every reader must return `A B` on page one and `second`
+on page two of the page-order control. Other cases exercise literal spaces,
+blank pages, compressed files, font mapping, compact cross-references,
+ActualText and ReversedChars. Dash, colour
 and form probes can reject while unimplemented. Once a probe succeeds its
 exact output must keep matching, including text inside the form.
 
@@ -69,7 +71,8 @@ A lost document, lost page progress, lost agreement with either reference,
 unexpected text change, wrong page count or blank status against both
 references, malformed worker output, crash or timeout fails the job.
 An output change is accepted when it gains a reference match without
-losing another. Existing rejections can persist. A gain never cancels a
+losing another. Existing rejections can persist. Opening a public file with
+zero pages always fails the page-count check. A gain never cancels a
 loss on another file. Review flagged IDs against the two reference outputs
 and the PDF before changing any expectation.
 

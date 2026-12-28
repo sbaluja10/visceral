@@ -102,7 +102,8 @@ def compare(old, new, refs):
     """A gain on a different file or reference cannot offset a regression."""
     if old["status"] in FATAL or new["status"] in FATAL:
         return "worker_failure"
-    if new["pages"] and any(new["pages"] != r["pages"] for r in refs.values()):
+    # Only an open failure has no page count. A successful empty read reports zero.
+    if new["status"] != "open" and any(new["pages"] != r["pages"] for r in refs.values()):
         return "wrong_page_count"
     if new["status"] not in COMPLETE:
         if old["status"] in COMPLETE:
