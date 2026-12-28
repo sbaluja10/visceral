@@ -21,6 +21,7 @@ function setRaceInput(input, note) {
   $("whole").setAttribute("aria-pressed", String(!input.marks));
   $("pageTokens").setAttribute("aria-pressed", String(!!input.marks));
   $("useSample").hidden = !customFile;
+  $("inspectRace").hidden = !customFile;
   $("raceNote").textContent = note;
   $("method").textContent = (input.marks ? "Each copy is the decoded content of page 1." :
     "Each copy includes every original byte, including headers and compressed data.") +
@@ -88,7 +89,12 @@ async function compareFile(file) {
 
 $("raceUpload").onchange = e => { compareFile(e.target.files[0]); e.target.value = ""; };
 $("choose").onclick = $("compare").onclick = () => $("raceUpload").click();
-$("raceFile").onclick = () => compareFile(new File([bytes], $("filename").textContent));
+$("raceFile").onclick = () => compareFile(new File([inspectedFile.raw], inspectedFile.name));
+$("inspectRace").onclick = () => {
+  show("explore");
+  inspectFile(customFile.name, customFile.raw);
+  inspectPage();
+};
 $("useSample").onclick = useSample;
 $("whole").onclick = () => selectInput(false);
 $("pageTokens").onclick = () => selectInput(true);

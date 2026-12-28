@@ -83,6 +83,10 @@ self.onmessage = async ({ data }) => {
   if (!bytes) return self.postMessage({ note: "Couldn’t decode page 1 within the playground limits." });
   try {
     load(data.wasm);
+    if (data.action === "inspect") {
+      const preview = tokenPreview(bytes);
+      return self.postMessage({ bytes, preview }, [bytes.buffer, preview.spans.buffer]);
+    }
     const batch = buffers(bytes, 1, false);
     const marks = new Uint8Array(bytes.length);
     const accepted = batch.scan();

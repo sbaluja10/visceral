@@ -12,15 +12,15 @@ from benchmark_classify import check_classification
 from build import OUTPUT, ROOT
 
 
-def split_page(length, separator=b""):
+def split_page(length, separator=b"", first=b"BT\n"):
     """Original synthetic page for the browser tests, redistributable with Visceral."""
-    # The LF is part of the first stream. A separate EOL before endstream
+    # By default the LF is part of the first stream. A separate EOL before endstream
     # is optional. The two decoded streams must concatenate to BT LF ET.
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources <<>> /Contents [4 0 R 5 0 R] >>",
-        b"<< " + length + b" >>\nstream\nBT\n" + separator + b"endstream",
+        b"<< " + length + b" >>\nstream\n" + first + separator + b"endstream",
         b"<< /Length 2 >>\nstream\nET\nendstream",
         b"3",
     ]
@@ -571,6 +571,110 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#clear")
         expect(self.get("#length")).to_have_text("44 bytes")
 
+    def test_decoded_page_links_and_raw_round_trip(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click('[data-view="explore"]')
+        for pdf, size in [("hello.pdf", 624), ("hello-flate.pdf", 653)]:
+            self.page.set_input_files("#upload", ROOT / "fixtures/synthetic" / pdf)
+            expect(self.get("#length")).to_have_text(f"{size} bytes")
+            self.page.click("#rootOffset")
+            raw_position = self.get("#position").inner_text()
+            self.page.click("#inspectPage", timeout=1500)
+            expect(self.get("#length")).to_have_text("44 bytes")
+            expect(self.get("#xref")).to_be_hidden()
+            expect(self.get("#contentTokens small")).to_have_text([
+                "Operator [0, 2)", "Name [3, 6)", "Integer [7, 9)", "Operator [10, 12)",
+                "Integer [13, 15)", "Integer [16, 19)", "Operator [20, 22)",
+                "Literal [23, 38)", "Operator [39, 41)", "Operator [42, 44)",
+            ])
+            self.get("#contentTokens button").nth(7).click()
+            expect(self.get("#position")).to_have_text("Byte 23")
+            expect(self.get("#glyph")).to_have_text("(")
+            self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            self.page.click("#inspectPage")
+            expect(self.get("#length")).to_have_text(f"{size} bytes")
+            expect(self.get("#position")).to_have_text(raw_position)
+            expect(self.get("#contentLesson")).to_be_hidden()
+            expect(self.get("#xref")).to_be_visible()
+
+    def test_inspect_page_outside_race_grammar(self):
+        raw = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes().replace(b"/F1 18", b"/F1 -1")
+        self.page.set_input_files("#raceUpload", {"name": "signed.pdf", "mimeType": "application/pdf",
+                                                 "buffer": raw})
+        expect(self.get("#raceNote")).to_contain_text("syntax outside")
+        self.page.click("#inspectRace")
+        expect(self.get("#contentTokens button").nth(2)).to_contain_text("-1")
+        expect(self.get("#contentTokens small").nth(2)).to_have_text("Integer [7, 9)")
+        self.page.click("#raceFile")
+        expect(self.get("#workload")).to_have_text("Whole file · byte classes · 624 bytes")
+        expect(self.get("#raceNote")).to_contain_text("syntax outside")
+
+    def inspect_stream(self, first):
+        raw = split_page(b"/Length %d" % len(first), b"\n", first)
+        self.page.set_input_files("#upload", {"name": "split.pdf", "mimeType": "application/pdf",
+                                             "buffer": raw})
+        expect(self.get("#length")).to_have_text(f"{len(raw):,} bytes")
+        self.page.click("#inspectPage")
+
+    def test_page_token_kinds_offsets_and_stop(self):
+        self.page.click('[data-view="explore"]')
+        self.inspect_stream(b" " * 65536 + b"[(A\x00) -1.5 <42>] TJ << /K true /N null >> BI ")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "Array open [65536, 65537)", "Literal [65537, 65541)", "Real [65542, 65546)",
+            "Hex string [65547, 65551)", "Array close [65551, 65552)", "Operator [65553, 65555)",
+            "Dictionary open [65556, 65558)", "Name [65559, 65561)", "Boolean [65562, 65566)",
+            "Name [65567, 65569)", "Null [65570, 65574)", "Dictionary close [65575, 65577)",
+        ])
+        expect(self.get("#spanHint")).to_contain_text("stopped at byte 65578")
+        expect(self.get("#contentTokens button").nth(1)).to_contain_text(r"(A\x00)")
+        self.get("#contentTokens button").nth(3).click()
+        expect(self.get("#position")).to_have_text("Byte 65547")
+        expect(self.get("#glyph")).to_have_text("<")
+        self.page.fill("#offset", "65578")
+        self.page.press("#offset", "Enter")
+        expect(self.get("#glyph")).to_have_text("B")
+
+    def test_page_preview_limit_and_decode_failure(self):
+        self.page.click('[data-view="explore"]')
+        self.inspect_stream(b"q " * 127)
+        expect(self.get("#contentTokens button")).to_have_count(128)
+        expect(self.get("#contentTokens small").last).to_have_text("Operator [254, 256)")
+        expect(self.get("#spanHint")).to_contain_text("Select a token")
+        self.inspect_stream(b"q " * 128)
+        expect(self.get("#contentTokens button")).to_have_count(128)
+        expect(self.get("#spanHint")).to_contain_text("next starts at byte 256")
+        self.inspect_stream(b" " * (1024 * 1024 - 2))
+        expect(self.get("#length")).to_have_text("1,048,576 bytes")
+        expect(self.get("#contentTokens small")).to_have_text("Operator [1048574, 1048576)")
+        self.inspect_stream(b" " * (1024 * 1024 - 1))
+        expect(self.get("#error")).to_contain_text("Couldn’t decode page 1")
+        expect(self.get("#contentLesson")).to_be_hidden()
+        expect(self.get("#glyph")).to_have_text("%")
+        expect(self.get("#inspectPage")).to_be_enabled()
+
+    def test_cancel_page_inspection(self):
+        self.page.click('[data-view="explore"]')
+        self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")
+        expect(self.get("#length")).to_have_text("624 bytes")
+        self.page.evaluate("""() => {
+          $("inspectPage").click();
+          $("clear").click();
+        }""")
+        expect(self.get("#length")).to_have_text("44 bytes")
+        expect(self.get("#source")).to_be_visible()
+        expect(self.get("#contentLesson")).to_be_hidden()
+        self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello-flate.pdf")
+        expect(self.get("#length")).to_have_text("653 bytes")
+        self.page.evaluate("""() => {
+          $("inspectPage").click();
+          show("tour");
+          show("explore");
+        }""")
+        expect(self.get("#inspectPage")).to_be_enabled()
+        expect(self.get("#length")).to_have_text("653 bytes")
+        self.page.click("#inspectPage")
+        expect(self.get("#contentTokens button")).to_have_count(10)
+
     def test_race_custom_page_and_whole_file(self):
         self.page.goto(OUTPUT.as_uri() + "#compare")
         expect(self.get("#race")).to_be_visible(timeout=1500)
@@ -686,6 +790,10 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#workload")).to_contain_text("Whole file", timeout=2000)
         expect(self.get("#pickMode")).to_be_hidden()
         expect(self.get(".blood .trace span").first).to_have_text("25")
+        self.page.click("#inspectRace")
+        expect(self.get("#error")).to_contain_text("Couldn’t decode page 1")
+        expect(self.get("#contentLesson")).to_be_hidden()
+        expect(self.get("#length")).to_have_text(f"{len(raw)} bytes")
 
     def test_stream_lengths_before_concatenation(self):
         # pdf-lib 1.17.1 strips the LF when it searches for endstream
