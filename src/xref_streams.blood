@@ -46,6 +46,14 @@ priv fn widths(nodes: [visceral.objects.Node], i: u64) -> Widths fails { Error }
     .{ kind, field, last }
 }
 
+/// The decoded bytes per row for a direct /W. Bound decompression and
+/// storage from local limits before reading any untrusted subsection count.
+pub fn row_width(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64) -> u64 fails { Error } {
+    let .Some(w) = visceral.objects.lookup(nodes, bytes, dictionary, b"W") else { fail .Width }
+    let fields = widths(nodes, w)?
+    fields.kind + fields.field + fields.last
+}
+
 priv fn unsigned(data: [u8], mut at: u64, width: u64) -> u64 {
     let end = at + width
     let n = 0u64

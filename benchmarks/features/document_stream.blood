@@ -1,0 +1,28 @@
+namespace visceral.benchmarks
+
+// A zlib member for the three 4-byte rows 0000ffff 01090000 011d0000.
+pub fn bench_document_stream(mut b: std.perf.Bencher) -> u64 {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.5\n1 0 obj\n<<>>\nendobj\n2 0 obj\n")
+    file.push_str("<</Type/XRef/Root 1 0 R/Size 3/W[1 1 2]/Filter/FlateDecode/Length 20>>")
+    let end = file.len()
+    file.push_str("\nstream\n")
+    file.push_bytes([120u8, 156, 99, 96, 248, 255, 159, 145, 147, 129, 129, 81, 150, 129, 1, 0, 19, 155, 2, 39])
+    file.push_str("\nendstream\nendobj\nstartxref\n29\n%%EOF\n")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let limits = visceral.document.Limits { entries: 3u64.black_box(), encoded: 20, decoded: 12 }
+        let .Ok(doc) = try visceral.document.load(file, visceral.objects.Bare {}, limits) else {
+            assert false
+            return 0
+        }
+        assert doc.index.len() == 3 && doc.trailer_end == end && doc.revisions == 1
+        let .Some(root) = doc.index.lookup(doc.root.object) else { assert false; return 0 }
+        let .Some(section) = doc.index.lookup(2) else { assert false; return 0 }
+        assert root.id == doc.root && root.location == .InUse { offset: 9 }
+        assert section.location == .InUse { offset: 29 }
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}

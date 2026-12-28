@@ -1,0 +1,81 @@
+namespace visceral.document
+
+// From the dictionary through endobj. Never search payload bytes for a
+// terminator or use an index that is still being built to resolve Length.
+priv fn stream_frame(input: [u8], mut at: u64, nodes: [visceral.objects.Node], bytes: [u8])
+        -> visceral.streams.Encoded fails { Error } {
+    let .Bytes(.Name, name) = value(nodes, bytes, b"Type") else { fail .Malformed }
+    if !std.bytes.eq(bytes[name.start..name.end], b"XRef") { fail .Malformed }
+    let .Some(word) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
+    if !std.bytes.eq(input[word.start..at], b"stream") { fail .Malformed }
+    if input[7] < '5' { fail .UnsupportedStream }
+    if value(nodes, bytes, b"XRefStm") != .Null { fail .UnsupportedHybrid }
+    if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
+    if value(nodes, bytes, b"F") != .Null || value(nodes, bytes, b"FFilter") != .Null ||
+       value(nodes, bytes, b"FDecodeParms") != .Null { fail .UnsupportedStream }
+    let .Number(.Integer(length)) = value(nodes, bytes, b"Length") else { fail .Trailer }
+    if length < 0 { fail .Trailer }
+    let .Ok(span) = try visceral.streams.frame(input, word.start, length.to_u64()) else { fail .Malformed }
+    at = span.next
+    let .Some(close) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
+    if !std.bytes.eq(input[close.start..at], b"endobj") { fail .Malformed }
+    if length == 0 { fail .UnsupportedStream }
+    span
+}
+
+priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
+                    nodes: [visceral.objects.Node], bytes: [u8], mut remaining: Limits)
+        -> Vec<visceral.xref.Entry> fails { Error } {
+    let span = stream_frame(input, mut at, nodes, bytes)?
+    if pending.footer.is_some() {
+        let next = at
+        if visceral.lexer.next_boundary(input, mut next).is_some() { fail .Malformed }
+    }
+    if span.length() > remaining.encoded { fail .Limit }
+    remaining.encoded = remaining.encoded - span.length()
+    let .Ok(width) = try visceral.xref_streams.row_width(nodes, bytes, 0) else { fail .Trailer }
+    // Charge all rows, including ignored suffixes above Size. Bound the
+    // inflate itself by the remaining row count without an overflowing product.
+    let output = if remaining.entries <= remaining.decoded / width {
+        remaining.entries * width
+    } else { remaining.decoded }
+    let filter = visceral.objects.lookup(nodes, bytes, 0, b"Filter")
+    let parms = visceral.objects.lookup(nodes, bytes, 0, b"DecodeParms")
+    let data = match try visceral.filters.decode(input[span.start..span.end], nodes, bytes, filter, parms,
+                                                 .{ filters: 1, intermediate: 0, output }) {
+        .Ok(decoded) => decoded,
+        .Err(.OutputLimit) | .Err(.IntermediateLimit) => fail .Limit,
+        .Err(.UnsupportedFilter) | .Err(.UnsupportedParms) | .Err(.FilterLimit) => fail .UnsupportedStream,
+        .Err(_) => fail .Malformed,
+    }
+    remaining.decoded = remaining.decoded - data.len()
+    let count = data.len() / width
+    remaining.entries = remaining.entries - count
+    let rows = Vec.filled<visceral.xref_streams.Row>(count, .{})
+    let parsed = match try visceral.xref_streams.read(nodes, bytes, 0, data, mut rows) {
+        .Ok(p) => p,
+        .Err(.Size) => fail .Size,
+        .Err(.Index) | .Err(.Width) => fail .Trailer,
+        .Err(_) => fail .Malformed,
+    }
+    // Reuse the same revision merger for both representations. A stream
+    // must index itself. The merger checks that header against the row.
+    let entries = Vec.with_capacity<visceral.xref.Entry>(parsed.count)
+    let found = false
+    for i in 0u64..parsed.count {
+        let row = rows[i]
+        let source = i * width
+        let object = row.object
+        match row.location {
+            .Free { next, generation } => entries.push(.{ source, object, generation, target: .Free { next } }),
+            .InUse { offset, generation } => {
+                if offset > pending.offset { fail .Identity }
+                if offset == pending.offset { found = true }
+                entries.push(.{ source, object, generation, target: .InUse { offset } })
+            },
+            .Compressed { .. } | .Null { .. } => fail .UnsupportedStream,
+        }
+    }
+    if !found { fail .Identity }
+    entries
+}

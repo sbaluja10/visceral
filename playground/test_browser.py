@@ -104,6 +104,19 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#xrefObject option")).to_have_text(["0", "7", "8", "9"])
         self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
 
+    def test_complete_xref_document_and_corrupt_checksum(self):
+        self.page.click("#xrefStream summary")
+        result = self.get("#xrefDocumentResult")
+        expect(result).to_have_text("7 entries · startxref 441 · Root 1 0 R")
+        expect(self.get("#xrefHeaders")).to_contain_text("[441, 529) 6 0 obj << /Type /XRef")
+        expect(self.get("#xrefHeaders")).to_contain_text("[15, 22)")
+        expect(self.get("#xrefHeaders mark")).to_have_text("1 0 obj")
+        self.page.check("#xrefDamage")
+        expect(result).to_have_text("Blood rejected the file. No index returned.")
+        expect(self.get("#xrefHeaders")).to_be_empty()
+        self.page.uncheck("#xrefDamage")
+        expect(self.get("#xrefHeaders mark")).to_have_text("1 0 obj")
+
     def test_indirect_reference_uses_the_indexed_generation(self):
         self.page.click("#lookup summary")
         expect(self.get("#resolved")).to_have_text("Object [9, 37) · body [19, 22)")

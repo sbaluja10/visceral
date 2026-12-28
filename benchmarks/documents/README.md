@@ -43,13 +43,14 @@ workload oracles without the optional native dependencies.
 ## Inputs and output contracts
 
 The only inputs are original, redistributable synthetic PDF 1.7 documents.
-[Workloads](workloads.py) pins whole-file digests. The existing [greeting pair](../../fixtures/synthetic/)
-has one page with five operations showing one string. The generated ledger pair has 24 pages
+[Workloads](workloads.py) pins whole-file digests. The three [greetings](../../fixtures/synthetic/)
+each have one page with five operations showing one string. `hello-xref` keeps the
+plain content and replaces the classic table with a Flate cross-reference stream. The generated ledger pair has 24 pages
 with 120 operations and 24 text objects each (2,880 operations, 576 objects). Its two branches
 order pages opposite to physical object order. Each page has distinct geometry, inherited
 resources and two content streams with comments, escaped names and alternating literal and
-hex strings. Each pair has a plain and a FlateDecode form. These are bounded text workloads
-with classic cross-reference tables, no external assets and no claim of corpus coverage.
+hex strings. The other four files use classic tables and either plain or Flate page streams.
+These bounded text workloads have no external assets and no claim of corpus coverage.
 The [reference test](test_workloads.py) independently decodes the streams with pypdf and checks
 every instruction and operand against the expected lines.
 

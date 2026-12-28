@@ -62,7 +62,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.5.4 | 361 | 720 | [One-row sections](#cross-reference-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 202 | 402 | [Classic updates and stream sections](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | **Model totals** | | **54,372** | **109,832** | |
 
@@ -311,10 +311,17 @@ loop. No fairness is required. Invariants check cycle rejection, the local budge
 root identity and precedence of the newest row. In this domain those errors take priority
 in that order, including a stale root combined with a coverage gap.
 
-The [adapter](document_refinement_tests.blood) serializes all 105 updates, calls the Blood
+The [stream domain](document_stream_model_tests.blood) adds 96 single-section requests.
+Cross PDF 1.4, 1.5 and 1.7, four self-entries (correct, wrong offset, wrong generation,
+free), live or stale root and four budgets (exact or one row, encoded byte or decoded
+byte short). The version gate precedes the budgets, identity and root checks.
+Each complete request has the same terminal and fairness rules as the classic domain.
+
+The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
+adapters serialize 105 updates and 96 three-row unfiltered files. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-105 edges, zero stutter and no concrete idle call. The check assumes calls return.
+201 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.
@@ -607,6 +614,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
 | Document model revives deleted object 2 | Delete, root 1 0, size 3, backward link, exact budget | `deletion-wins` |
+| Stream model trusts the wrong self-address | PDF 1.5, wrong offset, live root, exact budgets | `stream-identity` |
+| Adapter omits the self-entry from the count | PDF 1.5, correct offset and generation, live root, exact budgets | `load-document` / `conform.output` |
 | Loader adapter returns the old address of 2 | Replace, root 1 0, size 3, backward link, exact budget | `load-document` / `conform.output` |
 | Model permits reuse of a retired generation | object 8, field 1, generation 65535, n, SP LF | `in-use-address` |
 | Adapter drops a free link | object 0, field 1, generation 65535, f, SP LF | `read-xref` / `conform.output` |

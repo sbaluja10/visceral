@@ -13,6 +13,8 @@ pub struct Limits {
     pub nodes: u64 = 256,
     pub bytes: u64 = 4096,
     pub header_bytes: u64 = 1024,
+    pub encoded: u64 = 33554432,
+    pub decoded: u64 = 33554432,
 }
 
 pub struct Document {
@@ -27,6 +29,7 @@ pub struct Document {
 priv struct Revision {
     offset: u64,
     end: u64,
+    stream_end: Option<u64>,
     size: u64,
     root: visceral.resolver.Reference,
     prev: Option<u64>,
@@ -47,20 +50,9 @@ priv fn value(nodes: [visceral.objects.Node], bytes: [u8], key: [u8]) -> viscera
     nodes[i].value
 }
 
-// A misdirected startxref may point to an unrelated indirect dictionary.
-// Confirm the decoded type and a stream opener before classifying it.
-priv fn stream(input: [u8], end: u64, nodes: [visceral.objects.Node], bytes: [u8]) -> bool {
-    let .Bytes(.Name, name) = value(nodes, bytes, b"Type") else { return false }
-    if !std.bytes.eq(bytes[name.start..name.end], b"XRef") { return false }
-    let at = end
-    let .Some(word) = visceral.lexer.next_boundary(input, mut at) else { return false }
-    std.bytes.eq(input[word.start..at], b"stream") && at < input.len() &&
-        (input[at] == '\n' || (input[at] == '\r' && at + 1 < input.len() && input[at + 1] == '\n'))
-}
-
 priv fn revision<R: visceral.objects.Reader>(
     input: [u8], move section: visceral.xref.Pending, reader: R,
-    mut nodes: [visceral.objects.Node], mut bytes: [u8],
+    mut nodes: [visceral.objects.Node], mut bytes: [u8], mut remaining: Limits,
 ) -> Revision fails { Error } {
     let offset = section.offset
     let end = section.dictionary
@@ -71,12 +63,20 @@ priv fn revision<R: visceral.objects.Reader>(
         .Err(_) => fail .Trailer,
         .Ok(_) => {},
     }
-    let parsed: visceral.xref.Dictionary = if visceral.xref.row_count(section).is_some() {
-        .Trailer { end, has_xref_stm: value(nodes, bytes, b"XRefStm") != .Null }
-    } else if stream(input[..stop], end, nodes, bytes) { .XRefStream } else { .Other }
-    let rows = match try visceral.xref.finish(input, move section, parsed) {
-        .Ok(entries) => entries,
-        .Err(e) => fail xref_error(e),
+    let stream_end: Option<u64> = .None
+    let rows = if visceral.xref.row_count(section).is_some() {
+        let parsed = visceral.xref.Dictionary.Trailer { end, has_xref_stm: value(nodes, bytes, b"XRefStm") != .Null }
+        let entries = match try visceral.xref.finish(input, move section, parsed) {
+            .Ok(entries) => entries,
+            .Err(e) => fail xref_error(e),
+        }
+        remaining.entries = remaining.entries - entries.len()
+        move entries
+    } else {
+        let at = end
+        let entries = stream_rows(input[..stop], section, mut at, nodes, bytes, mut remaining)?
+        stream_end = .Some(at)
+        move entries
     }
     if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
     let .Number(.Integer(n)) = value(nodes, bytes, b"Size") else { fail .Size }
@@ -93,7 +93,7 @@ priv fn revision<R: visceral.objects.Reader>(
         },
         _ => fail .Prev,
     }
-    Revision { offset, end, size: n.to_u64(), root, prev, rows: move rows }
+    Revision { offset, end, stream_end, size: n.to_u64(), root, prev, rows: move rows }
 }
 
 priv fn eol(b: u8) -> bool { b == '\r' || b == '\n' }
@@ -104,10 +104,10 @@ priv fn after_line(input: [u8], at: u64) -> u64 fails { Error } {
 }
 
 // read_at takes an absolute offset, with no final suffix. For a historical
-// section check its own three-line footer immediately after the dictionary.
+// section check its own three-line footer immediately after the dictionary or endobj.
 // Never scan through a newer body looking for an EOF marker.
 priv fn historical_end(input: [u8], section: Revision) -> u64 fails { Error } {
-    let at = section.end
+    let at = section.stream_end ?? section.end
     let .Some(word) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
     if !eol(input[word.start - 1]) || !std.bytes.eq(input[word.start..at], b"startxref") { fail .Malformed }
     at = after_line(input, at)?
@@ -180,12 +180,15 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
                 .Free
             },
             .InUse { offset } => {
-                check_address(input[..section.offset], start, id, offset, window)?
+                // Only the stream's own header can occur at startxref.
+                let stop = if offset == section.offset { section.stream_end ?? section.offset } else { section.offset }
+                check_address(input[..stop], start, id, offset, window)?
                 .InUse { offset }
             },
         }
         if history.roots.remove(number) is .Some(required) {
-            if location == .Free || required != id.generation { wrong_root = true }
+            if location == .Free || required != id.generation ||
+               location == (.InUse { offset: section.offset }) { wrong_root = true }
         }
         if history.changed.remove(number) is .Some(newer) { check_generation(row, newer)? }
         if number < previous_size { history.changed.insert(number, .{ id, location }) }
@@ -197,8 +200,9 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
     if wrong_root { fail .Root }
 }
 
-/// Read a non-linearized classic file. Supply a reader for decoded trailer
-/// names and strings. The returned index includes object zero and frees.
+/// Read a non-linearized file with classic tables or cross-reference streams.
+/// Supply a reader for decoded trailer names and strings. The index includes
+/// object zero and frees.
 /// Body syntax, catalog type and the effective catalog version are separate.
 pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) -> Document fails { Error } {
     if input.len() < 9 || !std.bytes.eq(input[..7], b"%PDF-1.") ||
@@ -210,24 +214,25 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
     }
     let nodes = Vec.filled<visceral.objects.Node>(std.num.min(input.len(), limits.nodes), .{})
     let bytes = Vec.filled<u8>(std.num.min(input.len(), limits.bytes), 0)
-    let section = revision(input, move latest, reader, mut nodes, mut bytes)?
+    let remaining = limits
+    let section = revision(input, move latest, reader, mut nodes, mut bytes, mut remaining)?
     let doc = Document {
         header_minor: input[7] - '0', root: section.root, size: section.size, revisions: 1,
         trailer_end: section.end, index: std.Map.new<u64, visceral.resolver.Entry>(),
     }
-    let remaining = limits.entries
     let history = History {
         roots: std.Map.new<u64, u64>(), changed: std.Map.new<u64, visceral.resolver.Entry>(),
     }
     while section.prev is .Some(prev) {
         if doc.revisions == limits.revisions { fail .Limit }
-        remaining = remaining - section.rows.len()
         let prefix = input[..section.offset]
-        let pending = match try visceral.xref.read_at(prefix, prev, remaining) {
+        let pending = match try visceral.xref.read_at(prefix, prev, remaining.entries) {
             .Ok(p) => p,
             .Err(e) => fail xref_error(e),
         }
-        let older = revision(prefix, move pending, reader, mut nodes, mut bytes)?
+        let older_stream = visceral.xref.row_count(pending).is_none()
+        if older_stream != section.stream_end.is_some() { fail .UnsupportedHybrid }
+        let older = revision(prefix, move pending, reader, mut nodes, mut bytes, mut remaining)?
         let start = historical_end(prefix, older)?
         merge_rows(input, section, start, older.size, limits.header_bytes, mut history, mut doc.index)?
         section = move older
@@ -235,8 +240,8 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
     }
     // The original table has one contiguous subsection beginning at zero.
     let rows = section.rows.len()
-    if section.rows[0].object != 0 ||
-       section.rows[rows - 1].source - section.rows[0].source != 20 * (rows - 1) { fail .Size }
+    if section.stream_end.is_none() && (section.rows[0].object != 0 ||
+       section.rows[rows - 1].source - section.rows[0].source != 20 * (rows - 1)) { fail .Size }
     merge_rows(input, section, after_line(input, 8)?, 0, limits.header_bytes, mut history, mut doc.index)?
     if history.roots.len() != 0 { fail .Root }
     doc

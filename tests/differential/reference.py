@@ -83,6 +83,11 @@ REQUIRED_PDFS = {
         HELLO,
         "2742569e9f7656c82f56fcbe676cddb5efa51ed5c9b911eda8071b3ea64ee2b7",
     ),
+    "hello-xref.pdf": (
+        b"<< /Length 44 >>",
+        HELLO,
+        "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
+    ),
     "hello-flate.pdf": (
         b"<< /Length 52 /Filter /FlateDecode >>",
         bytes.fromhex(
@@ -334,7 +339,7 @@ class ReferenceTests(unittest.TestCase):
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
         header = b"5 0 obj\n" + dictionary + b"\nstream\n"
-        # Both synthetic files place object 5 at byte 347.
+        # All three synthetic files place object 5 at byte 347.
         start = 347 + len(header)
         self.assertEqual(pdf[347:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
@@ -345,6 +350,24 @@ class ReferenceTests(unittest.TestCase):
         links = [(case["id"], name) for case in cases for name in case.get("pdfs", [])]
         self.assertCountEqual(links, [("hello", name) for name in REQUIRED_PDFS])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_complete_xref_stream(self):
+        pdf = (PDFS / "hello-xref.pdf").read_bytes()
+        header = (b"6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 2] "
+                  b"/Length 35 /Filter /FlateDecode >>")
+        self.assertEqual(pdf[441:529], header)
+        self.assertEqual(pdf[529:537], b"\nstream\n")
+        self.assertEqual(pdf[537:572], bytes.fromhex(
+            "789c636060f8ff9f91819f818191c101445482885f4082311a44ec6460000060f504dd"))
+        self.assertEqual(pdf[572:], b"\nendstream\nendobj\nstartxref\n441\n%%EOF\n")
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 441)
+        self.assertEqual(reader.xref, {0: {1: 15, 2: 64, 3: 121, 4: 250, 5: 347, 6: 441}})
+        self.assertEqual(reader.get_object(6).get_data(), bytes.fromhex(
+            "000000ffff 01000f0000 0100400000 0100790000 0100fa0000 01015b0000 0101b90000"))
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 1)
+        self.assertEqual([p.indirect_reference.idnum for p in reader.pages], [3])
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
 
     def test_classic_sections(self):
         # §7.5.4–5. Offsets count original bytes, even in the compressed file.

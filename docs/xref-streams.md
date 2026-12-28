@@ -15,6 +15,9 @@ subsection order. The cursor ends at byte 15. On error discard the output.
 | 01 12 34 00 04 | [5,10) | 7 | File byte 4660, generation 4 |
 | 02 00 03 00 02 | [10,15) | 8 | Object stream 3, index 2, implicit generation 0 |
 
+For original PDF bytes, [load the document](document.md#cross-reference-streams)
+to frame and decode the stream, validate the self-entry and merge revisions.
+
 ## Read a section
 
 Use [`visceral.xref_streams.read(nodes, bytes, dictionary, data, mut rows)`](../src/xref_streams.blood).

@@ -98,6 +98,7 @@ def samples():
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
         "flate": encode((ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()),
+        "xrefFile": encode((ROOT / "fixtures/synthetic/hello-xref.pdf").read_bytes()),
         "pageTree": encode((ROOT / "tests/specification/page_tree.txt").read_bytes()),
     }
 

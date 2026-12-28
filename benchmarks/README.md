@@ -76,7 +76,7 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on four in-memory synthetic PDFs.
+checks opening, page geometry and source operations on five in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
@@ -201,6 +201,11 @@ the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
 including both dictionaries, header checks, replacement, deletion and index construction.
 One iteration counts the file length once and checks the current rows, revision count and trailer end.
 It excludes disk I/O, body parsing, page traversal and decoding.
+
+[`bench_document_stream`](features/document_stream.blood) counts the entire PDF 1.5
+file once per load, including the 20-byte Flate payload. Timed work covers dictionary
+parsing, decoding, all three index rows, header checks, allocation and disposal.
+It checks the root address, self-entry and dictionary end. The source is built before timing.
 
 ## Whole-file Wasm classification
 

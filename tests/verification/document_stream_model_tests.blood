@@ -1,0 +1,51 @@
+namespace visceral.proofs
+
+// §7.5.8. An initial stream indexes itself, a live catalog and object zero.
+// Cross the version gate, section identity, root generation and independent
+// wire budgets. These are complete requests, without incremental parsing.
+@derive(Copy, Eq, Hash, Show)
+pub enum SelfRow { Exact, OtherOffset, OtherGeneration, Free }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum WireBudget { Exact, ShortRows, ShortInput, ShortOutput }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct StreamRequest {
+    pub minor: u8 = 5,
+    pub own: SelfRow = .Exact,
+    pub stale: bool = false,
+    pub budget: WireBudget = .Exact,
+}
+
+priv fn stream_requests(mut out: Vec<DocAction>) {
+    for minor in [5u8, 7, 4] {
+        for own in [SelfRow.Exact, SelfRow.OtherOffset, SelfRow.OtherGeneration, SelfRow.Free] {
+            for stale in [false, true] {
+                for budget in [WireBudget.Exact, WireBudget.ShortRows, WireBudget.ShortInput, WireBudget.ShortOutput] {
+                    out.push(.Stream(.{ minor, own, stale, budget }))
+                }
+            }
+        }
+    }
+}
+
+priv fn index_stream(r: StreamRequest, trust_self: bool) -> DocOutcome {
+    if r.minor < 5 { return .Unsupported }
+    if r.budget != .Exact { return .OverBudget }
+    if r.own != .Exact && !trust_self { return .BadIdentity }
+    if r.stale { return .BadRoot }
+    .Original
+}
+
+priv fn stream_obligations(r: StreamRequest, result: DocOutcome, mut broken: Vec<verify.FailureId>) {
+    let supported = r.minor >= 5
+    let complete = supported && r.budget == .Exact
+    let indexed = complete && r.own == .Exact
+    obligation((result == .Unsupported) == !supported, "stream-version", mut broken)
+    obligation((result == .OverBudget) == (supported && !complete), "stream-bounds", mut broken)
+    obligation((result == .BadIdentity) == (complete && !indexed), "stream-identity", mut broken)
+    if indexed {
+        obligation((result == .BadRoot) == r.stale, "stream-root", mut broken)
+        obligation((result == .Original) == !r.stale, "stream-index", mut broken)
+    }
+}

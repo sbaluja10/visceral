@@ -108,6 +108,13 @@
         <label>Object <select id="xrefObject"></select></label>
         <output id="xrefResult" for="xrefObject"></output>
         <pre id="xrefBytes" aria-label="Decoded cross-reference bytes"></pre>
+        <h3>From the footer to the catalog</h3>
+        <p>In a separate greeting PDF, Blood follows <code>startxref</code>, decodes the Flate
+          stream and checks the index. These ranges show the stream dictionary and catalog header
+          in the original file.</p>
+        <p><label><input type="checkbox" id="xrefDamage"> Flip a checksum bit at byte 571.</label></p>
+        <output id="xrefDocumentResult" for="xrefDamage" aria-live="polite"></output>
+        <pre id="xrefHeaders" aria-label="Indexed file bytes"></pre>
       </details>
       <details class="panel" id="lookup">
         <summary>Follow an indirect reference</summary>

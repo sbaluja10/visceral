@@ -75,6 +75,12 @@ four rows. Set `/Size` to 8 to see objects 8 and 9 disappear from the list
 while the decoded bytes stay visible. It shows an object stream number and index without decoding
 the compressed object. Uploaded files are separate from this example.
 
+**From the footer to the catalog** loads the entire 610-byte [greeting](../fixtures/synthetic/hello-xref.pdf)
+through Blood. The offsets refer to the original file. Flip one bit in the Flate
+checksum to see the entire index disappear. This separate example allows one
+revision, 32 entries, 1 KiB of encoded and decoded index bytes each, a 4 KiB
+file and plain names. It does not inspect uploads.
+
 ## Follow an indirect reference
 
 Expand **Follow an indirect reference** below the walkthrough. A separate synthetic fragment and a
