@@ -5,7 +5,7 @@ Files stay in browser memory. There is no upload endpoint or analytics.
 
 ## Build offline HTML
 
-Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes both sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
+Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes four sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
 
 The build needs Python 3.12+, [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 and LLVM’s `wasm-ld`. Set `BLOOD_WASM_LD` to the linker path if necessary.
@@ -74,6 +74,23 @@ The example exports 32-bit fields, uses unescaped names and accepts up to
 four rows. Set `/Size` to 8 to see objects 8 and 9 disappear from the list
 while the decoded bytes stay visible. It shows an object stream number and index without decoding
 the compressed object. Uploaded files are separate from this example.
+
+**From the footer to the catalog** loads the entire 610-byte [greeting](../fixtures/synthetic/hello-xref.pdf)
+through Blood. The offsets refer to the original file. Flip one bit in the Flate
+checksum to see the entire index disappear. This separate example allows one
+revision, 32 entries, 1 KiB of encoded and decoded index bytes each, a 4 KiB
+file and plain names. It does not inspect uploads.
+
+## Compressed objects
+
+Expand **Read a compressed object** to select either member of the
+[greeting with compressed objects](../fixtures/synthetic/hello-objects.pdf). The
+[Blood bridge](bridge/object_streams.blood) uses its known xref address,
+loads both streams, decodes Flate, and reads both type 2 rows against one
+[object stream table](../docs/object-streams.md). Choose 7 0 R for a dictionary
+or 8 0 R for its subject string. The highlighted bytes belong to the decoded
+stream. The offline lesson uses ASCII for these literals, a 64-byte decoded
+limit and two ten-byte previews. Uploaded PDFs use a separate path.
 
 ## Follow an indirect reference
 
@@ -198,6 +215,12 @@ The [Blood bridge](bridge/filter_chains.blood) limits each stage to 64 KiB. The 
 range, final byte count and up to 32 bytes. A failed stage produces a single rejection message.
 For example, `z~>` succeeds as ASCII85 but the four zero bytes fail Flate decoding.
 
+Choose **ASCII85Decode → FlateDecode with PNG Up** for two six-byte rows.
+Blood uses the same chain with `/Predictor 12 /Columns 6`. Each row begins with a selector.
+In this example both selectors are 2, so Blood adds the previous row and removes the selectors.
+Editing keeps the same dictionary. The preview reports the encoded range and reconstructed bytes.
+The race and uploaded page extraction still have their own filter restrictions.
+
 Choose **Dictionary and reference** in **Inspect bytes**. Blood reads the editable object and
 returns each node's type and half-open source range. Select a range to jump to its first byte.
 Try changing `9 2 R` to `9 2` to see two integers. This view appears for one complete dictionary
@@ -236,7 +259,7 @@ For Playwright’s bundled Chromium, install it with `python -m playwright insta
 `PLAYGROUND_BROWSER=chromium`. The browser checks run offline against the freshly built HTML, separately from `make ci`.
 They check the five §7.3.4.2 examples against the hand-written bytes and inspect hexadecimal strings,
 arrays, signed decimals, ASCII85 data and dictionary references. The walkthrough checks cover ToUnicode
-lookups, cross-reference locations, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
+lookups, cross-reference locations, checksum failures, compressed objects, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
 They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
 Faults change the stream budget, font name, instruction offsets and a reference class at startup.
 Other faults corrupt race results after warmup, including a byte beyond the visible preview. No test requires a particular winner.
@@ -253,5 +276,5 @@ The default route starts the walkthrough.
 1. Keep implementation code in [src](../src/). The builder copies those sources and the [page test index](../tests/integration/page_index.blood)
    into a temporary package with [web-only exports](bridge/). This keeps browser-specific FFI out of the native package.
 2. Expose the smallest useful result with source byte offsets. Show the output in the lesson. Explain any interpretation or preview supplied by the interface.
-3. Add a small example and a [browser check](test_browser.py). For specification examples, embed just the [input bytes](../tests/specification/content.json) and keep expected answers independent. The inspector also includes a generated byte range, an extra vertical tab and both raw PDFs.
+3. Add a small example and a [browser check](test_browser.py). For specification examples, embed just the [input bytes](../tests/specification/content.json) and keep expected answers independent. The inspector also includes a generated byte range, an extra vertical tab and the raw bytes of `hello.pdf` and `hello-flate.pdf`.
 4. Compare speed only for equivalent work. Check output before displaying results.

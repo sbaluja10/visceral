@@ -177,6 +177,7 @@ function requestClasses() {
     content: sample === "signed" || groupSamples.includes(sample) ? sample : null,
     ascii85: !$("ascii85").hidden,
     chain: !$("chainHint").hidden,
+    png: !$("pngHint").hidden,
     objects: !$("editor").hidden,
   });
 }
@@ -507,10 +508,11 @@ function loadSample(id, index = id === "hello" ? 3 : 0) {
   inspectedFile = null;
   const sample = decode(samples[id]);
   $("examples").value = id;
-  const chain = id === "chain";
+  const chain = id === "chain" || id === "png";
   $("ascii85").hidden = id !== "ascii85" && !chain;
   $("filterLabel").textContent = chain ? "ASCII85Decode → FlateDecode · Blood" : "ASCII85Decode · Blood";
   $("chainHint").hidden = !chain;
+  $("pngHint").hidden = id !== "png";
   $("asciiHint").hidden = chain;
   $("editor").hidden = $("formatSwitch").hidden = false;
   $("file").hidden = true;

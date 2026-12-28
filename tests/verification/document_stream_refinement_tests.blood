@@ -1,0 +1,53 @@
+namespace visceral.proofs
+
+priv fn observe_stream(r: StreamRequest, drop_self: bool) -> Option<DocOutcome> {
+    let file = std.bytes.Bytes.new()
+    let generation = if r.stale { 1u64 } else { 0 }
+    file.push_str("%PDF-1.")
+    file.push_byte('0' + r.minor)
+    file.push_byte('\n')
+    let catalog = "1 0 obj\n<<>>\nendobj\n"
+    if !r.after { file.push_str(catalog) }
+    let section = file.len()
+    file.push_str("2 0 obj\n")
+    file.push_str("<</Type/XRef/Size 3/Root 1 $generation R/W[1 1 2]/Length 12>>")
+    let end = file.len()
+    file.push_str("\nstream\n")
+    let closing = "\nendstream\nendobj\n"
+    let address = if r.after { file.len() + 12 + closing.len() } else { 9u64 }
+    file.push_bytes([0u8, 0, 255, 255, 1, address.to_u8(), 0, 0])
+    match r.own {
+        .Exact => file.push_bytes([1u8, section.to_u8(), 0, 0]),
+        .OtherOffset => file.push_bytes([1u8, (section - 1).to_u8(), 0, 0]),
+        .OtherGeneration => file.push_bytes([1u8, section.to_u8(), 0, 1]),
+        .Free => file.push_bytes([0u8, 0, 0, 0]),
+    }
+    file.push_str(closing)
+    if r.after { file.push_str(catalog) }
+    file.push_str("startxref\n$section\n%%EOF\n")
+    let limits = visceral.document.Limits {
+        entries: if r.budget == .ShortRows { 2 } else { 3 },
+        encoded: if r.budget == .ShortInput { 11 } else { 12 },
+        decoded: if r.budget == .ShortOutput { 11 } else { 12 },
+    }
+    let result = try visceral.document.load(file, visceral.objects.Bare {}, limits)
+    let doc = match result {
+        .Err(.UnsupportedStream) => return .Some(.Unsupported),
+        .Err(.Limit) => return .Some(.OverBudget),
+        .Err(.Identity) => return .Some(.BadIdentity),
+        .Err(.Root) => return .Some(.BadRoot),
+        .Err(_) => return .None,
+        .Ok(indexed) => indexed,
+    }
+    let count = if drop_self && doc.index.contains(2) { doc.index.len() - 1 } else { doc.index.len() }
+    if doc.header_minor != r.minor || doc.revisions != 1 || doc.size != 3 ||
+       count != 3 || doc.trailer_end != end ||
+       doc.root != (visceral.resolver.Reference { object: 1, generation }) { return .None }
+    let .Some(zero) = doc.index.lookup(0) else { return .None }
+    if zero != .{ id: .{ object: 0, generation: 65535 }, location: .Free } { return .None }
+    for (object, offset) in [(1u64, address), (2, section)] {
+        let .Some(entry) = doc.index.lookup(object) else { return .None }
+        if entry != .{ id: .{ object, generation: 0 }, location: .InUse { offset } } { return .None }
+    }
+    .Some(.Original)
+}

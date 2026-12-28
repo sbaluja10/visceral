@@ -67,6 +67,20 @@ class PlaygroundTests(unittest.TestCase):
         self.page.select_option("#examples", "ascii85")
         expect(output).to_contain_text("q 2 3 m Q")
 
+    def test_png_filter_chain_live_decode(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "png")
+        expect(self.get("#source")).to_have_value(r"Gar8!<\RCl<FB9F?t/oW!!!M7!^$~>")
+        expect(self.get("#pngHint")).to_contain_text("/Predictor 12 /Columns 6")
+        output = self.get("#decoded")
+        expect(output).to_have_text("Input [0, 30) → 12 bytes 33 20 34 20 6D 20 35 20 36 20 6C 20 3 4 m 5 6 l")
+        # A valid zlib stream with selector 5 on the second row.
+        self.page.fill("#source", r"Gar8!<\RCl<FBBI?t/oW!!!ML!^?~>")
+        expect(output).to_contain_text("Chain rejected")
+        self.page.select_option("#examples", "chain")
+        expect(self.get("#pngHint")).to_be_hidden()
+        expect(output).to_contain_text("3 4 m S")
+
     def test_ascii85_live_decode(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "ascii85")
@@ -102,6 +116,32 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#xrefBytes")).to_contain_text("02 00 03 00 02 09 00 00 00 00")
         self.page.uncheck("#xrefClip")
         expect(self.get("#xrefObject option")).to_have_text(["0", "7", "8", "9"])
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+
+    def test_complete_xref_document_and_corrupt_checksum(self):
+        self.page.click("#xrefStream summary")
+        result = self.get("#xrefDocumentResult")
+        expect(result).to_have_text("7 entries · startxref 441 · Root 1 0 R")
+        expect(self.get("#xrefHeaders")).to_contain_text("[441, 529) 6 0 obj << /Type /XRef")
+        expect(self.get("#xrefHeaders")).to_contain_text("[15, 22)")
+        expect(self.get("#xrefHeaders mark")).to_have_text("1 0 obj")
+        self.page.check("#xrefDamage")
+        expect(result).to_have_text("Blood rejected the file. No index returned.")
+        expect(self.get("#xrefHeaders")).to_be_empty()
+        self.page.uncheck("#xrefDamage")
+        expect(self.get("#xrefHeaders mark")).to_have_text("1 0 obj")
+
+    def test_object_stream_members(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#objectStream summary")
+        expect(self.get("#memberId option")).to_have_text(["7 0 R", "8 0 R"])
+        expect(self.get("#memberResult")).to_have_text(
+            "Index 1 · First 8 + 8 · bytes [16, 48) · Title “A+B” · Subject 8 0 R")
+        expect(self.get("#memberBytes mark")).to_have_text(r"<</Title(A\053B)/Subject 8 0 R>>")
+        self.page.select_option("#memberId", label="8 0 R")
+        expect(self.get("#memberResult")).to_have_text("Index 0 · First 8 + 0 · bytes [8, 15) · String “Blood”")
+        expect(self.get("#memberBytes mark")).to_have_text("(Blood)")
+        self.assertEqual(self.get("#memberBytes").text_content(), r"8 0 7 8 (Blood) <</Title(A\053B)/Subject 8 0 R>>")
         self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
 
     def test_indirect_reference_uses_the_indexed_generation(self):

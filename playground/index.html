@@ -108,6 +108,21 @@
         <label>Object <select id="xrefObject"></select></label>
         <output id="xrefResult" for="xrefObject"></output>
         <pre id="xrefBytes" aria-label="Decoded cross-reference bytes"></pre>
+        <h3>From the footer to the catalog</h3>
+        <p>In a separate greeting PDF, Blood follows <code>startxref</code>, decodes the Flate
+          stream and checks the index. These ranges show the stream dictionary and catalog header
+          in the original file.</p>
+        <p><label><input type="checkbox" id="xrefDamage"> Flip a checksum bit at byte 571.</label></p>
+        <output id="xrefDocumentResult" for="xrefDamage" aria-live="polite"></output>
+        <pre id="xrefHeaders" aria-label="Indexed file bytes"></pre>
+      </details>
+      <details class="panel" id="objectStream">
+        <summary>Read a compressed object</summary>
+        <p>Object stream 6 holds a title dictionary and a string. Choose a reference to see how
+          the cross-reference row selects a pair in the header. Offsets start at the first object.</p>
+        <label>Reference <select id="memberId"></select></label>
+        <output id="memberResult" for="memberId" aria-live="polite"></output>
+        <pre id="memberBytes" aria-label="Decoded object stream bytes"></pre>
       </details>
       <details class="panel" id="lookup">
         <summary>Follow an indirect reference</summary>
@@ -222,6 +237,7 @@
             <option value="space">Whitespace traps</option>
             <option value="ascii85">ASCII85Decode</option>
             <option value="chain">ASCII85Decode → FlateDecode</option>
+            <option value="png">ASCII85Decode → FlateDecode with PNG Up</option>
             <option value="objects">Dictionary and reference</option>
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
@@ -275,6 +291,7 @@
           <strong id="filterLabel">ASCII85Decode · Blood</strong>
           <output id="decoded" aria-live="polite"></output>
           <p id="chainHint" hidden>Blood decodes the selected input as ASCII85, then inflates the resulting zlib stream. Each step allows up to 64 KiB.</p>
+          <p id="pngHint" hidden>With <code>/Predictor 12 /Columns 6</code>, each row starts with a selector. Both rows here use Up (02). Blood adds each byte to the byte above it, starting with zeros, and removes the selectors.</p>
           <p id="asciiHint">Five digits encode four bytes. Try <code>z~&gt;</code> for four zero bytes. Keep the final <code>~&gt;</code>.</p>
         </div>
         <div id="objects" hidden>
@@ -348,6 +365,7 @@
     <!--TOUR-->
     <!--CMAP-->
     <!--XREF_STREAMS-->
+    <!--OBJECT_STREAMS-->
     <!--PAGE_TREE-->
     <!--RACE-->
     boot();

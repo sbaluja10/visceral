@@ -15,6 +15,9 @@ subsection order. The cursor ends at byte 15. On error discard the output.
 | 01 12 34 00 04 | [5,10) | 7 | File byte 4660, generation 4 |
 | 02 00 03 00 02 | [10,15) | 8 | Object stream 3, index 2, implicit generation 0 |
 
+For original PDF bytes, [load the document](document.md#cross-reference-streams)
+to frame and decode the stream, validate the self-entry and merge revisions.
+
 ## Read a section
 
 Use [`visceral.xref_streams.read(nodes, bytes, dictionary, data, mut rows)`](../src/xref_streams.blood).
@@ -58,7 +61,7 @@ Free entries retain their next-free number in the row. For positive object
 numbers the bridge maps free and in-use entries to [resolver entries](specification.md#indirect-objects).
 A compressed location holds the object stream number and zero-based index.
 Both object and stream have implicit generation zero. Conversion fails with
-`visceral.resolver.Error.Unsupported`. Keep the original row for later decoding.
+`visceral.resolver.Error.Unsupported`. Pass the original row to the [object stream table](object-streams.md#select-a-member).
 
 When present, object zero must be free with generation 65,535 (§7.5.4).
 Free links must be below `/Size`. Generations fit 16 bits and 65,535 is reserved

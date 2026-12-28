@@ -54,6 +54,7 @@ REQUIRED_CASES = {
     "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
+    "png-up": ("7.4.4.4", b"3 4 m 5 6 l "),
     "filter-chain": ("7.4.1", b"3 4 m S"),
     "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
     "pipeline-nul-font": ("7.2.2", b"/#4E1\x001 Tf"),
@@ -81,10 +82,19 @@ NUL_FONT_PYPDF = [["Tf", ["/N1\x001"]]]
 # Object 5's dictionary and encoded bytes, then the whole-file identity.
 # These are the reviewed synthetic fixtures, independent of Blood's samples.
 REQUIRED_PDFS = {
+    "hello-objects.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "5ce53dea9f61a7582913d1907bc24972899fdb98b2c0866a9374bd1adffd3484",
+    ),
     "hello.pdf": (
         b"<< /Length 44 >>",
         HELLO,
         "2742569e9f7656c82f56fcbe676cddb5efa51ed5c9b911eda8071b3ea64ee2b7",
+    ),
+    "hello-xref.pdf": (
+        b"<< /Length 44 >>",
+        HELLO,
+        "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
     ),
     "hello-flate.pdf": (
         b"<< /Length 52 /Filter /FlateDecode >>",
@@ -153,6 +163,19 @@ class ReferenceTests(unittest.TestCase):
         self.assertIsInstance(ref, IndirectObject)
         self.assertEqual((ref.idnum, ref.generation), (9, 2))
         self.assertIsInstance(nested.raw_get("/X"), NullObject)
+
+    def test_object_stream_members(self):
+        reader = PdfReader(PDFS / "hello-objects.pdf", strict=True)
+        self.assertEqual(reader.xref_objStm, {7: (6, 1), 8: (6, 0)})
+        stream = reader.get_object(6)
+        self.assertEqual((stream["/Type"], stream["/N"], stream["/First"]), ("/ObjStm", 2, 8))
+        self.assertEqual(stream.get_data(), rb"8 0 7 8 (Blood) <</Title(A\053B)/Subject 8 0 R>>")
+        info = reader.trailer["/Info"]
+        self.assertEqual(info.indirect_reference.idnum, 7)
+        self.assertEqual(info["/Title"].original_bytes, b"A+B")
+        subject = info.raw_get("/Subject")
+        self.assertEqual((subject.idnum, subject.generation), (8, 0))
+        self.assertEqual(subject.get_object().original_bytes, b"Blood")
 
     def test_xref_stream_rows(self):
         # Feed independent section fragments to pypdf's binary xref reader.
@@ -260,6 +283,25 @@ class ReferenceTests(unittest.TestCase):
             stream = read_object(BytesIO(source), SimpleNamespace(strict=True))
             self.assertEqual(stream.get_data(), drawing)
 
+    def test_png_prediction(self):
+        case = next(c for c in CASES if c["id"] == "png-up")
+        encoded = case["encoded"].encode("ascii")
+        self.assertEqual(encoded, rb"Gar8!<\RCl<FB9F?t/oW!!!M7!^$~>")
+        self.assertEqual(zlib.decompress(base64.a85decode(encoded[:-2])),
+                         bytes.fromhex("02 33 20 34 20 6d 20 02 02 00 02 00 ff 00"))
+        for filters, data, expected in [
+            (b"[/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 12 /Columns 6>>]",
+             encoded, case["stream"].encode("ascii")),
+            (b"/FlateDecode /DecodeParms <</Predictor 12 /Columns 5>>",
+             bytes.fromhex("789c63626060f8ff9f8991418b91918981f13a0303001f5c030a"),
+             bytes.fromhex("00 0000 ffff 01 002a 0000 01 0101 0000")),
+            (b"/FlateDecode /DecodeParms <</Predictor 10 /Columns 3>>",
+             bytes.fromhex("789c6360646266fcffff3f1313330b332b1b3b0b072717002b9a0344"),
+             bytes.fromhex("010203 fffefd 010101 05090c 0d1620")),
+        ]:
+            source = b"<</Length %d /Filter " % len(data) + filters + b">>\nstream\n" + data + b"\nendstream"
+            self.assertEqual(read_object(BytesIO(source), SimpleNamespace(strict=True)).get_data(), expected)
+
     def test_ascii85(self):
         example = next(c for c in CASES if c["id"] == "ascii85")
         encoded = example["encoded"].encode("ascii")
@@ -337,7 +379,7 @@ class ReferenceTests(unittest.TestCase):
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
         header = b"5 0 obj\n" + dictionary + b"\nstream\n"
-        # Both synthetic files place object 5 at byte 347.
+        # All four synthetic files place object 5 at byte 347.
         start = 347 + len(header)
         self.assertEqual(pdf[347:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
@@ -348,6 +390,38 @@ class ReferenceTests(unittest.TestCase):
         links = [(case["id"], name) for case in cases for name in case.get("pdfs", [])]
         self.assertCountEqual(links, [("hello", name) for name in REQUIRED_PDFS])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_complete_xref_stream(self):
+        pdf = (PDFS / "hello-xref.pdf").read_bytes()
+        header = (b"6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 2] "
+                  b"/Length 35 /Filter /FlateDecode >>")
+        self.assertEqual(pdf[441:529], header)
+        self.assertEqual(pdf[529:537], b"\nstream\n")
+        self.assertEqual(pdf[537:572], bytes.fromhex(
+            "789c636060f8ff9f91819f818191c101445482885f4082311a44ec6460000060f504dd"))
+        self.assertEqual(pdf[572:], b"\nendstream\nendobj\nstartxref\n441\n%%EOF\n")
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 441)
+        self.assertEqual(reader.xref, {0: {1: 15, 2: 64, 3: 121, 4: 250, 5: 347, 6: 441}})
+        self.assertEqual(reader.get_object(6).get_data(), bytes.fromhex(
+            "000000ffff 01000f0000 0100400000 0100790000 0100fa0000 01015b0000 0101b90000"))
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 1)
+        self.assertEqual([p.indirect_reference.idnum for p in reader.pages], [3])
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+
+    def test_xref_stream_before_catalog(self):
+        # ISO 32000-1 §7.5.8.1 allows ordinary objects after endobj.
+        hello = (PDFS / "hello.pdf").read_bytes()
+        pdf = (hello[:15] + b"6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 2] /Length 35 >>\nstream\n"
+               + bytes.fromhex("000000ffff 01008f0000 0100c00000 0100f90000 01017a0000 0101db0000 01000f0000")
+               + b"\nendstream\nendobj\n" + hello[15:441] + b"startxref\n15\n%%EOF\n")
+        self.assertEqual(len(pdf), 588)
+        self.assertEqual(pdf[80:82], b">>")
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 15)
+        self.assertEqual(reader.xref, {0: {1: 143, 2: 192, 3: 249, 4: 378, 5: 475, 6: 15}})
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 1)
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
 
     def test_classic_sections(self):
         # §7.5.4–5. Offsets count original bytes, even in the compressed file.

@@ -89,6 +89,7 @@ def samples():
         "signed": encode(inputs["signed-and-decimal-numbers"]),
         "ascii85": encode(next(c["encoded"] for c in cases if c["id"] == "ascii85").encode("ascii")),
         "chain": encode(next(c["encoded"] for c in cases if c["id"] == "filter-chain").encode("ascii")),
+        "png": encode(next(c["encoded"] for c in cases if c["id"] == "png-up").encode("ascii")),
         "tounicode": encode(inputs["tounicode"]),
         "matrices": encode(inputs["saved-matrices"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
@@ -99,6 +100,8 @@ def samples():
         "all": encode(bytes(range(256))),
         "file": encode(pdf),
         "flate": encode((ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()),
+        "xrefFile": encode((ROOT / "fixtures/synthetic/hello-xref.pdf").read_bytes()),
+        "objectFile": encode((ROOT / "fixtures/synthetic/hello-objects.pdf").read_bytes()),
         "pageTree": encode((ROOT / "tests/specification/page_tree.txt").read_bytes()),
     }
 
@@ -114,6 +117,7 @@ def main():
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
         "CMAP": (HERE / "tounicode.js").read_text(encoding="utf-8"),
         "XREF_STREAMS": (HERE / "xref_streams.js").read_text(encoding="utf-8"),
+        "OBJECT_STREAMS": (HERE / "object_streams.js").read_text(encoding="utf-8"),
         "PAGE_TREE": (HERE / "page_tree.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
         "RACE": (HERE / "race.js").read_text(encoding="utf-8"),

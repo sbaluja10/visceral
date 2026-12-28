@@ -53,6 +53,8 @@ test "independent graph traversal" {
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<ObjectStreams, MemberState, MemberAction>("object-streams", ObjectStreams {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<XrefStreams, XrefStreamState, XrefStreamAction>("xref-streams", XrefStreams {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Extraction, Transaction, TextAction>("extraction", Extraction {},
@@ -69,6 +71,8 @@ test "independent graph traversal" {
             { s => (s.now.mode is .Closed | .TooDeep | .Truncated) && s.event is .None },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
             { s => LiteralState { now: s.now } })?
+        export_graph<PngRows, PngState, PngAction>("png", PngRows {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Chains, ChainState, ChainAction>("filter-chains", Chains {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Ascii85, GroupState, GroupAction>("ascii85", Ascii85 {},

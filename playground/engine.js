@@ -201,7 +201,7 @@ function readName(bytes, start) {
 
 // A single ASCII85 stage produces at most four bytes per input byte.
 // The chain bridge owns its bounded output and exports only a preview.
-function readAscii85(bytes, chain) {
+function readAscii85(bytes, { chain, png }) {
   const n = bytes.length;
   if (!n || n > 16384) throw new Error("ASCII85 input outside the editor limit.");
   const capacity = chain ? 32 : n * 4;
@@ -209,8 +209,9 @@ function readAscii85(bytes, chain) {
   if (!p) throw new Error("Could not allocate ASCII85 buffers.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const decode = chain ? api.filter_chain : api.ascii85;
-    const size = decode(p, n, p + n, capacity);
+    const size = chain
+      ? api.filter_chain(p, n, p + n, capacity, png ? 1 : 0)
+      : api.ascii85(p, n, p + n, capacity);
     if (size < 0) return chain ? { chainError: true } : { rejected: -size };
     return { size, preview: new Uint8Array(api.memory.buffer, p + n, Math.min(size, 32)).slice() };
   } finally {
@@ -335,7 +336,7 @@ self.onmessage = async ({ data }) => {
         const result = batch.output.slice();
         const spans = data.content ? contentSpans(bytes, data.content) : null;
         const section = data.decodedPage ? null : batch.section();
-        const ascii85 = data.ascii85 ? readAscii85(bytes, data.chain) : null;
+        const ascii85 = data.ascii85 ? readAscii85(bytes, data) : null;
         const tree = data.objects ? objectTree(bytes) : null;
         self.postMessage({ action, id, result, spans, section, ascii85, tree }, [result.buffer]);
       } finally { batch.release(); }
