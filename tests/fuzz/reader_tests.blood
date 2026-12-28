@@ -42,3 +42,22 @@ test "file reader generated binary stream order and ranges" (seed: u64, mut t: s
         assert (try reader.contents(1, limits)) is .Err(.Decode(_, .OutputLimit))
     }
 }
+
+test "compact reader head policy survives mutations and budgets" (seed: u64, mut t: std.Tape) {
+    let head = [0u8, 0, 0, 0, 0, 255]
+    if t.pick(2) == 0 { head[t.pick(6)] = t.pick(256).to_u8() }
+    let file = visceral.reader_cases.compact(head)
+    let decoded = 35 + t.pick(3)
+    for allow_compact_object_zero in [false, true] {
+        let result = try visceral.reader.open(file.clone(), .{ document: .{ allow_compact_object_zero, decoded } })
+        if decoded < 36 {
+            assert result is .Err(.Document(.Limit))
+        } else if allow_compact_object_zero && head == [0, 0, 0, 0, 0, 255] {
+            let .Ok(reader) = result else { assert false; return }
+            assert reader.document().index.get(0)? == .{ id: .{ object: 0, generation: 255 }, location: .Free }
+            assert std.bytes.eq(reader.contents(0, .{})?.bytes, b"q Q")
+        } else {
+            assert result is .Err(.Document(.Malformed))
+        }
+    }
+}

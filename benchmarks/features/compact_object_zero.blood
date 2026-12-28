@@ -22,3 +22,21 @@ pub fn bench_compact_object_zero(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+// Count the in-memory file once per open, including page traversal and decoding.
+pub fn bench_compact_reader(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.reader_cases.compact([0, 0, 0, 0, 0, 255])
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let opened = try visceral.reader.open(file.clone(), .{ document: .{ allow_compact_object_zero: true } })
+        let .Ok(reader) = opened else { assert false; return 0 }
+        let .Some(head) = reader.document().index.lookup(0) else { assert false; return 0 }
+        assert head.id.generation == 255 && head.location == .Free
+        assert reader.pages().len() == 1 && reader.pages()[0].id.number == 3
+        let .Ok(page) = try reader.contents(0u64.black_box(), .{}) else { assert false; return 0 }
+        assert std.bytes.eq(page.bytes, b"q Q")
+        total = total.wrapping_add(page.bytes.len() + head.id.generation)
+    }
+    total
+}

@@ -17,7 +17,7 @@ pub struct DocUpdate {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum DocOutcome { Original, Replacement, Freed, BadGeneration, BadRoot, Hole, Cycle, OverBudget, BadIdentity, Unsupported }
+pub enum DocOutcome { Original, Replacement, Freed, BadGeneration, BadRoot, Hole, Cycle, OverBudget, BadHead, BadIdentity, Unsupported }
 
 @derive(Copy, Eq, Hash)
 pub enum DocState { Ready, Done(DocAction, DocOutcome) }
@@ -49,7 +49,7 @@ priv fn document_updates(mut out: Vec<DocAction>) {
 }
 
 @derive(Copy)
-pub struct Documents { pub resurrect: bool = false, pub trust_self: bool = false }
+pub struct Documents { pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false }
 
 priv fn merge_update(u: DocUpdate, resurrect: bool) -> DocOutcome {
     if u.cycle { return .Cycle }
@@ -79,7 +79,7 @@ impl verify.Model<DocState, DocAction> for Documents {
     }
     fn step(m: Self, s: DocState, a: DocAction) -> Option<DocState> {
         match a {
-            .Stream(r) => .Some(.Done(a, index_stream(r, m.trust_self))),
+            .Stream(r) => .Some(.Done(a, index_stream(r, m))),
             .Load(u) => .Some(.Done(a, merge_update(u, m.resurrect))),
             .Idle => .Some(s),
         }
@@ -131,6 +131,8 @@ impl verify.Temporal<DocState, DocAction, Goal, Law> for Documents {
 test "model document" {
     provide { std.sys.Host } {
         verify_model<Documents, DocState, DocAction>("document", Documents {})
+        assert_mutant<Documents, DocState, DocAction>("implicit-compact", Documents { auto_compact: true },
+            "stream-free-head", [.Stream(.{ head: .Compact })])
         assert_mutant<Documents, DocState, DocAction>("trust-self", Documents { trust_self: true },
             "stream-identity", [.Stream(.{ own: .OtherOffset })])
         assert_mutant<Documents, DocState, DocAction>("resurrect", Documents { resurrect: true },
