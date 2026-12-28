@@ -41,6 +41,7 @@ GRAPHS = {
     "resolver": (491, 970),
     "xref-streams": (481, 960),
     "indexed-streams": (161, 320),
+    "xobjects": (85, 168),
 }
 REFINEMENTS = {
     "ascii85": (1, 2425),
@@ -64,6 +65,7 @@ REFINEMENTS = {
     "resolver": (1, 480),
     "xref-streams": (1, 480),
     "indexed-streams": (1, 160),
+    "xobjects": (1, 84),
     "instructions": (170, 1178),
     "xref": (1, 360),
     "document": (1, 105),
@@ -84,6 +86,7 @@ CONTROLS = {
     "reuse-generation", "short-object",
     "flatten-xref", "lose-xref-index", "keep-xref", "count-ignored-xref",
     "search-payload", "drop-encoded-range",
+    "reuse-xobject", "include-endstream",
     "drop-adjustment", "skip-bracket",
     "split-dictionary", "reverse-dictionary", "drop-first", "reverse-operands",
     "two-slots", "force-text",

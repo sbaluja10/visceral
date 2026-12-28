@@ -81,6 +81,8 @@ test "independent graph traversal" {
             { s => if s is .Observed(_, value) { CMapState.Done(value) } else { CMapState.Ready } })?
         export_graph<IndexedStreams, LoadState, LoadAction>("indexed-streams", IndexedStreams {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<XScopes, XState, XAction>("xobjects", XScopes {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<ResolutionModel, LookupState, LookupAction>("resolver", ResolutionModel {},
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },

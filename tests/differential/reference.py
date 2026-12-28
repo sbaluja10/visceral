@@ -67,6 +67,7 @@ REQUIRED_CASES = {
     "quote-lines": ("9.4.3", b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"),
     "saved-parameters": ("9.3.1", b"q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q"),
     "hello": ("7.8.2", HELLO),
+    "named-xobject": ("8.8", b"/Tile Do"),
 }
 
 # §7.3.4.2 maps an unescaped CRLF to one LF. Preserve both observations
@@ -78,9 +79,14 @@ CRLF_PYPDF = [["Tj", [{"bytes": "580d0a59"}]]]
 NUL_FONT_ISO = [["Tf", ["/N1", 1]]]
 NUL_FONT_PYPDF = [["Tf", ["/N1\x001"]]]
 
-# Object 5's dictionary and encoded bytes, then the whole-file identity.
+# Page content dictionary and encoded bytes, then the whole-file identity.
 # These are the reviewed synthetic fixtures, independent of Blood's samples.
 REQUIRED_PDFS = {
+    "xobjects.pdf": (
+        b"<</Length 8>>",
+        b"/Tile Do",
+        "b9799d3f43d0ea7138d534d1d6450fd237dd6dcf73b95c54ff3f752011c5bcae",
+    ),
     "hello.pdf": (
         b"<< /Length 44 >>",
         HELLO,
@@ -336,17 +342,18 @@ class ReferenceTests(unittest.TestCase):
         # pypdf removes /Length when reading a stream and can decode a stream
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
-        header = b"5 0 obj\n" + dictionary + b"\nstream\n"
-        # Both synthetic files place object 5 at byte 347.
-        start = 347 + len(header)
-        self.assertEqual(pdf[347:start], header, f"{name} /Length and /Filter")
+        offset, number = (366, 6) if name == "xobjects.pdf" else (347, 5)
+        header = b"%d 0 obj\n" % number + dictionary + b"\nstream\n"
+        start = offset + len(header)
+        self.assertEqual(pdf[offset:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
         self.assertTrue(pdf.startswith(b"\nendstream\nendobj\n", start + len(encoded)), name)
         self.assertEqual(sha256(pdf).hexdigest(), digest, f"{name} file identity")
 
     def check_pdf_inventory(self, cases, filenames):
         links = [(case["id"], name) for case in cases for name in case.get("pdfs", [])]
-        self.assertCountEqual(links, [("hello", name) for name in REQUIRED_PDFS])
+        self.assertCountEqual(links, [("hello", "hello.pdf"), ("hello", "hello-flate.pdf"),
+                                      ("named-xobject", "xobjects.pdf")])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
 
     def test_classic_sections(self):
@@ -424,6 +431,27 @@ class ReferenceTests(unittest.TestCase):
         # pypdf keeps historical generations. Visceral exposes only current rows.
         self.assertEqual(reader.xref[0][6], 624)
 
+    def check_xobjects(self, pdf):
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(len(reader.pages), 3)
+        for page, expected in zip(reader.pages, [8, 9, 8], strict=True):
+            self.assertEqual(page.get_contents().operations, [(["/Tile"], b"Do")])
+            mapping = page["/Resources"]["/XObject"]
+            ref = mapping.raw_get("/Tile")
+            self.assertEqual((ref.idnum, ref.generation), (expected, 0))
+            obj = ref.get_object()
+            if expected == 8:
+                self.assertEqual((obj["/Subtype"], obj["/Width"], obj["/Height"],
+                                  obj["/ColorSpace"], obj["/BitsPerComponent"]),
+                                 ("/Image", 2, 1, "/DeviceGray", 8))
+                self.assertEqual(obj.get_data(), b"AB")
+                self.assertEqual(pdf[570:572], obj.get_data())
+            else:
+                self.assertEqual((obj["/Subtype"], obj["/BBox"], obj["/Resources"]),
+                                 ("/Form", [-1, 0, 12, 20], {}))
+                self.assertEqual(obj.get_data(), b"q Q")
+                self.assertEqual(pdf[663:666], obj.get_data())
+
     def test_complete_files(self):
         self.check_pdf_inventory(CASES, [pdf.name for pdf in PDFS.glob("*.pdf")])
         hello = next(case for case in CASES if case["id"] == "hello")
@@ -431,6 +459,9 @@ class ReferenceTests(unittest.TestCase):
             with self.subTest(pdf=name):
                 pdf = (PDFS / name).read_bytes()
                 self.check_pdf(name, pdf)
+                if name == "xobjects.pdf":
+                    self.check_xobjects(pdf)
+                    continue
                 data = page_bytes(BytesIO(pdf))
                 self.assertEqual(data, hello["stream"].encode("latin-1"))
                 self.check_answer(hello, instructions(data))

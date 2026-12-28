@@ -208,6 +208,18 @@ including both dictionaries, header checks, replacement, deletion and index cons
 One iteration counts the file length once and checks the current rows, revision count and trailer end.
 It excludes disk I/O, body parsing, page traversal and decoding.
 
+[Named XObjects](features/xobjects.blood) uses the [three-page PDF](../docs/xobjects.md#examples).
+A test compares the in-memory input byte for byte with the fixture. Both workloads
+check terminal identities, payload ranges and image or form metadata.
+
+- `bench_xobjects` resolves Tile twice on existing page descriptors and an existing
+  index. Count 480 bytes across the six indexed wrappers, excluding line feeds
+  between objects and five payload bytes skipped by framing.
+- `bench_xobject_document` counts all 998 bytes once. It copies the file into
+  the page source, builds the classic index, walks the catalog and resolves
+  Tile on all three pages. The name is supplied directly. This measures
+  opening through resource lookup without operator dispatch or rendering.
+
 ## Whole-file Wasm classification
 
 Build the full offline playground with `make playground`. Use the

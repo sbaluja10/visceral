@@ -27,6 +27,7 @@ Given a parsed dictionary and decoded bytes, it can [read a cross-reference stre
 With a current index, Visceral can [load typed objects and locate encoded streams](docs/indexed-objects.md).
 With a current index and a body reader, Visceral can [resolve one indirect reference](docs/specification.md#indirect-objects).
 With a trailer’s `/Root` and a parsed object lookup, it can [list pages and their content streams](docs/page-tree.md#from-a-catalog) in document order.
+Given a page and its index, it can [resolve an image or form XObject](docs/xobjects.md) by name.
 It also [reads a classic cross-reference section](docs/specification.md#classic-cross-reference-sections)
 and [loads a classic file](docs/document.md) into a current index and catalog reference.
 
@@ -96,11 +97,11 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 30 streams, a standalone dictionary, four indirect object fragments, three cross-reference stream fragments, both PDFs, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make reference` | Checks 31 streams, a standalone dictionary, four indirect object fragments, three cross-reference stream fragments, three PDFs, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Checks 26 finite models and 26 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks 27 finite models and 27 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, ASCII85, zlib, object parsing and lookup, cross-reference tables and streams, document loading, page traversal, ToUnicode lookup and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
+| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, ASCII85, zlib, object parsing and lookup, cross-reference tables and streams, document loading, page traversal, named XObjects, ToUnicode lookup and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.

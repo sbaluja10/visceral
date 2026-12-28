@@ -130,6 +130,14 @@
         <ol id="treeResults"></ol>
         <pre id="treeSource" aria-live="polite"></pre>
       </details>
+      <details id="xobjects" class="panel">
+        <summary>How can the same name select an image or a form?</summary>
+        <p>All three pages use <code>/Tile Do</code>. Pages 1 and 3 inherit their resources.
+          Page 2 defines its own. Choose a page to see the dictionary and highlighted stream bytes.</p>
+        <label>Page <select id="xobjectPage"><option>1</option><option>2</option><option>3</option></select></label>
+        <output id="xobjectResult" for="xobjectPage"></output>
+        <pre id="xobjectSource"></pre>
+      </details>
       <section class="panel extraction" aria-labelledby="fontTitle">
         <h2 id="fontTitle">One code, two fonts</h2>
         <p>In this separate example, both fonts use byte 21 (hex). Select a result to trace it back to the stream.
@@ -349,6 +357,7 @@
     <!--CMAP-->
     <!--XREF_STREAMS-->
     <!--PAGE_TREE-->
+    <!--XOBJECTS-->
     <!--RACE-->
     boot();
     window.onhashchange = () => show(location.hash === "#compare" ? "race" : "tour");

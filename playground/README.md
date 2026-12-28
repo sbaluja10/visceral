@@ -5,7 +5,7 @@ Files stay in browser memory. There is no upload endpoint or analytics.
 
 ## Build offline HTML
 
-Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes both sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
+Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes three sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
 
 The build needs Python 3.12+, [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 and LLVM’s `wasm-ld`. Set `BLOOD_WASM_LD` to the linker path if necessary.
@@ -97,6 +97,16 @@ supplies the known fragment identities and two stream dictionaries. The example 
 the ordered stream references without reading their payloads. The bridge encodes just
 three descriptors, small references, quarter turns from −1 to 1 and up to two streams per page.
 Uploaded documents use the independent page helper for the race and first-page inspection.
+
+## One name, two XObjects
+
+Open **How can the same name select an image or a form?** and change pages.
+The [Wasm bridge](bridge/xobjects.blood) indexes the [three-page example](../docs/xobjects.md#examples),
+walks the page tree with the [sample lookup](../tests/integration/xobject_pages.blood)
+and resolves the decoded name at [396,400). It supplies the owner, target, dimensions
+or box and the highlighted byte range. The example uses fixed ASCII name offsets,
+small references, dimensions up to 65,535 and signed 16-bit integral form coordinates.
+It leaves uploaded files and operator dispatch unchanged.
 
 ## One code, two fonts
 

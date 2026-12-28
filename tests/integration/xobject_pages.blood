@@ -1,0 +1,20 @@
+namespace visceral.xobject_example
+
+// Supply the existing page walker with indexed objects from the sample PDF.
+pub struct Source {
+    pub file: Vec<u8>,
+    pub doc: visceral.document.Document,
+}
+
+impl visceral.pages.Lookup for Source {
+    fn lookup(mut source: Self, id: visceral.resolver.Reference)
+            -> Option<visceral.pages.Object> fails { visceral.pages.Error } {
+        match try visceral.resolver.load(source.file, source.doc.index, id, .{}) {
+            .Err(_) => fail .Malformed,
+            .Ok(.Null(_)) => .None,
+            .Ok(.Found { id: key, value, .. }) => .Some(.{
+                id: key, nodes: move value.nodes, bytes: move value.bytes, stream: value.stream.is_some(),
+            }),
+        }
+    }
+}

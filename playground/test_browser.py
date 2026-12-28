@@ -115,6 +115,28 @@ class PlaygroundTests(unittest.TestCase):
         self.page.select_option("#reference", "4")
         expect(self.get("#objectSource mark")).to_have_text("-76")
 
+    def test_page_local_xobject(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#xobjects summary")
+        result = self.get("#xobjectResult")
+        selected = self.get("#xobjectSource mark")
+        image = "Resources from 2 0 R · 8 0 R · Image · 2 × 1 · bytes [570, 572)"
+        expect(result).to_have_text(image)
+        expect(selected).to_have_text("AB")
+        self.page.select_option("#xobjectPage", "2")
+        expect(result).to_have_text("Resources from 4 0 R · 9 0 R · Form · BBox [-1 0 12 20] · bytes [663, 666)")
+        expect(selected).to_have_text("q Q")
+        self.page.select_option("#xobjectPage", "3")
+        expect(result).to_have_text(image)
+        self.page.evaluate('samples.xobjects = btoa(atob(samples.xobjects).replace("/Width 2", "/Width 3"))')
+        self.page.select_option("#xobjectPage", "1")
+        expect(result).to_contain_text("Image · 3 × 1")
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+        self.page.evaluate('samples.xobjects = btoa(atob(samples.xobjects).replace("/Width 3", "/Width 0"))')
+        self.page.select_option("#xobjectPage", "3")
+        expect(result).to_have_text("Could not resolve the XObject.")
+        expect(selected).to_have_count(0)
+
     def test_page_tree_order_and_sources(self):
         self.page.set_viewport_size({"width": 340, "height": 780})
         self.page.click("#pageTree summary")

@@ -1,5 +1,12 @@
 [
   {
+    "id": "named-xobject",
+    "clause": "8.8",
+    "stream": "/Tile Do",
+    "expect": [["Do", ["/Tile"]]],
+    "pdfs": ["xobjects.pdf"]
+  },
+  {
     "id": "whitespace",
     "clause": "7.2.2",
     "stream": "1\u00002\t3\n4\f5\r6 cm",
