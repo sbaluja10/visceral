@@ -118,10 +118,24 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
         words[at + 1] = record.piece.source.end.to_u32()
         words[at + 2] = record.scalars.end.to_u32()
         words[at + 3] = match record.outcome {
-            .Mapped if out.fonts[record.piece.font - 1].info.composite => 10,
-            .Mapped => if out.fonts[record.piece.font - 1].mapping == .ToUnicode { 1 } else { 2 },
+            .Mapped => mapped_source(out.fonts[record.piece.font - 1], record.piece.item, out.codes),
             .MissingMap => 3, .OutsideCodespace => 4, .Unmapped => 5,
             .Adjustment => 6, .EmptyString => 7, .Covered => 9,
         }
+    }
+}
+
+// Only a changed code belongs to Differences. Use the original code
+// span even after ReversedChars has changed the order of the records.
+priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.Item, codes: [u8]) -> u32 {
+    match font.mapping {
+        .ToUnicode => if font.info.composite { 10 } else { 1 },
+        .WinAnsi => 2,
+        .Differences(base, mask) => {
+            let .Code(span) = item else { return 0 }
+            if mask.contains(codes[span.start]) { return 11 }
+            match base { .Standard => 12, .WinAnsi => 2, .MacRoman => 13, .Unresolved => 0 }
+        },
+        .Missing => 0,
     }
 }

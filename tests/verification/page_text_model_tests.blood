@@ -12,9 +12,12 @@ pub enum MarkedCase { Plain, Ligature, Empty, Vertical, Truncated, Stale }
 pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
     Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool),
-    Probe(ProbeShow, u8, bool), Idle,
+    Probe(ProbeShow, u8, bool), Changes(Change, u8, bool, u64), Idle,
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -28,7 +31,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 @derive(Copy)
 pub struct PageTextModel {
     pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
-    pub count_empty: bool = false,
+    pub count_empty: bool = false, pub inherit_unknown: bool = false,
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
@@ -61,6 +64,31 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
+    for kind in [Change.Implicit, .Win, .Program, .Unicode, .Overlap, .Overflow] {
+        for code in [65u8, 66, 2, 39] {
+            for tagged in [false, true] {
+                for cap in 0u64..2 { out.push(.Changes(kind, code, tagged, cap)) }
+            }
+        }
+    }
+}
+
+// §§9.6.6, 9.10.2. The finite relation replaces 65 by B, 66 by
+// an unknown name and 2 by fi. Only 39 consults the original encoding.
+priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageAnswer {
+    if kind == .Overlap || kind == .Overflow { return .Rejected }
+    let value: u32 = if kind == .Unicode {
+        if code != 65 { return .Gap }
+        88
+    } else {
+        match code {
+            65 => 66,
+            66 => if inherit { 66 } else { return .Gap },
+            2 => 0xfb01,
+            _ => match kind { .Program => return .Missing, .Win => 39, _ => 0x2019 },
+        }
+    }
+    if cap == 0 { .Limit } else { .Single(value) }
 }
 
 // §14.6.3. Two text objects. A visible peer excludes a pure clip from
@@ -128,6 +156,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s == .Ready { page_actions(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
+        if a is .Changes(kind, code, _, cap) {
+            return .Some(.Done(a, changed_answer(kind, code, cap, m.inherit_unknown)))
+        }
         if a is .Read(font, code, capacity) {
             return .Some(.Done(a, page_answer(font, code, capacity, m.fill_gaps)))
         }
@@ -163,6 +194,20 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         }
         if s is .Done(.Type3(left, right, _), answer) {
             obligation(answer == .Members(true, right != 7 || left == 3), "type3-paint", mut broken)
+        }
+        if s is .Done(.Changes(kind, code, _, cap), answer) {
+            let mapped = kind == .Unicode && code == 65
+            match kind {
+                .Overlap | .Overflow => obligation(answer == .Rejected, "distinct-slots", mut broken),
+                .Unicode if !mapped => obligation(answer == .Gap, "authoritative-map", mut broken),
+                .Program if code == 39 => obligation(answer == .Missing, "unknown-base", mut broken),
+                _ if code == 66 => obligation(answer == .Gap, "override-shadows", mut broken),
+                _ => {
+                    let scalar = if mapped { 88u32 } else if code == 2 { 0xfb01u32 }
+                                 else if code == 65 { 66u32 } else if kind == .Implicit { 0x2019u32 } else { 39u32 }
+                    obligation(answer == (if cap == 0 { PageAnswer.Limit } else { .Single(scalar) }), "named-glyph", mut broken)
+                },
+            }
         }
         if s is .Done(.Clipping(left, right, _), answer) {
             let expected: PageAnswer = match (left, right) {
@@ -296,6 +341,20 @@ test "model page text requires a glyph for visible or clipping membership" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("paint-empty")
             assert steps == [ReadText.Probe(.Literal, 0, false)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects inheriting through an unknown glyph" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { inherit_unknown: true })
+        let bad = spec.try_explore(name: "inherit-unknown", deadlock: true, max_states: .Some(50000))
+        witness("inherit-unknown", bad.verdict)
+        verify.breaks("inherit-unknown", bad.verdict, op: .Some("override-shadows"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("inherit-unknown")
+            assert steps == [ReadText.Changes(.Implicit, 66, false, 0)]
         } else { assert false }
     }
 }
