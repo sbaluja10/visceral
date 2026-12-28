@@ -196,6 +196,11 @@ bytes per iteration across both objects, excluding the 18 skipped payload bytes,
 inter-object LF and trailing percent. Index construction and filtering are outside
 the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
 
+[`bench_document`](features/document.blood) loads two complete classic sections from memory,
+including both dictionaries, header checks, replacement, deletion and index construction.
+One iteration counts the file length once and checks the current rows, revision count and trailer end.
+It excludes disk I/O, body parsing, page traversal and decoding.
+
 ## Whole-file Wasm classification
 
 Build the full offline playground with `make playground`. Use the
@@ -225,11 +230,6 @@ the timings. For example, with LLVM's Wasm disassembler on macOS, run
 python3 -c 'from pathlib import Path; from playground.build import build_wasm; Path("build/playground.wasm").write_bytes(build_wasm())'
 /usr/bin/objdump -d build/playground.wasm | sed -n '/<classify>:/,/^$/p'
 ```
-
-[`bench_document`](features/document.blood) loads two complete classic sections from memory,
-including both dictionaries, header checks, replacement, deletion and index construction.
-One iteration counts the file length once and checks the current rows, revision count and trailer end.
-It excludes disk I/O, body parsing, page traversal and decoding.
 
 ## Adding workloads
 
