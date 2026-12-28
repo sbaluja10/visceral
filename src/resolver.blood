@@ -87,12 +87,15 @@ priv fn field(input: [u8], mut at: u64, clipped: bool) -> i64 fails { Error } {
     n
 }
 
-/// Resolve one hop at the indexed offset. Positions are absolute and
-/// half-open. max_bytes bounds the object window, excluding one byte of
-/// lookaround on each side for token boundaries. No search or repair.
-pub fn resolve<T, I: Index, R: BodyReader<T>>(
-    file: [u8], index: I, id: Reference, reader: R, max_bytes: u64,
-) -> Resolution<T> fails { Error } {
+// Both the supplied BodyReader and the indexed object loader use these
+// same offset, identity, byte-window and closing boundary checks.
+@derive(Copy)
+priv struct Window { offset: u64, start: u64, first_end: u64, limit: u64 }
+
+@derive(Copy)
+priv enum Opened { Null(Missing), Body(Window) }
+
+priv fn open_body<I: Index>(file: [u8], index: I, id: Reference, max_bytes: u64) -> Opened fails { Error } {
     if !valid(id) { fail .InvalidReference }
     let .Some(entry) = Index.lookup(index, id.object)? else { return .Null(.Absent) }
     if entry.id.object != id.object || !valid(entry.id) { fail .InvalidEntry }
@@ -121,8 +124,16 @@ pub fn resolve<T, I: Index, R: BodyReader<T>>(
     let first = token(input, mut at, clipped, .Body)?
     if clipped && at == limit { fail .Limit }
     let start = first.start
-    let Body { value, length } = BodyReader.read(reader, input[start..])?
-    if length < first.end - start || length > limit - start { fail .Body }
+    .Body(.{ offset, start, first_end: first.end, limit })
+}
+
+priv fn close_body<T>(file: [u8], id: Reference, window: Window, move body: Body<T>)
+    -> Resolution<T> fails { Error } {
+    let Window { offset, start, first_end, limit } = window
+    let Body { value, length } = move body
+    let input = file[..limit]
+    let clipped = limit < file.len()
+    if length < first_end - start || length > limit - start { fail .Body }
     let end = start + length
     // Only closing delimiters can touch the next regular token. In
     // particular, an empty name needs a separator before endobj.
@@ -131,7 +142,7 @@ pub fn resolve<T, I: Index, R: BodyReader<T>>(
     if end < limit && visceral.lexer.is_regular(input[end]) && last != ')' && last != ']' && last != '>' {
         fail .Body
     }
-    at = end
+    let at = end
     let closer = token(input, mut at, clipped, .Ending)?
     if std.bytes.cmp(input[closer.start..at], b"endobj") != .Equal {
         if clipped && at == limit { fail .Limit }
@@ -140,4 +151,18 @@ pub fn resolve<T, I: Index, R: BodyReader<T>>(
     // Even a window ending exactly here must not accept a prefix of endobjX.
     if at < file.len() && visceral.lexer.is_regular(file[at]) { fail .Ending }
     .Found { id, start: offset, body_start: start, body_end: end, end: at, value: move value }
+}
+
+/// Resolve one hop at the indexed offset. Positions are absolute and
+/// half-open. max_bytes bounds the object window, excluding one byte of
+/// lookaround on each side for token boundaries. No search or repair.
+pub fn resolve<T, I: Index, R: BodyReader<T>>(
+    file: [u8], index: I, id: Reference, reader: R, max_bytes: u64,
+) -> Resolution<T> fails { Error } {
+    let window = match open_body(file, index, id, max_bytes)? {
+        .Null(reason) => return .Null(reason),
+        .Body(w) => w,
+    }
+    let body = BodyReader.read(reader, file[window.start..window.limit])?
+    close_body(file, id, window, move body)?
 }

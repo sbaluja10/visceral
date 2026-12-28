@@ -84,17 +84,17 @@ function buffers(bytes, copies, js) {
 
 // Resolve only the known fixture offsets. Blood validates both keywords,
 // the encoded range and the decoded limit. Reacquire views after inflation.
-function readStream(file, at, length, flate, budget) {
-  const size = 12 + file.length + budget;
+function readStream(file, offset, flate, budget) {
+  const size = 16 + file.length + budget;
   const p = api.blood_alloc(size, 16) >>> 0;
   if (!p) throw new Error("Couldn't allocate stream memory.");
   try {
-    const input = p + 12, output = input + file.length;
+    const input = p + 16, output = input + file.length;
     new Uint8Array(api.memory.buffer, input, file.length).set(file);
-    const count = api.read_stream(input, file.length, at, length, flate, output, budget, p, 3);
+    const count = api.read_stream(input, file.length, offset, flate, output, budget, p, 4);
     if (!count) throw new Error("Blood rejected the sample stream.");
-    const [start, end, next] = new Uint32Array(api.memory.buffer, p, 3);
-    return { start, end, next, decoded: new Uint8Array(api.memory.buffer, output, count).slice() };
+    const [start, end, next, objectEnd] = new Uint32Array(api.memory.buffer, p, 4);
+    return { start, end, next, objectEnd, decoded: new Uint8Array(api.memory.buffer, output, count).slice() };
   } finally { api.blood_free(p, size); }
 }
 
@@ -231,8 +231,8 @@ self.onmessage = async ({ data }) => {
     if (action === "init") {
       load(data.wasm);
       checkEqual(read(Uint8Array.from({ length: 256 }, (_, i) => i)), reference);
-      const plain = readStream(data.file, 372, 44, 0, bytes.length);
-      const flate = readStream(data.flate, 393, 52, 1, bytes.length);
+      const plain = readStream(data.file, 347, 0, bytes.length);
+      const flate = readStream(data.flate, 347, 1, bytes.length);
       checkEqual(plain.decoded, bytes);
       checkEqual(flate.decoded, plain.decoded);
       const { marks, offsets } = read(flate.decoded, true);

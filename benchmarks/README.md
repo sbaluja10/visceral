@@ -155,6 +155,13 @@ and decoded byte copies, validation, inheritance, two pages, an indirect array,
 one reused stream and a checksum. Report time per tree or trees per second.
 Setup, object parsing, file access, decoding and whole-document work are excluded.
 
+[`bench_indexed_stream`](features/loader.blood) loads an eight-node dictionary and
+its indirect length, checks the decoded strings, encoded range and object end,
+and consumes a source offset. Allocation and disposal are included. Count 89
+bytes per iteration across both objects, excluding the 18 skipped payload bytes,
+inter-object LF and trailing percent. Index construction and filtering are outside
+the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
+
 ## Whole-file Wasm classification
 
 Build the full offline playground with `make playground`. Use the

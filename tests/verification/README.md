@@ -1,9 +1,9 @@
 # Formal verification
 
-**Seventeen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**Eighteen finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokenization, literal transitions and bounded inputs for numbers,
 names, hexadecimal strings, `TJ` arrays, text instructions, streams, ASCII85 groups, objects,
-reference resolution, page traversal and ToUnicode lookup.
+reference resolution, indexed streams, catalog dictionaries, page traversal and ToUnicode lookup.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -53,9 +53,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| **Model totals** | | **49,761** | **97,829** | |
+| [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
+| **Model totals** | | **49,922** | **98,149** | |
 
-These are seventeen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are eighteen separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -300,6 +301,23 @@ overwritten on each edge and cleared on reset or restore. Release and idle are m
 This assumes returning calls. It excludes arbitrary lengths, stream and dictionary providers, xref parsing
 and recursive traversal. Concrete and generated tests separately exercise arithmetic, aliasing and nonzero offsets.
 
+## Indexed stream refinement
+
+The [model](loader_model_tests.blood) crosses ten length sources (direct, indirect, chain,
+cycle, absent, free, stale, negative, real and short) with two spellings of the key,
+nine ordinary bytes or an embedded closing word, correct or joined closing marker and
+a local budget of one or three lookups. Each of 160 requests reaches an absorbing
+terminal observation. No fairness is needed. Invariants check the budget, target
+classification and exact declared extent independent of payload spelling.
+
+The [adapter](loader_refinement_tests.blood) builds indexed fragments and calls
+`visceral.resolver.load`. It compares errors or the full dictionary tree, decoded
+key, identity, body, object and encoded spans. All calls start and finish at a single
+stateless snapshot. Reset and restore discard the observation. Each call replaces it.
+Idle is model-only. There is no stuttering. This assumes returning calls and excludes
+arbitrary chain lengths, byte decoding beyond this key, filter interpretation and
+xref construction. Concrete tests cover root aliases, longer inputs and shared targets.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -311,7 +329,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other thirteen models require no fairness assumption.
+For lexical boundaries, plain tokens, literals and operators we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other fourteen models require no fairness assumption.
 
 ## Independent checks
 
@@ -417,6 +435,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
+| Search payload for closing word | Direct length 9, plain key, decoy, correct ending, three lookups | `declared-extent` |
+| Adapter discards encoded range | Direct length 9, plain key, ordinary bytes, correct ending, three lookups | `load` / `conform.output` |
 | Ignore the ASCII85 output cap | `Decode("z", 0)` | `group-budget` |
 | Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
 | CMap model ignores source width | singleton 11, query 0011 | `width-and-value` |

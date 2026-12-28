@@ -1,0 +1,30 @@
+namespace visceral.objects
+
+/// Decode the three byte-object formats into the assembler's bounded suffix.
+@derive(Copy)
+pub struct Full {}
+
+impl Reader for Full {
+    fn read(_reader: Self, format: Format, input: [u8], start: u64, mut output: [u8]) -> Decoded fails { Error } {
+        match format {
+            .Name => match try visceral.names.read(input, start, mut output) {
+                .Ok(token) => .{ end: token.end, written: token.written },
+                .Err(.Unfinished) => fail .Unfinished,
+                .Err(.OutputTooSmall) => fail .OutputTooSmall,
+                .Err(.Malformed) => fail .Malformed,
+            },
+            .Literal => match try visceral.literals.read(input, start, mut output) {
+                .Ok(token) => .{ end: token.end, written: token.written },
+                .Err(.Unfinished) => fail .Unfinished,
+                .Err(.OutputTooSmall) => fail .OutputTooSmall,
+                .Err(.Malformed) => fail .Malformed,
+            },
+            .Hex => match try visceral.hex_strings.read(input, start, mut output) {
+                .Ok(token) => .{ end: token.end, written: token.written },
+                .Err(.Unfinished) => fail .Unfinished,
+                .Err(.OutputTooSmall) => fail .OutputTooSmall,
+                .Err(.Malformed) | .Err(.Dictionary) => fail .Malformed,
+            },
+        }
+    }
+}

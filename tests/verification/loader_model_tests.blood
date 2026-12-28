@@ -1,0 +1,105 @@
+namespace visceral.proofs
+
+// §§7.3.8–10, 7.5.4. A nine-byte payload can itself look like the
+// closing word. A call has room for one or three indexed lookups.
+@derive(Copy, Eq, Hash, Show)
+pub enum LengthSource { Direct, Indirect, Chain, Cycle, Absent, Free, Stale, Negative, Real, Short }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct LoadCase {
+    pub length: LengthSource = .Direct,
+    pub escaped: bool = false,
+    pub decoy: bool = false,
+    pub joined: bool = false,
+    pub limited: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub enum LoadAction { Read(LoadCase), Idle }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum LoadOutcome { Range(u64), Cycle, Limit, Absent, Free, Stale, Invalid, Marker }
+
+@derive(Copy, Eq, Hash)
+pub enum LoadState { Ready, Done(LoadCase, LoadOutcome) }
+
+@derive(Copy)
+pub struct IndexedStreams { search: bool = false }
+
+priv fn load_cases(mut out: Vec<LoadAction>) {
+    for length in [LengthSource.Direct, .Indirect, .Chain, .Cycle, .Absent,
+                   .Free, .Stale, .Negative, .Real, .Short] {
+        for mask in 0u64..16 {
+            out.push(.Read(.{ length, escaped: mask & 1 != 0, decoy: mask & 2 != 0,
+                             joined: mask & 4 != 0, limited: mask & 8 != 0 }))
+        }
+    }
+}
+
+priv fn load_answer(model: IndexedStreams, q: LoadCase) -> LoadOutcome {
+    match q.length {
+        .Negative | .Real => return .Invalid,
+        .Short => return .Marker,
+        .Direct => {},
+        _ => {
+            if q.limited { return .Limit }
+            match q.length {
+                .Absent => return .Absent,
+                .Free => return .Free,
+                .Stale => return .Stale,
+                .Cycle => return .Cycle,
+                _ => {},
+            }
+        },
+    }
+    if q.joined { return .Marker }
+    .Range(if q.decoy && model.search { 0 } else { 9 })
+}
+
+impl verify.Model<LoadState, LoadAction> for IndexedStreams {
+    fn init(_m: Self, mut out: Vec<LoadState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: LoadState, mut out: Vec<LoadAction>) {
+        if s == .Ready { load_cases(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: LoadState, a: LoadAction) -> Option<LoadState> {
+        if a is .Read(q) { return .Some(.Done(q, load_answer(m, q))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: LoadState, mut broken: Vec<verify.FailureId>) {
+        let .Done(q, r) = s else { return }
+        let link = q.length is .Indirect | .Chain | .Cycle | .Absent | .Free | .Stale
+        let reached = !q.limited
+        obligation((r == .Limit) == (link && q.limited), "load-budget", mut broken)
+        obligation((r == .Cycle) == (reached && q.length == .Cycle) &&
+                   (r == .Absent) == (reached && q.length == .Absent) &&
+                   (r == .Free) == (reached && q.length == .Free) &&
+                   (r == .Stale) == (reached && q.length == .Stale), "length-target", mut broken)
+        let valid = q.length == .Direct || (reached && (q.length is .Indirect | .Chain))
+        obligation((r == .Invalid) == (q.length is .Negative | .Real) &&
+                   (r == .Marker) == (q.length == .Short || (valid && q.joined)) &&
+                   (r == .Range(9)) == (valid && !q.joined), "declared-extent", mut broken)
+    }
+}
+
+impl verify.Temporal<LoadState, LoadAction, Goal, Law> for IndexedStreams {
+    fn holds(_m: Self, _p: Goal, s: LoadState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model indexed streams" {
+    provide { std.sys.Host } {
+        verify_model<IndexedStreams, LoadState, LoadAction>("indexed-streams", IndexedStreams {})
+        let sp = verify.spec<IndexedStreams, LoadState, LoadAction>(IndexedStreams { search: true })
+        let bad = sp.try_explore(name: "search-payload", deadlock: true, max_states: .Some(50000))
+        witness("search-payload", bad.verdict)
+        verify.breaks("search-payload", bad.verdict, op: .Some("declared-extent"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("search-payload")
+            assert steps == [LoadAction.Read(.{ decoy: true })]
+        } else { assert false }
+    }
+}

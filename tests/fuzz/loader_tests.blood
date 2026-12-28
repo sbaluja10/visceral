@@ -1,0 +1,41 @@
+namespace visceral.resolver
+
+test "indexed stream arbitrary payload bytes and reference chains" (seed: u64, mut t: std.Tape) {
+    let n = t.pick(128)
+    let hops = t.pick(5)
+    let entry = Reference { object: 1, generation: 0 }
+    let index = std.Map.new<u64, Entry>()
+    let file = std.bytes.of_str("%PDF-1.7\n")
+    for i in 0u64..hops {
+        let object = i + 2
+        let id = Reference { object, generation: i }
+        index.insert(object, .{ id, location: .InUse { offset: file.len() } })
+        let length = if i + 1 == hops { "$n" } else { "${object + 1} ${i + 1} R" }
+        file.push_bytes("$object $i obj $length endobj\n")
+    }
+    let offset = file.len()
+    index.insert(1, .{ id: entry, location: .InUse { offset } })
+    let key = if t.pick(2) == 0 { "Length" } else { "#4Cen#67th" }
+    let field = if hops == 0 { "$n" } else { "2 0 R" }
+    file.push_bytes("1 0 obj <</$key $field/K[(\\101)<00>]>>stream")
+    if t.pick(2) == 0 { file.push('\r') }
+    file.push('\n')
+    let start = file.len()
+    for _ in 0u64..n { file.push(t.pick(256).to_u8()) }
+    let end = file.len()
+    if t.pick(2) == 0 { file.push('\r') }
+    if t.pick(2) == 0 { file.push('\n') }
+    file.push_bytes(b"endstream")
+    let next = file.len()
+    file.push_bytes(b"\nendobj")
+    let window = file.len() - offset
+    let limits = LoadLimits { window, hops: hops + 1, nodes: 7, bytes: 9 }
+    let .Found { value, end: cursor, .. } = load(file, index, entry, limits)? else { assert false; return }
+    assert cursor == file.len() && value.stream == .Some(.{ start, end, next })
+    assert std.bytes.eq(value.bytes, b"LengthKA\x00")
+    assert (try load(file, index, entry, .{ hops })) is .Err(.HopLimit)
+    let cut = offset + t.pick(window)
+    assert (try load(file[..cut], index, entry, limits)) is .Err(_)
+    file[next - 1] = '!'
+    assert (try load(file, index, entry, limits)) is .Err(.Stream(.InvalidEnd))
+}

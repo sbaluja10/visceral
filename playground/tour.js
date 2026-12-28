@@ -89,7 +89,7 @@ function setupLesson({ marks, classes, offsets, plain, flate, fonts, greeting: d
   for (const [id, name, result] of [["file", "Unfiltered", plain], ["flate", "FlateDecode", flate]]) {
     const { start, end, next } = result;
     const button = element("button", "", name + " · bytes " + start + "–" + (end - 1) +
-      " → " + result.decoded.length + " decoded · next " + next);
+      " → " + result.decoded.length + " decoded · next " + next + " · object ends at " + result.objectEnd);
     button.onclick = () => { show("explore"); loadSample(id, start); };
     $("sources").append(button);
   }
