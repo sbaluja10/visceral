@@ -191,7 +191,7 @@ test "document review classic Prev to an unrelated dictionary is malformed" {
     document_error(small_file("/Size 2/Root 1 0 R/Prev 9"), .Malformed)
     let broken = std.bytes.Bytes.into_vec(small_file("/Size 2/Root 1 0 R/Prev 9"))
     broken[19] = '/'
-    document_error(broken, .Trailer)
+    assert (try visceral.document.load(broken, visceral.objects.Bare {}, .{})) is .Err(.Trailer)
 }
 
 priv fn forward_greeting(hello: [u8]) -> std.bytes.Bytes {
