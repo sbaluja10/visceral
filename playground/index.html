@@ -80,7 +80,7 @@
         </div>
       </div>
       <details id="matrices">
-        <summary>Explore a saved graphics state and two matrices</summary>
+        <summary>Explore graphics state, matrices and colours</summary>
         <p>Choose an instruction to locate its bytes in this separate example.</p>
         <div class="tools" id="matrixOps" role="group" aria-label="Graphics instructions"></div>
         <code id="matrixSource"></code>
@@ -153,8 +153,14 @@
       </details>
       <details class="panel extraction" id="textRuns">
         <summary>How do text instructions become characters?</summary>
-        <p>Blood reads two text runs from this stream. Select a piece to see the string or number it came from.
-          The same code, 21 in hex, maps to different characters in our two example fonts.</p>
+        <label>Example
+          <select id="runExample">
+            <option value="simpleRuns">Two simple fonts</option>
+            <option value="identityRuns">Type 0 · Identity-H</option>
+          </select>
+        </label>
+        <p id="runHint"></p>
+        <p>Select a piece to see the string or number it came from.</p>
         <code id="runSource"></code>
         <div id="runPieces" role="group" aria-label="Text run pieces"></div>
         <p id="runDetail" aria-live="polite"></p>
@@ -254,9 +260,11 @@
             <option value="literal">Literal with CRLF</option>
             <option value="hexString">Hex string · odd digit</option>
             <option value="tj">TJ text array</option>
+            <option value="marked">Marked content · ActualText</option>
             <option value="shows">Text shows · operand groups</option>
             <option value="moves">Text moves · operand groups</option>
             <option value="extended">Extended graphics and text · operand groups</option>
+            <option value="extgstate">Named graphics state · operand groups</option>
             <option value="signed">Signed decimals · tokens</option>
             <option value="space">Whitespace traps</option>
             <option value="ascii85">ASCII85Decode</option>

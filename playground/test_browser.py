@@ -444,6 +444,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#literalSpan")).to_have_text("Unfinished string starting at byte 0.")
         expect(self.get("#literalBytes")).to_be_empty()
 
+    def test_marked_content_ranges(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "marked")
+        expect(self.get("#spanHint")).to_contain_text("FE FF 00 41")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "Tag [0, 5)", "ActualText [21, 31)", "Begin [35, 38)", "End [39, 42)",
+        ])
+        self.get("#contentTokens button").nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 21")
+        self.page.evaluate('samples.marked = btoa("/Span<</ActualText(EMC)>>BDC")')
+        self.page.select_option("#examples", "moves")
+        self.page.select_option("#examples", "marked")
+        expect(self.get("#error")).to_contain_text("Invalid marked content")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_pipeline_operand_groups(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "moves")
@@ -496,10 +511,28 @@ class PlaygroundTests(unittest.TestCase):
         self.page.select_option("#examples", "moves")
         expect(self.get("#error")).to_contain_text("Invalid text instructions")
         expect(self.get("#contentLesson")).to_be_hidden()
-        self.page.evaluate('samples.extended = btoa("q /X gs Q")')
+        self.page.evaluate('samples.extended = btoa("q /X GS Q")')
         self.page.select_option("#examples", "extended")
         expect(self.get("#error")).to_contain_text("unsupported extended instructions")
         expect(self.get("#contentLesson")).to_be_hidden()
+
+    def test_named_graphics_state_requires_a_known_font(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "extgstate")
+        expect(self.get("#spanHint")).to_contain_text("unresolved")
+        group = self.get("#contentTokens button").nth(2)
+        expect(group).to_contain_text("/a#30 gs")
+        expect(group.locator("small")).to_have_text("1 operand [10, 18)")
+        group.click()
+        expect(self.get("#position")).to_have_text("Byte 10")
+        self.page.click('[data-index="17"]')
+        expect(group).to_have_attribute("aria-pressed", "true")
+        for invalid in ["/A 9 Tf BT /a0 gs (x)Tj ET", "0 0 4 5 re W* /a0 gs n"]:
+            self.page.select_option("#examples", "moves")
+            self.page.evaluate("input => samples.extgstate = btoa(input)", invalid)
+            self.page.select_option("#examples", "extgstate")
+            expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+            expect(self.get("#contentLesson")).to_be_hidden()
 
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
@@ -573,6 +606,42 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#winSource mark")).to_have_text(code)
             expect(self.get("#winDetail")).to_have_text(f"{code} → U+{point} · Bytes [{14+2*i}, {16+2*i})")
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_identity_h_runs_from_stream(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.get("#textRuns summary").click()
+        self.get("#runExample").select_option("identityRuns")
+        expect(self.get("#runText")).to_have_text("ﬁsh 🌊")
+        buttons = self.get("#runPieces button")
+        expect(buttons).to_have_text(["ﬁ", "s", "h", "Adjustment", "Empty", "Space", "🌊"])
+        for i, (run, source, detail) in enumerate([
+            (1, "<0001>", "Code 0001 · Bytes [15, 21)"),
+            (2, "<00 73 0068>", "Code 0073 · Bytes [26, 38)"),
+            (2, "<00 73 0068>", "Code 0068 · Bytes [26, 38)"),
+            (2, "-25", "Adjustment · Bytes [39, 42)"),
+            (2, "<>", "Empty · Bytes [43, 45)"),
+            (3, r"(\000 )", "Code 0020 · Bytes [50, 57)"),
+            (4, "<8140>", "Code 8140 · Bytes [64, 70)"),
+        ]):
+            buttons.nth(i).click()
+            expect(self.get("#runSource mark")).to_have_text(source)
+            expect(self.get("#runDetail")).to_have_text(f"Run {run} · Font 11 · {detail}")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.get("#runExample").select_option("simpleRuns")
+        expect(self.get("#runText")).to_have_text("αfi ★")
+        expect(buttons).to_have_count(6)
+
+    def test_runs_restore_identity_h_after_graphics_state(self):
+        self.get("#textRuns summary").click()
+        stream = "/f-1-1 9 Tf q 0 0 4 5 re W* n 1 0 0 rg /G gs BT /F1 8 Tf (A) Tj ET Q BT <0001> Tj ET"
+        self.page.evaluate("input => samples.identityRuns = btoa(input)", stream)
+        self.get("#runExample").select_option("identityRuns")
+        expect(self.get("#runText")).to_have_text("αﬁ")
+        for i, source, detail in [(0, "(A)", "Run 1 · Font 7 · Code 41 · Bytes [57, 60)"),
+                                  (1, "<0001>", "Run 2 · Font 11 · Code 0001 · Bytes [72, 78)")]:
+            self.get("#runPieces button").nth(i).click()
+            expect(self.get("#runSource mark")).to_have_text(source)
+            expect(self.get("#runDetail")).to_have_text(detail)
 
     def test_extraction_tracks_font_and_source(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
@@ -666,19 +735,32 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click("#matrices summary")
         buttons = self.get("#matrixOps button")
-        expect(buttons).to_have_text(["q", "cm", "BT", "Tm", "TL", "ET", "Q"])
+        expect(buttons).to_have_text(["q", "cm", "re", "W", "n", "BT", "Tm", "TL", "ET", "Q", "rg", "K"])
         for index, span, source in [
             (1, "Bytes 2–16", "2 0 0 3 17 9 cm"),
-            (3, "Bytes 21–34", "1 0 0 1 8 4 Tm"),
-            (0, "Byte 0", "q"), (4, "Bytes 36–40", "14 TL"), (6, "Byte 45", "Q"),
+            (2, "Bytes 18–29", "0 0 40 20 re"),
+            (3, "Byte 31", "W"), (4, "Byte 33", "n"),
+            (6, "Bytes 38–51", "1 0 0 1 8 4 Tm"),
+            (0, "Byte 0", "q"), (7, "Bytes 53–57", "14 TL"), (9, "Byte 62", "Q"),
+            (10, "Bytes 64–71", "0 1 0 rg"), (11, "Bytes 73–81", "1 0 0 1 K"),
         ]:
             buttons.nth(index).click()
             expect(self.get("#matrixSource mark")).to_have_text(source)
             expect(self.get("#matrixReading")).to_contain_text(span + " ·")
+            if source == "W":
+                expect(self.get("#matrixReading")).to_contain_text("still pending")
+            if source == "n":
+                expect(self.get("#matrixReading")).to_contain_text("without painting")
             self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         self.inject_fault("const groups = readInstructions(offsets, items);",
                           "offsets[8] = 13; const groups = readInstructions(offsets, items);")
         expect(self.get("#error")).to_contain_text("Unexpected instruction offset.")
+
+    def test_pending_clip_rejects_colour_before_termination(self):
+        self.inject_fault("matrices: decode(samples.matrices)",
+                          'matrices: encoder.encode("0 0 40 20 re W 0 1 0 rg n")')
+        expect(self.get("#error")).to_contain_text("Invalid text instructions.")
+        expect(self.get("#play")).to_be_disabled()
 
     def test_file_input_and_limits(self):
         self.page.click('[data-view="explore"]')

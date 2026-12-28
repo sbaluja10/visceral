@@ -11,40 +11,55 @@ impl visceral.extraction.FontMap for DemoMaps {
             if code == b"\x00" { return .Mapped([32]) }
         }
         if font == 9 && code == b"!" { return .Mapped([0x2605]) }
+        if font == 11 {
+            if code == b"\x00\x01" { return .Mapped([0xfb01]) }
+            if code == b"\x00s" { return .Mapped([115]) }
+            if code == b"\x00h" { return .Mapped([104]) }
+            if code == b"\x00 " { return .Mapped([32]) }
+            if code == b"\x81\x40" { return .Mapped([0x1f30a]) }
+        }
         .Unmapped
     }
 }
 
-// Six rows at most. Each includes the complete string or number span,
-// run, font, decoded byte or marker, scalar count and up to two scalars.
+// Seven rows at most. Each includes the complete string or number span,
+// run, font, two byte slots (256 for absent), scalar count and up to two
+// scalars. In the first slot 256 and 257 mark adjustments and empties.
 @export("sample_runs")
 pub fn sample_runs(input: [u8], mut rows: [u32]) -> u32 {
     if input.len() > 128 { return 0 }
     let scratch = Vec.filled(16, 0u8)
-    let .Ok(ops) = visceral.pipeline.decoded(input, mut scratch) else { return 0 }
+    let .Ok(ops) = visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch) else { return 0 }
     let fonts: Vec<Binding> = [
         .{ name: [70, 49], font: 7, encoding: .Simple }, .{ name: [71], font: 9, encoding: .Simple },
+        .{ name: b"f-1-1".to_vec(), font: 11, encoding: .IdentityH },
     ]
-    let limit = Limits { source: 128, bindings: 2, bytes: 6, pieces: 6 }
+    let limit = Limits { source: 128, bindings: 3, bytes: 10, pieces: 7 }
     let .Ok(batch) = try assemble(0, input, ops, fonts, limit) else { return 0 }
-    let result = try visceral.extraction.extract(batch.bytes, batch.pieces, DemoMaps {}, .{ pieces: 6, scalars: 12 })
+    let result = try visceral.extraction.extract(batch.bytes, batch.pieces, DemoMaps {}, .{ pieces: 7, scalars: 14 })
     let .Ok(text) = result else { return 0 }
-    if rows.len() < 8 * text.records.len() { return 0 }
+    if rows.len() < 9 * text.records.len() { return 0 }
     for i in 0u64..text.records.len() {
         let record = text.records[i]
         let count = record.scalars.end - record.scalars.start
         if count > 2 || !(record.outcome is .Mapped | .EmptyString | .Adjustment) { return 0 }
-        let at = 8 * i
+        let at = 9 * i
         let p = record.piece
         rows[at] = p.source.start.to_u32()
         rows[at + 1] = p.source.end.to_u32()
         rows[at + 2] = p.run.to_u32()
         rows[at + 3] = p.font.to_u32()
-        rows[at + 4] = match p.item {
-            .Adjustment(_) => 256, .EmptyString => 257, .Code(span) => batch.bytes[span.start].to_u32(),
+        rows[at + 5] = 256
+        match p.item {
+            .Adjustment(_) => rows[at + 4] = 256,
+            .EmptyString => rows[at + 4] = 257,
+            .Code(span) => {
+                rows[at + 4] = batch.bytes[span.start].to_u32()
+                if span.end - span.start == 2 { rows[at + 5] = batch.bytes[span.start + 1].to_u32() }
+            },
         }
-        rows[at + 5] = count.to_u32()
-        for j in 0u64..count { rows[at + 6 + j] = text.scalars[record.scalars.start + j] }
+        rows[at + 6] = count.to_u32()
+        for j in 0u64..count { rows[at + 7 + j] = text.scalars[record.scalars.start + j] }
     }
     text.records.len().to_u32()
 }

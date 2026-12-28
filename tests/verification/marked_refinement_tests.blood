@@ -1,0 +1,114 @@
+namespace visceral.proofs
+
+@derive(Eq, Hash)
+priv struct MarkSnapshot {
+    state: visceral.marked.State = .{},
+    status: MarkStatus = .Reading,
+}
+
+priv struct MarkReader {
+    cursor: MarkSnapshot = .{},
+    at: u64 = 0,
+    output: Result<Option<visceral.marked.Event>, visceral.marked.Error> = .Ok(.None),
+    drop: bool = false,
+}
+
+priv fn project_mark(c: MarkSnapshot) -> MarkState {
+    let s = c.state
+    if s.instructions.in_text {
+        return .{ outside: s.text_base.to_u8(), inside: .Some((s.depth - s.text_base).to_u8()), status: c.status }
+    }
+    .{ outside: s.depth.to_u8(), status: c.status }
+}
+
+impl verify.Sut<MarkSnapshot, MarkAction> for MarkReader {
+    fn reset(mut sut: Self) { sut.cursor = .{}; sut.output = .Ok(.None); sut.at = 0 }
+    fn observe(sut: Self) -> MarkSnapshot { sut.cursor.clone() }
+    fn apply(mut sut: Self, a: MarkAction) fails { verify.Refused } {
+        sut.at = 0
+        sut.output = .Ok(.None)
+        let input = match a {
+            .Plain => "/P BMC", .Named => "/P/N BDC", .Inline => "/P<</ActualText(A)>>BDC",
+            .Close => "EMC", .BT => "BT", .ET => "ET", .BadTag => "(P) BMC",
+            .Unknown => "EMCx", .End => "%end", .Idle => return,
+        }
+        let nodes = Vec.filled<visceral.objects.Node>(3, .{})
+        let scratch = Vec.filled(11, 0u8)
+        sut.output = try visceral.marked.next(input, mut sut.at, mut sut.cursor.state, mut scratch, mut nodes, 2)
+        if sut.output is .Err(_) { sut.cursor.status = .Failed }
+        else if sut.output is .Ok(.None) { sut.cursor.status = .Done }
+        if sut.drop && a == .Inline { sut.output = .Ok(.None) }
+    }
+}
+
+impl verify.Snapshot<MarkSnapshot> for MarkReader {
+    fn save(sut: Self) -> MarkSnapshot { sut.cursor.clone() }
+    fn restore(mut sut: Self, move saved: MarkSnapshot) { sut.cursor = saved; sut.output = .Ok(.None); sut.at = 0 }
+}
+
+priv fn mark_match(s: MarkState, a: MarkAction, sut: MarkReader) -> bool {
+    let t = mark_rule(Marks {}, s, a)
+    let state = sut.cursor.state
+    if state.instructions != (visceral.instructions.State { in_text: t.inside.is_some() }) ||
+       state.text_base != (if t.inside.is_some() { t.outside.to_u64() } else { 0u64 }) { return false }
+    if a == .Idle { return sut.at == 0 && sut.output == .Ok(.None) }
+    if t.status == .Failed {
+        let error: visceral.marked.Error = match a {
+            .Plain => .{ at: 3, reason: .DepthLimit },
+            .Named => .{ at: 5, reason: .DepthLimit },
+            .Inline => .{ at: 20, reason: .DepthLimit },
+            .Close => .{ at: 0, reason: if s.outside == 0 { .Underflow } else { .Crossing } },
+            .ET if s.inside.is_some() => .{ at: 0, reason: .Crossing },
+            .BT | .ET => .{ at: 0, reason: .Operator(.TextScope) },
+            .BadTag => .{ at: 0, reason: .Operands },
+            .Unknown => .{ at: 0, reason: .Operator(.Unsupported) },
+            .End => .{ at: 4, reason: .Incomplete },
+            .Idle => return false,
+        }
+        return sut.at == 0 && sut.output == .Err(error)
+    }
+    let tag = visceral.marked.Bytes { source: .{ start: 0, end: 2 }, data: [80] }
+    let event: visceral.marked.Event = match a {
+        .Plain => .Begin { tag, properties: .None, word: .{ start: 3, end: 6 } },
+        .Named => .Begin { tag, properties: .Some(.Named(.{ source: .{ start: 2, end: 4 }, data: [78] })),
+                          word: .{ start: 5, end: 8 } },
+        .Inline => .Begin { tag, properties: .Some(.Inline { source: .{ start: 2, end: 20 },
+            actual_text: .Some(.{ source: .{ start: 15, end: 18 }, data: [65] }) }), word: .{ start: 20, end: 23 } },
+        .Close => .End(.{ start: 0, end: 3 }),
+        .BT | .ET => .Ordinary(.{ operator: if a == .BT { .BT } else { .ET },
+                                   group: .{ operands: [], word: .{ start: 0, end: 2 } } }),
+        .End => return sut.at == 4 && sut.output == .Ok(.None),
+        _ => return false,
+    }
+    let end = match event { .Begin { word, .. } => word.end, .End(w) => w.end, .Ordinary(i) => i.group.word.end }
+    sut.at == end && sut.output == .Ok(.Some(event))
+}
+
+@tag("verification")
+test "refinement marked" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<Marks, MarkState, MarkAction>(Marks {})
+        let walk = sp.try_explore(name: "marked", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = MarkReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "marked" }, project_mark, mark_match)
+        witness("marked", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 19 && edges == 91
+            std.sys.Stdio.eprintln("REFINEMENT marked states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = MarkReader { drop: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "drop-mark" }, project_mark, mark_match)
+        witness("drop-mark", bad)
+        verify.breaks("drop-mark", bad, op: .Some("marked-step"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-mark")
+            let trace: Vec<MarkAction> = [.Inline]
+            assert steps == trace && stutters.len() == 0
+        } else { assert false }
+    }
+}

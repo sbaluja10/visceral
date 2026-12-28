@@ -1,0 +1,150 @@
+namespace visceral.marked
+
+@derive(Eq, Hash, Show)
+pub struct State {
+    pub instructions: visceral.instructions.State = .{},
+    pub depth: u64 = 0,
+    pub text_base: u64 = 0,
+}
+
+@derive(Eq, Show)
+pub struct Bytes { pub source: visceral.pipeline.Span, pub data: Vec<u8> }
+
+@derive(Eq, Show)
+pub enum Properties {
+    Named(Bytes),
+    Inline { source: visceral.pipeline.Span, actual_text: Option<Bytes> },
+}
+
+@derive(Eq, Show)
+pub enum Event {
+    Begin { tag: Bytes, properties: Option<Properties>, word: visceral.pipeline.Span },
+    End(visceral.pipeline.Span),
+    Ordinary(visceral.pipeline.Instruction),
+}
+
+@derive(Copy, Eq, Show)
+pub enum Reason {
+    Syntax(visceral.pipeline.Reason), Operator(visceral.instructions.Error),
+    Dictionary(visceral.objects.Error), Indirect, ActualText, Operands,
+    Underflow, DepthLimit, Crossing, Incomplete,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Error { pub at: u64, pub reason: Reason }
+
+// A property dictionary is the sole extra operand shape. Enter the object
+// grammar only when next_group stopped at << immediately after one name.
+priv fn inline_begin(input: [u8], mut cursor: u64, start: u64, mut scratch: [u8],
+                     mut nodes: [visceral.objects.Node]) -> Event fails { Error } {
+    let invalid = Error { at: start, reason: .Operands }
+    let result = try visceral.content.next_token(input, mut cursor, mut scratch, visceral.content.Objects {})
+    let .Ok(.Some(token)) = result else { fail invalid }
+    let .Bytes(.Name, n) = token.kind else { fail invalid }
+    let .Some(boundary) = visceral.lexer.next_boundary(input, mut cursor) else { fail invalid }
+    if boundary.start != start { fail invalid }
+    let tag = Bytes { source: .{ start: token.start, end: token.end }, data: scratch[..n].to_vec() }
+    cursor = start
+    let parsed = try { visceral.objects.read(input, mut cursor, mut nodes, mut scratch, visceral.objects.Full {})? }
+                 catch { e => fail Error { at: start, reason: .Dictionary(e) } }
+    let tree = nodes[..parsed.count]
+    for node in tree {
+        if node.value is .Reference { .. } { fail Error { at: node.source.start, reason: .Indirect } }
+    }
+    let actual: Option<Bytes> = .None
+    if visceral.objects.lookup(tree, scratch[..parsed.written], 0, "ActualText") is .Some(i) {
+        let node = tree[i]
+        let .Bytes(format, span) = node.value else { fail Error { at: node.source.start, reason: .ActualText } }
+        if format == .Name { fail Error { at: node.source.start, reason: .ActualText } }
+        actual = .Some(.{ source: .{ start: node.source.start, end: node.source.end },
+                          data: scratch[span.start..span.end].to_vec() })
+    }
+    let properties = Properties.Inline { source: .{ start, end: cursor }, actual_text: actual }
+    let .Some(op) = visceral.lexer.next_boundary(input, mut cursor) else {
+        fail Error { at: cursor, reason: .Syntax(.MissingOperator) }
+    }
+    if !std.bytes.eq(input[op.start..cursor], "BDC") { fail Error { at: op.start, reason: .Operands } }
+    .Begin { tag, properties: .Some(properties), word: .{ start: op.start, end: cursor } }
+}
+
+priv fn name(arg: visceral.pipeline.Operand) -> Bytes fails { Error } {
+    let .Name(data) = arg.value else { fail Error { at: arg.source.start, reason: .Operands } }
+    .{ source: arg.source, data: data.clone() }
+}
+
+priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: [u8],
+                   mut nodes: [visceral.objects.Node]) -> Option<Event> fails { Error } {
+    let slots = visceral.instructions.operand_limit(state.instructions.profile)
+    let result = try visceral.pipeline.next_group(input, mut cursor, mut scratch, slots)
+    let group = match result {
+        .Err(e) => {
+            if e.reason == .UnsupportedOperand && e.at + 1 < input.len() &&
+               input[e.at] == '<' && input[e.at + 1] == '<' {
+                return .Some(inline_begin(input, mut cursor, e.at, mut scratch, mut nodes)?)
+            }
+            fail Error { at: e.at, reason: .Syntax(e.reason) }
+        },
+        .Ok(.None) => return .None,
+        .Ok(.Some(g)) => g,
+    }
+    let word = group.word
+    let op = input[word.start..word.end]
+    let count = group.operands.len()
+    if std.bytes.eq(op, "EMC") {
+        if count != 0 { fail Error { at: word.start, reason: .Operands } }
+        return .Some(.End(word))
+    }
+    let named = std.bytes.eq(op, "BDC")
+    if named || std.bytes.eq(op, "BMC") {
+        if count != (if named { 2u64 } else { 1u64 }) { fail Error { at: word.start, reason: .Operands } }
+        let tag = name(group.operands[0])?
+        let properties: Option<Properties> = if named { .Some(.Named(name(group.operands[1])?)) } else { .None }
+        return .Some(.Begin { tag, properties, word })
+    }
+    let operator = match visceral.pipeline.accept(mut state.instructions, input, group) {
+        .Ok(op) => op,
+        .Err(e) => fail Error { at: word.start, reason: .Operator(e) },
+    }
+    if operator == .BT { state.text_base = state.depth }
+    if operator == .ET {
+        if state.depth != state.text_base { fail Error { at: word.start, reason: .Crossing } }
+        state.text_base = 0
+    }
+    .Some(.Ordinary(.{ operator, group }))
+}
+
+/// ISO 32000-1 §§14.6, 14.9.4. Start at zero with State {} and call through
+/// None on one complete decoded source. Ranges index input. Returned bytes
+/// are owned. Scratch and nodes are reusable, even after rejection. Errors
+/// leave the cursor and state unchanged. Keep max_depth fixed per source.
+pub fn next(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
+            mut nodes: [visceral.objects.Node], max_depth: u64) -> Option<Event> fails { Error } {
+    let cursor = at
+    let pending = state.clone()
+    let event = read_event(input, mut cursor, mut pending, mut scratch, mut nodes)?
+    match event {
+        // §14.6.1: a mark may surround a path, but cannot split it.
+        .Some(.Begin { word, .. }) | .Some(.End(word)) if pending.instructions.path != .Empty =>
+            fail Error { at: word.start, reason: .Operator(.PathScope) },
+        .Some(.Begin { word, .. }) => {
+            if pending.depth >= max_depth { fail Error { at: word.start, reason: .DepthLimit } }
+            pending.depth = pending.depth + 1
+        },
+        .Some(.End(word)) => {
+            if pending.depth == 0 { fail Error { at: word.start, reason: .Underflow } }
+            if pending.instructions.in_text && pending.depth == pending.text_base {
+                fail Error { at: word.start, reason: .Crossing }
+            }
+            pending.depth = pending.depth - 1
+        },
+        .Some(.Ordinary(_)) => {},
+        .None => {
+            if pending.depth != 0 || !visceral.instructions.complete(pending.instructions) {
+                fail Error { at: cursor, reason: .Incomplete }
+            }
+        },
+    }
+    state = pending
+    at = cursor
+    event
+}

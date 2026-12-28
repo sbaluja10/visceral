@@ -37,6 +37,13 @@ pub fn assemble(input: [u8], marks: [u8], mut offsets: [u8]) -> u32 {
                 offsets[written + 2] = c.start.to_u8()
                 written = written + 3
             },
+            .Four(a, b, c, d) => {
+                offsets[written] = a.start.to_u8()
+                offsets[written + 1] = b.start.to_u8()
+                offsets[written + 2] = c.start.to_u8()
+                offsets[written + 3] = d.start.to_u8()
+                written = written + 4
+            },
             .Six(a, b, c, d, e, f) => {
                 offsets[written] = a.start.to_u8()
                 offsets[written + 1] = b.start.to_u8()

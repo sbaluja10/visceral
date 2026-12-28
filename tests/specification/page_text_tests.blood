@@ -110,3 +110,24 @@ test "page text resolves only selected resources and reports content errors" {
     let invalid = visceral.reader.open(visceral.page_text_cases.build("", b"BT", b""), .{})?
     assert visceral.page_text.extract(invalid, 0, .{})?.extraction is .Err(.Content(.Incomplete(2)))
 }
+
+// Compose the original rectangle-clip, colour-pair and mapped examples.
+test "page text keeps mapped source ranges across a clip and device colours" {
+    let content = b"0 -.5 40 20 re W* n 0 1 0 rg 1 0 0 1 K BT /F#31 12 Tf <21> Tj ET"
+    let font = "/F1<</Type/Font/Subtype/Type1/BaseFont/Courier/ToUnicode 6 0 R>>"
+    let cmap = "begincmap 1 begincodespacerange <00><7f> endcodespacerange 1 beginbfchar <21><00660069> endbfchar endcmap"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, content, cmap), .{})?
+    let page = visceral.page_text.extract(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert std.bytes.eq(page.decoded.bytes, content) && out.codes == [33]
+    assert out.text.scalars == [102u32, 105] && out.text.records.len() == 1
+    let record = out.text.records[0]
+    assert record.piece.source == .{ start: 54, end: 58 } && record.scalars == .{ start: 0, end: 2 }
+    assert record.outcome == .Mapped && out.fonts[0].mapping == .ToUnicode
+
+    let bad = b"0 -.5 40 20 re W* 0 1 0 rg n"
+    let interrupted = visceral.reader.open(visceral.page_text_cases.build("", bad, b""), .{})?
+    let failed = visceral.page_text.extract(interrupted, 0, .{})?
+    assert std.bytes.eq(failed.decoded.bytes, bad)
+    assert failed.extraction is .Err(.Content(.Operator(word, .PathScope))) && word == .{ start: 24, end: 26 }
+}

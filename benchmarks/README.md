@@ -120,6 +120,14 @@ This isolates dispatch with whitespace, regular words and numeric conversion. No
 collection and EOF. The timed loop checks four word ends, a range checksum and the final cursor.
 No stream decoder or operator validator runs.
 
+[`bench_marked`](features/marked.blood) reads all 42 decoded bytes of `marked-actual-text` through
+EOF with reusable scratch and node storage. It includes owned output allocation and checks the tag,
+replacement bytes, ranges, depth and final cursor. There is no file, font or layout work.
+
+[`bench_marked_graphics`](features/marked.blood) reads all 106 decoded bytes of `marked-graphics`
+through EOF. It checks 15 events, nested replacement text and the final state, and accumulates
+their end offsets. The benchmark includes grouping, path and device colour checks and owned output.
+
 [`bench_pipeline_flate`](features/pipeline.blood) takes a framed Flate stream through bounded
 decoding, tokenization, owned operands, operator validation and EOF. Throughput counts the 44
 decoded bytes. The timed loop checks the end of the frame, instruction count, show range and
@@ -130,6 +138,11 @@ raw greeting bytes. It excludes file and page lookup.
 of word and operand ranges and the middle `TJ` adjustment. It includes grouping, byte ownership,
 validation and EOF. Framing, decompression and page lookup are excluded. The separate
 [document harness](documents/README.md#inputs-and-output-contracts) retains its text-only vocabulary.
+
+[`bench_pipeline_extgstate`](features/extgstate.blood) counts all 31 decoded bytes of
+`named-graphics-state` once. Each iteration checks seven instructions, the decoded name,
+the `gs` and `Tj` operators and a checksum of the name, word and final offsets. This covers
+grouping, validation and font restoration through EOF. It excludes resource lookup.
 
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
 
@@ -190,6 +203,16 @@ keyword bytes read by the assembler. Tokenization and operand validation happen 
 `q cm BT Tm TL ET Q` and checks EOF, operator order and a weighted checksum of the offsets.
 Throughput counts 12 keyword bytes per iteration. No tokenization or matrix arithmetic is timed.
 
+[`bench_paths`](features/paths.blood) assembles seven typed tokens from `0 -.5 40 20 re W* n`.
+It checks the three operators, path states, offsets and EOF. Throughput counts the five operator
+bytes. `bench_pipeline_paths` checks the same geometry inside a saved state with text and counts
+all 44 decoded bytes, including tokenization and owned operands.
+
+[`bench_device_colour`](features/device_colour.blood) assembles `0 .25 1 rg 1 0 .5 .75 K .5 g`
+from typed ranges. Each iteration checks numeric ranges, operator order, a weighted offset
+checksum and EOF. Throughput counts the 18 component and keyword bytes, excluding spaces.
+The whole-document operations recorder supports only text instructions.
+
 [`bench_tounicode`](features/tounicode.blood) parses a 180-byte synthetic decoded CMap and checks
 three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
@@ -244,6 +267,12 @@ bytes. `bench_page_font_pipeline` includes that binding plus page content loadin
 instruction validation and one-code extraction. It counts the 25 decoded content bytes.
 Neither measures document opening or page traversal. The native document harness's operations
 contract ends before Unicode mapping.
+
+[`bench_identity_h_runs`](features/identity_h.blood) assembles the seven typed instructions in
+[identity-h-runs](../docs/text-runs.md#identity-h-example) with one supplied Type 0 binding.
+Each iteration checks the ten decoded string bytes, first and last code spans, shared source range,
+adjustment, empty string and run counts. Throughput counts the ten bytes. Pipeline decoding, dictionary
+resolution and Unicode mapping are outside the timer. The document harness stops before assembly.
 
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes

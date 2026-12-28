@@ -11,6 +11,8 @@ priv struct GraphicReader {
     output: Option<visceral.instructions.Instruction> = .None,
     reverse: bool = false,
     overlap: bool = false,
+    swap_inks: bool = false,
+    omit_external: bool = false,
     invalid_span: bool = false,
 }
 
@@ -52,6 +54,10 @@ priv fn graphic_word(a: GraphicEvent) -> Option<(visceral.instructions.Operator,
         .Matrix => .Some((.Tm, 59, 61)), .Down => .Some((.TD, 62, 64)),
         .Next => .Some((.NextLine, 65, 67)), .Quote => .Some((.Quote, 68, 69)),
         .Spaced => .Some((.DoubleQuote, 70, 71)),
+        .Gray => .Some((.FillGray, 72, 73)), .GrayStroke => .Some((.StrokeGray, 74, 75)),
+        .RGB => .Some((.FillRGB, 76, 78)), .RGBStroke => .Some((.StrokeRGB, 79, 81)),
+        .CMYK => .Some((.FillCMYK, 82, 83)), .CMYKStroke => .Some((.StrokeCMYK, 84, 85)),
+        .External => .Some((.ExtGState, 86, 88)),
         _ => .None,
     }
 }
@@ -64,7 +70,7 @@ impl verify.Sut<GraphicSnapshot, GraphicEvent> for GraphicReader {
         sut.invalid_span = false
         // Seven disjoint numeric slots. The name and first string precede
         // the first digit, the second string fits between digits 2 and 3.
-        let source = b"/F() 1     2 ()  3     4     5     6     7 q Q BT ET Tf cm Tm TD T* ' \""
+        let source = b"/F() 1     0 ()  1     0     5     6     7 q Q BT ET Tf cm Tm TD T* ' \" g G rg RG k K gs"
         let count = prefix_size(prefix(sut.cursor.state.operands))
         let token = match a {
             .Idle => return,
@@ -90,6 +96,10 @@ impl verify.Sut<GraphicSnapshot, GraphicEvent> for GraphicReader {
             sut.invalid_span = result == .Err(.InvalidSpan)
             sut.cursor.status = .Failed
         }
+        if sut.swap_inks && sut.output is .Some(i) && i.operands is .Four(c, m, y, k) {
+            sut.output = .Some(.{ operands: .Four(c, m, k, y), ..i })
+        }
+        if sut.omit_external && a == .External { sut.output = .None }
         if sut.reverse && sut.output is .Some(i) && i.operands is .Six(u, v, w, x, y, z) {
             sut.output = .Some(.{ operands: .Six(u, v, w, x, z, y), ..i })
         }
@@ -122,7 +132,7 @@ priv fn graphics_match(s: GraphicsState, a: GraphicEvent, sut: GraphicReader) ->
     if sut.invalid_span { return false }
     let t = graphics_rule(Graphics {}, s, a)
     let actual = sut.cursor.state
-    if actual.operands != exact_prefix(t.args) || actual.clipping || actual.profile != .Extended ||
+    if actual.operands != exact_prefix(t.args) || actual.path != .Empty || actual.clipping || actual.profile != .Extended ||
        actual.depth > 2 || (actual.saved & 10) != 0 || actual.saved >> (2 * actual.depth) != 0 { return false }
     if t.status != .Reading { return sut.output is .None }
     let .Some((op, start, end)) = graphic_word(a) else { return sut.output is .None }
@@ -143,22 +153,36 @@ test "refinement graphics" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 830 && edges == 5668
+            assert states == 1290 && edges == 13242
             std.sys.Stdio.eprintln("REFINEMENT graphics states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let silent = GraphicReader { omit_external: true }
+        let lost = sp.try_refine_out(walk.space, mut silent, .{ name: "omit-gs" },
+                                     project_graphics, graphics_match)
+        witness("omit-gs", lost)
+        verify.breaks("omit-gs", lost, op: .Some("graphics-step"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("omit-gs")
+            assert steps == [GraphicEvent.Name, .External] && stutters.len() == 0
         } else { assert false }
         // Both a genuine seventh number and an overlapping seventh token
         // fail. The latter must never count as evidence of the slot bound.
-        for overlap in [false, true] {
-            let name = if overlap { "overlap-seventh" } else { "swap-translation" }
-            let mutant = GraphicReader { reverse: !overlap, overlap }
+        for name in ["swap-translation", "overlap-seventh", "swap-inks"] {
+            let overlap = name == "overlap-seventh"
+            let mutant = GraphicReader { reverse: name == "swap-translation", overlap, swap_inks: name == "swap-inks" }
             let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: name.clone() },
                                         project_graphics, graphics_match)
             witness(name, bad)
             verify.breaks(name.clone(), bad, op: .Some("graphics-step"), kind: .Some(.ConformOutput)).assert_caught()
             if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
                 assert id.suite_name() == .Some(name.clone())
-                let trace: Vec<GraphicEvent> = [.Number, .Number, .Number, .Number, .Number, .Number,
-                                                if overlap { .Number } else { .Concat }]
+                let trace: Vec<GraphicEvent> = [.Number, .Number, .Number, .Number]
+                if name == "swap-inks" { trace.push(.CMYK) }
+                else {
+                    trace.push(.Number)
+                    trace.push(.Number)
+                    trace.push(if overlap { .Number } else { .Concat })
+                }
                 assert steps == trace && stutters.len() == 0
             } else { assert false }
         }

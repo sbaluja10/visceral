@@ -5,7 +5,7 @@ Files stay in browser memory. There is no upload endpoint or analytics.
 
 ## Build offline HTML
 
-Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes four sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
+Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes five sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
 
 The build needs Python 3.12+, [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 and LLVM’s `wasm-ld`. Set `BLOOD_WASM_LD` to the linker path if necessary.
@@ -42,10 +42,11 @@ The [Wasm bridge](bridge/instructions.blood) feeds the scanner's marks to the [B
 The walkthrough highlights the emitted operands and keyword and shows their zero-based, inclusive byte
 positions. It stops on unexpected tokens or offsets. A separate offset buffer allows even a
 one-byte `q` to emit its offset and the separator 255. The bridge accepts at most 255 input bytes.
-Expand **Explore a saved graphics state and two matrices** to select each instruction in a second
-synthetic example. Blood checks both six-operand matrices and balanced scopes. The interface
+Expand **Explore graphics state, matrices and colours** to select each instruction in a second
+synthetic example. Follow `re W n` between the two matrices to see the rectangle, pending clip
+and end of the path. After `Q`, select the RGB fill (`rg`) and CMYK stroke (`K`). The interface
 highlights the emitted spans and supplies the explanations. The [restricted scanner](../docs/specification.md#plain-tokens)
-cannot supply signed or decimal operands, `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
+cannot supply signed or decimal operands, starred operators like `W*` and `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
 The [page inspector](#inspect-bytes) resolves supported simple fonts and shows extracted text. It does not render pages.
 
 To regenerate [the page preview](hello.png) from the original fixture, run from the repository root with pypdfium2 5.16.1 and Pillow installed.
@@ -126,10 +127,12 @@ For local files, the [inspector](#inspect-bytes) uses the Blood file reader. The
 ## From instructions to characters
 
 Open **How do text instructions become characters?** and select a piece. The [Wasm lesson](bridge/runs.blood)
-reads the [58-byte example](../docs/text-runs.md#example) through the pipeline, run assembler and extractor.
-The first two codes highlight the same literal. The adjustment and empty string have their own source ranges.
-Only this lesson supplies the two synthetic simple fonts. Its fixed interface accepts at most 128 source bytes,
-six pieces and two scalars per piece. The browser displays run numbers starting at one.
+reads either [two simple fonts](../docs/text-runs.md#example) or
+[Type 0 · Identity-H](../docs/text-runs.md#identity-h-example) through the pipeline, run assembler
+and extractor. Select the ligature to see both bytes of `0001`, or select `s` and `h` to see two
+codes from the same hex string. Adjustments and empty strings have their own source ranges.
+This lesson supplies synthetic font bindings and maps. Its fixed interface accepts at most 128 source
+bytes, ten decoded bytes, seven pieces and two scalars per piece. Run numbers start at one in the browser.
 
 ## Why does 7F print a bullet?
 
@@ -185,6 +188,10 @@ Results reflect repeated scans on this device and cannot predict full-document p
 Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
 
 ## Inspect bytes
+
+Select **Marked content · ActualText** to see the decoded string bytes. Select the tag, string or
+either operator to jump to its first source byte. This [Wasm example](bridge/marked.blood) accepts
+one inline pair, at most 255 input bytes and 16 object nodes. It leaves replacement to the caller.
 
 Use the arrow keys or select a byte. Try **Whitespace traps** to compare a null byte (`00`, whitespace)
 with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s line endings. Use Hex for exact bytes.
@@ -290,6 +297,9 @@ Choose **Text moves · operand groups** or **Text shows · operand groups** for 
 that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
 mixed array. Both use the two-slot text profile. Choose **Extended graphics and text · operand groups**
 to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array between `q` and `Q`.
+Choose **Named graphics state · operand groups** to locate `/a#30 gs` at [10,18).
+The Extended profile leaves the resource unresolved. The following `Q` restores the saved
+font selection before `Tj`. The browser shows the original spelling of the name.
 This choice applies only to the example. The custom PDF page inspector still previews tokens.
 Select an instruction to find its first byte, or select any byte to find the instruction.
 Wasm checks the entire decoded source before exporting each operand count and half-open range.

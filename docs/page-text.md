@@ -3,7 +3,10 @@
 Open a supported PDF once with the [file reader](file-reader.md). Give
 [page_text.extract](../src/page_text.blood) that reader, a zero-based page index and
 limits. It decodes the selected page once, in stream order, and reads its entire
-[Extended instruction sequence](specification.md#content-pipeline).
+[Extended instruction sequence](specification.md#content-pipeline). Paths and device colours
+are validated without painting. For [marked content](specification.md#marked-content),
+use `visceral.marked.next` on the decoded bytes. Page text extraction does not apply
+`ActualText` substitutions or accept marked boundaries.
 
 ```blood
 let reader = visceral.reader.open(move file, .{})?

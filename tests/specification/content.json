@@ -123,6 +123,16 @@
     "expect": [["BT", []], ["Tf", ["/F1", 12]], ["Tj", [{"bytes": "21"}]], ["ET", []]]
   },
   {
+    "id": "identity-h-runs",
+    "clause": "9.7.5.2",
+    "stream": "BT /f-1-1 9 Tf <0001> Tj [<00 73 0068> -25 <>] TJ (\\000 ) ' 2 3 <8140> \" ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/f-1-1", 9]], ["Tj", [{"bytes": "0001"}]],
+      ["TJ", [[{"bytes": "00730068"}, -25, {"bytes": ""}]]],
+      ["'", [{"bytes": "0020"}]], ["\"", [2, 3, {"bytes": "8140"}]], ["ET", []]
+    ]
+  },
+  {
     "id": "font-switch",
     "clause": "9.4.3",
     "stream": "BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET",
@@ -163,6 +173,27 @@
     "expect": [["m", [3, 4]], ["l", [5, 6]]]
   },
   {
+    "id": "marked-actual-text",
+    "clause": "14.9.4",
+    "stream": "/Span << /ActualText <FEFF0041> >> BDC EMC",
+    "expect": [["BDC", ["/Span", {"/ActualText": {"bytes": "feff0041"}}]], ["EMC", []]]
+  },
+  {
+    "id": "marked-named",
+    "clause": "14.6.2",
+    "stream": "/P BMC /Span/P1 BDC EMC EMC",
+    "expect": [["BMC", ["/P"]], ["BDC", ["/Span", "/P1"]], ["EMC", []], ["EMC", []]]
+  },
+  {
+    "id": "marked-graphics",
+    "clause": "14.6.1",
+    "stream": "q /P BMC 0 0 40 20 re W* n 0 0 0 rg BT /F 9 Tf /Span<</ActualText(A)>>BDC 1 2 (B) \" EMC ET 1 0 0 1 K EMC Q",
+    "expect": [["q", []], ["BMC", ["/P"]], ["re", [0, 0, 40, 20]], ["W*", []], ["n", []],
+               ["rg", [0, 0, 0]], ["BT", []], ["Tf", ["/F", 9]],
+               ["BDC", ["/Span", {"/ActualText": {"bytes": "41"}}]], ["\"", [1, 2, {"bytes": "42"}]],
+               ["EMC", []], ["ET", []], ["K", [1, 0, 0, 1]], ["EMC", []], ["Q", []]]
+  },
+  {
     "id": "dictionary-operand",
     "clause": "7.3.7",
     "stream": "/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC",
@@ -201,11 +232,45 @@
     ]
   },
   {
+    "id": "rectangle-clip",
+    "clause": "8.5.4",
+    "stream": "0 -.5 40 20 re W* n",
+    "expect": [["re", [0, -0.5, 40, 20]], ["W*", []], ["n", []]]
+  },
+  {
+    "id": "clipped-matrices",
+    "clause": "8.5.4",
+    "stream": "q 2 0 0 3 17 9 cm 0 0 40 20 re W n BT 1 0 0 1 8 4 Tm 14 TL ET Q",
+    "expect": [["q", []], ["cm", [2, 0, 0, 3, 17, 9]], ["re", [0, 0, 40, 20]],
+               ["W", []], ["n", []], ["BT", []], ["Tm", [1, 0, 0, 1, 8, 4]],
+               ["TL", [14]], ["ET", []], ["Q", []]]
+  },
+  {
+    "id": "clip-curves",
+    "clause": "8.5.2",
+    "stream": "1 2 m 3 4 l 1 2 3 4 5 6 c 7 8 9 0 v 1 2 3 4 y h W B*",
+    "expect": [["m", [1, 2]], ["l", [3, 4]], ["c", [1, 2, 3, 4, 5, 6]],
+               ["v", [7, 8, 9, 0]], ["y", [1, 2, 3, 4]], ["h", []], ["W", []], ["B*", []]]
+  },
+  {
     "id": "saved-matrices",
     "clause": "8.4.4",
     "stream": "q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q",
     "expect": [["q", []], ["cm", [2, 0, 0, 3, 17, 9]], ["BT", []],
                ["Tm", [1, 0, 0, 1, 8, 4]], ["TL", [14]], ["ET", []], ["Q", []]]
+  },
+  {
+    "id": "device-colours",
+    "clause": "8.6.8",
+    "stream": "0 .25 1 rg 1 0 .5 .75 K 0 g 1 G BT 1 0 0 RG 0 1 1 0 k ET",
+    "expect": [["rg", [0, 0.25, 1]], ["K", [1, 0, 0.5, 0.75]], ["g", [0]], ["G", [1]],
+               ["BT", []], ["RG", [1, 0, 0]], ["k", [0, 1, 1, 0]], ["ET", []]]
+  },
+  {
+    "id": "colour-pair",
+    "clause": "8.6.8",
+    "stream": "0 1 0 rg 1 0 0 1 K",
+    "expect": [["rg", [0, 1, 0]], ["K", [1, 0, 0, 1]]]
   },
   {
     "id": "quarter-turn",
@@ -219,6 +284,13 @@
     "stream": "BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET",
     "expect": [["BT", []], ["Tf", ["/S", 11]], ["TD", [0, -13.5]], ["T*", []],
                ["'", [{"bytes": "41"}]], ["\"", [2, 0.25, {"bytes": "42"}]], ["ET", []]]
+  },
+  {
+    "id": "named-graphics-state",
+    "clause": "8.4.5",
+    "stream": "/A 9 Tf q /a#30 gs Q BT(x)Tj ET",
+    "expect": [["Tf", ["/A", 9]], ["q", []], ["gs", ["/a0"]], ["Q", []],
+               ["BT", []], ["Tj", [{"bytes": "78"}]], ["ET", []]]
   },
   {
     "id": "saved-parameters",

@@ -1,0 +1,142 @@
+namespace visceral.proofs
+
+@derive(Eq, Hash)
+priv struct PathSnapshot {
+    state: visceral.instructions.State = .{},
+    status: GraphicsOutcome = .Reading,
+}
+
+priv struct PathReader {
+    cursor: PathSnapshot = .{},
+    output: Option<visceral.instructions.Instruction> = .None,
+    invalid_span: bool = false,
+    swap: bool = false,
+}
+
+priv fn path_count(args: visceral.instructions.Operands) -> u8 {
+    match args {
+        .Empty => 0, .One(_) => 1, .Two(_, _) => 2, .Three(_, _, _) => 3,
+        .Four(_, _, _, _) => 4, .Five(_, _, _, _, _) => 5, .Six(_, _, _, _, _, _) => 6,
+    }
+}
+
+priv fn project_path(c: PathSnapshot) -> PathState {
+    let mode: PathMode = match c.state.path {
+        .Empty => if c.state.in_text { .Text } else { .Page },
+        .Building => .Construct, .Nonzero => .Wind, .EvenOdd => .Even,
+    }
+    PathState { mode, count: path_count(c.state.operands), status: c.status }
+}
+
+// Disjoint spans inside each instruction, including a seventh number.
+priv fn path_word(a: PathEvent) -> Option<(visceral.instructions.Operator, u64, u64)> {
+    match a {
+        .Move => .Some((.MoveTo, 14, 15)), .Line => .Some((.LineTo, 16, 17)),
+        .Cubic => .Some((.CurveTo, 18, 19)), .FirstImplicit => .Some((.CurveV, 20, 21)),
+        .SecondImplicit => .Some((.CurveY, 22, 23)), .Close => .Some((.ClosePath, 24, 25)),
+        .Rect => .Some((.Rectangle, 26, 28)), .Winding => .Some((.Clip, 29, 30)),
+        .Parity => .Some((.ClipEvenOdd, 31, 33)), .Discard => .Some((.EndPath, 34, 35)),
+        .Stroke => .Some((.Stroke, 36, 37)), .ClosedStroke => .Some((.CloseStroke, 38, 39)),
+        .Fill => .Some((.Fill, 40, 41)), .Legacy => .Some((.FillCompat, 42, 43)),
+        .EvenFill => .Some((.FillEvenOdd, 44, 46)), .Both => .Some((.FillStroke, 47, 48)),
+        .EvenBoth => .Some((.FillStrokeEvenOdd, 49, 51)), .ClosedBoth => .Some((.CloseFillStroke, 52, 53)),
+        .ClosedEvenBoth => .Some((.CloseFillStrokeEvenOdd, 54, 56)),
+        .BeginText => .Some((.BT, 57, 59)), .EndText => .Some((.ET, 60, 62)),
+        .Width => .Some((.Width, 63, 64)),
+        _ => .None,
+    }
+}
+
+impl verify.Sut<PathSnapshot, PathEvent> for PathReader {
+    fn reset(mut sut: Self) { sut.cursor = .{}; sut.output = .None; sut.invalid_span = false }
+    fn observe(sut: Self) -> PathSnapshot { sut.cursor.clone() }
+    fn apply(mut sut: Self, a: PathEvent) fails { verify.Refused } {
+        sut.output = .None
+        sut.invalid_span = false
+        let source = b"0 1 2 3 4 5 6 m l c v y h re W W* n S s f F f* B B* b b* BT ET w"
+        let token: visceral.instructions.Token = match a {
+            .Idle => return,
+            .End => {
+                sut.cursor.status = if visceral.instructions.complete(sut.cursor.state) { .Done } else { .Failed }
+                return
+            },
+            .Number => {
+                let start = 2 * path_count(sut.cursor.state.operands).to_u64()
+                .{ kind: .Number, start, end: start + 1 }
+            },
+            _ => {
+                let .Some((_, start, end)) = path_word(a) else { fail verify.Refused {} }
+                .{ kind: .Word, start, end }
+            },
+        }
+        match try visceral.instructions.step(mut sut.cursor.state, source, token) {
+            .Ok(out) => sut.output = out,
+            .Err(e) => { sut.invalid_span = e == .InvalidSpan; sut.cursor.status = .Failed },
+        }
+        if sut.swap && sut.output is .Some(i) && i.operands is .Four(x, y, w, h) {
+            sut.output = .Some(.{ operands: .Four(x, y, h, w), ..i })
+        }
+    }
+}
+
+impl verify.Snapshot<PathSnapshot> for PathReader {
+    fn save(sut: Self) -> PathSnapshot { sut.cursor.clone() }
+    fn restore(mut sut: Self, move saved: PathSnapshot) {
+        sut.cursor = saved
+        sut.output = .None
+        sut.invalid_span = false
+    }
+}
+
+priv fn path_args(n: u8) -> visceral.instructions.Operands {
+    let a = graphic_token(.Number, 0, 1)
+    let b = graphic_token(.Number, 2, 3)
+    let c = graphic_token(.Number, 4, 5)
+    let d = graphic_token(.Number, 6, 7)
+    let e = graphic_token(.Number, 8, 9)
+    let f = graphic_token(.Number, 10, 11)
+    match n {
+        0 => .Empty, 1 => .One(a), 2 => .Two(a, b), 3 => .Three(a, b, c),
+        4 => .Four(a, b, c, d), 5 => .Five(a, b, c, d, e), _ => .Six(a, b, c, d, e, f),
+    }
+}
+
+priv fn path_match(s: PathState, a: PathEvent, sut: PathReader) -> bool {
+    let t = path_rule(Paths {}, s, a)
+    let actual = sut.cursor.state
+    if sut.invalid_span || actual.profile != .Extended || actual.operands != path_args(t.count) ||
+       actual.font || actual.clipping || actual.depth != 0 || actual.saved != 0 ||
+       actual.in_text != (t.mode == .Text) { return false }
+    if t.status != .Reading { return sut.output is .None }
+    let .Some((op, start, end)) = path_word(a) else { return sut.output is .None }
+    sut.output == .Some(.{ operator: op, word: graphic_token(.Word, start, end), operands: path_args(s.count) })
+}
+
+@tag("verification")
+test "refinement paths" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<Paths, PathState, PathEvent>(Paths {})
+        let walk = sp.try_explore(name: "paths", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = PathReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "paths" }, project_path, path_match)
+        witness("paths", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 71 && edges == 876
+            std.sys.Stdio.eprintln("REFINEMENT paths states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = PathReader { swap: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "swap-dimensions" }, project_path, path_match)
+        witness("swap-dimensions", bad)
+        verify.breaks("swap-dimensions", bad, op: .Some("path-step"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("swap-dimensions")
+            let trace: Vec<PathEvent> = [.Number, .Number, .Number, .Number, .Rect]
+            assert steps == trace && stutters.len() == 0
+        } else { assert false }
+    }
+}

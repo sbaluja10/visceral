@@ -1,8 +1,9 @@
 # Formal verification
 
-**34 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**36 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
-hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains, PNG prediction,
+hexadecimal strings, `TJ` arrays, text and graphics instructions, paths, device colours, marked content,
+streams, ASCII85, filter chains, PNG prediction,
 objects, compressed members and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
 page traversal and selection, font resolution, ToUnicode lookup, text run assembly, WinAnsi, Unicode extraction and page text.
 
@@ -50,7 +51,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Hexadecimal strings](hex_string_tests.blood) | 7.3.4.3 | 11,369 | 22,680 | [Bounded calls](#hexadecimal-string-refinement) |
 | [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
-| [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 9.3–4 | 830 | 5,668 | [Graphics refinement](#graphics-refinement) |
+| [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
+| [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 8.6.8, 9.3–4 | 1,290 | 13,242 | [Graphics refinement](#graphics-refinement) |
+| [Paths](path_model_tests.blood) | 8.2, 8.5 | 71 | 876 | [Path refinement](#path-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
 | [Filter chains](filter_chain_model_tests.blood) | 7.3.8, 7.4.1 and local budget policy | 271 | 540 | [Ordered decoding](#filter-chain-refinement) |
@@ -66,16 +69,16 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
-| [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6 and local piece policy | 81 | 160 | [Font restoration and shows](#text-run-refinement) |
+| [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 298 | 594 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 57 | 112 | [56 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **58,715** | **118,500** | |
+| **Model totals** | | **59,509** | **127,529** | |
 
-These are 34 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 36 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -278,19 +281,45 @@ overflow. It checks a step at a time and assumes each call returns. Other offset
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
 
+## Marked content refinement
+
+The [model](marked_model_tests.blood) counts marks outside and inside a text object separately.
+Its local cap of two admits three states outside text and six inside. Each offers `BMC`, named or
+inline `BDC`, `EMC`, `BT`, `ET`, a string tag, an unknown word and EOF. Each rejection preserves
+both counts. Nine failed states and one successful terminal state loop on idle. The model checks
+balanced EOF, inverse push/pop, nesting and the cap. Strongly fair EOF forces termination.
+Accepting EOF with an open mark violates `marked-eof` after `Plain`.
+
+The [adapter](marked_refinement_tests.blood) calls the actual reader once per complete fragment from
+offset zero, retaining the full parser state between calls. It projects depth and the depth at `BT`
+to the two counts. It checks cursor, exact events, bytes, ranges, errors and instruction state with
+zero stutter across **19 states and 91 transitions**. Dropping the first inline event gives
+`ConformOutput` after `Inline`. Calls are assumed to return. The proof excludes arbitrary spellings,
+cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
+
+The [combined tests](../specification/marked_graphics_tests.blood) separately check all 33 pairs
+of three unfinished path states and eleven interruptions (four boundary forms, `gs` and six colour
+words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
+paths and graphics remain separate. Their totals do not include this cross-check.
+
 ## Graphics refinement
 
 The [additional model](graphics_model_tests.blood) and [adapter](graphics_refinement_tests.blood)
-share an exact graph of **830 states and 5,668 transitions**. The 414 active states combine two
-text scopes, nine reachable saved/current font configurations and 23 pending shapes. These are
+share an exact graph of **1,290 states and 13,242 transitions**. The 644 active states combine two
+text scopes, 14 reachable saved/current font configurations and 23 pending shapes. These are
 zero through six numbers, a name or string followed by zero through five numbers, or two numbers
 and a string followed by zero through three numbers. Even a prefix with no matching operator
 can buffer a number until the sixth slot is full.
-Every active state offers a number (including overflow), `Q BT ET Tf cm Tm TD T* ' "` and EOF.
-Offer `q` below depth two, a name on empty, and a string on empty or two numbers. All 414 failures
+Every active state offers a number (including overflow), `Q BT ET Tf gs cm Tm TD T* ' " g G rg RG k K` and EOF.
+Offer `q` below depth two, a name on empty, and a string on empty or two numbers. All 644 failures
 and both clean completions idle forever. Strong EOF fairness expresses finite input. No Release
 or stuttering is needed. Invariants check matrix shape and scope, font restoration, clean EOF,
-operand consumption, showing text and atomic rejection.
+operand consumption, showing text and atomic rejection. With no resource lookup, `gs` consumes
+one name in either scope and clears the current known-font flag. Together with `Tf`, this
+allows every combination of saved and current flags through two saves. The model fault that
+keeps the font violates `external-font` after Name, Number, Font, Name when checking the next
+`gs` transition. The adapter that drops its output fails on Name, External.
+Device colours require one, three or four numbers in either scope. Success clears only the pending operands.
 
 Each edge calls the default assembler or checks EOF, except terminal idle. A fixed token bank
 provides disjoint, ordered ranges within each instruction. A separate digit follows the sixth
@@ -300,13 +329,38 @@ Snapshots save the complete assembler and terminal status. Projection reads the 
 saved frames, operand shape and status. The separate output check compares exact pending and
 emitted tokens and rejects stray state bits. A model fault keeps the current font on restore.
 One adapter fault exchanges the two translation operands of a six-number instruction.
-Another repeats the sixth digit span instead of offering the seventh.
+Another repeats the sixth digit span instead of offering the seventh. The first four numeric
+slots contain `1 0 1 0`. A model fault accepts `k` after three numbers. An adapter fault
+exchanges the yellow and black spans.
 
 The proof assumes returning calls. It excludes a third save, numeric value restrictions, clipping,
-other pending shapes, other words, error distinctions beyond `InvalidSpan` and rendering. The [concrete tests](../specification/extended_instruction_tests.blood)
+other pending shapes, other words, error distinctions beyond `InvalidSpan`, resource resolution
+and rendering. The [concrete tests](../specification/extended_instruction_tests.blood)
 and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries and the 32-frame limit.
-The independent traversal checks all 414 EOF requests. The original two-slot graph and witnesses
+[Colour tests](../specification/device_colour_tests.blood) check exact decimal endpoints and rejection
+in every slot. [Generated thousandths](../fuzz/device_colour_tests.blood) vary sign and padding.
+The independent traversal checks all 644 EOF requests. The original two-slot graph and witnesses
 remain separate.
+
+## Path refinement
+
+The [model](path_model_tests.blood) and [adapter](path_refinement_tests.blood) each
+cover **71 states and 876 transitions**. Five modes (page, text, construction and
+two pending clip rules) combine with zero through six buffered numbers. Each of
+the 35 active states offers a number, every path word, `BT`, `ET`, `w` and EOF.
+Each rejection retains the prior state. One successful completion and 35 failures
+idle forever. Strong EOF fairness models finite input. There is no Release or
+stuttering. Checks cover operand consumption, atomic rejection, clip placement,
+termination and clean EOF. The second traversal checks all 35 EOF requests.
+
+The snapshot saves the real assembler and terminal status. Projection reads
+the text and path modes, operand count and status. The output comparison checks
+the remaining flags, every buffered and emitted span and the operator. An invalid
+span always fails. As for graphics, ranges come from a fixed token bank in order
+within an instruction. The proof assumes returning calls and excludes geometry,
+rendering, inter-instruction offsets, numeric parsing, nonnumeric arguments,
+other operators and individual rejection reasons. Concrete tests also cover
+mixed text and graphics state and operand types.
 
 ## Page text refinement
 
@@ -529,20 +583,26 @@ dictionaries, resolver conversion, object streams and revision handling.
 
 ## Text run refinement
 
-The [model](run_model_tests.blood) enumerates two outer and two inner font choices, four forms of
-the first show and piece caps 0 through 4. Each page saves the outer choice, selects the inner,
-shows in one object, restores and shows a single code in another object. The first show is a
-two-byte `Tj`, a `TJ` with code, adjustment and empty string, or either quote with a single byte.
-Safety requires the selected and restored identities, total piece count or first short run.
-Each call terminates in success or rejection with an idle loop. No fairness assumption is needed.
+The [model](run_model_tests.blood) enumerates three outer and three inner choices (two simple
+fonts and one Identity-H), six forms of the first show and local piece caps 0 through 5.
+Each page saves the outer choice, selects the inner, shows in one object, restores and shows
+one complete code in another object. The first show is a two-byte `Tj`, either quote with one
+byte or one of three `TJ` arrays. Two arrays contain a one- or two-byte string followed by
+an adjustment and empty string. The third has adjacent one-byte strings. Safety requires
+rejection of each incomplete pair before the piece check, or the selected and restored
+identities and exact piece count or first short run. Every call terminates in success or
+rejection with an idle loop. No fairness assumption is needed.
 
-The [adapter](run_refinement_tests.blood) has **one state and 80 transitions**. It reads typed
+The [adapter](run_refinement_tests.blood) has **one state and 324 transitions**. It reads typed
 instructions through the Extended pipeline, calls [assemble](../../src/runs.blood) and compares both counts,
-the entire pool, every piece including its spelling span, or the exact limit error and instruction
-index. The page call retains no state. Reset and restore clear its observation. Idle is model-only.
-Each call must return, with zero stuttering. The domain excludes malformed inputs, arbitrary strings,
+the entire pool, every piece including its spelling span, or the exact length or limit error
+and instruction index. The page call retains no state. Reset and restore clear its observation. Idle is model-only.
+Each call must return, with zero stuttering. The domain excludes malformed syntax, arbitrary strings,
 more stack frames and other caps. [Generated tests](../fuzz/run_tests.blood) exercise depths 0–32,
-binary codes, escaped names and short budgets separately.
+binary codes, arbitrary splits of up to 48 bytes, escaped names and short budgets separately.
+[Concrete tests](../specification/run_tests.blood) also check stale binding rejection for both
+encodings and restore Identity-H after a marked path, colour, `gs` and simple-font show.
+These interactions are outside the text run graph.
 
 ## WinAnsi refinement
 
@@ -642,7 +702,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 29 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators, graphics, paths and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 29 models require no fairness assumption.
 
 ## Independent checks
 
@@ -825,11 +885,21 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Assembler adapter reverses emitted operands | name, number, `Tf` | `assemble` / `conform.output` |
 | Model keeps inner font | outer 1, inner 2, two-byte `Tj`, cap 3 | `restore-selection` |
 | Adapter merges runs | outer 1, inner 1, two-byte `Tj`, cap 3 | `assemble` / `conform.output` |
+| Model joins adjacent one-byte strings | outer 1, inner 3, split `TJ`, cap 0 | `complete-per-string` |
+| Adapter shortens a two-byte code | outer 1, inner 3, two-byte `Tj`, cap 2 | `assemble` / `conform.output` |
 | Model turns adjustments into spaces | two adjustments, scalar budget 0 | `exact-order` |
 | Adapter loses the second font | adjustment then OtherFont, scalar budget 1 | `extract` / `conform.output` |
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |
+| Model retains the font across `gs` | name, number, `Tf`, name (invariant probes `gs`) | `external-font` |
+| Adapter drops the named graphics state | name, `gs` | `graphics-step` / `conform.output` |
+| Accept EOF with an open mark | `BMC` | `marked-eof` |
+| Drop an inline begin event | inline `BDC` | `marked-step` / `conform.output` |
+| Accept EOF with a pending even-odd clip | two numbers, `m W*` | `path-eof` |
+| Swap rectangle dimensions | four numbers, `re` | `path-step` / `conform.output` |
 | Seventh number overlaps the sixth | seven numbers | `graphics-step` / `conform.output` |
 | Matrix translation spans reversed | six numbers, `cm` | `graphics-step` / `conform.output` |
+| Model accepts CMYK without black | three numbers (invariant probes `k`) | `colour-components` |
+| Adapter exchanges yellow and black | four numbers, `k` | `graphics-step` / `conform.output` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |
 | Flush bypasses the decoded budget | length 0, cap 0, LF, flush 1 | `output-cap` |

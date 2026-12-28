@@ -2,6 +2,7 @@
 
 import base64
 import json
+import struct
 import unittest
 import zlib
 from hashlib import sha256
@@ -55,11 +56,19 @@ REQUIRED_CASES = {
     "simple-runs": ("9.4.3", rb"BT /F#31 10 Tf [(A\041) -2.5 <> <00>] TJ /G 9 Tf (!) Tj ET"),
     "winansi-price": ("9.10.2", b"BT /F1 12 Tf <93436166E994207F2035A080> Tj ET"),
     "mapped": ("9.10.3", b"BT /F#31 12 Tf <21> Tj ET"),
+    "identity-h-runs": ("9.7.5.2", (
+        b"BT /f-1-1 9 Tf <0001> Tj [<00 73 0068> -25 <>] TJ (\\000 ) ' 2 3 <8140> \" ET"
+    )),
     "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
     "png-up": ("7.4.4.4", b"3 4 m 5 6 l "),
     "filter-chain": ("7.4.1", b"3 4 m S"),
+    "marked-actual-text": ("14.9.4", b"/Span << /ActualText <FEFF0041> >> BDC EMC"),
+    "marked-named": ("14.6.2", b"/P BMC /Span/P1 BDC EMC EMC"),
+    "marked-graphics": ("14.6.1", (
+        b'q /P BMC 0 0 40 20 re W* n 0 0 0 rg BT /F 9 Tf /Span<</ActualText(A)>>BDC 1 2 (B) " EMC ET 1 0 0 1 K EMC Q'
+    )),
     "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
     "pipeline-nul-font": ("7.2.2", b"/#4E1\x001 Tf"),
     "pipeline-moves": ("7.8.2", b"BT 12 -.5 Td%up\r3 4 Td ET"),
@@ -67,9 +76,15 @@ REQUIRED_CASES = {
     "pipeline-extended": ("7.8.2", (
         b"q 0 1 -1 0 +12 .75 cm /F#31 9 Tf BT 1 0 0 1 8 4 Tm 4 Tr (A)' 2 .25 <42>\" [(C)-20<44>]TJ ET Q%end"
     )),
+    "rectangle-clip": ("8.5.4", b"0 -.5 40 20 re W* n"),
+    "clipped-matrices": ("8.5.4", b"q 2 0 0 3 17 9 cm 0 0 40 20 re W n BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
+    "clip-curves": ("8.5.2", b"1 2 m 3 4 l 1 2 3 4 5 6 c 7 8 9 0 v 1 2 3 4 y h W B*"),
     "saved-matrices": ("8.4.4", b"q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
+    "device-colours": ("8.6.8", b"0 .25 1 rg 1 0 .5 .75 K 0 g 1 G BT 1 0 0 RG 0 1 1 0 k ET"),
+    "colour-pair": ("8.6.8", b"0 1 0 rg 1 0 0 1 K"),
     "quarter-turn": ("8.4.4", b"0 1 -1 0 +12 .75 cm"),
     "quote-lines": ("9.4.3", b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"),
+    "named-graphics-state": ("8.4.5", b"/A 9 Tf q /a#30 gs Q BT(x)Tj ET"),
     "saved-parameters": ("9.3.1", b"q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q"),
     "hello": ("7.8.2", HELLO),
 }
@@ -124,6 +139,8 @@ REQUIRED_PDFS = {
 def operand(value):
     if isinstance(value, bytes):
         return {"bytes": value.hex()}
+    if isinstance(value, dict):
+        return {key: operand(item) for key, item in value.items()}
     if isinstance(value, list):
         return [operand(item) for item in value]
     return value
@@ -373,6 +390,19 @@ class ReferenceTests(unittest.TestCase):
         pages = PdfReader(BytesIO(pdf), strict=True).pages
         self.assertEqual([page.raw_get("/Contents").idnum for page in pages], [5, 5])
         self.assertEqual([page.extract_text() for page in pages], ["fi", "λ"])
+
+    def test_identity_h_runs(self):
+        # §9.7.5.2. Unpack each pypdf string separately as big-endian CIDs.
+        pieces = []
+        for op, args in instructions(REQUIRED_CASES["identity-h-runs"][1]):
+            if op in ("Tj", "TJ", "'", '"'):
+                for item in args[0] if op == "TJ" else args[-1:]:
+                    if isinstance(item, dict):
+                        pairs = struct.iter_unpack(">H", bytes.fromhex(item["bytes"]))
+                        pieces.extend([cid for cid, in pairs] or [""])
+                    else:
+                        pieces.append(item)
+        self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
 
     def test_font_switch(self):
         # Hand-supplied code boundaries and UTF-16BE destinations (§9.10.3).
