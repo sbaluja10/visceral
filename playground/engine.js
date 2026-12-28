@@ -122,59 +122,68 @@ function inspectedText(words, length) {
   const [status, count, records] = words;
   if (status) {
     const message = [
-      "", "Unsupported or malformed page instructions.", "Composite fonts are unsupported.",
+      "", "Unsupported or malformed page instructions.", "Type 0 fonts require Identity-H and ToUnicode.",
       "Unsupported or unverified font encoding.", "Missing font resource.",
       "Page exceeds a text extraction limit.", "Couldn’t load this font or its ToUnicode map.",
-      "Couldn’t assemble or map the text.",
+      "Couldn’t assemble or map the text.", "Unsupported or malformed marked-content properties or ActualText.",
     ][status];
     if (!message) throw Error("Invalid page text status.");
     return { message };
   }
-  if (count > 32768 || records > 16384) throw Error("Invalid page text size.");
+  if (count > 32768 || records > 16384 + 4096) throw Error("Invalid page text size.");
   const scalars = words.subarray(3, 3 + count);
   for (const value of scalars) {
     if (value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) throw Error("Invalid Unicode scalar.");
   }
-  const labels = ["", "ToUnicode", "WinAnsi", "Missing map", "Outside codespace", "Unmapped", "Adjustment", "Empty string"];
-  const links = [];
-  let missed = 0, cursor = 0, groups = 0, last;
+  const labels = ["", "ToUnicode", "WinAnsi", "Missing map", "Outside codespace", "Unmapped", "Adjustment", "Empty string",
+    "ActualText", "Covered by ActualText", "Identity-H · ToUnicode"];
+  const ordinary = [], marked = [];
+  let missed = 0, replacements = 0, cursor = 0, groups = 0, last;
   for (let i = 0, at = 3 + count; i < records; i++, at += 4) {
     const [start, end, next, outcome] = words.subarray(at, at + 4);
     const label = labels[outcome];
-    if (!label || start >= end || end > length || next < cursor || next > count || (outcome > 2 && next !== cursor))
+    const emits = outcome === 1 || outcome === 2 || outcome === 8 || outcome === 10;
+    if (!label || start >= end || end > length || next < cursor || next > count || (!emits && next !== cursor))
       throw Error("Invalid page text range.");
     if (outcome >= 3 && outcome <= 5) missed++;
+    if (outcome === 8) replacements++;
     if (last && last.start === start && last.end === end && last.label === label) last.to = next;
     else {
       last = { start, end, label, from: cursor, to: next };
       groups++;
-      if (groups <= 128) links.push(last);
+      const bucket = outcome === 8 || outcome === 9 ? marked : ordinary;
+      if (bucket.length < 128) bucket.push({ index: i, link: last });
     }
     cursor = next;
   }
   if (cursor !== count) throw Error("Incomplete page text.");
   let value = "";
   for (let i = 0; i < count; i += 4096) value += String.fromCodePoint(...scalars.subarray(i, i + 4096));
-  return { value, count, missed, links, groups };
+  // Keep late replacements inspectable on pages with thousands of TJ adjustments.
+  // ActualText can follow an excluded clip whose source bytes come after the BDC.
+  const links = ordinary.slice(0, 128 - marked.length).concat(marked)
+    .sort((a, b) => a.index - b.index).map(({ link }) => link);
+  return { value, count, missed, replacements, links, groups };
 }
 
-function inspectPageBytes(raw, index) {
-  const header = 5 + 6 * 64, words = header + 3 + 32768 + 4 * 16384, capacity = 1024 * 1024;
+function inspectPageBytes(raw, index, allowCompactObjectZero) {
+  const header = 6 + 6 * 64, words = header + 3 + 32768 + 4 * (16384 + 4096), capacity = 1024 * 1024;
   const size = words * 4 + capacity + raw.length;
   const p = api.blood_alloc(size, 16) >>> 0;
   if (!p) throw Error("Cannot allocate the page reader.");
   try {
     const output = p + words * 4, input = output + capacity;
     new Uint8Array(api.memory.buffer, input, raw.length).set(raw);
-    const status = api.inspect_page(input, raw.length, index, p, words, output, capacity);
+    const status = api.inspect_page(input, raw.length, index, p, words, output, capacity,
+      allowCompactObjectZero === true ? 1 : 0);
     // Opening and decoding can grow memory. Read both views afterwards.
     const info = new Uint32Array(api.memory.buffer, p, words);
-    const [count, object, generation, length, parts] = info;
+    const [count, object, generation, length, parts, zeroGeneration] = info;
     if (count > 4096) throw Error("Invalid page count.");
     if (status) {
       const note = [
-        "", "Unsupported or malformed classic PDF, or a document limit was reached.",
-        "Encrypted files are unsupported.", "Cross-reference streams and hybrid files are unsupported.",
+        "", "Unsupported or malformed PDF, or a document limit was reached.",
+        "Encrypted files are unsupported.", "Unsupported cross-reference stream or hybrid file.",
         "Page unavailable.", "External streams are unsupported.",
         "Decoding exceeds 1 MiB.", "Page exceeds 64 streams or 8 MiB of encoded data.",
         "Unsupported or malformed stream or filter.",
@@ -182,10 +191,12 @@ function inspectPageBytes(raw, index) {
       return { count, note: note || "Cannot read the page." };
     }
     if (index >= count || !object || length > capacity || parts > 64) throw Error("Invalid page metadata.");
+    if (zeroGeneration !== 65535 && !(allowCompactObjectZero === true && zeroGeneration === 255))
+      throw Error("Invalid generation for object zero.");
     const sources = [];
     let cursor = 0;
     for (let i = 0; i < parts; i++) {
-      const [id, gen, from, to, start, end] = info.subarray(5 + 6 * i, 11 + 6 * i);
+      const [id, gen, from, to, start, end] = info.subarray(6 + 6 * i, 12 + 6 * i);
       if (!id || from > to || to > raw.length || start !== cursor || start > end || end > length)
         throw Error("Invalid stream range.");
       sources.push({ id, gen, from, to, start, end });
@@ -194,7 +205,7 @@ function inspectPageBytes(raw, index) {
     if (cursor !== length) throw Error("Incomplete stream ranges.");
     const bytes = new Uint8Array(api.memory.buffer, output, length).slice();
     const text = inspectedText(info.subarray(header), length);
-    return { count, object, generation, sources, bytes, text, preview: tokenPreview(bytes) };
+    return { count, object, generation, zeroGeneration, sources, bytes, text, preview: tokenPreview(bytes) };
   } finally { api.blood_free(p, size); }
 }
 
@@ -227,7 +238,12 @@ function contentSpans(bytes, sample) {
   if (!p) throw new Error("Could not allocate the token lesson.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const extended = sample === "extended";
+    if (sample === "marked") {
+      const size = api.markedSpans(p, n, p + n, 3 * n);
+      if (size < 12 || size > 3 * n) throw new Error("Invalid marked content example.");
+      return new Uint8Array(api.memory.buffer, p + n, size).slice();
+    }
+    const extended = sample === "extended" || sample === "extgstate";
     const size = api.groupSpans(p, n, p + n, 3 * n, extended);
     if (!size || size % 3 || size > 3 * n)
       throw new Error(extended ? "Invalid or unsupported extended instructions." : "Invalid text instructions.");
@@ -284,7 +300,7 @@ function readName(bytes, start) {
 
 // A single ASCII85 stage produces at most four bytes per input byte.
 // The chain bridge owns its bounded output and exports only a preview.
-function readAscii85(bytes, chain) {
+function readAscii85(bytes, { chain, png }) {
   const n = bytes.length;
   if (!n || n > 16384) throw new Error("ASCII85 input outside the editor limit.");
   const capacity = chain ? 32 : n * 4;
@@ -292,8 +308,9 @@ function readAscii85(bytes, chain) {
   if (!p) throw new Error("Could not allocate ASCII85 buffers.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const decode = chain ? api.filter_chain : api.ascii85;
-    const size = decode(p, n, p + n, capacity);
+    const size = chain
+      ? api.filter_chain(p, n, p + n, capacity, png ? 1 : 0)
+      : api.ascii85(p, n, p + n, capacity);
     if (size < 0) return chain ? { chainError: true } : { rejected: -size };
     return { size, preview: new Uint8Array(api.memory.buffer, p + n, Math.min(size, 32)).slice() };
   } finally {
@@ -388,7 +405,7 @@ self.onmessage = async ({ data }) => {
         plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.fontStream) });
     } else if (action === "inspect") {
       load(data.wasm);
-      const page = inspectPageBytes(data.raw, data.index);
+      const page = inspectPageBytes(data.raw, data.index, data.allowCompactObjectZero);
       self.postMessage(page, page.bytes ? [page.bytes.buffer, page.preview.spans.buffer] : []);
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });
@@ -422,7 +439,7 @@ self.onmessage = async ({ data }) => {
         const result = batch.output.slice();
         const spans = data.content ? contentSpans(bytes, data.content) : null;
         const section = data.decodedPage ? null : batch.section();
-        const ascii85 = data.ascii85 ? readAscii85(bytes, data.chain) : null;
+        const ascii85 = data.ascii85 ? readAscii85(bytes, data) : null;
         const tree = data.objects ? objectTree(bytes) : null;
         self.postMessage({ action, id, result, spans, section, ascii85, tree }, [result.buffer]);
       } finally { batch.release(); }

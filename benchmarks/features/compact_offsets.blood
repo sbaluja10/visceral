@@ -1,0 +1,39 @@
+namespace visceral.benchmarks
+
+// Keep the objects from the compact reader workload. Shorten the middle
+// field of each of its six unfiltered xref rows before timing.
+priv fn compact_offsets(mut b: std.perf.Bencher, field: u64) -> u64 {
+    let original = visceral.reader_cases.compact([0, 0, 0, 0, 0, 255])
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_bytes(original[..247])
+    let length = 6 * (field + 2)
+    bytes.push_str("5 0 obj\n<</Type/XRef/Size 6/Root 1 0 R/W[1 $field 1]/Length $length>>\nstream\n")
+    for i in 0u64..6 {
+        let at = 314 + 6 * i
+        bytes.push_byte(original[at])
+        bytes.push_bytes(original[at + 5 - field..at + 6])
+    }
+    bytes.push_bytes(original[350..])
+    let file = std.bytes.Bytes.into_vec(move bytes)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let opened = try visceral.reader.open(file.clone(), .{ document: .{ allow_compact_object_zero: true } })
+        let .Ok(reader) = opened else { assert false; return 0 }
+        let .Some(head) = reader.document().index.lookup(0) else { assert false; return 0 }
+        assert head.id.generation == 255 && head.location == .Free
+        assert reader.pages().len() == 1 && reader.pages()[0].id.number == 3
+        let .Ok(page) = try reader.contents(0u64.black_box(), .{}) else { assert false; return 0 }
+        assert std.bytes.eq(page.bytes, b"q Q")
+        total = total.wrapping_add(page.bytes.len() + head.id.generation)
+    }
+    total
+}
+
+pub fn bench_compact_offsets_2(mut b: std.perf.Bencher) -> u64 {
+    compact_offsets(mut b, 2)
+}
+
+pub fn bench_compact_offsets_3(mut b: std.perf.Bencher) -> u64 {
+    compact_offsets(mut b, 3)
+}

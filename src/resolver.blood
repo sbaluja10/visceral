@@ -4,16 +4,21 @@ namespace visceral.resolver
 pub struct Reference { pub object: u64, pub generation: u64 }
 
 @derive(Copy, Eq, Show)
-pub enum Location { Free, InUse { offset: u64 } }
+pub enum Location { Free, InUse { offset: u64 }, Compressed { stream: u64, index: u64 } }
 
 @derive(Copy, Eq, Show)
-pub struct Entry { pub id: Reference, pub location: Location }
+pub struct Entry {
+    pub id: Reference,
+    pub location: Location,
+    /// The current physical object reuses a previously free number.
+    pub reused: bool = false,
+}
 
 @derive(Copy, Eq, Show)
 pub enum Error { InvalidReference, InvalidEntry, Offset, Header, Identity, Body, Ending, Limit, Unsupported }
 
 /// The caller supplies the current entry after applying updates and /Size.
-/// Unsupported locations (e.g. compressed objects) must fail explicitly.
+/// Retain compressed locations until the winning row is known.
 pub trait Index {
     fn lookup(index: Self, object: u64) -> Option<Entry> fails { Error };
 }
@@ -113,16 +118,27 @@ priv fn field(input: [u8], mut at: u64, clipped: bool) -> i64 fails { Error } {
 // Both the supplied BodyReader and the indexed object loader use these
 // same offset, identity, byte-window and closing boundary checks.
 @derive(Copy)
-priv struct Window { offset: u64, start: u64, first_end: u64, limit: u64 }
+priv struct Window { offset: u64, start: u64, first_end: u64, limit: u64, reused: bool }
 
 @derive(Copy)
-priv enum Opened { Null(Missing), Body(Window) }
+priv enum Opened { Null(Missing), Body(Window), Compressed { stream: u64, index: u64 } }
 
 priv fn open_body<I: Index>(file: [u8], index: I, id: Reference, max_bytes: u64) -> Opened fails { Error } {
     if !valid(id) { fail .InvalidReference }
     let .Some(entry) = Index.lookup(index, id.object)? else { return .Null(.Absent) }
     if entry.id.object != id.object || !valid(entry.id) { fail .InvalidEntry }
-    let .InUse { offset } = entry.location else { return .Null(.Free) }
+    let offset = match entry.location {
+        .Free => return .Null(.Free),
+        .Compressed { stream, index: slot } => {
+            if entry.reused || entry.id.generation != 0 || stream == 0 ||
+               stream > std.i64.MAX.to_u64() || stream == id.object {
+                fail .InvalidEntry
+            }
+            if id.generation != 0 { return .Null(.Stale) }
+            return .Compressed { stream, index: slot }
+        },
+        .InUse { offset: at } => at,
+    }
     if entry.id.generation == 65535 { fail .InvalidEntry }
     if entry.id.generation != id.generation { return .Null(.Stale) }
 
@@ -133,12 +149,12 @@ priv fn open_body<I: Index>(file: [u8], index: I, id: Reference, max_bytes: u64)
     let first = token(input, mut at, clipped, .Body)?
     if clipped && at == limit { fail .Limit }
     let start = first.start
-    .Body(.{ offset, start, first_end: first.end, limit })
+    .Body(.{ offset, start, first_end: first.end, limit, reused: entry.reused })
 }
 
 priv fn close_body<T>(file: [u8], id: Reference, window: Window, move body: Body<T>)
     -> Resolution<T> fails { Error } {
-    let Window { offset, start, first_end, limit } = window
+    let Window { offset, start, first_end, limit, .. } = window
     let Body { value, length } = move body
     let input = file[..limit]
     let clipped = limit < file.len()
@@ -162,16 +178,23 @@ priv fn close_body<T>(file: [u8], id: Reference, window: Window, move body: Body
     .Found { id, start: offset, body_start: start, body_end: end, end: at, value: move value }
 }
 
-/// Resolve one hop at the indexed offset. Positions are absolute and
-/// half-open. max_bytes bounds the object window, excluding one byte of
-/// lookaround on each side for token boundaries. No search or repair.
+/// Resolve one physical object. Use load for compressed locations.
+/// Positions are absolute and half-open. max_bytes bounds the object
+/// window, excluding one byte of lookaround on each side for token
+/// boundaries. No search or repair.
 pub fn resolve<T, I: Index, R: BodyReader<T>>(
     file: [u8], index: I, id: Reference, reader: R, max_bytes: u64,
 ) -> Resolution<T> fails { Error } {
     let window = match open_body(file, index, id, max_bytes)? {
         .Null(reason) => return .Null(reason),
         .Body(w) => w,
+        .Compressed { .. } => fail .Unsupported,
     }
+    resolve_window(file, id, reader, window)?
+}
+
+priv fn resolve_window<T, R: BodyReader<T>>(file: [u8], id: Reference, reader: R, window: Window)
+        -> Resolution<T> fails { Error } {
     let body = BodyReader.read(reader, file[window.start..window.limit])?
     close_body(file, id, window, move body)?
 }

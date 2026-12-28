@@ -1,0 +1,43 @@
+namespace visceral.instructions
+
+// Vary every coordinate slot, including nonnumeric tokens and negative sizes.
+test "path construction checks every coordinate" (seed: u64, mut t: std.Tape) {
+    let words = ["m", "l", "c", "v", "y", "re"]
+    let ops = [Operator.MoveTo, .LineTo, .CurveTo, .CurveV, .CurveY, .Rectangle]
+    let sizes = [2u64, 2, 6, 4, 4, 4]
+    let pick = t.pick(words.len())
+    let count = sizes[pick]
+    let bad = t.pick(2 * count)
+    let forms = ["-.01", "0", "-32", "5.", "+8", ".5"]
+    let source = std.bytes.Bytes.new()
+    let tokens: Vec<Token> = []
+    for i in 0u64..count {
+        let start = source.len()
+        let kind = Kind.Number
+        if i == bad {
+            let index = t.pick(3)
+            kind = [Kind.Name, .Bytes, .TextArray][index]
+            source.push_str(["/X", "(W)", "[(n)]"][index])
+        } else { source.push_str(forms[t.pick(forms.len())]) }
+        tokens.push(at(kind, start, source.len()))
+        for _ in 0u64..(1 + t.pick(5)) { source.push_byte(' ') }
+    }
+    let start = source.len()
+    source.push_str(words[pick])
+    let word = at(.Word, start, source.len())
+    let state = State { path: .Building, font: true, clipping: t.pick(2) == 0 }
+    let initial = state
+    for token in tokens { assert step(mut state, source, token)? == .None }
+    let before = state
+    let result = try step(mut state, source, word)
+    if bad < count {
+        assert result == .Err(.Operands) && state == before
+    } else {
+        let args: Operands = match count {
+            2 => .Two(tokens[0], tokens[1]),
+            4 => .Four(tokens[0], tokens[1], tokens[2], tokens[3]),
+            _ => .Six(tokens[0], tokens[1], tokens[2], tokens[3], tokens[4], tokens[5]),
+        }
+        assert result == .Ok(.Some(.{ operator: ops[pick], word, operands: args })) && state == initial
+    }
+}

@@ -1,0 +1,78 @@
+namespace visceral.resolver
+
+priv fn member_index() -> Map<u64, Entry> {
+    let index = Map.new<u64, Entry>()
+    index.insert(1, .{ id: .{ object: 1, generation: 0 }, location: .Compressed { stream: 2, index: 0 } })
+    index.insert(2, .{ id: .{ object: 2, generation: 0 }, location: .InUse { offset: 0 } })
+    index
+}
+
+test "packed owner is mandatory, physical, current and generation zero" {
+    let file = "2 0 obj <</Type/ObjStm/N 1/First 4/Length 5>>stream\n1 0 7\nendstream endobj"
+    let index = member_index()
+    let id = index.get(1)?.id
+    let owner = index.get(2)?.id
+    assert (try resolve(file, index, id, Numbers {}, file.len())) is .Err(.Unsupported)
+    assert load(file, index, .{ object: 1, generation: 1 }, .{})? == .Null(.Stale)
+    assert (try load(file, index.get(1)?, id, .{})) is .Err(.MissingOwner(.Absent))
+    index.insert(2, .{ id: owner, location: .Free })
+    assert (try load(file, index, id, .{})) is .Err(.MissingOwner(.Free))
+    index.insert(2, .{ id: .{ object: 2, generation: 1 }, location: .InUse { offset: 0 } })
+    assert (try load(file, index, id, .{})) is .Err(.MissingOwner(.Stale))
+    index.insert(2, .{ id: owner, location: .Compressed { stream: 1, index: 0 } })
+    assert (try load(file, index, id, .{})) is .Err(.ObjectStream(.Location))
+    index.insert(2, .{ id: owner, location: .InUse { offset: 0 } })
+    assert (try load("2 1 obj 7 endobj", index, id, .{})) is .Err(.Resolve(.Identity))
+    assert (try load("2 0 obj <<>> endobj", index, id, .{})) is .Err(.ObjectStream(.Type))
+    assert (try load("2 0 obj <</Type/ObjStm>> endobj", index, id, .{})) is .Err(.ObjectStream(.Type))
+    index.insert(1, .{ id: .{ object: 1, generation: 1 }, location: .Compressed { stream: 2, index: 0 } })
+    assert (try load(file, index, id, .{})) is .Err(.Resolve(.InvalidEntry))
+    for stream in [0u64, 1, std.u64.MAX] {
+        index.insert(1, .{ id, location: .Compressed { stream, index: 0 } })
+        assert (try load(file, index, id, .{})) is .Err(.Resolve(.InvalidEntry))
+    }
+}
+
+test "packed lengths and aliases share the path and owner budget" {
+    let index = member_index()
+    let id = index.get(1)?.id
+    let extra = Reference { object: 3, generation: 0 }
+    let prefix = "2 0 obj <</Type/ObjStm/N 1/First 4/Length"
+    let suffix = ">>stream\n1 0 7\nendstream endobj\n"
+    let file = "$prefix 3 0 R$suffix"
+    assert (try load(file, index, id, .{})) is .Err(.MissingLength(.Absent))
+    index.insert(3, .{ id: extra, location: .InUse { offset: file.len() } })
+    file.push("3 0 obj 5 endobj")
+    assert (try load(file, index, id, .{ hops: 2 })) is .Err(.HopLimit)
+    let .Found { value, .. } = load(file, index, id, .{ hops: 3 })? else { assert false; return }
+    assert value.nodes[0].value == .Number(.Integer(7))
+    for n in [1u64, 2] {
+        assert (try load("$prefix $n 0 R$suffix", index, id, .{})) is .Err(.Cycle)
+    }
+    index.insert(3, .{ id: extra, location: .Compressed { stream: 4, index: 0 } })
+    assert (try load(file, index, id, .{})) is .Err(.ObjectStream(.Length))
+    let base = "$prefix 5$suffix"
+    index.insert(3, .{ id: extra, location: .InUse { offset: base.len() } })
+    let alias = "${base}3 0 obj 1 0 R endobj"
+    assert (try follow(alias, index, extra, .{ hops: 2 })) is .Err(.HopLimit)
+    let .Found { id: last, .. } = follow(alias, index, extra, .{ hops: 3 })? else { assert false; return }
+    assert last == id
+    let data = "${base}3 0 obj <</Length 1 0 R>>stream\nABCDEFG\nendstream endobj"
+    assert (try load(data, index, extra, .{ hops: 2 })) is .Err(.HopLimit)
+    let .Found { value: body, .. } = load(data, index, extra, .{ hops: 3 })? else { assert false; return }
+    let .Some(span) = body.stream else { assert false; return }
+    assert std.bytes.eq(data[span.start..span.end], "ABCDEFG")
+}
+
+test "packed owners reject unsupported dependencies and invalid siblings" {
+    let index = member_index()
+    let id = index.get(1)?.id
+    for key in ["F", "FFilter", "FDecodeParms", "Extends"] {
+        let file = "2 0 obj <</Type/ObjStm/N 1/First 4/Length 5/$key 3 0 R>>stream\n1 0 7\nendstream endobj"
+        assert (try load(file, index, id, .{})) is .Err(.Resolve(.Unsupported))
+    }
+    let filter = "2 0 obj <</Type/ObjStm/N 1/First 4/Length 5/Filter 3 0 R>>stream\n1 0 7\nendstream endobj"
+    assert (try load(filter, index, id, .{})) is .Err(.Decode(.Unresolved))
+    let broken = "2 0 obj <</Type/ObjStm/N 2/First 8/Length 11>>stream\n1 0 3 2 7 [\nendstream endobj"
+    assert (try load(broken, index, id, .{})) is .Err(.ObjectStream(.Object(.Unfinished)))
+}

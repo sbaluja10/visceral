@@ -1,0 +1,41 @@
+namespace visceral.object_streams
+
+// Every body ends in a required close. No strict prefix is a complete stream.
+test "object streams generated member positions, identities and truncation" (seed: u64, mut t: std.Tape) {
+    let count = 1 + t.pick(8)
+    let base = 10 + t.pick(1000000)
+    let selected = t.pick(count)
+    let header = ""
+    let body = ""
+    let start = 0u64
+    let end = 0u64
+    let value = 0u64
+    for i in 0u64..count {
+        let object = base + count - i
+        if i != 0 { body.push(if t.pick(2) == 0 { "% gap\r" } else { " " }) }
+        let offset = body.len()
+        header.push("$object $offset\n")
+        let n = t.pick(100000000)
+        body.push("[$n 1 2 R]")
+        if i == selected { start = offset; end = body.len(); value = n }
+    }
+    let first = header.len()
+    let source = "<</Type/ObjStm/N $count/First $first>>"
+    let data = std.bytes.of_str("$header$body")
+    let nodes = Vec.filled<visceral.objects.Node>(count * 3, .{})
+    let bytes = Vec.new<u8>()
+    let table = sample(source, data, mut nodes, mut bytes, count)?
+    let id = visceral.resolver.Reference { object: base + count - selected, generation: 0 }
+    let row = visceral.xref_streams.Row { object: id.object, location: .Compressed { stream: 6, index: selected } }
+    let member = table.lookup(id, row)?
+    assert member.source == .{ start: first + start, end: first + end }
+    assert member.pair == .{ object: id.object, offset: start }
+    assert member.nodes == .{ start: 3 * selected, end: 3 * selected + 3 }
+    assert nodes[member.nodes.start + 1].value == .Number(.Integer(value.to_i64()))
+    assert nodes[member.nodes.start + 2].value == .Reference { object: 1, generation: 2 }
+    row.location = .Compressed { stream: 6, index: count }
+    assert (try table.lookup(id, row)) is .Err(.Index)
+    let cut = t.pick(data.len())
+    assert (try sample(source, data[..cut], mut nodes, mut bytes, count)) is .Err(_)
+    assert (try sample(source, data, mut nodes, mut bytes, count - 1)) is .Err(.Limit)
+}

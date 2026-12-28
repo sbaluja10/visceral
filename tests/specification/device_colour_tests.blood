@@ -1,0 +1,123 @@
+namespace visceral.instructions
+
+// ISO 32000-1 §8.6.8 Table 74. Keep the component spans in source order.
+test "device colour preserves RGB fill and CMYK stroke" {
+    let source = b"0 .25 1 rg 1 0 .5 .75 K"
+    let state = State {}
+    let r = at(.Number, 0, 1)
+    let g = at(.Number, 2, 5)
+    let b = at(.Number, 6, 7)
+    for t in [r, g, b] { assert step(mut state, source, t)? == .None }
+    let rgb = at(.Word, 8, 10)
+    let fill = try step(mut state, source, rgb)
+    std.test.assert_eq("rg => $fill", fill, .Ok(.Some(.{
+        operator: .FillRGB, word: rgb, operands: .Three(r, g, b) })))
+    assert state == State {}
+
+    let c = at(.Number, 11, 12)
+    let m = at(.Number, 13, 14)
+    let y = at(.Number, 15, 17)
+    let k = at(.Number, 18, 21)
+    for t in [c, m, y, k] { assert step(mut state, source, t)? == .None }
+    let cmyk = at(.Word, 22, 23)
+    let stroke = try step(mut state, source, cmyk)
+    std.test.assert_eq("K => $stroke", stroke, .Ok(.Some(.{
+        operator: .StrokeCMYK, word: cmyk, operands: .Four(c, m, y, k) })))
+    assert cmyk.end == source.len() && state == State {} && complete(state)
+}
+
+test "device colour allows both scopes and preserves text and stack state" {
+    let source = b"0 .25 1 rg 1 0 .5 .75 K 0 g 1 G BT 1 0 0 RG 0 1 1 0 k ET"
+    let ops = [Operator.FillRGB, .StrokeCMYK, .FillGray, .StrokeGray, .BT, .StrokeRGB, .FillCMYK, .ET]
+    let state = State { font: true, clipping: true, depth: 1, saved: 3 }
+    let initial = state
+    let cursor = 0u64
+    let scratch = Vec.filled<u8>(source.len(), 0)
+    for i in 0u64..ops.len() {
+        let .Some(group) = visceral.pipeline.next_group(source, mut cursor, mut scratch[..], 6)? else { assert false; return }
+        for arg in group.operands {
+            assert arg.value is .Number(_)
+            assert step(mut state, source, at(.Number, arg.source.start, arg.source.end))? == .None
+        }
+        let pending = state.operands
+        let word = at(.Word, group.word.start, group.word.end)
+        assert step(mut state, source, word)? == .Some(.{ operator: ops[i], word, operands: pending })
+        assert state == State { in_text: i >= 4 && i < 7, ..initial }
+    }
+    assert cursor == source.len() && !complete(state)
+}
+
+test "device colour permits black before font selection and subsequent text" {
+    let source = b"BT 0 0 0 rg /F 9 Tf (OK) Tj ET"
+    let state = State {}
+    for token in [at(.Word, 0, 2), at(.Number, 3, 4), at(.Number, 5, 6), at(.Number, 7, 8),
+                  at(.Word, 9, 11)] { let _ = step(mut state, source, token)? }
+    assert state == State { in_text: true }
+    for token in [at(.Name, 12, 14), at(.Number, 15, 16), at(.Word, 17, 19), at(.Bytes, 20, 24)] {
+        let _ = step(mut state, source, token)?
+    }
+    let word = at(.Word, 25, 27)
+    assert step(mut state, source, word)? == .Some(.{ operator: .Tj, word, operands: .One(at(.Bytes, 20, 24)) })
+    let _ = step(mut state, source, at(.Word, 28, 30))?
+    assert complete(state)
+}
+
+test "device colour requires exact words, counts and typed components" {
+    for s in ["rG", "Rg", "rgg", "GG", "kk", "cs", "CS", "sc", "SC", "scn", "SCN"] {
+        rejected(State {}, s, at(.Word, 0, s.len()), .Unsupported)
+    }
+    for (op, count) in [("g", 1u64), ("G", 1), ("rg", 3), ("RG", 3), ("k", 4), ("K", 4)] {
+        rejected(State { profile: .TextOnly }, op, at(.Word, 0, op.len()), .Unsupported)
+        let source = "0 1 0 1 0 1 $op"
+        let word = at(.Word, 12, source.len())
+        let state = State {}
+        for i in 0u64..7u64 {
+            if i != count { rejected(state, source, word, .Operands) }
+            if i < 6 { assert step(mut state, source, at(.Number, 2 * i, 2 * i + 1))? == .None }
+        }
+        for slot in 0u64..count {
+            let values = ["2 0 0 0", "0 2 0 0", "0 0 2 0", "0 0 0 2"]
+            let bad = "${values[slot]} $op"
+            let numeric = State {}
+            for i in 0u64..count {
+                assert step(mut numeric, bad, at(.Number, 2 * i, 2 * i + 1))? == .None
+            }
+            rejected(numeric, bad, at(.Word, 8, bad.len()), .Operands)
+            for kind in [Kind.Name, .Bytes, .TextArray] {
+                let typed = State { in_text: true, font: true }
+                for i in 0u64..count {
+                    let arg = at(if i == slot { kind } else { .Number }, 2 * i, 2 * i + 1)
+                    assert step(mut typed, source, arg)? == .None
+                }
+                rejected(typed, source, word, .Operands)
+            }
+        }
+    }
+}
+
+test "device colour leaves TextOnly dispatch and its two-slot bound unchanged" {
+    let state = State { profile: .TextOnly }
+    let source = b"0 g 0 0 rg"
+    assert step(mut state, source, at(.Number, 0, 1))? == .None
+    rejected(state, source, at(.Word, 2, 3), .Unsupported)
+    assert step(mut state, source, at(.Number, 4, 5))? == .None
+    rejected(state, source, at(.Number, 6, 7), .Operands)
+    rejected(state, source, at(.Word, 8, 10), .Unsupported)
+}
+
+test "device colour components include both endpoints without rounding" {
+    for s in ["0", "-0.", "+.0", "1", "01.000", "+.00001", ".999999999999999999", ".9223372036854775807"] {
+        let source = "$s g"
+        let state = State { operands: .One(at(.Number, 0, s.len())) }
+        let _ = step(mut state, source, at(.Word, s.len() + 1, source.len()))?
+        assert complete(state)
+    }
+    for s in ["-1", "-.000000000000000001", "1.000000000000000001", "2", "10.", "100.0",
+              "-9223372036854775808", "9223372036854775808", ".", "0x", "1e0"] {
+        let source = "$s G"
+        let state = State { operands: .One(at(.Number, 0, s.len())) }
+        rejected(state, source, at(.Word, s.len() + 1, source.len()), .Operands)
+    }
+    let invalid = State { operands: .Three(at(.Number, 0, std.u64.MAX), at(.Number, 2, 3), at(.Number, 4, 5)) }
+    rejected(invalid, b"0 0 0 rg", at(.Word, 6, 8), .InvalidSpan)
+}

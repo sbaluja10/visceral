@@ -9,9 +9,13 @@ import zlib
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/synthetic"
 DIGESTS = {
     "hello": "2742569e9f7656c82f56fcbe676cddb5efa51ed5c9b911eda8071b3ea64ee2b7",
+    "hello-xref": "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
+    "hello-reuse": "68bf024f00ce585faa32b32e695f776e17c2f4541238f0488d614358ee9d7719",
+    "hello-packed": "064fd6848c35a25c3afc3885d0f71748028dbd2a80e7450dd9bc44e047c31119",
     "hello-flate": "ce1ba8e79997be87b427fee2476945176fb5c74665c213cb1151b237e5f41489",
     "hello-blank-line": "6495cd210d5f88a017622c45881f2da128fb8ccd2a30a1cc145ac8cdd084fd2a",
     "ledger": "5658da122316e519e0a1019c0fa2aaf38323f880be666d6e6e1c0a1d389778e4",
+    "ledger-png": "619548f3e57d39df37417d2260fe54f48403b8bfa287d8ccbc3d3ab6ac4d277b",
     "ledger-flate": "0e85f7820de79cef6ec6bbeadcfb2605a937f09deed07d6fa58fc7e12f540e6c",
 }
 STAGES = {"open": 1, "pages": 2, "operations": 4, "objects": 8}
@@ -58,7 +62,22 @@ class Workload:
         return struct.pack(f"={len(words)}I", *words)
 
 
-def ledger(flate):
+def png_up(stream, width):
+    # Trailing PDF whitespace completes the last row without changing any operation.
+    source = bytes(stream) + b" " * (-len(stream) % width)
+    above = bytes(width)
+    tagged = bytearray()
+    for i in range(0, len(source), width):
+        row = source[i:i + width]
+        tagged.append(2)
+        tagged.extend((byte - prior) % 256 for byte, prior in zip(row, above, strict=True))
+        above = row
+    return tagged
+
+
+def ledger(flate, *, png=False):
+    if png and not flate:
+        raise ValueError("PNG prediction requires FlateDecode")
     # Two branches, inherited resources, two separate content streams per leaf.
     # Author the source spellings separately from the expected decoded values.
     objects = [
@@ -90,8 +109,11 @@ def ledger(flate):
                 stream.extend(b" Tj ET\n")
                 lines.append(Line(10 + row % 3, 40 + p, 740 - 28 * row,
                                   b"Entry (%02d/%02d)" % (p, row)))
-            encoded = zlib.compress(stream) if flate else bytes(stream)
             filter_entry = b" /Filter /FlateDecode" if flate else b""
+            if png:
+                stream = png_up(stream, 7)
+                filter_entry += b" /DecodeParms << /Predictor 12 /Columns 7 >>"
+            encoded = zlib.compress(stream) if flate else bytes(stream)
             objects.append(b"<< /Length %d%s >>\nstream\n%s\nendstream" %
                            (len(encoded), filter_entry, encoded))
         pages.append(Page(580 + p, 800 - p, tuple(lines)))
@@ -104,16 +126,17 @@ def ledger(flate):
         data.extend(b"%d 0 obj\n%s\nendobj\n" % (index, obj))
     data.extend(xref + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" %
                 (count, len(data)))
-    return Workload("ledger-flate" if flate else "ledger", bytes(data), tuple(reversed(pages)))
+    name = "ledger-png" if png else "ledger-flate" if flate else "ledger"
+    return Workload(name, bytes(data), tuple(reversed(pages)))
 
 
 def workloads():
     hello = (Page(612, 792, (Line(18, 72, 720, b"Hello, Blood!"),)),)
     cases = [Workload(name, (FIXTURES / f"{name}.pdf").read_bytes(), hello)
-             for name in ("hello", "hello-flate")]
+             for name in ("hello", "hello-flate", "hello-xref", "hello-packed", "hello-reuse")]
     raw = cases[0].data
     cases.append(Workload("hello-blank-line", raw[:570] + b"\n" + raw[570:], hello))
-    cases.extend([ledger(False), ledger(True)])
+    cases.extend([ledger(False), ledger(True), ledger(True, png=True)])
     for case in cases:
         if sha256(case.data).hexdigest() != DIGESTS[case.name]:
             raise ValueError(f"Changed {case.name} bytes. Check inputs and zlib before measuring")

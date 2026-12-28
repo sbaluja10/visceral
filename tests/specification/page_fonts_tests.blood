@@ -74,6 +74,15 @@ test "page fonts shared contents use each page's own F1" {
         let text = visceral.extraction.extract(code, pieces, fonts, .{ pieces: 2, scalars: 3 })?
         assert pieces[0].font != pieces[1].font && text.scalars == [102, 105, 0x3bb]
         assert text.records[1].scalars == .{ start: 2, end: 3 }
+
+        let reader = visceral.reader.open(move file, .{})?
+        for index in [0u64, 1, 0] {
+            let selected = visceral.page_text.extract_tagged(reader, index, .{})?
+            let .Ok(out) = selected.extraction else { assert false; return }
+            assert out.fonts.len() == 1 && out.text.records[0].piece.font == 1
+            if index == 0 { assert out.text.scalars == [102, 105] }
+            else { assert out.text.scalars == [0x3bbu32] }
+        }
     }
 }
 

@@ -75,6 +75,7 @@ impl visceral.pages.Lookup for Lookup {
 }
 
 /// Take ownership of one file and bind the ordered pages to its current index.
+/// Set document.allow_compact_object_zero for compact free heads with /W [1 n 1], n = 2, 3 or 4.
 /// Opening checks stream framing but leaves payload decoding to contents.
 pub fn open(move file: Vec<u8>, limits: Limits) -> Reader fails { Error } {
     let doc = match try visceral.document.load(file, visceral.objects.Full {}, limits.document) {

@@ -1,6 +1,6 @@
-# From classic PDF bytes to a decoded page
+# From PDF bytes to a decoded page
 
-[Blood API](../src/reader.blood) · ISO 32000-1:2008 §§7.3.7–10, 7.4.1, 7.5.2–6, 7.7.2–3, 7.8.2
+[Blood API](../src/reader.blood) · ISO 32000-1:2008 §§7.3.7–10, 7.4.1, 7.5.2–6, 7.5.8, 7.7.2–3, 7.8.2
 
 Give `open` an owned `Vec<u8>` and keep the resulting reader for the lifetime of the file.
 For a borrowed slice, pass `input.to_vec()`. The reader performs no I/O.
@@ -20,13 +20,15 @@ for i in 0u64..pages.len() {
 
 ## Opening and selecting
 
-Opening builds one [classic index](document.md), then walks the catalog with the
+Opening builds one [current index](document.md) from classic tables or
+[PDF 1.5–1.7 cross-reference streams](document.md#cross-reference-streams), then walks the catalog with the
 [indexed object loader](indexed-objects.md). The read-only views `bytes()`, `document()`
 and `pages()` refer to the same revision. Pages follow `Kids` order and retain all
 [page descriptors](page-tree.md#descriptors-and-failures), including attribute owners,
 exact coordinates, rotation, indirect identities and `Contents`. A bad page tree or
-stream frame anywhere in the walk fails opening. Encryption, hybrid files and xref
-streams are outside this classic path. There is no repair or external file access.
+stream frame anywhere in the walk fails opening. The loader rejects encrypted files,
+hybrid files and mixed histories. It resolves [type 2 rows](indexed-objects.md#compressed-members)
+on demand, including catalog, page tree, resource and page dictionaries. There is no repair or external file access.
 
 `contents(index, limits)` uses a zero-based page index. It reloads each selected
 stream dictionary against the same index, checks for external data and applies the
@@ -44,10 +46,46 @@ one-to-one mapping between a decoded byte and a file byte. For example, in
 `[400,452)` decode to `BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET`
 at `[0,44)`, with `next = 462`. The uncompressed fixture uses `[379,423)`.
 
+## Compact object zero
+
+By default, `open` returns `Document(Malformed)` for the nonstandard
+[compact free head](xref-streams.md#compact-object-zero) found in some TeX and PyMuPDF files.
+To accept it for one file, set the option on the document limits.
+
+```blood
+let reader = visceral.reader.open(move file, .{
+    document: .{ allow_compact_object_zero: true },
+})?
+```
+
+The exception requires a free object 0 with next 0 and generation 255.
+The only accepted compact layouts are `/W [1 2 1]`, `/W [1 3 1]` and `/W [1 4 1]`.
+The index keeps generation 255 and marks the object free. Classic tables,
+other entries, revision checks and budgets use the same rules in both modes.
+Omit the option on the next open to return to strict handling.
+
+[hello-compact.pdf](../fixtures/synthetic/hello-compact.pdf) reuses the first
+437 bytes of the [packed greeting](../fixtures/synthetic/hello-packed.pdf).
+Its new synthetic suffix and the in-memory variants are original examples
+redistributable with Visceral. Object 7 has a dictionary ending at 496 and
+eight rows at [504, 552). Object zero occupies [504, 510). The
+[reader test](../tests/specification/compact_reader_tests.blood) and
+[pypdf reference](../tests/differential/reference.py) select page 3 via
+object stream 6. Stream 5 supplies the 44 greeting bytes at [144, 188).
+The decoded span is [0, 44) and `next` is 198.
+
+For an independent check, create 1, 2 and 12 pages with PyMuPDF 1.26.7,
+insert `Page N probe` at (72, 100) on each page and save with
+`use_objstms=1`, once each with `deflate=0` and `deflate=1`. The native
+reader and offline inspector rejected all six original files in strict mode.
+With the option enabled, all 30 pages matched pypdf 6.21.4's
+`get_contents().get_data()` and `extract_text()`. The generated files stay
+outside the fixture inventory.
+
 ## Local limits and errors
 
 - `Limits.document`, `object` and `tree` default to the component limits. They bound
-  revisions and rows, each object parse (including indirect lengths), and the full
+  revisions, rows and cross-reference stream bytes, each object parse (including indirect lengths), and the full
   traversal respectively. `lookups` permits 1,000,000 adapter requests across opening.
   `hops` permits 32 per indirect field chain. Callers should cap the input before
   allocating the file and lower the per-object window and other limits as needed.

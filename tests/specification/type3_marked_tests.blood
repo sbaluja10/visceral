@@ -1,0 +1,113 @@
+namespace visceral.page_text_tests
+
+priv fn type3_text(source: str, subtype: str = "/Type3", limits: visceral.page_text.Limits = .{})
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(visceral.page_text_cases.type3_marked(source, subtype), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert std.bytes.eq(page.decoded.bytes, source) && page.decoded.sources[0].end == source.len()
+    move page.extraction
+}
+
+test "Type 3 marked reversal retains both painted shows" {
+    let source = "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET EMC"
+    assert source.len() == 76
+    for subtype in ["/Type1", "/Type3", "8 0 R"] {
+        let .Ok(out) = type3_text(source, subtype)? else { assert false; return }
+        let expected: Vec<u32> = if subtype == "/Type1" { [65, 66, 68, 67] } else { [66, 65, 68, 67] }
+        std.test.assert_eq("$subtype expected $expected got ${out.text.scalars}", out.text.scalars, expected)
+        assert std.bytes.eq(out.codes, "ABCD") && out.text.records.len() == 4
+        for i in 0u64..4 {
+            let r = out.text.records[i]
+            let at = if i < 2 { 35u64 } else { 62u64 }
+            let code = expected[i].to_u64() - 65
+            assert r.piece.source == .{ start: at, end: at + 4 } && r.piece.font == i / 2 + 1
+            assert r.piece.item == .Code(.{ start: code, end: code + 1 }) && r.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}
+
+test "Type 3 marked replacement covers both painted shows" {
+    let source = "/Span <</ActualText(X)>> BDC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET EMC"
+    assert source.len() == 86
+    for subtype in ["/Type1", "/Type3", "8 0 R"] {
+        let .Ok(out) = type3_text(source, subtype)? else { assert false; return }
+        let expected: Vec<u32> = if subtype == "/Type1" { [65, 66, 88] } else { [88] }
+        std.test.assert_eq("$subtype expected $expected got ${out.text.scalars}", out.text.scalars, expected)
+        let start = expected.len() - 1
+        assert out.replacements.len() == 1 && out.replacements[0].source == .{ start: 19, end: 22 }
+        assert out.replacements[0].records == .{ start, end: 4 } && out.replacements[0].scalars == .{ start, end: start + 1 }
+        for i in 0u64..4 {
+            let r = out.text.records[i]
+            let at = if i < 2 { 45u64 } else { 72u64 }
+            assert r.piece.source == .{ start: at, end: at + 4 } && r.piece.item == .Code(.{ start: i, end: i + 1 })
+            if i < start { assert r.outcome == .Mapped && r.scalars == .{ start: i, end: i + 1 } }
+            else { assert r.outcome == .Covered && r.scalars == .{ start: start + 1, end: start + 1 } }
+        }
+    }
+}
+
+test "Type 3 rendering keeps the active mode through font switches, nested saves and text objects" {
+    let reverse = "/ReversedChars BMC"
+    let actual = "/Span <</ActualText(X)>> BDC"
+    for shows in [
+        "BT /F 9 Tf 7 Tr (AB) Tj ET BT /G 9 Tf (CD) Tj ET",
+        "7 Tr BT /Alias 9 Tf [(AB)] TJ /G 9 Tf (CD) Tj ET",
+        "/G 9 Tf 7 Tr q /F 9 Tf q /G 9 Tf 3 Tr Q BT (AB) Tj ET Q BT (CD) Tj ET",
+    ] {
+        assert type3_text("$reverse $shows EMC")? is .Ok(a) && a.text.scalars == [66u32, 65, 67, 68]
+        let .Ok(out) = type3_text("$actual $shows EMC")? else { assert false; return }
+        assert out.text.scalars == [88, 67, 68] && out.replacements[0].records == .{ start: 0, end: 2 }
+        assert out.text.records[2].outcome == .Mapped && out.text.records[2].scalars == .{ start: 1, end: 2 }
+    }
+    for shows in [
+        "/F 9 Tf q /G 11 Tf 4 Tr Q 7 Tr BT (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET",
+        "/G 9 Tf q /F 12 Tf 7 Tr BT (AB) Tj ET Q BT (CD) Tj ET",
+        "/F 9 Tf 7 Tr q /Gs gs Q BT (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET",
+    ] {
+        assert type3_text("$reverse $shows EMC")? is .Ok(a) && a.text.scalars == [66u32, 65, 68, 67]
+        assert type3_text("$actual $shows EMC")? is .Ok(b) && b.text.scalars == [88u32] && b.replacements[0].records.end == 4
+    }
+}
+
+test "Type 3 rendering distinguishes invisible text, clipping paths and mixed coverage" {
+    let reverse = "/ReversedChars BMC"
+    let actual = "/Span <</ActualText(X)>> BDC"
+    let hidden = "BT /F 9 Tf 3 Tr (AB) Tj ET 7 Tr BT /G 9 Tf (CD) Tj ET"
+    assert type3_text("$reverse $hidden EMC")? is .Ok(a) && a.text.scalars == [66u32, 65, 68, 67]
+    assert type3_text("$actual $hidden EMC")? is .Ok(b) && b.text.scalars == [88u32]
+    assert type3_text("$reverse $hidden 0 0 m f EMC")? is .Ok(c) && c.text.scalars == [66u32, 65, 67, 68]
+    for mode in [0u64, 1, 2, 4, 5, 6, 7] {
+        let shows = "BT /F 9 Tf $mode Tr (AB) Tj 7 Tr /G 9 Tf (CD) Tj ET"
+        assert type3_text("$reverse $shows EMC")? is .Ok(d) && d.text.scalars == [66u32, 65, 67, 68]
+    }
+    let saved = "$reverse q 0 0 m W n BT /F 9 Tf 7 Tr (AB) Tj ET Q EMC"
+    assert type3_text(saved)? is .Ok(e) && e.text.scalars == [66u32, 65]
+    assert type3_text(saved, "/Type1")? is .Err(.Marked(f)) && f.reason == .ClippingState
+    assert type3_text("$reverse q $hidden Q EMC")? is .Err(.Marked(g)) && g.reason == .ClippingState
+    let gap = "$actual BT /F 9 Tf 7 Tr (AB) Tj /G 9 Tf (CD) Tj /F 9 Tf (AB) Tj ET EMC"
+    assert type3_text(gap)? is .Err(.ActualText(19, .Disjoint))
+    let empty = "$actual /F 9 Tf 7 Tr BT ET /P BMC EMC EMC"
+    assert type3_text(empty)? is .Ok(h) && h.text.scalars == [88u32] && h.replacements[0].records.end == 0
+}
+
+test "Type 3 rendering keeps aliases, errors, clipping constraints and limits" {
+    let source = "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj /Alias 9 Tf (AB) Tj /F 9 Tf (AB) Tj ET EMC"
+    let limits = visceral.page_text.Limits { fonts: .{ fonts: 1 } }
+    limits.runs.bindings = 2
+    let .Ok(out) = type3_text(source, "8 0 R", limits)? else { assert false; return }
+    assert out.fonts.len() == 1 && out.fonts[0].info.type3 && !out.fonts[0].info.composite
+    assert out.text.scalars == [66, 65, 66, 65, 66, 65]
+    for r in out.text.records { assert r.piece.font == 1 }
+    limits.runs.bindings = 1
+    assert type3_text(source, "/Type3", limits)? is .Err(.Runs(e)) && e.reason == .BindingLimit && e.at == 4
+    let begin = "/Span <</ActualText(X)>> BDC"
+    let mixed = "$begin BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET EMC"
+    assert type3_text(mixed, "/Type3", .{ fonts: .{ fonts: 1 } })? is .Err(.Font(7, .FontLimit))
+    assert type3_text(mixed, "/Type3", .{ scalars: 1 })? is .Ok(x) && x.text.scalars == [88u32]
+    assert type3_text(mixed, "/Type3", .{ scalars: 0 })? is .Err(.ActualText(19, .ScalarLimit))
+    assert type3_text("$begin /Unknown 9 Tf EMC")? is .Err(.Font(0, .MissingFont))
+    assert type3_text("$begin /Unknown 9 Tf")? is .Err(.Marked(e)) && e.reason == .Incomplete
+    assert type3_text("/Unknown 9 Tf /Span /P BDC EMC")? is .Err(.ActualText(_, .NamedProperties))
+    assert type3_text("BT /F 9 Tf 7 Tr (AB) Tj 0 Tr ET")? is .Err(.Marked(e)) && e.reason == .Operator(.TextScope)
+    assert type3_text("BT /F 9 Tf /Gs gs (AB) Tj ET")? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+}

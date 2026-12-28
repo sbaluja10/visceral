@@ -15,6 +15,9 @@ subsection order. The cursor ends at byte 15. On error discard the output.
 | 01 12 34 00 04 | [5,10) | 7 | File byte 4660, generation 4 |
 | 02 00 03 00 02 | [10,15) | 8 | Object stream 3, index 2, implicit generation 0 |
 
+For original PDF bytes, [load the document](document.md#cross-reference-streams)
+to frame and decode the stream, validate the self-entry and merge revisions.
+
 ## Read a section
 
 Use [`visceral.xref_streams.read(nodes, bytes, dictionary, data, mut rows)`](../src/xref_streams.blood).
@@ -57,10 +60,12 @@ The bridge returns `None` for null and the object-zero free-list head.
 Free entries retain their next-free number in the row. For positive object
 numbers the bridge maps free and in-use entries to [resolver entries](specification.md#indirect-objects).
 A compressed location holds the object stream number and zero-based index.
-Both object and stream have implicit generation zero. Conversion fails with
-`visceral.resolver.Error.Unsupported`. Keep the original row for later decoding.
+Both object and stream have implicit generation zero. Conversion preserves
+`Compressed { stream, index }`. Use [resolver.load](indexed-objects.md#compressed-members)
+with the current index to read the selected value.
+For a prepared table, pass the original row to [table.lookup](object-streams.md#select-a-member).
 
-When present, object zero must be free with generation 65,535 (§7.5.4).
+In `read`, object zero must be free with generation 65,535 (§7.5.4).
 Free links must be below `/Size`. Generations fit 16 bits and 65,535 is reserved
 for free entries. A compressed object must name another positive object below
 `/Size`. The file reader checks offset bounds and framing when resolving an object.
@@ -74,6 +79,39 @@ pypdf consumes free entries without retaining their links. Strict pypdf rejects
 unknown types. The [Blood cases](../tests/specification/xref_stream_tests.blood)
 check the null interpretation from §7.5.8.3 directly. [Generated cases](../tests/fuzz/xref_stream_tests.blood)
 vary field widths, sparse object numbers, values and payload lengths.
+
+## Compact object zero
+
+PyMuPDF 1.26.7 (MuPDF 1.26.12) produced a one-byte generation of 255
+when saving 1, 2 and 12 blank pages with `tobytes(use_objstms=1)`, both
+with and without deflate. pypdf 6.21.4 decoded the same six leading bytes
+in all six streams. The reference test checks the payload and both live
+locations below. Blood checks the free entry that pypdf discards.
+
+ISO 32000-1 §7.5.8.3 Table 18 maps type 0 to the
+free list. It gives no shorter equivalent for the generation required by
+§7.5.4. Strict `read` rejects this input with `Entry`.
+
+For this compatibility exception, call `read_with_compact_object_zero` with
+the same arguments. Object 0 must be free with next 0 and generation 255.
+Only the three layouts below qualify. The stored generation stays 255 and
+`resolver_entry` returns `None`. All other validation and error handling
+remain unchanged.
+
+TeX Live documentation includes two- and three-byte offsets. In each original,
+redistributable example, use `<</Type/XRef/Size 12/W[1 n 1]/Index[0 3]/Length L>>`
+with the indicated integers for `n` and `L`. The three rows give the same
+locations. The cursor at success is exactly `L` bytes into the decoded payload.
+
+| n | L | Free object 0 | Object 1 at byte 16 | Object 2 in stream 5, slot 1 |
+| ---: | ---: | --- | --- | --- |
+| 2 | 12 | 00 0000 ff | 01 0010 00 | 02 0005 01 |
+| 3 | 15 | 00 000000 ff | 01 000010 00 | 02 000005 01 |
+| 4 | 18 | 00 00000000 ff | 01 00000010 00 | 02 00000005 01 |
+
+Discard the output on any error. For original file bytes use the
+[file reader option](file-reader.md#compact-object-zero) or the
+[offline inspector](../playground/README.md#inspect-bytes).
 
 ## Entries beyond the declared size
 

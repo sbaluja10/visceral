@@ -1,0 +1,117 @@
+namespace visceral.tests
+
+test "PNG Up reconstructs xref rows within the final byte budget" {
+    // Three /W [1 2 2] entries. The surrounding bytes belong to the caller.
+    let dictionary = b"<</Filter /FlateDecode /DecodeParms <</Predictor 12 /Columns 5>>>>"
+    let input = b"!\x78\x9c\x63\x62\x60\x60\xf8\xff\x9f\x89\x91\x41\x8b\x91\x91\x89\x81\xf1\x3a\x03\x03\x00\x1f\x5c\x03\x0a!"
+    let expected = b"\x00\x00\x00\xff\xff\x01\x00\x2a\x00\x00\x01\x01\x01\x00\x00"
+    let limits = visceral.filters.Limits { filters: 1, intermediate: 0, output: 15 }
+    let result = try filter_example(dictionary, input[1..27], limits)
+    assert result.is_ok()
+    let .Ok(decoded) = result else { return }
+    assert std.bytes.cmp(decoded, expected) == .Equal
+    limits.output = 14
+    assert (try filter_example(dictionary, input[1..27], limits)) is .Err(.OutputLimit)
+}
+
+test "PNG selectors override every PNG predictor declaration" {
+    // None, Sub, Up, Average and Paeth. The explicit tag is authoritative
+    // even when the dictionary names a different encoding preference.
+    let data = b"\x78\x9c\x63\x60\x64\x62\x66\xfc\xff\xff\x3f\x13\x13\x33\x0b\x33\x2b\x1b\x3b\x0b\x07\x27\x17\x00\x2b\x9a\x03\x44"
+    let expected = b"\x01\x02\x03\xff\xfe\xfd\x01\x01\x01\x05\x09\x0c\x0d\x16\x20"
+    for p in 10..=15 {
+        let dictionary = "<</Filter /FlateDecode /DecodeParms <</Columns 3 /Predictor $p>>>>"
+        let decoded = filter_example(dictionary, data, .{ filters: 1, intermediate: 0, output: 15 })?
+        assert std.bytes.cmp(decoded, expected) == .Equal
+    }
+}
+
+test "PNG defaults and packed and multibyte pixel strides" {
+    let limits = visceral.filters.Limits { filters: 1, intermediate: 0, output: std.u64.MAX }
+    let deltas = std.compress.deflate.deflate_zlib(b"\x02\xff\x02\x02\x03\xff")
+    for fields in ["", "/Colors null /BitsPerComponent null /Columns null"] {
+        let d = "<</Filter /FlateDecode /DecodeParms <</Predictor 15 $fields>>>>"
+        assert std.bytes.cmp(filter_example(d, deltas, limits)?, b"\xff\x01\xff") == .Equal
+    }
+    let optimum = "<</Filter /FlateDecode /DecodeParms <</Columns 20 /Predictor 15 /BitsPerComponent 8>>>>"
+    let literal = std.compress.deflate.deflate_zlib(b"\x0001234567890123456789")
+    assert std.bytes.eq(filter_example(optimum, literal, limits)?, "01234567890123456789")
+    let packed = std.compress.deflate.deflate_zlib(b"\x01\xff\x02\x80")
+    for fields in ["/BitsPerComponent 1 /Columns 17", "/BitsPerComponent 2 /Columns 3 /Colors 3",
+                   "/BitsPerComponent 4 /Columns 5"] {
+        let d = "<</Filter /FlateDecode /DecodeParms <</Predictor 11 $fields>>>>"
+        assert std.bytes.cmp(filter_example(d, packed, limits)?, b"\xff\x01\x81") == .Equal
+    }
+    // A 12-bit pixel spans two bytes but two pixels occupy only three.
+    let d = "<</Filter /FlateDecode /DecodeParms <</Predictor 11 /Colors 3 /Columns 2 /BitsPerComponent 4>>>>"
+    assert std.bytes.cmp(filter_example(d, packed, limits)?, b"\xff\x02\x7f") == .Equal
+    let wide = std.compress.deflate.deflate_zlib(b"\x04\x01\x02\x03\x04\x05\x06\xff\x00\x00\x00\x00\x01")
+    for fields in ["/Colors 3 /BitsPerComponent 16", "/Colors 6"] {
+        let dict = "<</Filter /FlateDecode /DecodeParms <</Predictor 14 /Columns 2 $fields>>>>"
+        let actual = filter_example(dict, wide, limits)?
+        assert std.bytes.cmp(actual, b"\x01\x02\x03\x04\x05\x06\x00\x02\x03\x04\x05\x07") == .Equal
+    }
+}
+
+test "PNG metadata is checked before inflation without allocating a row" {
+    for fields in ["/Columns -1", "/Columns 1.0", "/Colors 0", "/Colors false", "/BitsPerComponent 3",
+                   "/BitsPerComponent 0", "/BitsPerComponent 8.0", "/Colors 9223372036854775807",
+                   "/Columns 9223372036854775807", "/Colors 4294967296 /Columns 4294967296 /BitsPerComponent 1"] {
+        let d = "<</Filter /FlateDecode /DecodeParms <</Predictor 12 $fields>>>>"
+        chain_rejection(d, b"", .MalformedParms)
+    }
+    chain_rejection("<</Filter /FlateDecode /DecodeParms <</Predictor 10 /Colors 3 0 R>>>>", b"", .Unresolved)
+    chain_rejection("<</Filter /FlateDecode /DecodeParms <</Predictor 12 /EarlyChange 1>>>>", b"", .UnsupportedParms)
+    let d = "<</Filter /FlateDecode /DecodeParms <</Predictor 12 /Columns 9223372036854775807 /BitsPerComponent 2>>>>"
+    let empty = std.compress.deflate.deflate_zlib(b"")
+    assert filter_example(d, empty, .{ filters: 1, intermediate: 0, output: 0 })?.is_empty()
+    chain_rejection(d, std.compress.deflate.deflate_zlib(b"\x02A"), .MalformedPredictor)
+}
+
+test "PNG rejects a partial row or bad tag after valid rows" {
+    let d = "<</Filter /FlateDecode /DecodeParms <</Predictor 10 /Columns 2>>>>"
+    for raw in ["\x00", "\x01a", "\x00ab\x02", "\x00ab\x02c", "\x00ab\x05cd"] {
+        chain_rejection(d, std.compress.deflate.deflate_zlib(raw), .MalformedPredictor)
+    }
+    chain_rejection(d, std.compress.deflate.deflate_zlib(b"\xffab"), .MalformedPredictor)
+    let compressed = std.compress.deflate.deflate_zlib(b"\x00ab")
+    let short = try filter_example(d, compressed[..compressed.len() - 1], .{ filters: 1, intermediate: 0, output: 2 })
+    assert short is .Err(.Flate(_))
+    compressed[compressed.len() - 1] = 0
+    chain_rejection(d, compressed, .Flate(.ChecksumMismatch))
+}
+
+test "PNG honors both stage budgets in either filter order" {
+    let af = "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 12 /Columns 6>>]>>"
+    let data = b"Gar8!<\\RCl<FB9F?t/oW!!!M7!^$~>"
+    let limits = visceral.filters.Limits { filters: 2, intermediate: 22, output: 12 }
+    assert std.bytes.eq(filter_example(af, data, limits)?, "3 4 m 5 6 l ")
+    limits.output = 11
+    assert (try filter_example(af, data, limits)) is .Err(.OutputLimit)
+    limits.intermediate = 21
+    assert (try filter_example(af, data, limits)) is .Err(.IntermediateLimit)
+    let fa = "<</Filter [/FlateDecode /ASCII85Decode] /DecodeParms [<</Predictor 12 /Columns 2>> null]>>"
+    let reversed = std.compress.deflate.deflate_zlib(b"\x00=9\x02\x41\x05")
+    limits.intermediate = 4
+    limits.output = 1
+    assert std.bytes.eq(filter_example(fa, reversed, limits)?, "X")
+    limits.output = 0
+    assert (try filter_example(fa, reversed, limits)) is .Err(.OutputLimit)
+    limits.intermediate = 3
+    assert (try filter_example(fa, reversed, limits)) is .Err(.IntermediateLimit)
+}
+
+test "PNG keeps separate geometry for repeated Flate stages" {
+    let d = "<</Filter [/FlateDecode /FlateDecode] /DecodeParms [<</Predictor 10>> <</Predictor 12 /Columns 2>>]>>"
+    let inner = std.compress.deflate.deflate_zlib(b"\x02AB\x02\x02\x02")
+    let tagged: Vec<u8> = []
+    for byte in inner {
+        tagged.push(0)
+        tagged.push(byte)
+    }
+    let outer = std.compress.deflate.deflate_zlib(tagged)
+    let limits = visceral.filters.Limits { filters: 2, intermediate: inner.len(), output: 4 }
+    assert std.bytes.eq(filter_example(d, outer, limits)?, "ABCD")
+    limits.intermediate = inner.len() - 1
+    assert (try filter_example(d, outer, limits)) is .Err(.IntermediateLimit)
+}

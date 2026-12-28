@@ -1,27 +1,28 @@
 namespace visceral.proofs
 
-// ISO 32000-1 §§8.4.2, 9.3, 9.4. Save an outer selection, show once
+// ISO 32000-1 §§8.4.2, 9.3, 9.4, 9.7.5.2. Save an outer selection, show once
 // under an inner selection, restore, and show a single code in another BT.
+// Fonts 1 and 2 are simple. Font 3 uses Identity-H.
 @derive(Copy, Eq, Hash, Show)
-pub enum ShowForm { String, Array, Quote, Spaced }
+pub enum ShowForm { String, Array, Quote, Spaced, PairArray, Split }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum RunAction { Page(u64, u64, ShowForm, u64), Idle }
 
 @derive(Copy, Eq, Hash)
-pub enum RunAnswer { Full(u64, u64, u64), Short(u64) }
+pub enum RunAnswer { Full(u64, u64, u64), Short(u64), Odd }
 
 @derive(Copy, Eq, Hash)
 pub enum RunState { Ready, Done(RunAction, RunAnswer) }
 
 @derive(Copy)
-pub struct RunModel { leak: bool = false }
+pub struct RunModel { leak: bool = false, join: bool = false }
 
 priv fn run_pages(mut out: Vec<RunAction>) {
-    for outer in 1u64..=2u64 {
-        for inner in 1u64..=2u64 {
-            for form in [ShowForm.String, .Array, .Quote, .Spaced] {
-                for cap in 0u64..=4u64 { out.push(.Page(outer, inner, form, cap)) }
+    for outer in 1u64..=3u64 {
+        for inner in 1u64..=3u64 {
+            for form in [ShowForm.String, .Array, .Quote, .Spaced, .PairArray, .Split] {
+                for cap in 0u64..=5u64 { out.push(.Page(outer, inner, form, cap)) }
             }
         }
     }
@@ -34,9 +35,21 @@ impl verify.Model<RunState, RunAction> for RunModel {
     }
     fn step(m: Self, s: RunState, a: RunAction) -> Option<RunState> {
         let .Page(outer, inner, form, cap) = a else { return .Some(s) }
-        // Array has a code, adjustment and empty string. Tj has two
-        // codes. Each quote has one. The second show always has one.
-        let first = match form { .Array => 3u64, .String => 2u64, _ => 1u64 }
+        // One or two bytes in the initial string. Split has two
+        // separate one-byte strings. Both other arrays end in 1 ().
+        let width = if inner == 3 { 2u64 } else { 1u64 }
+        let length = match form {
+            .String | .PairArray => 2u64,
+            .Split => if m.join { 2u64 } else { 1u64 },
+            _ => 1u64,
+        }
+        if length < width { return .Some(.Done(a, .Odd)) }
+        let extra = match form {
+            .Array | .PairArray => 2u64,
+            .Split => if m.join { 0u64 } else { 1u64 },
+            _ => 0u64,
+        }
+        let first = length / width + extra
         let answer: RunAnswer = if cap < first { RunAnswer.Short(0) }
                      else if cap == first { .Short(1) }
                      else { .Full(inner, if m.leak { inner } else { outer }, first + 1) }
@@ -44,8 +57,18 @@ impl verify.Model<RunState, RunAction> for RunModel {
     }
     fn check(_m: Self, s: RunState, mut broken: Vec<verify.FailureId>) {
         let .Done(.Page(outer, inner, form, cap), answer) = s else { return }
-        let total = match form { .Quote | .Spaced => 2u64, .String => 3u64, .Array => 4u64 }
+        let incomplete = inner == 3 && !(form is .String | .PairArray)
+        obligation((answer == .Odd) == incomplete, "complete-per-string", mut broken)
+        if incomplete { return }
+        let total = match form {
+            .Quote | .Spaced => 2u64,
+            .String => if inner == 3 { 2u64 } else { 3u64 },
+            .Split => 3u64,
+            .Array => 4u64,
+            .PairArray => if inner == 3 { 4u64 } else { 5u64 },
+        }
         match answer {
+            .Odd => {},
             .Short(run) => obligation(cap < total && run == (if cap + 1 == total { 1u64 } else { 0u64 }),
                                       "first-short-run", mut broken),
             .Full(a, b, count) => {
@@ -75,6 +98,16 @@ test "model text runs" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("retain-inner-font")
             assert steps == [RunAction.Page(1, 2, .String, 3)]
+        } else { assert false }
+
+        let joining = verify.spec<RunModel, RunState, RunAction>(RunModel { join: true })
+        let joined = joining.try_explore(name: "join-fragments", deadlock: true, max_states: .Some(50000))
+        witness("join-fragments", joined.verdict)
+        verify.breaks("join-fragments", joined.verdict, op: .Some("complete-per-string"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if joined.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("join-fragments")
+            assert steps == [RunAction.Page(1, 3, .Split, 0)]
         } else { assert false }
     }
 }

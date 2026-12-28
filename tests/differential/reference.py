@@ -2,6 +2,7 @@
 
 import base64
 import json
+import struct
 import unittest
 import zlib
 from hashlib import sha256
@@ -44,7 +45,23 @@ REQUIRED_CASES = {
     "two-percent-signs": ("7.2.3", b"BT/F1 18 Tf% choose a font\r\n(50% off) Tj ET"),
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
+    "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
+    "tagged-page-text": ("14.9.4", (
+        b"BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET"
+    )),
+    "type3-marked": ("9.3.6", (
+        b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET EMC"
+    )),
+    "empty-text-show": ("9.3.6", (
+        b"/Span <</ActualText(X)>> BDC BT /F 9 Tf (AB) Tj ET BT 7 Tr [() -3 <>] TJ ET 0 Tr BT (CD) Tj ET EMC"
+    )),
+    "marked-clipping": ("14.6.3", (
+        b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
+    )),
+    "reversed-chars": ("14.8.2.3.3", (
+        b"BT /F 9 Tf /ReversedChars BMC <00210022> Tj [<00230021> -8 <> <00220023>] TJ EMC <00210022> Tj ET"
+    )),
     "operator-in-string": ("7.3.4.2", b"(ET) Tj"),
     "balanced-parentheses": ("7.3.4.2", b"(a(b)c) Tj"),
     "escaped-parentheses-and-backslash": ("7.3.4.2", rb"(\(\)\\) Tj"),
@@ -55,10 +72,19 @@ REQUIRED_CASES = {
     "simple-runs": ("9.4.3", rb"BT /F#31 10 Tf [(A\041) -2.5 <> <00>] TJ /G 9 Tf (!) Tj ET"),
     "winansi-price": ("9.10.2", b"BT /F1 12 Tf <93436166E994207F2035A080> Tj ET"),
     "mapped": ("9.10.3", b"BT /F#31 12 Tf <21> Tj ET"),
+    "identity-h-runs": ("9.7.5.2", (
+        b"BT /f-1-1 9 Tf <0001> Tj [<00 73 0068> -25 <>] TJ (\\000 ) ' 2 3 <8140> \" ET"
+    )),
     "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
+    "png-up": ("7.4.4.4", b"3 4 m 5 6 l "),
     "filter-chain": ("7.4.1", b"3 4 m S"),
+    "marked-actual-text": ("14.9.4", b"/Span << /ActualText <FEFF0041> >> BDC EMC"),
+    "marked-named": ("14.6.2", b"/P BMC /Span/P1 BDC EMC EMC"),
+    "marked-graphics": ("14.6.1", (
+        b'q /P BMC 0 0 40 20 re W* n 0 0 0 rg BT /F 9 Tf /Span<</ActualText(A)>>BDC 1 2 (B) " EMC ET 1 0 0 1 K EMC Q'
+    )),
     "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
     "pipeline-nul-font": ("7.2.2", b"/#4E1\x001 Tf"),
     "pipeline-moves": ("7.8.2", b"BT 12 -.5 Td%up\r3 4 Td ET"),
@@ -66,9 +92,15 @@ REQUIRED_CASES = {
     "pipeline-extended": ("7.8.2", (
         b"q 0 1 -1 0 +12 .75 cm /F#31 9 Tf BT 1 0 0 1 8 4 Tm 4 Tr (A)' 2 .25 <42>\" [(C)-20<44>]TJ ET Q%end"
     )),
+    "rectangle-clip": ("8.5.4", b"0 -.5 40 20 re W* n"),
+    "clipped-matrices": ("8.5.4", b"q 2 0 0 3 17 9 cm 0 0 40 20 re W n BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
+    "clip-curves": ("8.5.2", b"1 2 m 3 4 l 1 2 3 4 5 6 c 7 8 9 0 v 1 2 3 4 y h W B*"),
     "saved-matrices": ("8.4.4", b"q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
+    "device-colours": ("8.6.8", b"0 .25 1 rg 1 0 .5 .75 K 0 g 1 G BT 1 0 0 RG 0 1 1 0 k ET"),
+    "colour-pair": ("8.6.8", b"0 1 0 rg 1 0 0 1 K"),
     "quarter-turn": ("8.4.4", b"0 1 -1 0 +12 .75 cm"),
     "quote-lines": ("9.4.3", b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"),
+    "named-graphics-state": ("8.4.5", b"/A 9 Tf q /a#30 gs Q BT(x)Tj ET"),
     "saved-parameters": ("9.3.1", b"q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q"),
     "hello": ("7.8.2", HELLO),
 }
@@ -85,6 +117,10 @@ NUL_FONT_PYPDF = [["Tf", ["/N1\x001"]]]
 # Object 5's dictionary and encoded bytes, then the whole-file identity.
 # These are the reviewed synthetic fixtures, independent of Blood's samples.
 REQUIRED_PDFS = {
+    "hello-objects.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "5ce53dea9f61a7582913d1907bc24972899fdb98b2c0866a9374bd1adffd3484",
+    ),
     "mapped.pdf": (
         b"<< /Length 25 >>",
         b"BT /F#31 12 Tf <21> Tj ET",
@@ -94,6 +130,24 @@ REQUIRED_PDFS = {
         b"<< /Length 44 >>",
         HELLO,
         "2742569e9f7656c82f56fcbe676cddb5efa51ed5c9b911eda8071b3ea64ee2b7",
+    ),
+    "hello-xref.pdf": (
+        b"<< /Length 44 >>",
+        HELLO,
+        "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
+    ),
+    "hello-reuse.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "68bf024f00ce585faa32b32e695f776e17c2f4541238f0488d614358ee9d7719",
+    ),
+    "hello-compact.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "4afaf31efb446c13a306e6868e0f74c0b9ae50cd07dd66e683610f523eeff078",
+    ),
+    "hello-packed.pdf": (
+        b"<< /Length 44 >>",
+        HELLO,
+        "064fd6848c35a25c3afc3885d0f71748028dbd2a80e7450dd9bc44e047c31119",
     ),
     "hello-flate.pdf": (
         b"<< /Length 52 /Filter /FlateDecode >>",
@@ -109,6 +163,8 @@ REQUIRED_PDFS = {
 def operand(value):
     if isinstance(value, bytes):
         return {"bytes": value.hex()}
+    if isinstance(value, dict):
+        return {key: operand(item) for key, item in value.items()}
     if isinstance(value, list):
         return [operand(item) for item in value]
     return value
@@ -163,6 +219,19 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual((ref.idnum, ref.generation), (9, 2))
         self.assertIsInstance(nested.raw_get("/X"), NullObject)
 
+    def test_object_stream_members(self):
+        reader = PdfReader(PDFS / "hello-objects.pdf", strict=True)
+        self.assertEqual(reader.xref_objStm, {7: (6, 1), 8: (6, 0)})
+        stream = reader.get_object(6)
+        self.assertEqual((stream["/Type"], stream["/N"], stream["/First"]), ("/ObjStm", 2, 8))
+        self.assertEqual(stream.get_data(), rb"8 0 7 8 (Blood) <</Title(A\053B)/Subject 8 0 R>>")
+        info = reader.trailer["/Info"]
+        self.assertEqual(info.indirect_reference.idnum, 7)
+        self.assertEqual(info["/Title"].original_bytes, b"A+B")
+        subject = info.raw_get("/Subject")
+        self.assertEqual((subject.idnum, subject.generation), (8, 0))
+        self.assertEqual(subject.get_object().original_bytes, b"Blood")
+
     def test_xref_stream_rows(self):
         # Feed independent section fragments to pypdf's binary xref reader.
         # It consumes free entries but only retains live and compressed objects.
@@ -170,6 +239,12 @@ class ReferenceTests(unittest.TestCase):
             (b"/W[1 2 2]/Index[0 1 7 2]", bytes.fromhex("00 0000 ffff 01 1234 0004 02 0003 0002"),
              {4: {7: 4660}}, {8: (3, 2)}),
             (b"/W[0 2 0]/Index[9 1]", b"\x01\x00", {0: {9: 256}}, {}),
+            (b"/W[1 2 1]/Index[0 3]", bytes.fromhex("00 0000 ff 01 0010 00 02 0005 01"),
+             {0: {1: 16}}, {2: (5, 1)}),
+            (b"/W[1 3 1]/Index[0 3]", bytes.fromhex("00 000000 ff 01 000010 00 02 000005 01"),
+             {0: {1: 16}}, {2: (5, 1)}),
+            (b"/W[1 4 1]/Index[0 3]", bytes.fromhex("00 00000000 ff 01 00000010 00 02 00000005 01"),
+             {0: {1: 16}}, {2: (5, 1)}),
         ):
             with self.subTest(layout=layout):
                 reader = PdfReader(PDFS / "hello.pdf", strict=True)
@@ -269,6 +344,25 @@ class ReferenceTests(unittest.TestCase):
             stream = read_object(BytesIO(source), SimpleNamespace(strict=True))
             self.assertEqual(stream.get_data(), drawing)
 
+    def test_png_prediction(self):
+        case = next(c for c in CASES if c["id"] == "png-up")
+        encoded = case["encoded"].encode("ascii")
+        self.assertEqual(encoded, rb"Gar8!<\RCl<FB9F?t/oW!!!M7!^$~>")
+        self.assertEqual(zlib.decompress(base64.a85decode(encoded[:-2])),
+                         bytes.fromhex("02 33 20 34 20 6d 20 02 02 00 02 00 ff 00"))
+        for filters, data, expected in [
+            (b"[/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 12 /Columns 6>>]",
+             encoded, case["stream"].encode("ascii")),
+            (b"/FlateDecode /DecodeParms <</Predictor 12 /Columns 5>>",
+             bytes.fromhex("789c63626060f8ff9f8991418b91918981f13a0303001f5c030a"),
+             bytes.fromhex("00 0000 ffff 01 002a 0000 01 0101 0000")),
+            (b"/FlateDecode /DecodeParms <</Predictor 10 /Columns 3>>",
+             bytes.fromhex("789c6360646266fcffff3f1313330b332b1b3b0b072717002b9a0344"),
+             bytes.fromhex("010203 fffefd 010101 05090c 0d1620")),
+        ]:
+            source = b"<</Length %d /Filter " % len(data) + filters + b">>\nstream\n" + data + b"\nendstream"
+            self.assertEqual(read_object(BytesIO(source), SimpleNamespace(strict=True)).get_data(), expected)
+
     def test_ascii85(self):
         example = next(c for c in CASES if c["id"] == "ascii85")
         encoded = example["encoded"].encode("ascii")
@@ -326,6 +420,84 @@ class ReferenceTests(unittest.TestCase):
         pages = PdfReader(BytesIO(pdf), strict=True).pages
         self.assertEqual([page.raw_get("/Contents").idnum for page in pages], [5, 5])
         self.assertEqual([page.extract_text() for page in pages], ["fi", "λ"])
+
+    def test_identity_h_runs(self):
+        # §9.7.5.2. Unpack each pypdf string separately as big-endian CIDs.
+        pieces = []
+        for op, args in instructions(REQUIRED_CASES["identity-h-runs"][1]):
+            if op in ("Tj", "TJ", "'", '"'):
+                for item in args[0] if op == "TJ" else args[-1:]:
+                    if isinstance(item, dict):
+                        pairs = struct.iter_unpack(">H", bytes.fromhex(item["bytes"]))
+                        pieces.extend([cid for cid, in pairs] or [""])
+                    else:
+                        pieces.append(item)
+        self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
+
+    def test_type3_marked(self):
+        # The two page programs differ only in F's resolved subtype. Both
+        # fonts have identity Unicode destinations for the shown codes.
+        for type3, expected in [(True, (b"BADC", b"X")), (False, (b"ABDC", b"ABX"))]:
+            mode = 0
+            shows = []
+            for op, args in instructions(REQUIRED_CASES["type3-marked"][1]):
+                if op == "Tf":
+                    font = args[0]
+                elif op == "Tr":
+                    mode = args[0]
+                elif op == "Tj":
+                    clip = mode == 7 and not (font == "/F" and type3)
+                    shows.append((clip, bytes.fromhex(args[0]["bytes"])))
+            self.assertEqual(shows, [(not type3, b"AB"), (False, b"CD")])
+            reverse = b"".join(data if clip else data[::-1] for clip, data in shows)
+            actual = b"".join(data for clip, data in shows if clip) + b"X"
+            self.assertEqual((reverse, actual), expected)
+
+    def test_empty_text_show(self):
+        # §9.3.6 applies to shown glyphs. Count decoded bytes for a simple font.
+        mode = 0
+        shows = []
+        for op, args in instructions(REQUIRED_CASES["empty-text-show"][1]):
+            if op == "Tr":
+                mode = args[0]
+            elif op in ("TJ", "Tj"):
+                items = args[0] if op == "TJ" else args
+                data = b"".join(bytes.fromhex(i["bytes"]) for i in items if isinstance(i, dict))
+                shows.append((mode, data))
+        self.assertEqual(shows, [(0, b"AB"), (7, b""), (0, b"CD")])
+        self.assertFalse(any(mode == 7 and data for mode, data in shows))
+
+    def test_marked_clipping(self):
+        # §14.6.3. Check authored glyphs and modes independently of Blood.
+        shows = []
+        mode = 0
+        for op, args in instructions(REQUIRED_CASES["marked-clipping"][1]):
+            if op == "Tr":
+                mode = args[0]
+            elif op == "Tj":
+                shows.append((mode, bytes.fromhex(args[0]["bytes"])))
+        self.assertEqual(shows, [(7, b"AB"), (0, b"CD")])
+        self.assertEqual(shows[0][1] + shows[1][1][::-1], b"ABDC")
+
+    def test_reversed_chars(self):
+        # pypdf supplies raw operands. Apply §14.8.2.3.3 to each Identity-H
+        # string independently, before expanding any code to Unicode.
+        mapping = {0x21: "A", 0x22: "fi", 0x23: "B"}
+        reverse = False
+        pieces = []
+        for op, args in instructions(REQUIRED_CASES["reversed-chars"][1]):
+            if op == "BMC":
+                reverse = args == ["/ReversedChars"]
+            elif op == "EMC":
+                reverse = False
+            elif op in ("Tj", "TJ"):
+                for item in args[0] if op == "TJ" else args:
+                    if isinstance(item, dict):
+                        codes = [cid for cid, in struct.iter_unpack(">H", bytes.fromhex(item["bytes"]))]
+                        pieces.extend([mapping[c] for c in (reversed(codes) if reverse else codes)] or [""])
+                    else:
+                        pieces.append(item)
+        self.assertEqual(pieces, ["fi", "A", "A", "B", -8, "", "B", "fi", "A", "fi"])
 
     def test_font_switch(self):
         # Hand-supplied code boundaries and UTF-16BE destinations (§9.10.3).
@@ -395,7 +567,7 @@ class ReferenceTests(unittest.TestCase):
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
         header = b"5 0 obj\n" + dictionary + b"\nstream\n"
-        offset = 323 if name == "mapped.pdf" else 347
+        offset = {"mapped.pdf": 323, "hello-packed.pdf": 112, "hello-compact.pdf": 112}.get(name, 347)
         start = offset + len(header)
         self.assertEqual(pdf[offset:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
@@ -404,8 +576,92 @@ class ReferenceTests(unittest.TestCase):
 
     def check_pdf_inventory(self, cases, filenames):
         links = [(case["id"], name) for case in cases for name in case.get("pdfs", [])]
-        self.assertCountEqual(links, [("mapped", "mapped.pdf"), ("hello", "hello.pdf"), ("hello", "hello-flate.pdf")])
+        self.assertCountEqual(links, [
+            ("mapped", "mapped.pdf"), ("hello", "hello.pdf"), ("hello", "hello-flate.pdf"),
+            ("hello", "hello-xref.pdf"), ("hello", "hello-objects.pdf"), ("hello", "hello-packed.pdf"), ("hello", "hello-compact.pdf"),
+            ("hello", "hello-reuse.pdf"),
+        ])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_reused_length_and_live_object_stream_updates(self):
+        pdf = (PDFS / "hello-reuse.pdf").read_bytes()
+        old = PdfReader(BytesIO(pdf[:633]), strict=True)
+        self.assertEqual((old._startxref, old.get_object(7), old.get_object(8)), (477, 42, 43))
+        self.assertEqual(pdf[545:550], bytes.fromhex("000009ffff"))
+        self.assertEqual(pdf[590:595], bytes(5))
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 759)
+        self.assertEqual(reader.xref_objStm, {8: (7, 0)})
+        self.assertEqual(reader.get_object(9), 33)
+        self.assertEqual(reader.get_object(7).get_data(), pdf[690:723])
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 8)
+        # pypdf selects current rows without checking §7.5.7 free-list history.
+        for number, offset in [(7, 441), (8, 459)]:
+            changed = bytearray(pdf)
+            changed[offset:offset + 18] = b"% unused number  \n"
+            changed[547] = number
+            at = 545 + 5 * number
+            changed[at:at + 5] = bytes.fromhex("0000090000")
+            self.assertEqual(PdfReader(BytesIO(changed), strict=True).pages[0].get_contents().get_data(), HELLO)
+
+    def test_packed_catalog_and_page(self):
+        pdf = (PDFS / "hello-packed.pdf").read_bytes()
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 437)
+        self.assertEqual(reader.xref, {0: {4: 15, 5: 112, 6: 206, 7: 437}})
+        self.assertEqual(reader.xref_objStm, {1: (6, 1), 2: (6, 2), 3: (6, 0)})
+        self.assertEqual(pdf[509:514], bytes.fromhex("0200060001"))
+        self.assertEqual(reader.get_object(6).get_data()[112:141], b"<</Type/Catalog/Pages 2 0 R>>")
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 1)
+        self.assertEqual(reader.root_object.raw_get("/Pages").idnum, 2)
+        self.assertEqual([page.indirect_reference.idnum for page in reader.pages], [3])
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+        coloured = pdf[:144] + REQUIRED_CASES["packed-winansi"][1] + pdf[188:]
+        self.assertEqual(PdfReader(BytesIO(coloured), strict=True).pages[0].extract_text(), "A€")
+
+    def test_compact_object_zero(self):
+        pdf = (PDFS / "hello-compact.pdf").read_bytes()
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 437)
+        self.assertEqual(reader.xref, {0: {4: 15, 5: 112, 6: 206, 7: 437}})
+        self.assertEqual(reader.xref_objStm, {1: (6, 1), 2: (6, 2), 3: (6, 0)})
+        xref = reader.get_object(7)
+        self.assertEqual(xref["/W"], [1, 4, 1])
+        self.assertEqual(xref.get_data(), pdf[504:552])
+        self.assertEqual(xref.get_data()[:6], bytes.fromhex("0000000000ff"))
+        self.assertEqual(reader.pages[0].extract_text(), "Hello, Blood!")
+
+    def test_complete_xref_stream(self):
+        pdf = (PDFS / "hello-xref.pdf").read_bytes()
+        header = (b"6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 2] "
+                  b"/Length 35 /Filter /FlateDecode >>")
+        self.assertEqual(pdf[441:529], header)
+        self.assertEqual(pdf[529:537], b"\nstream\n")
+        self.assertEqual(pdf[537:572], bytes.fromhex(
+            "789c636060f8ff9f91819f818191c101445482885f4082311a44ec6460000060f504dd"))
+        self.assertEqual(pdf[572:], b"\nendstream\nendobj\nstartxref\n441\n%%EOF\n")
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 441)
+        self.assertEqual(reader.xref, {0: {1: 15, 2: 64, 3: 121, 4: 250, 5: 347, 6: 441}})
+        self.assertEqual(reader.get_object(6).get_data(), bytes.fromhex(
+            "000000ffff 01000f0000 0100400000 0100790000 0100fa0000 01015b0000 0101b90000"))
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 1)
+        self.assertEqual([p.indirect_reference.idnum for p in reader.pages], [3])
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+
+    def test_xref_stream_before_catalog(self):
+        # ISO 32000-1 §7.5.8.1 allows ordinary objects after endobj.
+        hello = (PDFS / "hello.pdf").read_bytes()
+        pdf = (hello[:15] + b"6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 2] /Length 35 >>\nstream\n"
+               + bytes.fromhex("000000ffff 01008f0000 0100c00000 0100f90000 01017a0000 0101db0000 01000f0000")
+               + b"\nendstream\nendobj\n" + hello[15:441] + b"startxref\n15\n%%EOF\n")
+        self.assertEqual(len(pdf), 588)
+        self.assertEqual(pdf[80:82], b">>")
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 15)
+        self.assertEqual(reader.xref, {0: {1: 143, 2: 192, 3: 249, 4: 378, 5: 475, 6: 15}})
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 1)
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
 
     def test_classic_sections(self):
         # §7.5.4–5. Offsets count original bytes, even in the compressed file.

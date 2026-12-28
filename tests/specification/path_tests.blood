@@ -1,0 +1,125 @@
+namespace visceral.instructions
+
+// §8.5.4, Table 61. A clip takes effect only at the next painting operator.
+test "rectangle clip waits for end path" {
+    let source = b"0 -.5 40 20 re W* n"
+    let state = State {}
+    let x = at(.Number, 0, 1)
+    let y = at(.Number, 2, 5)
+    let width = at(.Number, 6, 8)
+    let height = at(.Number, 9, 11)
+    for t in [x, y, width, height] { assert step(mut state, source, t)? == .None }
+    let rect = at(.Word, 12, 14)
+    let result = try step(mut state, source, rect)
+    std.test.assert_eq("re => $result", result.is_ok(), true)
+    let .Ok(.Some(i)) = result else { assert false; return }
+    assert i.word == rect && i.operands == .Four(x, y, width, height)
+    assert !complete(state)
+    let clip = at(.Word, 15, 17)
+    let pending = try step(mut state, source, clip)
+    std.test.assert_eq("W* => $pending", pending.is_ok(), true)
+    let .Ok(.Some(w)) = pending else { assert false; return }
+    assert w.word == clip && w.operands == .Empty && !complete(state)
+    let end = at(.Word, 18, 19)
+    let .Some(n) = step(mut state, source, end)? else { assert false; return }
+    assert n.word == end && n.operands == .Empty && end.end == source.len()
+    assert complete(state) && state == State {}
+}
+
+test "paths preserve mixed graphics and text state through real tokens" {
+    let source = b"/F 8 Tf 4 Tr q 0 Tr 1 0 0 1 2 3 cm 0 .1 -40 0 re W*%pending\rn BT (n) Tj ET Q BT (W) Tj ET"
+    let expected = [Operator.Tf, .Tr, .Save, .Tr, .Concat, .Rectangle, .ClipEvenOdd, .EndPath,
+                    .BT, .Tj, .ET, .Restore, .BT, .Tj, .ET]
+    let state = State {}
+    let scratch = Vec.filled(8, 0u8)
+    let cursor = 0u64
+    let count = 0u64
+    while true {
+        let .Some(t) = visceral.content.next_token(source, mut cursor, mut scratch, visceral.content.Objects {})?
+            else { break }
+        let kind: Kind = match t.kind {
+            .Number(_) => .Number, .Bytes(.Name, _) => .Name, .Bytes(_, _) => .Bytes,
+            .Operator => .Word, _ => { assert false; return },
+        }
+        let token = at(kind, t.start, t.end)
+        let output = step(mut state, source, token)?
+        if kind != .Word { assert output == .None; continue }
+        let .Some(i) = output else { assert false; return }
+        assert i.operator == expected[count] && i.word == token && cursor == token.end
+        count = count + 1
+        if i.operator is .Rectangle | .ClipEvenOdd | .EndPath {
+            let path: Path = match i.operator { .Rectangle => .Building, .ClipEvenOdd => .EvenOdd, _ => .Empty }
+            assert state == State { depth: 1, saved: 3, font: true, path }
+        }
+        if i.operator == .Restore { assert state == State { font: true, clipping: true } }
+    }
+    assert count == expected.len() && cursor == source.len() && complete(state)
+    assert state == State { font: true, clipping: true }
+}
+
+test "paths close subpaths and terminate with either clipping rule" {
+    let source = b"1 2 m 3 4 l 1 2 3 4 5 6 c 7 8 9 0 v 1 2 3 4 y h W B*"
+    let expected = [Operator.MoveTo, .LineTo, .CurveTo, .CurveV, .CurveY, .ClosePath, .Clip, .FillStrokeEvenOdd]
+    let state = State { font: true, clipping: true }
+    let scratch: Vec<u8> = []
+    let cursor = 0u64
+    for op in expected {
+        let .Some(g) = visceral.pipeline.next_group(source, mut cursor, mut scratch, 6)? else { assert false; return }
+        for arg in g.operands {
+            assert arg.value is .Number(_)
+            assert step(mut state, source, at(.Number, arg.source.start, arg.source.end))? == .None
+        }
+        let word = at(.Word, g.word.start, g.word.end)
+        let args = state.operands
+        assert step(mut state, source, word)? == .Some(.{ operator: op, word, operands: args })
+        if op == .Clip { assert state.path == .Nonzero && !complete(state) }
+    }
+    assert cursor == source.len() && complete(state) && state == State { font: true, clipping: true }
+    for path in [Path.Building, .Nonzero, .EvenOdd] {
+        for word in ["n", "S", "s", "f", "F", "f*", "B", "B*", "b", "b*"] {
+            let active = State { path }
+            assert !complete(active)
+            let t = at(.Word, 0, word.len())
+            let _ = step(mut active, word, t)?
+            assert active == State {} && complete(active)
+            rejected(active, word, t, .PathScope)
+        }
+    }
+}
+
+test "paths reject misplaced words and bad spans atomically" {
+    for word in ["m", "l", "c", "v", "y", "h", "re", "W", "W*", "n",
+                 "S", "s", "f", "F", "f*", "B", "B*", "b", "b*"] {
+        assert (try identify(word)).is_ok()
+        rejected(State { profile: .TextOnly }, word, at(.Word, 0, word.len()), .Unsupported)
+    }
+    for word in ["W**", "w*", "RE", "reX", "F*", "n*", "N"] {
+        rejected(State {}, word, at(.Word, 0, word.len()), .Unsupported)
+    }
+    let a = at(.Number, 0, 1)
+    let b = at(.Number, 2, 3)
+    let c = at(.Number, 4, 5)
+    let d = at(.Number, 6, 7)
+    let rect = State { operands: .Four(a, b, c, d) }
+    rejected(rect, b"1 2 3 4 re", at(.Word, 6, 10), .InvalidSpan)
+    rejected(rect, b"1 2 3 4 re", at(.Word, 8, 11), .InvalidSpan)
+    rejected(State { in_text: true, ..rect }, b"1 2 3 4 re", at(.Word, 8, 10), .TextScope)
+    rejected(State { operands: .Two(a, b) }, b"1 2 l", at(.Word, 4, 5), .PathScope)
+    rejected(State { operands: .Two(a, b) }, b"1 2 re", at(.Word, 4, 6), .Operands)
+    for word in ["W", "W*", "h", "n", "S"] {
+        rejected(State {}, word, at(.Word, 0, word.len()), .PathScope)
+        rejected(State { in_text: true }, word, at(.Word, 0, word.len()), .TextScope)
+        rejected(State { path: .Building, operands: .One(a) }, "1 $word", at(.Word, 2, 2 + word.len()), .Operands)
+    }
+    for path in [Path.Building, .EvenOdd, .Nonzero] {
+        let active = State { path, depth: 1, saved: 3, font: true, clipping: true }
+        for word in ["BT", "q", "Q"] { rejected(active, word, at(.Word, 0, word.len()), .PathScope) }
+        for word in ["w", "Tr", "Tc"] {
+            rejected(State { operands: .One(a), ..active }, "0 $word", at(.Word, 2, 2 + word.len()), .PathScope)
+        }
+        if path == .Building { continue }
+        for word in ["W", "W*", "h"] { rejected(active, word, at(.Word, 0, word.len()), .PathScope) }
+        rejected(State { path, ..rect }, b"1 2 3 4 re", at(.Word, 8, 10), .PathScope)
+        rejected(State { path, operands: .Two(a, b) }, b"1 2 m", at(.Word, 4, 5), .PathScope)
+    }
+}

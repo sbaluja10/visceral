@@ -1,0 +1,38 @@
+namespace visceral.benchmarks
+
+pub fn bench_object_streams(mut b: std.perf.Bencher) -> u64 {
+    let header = ""
+    let body = ""
+    let rows = Vec.new<visceral.xref_streams.Row>()
+    for i in 0u64..128 {
+        let object = 200 - i
+        header.push("$object ${body.len()} ")
+        body.push("[42 7 0 R]")
+        rows.push(.{ object, location: .Compressed { stream: 6, index: i } })
+    }
+    let source = "<</Type/ObjStm/N 128/First ${header.len()}>>"
+    let data = std.bytes.of_str("$header$body")
+    let dict = Vec.filled<visceral.objects.Node>(7, .{})
+    let names = Vec.filled<u8>(24, 0)
+    let at = 0u64
+    let parsed = try visceral.objects.read(source, mut at, mut dict, mut names, visceral.objects.Full {})
+    let .Ok(_) = parsed else { assert false; return 0 }
+    let nodes = Vec.filled<visceral.objects.Node>(384, .{})
+    let bytes = Vec.new<u8>()
+    b.set_bytes_per_iter(data.len())
+    let sum = 0u64
+    while b.step() {
+        let result = try visceral.object_streams.read(dict, names, 0, .{ object: 6, generation: 0 },
+                                                     data, 128u64.black_box(), mut nodes, mut bytes)
+        let .Ok(table) = result else { assert false; return 0 }
+        assert table.count() == 128 && table.first == header.len()
+        for row in rows {
+            let selected = try table.lookup(.{ object: row.object, generation: 0 }, row)
+            let .Ok(m) = selected else { assert false; return 0 }
+            assert m.value == .Array && m.source.end == m.source.start + 10
+            assert nodes[m.nodes.start + 2].value == .Reference { object: 7, generation: 0 }
+            sum = sum.wrapping_add(m.source.start)
+        }
+    }
+    sum
+}

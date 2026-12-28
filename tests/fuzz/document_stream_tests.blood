@@ -1,0 +1,48 @@
+namespace visceral.tests
+
+// Valid stream-only histories with fresh section numbers and a root
+// replacement. Check both the predicted map and arbitrary single-byte edits.
+test "document stream generated widths, updates and damaged files" (seed: u64, mut t: std.Tape) {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.")
+    file.push_byte('5' + t.pick(3).to_u8())
+    file.push_str("\n1 0 obj\n<<>>\nendobj\n")
+    let first = file.len()
+    let width = 1 + t.pick(8)
+    let length = 3 * (3 + width)
+    file.push_str("2 0 obj\n<</Type/XRef/Size 3/Root 1 0 R/W[1 $width 2]/Length $length>>\nstream\n")
+    for pos in [0u64, 9, first] {
+        file.push_byte(if pos == 0 { 0 } else { 1 })
+        for _ in 1u64..width { file.push_byte(0) }
+        file.push_byte(pos.to_u8())
+        file.push_u16_be(if pos == 0 { 65535 } else { 0 })
+    }
+    file.push_str("\nendstream\nendobj\nstartxref\n$first\n%%EOF\n")
+    let address = file.len()
+    file.push_str("1 0 obj\n<< /Version /1.7 >>\nendobj\n")
+    let last = file.len()
+    stream_update(mut file, first, 1, address, 0)
+    let reader = visceral.objects.Bare {}
+    let limits = visceral.document.Limits { entries: 5, revisions: 2, encoded: length + 10, decoded: length + 10 }
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.revisions == 2 && doc.size == 4 && doc.index.len() == 4
+    assert doc.index.get(1)?.location == .InUse { offset: address }
+    assert doc.index.get(2)?.location == .InUse { offset: first }
+    assert doc.index.get(3)?.location == .InUse { offset: last }
+
+    let raw = std.bytes.Bytes.into_vec(move file)
+    let at = t.pick(raw.len())
+    raw[at] = t.pick(256).to_u8()
+    if (try visceral.document.load(raw, reader, limits)) is .Ok(changed) {
+        assert changed.index.len() == changed.size
+        let root = changed.index.get(changed.root.object)?
+        assert root.id == changed.root && root.location != .Free
+        for key in changed.index.keys_view() {
+            let entry = changed.index.get(key)?
+            if entry.location is .InUse { offset } {
+                assert offset < raw.len()
+                assert visceral.resolver.header_end(raw, offset, entry.id, limits.header_bytes)? > offset
+            }
+        }
+    }
+}

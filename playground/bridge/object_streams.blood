@@ -1,0 +1,58 @@
+namespace visceral.playground
+
+// Only hello-objects.pdf. Supply its startxref and use its own type 1
+// entry for the object stream. The two type 2 rows address the members.
+@export("objectMembers")
+pub fn object_members(file: [u8], mut out: [u8]) -> u32 {
+    if out.len() < 99 { return 0 }
+    let id = visceral.resolver.Reference { object: 9, generation: 0 }
+    let entry = visceral.resolver.Entry { id, location: .InUse { offset: 587 } }
+    let .Ok(.Found { value: xref, .. }) = try visceral.resolver.load(file, entry, id, .{}) else { return 0 }
+    let .Some(x) = xref.stream else { return 0 }
+    let rows = Vec.filled<visceral.xref_streams.Row>(10, .{})
+    let section = try visceral.xref_streams.read(xref.nodes, xref.bytes, 0, file[x.start..x.end], mut rows)
+    let .Ok(s) = section else { return 0 }
+    if s.count != 10 { return 0 }
+    let .Ok(.Some(owner)) = try visceral.xref_streams.resolver_entry(rows[6]) else { return 0 }
+    let .Ok(.Found { value, .. }) = try visceral.resolver.load(file, owner, owner.id, .{}) else { return 0 }
+    let .Some(span) = value.stream else { return 0 }
+    let filter = visceral.objects.lookup(value.nodes, value.bytes, 0, "Filter")
+    let parms = visceral.objects.lookup(value.nodes, value.bytes, 0, "DecodeParms")
+    let decoded = try visceral.filters.decode(file[span.start..span.end], value.nodes, value.bytes, filter, parms,
+                                               .{ filters: 1, intermediate: 0, output: 64 })
+    let .Ok(data) = decoded else { return 0 }
+    let nodes = Vec.filled<visceral.objects.Node>(8, .{})
+    let bytes = Vec.filled<u8>(32, 0)
+    let parsed = try visceral.object_streams.read(value.nodes, value.bytes, 0, owner.id, data, 2,
+                                                  mut nodes, mut bytes)
+    let .Ok(table) = parsed else { return 0 }
+    out[0] = table.first.to_u8()
+    // Header includes the subject reference. Two 16-byte records hold
+    // identity, index, offset, source span and up to ten literal bytes.
+    for number in [7u64, 8u64] {
+        let row = rows[number]
+        let .Compressed { index, .. } = row.location else { return 0 }
+        let .Ok(m) = try table.lookup(.{ object: number, generation: 0 }, row) else { return 0 }
+        let tree = nodes[m.nodes.start..m.nodes.end]
+        let text = bytes[m.bytes.start..m.bytes.end]
+        let literal = m.value
+        if number == 7 {
+            let .Some(title) = visceral.objects.lookup(tree, text, 0, "Title") else { return 0 }
+            let .Some(subject) = visceral.objects.lookup(tree, text, 0, "Subject") else { return 0 }
+            let .Reference { object, generation } = tree[subject].value else { return 0 }
+            if object > 255 || generation > 255 { return 0 }
+            out[1] = object.to_u8()
+            out[2] = generation.to_u8()
+            literal = tree[title].value
+        }
+        let .Bytes(.Literal, body) = literal else { return 0 }
+        let n = body.end - body.start
+        if n > 10 { return 0 }
+        let start = 3 + (number - 7) * 16
+        let fields = [m.pair.object, index, m.pair.offset, m.source.start, m.source.end, n]
+        for i in 0u64..fields.len() { out[start + i] = fields[i].to_u8() }
+        for i in 0u64..n { out[start + 6 + i] = text[body.start + i] }
+    }
+    for i in 0u64..data.len() { out[35 + i] = data[i] }
+    (35 + data.len()).to_u32()
+}

@@ -86,6 +86,9 @@ textarea::selection { background: #ffe2bd }
 #hexBytes { display: block; margin: 6px 0; font: 600 15px/1.5 var(--mono); max-height: 7.5em; overflow: auto }
 .cell.hex-source { border-bottom: 3px solid var(--color) }
 #file, #empty, #noByte { padding: 22px; overflow-wrap: anywhere }
+#compactOption { display: block; margin-bottom: 14px; font-size: 13px; cursor: pointer }
+#compactOption input { margin: 0 4px 0 0; vertical-align: middle }
+#compactOption small { display: block; margin: 4px 0 0 21px; color: var(--muted); font-size: 12px }
 #pagePicker { font-size: 13px }
 #pageChoice { padding: 5px; border: 1px solid var(--line); border-radius: 5px }
 #pageSources { margin-bottom: 14px }
@@ -321,15 +324,15 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
 details { padding: 12px 0; font-size: 13px }
 summary { cursor: pointer; font-weight: 550; padding: 5px 0 }
 details p { margin: 6px 0 }
-#xrefStream { min-width: 0 }
-#xrefDict, #xrefBytes { display: block; white-space: pre-wrap; overflow-wrap: anywhere }
+#xrefStream, #objectStream { min-width: 0 }
+#xrefDict, #xrefBytes, #xrefHeaders, #memberBytes, #packedOutput { display: block; white-space: pre-wrap; overflow-wrap: anywhere }
 #xrefDict { margin: 12px 0 }
-#lookup, #xrefStream { grid-column: 1 / -1; padding: 16px 20px }
-#lookup summary, #xrefStream summary { font-size: 15px; font-weight: 600 }
-#lookup select, #xrefStream select { margin: 6px 10px 6px 4px; padding: 4px; border: 1px solid var(--line); border-radius: 6px }
-#resolved, #xrefResult { display: inline-block; font: 13px var(--mono) }
-#objectSource, #xrefBytes { margin: 10px 0 0; padding: 12px 16px; background: #222329; color: white; border-radius: 8px; font: 14px/1.5 var(--mono) }
-#objectSource mark, #xrefBytes mark { color: #211e20; background: #ffcf87; border-radius: 3px }
+#lookup, #xrefStream, #objectStream { grid-column: 1 / -1; padding: 16px 20px }
+#lookup summary, #xrefStream summary, #objectStream summary { font-size: 15px; font-weight: 600 }
+#lookup select, #xrefStream select, #objectStream select, #runExample { margin: 6px 10px 6px 4px; padding: 4px; border: 1px solid var(--line); border-radius: 6px }
+#resolved, #xrefResult, #memberResult { display: inline-block; font: 13px var(--mono) }
+#objectSource, #xrefBytes, #xrefHeaders, #memberBytes, #packedOutput { margin: 10px 0 0; padding: 12px 16px; background: #222329; color: white; border-radius: 8px; font: 14px/1.5 var(--mono) }
+#objectSource mark, #xrefBytes mark, #xrefHeaders mark, #memberBytes mark, #packedOutput mark { color: #211e20; background: #ffcf87; border-radius: 3px }
 @media(prefers-reduced-motion: no-preference) {
   #focus .piece.w, .part.lit, .reveal .marker, #focus .piece.regular,
   #focus .piece.whitespace, #focus .piece.s, #focus .piece.i, #focus .piece.n { animation: arrive .32s ease-out both }

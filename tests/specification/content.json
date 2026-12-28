@@ -48,6 +48,13 @@
     "expect": [["m", [123, 43445]], ["l", [17, -98]], ["c", [0, 34.5, -3.62, 123.6, 4.0, -0.002]], ["n", []], ["w", [0.0]]]
   },
   {
+    "id": "packed-winansi",
+    "clause": "8.6.8",
+    "stream": "q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q",
+    "expect": [["q", []], ["BT", []], ["rg", [0, 0, 0]], ["Tf", ["/F1", 18]],
+               ["TL", [24]], ["Tj", [{"bytes": "4180"}]], ["ET", []], ["Q", []]]
+  },
+  {
     "id": "page-text",
     "clause": "9.10.2",
     "stream": "q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q",
@@ -55,6 +62,58 @@
       ["q", []], ["BT", []], ["Tf", ["/Z", 12]], ["Tj", [{"bytes": "212280"}]],
       ["Tf", ["/A", 10]], ["TJ", [[{"bytes": "80"}, -12, {"bytes": "e9"}]]],
       ["Tf", ["/Z", 7]], ["Tj", [{"bytes": "21"}]], ["ET", []], ["Q", []]
+    ]
+  },
+  {
+    "id": "tagged-page-text",
+    "clause": "14.9.4",
+    "stream": "BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0021"}]],
+      ["BDC", ["/Span", {"/ActualText": {"bytes": "feff00660069"}}]],
+      ["Tj", [{"bytes": "0022"}]], ["Tj", [{"bytes": "0021"}]], ["EMC", []],
+      ["Tj", [{"bytes": "0021"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "type3-marked",
+    "clause": "9.3.6",
+    "stream": "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET EMC",
+    "expect": [
+      ["BMC", ["/ReversedChars"]], ["BT", []], ["Tf", ["/F", 9]], ["Tr", [7]],
+      ["Tj", [{"bytes": "4142"}]], ["ET", []], ["Tr", [0]], ["BT", []],
+      ["Tf", ["/G", 9]], ["Tj", [{"bytes": "4344"}]], ["ET", []], ["EMC", []]
+    ]
+  },
+  {
+    "id": "empty-text-show",
+    "clause": "9.3.6",
+    "stream": "/Span <</ActualText(X)>> BDC BT /F 9 Tf (AB) Tj ET BT 7 Tr [() -3 <>] TJ ET 0 Tr BT (CD) Tj ET EMC",
+    "expect": [
+      ["BDC", ["/Span", {"/ActualText": {"bytes": "58"}}]], ["BT", []], ["Tf", ["/F", 9]],
+      ["Tj", [{"bytes": "4142"}]], ["ET", []], ["BT", []], ["Tr", [7]],
+      ["TJ", [[{"bytes": ""}, -3, {"bytes": ""}]]], ["ET", []], ["Tr", [0]],
+      ["BT", []], ["Tj", [{"bytes": "4344"}]], ["ET", []], ["EMC", []]
+    ]
+  },
+  {
+    "id": "marked-clipping",
+    "clause": "14.6.3",
+    "stream": "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC",
+    "expect": [
+      ["BMC", ["/ReversedChars"]], ["BT", []], ["Tf", ["/F", 9]], ["Tr", [7]],
+      ["Tj", [{"bytes": "4142"}]], ["ET", []], ["Tr", [0]], ["BT", []],
+      ["Tj", [{"bytes": "4344"}]], ["ET", []], ["EMC", []]
+    ]
+  },
+  {
+    "id": "reversed-chars",
+    "clause": "14.8.2.3.3",
+    "stream": "BT /F 9 Tf /ReversedChars BMC <00210022> Tj [<00230021> -8 <> <00220023>] TJ EMC <00210022> Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["BMC", ["/ReversedChars"]], ["Tj", [{"bytes": "00210022"}]],
+      ["TJ", [[{"bytes": "00230021"}, -8, {"bytes": ""}, {"bytes": "00220023"}]]],
+      ["EMC", []], ["Tj", [{"bytes": "00210022"}]], ["ET", []]
     ]
   },
   {
@@ -123,6 +182,16 @@
     "expect": [["BT", []], ["Tf", ["/F1", 12]], ["Tj", [{"bytes": "21"}]], ["ET", []]]
   },
   {
+    "id": "identity-h-runs",
+    "clause": "9.7.5.2",
+    "stream": "BT /f-1-1 9 Tf <0001> Tj [<00 73 0068> -25 <>] TJ (\\000 ) ' 2 3 <8140> \" ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/f-1-1", 9]], ["Tj", [{"bytes": "0001"}]],
+      ["TJ", [[{"bytes": "00730068"}, -25, {"bytes": ""}]]],
+      ["'", [{"bytes": "0020"}]], ["\"", [2, 3, {"bytes": "8140"}]], ["ET", []]
+    ]
+  },
+  {
     "id": "font-switch",
     "clause": "9.4.3",
     "stream": "BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET",
@@ -154,6 +223,34 @@
     "encoded": "GapQj0N#nk#R184M?/M~>",
     "stream": "3 4 m S",
     "expect": [["m", [3, 4]], ["S", []]]
+  },
+  {
+    "id": "png-up",
+    "clause": "7.4.4.4",
+    "encoded": "Gar8!<\\RCl<FB9F?t/oW!!!M7!^$~>",
+    "stream": "3 4 m 5 6 l ",
+    "expect": [["m", [3, 4]], ["l", [5, 6]]]
+  },
+  {
+    "id": "marked-actual-text",
+    "clause": "14.9.4",
+    "stream": "/Span << /ActualText <FEFF0041> >> BDC EMC",
+    "expect": [["BDC", ["/Span", {"/ActualText": {"bytes": "feff0041"}}]], ["EMC", []]]
+  },
+  {
+    "id": "marked-named",
+    "clause": "14.6.2",
+    "stream": "/P BMC /Span/P1 BDC EMC EMC",
+    "expect": [["BMC", ["/P"]], ["BDC", ["/Span", "/P1"]], ["EMC", []], ["EMC", []]]
+  },
+  {
+    "id": "marked-graphics",
+    "clause": "14.6.1",
+    "stream": "q /P BMC 0 0 40 20 re W* n 0 0 0 rg BT /F 9 Tf /Span<</ActualText(A)>>BDC 1 2 (B) \" EMC ET 1 0 0 1 K EMC Q",
+    "expect": [["q", []], ["BMC", ["/P"]], ["re", [0, 0, 40, 20]], ["W*", []], ["n", []],
+               ["rg", [0, 0, 0]], ["BT", []], ["Tf", ["/F", 9]],
+               ["BDC", ["/Span", {"/ActualText": {"bytes": "41"}}]], ["\"", [1, 2, {"bytes": "42"}]],
+               ["EMC", []], ["ET", []], ["K", [1, 0, 0, 1]], ["EMC", []], ["Q", []]]
   },
   {
     "id": "dictionary-operand",
@@ -194,11 +291,45 @@
     ]
   },
   {
+    "id": "rectangle-clip",
+    "clause": "8.5.4",
+    "stream": "0 -.5 40 20 re W* n",
+    "expect": [["re", [0, -0.5, 40, 20]], ["W*", []], ["n", []]]
+  },
+  {
+    "id": "clipped-matrices",
+    "clause": "8.5.4",
+    "stream": "q 2 0 0 3 17 9 cm 0 0 40 20 re W n BT 1 0 0 1 8 4 Tm 14 TL ET Q",
+    "expect": [["q", []], ["cm", [2, 0, 0, 3, 17, 9]], ["re", [0, 0, 40, 20]],
+               ["W", []], ["n", []], ["BT", []], ["Tm", [1, 0, 0, 1, 8, 4]],
+               ["TL", [14]], ["ET", []], ["Q", []]]
+  },
+  {
+    "id": "clip-curves",
+    "clause": "8.5.2",
+    "stream": "1 2 m 3 4 l 1 2 3 4 5 6 c 7 8 9 0 v 1 2 3 4 y h W B*",
+    "expect": [["m", [1, 2]], ["l", [3, 4]], ["c", [1, 2, 3, 4, 5, 6]],
+               ["v", [7, 8, 9, 0]], ["y", [1, 2, 3, 4]], ["h", []], ["W", []], ["B*", []]]
+  },
+  {
     "id": "saved-matrices",
     "clause": "8.4.4",
     "stream": "q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q",
     "expect": [["q", []], ["cm", [2, 0, 0, 3, 17, 9]], ["BT", []],
                ["Tm", [1, 0, 0, 1, 8, 4]], ["TL", [14]], ["ET", []], ["Q", []]]
+  },
+  {
+    "id": "device-colours",
+    "clause": "8.6.8",
+    "stream": "0 .25 1 rg 1 0 .5 .75 K 0 g 1 G BT 1 0 0 RG 0 1 1 0 k ET",
+    "expect": [["rg", [0, 0.25, 1]], ["K", [1, 0, 0.5, 0.75]], ["g", [0]], ["G", [1]],
+               ["BT", []], ["RG", [1, 0, 0]], ["k", [0, 1, 1, 0]], ["ET", []]]
+  },
+  {
+    "id": "colour-pair",
+    "clause": "8.6.8",
+    "stream": "0 1 0 rg 1 0 0 1 K",
+    "expect": [["rg", [0, 1, 0]], ["K", [1, 0, 0, 1]]]
   },
   {
     "id": "quarter-turn",
@@ -214,6 +345,13 @@
                ["'", [{"bytes": "41"}]], ["\"", [2, 0.25, {"bytes": "42"}]], ["ET", []]]
   },
   {
+    "id": "named-graphics-state",
+    "clause": "8.4.5",
+    "stream": "/A 9 Tf q /a#30 gs Q BT(x)Tj ET",
+    "expect": [["Tf", ["/A", 9]], ["q", []], ["gs", ["/a0"]], ["Q", []],
+               ["BT", []], ["Tj", [{"bytes": "78"}]], ["ET", []]]
+  },
+  {
     "id": "saved-parameters",
     "clause": "9.3.1",
     "stream": "q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q",
@@ -225,7 +363,7 @@
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",
-    "pdfs": ["hello.pdf", "hello-flate.pdf"],
+    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf", "hello-compact.pdf", "hello-reuse.pdf"],
     "expect": [
       ["BT", []],
       ["Tf", ["/F1", 18]],

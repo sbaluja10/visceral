@@ -80,7 +80,7 @@
         </div>
       </div>
       <details id="matrices">
-        <summary>Explore a saved graphics state and two matrices</summary>
+        <summary>Explore graphics state, matrices and colours</summary>
         <p>Choose an instruction to locate its bytes in this separate example.</p>
         <div class="tools" id="matrixOps" role="group" aria-label="Graphics instructions"></div>
         <code id="matrixSource"></code>
@@ -108,6 +108,27 @@
         <label>Object <select id="xrefObject"></select></label>
         <output id="xrefResult" for="xrefObject"></output>
         <pre id="xrefBytes" aria-label="Decoded cross-reference bytes"></pre>
+        <h3>From the footer to the catalog</h3>
+        <p>In a separate greeting PDF, Blood follows <code>startxref</code>, decodes the Flate
+          stream and checks the index. These ranges show the stream dictionary and catalog header
+          in the original file.</p>
+        <p><label><input type="checkbox" id="xrefDamage"> Flip a checksum bit at byte 571.</label></p>
+        <output id="xrefDocumentResult" for="xrefDamage" aria-live="polite"></output>
+        <pre id="xrefHeaders" aria-label="Indexed file bytes"></pre>
+        <h3>Open a page inside an object stream</h3>
+        <p>This greeting stores the catalog, page tree and page together in one Flate stream.
+          Change the catalog’s slot to point at the page. Blood checks the object number before returning any content.</p>
+        <p><label><input type="checkbox" id="packedDamage"> Change slot 1 to 0 at file byte 513.</label></p>
+        <output id="packedResult" for="packedDamage" aria-live="polite"></output>
+        <pre id="packedOutput" aria-label="Object stream ranges and page content"></pre>
+      </details>
+      <details class="panel" id="objectStream">
+        <summary>Read a compressed object</summary>
+        <p>Object stream 6 holds a title dictionary and a string. Choose a reference to see how
+          the cross-reference row selects a pair in the header. Offsets start at the first object.</p>
+        <label>Reference <select id="memberId"></select></label>
+        <output id="memberResult" for="memberId" aria-live="polite"></output>
+        <pre id="memberBytes" aria-label="Decoded object stream bytes"></pre>
       </details>
       <details class="panel" id="lookup">
         <summary>Follow an indirect reference</summary>
@@ -132,8 +153,14 @@
       </details>
       <details class="panel extraction" id="textRuns">
         <summary>How do text instructions become characters?</summary>
-        <p>Blood reads two text runs from this stream. Select a piece to see the string or number it came from.
-          The same code, 21 in hex, maps to different characters in our two example fonts.</p>
+        <label>Example
+          <select id="runExample">
+            <option value="simpleRuns">Two simple fonts</option>
+            <option value="identityRuns">Type 0 · Identity-H</option>
+          </select>
+        </label>
+        <p id="runHint"></p>
+        <p>Select a piece to see the string or number it came from.</p>
         <code id="runSource"></code>
         <div id="runPieces" role="group" aria-label="Text run pieces"></div>
         <p id="runDetail" aria-live="polite"></p>
@@ -233,13 +260,16 @@
             <option value="literal">Literal with CRLF</option>
             <option value="hexString">Hex string · odd digit</option>
             <option value="tj">TJ text array</option>
+            <option value="marked">Marked content · ActualText</option>
             <option value="shows">Text shows · operand groups</option>
             <option value="moves">Text moves · operand groups</option>
             <option value="extended">Extended graphics and text · operand groups</option>
+            <option value="extgstate">Named graphics state · operand groups</option>
             <option value="signed">Signed decimals · tokens</option>
             <option value="space">Whitespace traps</option>
             <option value="ascii85">ASCII85Decode</option>
             <option value="chain">ASCII85Decode → FlateDecode</option>
+            <option value="png">ASCII85Decode → FlateDecode with PNG Up</option>
             <option value="objects">Dictionary and reference</option>
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
@@ -271,6 +301,11 @@
             </details>
           </div>
           <div id="pageSources" class="tools" hidden></div>
+          <label id="compactOption">
+            <input type="checkbox" id="allowCompactObjectZero" autocomplete="off" disabled>
+            Allow compact object zero
+            <small>Only for /W [1 n 1] with n = 2, 3 or 4, next 0 and generation 255. Applies to this file.</small>
+          </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>
             <button class="quiet" id="inspectPage" disabled>Inspect page 1</button>
@@ -304,6 +339,7 @@
           <strong id="filterLabel">ASCII85Decode · Blood</strong>
           <output id="decoded" aria-live="polite"></output>
           <p id="chainHint" hidden>Blood decodes the selected input as ASCII85, then inflates the resulting zlib stream. Each step allows up to 64 KiB.</p>
+          <p id="pngHint" hidden>With <code>/Predictor 12 /Columns 6</code>, each row starts with a selector. Both rows here use Up (02). Blood adds each byte to the byte above it, starting with zeros, and removes the selectors.</p>
           <p id="asciiHint">Five digits encode four bytes. Try <code>z~&gt;</code> for four zero bytes. Keep the final <code>~&gt;</code>.</p>
         </div>
         <div id="objects" hidden>
@@ -378,6 +414,7 @@
     <!--CMAP-->
     <!--WINANSI-->
     <!--XREF_STREAMS-->
+    <!--OBJECT_STREAMS-->
     <!--PAGE_TREE-->
     <!--RUNS-->
     <!--RACE-->

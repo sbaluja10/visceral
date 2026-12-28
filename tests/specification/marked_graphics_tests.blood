@@ -1,0 +1,104 @@
+namespace visceral.marked
+
+// ISO 32000-1 §8.2 Figure 9, §§8.5.4 and 14.6.1. Test each boundary
+// with room to open another mark and with a real mark available to close.
+test "marked graphics reject boundaries, gs and device colours inside a path" {
+    let scratch = Vec.filled(16, 0u8)
+    let nodes = Vec.filled<visceral.objects.Node>(3, .{})
+    for path in ["0 0 m", "0 0 m W", "0 0 m W*"] {
+        for (suffix, width) in [("/T BMC", 3u64), ("/T/N BDC", 3), ("/T<<>>BDC", 3), ("EMC", 3), ("/G gs", 2),
+                                ("0 g", 1), ("1 G", 1), ("0 0 0 rg", 2), ("1 0 0 RG", 2),
+                                ("0 1 1 0 k", 1), ("1 0 0 1 K", 1)] {
+            let prefix = "/F 9 Tf q /P BMC $path"
+            let input = "$prefix $suffix"
+            let state = State {}
+            let at = 0u64
+            while at < prefix.len() {
+                assert next(input, mut at, mut state, mut scratch, mut nodes, 2)? is .Some(_)
+            }
+            let before = state.clone()
+            let result = try next(input, mut at, mut state, mut scratch, mut nodes, 2)
+            std.test.assert_eq(input, result, .Err(.{ at: input.len() - width, reason: .Operator(.PathScope) }))
+            assert at == prefix.len() && state == before
+        }
+    }
+}
+
+test "marked graphics clip and colour before nested replacement text" {
+    let input = b"q /P BMC 0 0 40 20 re W* n 0 0 0 rg BT /F 9 Tf /Span<</ActualText(A)>>BDC 1 2 (B) \" EMC ET 1 0 0 1 K EMC Q"
+    let scratch = Vec.filled(11, 0u8)
+    let nodes = Vec.filled<visceral.objects.Node>(3, .{})
+    let state = State {}
+    let at = 0u64
+    let ops: Vec<visceral.instructions.Operator> = []
+    let ends: Vec<u64> = []
+    while true {
+        let .Some(event) = next(input, mut at, mut state, mut scratch, mut nodes, 2)? else { break }
+        ends.push(at)
+        match event {
+            .Begin { tag, properties, word } => {
+                if state.depth == 1 {
+                    assert word.start == 5 && std.bytes.eq(tag.data, "P") && properties == .None
+                } else {
+                    assert state.depth == 2 && state.text_base == 1 && word.start == 70
+                    let .Some(.Inline { actual_text: .Some(text), .. }) = properties else { assert false; break }
+                    assert std.bytes.eq(tag.data, "Span") && std.bytes.eq(text.data, "A")
+                    assert text.source == visceral.pipeline.Span { start: 65, end: 68 }
+                }
+            },
+            .End(word) => assert word.start == (if state.depth == 1 { 84u64 } else { 101u64 }),
+            .Ordinary(i) => {
+                ops.push(i.operator)
+                let args = i.group.operands
+                match i.operator {
+                    .Rectangle => assert args.len() == 4 && state.instructions.path == .Building,
+                    .ClipEvenOdd => assert state.instructions.path == .EvenOdd,
+                    .EndPath => assert state.instructions.path == .Empty,
+                    .FillRGB => assert args.len() == 3 && args[2].value == .Number(.Integer(0)),
+                    .DoubleQuote => assert state.depth == 2 && args.len() == 3 && args[2].value == .Bytes([66]),
+                    .StrokeCMYK => assert args.len() == 4 && args[3].value == .Number(.Integer(1)),
+                    _ => {},
+                }
+            },
+        }
+    }
+    let expected: Vec<visceral.instructions.Operator> = [
+        .Save, .Rectangle, .ClipEvenOdd, .EndPath, .FillRGB, .BT, .Tf, .DoubleQuote, .ET, .StrokeCMYK, .Restore,
+    ]
+    assert ops == expected
+    assert ends == [1, 8, 21, 24, 26, 35, 38, 46, 73, 83, 87, 90, 100, 104, 106]
+    assert state == State {} && at == input.len()
+    assert visceral.pipeline.decoded(input, mut scratch) is .Err(.Operator(_, .Unsupported))
+    assert visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch) ==
+        .Err(.Operator(.{ start: 5, end: 8 }, .Unsupported))
+}
+
+test "marked graphics keep signature, nesting and profile errors distinct" {
+    reject("/P BMC 0 0 m W", .Incomplete)
+    reject("0 0 m W* EMC", .Operator(.PathScope))
+    reject("/P BMC /T BMC 0 0 m /A BMC", .Operator(.PathScope))
+    reject("/P BMC 0 0 m n BT EMC", .Crossing)
+    reject("BT 0 g /P BMC /T/N BDC EMC ET", .Crossing)
+    reject("/P BMC BT /F 9 Tf 0 0 0 \"", .Operator(.Operands))
+    reject("/P BMC BT /F 9 Tf 0 0 (A) rg", .Operator(.Operands))
+    reject("/P BMC 0 0 0 2 K", .Operator(.Operands))
+    reject("/P BMC /GS1 gS", .Operator(.Unsupported))
+    reject("/P BMC /GS1 gs 0 g BT (A) Tj", .Operator(.MissingFont))
+    reject("/F 9 Tf /P BMC /GS1 gs EMC BT (A) Tj", .Operator(.MissingFont))
+
+    let scratch = Vec.filled(8, 0u8)
+    let nodes: Vec<visceral.objects.Node> = []
+    for (body, offset, error) in [("0 g", 9u64, Reason.Operator(.Unsupported)),
+                                  ("0 0 m", 11, .Operator(.Unsupported)),
+                                  ("/G gs", 10, .Operator(.Unsupported)),
+                                  ("0 0 0 rg", 11, .Syntax(.TooManyOperands))] {
+        let input = "/P BMC $body EMC"
+        let state = State { instructions: .{ profile: .TextOnly } }
+        let at = 0u64
+        assert next(input, mut at, mut state, mut scratch, mut nodes, 1)? is .Some(.Begin { .. })
+        let before = state.clone()
+        let result = try next(input, mut at, mut state, mut scratch, mut nodes, 1)
+        assert result == .Err(.{ at: offset, reason: error })
+        assert at == 6 && state == before
+    }
+}

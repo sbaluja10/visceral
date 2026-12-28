@@ -28,14 +28,18 @@ let text = visceral.extraction.extract(b"!", pieces, fonts, .{ pieces: 1, scalar
 ```
 
 Reuse the table across pages and keep the same file and index throughout.
-For inline resources the provider reloads the defining owner. For an indirect
+Each `resolve` call starts a new resource lookup. [Page text](page-text.md)
+shares one parsed font category across the names in a single extraction.
+For inline resources the provider loads the defining owner. For an indirect
 resource dictionary it starts at the resolved dictionary itself. It looks up
 only the selected name in that context. Both `/Font` and its entries may
 be direct or indirect. Aliases of a font share one ID. `fonts.info(id)`
 returns the terminal object number and generation containing the font,
-the dictionary's absolute opening offset, whether it is composite and the
+the dictionary's opening offset, whether it is composite and the
 optional terminal ToUnicode stream reference. The offset distinguishes
-several direct fonts in one object. IDs are one-based and local to the table.
+several direct fonts in one object. It addresses the original file for a
+physical owner and the decoded object stream for a [compressed owner](indexed-objects.md#compressed-members).
+IDs are one-based and local to the table.
 
 Supply the exact bytes of each complete character code to
 [extraction](specification.md#unicode-extraction). A missing or null

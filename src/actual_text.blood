@@ -1,0 +1,44 @@
+namespace visceral.page_text
+
+// ISO 32000-1:2008 D.3, Table D.2. The undefined control codes are
+// distinct from the text characters TAB, LF and CR.
+priv fn pdf_doc(code: u8) -> u32 fails { ReplacementError } {
+    if code == 9 || code == 10 || code == 13 { return code.to_u32() }
+    if code < 24 || code == 127 || code == 159 || code == 173 { fail .UndefinedByte }
+    if code < 32 {
+        let accents = [0x2d8u32, 0x2c7, 0x2c6, 0x2d9, 0x2dd, 0x2db, 0x2da, 0x2dc]
+        return accents[code.to_u64() - 24]
+    }
+    if code < 128 || code > 160 { return code.to_u32() }
+    if code == 160 { return 0x20ac }
+    let special = [0x2022u32, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x192, 0x2044,
+                   0x2039, 0x203a, 0x2212, 0x2030, 0x201e, 0x201c, 0x201d, 0x2018,
+                   0x2019, 0x201a, 0x2122, 0xfb01, 0xfb02, 0x141, 0x152, 0x160,
+                   0x178, 0x17d, 0x131, 0x142, 0x153, 0x161, 0x17e]
+    special[code.to_u64() - 128]
+}
+
+// §7.9.2.2. String escapes and hex padding were decoded by marked.next.
+// Consume exactly one initial FE FF. Never interpret a font code here.
+priv fn actual_text(bytes: [u8], mut output: Vec<u32>, cap: u64) fails { ReplacementError } {
+    let unicode = bytes.len() >= 2 && bytes[0] == 254 && bytes[1] == 255
+    if unicode && bytes.len() % 2 != 0 { fail .Utf16 }
+    let i = if unicode { 2u64 } else { 0u64 }
+    while i < bytes.len() {
+        if output.len() >= cap { fail .ScalarLimit }
+        if !unicode {
+            output.push(pdf_doc(bytes[i])?)
+            i = i + 1
+            continue
+        }
+        let high = bytes[i].to_u32() * 256 + bytes[i + 1].to_u32()
+        i = i + 2
+        if high == 0x1b { fail .LanguageEscape }
+        if high < 0xd800 || high > 0xdfff { output.push(high); continue }
+        if high >= 0xdc00 || i == bytes.len() { fail .Utf16 }
+        let low = bytes[i].to_u32() * 256 + bytes[i + 1].to_u32()
+        if low < 0xdc00 || low > 0xdfff { fail .Utf16 }
+        output.push(0x10000 + (high - 0xd800) * 1024 + (low - 0xdc00))
+        i = i + 2
+    }
+}

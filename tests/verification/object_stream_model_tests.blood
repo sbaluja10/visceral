@@ -1,0 +1,107 @@
+namespace visceral.proofs
+
+// §7.5.7. Two records, a two-digit value and one space before the
+// second value. Model positions in the body independently of its header.
+@derive(Copy, Eq, Hash, Show)
+pub enum Tail { Boolean, Alias, Extra, Open }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct MemberCase {
+    pub limit: u64 = 2,
+    pub second: u64 = 7,
+    pub offset: u64 = 3,
+    pub tail: Tail = .Boolean,
+    pub index: u64 = 0,
+    pub request: u64 = 9,
+    pub stream: u64 = 4,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum MemberSelection { Full, Duplicate, Offset, Alias, Extra, Open, Owner, Index, Identity, Twelve, True }
+
+@derive(Copy, Eq, Show)
+pub enum MemberAction { Select(MemberCase), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum MemberState { Ready, Done(MemberCase, MemberSelection) }
+
+@derive(Copy)
+pub struct ObjectStreams { ignore_identity: bool = false }
+
+priv fn member_cases(mut out: Vec<MemberAction>) {
+    for limit in [2u64, 1u64] {
+        for second in [7u64, 9u64] {
+            for offset in [3u64, 0u64, 1u64, 2u64, 8u64] {
+                for tail in [Tail.Boolean, .Alias, .Extra, .Open] {
+                    for index in 0u64..3 {
+                        for request in [9u64, 7u64] {
+                            for stream in [4u64, 5u64] {
+                                out.push(.Select(.{ limit, second, offset, tail, index, request, stream }))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl verify.Model<MemberState, MemberAction> for ObjectStreams {
+    fn init(_m: Self, mut out: Vec<MemberState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: MemberState, mut out: Vec<MemberAction>) {
+        if s == .Ready { member_cases(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: MemberState, a: MemberAction) -> Option<MemberState> {
+        let .Select(q) = a else { return .Some(s) }
+        let r: MemberSelection = if q.limit < 2 { .Full }
+            else if q.second == 9 { .Duplicate }
+            else if q.offset != 3 { .Offset }
+            else if q.tail == .Alias { .Alias }
+            else if q.tail == .Extra { .Extra }
+            else if q.tail == .Open { .Open }
+            else if q.stream != 4 { .Owner }
+            else if q.index >= 2 { .Index }
+            else if !m.ignore_identity && [9u64, q.second][q.index] != q.request { .Identity }
+            else if q.index == 0 { .Twelve } else { .True }
+        .Some(.Done(q, r))
+    }
+    fn check(_m: Self, s: MemberState, mut broken: Vec<verify.FailureId>) {
+        let .Done(q, r) = s else { return }
+        let valid = q.limit == 2 && q.second == 7 && q.offset == 3 && q.tail == .Boolean
+        obligation(valid == !(r is .Full | .Duplicate | .Offset | .Alias | .Extra | .Open),
+                   "member-layout", mut broken)
+        if valid {
+            let live = q.stream == 4
+            obligation((r == .Owner) == !live && (r == .Index) == (live && q.index == 2),
+                       "member-location", mut broken)
+            let first = live && q.index == 0 && q.request == 9
+            let second = live && q.index == 1 && q.request == 7
+            obligation((r == .Twelve) == first && (r == .True) == second &&
+                       (r == .Identity) == (live && q.index < 2 && !first && !second),
+                       "member-identity", mut broken)
+        }
+    }
+}
+
+impl verify.Temporal<MemberState, MemberAction, Goal, Law> for ObjectStreams {
+    fn holds(_m: Self, _p: Goal, s: MemberState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model object streams" {
+    provide { std.sys.Host } {
+        verify_model<ObjectStreams, MemberState, MemberAction>("object-streams", ObjectStreams {})
+        let sp = verify.spec<ObjectStreams, MemberState, MemberAction>(ObjectStreams { ignore_identity: true })
+        let bad = sp.try_explore(name: "ignore-member-id", deadlock: true, max_states: .Some(50000))
+        witness("ignore-member-id", bad.verdict)
+        verify.breaks("ignore-member-id", bad.verdict, op: .Some("member-identity"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-member-id")
+            assert steps == [MemberAction.Select(.{ request: 7 })]
+        } else { assert false }
+    }
+}

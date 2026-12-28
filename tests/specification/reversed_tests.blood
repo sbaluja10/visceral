@@ -1,0 +1,104 @@
+namespace visceral.page_text_tests
+
+// §14.8.2.3.3. Reverse codes inside each string, including separate TJ
+// elements, without reversing the two scalars emitted by code 0022.
+test "ReversedChars orders each show string independently" {
+    let reader = visceral.reader.open(visceral.page_text_cases.reversed(), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ scalars: 11, replacements: 0 })?
+    assert page.decoded.bytes.len() == 97 && page.decoded.sources[0].end == 97
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("fiAABBfiAfi", out.text.scalars, [102, 105, 65, 65, 66, 66, 102, 105, 65, 102, 105])
+    assert out.codes == [0, 33, 0, 34, 0, 35, 0, 33, 0, 34, 0, 35, 0, 33, 0, 34] && out.replacements.is_empty()
+    let records = out.text.records
+    assert records.len() == 10
+    let offsets = [2u64, 0, 6, 4, 0, 0, 10, 8, 12, 14]
+    let sources = [30u64, 30, 45, 45, 56, 59, 62, 62, 81, 81]
+    let scalars = [0u64, 2, 3, 4, 5, 5, 5, 6, 8, 9, 11]
+    for i in 0u64..records.len() {
+        let record = records[i]
+        let piece = record.piece
+        assert piece.run == (if i < 2 { 0 } else if i < 8 { 1 } else { 2 })
+        assert piece.page == 0 && piece.object == 0 && piece.font == 1
+        assert record.scalars == .{ start: scalars[i], end: scalars[i + 1] }
+        let width = if i == 4 || i == 5 { 2u64 } else { 10u64 }
+        assert piece.source == .{ start: sources[i], end: sources[i] + width }
+        if i == 4 { assert piece.item == .Adjustment(.Integer(-8)) && record.outcome == .Adjustment }
+        else if i == 5 { assert piece.item == .EmptyString && record.outcome == .EmptyString }
+        else {
+            assert piece.item == .Code(.{ start: offsets[i], end: offsets[i] + 2 }) && record.outcome == .Mapped
+        }
+    }
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Content(_))
+}
+
+test "ReversedChars uses decoded names and simple codes across quote operators" {
+    let source = "/Reversed#43hars<</MCID 7>>BDC BT /S 9 Tf ( BA) Tj /Other BMC (D\\103) ' EMC "
+    source.push("/ReversedChars BMC 1 2 <4645> \" EMC (HG) Tj ET EMC ")
+    source.push("BT /S 9 Tf /reversedChars BMC (IJ) Tj EMC /ReversedChars BMC EMC (KL) Tj ET")
+    let fonts = "/S<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, source, b""), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ marked_depth: 2 })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65, 66, 32, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76]
+    assert std.bytes.eq(out.codes, " BADCFEHGIJKL")
+    assert out.text.records[0].piece.item == .Code(.{ start: 2, end: 3 })
+    assert out.text.records[2].piece.item == .Code(.{ start: 0, end: 1 })
+    assert out.text.records[3].piece.run == 1 && out.text.records[5].piece.run == 2
+    assert out.text.records[9].piece.object == 1
+}
+
+priv fn ordered(content: [u8], limits: visceral.page_text.Limits)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(visceral.page_text_cases.reversed_file(content), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert std.bytes.eq(page.decoded.bytes, content)
+    move page.extraction
+}
+
+test "ReversedChars keeps replacement strings and single code shows in authored order" {
+    let source = "BT /F 9 Tf /ReversedChars BMC <0021> Tj /Span<</ActualText(xy)>>BDC <00210022> Tj EMC "
+    source.push("<0023> Tj <0022> Tj EMC /Span<</ActualText(pq)>>BDC /ReversedChars BMC <00220021> Tj EMC EMC ET")
+    let .Ok(out) = ordered(source, .{ scalars: 8 })? else { assert false; return }
+    assert out.text.scalars == [65, 120, 121, 66, 102, 105, 112, 113]
+    assert out.replacements.len() == 2
+    assert out.replacements[0].records == .{ start: 1, end: 3 } && out.replacements[0].scalars == .{ start: 1, end: 3 }
+    assert out.replacements[1].records == .{ start: 5, end: 7 } && out.replacements[1].scalars == .{ start: 6, end: 8 }
+    for i in [1u64, 2, 5, 6] {
+        let record = out.text.records[i]
+        assert record.outcome == .Covered && record.piece.item == .Code(.{ start: 2 * i, end: 2 * i + 2 })
+        let pos = if i < 3 { 3u64 } else { 8u64 }
+        assert record.scalars == .{ start: pos, end: pos }
+    }
+}
+
+test "ReversedChars moves misses with their codes and keeps source error indices" {
+    let begin = "BT /F 9 Tf /ReversedChars BMC"
+    let source = "$begin <0021002400220100> Tj EMC ET"
+    let .Ok(out) = ordered(source, .{ scalars: 3 })? else { assert false; return }
+    assert out.text.scalars == [102, 105, 65]
+    let records = out.text.records
+    assert records[0].outcome == .OutsideCodespace && records[0].scalars == .{ start: 0, end: 0 }
+    assert records[0].piece.item == .Code(.{ start: 6, end: 8 })
+    assert records[2].outcome == .Unmapped && records[2].scalars == .{ start: 2, end: 2 }
+    assert records[2].piece.item == .Code(.{ start: 2, end: 4 })
+    assert ordered(source, .{ scalars: 1 })? is .Err(.Extraction(e)) && e.at == 2 && e.reason == .ScalarLimit
+    let limit = visceral.page_text.Limits {}
+    limit.runs.pieces = 3
+    assert ordered(source, limit)? is .Err(.Runs(e)) && e.at == 2 && e.reason == .PieceLimit
+    assert ordered(source, .{ marked_depth: 0 })? is .Err(.Marked(e)) && e.reason == .DepthLimit
+    assert ordered("$begin [<00><21>] TJ EMC ET", .{})? is .Err(.Runs(e)) && e.at == 2 && e.reason == .OddCodeLength
+    assert ordered("$begin /G gs <0021> Tj EMC ET", .{})? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    assert ordered("$begin ET EMC", .{})? is .Err(.Marked(e)) && e.reason == .Crossing
+    assert ordered("/ReversedChars /P BDC EMC", .{})? is .Err(.ActualText(_, .NamedProperties))
+    assert ordered("/ReversedChars<</ActualText(x)>>BDC EMC", .{})? is .Err(.ActualText(_, .WrongTag))
+}
+
+test "ReversedChars keeps scalar offsets around a graphic replacement" {
+    let source = "BT /F 9 Tf /ReversedChars BMC <00220021> Tj /Span<</ActualText(hi)>>BDC EMC <00210022> Tj EMC ET"
+    let .Ok(out) = ordered(source, .{ scalars: 8 })? else { assert false; return }
+    assert out.text.scalars == [65, 102, 105, 104, 105, 102, 105, 65]
+    assert out.replacements[0].records == .{ start: 2, end: 2 } && out.replacements[0].scalars == .{ start: 3, end: 5 }
+    assert out.text.records[1].scalars == .{ start: 1, end: 3 } && out.text.records[2].scalars == .{ start: 5, end: 7 }
+    assert ordered(source, .{ scalars: 4 })? is .Err(.ActualText(_, .ScalarLimit))
+    assert ordered(source, .{ scalars: 6 })? is .Err(.Extraction(e)) && e.at == 3 && e.reason == .ScalarLimit
+}

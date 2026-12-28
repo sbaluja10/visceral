@@ -1,6 +1,6 @@
-# Loading a classic PDF
+# Loading a PDF
 
-[Blood loader](../src/document.blood) · ISO 32000-1 §§7.5.2–7.5.6
+[Blood loader](../src/document.blood) · ISO 32000-1 §§7.5.2–7.5.8
 
 Pass the original file bytes and a [byte reader](specification.md#dictionaries-and-references)
 to `visceral.document.load`. A successful call returns a complete index, including object zero
@@ -8,11 +8,11 @@ and free entries. Positions count from byte zero. No partial index escapes on fa
 
 ```blood
 let doc = visceral.document.load(file, reader, .{ entries: 100000, revisions: 32 })?
-let catalog = visceral.resolver.Index.lookup(doc.index, doc.root.object)?
+let catalog = visceral.resolver.load(file, doc.index, doc.root, .{})?
 ```
 
 `root` is a checked `visceral.resolver.Reference`. Pass `doc.index` and that reference to
-[the resolver](specification.md#indirect-objects) with a body reader to load the catalog.
+[the indexed loader](indexed-objects.md) to read either a physical or compressed catalog.
 `header_minor` is the digit in the first line. A catalog may override the effective version.
 `size` counts current entries, `revisions` includes the initial file and `trailer_end`
 points just past the newest trailer’s closing `>>`.
@@ -30,10 +30,10 @@ points just past the newest trailer’s closing `>>`.
    an indirect reference conflicts with the integer type and the direct offsets used in the
    incremental examples. This reader accepts the direct byte offset. A backward step prevents
    cycles. Check the old trailer’s own `startxref`, address and `%%EOF` before newer body bytes.
-4. The initial section has one subsection starting at zero. Each update covers every added number
+4. The initial classic section has one subsection starting at zero. Each update covers every added number
    and may omit unchanged rows. With distinct numbers already checked, counting rows in the new
    interval proves coverage without walking a claimed size. Shrinkage, a row equal to `/Size`
-   and free links outside the range fail. Numbers greater than `/Size` are ignored per Table 15.
+   and free links outside the range fail in classic sections. Numbers greater than `/Size` are ignored per Table 15.
 5. Keep the first row seen for each number, even a free row. Check every revision’s root against
    its own live generation. Check the object number, generation and `obj` keyword at each in-use
    address with `visceral.resolver.header_end`. Deleting a live object increments its generation.
@@ -55,8 +55,111 @@ full free-list auditing, payload boundaries and catalog semantics are outside th
 A matching header embedded in stream data can require body parsing to disambiguate.
 The loader does not scan every payload for binary bytes or verify the binary comment convention.
 A non-null `/Encrypt` fails with `UnsupportedEncrypted`, a non-null `/XRefStm` with
-`UnsupportedHybrid`, and an indirect `/Type /XRef` dictionary followed by a stream opener
-with `UnsupportedStream`. Stream rows and encrypted content require separate support.
+`UnsupportedHybrid`. Encrypted content requires separate support.
+
+## Cross-reference streams
+
+For PDF 1.5 through 1.7 the [stream loader](../src/document_stream.blood) accepts an
+indirect `/Type /XRef` object at the exact `startxref` offset. Each such section must
+index its own header with the same number, generation and byte address. The stream
+itself cannot serve as the catalog. `trailer_end` still points just after the
+dictionary. The loader checks `endstream`, `endobj` and the matching footer
+separately, including in every older revision.
+
+Object zero normally requires generation 65,535 (§7.5.4). To accept the
+[compact free head](xref-streams.md#compact-object-zero), pass
+`.{ allow_compact_object_zero: true }` to `document.load` or set the
+[nested option on open](file-reader.md#compact-object-zero). This selects
+`read_with_compact_object_zero` after bounded decoding in every stream revision.
+An invalid head returns `Malformed`. The loader never retries a failed strict read.
+
+Ordinary objects can precede or follow the stream (§7.5.8.1). For the latter,
+walk from the closing `endobj` to the footer in physical order. Each object must
+start at an indexed address and consume one complete wrapper. Use the
+[indexed loader](indexed-objects.md) with the same node and decoded dictionary
+byte limits and one hop. This requires direct lengths for these intervening
+streams. An indirect length returns `UnsupportedStream`. This extra check keeps
+a stale footer, unindexed object or header inside the payload from being skipped.
+
+- Require direct `/Length`, `/Type`, `/Size`, `/W`, optional `/Index` and optional
+  `/Prev`. Keep `/Root` indirect. Use the [filter reader](specification.md#filter-chains)
+  with at most one direct filter and direct parameters. Unfiltered, Flate and ASCII85
+  use the same [row reader](xref-streams.md). Never search for a marker inside a payload.
+- `encoded` and `decoded` default to 32 MiB each, in aggregate across all revisions.
+  The remaining row count and validated width also cap the decoder. Charge even the
+  [ignored suffix at or beyond Size](xref-streams.md#entries-beyond-the-declared-size).
+  Allocate row storage from the resulting byte count and width. Disjoint ranges and
+  the shared coverage check require every new number in the effective index.
+- Follow stream-only histories under the same backward, generation, address and
+  root rules as classic tables. Mixed histories and hybrid trailers return
+  `UnsupportedHybrid`. Earlier versions, external payloads, empty encoded streams,
+  unsupported filters and unknown row kinds return `UnsupportedStream` even in history.
+- A type 2 row is a live generation-zero entry. Merge it by object number before
+  [looking up a member](indexed-objects.md#compressed-members). Discovery checks
+  the owner number against the section size. Loading the object checks the current
+  owner, stream dictionary, payload and member identity. An unrequested object
+  stream can remain unread.
+
+### Reusing object numbers
+
+ISO 32000-1 §7.5.7, printed page 47, requires generation zero for both the
+member and its object stream. A number taken from the free list can only
+be reused for an ordinary uncompressed object. Generation zero alone does
+not establish that a number is fresh.
+
+The backward merge remembers both numbers of every type 2 row that can
+have earlier history. At an older free-to-live transition either number
+causes `Identity`, even if intervening revisions omitted the row or replaced
+a live value. A later deletion does not invalidate an earlier legal use.
+Live replacements and ordinary reuse still follow the generation rules.
+This check applies with either object-zero policy. The set grows with the
+rows read and requires no additional stream decoding or lookups in the file.
+
+A type 1 entry alone cannot identify a stream's type. The winning physical
+entry carries `reused` when an earlier free row proves reuse. If a direct
+[body read](indexed-objects.md#compressed-members) identifies an `/ObjStm`
+that was reused or has nonzero generation, it fails with `Resolve(.InvalidEntry)`
+even without a current type 2 row. Unreferenced payloads remain lazy.
+
+[hello-reuse.pdf](../fixtures/synthetic/hello-reuse.pdf) preserves the first
+441 bytes of the redistributable greeting. The two new revisions, generated
+[histories](../fixtures/synthetic/reuse.blood) and their tests are original
+synthetic examples redistributable with Visceral. The first stream at 477
+lists live objects 7 and 8 and free object 9. The update at 759 replaces
+7 with an object stream and 8 with its catalog at slot zero. It reuses 9
+for the ordinary integer `/Length` 33. File [690,723) holds the owner
+payload, decoded [4,33) holds the catalog and page content stays at
+[379,423). The row for 8 at [862,867) is `02 0007 0000`.
+
+The [negative tests](../tests/specification/reuse_tests.blood) change only
+the first revision, replacing 7 or 8 with a comment and linking its free
+row from object zero to 9. [Strict pypdf](../tests/differential/reference.py)
+6.21.4 still returns the greeting from both files. Blood rejects them under
+§7.5.7 before any page or partial index escapes.
+
+### One complete file
+
+[hello-xref.pdf](../fixtures/synthetic/hello-xref.pdf) reuses bytes 0–440 of the
+redistributable greeting. Its original synthetic suffix is redistributable with Visceral.
+Object 6 starts at 441, the dictionary ends at 529 and zlib bytes [537, 572) expand
+to seven five-byte rows with `/W [1 2 2]`.
+
+```text
+000000ffff 01000f0000 0100400000 0100790000 0100fa0000 01015b0000 0101b90000
+```
+
+After free object zero, generation-zero objects 1–6 start at 15, 64, 121, 250,
+347 and 441. The [Blood test](../tests/specification/document_stream_tests.blood)
+and [strict pypdf check](../tests/differential/reference.py) find catalog `1 0 R`,
+page 3 and the original 44 content bytes. The [whole-file workload](../benchmarks/documents/)
+also walks the page tree and checks all five instructions. The in-memory updates,
+[generated files](../tests/fuzz/document_stream_tests.blood) and focused benchmark
+are original synthetic examples under the same redistribution terms.
+
+A second in-memory layout puts the raw rows at [90, 125) in a 588-byte file.
+Object 6 begins at 15, the dictionary ends at 82 and objects 1–5 follow at
+143, 192, 249, 378 and 475. Both readers recover the original page. The Blood
+test also appends a revision inheriting the forward catalog.
 
 ## Three revisions
 

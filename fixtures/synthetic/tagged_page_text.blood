@@ -1,0 +1,13 @@
+namespace visceral.page_text_cases
+
+// Original in-memory examples, freely redistributable. One two-byte code
+// maps to A, the adjacent code has no entry in the declared codespace.
+pub fn identity(content: [u8]) -> Vec<u8> {
+    let fonts = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let cmap = "begincmap 1 begincodespacerange <0000><00ff> endcodespacerange 1 beginbfchar <0021><0041> endbfchar endcmap"
+    build(fonts, content, cmap)
+}
+
+pub fn tagged() -> Vec<u8> {
+    identity("BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET")
+}

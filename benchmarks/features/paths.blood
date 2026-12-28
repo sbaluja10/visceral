@@ -1,0 +1,62 @@
+namespace visceral.benchmarks
+
+// Five operator bytes. Typed input is prepared before timing.
+pub fn bench_paths(mut b: std.perf.Bencher) -> u64 {
+    let source = b"0 -.5 40 20 re W* n"
+    let tokens: Vec<visceral.instructions.Token> = [
+        .{ kind: .Number, start: 0, end: 1 }, .{ kind: .Number, start: 2, end: 5 },
+        .{ kind: .Number, start: 6, end: 8 }, .{ kind: .Number, start: 9, end: 11 },
+        .{ kind: .Word, start: 12, end: 14 }, .{ kind: .Word, start: 15, end: 17 },
+        .{ kind: .Word, start: 18, end: 19 },
+    ]
+    let ops = [visceral.instructions.Operator.Rectangle, .ClipEvenOdd, .EndPath]
+    let paths = [visceral.instructions.Path.Building, .EvenOdd, .Empty]
+    b.set_bytes_per_iter(5)
+    let total = 0u64
+    while b.step() {
+        let state = visceral.instructions.State {}
+        let count = 0u64
+        let sum = 0u64
+        for i in 0u64..tokens.len() {
+            let result = try visceral.instructions.step(mut state, source, tokens[i.black_box()])
+            assert result.is_ok()
+            if result is .Ok(.Some(command)) {
+                assert command.operator == ops[count] && state.path == paths[count]
+                sum = sum + command.word.end
+                if command.operands is .Four(x, y, w, h) {
+                    sum = sum + x.start + 2 * y.start + 3 * w.start + 4 * h.start
+                }
+                count = count + 1
+            }
+        }
+        assert count == 3 && sum == 108 && visceral.instructions.complete(state)
+        total = total.wrapping_add(sum)
+    }
+    total
+}
+
+// Include tokenization, numeric validation, owned operands and decoded EOF.
+pub fn bench_pipeline_paths(mut b: std.perf.Bencher) -> u64 {
+    let input = b"q 0 -.5 40 20 re W* n BT /F 8 Tf (n) Tj ET Q"
+    let ops = [visceral.instructions.Operator.Save, .Rectangle, .ClipEvenOdd, .EndPath,
+               .BT, .Tf, .Tj, .ET, .Restore]
+    let scratch = [0u8]
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let result = visceral.pipeline.decoded_with_profile(input[0u64.black_box()..], .Extended, mut scratch)
+        let .Ok(commands) = result else { assert false; break }
+        assert commands.len() == ops.len()
+        let sum = 0u64
+        for i in 0u64..commands.len() {
+            assert commands[i].operator == ops[i]
+            let g = commands[i].group
+            sum = sum + g.word.start + g.word.end
+            for a in g.operands { sum = sum + a.source.start + a.source.end }
+        }
+        let .Bytes(text) = commands[6].group.operands[0].value else { assert false; break }
+        assert sum == 697 && text.len() == 1 && text[0] == 110
+        total = total.wrapping_add(sum)
+    }
+    total
+}

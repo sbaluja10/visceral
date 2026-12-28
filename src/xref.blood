@@ -4,7 +4,7 @@ namespace visceral.xref
 pub enum Error { Malformed, Limit, UnsupportedStream, UnsupportedHybrid }
 
 @derive(Copy, Eq, Show)
-pub enum Target { Free { next: u64 }, InUse { offset: u64 } }
+pub enum Target { Free { next: u64 }, InUse { offset: u64 }, Compressed { stream: u64, index: u64 } }
 
 @derive(Copy, Eq, Show)
 pub struct Entry {

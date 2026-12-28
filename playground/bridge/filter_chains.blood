@@ -3,9 +3,13 @@ namespace visceral.playground
 // The lesson fixes the dictionary and exposes a prefix only on success.
 // The full native result is independently capped at 64 KiB.
 @export("filter_chain")
-pub fn filter_chain(input: [u8], mut preview: [u8]) -> i32 {
+pub fn filter_chain(input: [u8], mut preview: [u8], png: i32) -> i32 {
     if input.len() > 16384 { return -1 }
-    let dictionary = b"<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 1>>]>>"
+    let dictionary = if png == 1 {
+        "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 12 /Columns 6>>]>>"
+    } else {
+        "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 1>>]>>"
+    }
     let nodes = Vec.filled<visceral.objects.Node>(16, .{})
     let bytes = Vec.filled<u8>(64, 0)
     let at = 0u64
