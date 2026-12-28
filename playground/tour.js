@@ -286,7 +286,7 @@ function showExtraction(rows) {
   const source = new TextDecoder("ascii").decode(decode(samples.fontStream));
   const buttons = $("fontPieces");
   let result = "";
-  for (let i = 0; i < rows.length; i += 6) {
+  for (let i = 0; i < rows.length; i += 7) {
     const [start, end, font, size] = rows.slice(i, i + 4);
     const values = Array.from(rows.slice(i + 4, i + 4 + size));
     const text = String.fromCodePoint(...values);
@@ -299,7 +299,8 @@ function showExtraction(rows) {
       const points = values.map(n => "U+" + n.toString(16).toUpperCase().padStart(4, "0"));
       const label = size ? (font === 1 ? "/East" : "/West") + " · " + points.join(" ")
                          : "Position adjustment · no text";
-      $("fontDetail").textContent = label + " · Bytes [" + start + ", " + end + ")";
+      const objects = size ? ` · Font ${font} 0 R → ToUnicode ${rows[i + 6]} 0 R` : "";
+      $("fontDetail").textContent = label + objects + " · Bytes [" + start + ", " + end + ")";
     };
     buttons.append(button);
   }

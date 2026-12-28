@@ -1,0 +1,126 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct SelectionDomain {}
+
+impl verify.Model<Ready, SelectAction> for SelectionDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<SelectAction>) { selections(mut out) }
+    fn step(_m: Self, s: Ready, a: SelectAction) -> Option<Ready> {
+        if a is .Read(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<SelectAction> for SelectionDomain {
+    fn action_name(_m: Self, _a: SelectAction) -> str { "read-page" }
+}
+
+priv fn read_selection(c: Selection, lose_source: bool) -> Option<Selected> {
+    let kids = if c.blank_first { "4 0 R 3 0 R" } else { "3 0 R 4 0 R" }
+    let contents = match c.layout {
+        .Single | .External | .IndirectFile | .NullFile | .MissingFile => "5 0 R",
+        .Pair => "[5 0 R 6 0 R]",
+        .Reverse => "[6 0 R 5 0 R]",
+        .Repeat => "[5 0 R 5 0 R]",
+    }
+    let fields = if c.layout == .External { "/F(elsewhere)" } else { "" }
+    let file = match c.layout {
+        .IndirectFile => visceral.reader_cases.file_entry(kids, "/F 6 0 R", "(external.pdf)"),
+        .NullFile => visceral.reader_cases.file_entry(kids, "/F 6 0 R", "null"),
+        .MissingFile => visceral.reader_cases.file_entry(kids, "/F 99 0 R", "12"),
+        _ => visceral.reader_cases.build(kids, contents, b"A", b"B", fields),
+    }
+    let .Ok(reader) = try visceral.reader.open(move file.bytes, .{}) else { return .None }
+    let pages = reader.pages()
+    if pages.len() != 2 || pages[0].id.number != (if c.blank_first { 4u64 } else { 3u64 }) ||
+       pages[1].id.number != (if c.blank_first { 3u64 } else { 4u64 }) { return .None }
+    let decoded = try reader.contents(c.index, .{ filters: .{ filters: 0, intermediate: 0, output: c.capacity } })
+    if decoded is .Err(error) {
+        return match error {
+            .PageIndex => .Some(.Outside),
+            .External(id) if id.number == 5 => .Some(.External),
+            .Decode(_, .OutputLimit) => .Some(.Limit),
+            _ => .None,
+        }
+    }
+    let .Ok(page) = decoded else { return .None }
+    if lose_source { page.sources.clear() }
+    if page.sources.len() != page.bytes.len() { return .None }
+    for i in 0u64..page.sources.len() {
+        let a = page.bytes[i] == 'A'
+        let start = if a { file.first } else { file.second }
+        let number = if a { 5u64 } else { 6u64 }
+        if page.sources[i] != .{ id: .{ number }, start: i, end: i + 1,
+                                 encoded: .{ start, end: start + 1, next: start + 11 } } { return .None }
+    }
+    if page.bytes.is_empty() { return .Some(.Blank) }
+    if std.bytes.eq(page.bytes, b"A") { return .Some(.A) }
+    if std.bytes.eq(page.bytes, b"AB") { return .Some(.AB) }
+    if std.bytes.eq(page.bytes, b"BA") { return .Some(.BA) }
+    if std.bytes.eq(page.bytes, b"AA") { return .Some(.AA) }
+    .None
+}
+
+@derive(Copy)
+pub struct FileReader { pub output: Option<Selected> = .None, pub lose_source: bool = false, pub ignore_file: bool = false }
+
+impl verify.Sut<Ready, SelectAction> for FileReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { .{} }
+    fn apply(mut sut: Self, action: SelectAction) fails { verify.Refused } {
+        let .Read(c) = action else { fail verify.Refused {} }
+        sut.output = read_selection(c, sut.lose_source)
+        if sut.ignore_file && c.layout == .IndirectFile && sut.output == .Some(.External) {
+            sut.output = .Some(.A)
+        }
+    }
+}
+
+impl verify.Snapshot<Ready> for FileReader {
+    fn save(_sut: Self) -> Ready { .{} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_page(_s: Ready, a: SelectAction, sut: FileReader) -> bool {
+    let .Read(c) = a else { return false }
+    sut.output == .Some(selected(c, false))
+}
+
+@tag("verification")
+test "refinement file reader" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let spec = verify.spec<SelectionDomain, Ready, SelectAction>(SelectionDomain {})
+        let graph = spec.try_explore(name: "file-reader", deadlock: true)
+        graph.verdict.assert_proved()
+        assert graph.space.is_exhausted()
+        let sut = FileReader {}
+        let proof = spec.try_refine_out(graph.space, mut sut, .{ name: "file-reader" },
+                                        { state: Ready => state }, matches_page)
+        witness("file-reader", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 144
+            std.sys.Stdio.eprintln("REFINEMENT file-reader states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let unsafe_reader = FileReader { ignore_file: true }
+        let fault = spec.try_refine_out(graph.space, mut unsafe_reader, .{ name: "ignore-external-file" },
+                                        { state: Ready => state }, matches_page)
+        witness("ignore-external-file", fault)
+        verify.breaks("ignore-external-file", fault, op: .Some("read-page"), kind: .Some(.ConformOutput)).assert_caught()
+        if fault is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-external-file")
+            assert steps == [SelectAction.Read(.{ layout: .IndirectFile })] && stutters.len() == 0
+        } else { assert false }
+        let mutant = FileReader { lose_source: true }
+        let bad = spec.try_refine_out(graph.space, mut mutant, .{ name: "drop-page-source" },
+                                      { state: Ready => state }, matches_page)
+        witness("drop-page-source", bad)
+        verify.breaks("drop-page-source", bad, op: .Some("read-page"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-page-source")
+            assert steps == [SelectAction.Read(.{ capacity: 1 })] && stutters.len() == 0
+        } else { assert false }
+    }
+}

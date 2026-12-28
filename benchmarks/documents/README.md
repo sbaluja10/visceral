@@ -44,7 +44,7 @@ workload oracles without the optional native dependencies.
 
 The only inputs are original, redistributable synthetic PDF 1.7 documents.
 [Workloads](workloads.py) pins whole-file digests. The existing [greeting pair](../../fixtures/synthetic/)
-has one page with five operations showing one string. The generated ledger pair has 24 pages
+has one page with five operations showing one string. A third greeting, `hello-blank-line`, adds an LF at byte 570 before the uncompressed file’s trailer. The generated ledger pair has 24 pages
 with 120 operations and 24 text objects each (2,880 operations, 576 objects). Its two branches
 order pages opposite to physical object order. Each page has distinct geometry, inherited
 resources and two content streams with comments, escaped names and alternating literal and

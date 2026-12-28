@@ -76,12 +76,26 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on four in-memory synthetic PDFs.
+checks opening, page geometry and source operations on five in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
 
 ## Workloads
+
+[`bench_page_text`](features/page_text.blood) measures a complete in-memory file
+through selected-page Unicode. It copies and opens the two-page PDF, decodes
+the first page, resolves two inline fonts and switches back to the embedded
+map. It checks six scalars, seven records, an out-of-codespace result, the font
+count and one source stream. Throughput counts each encoded file byte once.
+The document harness's operations stage has a separate contract without mapping.
+
+[`bench_file_reader`](features/reader.blood) counts all encoded file bytes once.
+It copies an in-memory two-page PDF, opens the classic index, checks both page IDs
+in document order and decodes the second page. The array contains a Flate greeting
+with indirect length and a plain newline. Each iteration checks the 45 output bytes
+and source offsets. The whole-document pages and operations stages use the same
+[reader](../docs/file-reader.md). Their geometry and operator restrictions stay in the adapter.
 
 The [byte benchmarks](features/byte_class.blood) time each predicate separately over bytes 0 through 255 in order. One iteration checks 256 inputs. `black_box` keeps the inputs opaque to the compiler. The timed work includes the loop and a check of the hit count.
 
@@ -138,6 +152,8 @@ Each iteration checks the end, output counts, reference, subtree boundary and bo
 storage. Throughput counts each input byte once. Run `blood --frozen bench -k bench_objects`.
 It uses unescaped names and excludes object resolution.
 
+[`bench_xref_gap`](features/xref_gap.blood) reads the 70-byte suffix from `xref` through the final LF of a one-row example with a blank line before `trailer`. It checks the row, dictionary and footer positions and supplies the dictionary extent.
+
 [`bench_xref`](features/xref.blood) reads a synthetic three-subsection suffix with reordered numbers, a live address and two free links. Each iteration counts the 118 bytes from `xref` through the final LF, including the supplied trailer span. It checks footer discovery, table parsing, the dictionary handoff, row data and source positions. The benchmark supplies the dictionary end and hybrid flag. It excludes dictionary parsing, revision merging and dereferencing.
 
 The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.
@@ -190,6 +206,25 @@ Setup, object parsing, file access, decoding and whole-document work are exclude
 validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
 checks the counts and two destinations. Throughput counts decoded payload bytes.
 Dictionary parsing, decompression, revision merging and object lookup are excluded.
+
+[`bench_text_runs`](features/runs.blood) assembles the six typed instructions in
+[`simple-runs`](../docs/text-runs.md#example) with two supplied font bindings. Each iteration
+checks the pool, object and run counts, adjustment, empty string and font switch.
+Throughput counts four decoded string bytes. Tokenization and Unicode mapping are excluded.
+The document harness stops at source operations and has no equivalent run stage.
+
+[`bench_winansi`](features/winansi.blood) queries one bound Type 1 font for all 256
+single-byte codes in order. Timing includes FontMap dispatch, scalar vectors, undefined-code
+checks and a checksum of the 224 destinations. Throughput counts 256 input bytes.
+Font binding, string decoding and run assembly are outside the loop.
+
+The [page font benchmarks](features/page_fonts.blood) start with the same resident index and
+inherited resource descriptor. `bench_page_font` loads the owner, category, font and 78-byte
+Flate stream into a fresh provider and checks `21` → `fi`. Throughput counts 105 decoded CMap
+bytes. `bench_page_font_pipeline` includes that binding plus page content loading, tokenization,
+instruction validation and one-code extraction. It counts the 25 decoded content bytes.
+Neither measures document opening or page traversal. The native document harness's operations
+contract ends before Unicode mapping.
 
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes

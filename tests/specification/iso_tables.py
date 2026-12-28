@@ -75,13 +75,18 @@ def classifiers():
 
 
 if __name__ == "__main__":
+    import winansi
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("check", choices=("standard", "classifiers"))
     if parser.parse_args().check == "standard":
         logging.getLogger("pypdf").setLevel(logging.ERROR)  # Optional CFF glyph warnings.
-        actual = published_tables(standard())
+        pdf = standard()
+        winansi.published(pdf)
+        actual = published_tables(pdf)
         if actual != TABLES:
             raise ValueError(f"Published ISO tables differ from reviewed data. Extracted {actual}")
         print("ISO 32000-1 §7.2.2 tables 1–2 matched the published standard")
     else:
         classifiers()
+        winansi.check_blood(blood)

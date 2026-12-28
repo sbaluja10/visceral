@@ -1,0 +1,92 @@
+namespace visceral.proofs
+
+// §§7.8.3, 9.10.2–3. Two contexts both select /F. The first maps 41
+// to Z. A local decoded-byte budget may run out after the first map.
+@derive(Copy, Eq, Hash, Show)
+pub enum SecondFont { Hit, Miss, Outside, Bare, Cycle, Stale, Ordinary, Absent, Null }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct FontCase {
+    pub second: SecondFont = .Hit,
+    pub resources: bool = false,
+    pub category: bool = false,
+    pub direct: bool = false,
+    pub exhausted: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub enum FontAction { Select(FontCase), Idle }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum FontAnswer { Scalar(u32), Miss, Outside, Bare, Cycle, Stale, WrongType, Absent, Limit }
+
+@derive(Copy, Eq, Hash)
+pub enum FontState { Ready, Done(FontCase, FontAnswer) }
+
+@derive(Copy)
+pub struct PageFonts { by_name: bool = false }
+
+priv fn font_cases(mut out: Vec<FontAction>) {
+    for second in [SecondFont.Hit, .Miss, .Outside, .Bare, .Cycle, .Stale, .Ordinary, .Absent, .Null] {
+        for mask in 0u64..16 {
+            out.push(.Select(.{ second, resources: mask & 1 != 0, category: mask & 2 != 0,
+                                direct: mask & 4 != 0, exhausted: mask & 8 != 0 }))
+        }
+    }
+}
+
+priv fn select_font(model: PageFonts, q: FontCase) -> FontAnswer {
+    if model.by_name { return .Scalar(90) }
+    match q.second {
+        .Bare => .Bare, .Cycle => .Cycle, .Stale => .Stale, .Ordinary => .WrongType,
+        .Absent | .Null => .Absent,
+        .Hit => if q.exhausted { .Limit } else { .Scalar(66) },
+        .Miss => if q.exhausted { .Limit } else { .Miss },
+        .Outside => if q.exhausted { .Limit } else { .Outside },
+    }
+}
+
+impl verify.Model<FontState, FontAction> for PageFonts {
+    fn init(_m: Self, mut out: Vec<FontState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: FontState, mut out: Vec<FontAction>) {
+        if s == .Ready { font_cases(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: FontState, a: FontAction) -> Option<FontState> {
+        if a is .Select(q) { return .Some(.Done(q, select_font(m, q))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: FontState, mut broken: Vec<verify.FailureId>) {
+        let .Done(q, r) = s else { return }
+        let stream = q.second is .Hit | .Miss | .Outside
+        obligation((r == .Limit) == (stream && q.exhausted), "font-map-budget", mut broken)
+        obligation((r == .Bare) == (q.second == .Bare) && (r == .Cycle) == (q.second == .Cycle) &&
+                   (r == .Stale) == (q.second == .Stale) && (r == .WrongType) == (q.second == .Ordinary) &&
+                   (r == .Absent) == (q.second is .Absent | .Null), "font-target", mut broken)
+        obligation((r == .Scalar(66)) == (q.second == .Hit && !q.exhausted) &&
+                   (r == .Outside) == (q.second == .Outside && !q.exhausted) &&
+                   (r == .Miss) == (q.second == .Miss && !q.exhausted), "font-context", mut broken)
+    }
+}
+
+impl verify.Temporal<FontState, FontAction, Goal, Law> for PageFonts {
+    fn holds(_m: Self, _p: Goal, s: FontState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model page fonts" {
+    provide { std.sys.Host } {
+        verify_model<PageFonts, FontState, FontAction>("page-fonts", PageFonts {})
+        let sp = verify.spec<PageFonts, FontState, FontAction>(PageFonts { by_name: true })
+        let bad = sp.try_explore(name: "cache-by-name", deadlock: true, max_states: .Some(50000))
+        witness("cache-by-name", bad.verdict)
+        verify.breaks("cache-by-name", bad.verdict, op: .Some("font-context"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("cache-by-name")
+            assert steps == [FontAction.Select(.{})]
+        } else { assert false }
+    }
+}
