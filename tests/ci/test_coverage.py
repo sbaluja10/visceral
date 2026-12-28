@@ -64,6 +64,7 @@ class Coverage(unittest.TestCase):
                            ("extra", "private data"), ("partial", None),
                            ("pages", {"font_metadata": 11585, "cmap_range": 104676}),
                            ("first", {"unmapped": 11586}), ("first", {"page_tree": 11586}),
+                           ("partial", dict(documents=0, nonempty_pages=1, after_error=0, one_failed_page=0)),
                            ("partial", dict(documents=1, nonempty_pages=1, after_error=2, one_failed_page=0))):
             data = sample("a" * 40)
             data["failures"][field] = bad
@@ -117,8 +118,13 @@ class Coverage(unittest.TestCase):
                         "commit", "--allow-empty", "-qm", title)
                 git("push", "-q", "origin", "main")
                 first, second = git("rev-parse", "HEAD^"), git("rev-parse", "HEAD")
+                legacy = sample(first)
+                legacy.pop("failures")
+                with self.assertRaises(ValueError):
+                    publish.publish(legacy)
                 for rev in (first, second, first, second):
                     publish.publish(sample(rev))
+                    publish.publish(dict(legacy, revision=rev))
                 self.assertEqual(git("rev-list", "--count", "origin/pdf-coverage"), "2")
                 self.assertEqual(git("rev-parse", "origin/main"), second)
                 self.assertEqual(json.loads(git("show", "origin/pdf-coverage:summary.json"))["revision"], second)

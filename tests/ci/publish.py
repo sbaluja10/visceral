@@ -52,6 +52,7 @@ def validate(report, *, historical=False):
             or any(type(v) is not int or v < 0 for v in partial.values())
             or not partial["one_failed_page"] <= partial["documents"] <= report["documents"]["failed"] - report["documents"]["unopened"]
             or not partial["after_error"] <= partial["nonempty_pages"] <= report["pages"]["nonempty"]
+            or (partial["nonempty_pages"] and not partial["documents"])
             or partial["documents"] > partial["nonempty_pages"]):
         raise ValueError("Invalid partial progress")
 
@@ -112,7 +113,9 @@ def git(*args, data=None):
 
 
 def publish(report):
-    validate(report)
+    # Older revisions have no diagnostic fields. Only allow them through
+    # the ancestry checks, so a redundant retry can finish without writing.
+    validate(report, historical=True)
     sha = report["revision"]
     git("merge-base", "--is-ancestor", sha, "origin/main")
     ref = git("ls-remote", "--heads", "origin", BRANCH)
@@ -131,6 +134,7 @@ def publish(report):
             return
         git("merge-base", "--is-ancestor", previous["revision"], sha)
         parents = ["-p", parent]
+    # report_md fully validates the incoming report before any Git writes.
     docs, pages = report["documents"], report["pages"]
     files = {"README.md": report_md(report, previous),
              "summary.json": json.dumps(report, indent=2) + "\n",
