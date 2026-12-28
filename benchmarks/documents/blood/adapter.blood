@@ -1,0 +1,143 @@
+namespace visceral.benchmark
+
+// Benchmark ABI only. Each call owns its index and all decoded data.
+@export("document_init_v1")
+pub fn init() -> u32 { 7 } // OPEN | PAGES | OPERATIONS
+
+@export("document_drop_v1")
+pub fn drop() {}
+
+@derive(Copy)
+priv enum Error { Invalid }
+
+priv struct Source {
+    file: Vec<u8>,
+    doc: visceral.document.Document,
+}
+
+impl visceral.pages.Lookup for Source {
+    fn lookup(mut source: Self, id: visceral.resolver.Reference)
+            -> Option<visceral.pages.Object> fails { visceral.pages.Error } {
+        match try visceral.resolver.load(source.file, source.doc.index, id, .{}) {
+            .Err(_) => fail .Malformed,
+            .Ok(.Null(_)) => .None,
+            .Ok(.Found { id: key, value, .. }) => .Some(visceral.pages.Object {
+                id: key, nodes: move value.nodes, bytes: move value.bytes, stream: value.stream.is_some(),
+            }),
+        }
+    }
+}
+
+priv fn dictionary(file: [u8], doc: visceral.document.Document, id: visceral.resolver.Reference, role: [u8])
+        -> visceral.resolver.Loaded fails { Error } {
+    let result = try visceral.resolver.load(file, doc.index, id, .{})
+    let .Ok(.Found { value, .. }) = result else { fail .Invalid }
+    if value.stream.is_some() { fail .Invalid }
+    let .Some(i) = visceral.objects.lookup(value.nodes, value.bytes, 0, b"Type") else { fail .Invalid }
+    let .Bytes(.Name, span) = value.nodes[i].value else { fail .Invalid }
+    if !std.bytes.eq(value.bytes[span.start..span.end], role) { fail .Invalid }
+    move value
+}
+
+// OPEN reads the declared count. PAGES and OPERATIONS walk the actual tree.
+priv fn count(file: [u8], doc: visceral.document.Document) -> u32 fails { Error } {
+    let catalog = dictionary(file, doc, doc.root, b"Catalog")?
+    let .Some(p) = visceral.objects.lookup(catalog.nodes, catalog.bytes, 0, b"Pages") else { fail .Invalid }
+    let .Reference { object, generation } = catalog.nodes[p].value else { fail .Invalid }
+    if object <= 0 { fail .Invalid }
+    let pages = dictionary(file, doc, .{ object: object.to_u64(), generation: generation.to_u64() }, b"Pages")?
+    let .Some(i) = visceral.objects.lookup(pages.nodes, pages.bytes, 0, b"Count") else { fail .Invalid }
+    let .Number(n) = pages.nodes[i].value else { fail .Invalid }
+    number(n)?
+}
+
+priv fn append_stream(source: Source, id: visceral.pages.Ref, mut page: Vec<u8>) fails { Error } {
+    let result = try visceral.resolver.load(source.file, source.doc.index, id.reference(), .{})
+    let .Ok(.Found { value, .. }) = result else { fail .Invalid }
+    let .Some(span) = value.stream else { fail .Invalid }
+    if visceral.objects.lookup(value.nodes, value.bytes, 0, b"F").is_some() { fail .Invalid }
+    let filter = visceral.objects.lookup(value.nodes, value.bytes, 0, b"Filter")
+    let parms = visceral.objects.lookup(value.nodes, value.bytes, 0, b"DecodeParms")
+    let decoded = try visceral.filters.decode(source.file[span.start..span.end], value.nodes, value.bytes,
+        filter, parms, .{ filters: 1, intermediate: 0, output: 1048576 - page.len() })
+    let .Ok(data) = decoded else { fail .Invalid }
+    page.push_bytes(data)
+}
+
+priv fn put(mut output: [u32], mut used: u64, word: u32) fails { Error } {
+    if used >= output.len() { fail .Invalid }
+    output[used] = word
+    used = used + 1
+}
+
+priv fn number(n: visceral.numbers.Number) -> u32 fails { Error } {
+    let .Integer(i) = n else { fail .Invalid }
+    if i < 0 || i > 4294967295 { fail .Invalid }
+    i.to_u32()
+}
+
+priv fn record(mut output: [u32], mut used: u64, command: visceral.pipeline.Instruction) fails { Error } {
+    let tag: u32 = match command.operator {
+        .BT => 1, .Tf => 2, .Td => 3, .Tj => 4, .ET => 5,
+        _ => fail .Invalid,
+    }
+    put(mut output, mut used, tag)?
+    // The text pipeline already checked arity, types and text scope.
+    for arg in command.group.operands {
+        match arg.value {
+            .Number(n) => put(mut output, mut used, number(n)?)?,
+            .Name(s) | .Bytes(s) => {
+                put(mut output, mut used, s.len().to_u32())?
+                for b in s { put(mut output, mut used, b.to_u32())? }
+            },
+            .TextArray(_) => fail .Invalid,
+        }
+    }
+}
+
+priv fn operations(source: Source, page: visceral.pages.Page, mut output: [u32], mut used: u64) fails { Error } {
+    let data: Vec<u8> = []
+    match page.contents {
+        .Absent => {},
+        .Stream(id) => append_stream(source, id, mut data)?,
+        .Array { streams, .. } => {
+            for id in streams { append_stream(source, id, mut data)? }
+        },
+    }
+    let scratch = Vec.filled(data.len(), 0u8)
+    let .Ok(commands) = visceral.pipeline.decoded(data, mut scratch) else { fail .Invalid }
+    put(mut output, mut used, commands.len().to_u32())?
+    for command in commands { record(mut output, mut used, command)? }
+}
+
+@export("document_run_v1")
+pub fn run(stage: u32, input: [u8], mut output: [u32]) -> u64 {
+    if (stage != 1 && stage != 2 && stage != 4) || output.len() < 2 { return 0 }
+    let .Ok(doc) = try visceral.document.load(input, visceral.objects.Full {}, .{}) else { return 0 }
+    output[0] = 10 + doc.header_minor.to_u32()
+    if stage == 1 {
+        let .Ok(n) = try count(input, doc) else { return 0 }
+        output[1] = n
+        return 2
+    }
+    let root = doc.root
+    let source = Source { file: input.to_vec(), doc: move doc }
+    let adapter = visceral.pages.Adapter { source: move source }
+    let .Ok(pages) = try visceral.pages.from_catalog(root, mut adapter, .{}) else { return 0 }
+    output[1] = pages.len().to_u32()
+    let used = 2u64
+    for page in pages {
+        // The pinned files have unrotated, integral, origin-based media boxes.
+        if page.degrees() != 0 || page.crop_box.value != page.media_box.value { return 0 }
+        let box = page.media_box.value.corners
+        if box[0] != .Integer(0) || box[1] != .Integer(0) { return 0 }
+        let .Ok(width) = try number(box[2]) else { return 0 }
+        let .Ok(height) = try number(box[3]) else { return 0 }
+        if width == 0 || height == 0 || output.len() - used < 2 { return 0 }
+        output[used] = width
+        output[used + 1] = height
+        used = used + 2
+        if stage == 4 && (try operations(adapter.source, page, mut output, mut used)).is_err() { return 0 }
+    }
+    used
+}

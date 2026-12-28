@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 import zlib
 
-from .runner import Adapter, PACKAGES, build_worker, environment, execute, reference_adapter
+from .runner import Adapter, PACKAGES, build_worker, environment, execute, reference_adapter, visceral_adapter
 from .workloads import STAGES, workloads
 
 
@@ -54,8 +54,10 @@ def main():
                     adapter = Adapter(name, args.visceral.resolve(strict=True), None,
                                       {"build": args.visceral_build})
                 else:
-                    raise FileNotFoundError("No whole-file Visceral adapter supplied")
+                    adapter = visceral_adapter(directory)
             except FileNotFoundError as error:
+                if name == "visceral" and not args.visceral:
+                    raise  # The bundled parser and compiler are required.
                 report["engines"][name] = {"status": "unavailable", "reason": str(error)}
                 continue
             available.add(name)
@@ -68,7 +70,7 @@ def main():
                     row = execute(worker, adapter, case, stage, warmups, samples)
                     report["results"].append({"engine": name, "input": case.name, "stage": stage, **row})
     print(json.dumps(report, indent=2))
-    if not available or set(args.require) - available or (args.visceral and "visceral" not in available):
+    if set(args.require) - available or "visceral" not in available:
         raise SystemExit("Missing native adapter. See engines in report and benchmarks/documents/README.md")
 
 

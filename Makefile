@@ -77,7 +77,7 @@ bench-reference:
 
 bench-documents-smoke:
 	$(PYTHON) -m unittest benchmarks.documents.test_engines
-	$(PYTHON) -m benchmarks.documents --require mupdf pdfium > .benchmarks/documents-smoke.json
+	$(PYTHON) -m benchmarks.documents --require visceral mupdf pdfium > .benchmarks/documents-smoke.json
 
 .PHONY: boundary-demo
 boundary-demo:

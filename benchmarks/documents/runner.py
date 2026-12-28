@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import shutil
 from statistics import median
 import subprocess
 import sys
@@ -22,8 +23,9 @@ SHARED = (["-dynamiclib", "-Wl,-undefined,dynamic_lookup"] if sys.platform == "d
           else ["-shared", "-fPIC"])
 PACKAGES = {"mupdf": ("PyMuPDF", "1.26.7"), "pdfium": ("pypdfium2", "5.16.1")}
 UNSUPPORTED = {
-    ("pdfium", "operations"): "PDFium's public API exposes page objects, not source instructions",
-    ("mupdf", "objects"): "No PDFium-style text object adapter",
+    "pdfium": {"operations": "PDFium's public API omits source instructions"},
+    "mupdf": {"objects": "No PDFium-style text object adapter"},
+    "visceral": {"objects": "Source operations only, no Unicode text objects"},
 }
 
 
@@ -66,6 +68,20 @@ class Adapter:
     path: Path
     library: Path | None
     metadata: dict
+    unsupported: dict[str, str] | None = None  # External adapters declare their own stage mask.
+
+
+def visceral_adapter(directory):
+    """Build the current parser with only the document benchmark ABI exposed."""
+    package = directory / "visceral"
+    shutil.copytree(HERE / "blood", package)
+    shutil.copytree(HERE.parents[1] / "src", package / "src")
+    path = package / "visceral.so"
+    flags = ["--release", "--emit", "cdylib"]
+    subprocess.run(["blood", "build", "visceral", *flags, "-o", path.name], cwd=package,
+                   env={**os.environ, "BLOOD_THREADS": "1"}, stdout=sys.stderr, check=True)
+    metadata = {"compiler": command("blood", "--version"), "flags": flags}
+    return Adapter("visceral", path, None, metadata, UNSUPPORTED["visceral"])
 
 
 def reference_adapter(directory, name):
@@ -95,7 +111,8 @@ def reference_adapter(directory, name):
             headers.check(filename, (include / filename).read_bytes())
     metadata = {"package": f"{package}=={version}", "version": engine,
                 "library_sha256": sha256(library.read_bytes()).hexdigest()}
-    return Adapter(name, build_adapter(directory, HERE / f"{name}.c", include), library, metadata)
+    return Adapter(name, build_adapter(directory, HERE / f"{name}.c", include), library, metadata,
+                   UNSUPPORTED[name])
 
 
 def metrics(samples, size):
@@ -119,10 +136,10 @@ def execute(worker, adapter, case, stage, warmups=0, samples=0):
         raise ValueError(f"{adapter.name}/{case.name}/{stage} failed ({result.returncode}): "
                          f"{result.stderr.decode(errors='replace').strip()}")
     row = json.loads(result.stdout)
-    if adapter.name in PACKAGES and bool(row.get("unsupported")) != ((adapter.name, stage) in UNSUPPORTED):
+    if adapter.unsupported is not None and bool(row.get("unsupported")) != (stage in adapter.unsupported):
         raise ValueError(f"Unexpected stage availability: {adapter.name}/{stage}")
     if row.get("unsupported"):
-        reason = UNSUPPORTED.get((adapter.name, stage), "Stage omitted from adapter capability mask")
+        reason = (adapter.unsupported or {}).get(stage, "Stage omitted from adapter capability mask")
         return {"status": "unsupported", "reason": reason}
     if len(row["samples_ns"]) != samples:
         raise ValueError("Incomplete native sample series")
