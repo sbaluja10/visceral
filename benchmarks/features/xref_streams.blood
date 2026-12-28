@@ -1,0 +1,31 @@
+namespace visceral.benchmarks
+
+pub fn bench_xref_streams(mut b: std.perf.Bencher) -> u64 {
+    let source = b"<</Type/XRef/Size 1000000/W[1 4 2]/Index[7 128 800000 128]>>"
+    let nodes = Vec.filled<visceral.objects.Node>(24, .{})
+    let names = Vec.filled<u8>(32, 0)
+    let at = 0u64
+    let result = try visceral.objects.read(source, mut at, mut nodes, mut names, visceral.objects.Bare {})
+    let .Ok(dict) = result else { assert false; return 0 }
+    let input = std.bytes.Bytes.new()
+    for i in 0u64..128 {
+        input.push_byte(1)
+        input.push_u32_be((800 + 64 * i).to_u32())
+        input.push_u16_be(3)
+        input.push_byte(2)
+        input.push_u32_be(900)
+        input.push_u16_be(i.to_u16())
+    }
+    let rows = Vec.filled<visceral.xref_streams.Row>(256, .{})
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let parsed = try visceral.xref_streams.read(nodes[..dict.count], names[..dict.written],
+                                                    0u64.black_box(), input.view_of(), mut rows)
+        assert parsed == .Ok(.{ size: 1000000, count: 256, width: 7 })
+        assert rows[128] == .{ object: 800000, location: .InUse { offset: 4896, generation: 3 } }
+        assert rows[255] == .{ object: 800127, location: .Compressed { stream: 900, index: 127 } }
+        total = total.wrapping_add(rows[128].object + rows[255].object)
+    }
+    total
+}

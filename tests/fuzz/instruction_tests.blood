@@ -1,13 +1,13 @@
 namespace visceral.instructions
 
-// Each operand shape and scope admits exactly one keyword. Vary its
+// In the original profile each operand shape and scope admits exactly one keyword. Vary its
 // location, length and spelling, including bytes outside the ASCII range.
 test "instructions match complete words and preserve operand ranges" (seed: u64, mut t: std.Tape) {
     let index = t.pick(6)
     let ops = [Operator.BT, .ET, .Tf, .Td, .Tj, .TJ]
     let words = ["BT", "ET", "Tf", "Td", "Tj", "TJ"]
     let source = std.bytes.of_str("/F 1 2 () [] ")
-    let state = State { in_text: index != 0, font: index >= 4 }
+    let state = State { profile: .TextOnly, in_text: index != 0, font: index >= 4 }
     let args: Operands = match index {
         2 => .Two(at(.Name, 0, 2), at(.Number, 3, 4)),
         3 => .Two(at(.Number, 3, 4), at(.Number, 5, 6)),

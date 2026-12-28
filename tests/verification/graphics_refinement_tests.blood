@@ -1,0 +1,166 @@
+namespace visceral.proofs
+
+@derive(Eq, Hash)
+priv struct GraphicSnapshot {
+    state: visceral.instructions.State = .{},
+    status: GraphicsOutcome = .Reading,
+}
+
+priv struct GraphicReader {
+    cursor: GraphicSnapshot = .{},
+    output: Option<visceral.instructions.Instruction> = .None,
+    reverse: bool = false,
+    overlap: bool = false,
+    invalid_span: bool = false,
+}
+
+priv fn prefix(args: visceral.instructions.Operands) -> Prefix {
+    let (count, first, third) = match args {
+        .Empty => return .Numbers(0),
+        .One(a) => (1u8, a.kind, a.kind),
+        .Two(a, _) => (2u8, a.kind, a.kind),
+        .Three(a, _, c) => (3u8, a.kind, c.kind),
+        .Four(a, _, c, _) => (4u8, a.kind, c.kind),
+        .Five(a, _, c, _, _) => (5u8, a.kind, c.kind),
+        .Six(a, _, c, _, _, _) => (6u8, a.kind, c.kind),
+    }
+    if first == .Name { return .Named(count) }
+    if first == .Bytes { return .String(count) }
+    if third == .Bytes { return .Spaced(count) }
+    .Numbers(count)
+}
+
+priv fn project_graphics(c: GraphicSnapshot) -> GraphicsState {
+    let frames: Frames = match c.state.depth {
+        0 => .Empty,
+        1 => .One((c.state.saved & 1) != 0),
+        _ => .Two((c.state.saved & 4) != 0, (c.state.saved & 1) != 0),
+    }
+    GraphicsState { args: prefix(c.state.operands), font: c.state.font, text: c.state.in_text,
+                    frames, status: c.status }
+}
+
+priv fn graphic_token(kind: visceral.instructions.Kind, start: u64, end: u64) -> visceral.instructions.Token {
+    .{ kind, start, end }
+}
+
+priv fn graphic_word(a: GraphicEvent) -> Option<(visceral.instructions.Operator, u64, u64)> {
+    match a {
+        .Save => .Some((.Save, 43, 44)), .Restore => .Some((.Restore, 45, 46)),
+        .Begin => .Some((.BT, 47, 49)), .EndText => .Some((.ET, 50, 52)),
+        .Font => .Some((.Tf, 53, 55)), .Concat => .Some((.Concat, 56, 58)),
+        .Matrix => .Some((.Tm, 59, 61)), .Down => .Some((.TD, 62, 64)),
+        .Next => .Some((.NextLine, 65, 67)), .Quote => .Some((.Quote, 68, 69)),
+        .Spaced => .Some((.DoubleQuote, 70, 71)),
+        _ => .None,
+    }
+}
+
+impl verify.Sut<GraphicSnapshot, GraphicEvent> for GraphicReader {
+    fn reset(mut sut: Self) { sut.cursor = .{}; sut.output = .None; sut.invalid_span = false }
+    fn observe(sut: Self) -> GraphicSnapshot { sut.cursor.clone() }
+    fn apply(mut sut: Self, a: GraphicEvent) fails { verify.Refused } {
+        sut.output = .None
+        sut.invalid_span = false
+        // Seven disjoint numeric slots. The name and first string precede
+        // the first digit, the second string fits between digits 2 and 3.
+        let source = b"/F() 1     2 ()  3     4     5     6     7 q Q BT ET Tf cm Tm TD T* ' \""
+        let count = prefix_size(prefix(sut.cursor.state.operands))
+        let token = match a {
+            .Idle => return,
+            .End => {
+                sut.cursor.status = if visceral.instructions.complete(sut.cursor.state) { .Done } else { .Failed }
+                return
+            },
+            .Number => {
+                let start = if sut.overlap && count == 6 { 35u64 } else { 5 + 6 * count.to_u64() }
+                graphic_token(.Number, start, start + 1)
+            },
+            .Name => graphic_token(.Name, 0, 2),
+            .String if count == 0 => graphic_token(.Bytes, 2, 4),
+            .String => graphic_token(.Bytes, 13, 15),
+            _ => {
+                let .Some((_, start, end)) = graphic_word(a) else { fail verify.Refused {} }
+                graphic_token(.Word, start, end)
+            },
+        }
+        let result = try visceral.instructions.step(mut sut.cursor.state, source, token)
+        if result is .Ok(out) { sut.output = out }
+        else {
+            sut.invalid_span = result == .Err(.InvalidSpan)
+            sut.cursor.status = .Failed
+        }
+        if sut.reverse && sut.output is .Some(i) && i.operands is .Six(u, v, w, x, y, z) {
+            sut.output = .Some(.{ operands: .Six(u, v, w, x, z, y), ..i })
+        }
+    }
+}
+
+impl verify.Snapshot<GraphicSnapshot> for GraphicReader {
+    fn save(sut: Self) -> GraphicSnapshot { sut.cursor.clone() }
+    fn restore(mut sut: Self, move saved: GraphicSnapshot) { sut.cursor = saved; sut.output = .None; sut.invalid_span = false }
+}
+
+priv fn exact_prefix(p: Prefix) -> visceral.instructions.Operands {
+    let a = match p {
+        .Named(_) => graphic_token(.Name, 0, 2),
+        .String(_) => graphic_token(.Bytes, 2, 4),
+        _ => graphic_token(.Number, 5, 6),
+    }
+    let b = graphic_token(.Number, 11, 12)
+    let c = if p is .Spaced(_) { graphic_token(.Bytes, 13, 15) } else { graphic_token(.Number, 17, 18) }
+    let d = graphic_token(.Number, 23, 24)
+    let e = graphic_token(.Number, 29, 30)
+    let f = graphic_token(.Number, 35, 36)
+    match prefix_size(p) {
+        0 => .Empty, 1 => .One(a), 2 => .Two(a, b), 3 => .Three(a, b, c),
+        4 => .Four(a, b, c, d), 5 => .Five(a, b, c, d, e), _ => .Six(a, b, c, d, e, f),
+    }
+}
+
+priv fn graphics_match(s: GraphicsState, a: GraphicEvent, sut: GraphicReader) -> bool {
+    if sut.invalid_span { return false }
+    let t = graphics_rule(Graphics {}, s, a)
+    let actual = sut.cursor.state
+    if actual.operands != exact_prefix(t.args) || actual.clipping || actual.profile != .Extended ||
+       actual.depth > 2 || (actual.saved & 10) != 0 || actual.saved >> (2 * actual.depth) != 0 { return false }
+    if t.status != .Reading { return sut.output is .None }
+    let .Some((op, start, end)) = graphic_word(a) else { return sut.output is .None }
+    sut.output == .Some(.{ operator: op, word: graphic_token(.Word, start, end), operands: exact_prefix(s.args) })
+}
+
+@tag("verification")
+test "refinement graphics" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<Graphics, GraphicsState, GraphicEvent>(Graphics {})
+        let walk = sp.try_explore(name: "graphics", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = GraphicReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "graphics" }, project_graphics, graphics_match)
+        witness("graphics", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 830 && edges == 5668
+            std.sys.Stdio.eprintln("REFINEMENT graphics states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        // Both a genuine seventh number and an overlapping seventh token
+        // fail. The latter must never count as evidence of the slot bound.
+        for overlap in [false, true] {
+            let name = if overlap { "overlap-seventh" } else { "swap-translation" }
+            let mutant = GraphicReader { reverse: !overlap, overlap }
+            let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: name.clone() },
+                                        project_graphics, graphics_match)
+            witness(name, bad)
+            verify.breaks(name.clone(), bad, op: .Some("graphics-step"), kind: .Some(.ConformOutput)).assert_caught()
+            if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+                assert id.suite_name() == .Some(name.clone())
+                let trace: Vec<GraphicEvent> = [.Number, .Number, .Number, .Number, .Number, .Number,
+                                                if overlap { .Number } else { .Concat }]
+                assert steps == trace && stutters.len() == 0
+            } else { assert false }
+        }
+    }
+}

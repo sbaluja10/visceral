@@ -80,7 +80,7 @@ test "instructions reject bad spans and nonexact keywords atomically" {
     assert !complete(state)
     let _ = step(mut state, source, at(.Number, 4, 6))?
     rejected(state, source, at(.Word, 4, 6), .InvalidSpan)
-    rejected(state, source, at(.Name, 7, 9), .Operands)
+    rejected(State { profile: .TextOnly, ..state }, source, at(.Name, 7, 9), .Operands)
     assert !complete(state)
 }
 

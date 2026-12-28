@@ -39,9 +39,12 @@ is specific to these nonempty samples and treats zero output as a failed read. T
 The page preview is a pre-rendered detail from hello.pdf. The [lesson](tour.js) explains the meanings of its five commands.
 The [Wasm bridge](bridge/instructions.blood) feeds the scanner's marks to the [Blood assembler](../src/instructions.blood).
 The walkthrough highlights the emitted operands and keyword and shows their zero-based, inclusive byte
-positions. It stops on unexpected tokens or offsets. This bridge reuses the mark buffer for one-byte
-offsets and reserves 255 as a separator, so it accepts at most 255 bytes. The [restricted scanner](../docs/specification.md#plain-tokens)
-cannot supply arrays for `TJ`. The race still measures tokenization or classification alone.
+positions. It stops on unexpected tokens or offsets. A separate offset buffer allows even a
+one-byte `q` to emit its offset and the separator 255. The bridge accepts at most 255 input bytes.
+Expand **Explore a saved graphics state and two matrices** to select each instruction in a second
+synthetic example. Blood checks both six-operand matrices and balanced scopes. The interface
+highlights the emitted spans and supplies the explanations. The [restricted scanner](../docs/specification.md#plain-tokens)
+cannot supply signed or decimal operands, `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
 The parser does not locate arbitrary page streams, resolve fonts or render pages.
 
 To regenerate [the page preview](hello.png) from the original fixture, run from the repository root with pypdfium2 5.16.1 and Pillow installed.
@@ -61,6 +64,16 @@ returns either a miss, an out-of-codespace result or the Unicode scalars and a h
 Try `0022` and `22` to see why width matters. The UI uses the browser's fonts to display the scalars.
 It does not extract fonts or CMaps from uploaded files. The [offline check](test_browser.py) covers
 a sequential interval, an explicit array, a surrogate pair and missing or invalid codes.
+
+## Cross-reference stream rows
+
+Expand **Where is an object stored?** and select an object number to highlight
+its decoded bytes. The [Blood bridge](bridge/xref_streams.blood) parses the
+displayed dictionary and reads four rows in a separate synthetic stream.
+The example exports 32-bit fields, uses unescaped names and accepts up to
+four rows. Set `/Size` to 8 to see objects 8 and 9 disappear from the list
+while the decoded bytes stay visible. It shows an object stream number and index without decoding
+the compressed object. Uploaded files are separate from this example.
 
 ## Follow an indirect reference
 
@@ -84,6 +97,15 @@ supplies the known fragment identities and two stream dictionaries. The example 
 the ordered stream references without reading their payloads. The bridge encodes just
 three descriptors, small references, quarter turns from −1 to 1 and up to two streams per page.
 Uploaded documents still use the independent page helper for the race.
+
+## One code, two fonts
+
+Select a piece below the walkthrough to highlight its half-open source byte range. The [builder](build.py)
+supplies decoded bytes from fixed positions in the synthetic `font-switch` fragment. The [Wasm example](bridge/extraction.blood)
+supplies code boundaries, a `TJ` adjustment and two synthetic font maps. The [Blood extractor](../src/extraction.blood)
+returns the Unicode scalars and ranges. The example bridge has room for five records of up to two scalars each.
+The offline browser test checks the highlighted bytes, explicit space, adjustment and both meanings of code
+`21`. Uploaded files do not use these demonstration fonts.
 
 ## Live race
 
@@ -156,11 +178,32 @@ For example, `zz~>` expands to eight zero bytes. On rejection the preview shows 
 The WebAssembly bridge uses up to four output bytes per input byte and omits the detailed native error code.
 Selecting another example or opening a file closes the preview. The race's PDF extraction rules are unchanged.
 
+Choose **ASCII85Decode → FlateDecode** to decode the editable input with a fixed two-filter dictionary.
+The [Blood bridge](bridge/filter_chains.blood) limits each stage to 64 KiB. The preview shows the encoded
+range, final byte count and up to 32 bytes. A failed stage produces a single rejection message.
+For example, `z~>` succeeds as ASCII85 but the four zero bytes fail Flate decoding.
+
 Choose **Dictionary and reference** in **Inspect bytes**. Blood reads the editable object and
 returns each node's type and half-open source range. Select a range to jump to its first byte.
 Try changing `9 2 R` to `9 2` to see two integers. This view appears for one complete dictionary
 or array up to 255 input bytes and 32 nodes, using the [full byte readers](../src/object_reader.blood). Try `[/F#31(A)<4>]`.
 Unsupported syntax or larger inputs still get byte classification. The view never resolves references.
+
+Choose **hello.pdf · raw file** to see the latest [classic cross-reference section](../docs/specification.md#classic-cross-reference-sections).
+The Blood worker reports the entry count. Select **xref** or **Trailer dictionary** to inspect the keyword or the first `<` at its original byte position.
+The same controls appear on other inputs with a readable, nonempty classic section of up to 4,096 entries.
+When [document loading](../docs/document.md) also succeeds, the inspector shows the revision count,
+current index size and a **Root** button. Select it to visit the current catalog header, including
+after an incremental update. The WebAssembly inspector uses plain names, up to 32 revisions and
+4,096 rows in total. A missing index leaves the provisional section controls available.
+The [offline test](test_browser.py) also changes the layout and damages a row to check that the controls update and disappear.
+
+Choose **Text moves · operand groups** or **Text shows · operand groups** for the
+[Blood text pipeline](bridge/pipeline.blood). The moves example uses hex to preserve the CR
+that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
+mixed array. Select an instruction to find its first byte, or select any byte to find the instruction.
+Wasm checks the entire decoded source before exporting each operand count and half-open range.
+The three-byte records limit this lesson to 255 input bytes. Stream framing runs separately.
 
 ## Test the page
 
@@ -175,7 +218,7 @@ For Playwright’s bundled Chromium, install it with `python -m playwright insta
 `PLAYGROUND_BROWSER=chromium`. The browser checks run offline against the freshly built HTML, separately from `make ci`.
 They check the five §7.3.4.2 examples against the hand-written bytes and inspect hexadecimal strings,
 arrays, signed decimals, ASCII85 data and dictionary references. The walkthrough checks cover ToUnicode
-lookups, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
+lookups, cross-reference locations, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
 They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
 Faults change the stream budget, font name, instruction offsets and a reference class at startup.
 Other faults corrupt race results after warmup, including a byte beyond the visible preview. No test requires a particular winner.

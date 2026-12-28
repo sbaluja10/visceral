@@ -90,6 +90,19 @@
     "expect": [["Tf", ["/F1", 18]]]
   },
   {
+    "id": "font-switch",
+    "clause": "9.4.3",
+    "stream": "BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET",
+    "expect": [
+      ["BT", []],
+      ["Tf", ["/East", 11]],
+      ["TJ", [[{"bytes": "8140"}, -350, {"bytes": "217e"}]]],
+      ["Tf", ["/West", 9]],
+      ["Tj", [{"bytes": "21"}]],
+      ["ET", []]
+    ]
+  },
+  {
     "id": "mixed-text-array",
     "clause": "7.3.6",
     "stream": "[(A) -120 <42>] TJ",
@@ -103,10 +116,66 @@
     "expect": [["q", []], ["m", [2, 3]], ["Q", []]]
   },
   {
+    "id": "filter-chain",
+    "clause": "7.4.1",
+    "encoded": "GapQj0N#nk#R184M?/M~>",
+    "stream": "3 4 m S",
+    "expect": [["m", [3, 4]], ["S", []]]
+  },
+  {
     "id": "dictionary-operand",
     "clause": "7.3.7",
     "stream": "/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC",
     "expect": [["BDC", ["/Tag", {"/Mark": [3, -1.5, "/A"]}]], ["EMC", []]]
+  },
+  {
+    "id": "pipeline-nul-font",
+    "clause": "7.2.2",
+    "stream": "/#4E1\u00001 Tf",
+    "expect": [["Tf", ["/N1", 1]]]
+  },
+  {
+    "id": "pipeline-moves",
+    "clause": "7.8.2",
+    "stream": "BT 12 -.5 Td%up\r3 4 Td ET",
+    "expect": [["BT", []], ["Td", [12, -0.5]], ["Td", [3, 4]], ["ET", []]]
+  },
+  {
+    "id": "pipeline-shows",
+    "clause": "9.4.3",
+    "stream": "BT/R#32 9 Tf(x)Tj<4c>Tj[(a)-20<42>3.5(\\051)]TJ ET%ok",
+    "expect": [
+      ["BT", []], ["Tf", ["/R2", 9]], ["Tj", [{"bytes": "78"}]], ["Tj", [{"bytes": "4c"}]],
+      ["TJ", [[{"bytes": "61"}, -20, {"bytes": "42"}, 3.5, {"bytes": "29"}]]], ["ET", []]
+    ]
+  },
+  {
+    "id": "saved-matrices",
+    "clause": "8.4.4",
+    "stream": "q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q",
+    "expect": [["q", []], ["cm", [2, 0, 0, 3, 17, 9]], ["BT", []],
+               ["Tm", [1, 0, 0, 1, 8, 4]], ["TL", [14]], ["ET", []], ["Q", []]]
+  },
+  {
+    "id": "quarter-turn",
+    "clause": "8.4.4",
+    "stream": "0 1 -1 0 +12 .75 cm",
+    "expect": [["cm", [0, 1, -1, 0, 12, 0.75]]]
+  },
+  {
+    "id": "quote-lines",
+    "clause": "9.4.3",
+    "stream": "BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET",
+    "expect": [["BT", []], ["Tf", ["/S", 11]], ["TD", [0, -13.5]], ["T*", []],
+               ["'", [{"bytes": "41"}]], ["\"", [2, 0.25, {"bytes": "42"}]], ["ET", []]]
+  },
+  {
+    "id": "saved-parameters",
+    "clause": "9.3.1",
+    "stream": "q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q",
+    "expect": [["q", []], ["w", [0.5]], ["J", [2]], ["j", [1]], ["M", [3]], ["i", [0]],
+               ["ri", ["/Perceptual"]], ["Tc", [1]], ["Tw", [2]], ["Tz", [95]],
+               ["Tr", [4]], ["Ts", [-3]], ["Q", []]]
   },
   {
     "id": "hello",

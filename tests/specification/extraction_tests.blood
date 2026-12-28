@@ -1,0 +1,140 @@
+namespace visceral.extraction
+
+@derive(Copy)
+priv struct Atlas {}
+
+impl FontMap for Atlas {
+    fn lookup(_fonts: Self, font: u64, code: [u8]) -> Mapping {
+        if font == 8 {
+            if code == b"\x81\x40" { return .Mapped([0x5c71]) }
+            if code == b"!" { return .Mapped([102, 105]) }
+            if code == b"~" { return .Mapped([32]) }
+            return .Unmapped
+        }
+        if font == 3 && code == b"!" { return .Mapped([0x1f6b2]) }
+        .MissingMap
+    }
+}
+
+priv fn part(font: u64, run: u64, start: u64, end: u64, item: Item) -> Piece {
+    Piece { page: 5, object: 9, run, font, source: .{ start, end }, item }
+}
+
+// "font-switch" in content.json, with explicit string boundaries from the
+// two synthetic fonts. 21 means "fi" under East, U+1F6B2 under West.
+test "extracts font switch in supplied order" {
+    let pieces: Vec<Piece> = [
+        part(8, 0, 17, 21, .Code(.{ start: 0, end: 2 })),
+        part(8, 0, 23, 27, .Adjustment(.Integer(-350))),
+        part(8, 1, 29, 31, .Code(.{ start: 2, end: 3 })),
+        part(8, 1, 32, 34, .Code(.{ start: 3, end: 4 })),
+        part(3, 2, 52, 53, .Code(.{ start: 4, end: 5 })),
+    ]
+    let expected = Text {
+        scalars: [0x5c71, 102, 105, 32, 0x1f6b2],
+        records: [
+            .{ piece: pieces[0], outcome: .Mapped, scalars: .{ start: 0, end: 1 } },
+            .{ piece: pieces[1], outcome: .Adjustment, scalars: .{ start: 1, end: 1 } },
+            .{ piece: pieces[2], outcome: .Mapped, scalars: .{ start: 1, end: 3 } },
+            .{ piece: pieces[3], outcome: .Mapped, scalars: .{ start: 3, end: 4 } },
+            .{ piece: pieces[4], outcome: .Mapped, scalars: .{ start: 4, end: 5 } },
+        ],
+    }
+    let result = try extract(b"\x81\x40!~!", pieces, Atlas {}, .{ pieces: 5, scalars: 5 })
+    std.test.assert_eq("山fi 🚲 with five source records, got $result", result, .Ok(expected))
+}
+
+@derive(Copy)
+priv struct Glyphs {}
+
+impl FontMap for Glyphs {
+    fn lookup(_fonts: Self, font: u64, code: [u8]) -> Mapping {
+        if font != 13 { return .MissingMap }
+        if code == b"\x01" { return .Mapped([0x628]) }
+        if code == b"\x00\x01" { return .Mapped([0x915, 0x93f]) }
+        if code == b"\x00\x00\x01" { return .Mapped([0x65, 0x301]) }
+        if code == b"\x00\x00\x00\x01" { return .Mapped([0, 0xd7ff, 0xe000, 0x10ffff]) }
+        if code == b"\x20" { return .Mapped([]) }
+        if code == b"\xff" { return .OutsideCodespace }
+        .Unmapped
+    }
+}
+
+test "extraction preserves code widths and unsorted pages across text objects" {
+    let pool = b"\x00\x00\x00\x01"
+    let pieces = [
+        part(13, 4, 71, 72, .Code(.{ start: 3, end: 4 })),
+        part(13, 5, 76, 84, .Code(.{ start: 2, end: 4 })),
+        part(13, 6, 3, 9, .Code(.{ start: 1, end: 4 })),
+        part(13, 7, 17, 21, .Code(.{ start: 0, end: 4 })),
+    ]
+    pieces[1].object = 10
+    pieces[2].page = 1
+    pieces[3].page = 1
+    let text = extract(pool, pieces, Glyphs {}, .{ pieces: 4, scalars: 9 })?
+    assert text.scalars == [0x628u32, 0x915, 0x93f, 0x65, 0x301, 0, 0xd7ff, 0xe000, 0x10ffff]
+    assert text.records.len() == 4
+    for i in 0u64..4u64 { assert text.records[i].piece == pieces[i] }
+    assert text.records[3].scalars == Span { start: 5, end: 9 }
+}
+
+test "extraction keeps missing answers distinct at a zero scalar budget" {
+    let pieces = [
+        part(13, 0, 0, 0, .EmptyString),
+        part(13, 1, 1, 2, .Code(.{ start: 0, end: 1 })),
+        part(13, 2, 2, 3, .Code(.{ start: 1, end: 2 })),
+        part(13, 2, 3, 4, .Code(.{ start: 2, end: 3 })),
+        part(55, 3, 5, 6, .Code(.{ start: 0, end: 1 })),
+        part(55, 3, 7, 11, .Adjustment(.Real { coefficient: 25, exponent: -1 })),
+    ]
+    let outcomes: Vec<Outcome> = [.EmptyString, .Mapped, .Unmapped, .OutsideCodespace, .MissingMap, .Adjustment]
+    let text = extract(b" A\xff", pieces, Glyphs {}, .{ pieces: 6, scalars: 0 })?
+    assert text.scalars.is_empty() && text.records.len() == outcomes.len()
+    for i in 0u64..outcomes.len() {
+        assert text.records[i] == Record { piece: pieces[i], outcome: outcomes[i], scalars: .{ start: 0, end: 0 } }
+    }
+    let empty = extract(b"", [], Glyphs {}, .{ pieces: 0, scalars: 0 })?
+    assert empty.records.is_empty() && empty.scalars.is_empty()
+}
+
+@derive(Copy)
+priv struct BadFont { value: u32 }
+
+impl FontMap for BadFont {
+    fn lookup(fonts: Self, _font: u64, _code: [u8]) -> Mapping { .Mapped([101, fonts.value]) }
+}
+
+test "extraction rejects malformed ranges and invalid destinations atomically" {
+    let limit = Limits { pieces: 2, scalars: 3 }
+    let good = part(8, 0, 11, 12, .Code(.{ start: 0, end: 1 }))
+    let spans: Vec<Span> = [
+        .{ start: 0, end: 0 }, .{ start: 2, end: 1 }, .{ start: 0, end: 5 },
+        .{ start: 5, end: 6 }, .{ start: std.u64.MAX, end: 1 }, .{ start: 0, end: std.u64.MAX },
+    ]
+    for span in spans {
+        let bad = part(8, 1, 12, 13, .Code(span))
+        let result = try extract(b"!0000", [good.clone(), bad], Atlas {}, limit)
+        assert result == .Err(.{ at: 1, reason: .InvalidCode })
+    }
+    for end in [10u64, 11u64] {
+        let bad = part(8, 0, 11, end, good.item)
+        let result = try extract(b"!", [bad], Atlas {}, limit)
+        assert result == .Err(.{ at: 0, reason: .InvalidSource })
+    }
+    let inverted = part(8, 0, 9, 8, .EmptyString)
+    let empty_adjustment = part(8, 0, 17, 17, .Adjustment(.Integer(0)))
+    for bad in [inverted, empty_adjustment] {
+        let result = try extract(b"", [bad.clone()], Atlas {}, limit)
+        assert result == .Err(.{ at: 0, reason: .InvalidSource })
+    }
+    for value in [0xd800u32, 0xdfffu32, 0x110000u32, std.u32.MAX] {
+        let result = try extract(b"!", [good.clone()], BadFont { value }, limit)
+        assert result == .Err(.{ at: 0, reason: .InvalidScalar })
+    }
+    let too_many = try extract(b"", [good.clone(), good.clone(), good.clone()], Atlas {}, limit)
+    assert too_many == .Err(.{ at: 2, reason: .PieceLimit })
+    let overflow = try extract(b"!", [good.clone(), good.clone()], Atlas {}, limit)
+    assert overflow == .Err(.{ at: 1, reason: .ScalarLimit })
+    let priority = try extract(b"!", [good], BadFont { value: 0xdc00 }, .{ pieces: 1, scalars: 1 })
+    assert priority == .Err(.{ at: 0, reason: .ScalarLimit })
+}

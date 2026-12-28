@@ -75,8 +75,15 @@ def workloads(root):
         ):
             if marker in source:
                 digest.update((root / fixture).read_bytes())
-        for name in re.findall(r"^pub fn (bench_\w+)\(", source.decode(), re.MULTILINE):
-            result["visceral.benchmarks." + name] = digest.hexdigest()
+        text = source.decode()
+        names = re.findall(r"^pub fn (bench_\w+)\(", text, re.MULTILINE)
+        if not names:
+            continue
+        namespaces = re.findall(r"^namespace[ \t]+([\w.]+)", text, re.MULTILINE)
+        if len(namespaces) != 1:
+            raise ValueError(f"Expected one benchmark namespace in {path.name}")
+        for name in names:
+            result[f"{namespaces[0]}.{name}"] = digest.hexdigest()
     return result
 
 

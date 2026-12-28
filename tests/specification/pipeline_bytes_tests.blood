@@ -1,0 +1,16 @@
+namespace visceral.content
+
+test "content tokens · pipeline owns decoded values after scratch is overwritten" {
+    let input = b"/F#31 18 Tf(A)Tj<41 4>Tj"
+    let scratch = [0u8, 0u8]
+    let at = 0u64
+    let .Some(font) = visceral.pipeline.next_group(input, mut at, mut scratch, 2)? else { assert false; return }
+    let .Some(first) = visceral.pipeline.next_group(input, mut at, mut scratch, 2)? else { assert false; return }
+    let .Some(last) = visceral.pipeline.next_group(input, mut at, mut scratch, 2)? else { assert false; return }
+    scratch[0] = 0
+    scratch[1] = 0
+    assert at == input.len()
+    assert font.operands[0].value == .Name([70, 49])
+    assert first.operands[0].value == .Bytes([65])
+    assert last.operands[0].value == .Bytes([65, 64])
+}

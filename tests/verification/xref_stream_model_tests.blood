@@ -1,0 +1,113 @@
+namespace visceral.proofs
+
+// Tables 15, 17–18. One live row followed by an adjacent or sparse row.
+// Fields here are mathematical values, independent of their byte encoding.
+@derive(Copy, Eq, Hash, Show)
+pub enum XrefExtent { Exact, Short, Extra, OneSlot }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct XrefCase {
+    pub kind: Option<u8>,
+    pub field: u64 = 6,
+    pub last: Option<u8> = .None,
+    pub sparse: bool = false,
+    pub outside: bool = false,
+    pub extent: XrefExtent = .Exact,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum XrefAnswer { Free, Offset, Compressed, Null, Ignored, Truncated, Trailing, Full }
+
+@derive(Copy, Eq, Show)
+pub enum XrefStreamAction { Decode(XrefCase), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum XrefStreamState { Ready, Done(XrefCase, XrefAnswer) }
+
+@derive(Copy)
+pub struct XrefStreams { flatten: bool = false, retain: bool = false }
+
+priv fn xref_cases(mut out: Vec<XrefStreamAction>) {
+    for kind in [Option<u8>.None, .Some(0), .Some(1), .Some(2), .Some(3)] {
+        for field in [6u64, 262u64] {
+            for last in [Option<u8>.None, .Some(0), .Some(7)] {
+                for sparse in [false, true] {
+                    for extent in [XrefExtent.Exact, .Short, .Extra, .OneSlot] {
+                        for outside in [false, true] {
+                            out.push(.Decode(.{ kind, field, last, sparse, outside, extent }))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl verify.Model<XrefStreamState, XrefStreamAction> for XrefStreams {
+    fn init(_m: Self, mut out: Vec<XrefStreamState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: XrefStreamState, mut out: Vec<XrefStreamAction>) {
+        if s == .Ready { xref_cases(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: XrefStreamState, a: XrefStreamAction) -> Option<XrefStreamState> {
+        let .Decode(q) = a else { return .Some(s) }
+        let answer: XrefAnswer = match q.extent {
+            .Short => .Truncated, .Extra => .Trailing,
+            _ if q.outside => if m.retain { .Offset } else { .Ignored },
+            .OneSlot => .Full,
+            .Exact => match q.kind {
+                .Some(0) => .Free, .None | .Some(1) => .Offset,
+                .Some(2) => if m.flatten { .Offset } else { .Compressed },
+                _ => .Null,
+            },
+        }
+        .Some(.Done(q, answer))
+    }
+    fn check(_m: Self, s: XrefStreamState, mut broken: Vec<verify.FailureId>) {
+        let .Done(q, r) = s else { return }
+        obligation((r == .Truncated) == (q.extent == .Short) &&
+                   (r == .Trailing) == (q.extent == .Extra) &&
+                   (r == .Full) == (q.extent == .OneSlot && !q.outside), "xref-bounds", mut broken)
+        obligation((r == .Ignored) == (q.outside && (q.extent is .Exact | .OneSlot)),
+                   "xref-size", mut broken)
+        if q.extent == .Exact && !q.outside {
+            let code = q.kind ?? 1
+            obligation((r == .Compressed) == (code == 2) && (r == .Offset) == (code == 1),
+                       "xref-location", mut broken)
+            obligation((r == .Free) == (code == 0) && (r == .Null) == (code > 2),
+                       "xref-unavailable", mut broken)
+        }
+    }
+}
+
+impl verify.Temporal<XrefStreamState, XrefStreamAction, Goal, Law> for XrefStreams {
+    fn holds(_m: Self, _p: Goal, s: XrefStreamState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model xref streams" {
+    provide { std.sys.Host } {
+        verify_model<XrefStreams, XrefStreamState, XrefStreamAction>("xref-streams", XrefStreams {})
+        let sp = verify.spec<XrefStreams, XrefStreamState, XrefStreamAction>(XrefStreams { flatten: true })
+        let bad = sp.try_explore(name: "flatten-xref", deadlock: true, max_states: .Some(50000))
+        witness("flatten-xref", bad.verdict)
+        verify.breaks("flatten-xref", bad.verdict, op: .Some("xref-location"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("flatten-xref")
+            assert steps == [XrefStreamAction.Decode(.{ kind: .Some(2) })]
+        } else { assert false }
+
+        let beyond = verify.spec<XrefStreams, XrefStreamState, XrefStreamAction>(XrefStreams { retain: true })
+        let kept = beyond.try_explore(name: "keep-xref", deadlock: true, max_states: .Some(50000))
+        witness("keep-xref", kept.verdict)
+        verify.breaks("keep-xref", kept.verdict, op: .Some("xref-size"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if kept.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("keep-xref")
+            assert steps == [XrefStreamAction.Decode(.{ kind: .None, outside: true })]
+        } else { assert false }
+    }
+}

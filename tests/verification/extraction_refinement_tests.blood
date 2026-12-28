@@ -1,0 +1,136 @@
+namespace visceral.proofs
+
+// One stateless call per transaction. Terminal idle is model bookkeeping.
+@derive(Copy)
+pub struct TextDomain {}
+
+impl verify.Model<Ready, TextAction> for TextDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<TextAction>) { transactions(mut out) }
+    fn step(_m: Self, s: Ready, a: TextAction) -> Option<Ready> {
+        if a == .Idle { .None } else { .Some(s) }
+    }
+}
+
+impl verify.Named<TextAction> for TextDomain {
+    fn action_name(_m: Self, _a: TextAction) -> str { "extract" }
+}
+
+@derive(Copy)
+priv struct ProofFonts {}
+
+impl visceral.extraction.FontMap for ProofFonts {
+    fn lookup(_fonts: Self, font: u64, code: [u8]) -> visceral.extraction.Mapping {
+        if font == 2 { return .MissingMap }
+        if code == b"\x00\x91" { return .Mapped([32]) }
+        if code == b"\x91" {
+            if font == 1 { return .Mapped([0x10000]) }
+            return .Mapped([101, 769])
+        }
+        if code == b"\x92" { return .Mapped([]) }
+        if code == b"\x93" { return .OutsideCodespace }
+        if code == b"\x94" { return .Unmapped }
+        .Mapped([0xd800])
+    }
+}
+
+priv fn piece_for(code: Symbol, i: u64) -> visceral.extraction.Piece {
+    let start = match code {
+        .Wide => 0u64, .Empty => 2u64, .Outside => 3u64,
+        .Unknown => 4u64, .Invalid => 5u64, _ => 1u64,
+    }
+    let end = if code == .Wide { 2u64 } else { start + 1 }
+    let font = if code == .Missing { 2u64 } else if code == .OtherFont { 1u64 } else { 0u64 }
+    let item = if code == .Gap { visceral.extraction.Item.Adjustment(.Integer(-800)) }
+               else { visceral.extraction.Item.Code(.{ start, end }) }
+    visceral.extraction.Piece { page: i, object: 1, run: i, font, source: .{ start: 2 * i, end: 2 * i + 2 }, item }
+}
+
+pub struct Extractor {
+    output: Option<Result<visceral.extraction.Text, visceral.extraction.Error>> = .None,
+    drop_font: bool = false,
+}
+
+impl verify.Sut<Ready, TextAction> for Extractor {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: TextAction) fails { verify.Refused } {
+        let .Extract(x, y, n) = a else { fail verify.Refused {} }
+        let pieces = [piece_for(x, 0), piece_for(y, 1)]
+        if sut.drop_font && pieces[1].font == 1 { pieces[1].font = 0 }
+        let actual = try visceral.extraction.extract(b"\x00\x91\x92\x93\x94\x95", pieces, ProofFonts {},
+                                                    .{ pieces: 2, scalars: n })
+        sut.output = .Some(actual)
+    }
+}
+
+impl verify.Snapshot<Ready> for Extractor {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _saved: Ready) { sut.output = .None }
+}
+
+priv fn project(e: Emission, mut scalars: Vec<u32>) -> visceral.extraction.Outcome {
+    match e {
+        .Adjustment => .Adjustment,
+        .Pair => { scalars.push(101); scalars.push(769); .Mapped },
+        .Supplementary => { scalars.push(65536); .Mapped },
+        .Space => { scalars.push(32); .Mapped },
+        .Zero => .Mapped,
+        .Missing => .MissingMap,
+        .Outside => .OutsideCodespace,
+        .Unknown => .Unmapped,
+        .Surrogate => { scalars.push(0xd800); .Mapped },
+    }
+}
+
+priv fn matches_text(_s: Ready, a: TextAction, sut: Extractor) -> bool {
+    let .Extract(x, y, _) = a else { return false }
+    let .Some(.Done(_, result)) = verify.Model.step(Extraction {}, Transaction.Ready, a) else { return false }
+    let .Some(actual) = sut.output else { return false }
+    match result {
+        .Limit(i) => actual == .Err(.{ at: i, reason: .ScalarLimit }),
+        .Invalid(i) => actual == .Err(.{ at: i, reason: .InvalidScalar }),
+        .Success(first, second) => {
+            let scalars: Vec<u32> = []
+            let left = project(first, mut scalars)
+            let mid = scalars.len()
+            let right = project(second, mut scalars)
+            let end = scalars.len()
+            actual == .Ok(.{ scalars, records: [
+                .{ piece: piece_for(x, 0), outcome: left, scalars: .{ start: 0, end: mid } },
+                .{ piece: piece_for(y, 1), outcome: right, scalars: .{ start: mid, end } },
+            ] })
+        },
+    }
+}
+
+@tag("verification")
+test "refinement extraction" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<TextDomain, Ready, TextAction>(TextDomain {})
+        let walk = sp.try_explore(name: "extraction", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = Extractor {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "extraction" },
+                                      { state: Ready => state }, matches_text)
+        witness("extraction", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 405
+            std.sys.Stdio.eprintln("REFINEMENT extraction states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = Extractor { drop_font: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "reuse-font" },
+                                    { state: Ready => state }, matches_text)
+        witness("reuse-font", bad)
+        verify.breaks("reuse-font", bad, op: .Some("extract"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("reuse-font")
+            assert steps == [TextAction.Extract(.Gap, .OtherFont, 1)] && stutters.len() == 0
+        } else { assert false }
+    }
+}

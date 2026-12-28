@@ -1,0 +1,187 @@
+namespace visceral.pipeline
+
+test "pipeline real readers on both bounded greeting PDFs" {
+    provide { std.sys.Host } {
+        for flate in [false, true] {
+            let name = if flate { "hello-flate.pdf" } else { "hello.pdf" }
+            let pdf = std.sys.Fs.read("fixtures/synthetic/$name")?
+            let scratch = Vec.filled(13, 255u8)
+            let page = if flate { read_stream(pdf, 393, 52, .FlateDecode, 44, mut scratch)? }
+                       else { read_stream(pdf, 372, 44, .Unfiltered, 44, mut scratch)? }
+            assert page.stream.start == (if flate { 400u64 } else { 379u64 })
+            assert page.stream.end == (if flate { 452u64 } else { 423u64 })
+            assert page.stream.next == page.stream.end + 10
+            assert std.bytes.eq(page.stream.decoded, "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET")
+            scratch[0] = 0
+            let want: Vec<Instruction> = [
+                op(.BT, 0, 2, []),
+                op(.Tf, 10, 12, [arg(3, 6, .Name(b"F1".to_vec())), arg(7, 9, .Number(.Integer(18)))]),
+                op(.Td, 20, 22, [arg(13, 15, .Number(.Integer(72))), arg(16, 19, .Number(.Integer(720)))]),
+                op(.Tj, 39, 41, [arg(23, 38, .Bytes(b"Hello, Blood!".to_vec()))]),
+                op(.ET, 42, 44, []),
+            ]
+            std.test.assert_eq("greeting $name", page.instructions, want)
+        }
+    }
+}
+
+priv fn op(operator: visceral.instructions.Operator, start: u64, end: u64,
+           move operands: Vec<Operand>) -> Instruction {
+    .{ operator, group: .{ operands, word: .{ start, end } } }
+}
+
+priv fn arg(start: u64, end: u64, move value: Value) -> Operand {
+    .{ source: .{ start, end }, value }
+}
+
+priv fn part(start: u64, end: u64, move item: Item) -> Element {
+    .{ source: .{ start, end }, item }
+}
+
+priv fn shows(input: [u8]) needs { std.test.Asserts } {
+    let scratch = [255u8, 255u8, 255u8]
+    let actual = decoded(input, mut scratch)
+    let elements: Vec<Element> = [
+        part(24, 27, .String([97])), part(27, 30, .Adjustment(.Integer(-20))),
+        part(30, 34, .String([66])), part(34, 37, .Adjustment(.Real { coefficient: 35, exponent: -1 })),
+        part(37, 43, .String([41])),
+    ]
+    let want: Vec<Instruction> = [
+        op(.BT, 0, 2, []),
+        op(.Tf, 10, 12, [arg(2, 7, .Name([82, 50])), arg(8, 9, .Number(.Integer(9)))]),
+        op(.Tj, 15, 17, [arg(12, 15, .Bytes([120]))]),
+        op(.Tj, 21, 23, [arg(17, 21, .Bytes([76]))]),
+        op(.TJ, 44, 46, [arg(23, 44, .TextArray(elements))]),
+        op(.ET, 47, 49, []),
+    ]
+    scratch[0] = 0
+    std.test.assert_eq("ordered values and decoded spans $actual", actual, .Ok(want))
+}
+
+test "pipeline adjacent shows and ordered adjustments" {
+    let input = b"BT/R#32 9 Tf(x)Tj<4c>Tj[(a)-20<42>3.5(\\051)]TJ ET%ok"
+    shows(input)
+}
+
+priv fn rejects(input: [u8], expected: Failure) needs { std.test.Asserts } {
+    let scratch = [0u8, 0u8]
+    let result = decoded(input, mut scratch)
+    std.test.assert_eq("expected $expected, got $result", result, .Err(expected))
+}
+
+test "pipeline rejects truncation malformed values unsupported words and incomplete state" {
+    rejects("BT /F#1", .Syntax(.{ at: 3, reason: .Token(.Reader(.Name, .Unfinished)) }))
+    rejects("BT /A#00", .Syntax(.{ at: 3, reason: .Token(.Reader(.Name, .Malformed)) }))
+    rejects("BT (a\\", .Syntax(.{ at: 3, reason: .Token(.Reader(.Literal, .Unfinished)) }))
+    rejects("BT<xx>", .Syntax(.{ at: 2, reason: .Token(.Reader(.Hex, .Malformed)) }))
+    rejects("BT(abc)Tj", .Syntax(.{ at: 2, reason: .Token(.Reader(.Literal, .OutputTooSmall)) }))
+    rejects("BT[(a)<4243>]", .Syntax(.{ at: 2, reason: .Array(.OutputTooSmall) }))
+    rejects("BT[<42", .Syntax(.{ at: 2, reason: .Array(.Unfinished) }))
+    rejects("BT[() 1", .Syntax(.{ at: 2, reason: .Array(.Unfinished) }))
+    rejects("BT[9223372036854775808]", .Syntax(.{ at: 2, reason: .Array(.OutOfRange) }))
+    for s in ["[/X]", "[[()]]", "[<<>>]", "[<G>]", "[7x]", "[null]", "[()Tj]"] {
+        rejects("BT$s", .Syntax(.{ at: 2, reason: .Array(.Malformed) }))
+    }
+    rejects("BT 12%tail", .Syntax(.{ at: 10, reason: .MissingOperator }))
+    rejects("BT ET q BT", .Operator(.{ start: 6, end: 7 }, .Unsupported))
+    rejects("BT (X)Tj", .Operator(.{ start: 6, end: 8 }, .MissingFont))
+    rejects("BT BT", .Operator(.{ start: 3, end: 5 }, .TextScope))
+    rejects("BT[]Tj", .Operator(.{ start: 4, end: 6 }, .Operands))
+    rejects("BT%tail", .Incomplete(7))
+    let scratch: Vec<u8> = []
+    assert decoded("%only", mut scratch) == .Ok([])
+    assert decoded("", mut scratch) == .Ok([])
+}
+
+test "pipeline retains arrays beyond scratch reuse and element buffer growth" {
+    let input = b"/R 9 Tf BT[()1<>2(aa)<414>-.5 3 4 (x)]TJ<ff00>Tj ET BT()Tj ET"
+    let storage = Vec.filled(7, 255u8)
+    let result = decoded(input, mut storage[1..6])
+    let .Ok(ops) = result else { assert false; return }
+    assert storage[0] == 255 && storage[6] == 255
+    assert ops.len() == 8 && ops[3].group.operands[0].value == .Bytes([255, 0])
+    assert ops[6].group.operands[0].value == .Bytes([])
+    let .TextArray(items) = ops[2].group.operands[0].value else { assert false; return }
+    assert items.len() == 10 && items[0].item == .String([]) && items[2].item == .String([])
+    assert items[4].item == .String([97, 97]) && items[5].item == .String([65, 64])
+    assert items[9].item == .String([120])
+}
+
+test "pipeline preserves stream failures before tokenization" {
+    let scratch: Vec<u8> = []
+    let input = b"stream\nBT ET\nendstream"
+    let short = try read_stream(input, 0, 4, .Unfiltered, 5, mut scratch)
+    assert short is .Err(.Stream(.InvalidEnd))
+    let truncated = try read_stream(input, 0, std.u64.MAX, .Unfiltered, 5, mut scratch)
+    assert truncated is .Err(.Stream(.Truncated))
+    let small = try read_stream(input, 0, 5, .Unfiltered, 4, mut scratch)
+    assert small is .Err(.Stream(.OutputTooLarge))
+    let unknown = try read_stream(input, 0, 5, .Unsupported, 5, mut scratch)
+    assert unknown is .Err(.Stream(.UnsupportedFilter))
+    let bad = try read_stream(input, 0, 5, .FlateDecode, 5, mut scratch)
+    assert bad is .Err(.Stream(.Flate(_)))
+    let open = try read_stream(b"stream\nBT\nendstream", 0, 2, .Unfiltered, 5, mut scratch)
+    assert open is .Err(.Content(.Incomplete(2)))
+}
+
+test "pipeline NUL after escaped font name separates the size" {
+    let scratch = [0u8, 0u8]
+    let actual = decoded(b"/#4E1\x001 Tf", mut scratch)
+    let expected = op(.Tf, 8, 10, [arg(0, 5, .Name([78, 49])), arg(6, 7, .Number(.Integer(1)))])
+    std.test.assert_eq("NUL between font and size", actual, .Ok([expected]))
+}
+
+test "pipeline generated text arrays vary names trivia adjustments and offsets" {
+    let gaps = [" ", "\x00", "\t", "% ] ET\r", "\r\n"]
+    for i in 0i64..125 {
+        let gap = gaps[i.to_u64() % 5]
+        let n = i - 62
+        let prefix = if i % 2 == 0 { "% source\n" } else { "" }
+        let name = "N$i"
+        let font = "/#4E$i"
+        let before = "$prefix$font$gap$i Tf BT"
+        let word = "($i)"
+        let number = "$n"
+        let body = "[$word$gap$number<00F>]"
+        let input = "$before$body${gap}TJ ET"
+        let scratch = Vec.filled(8, 0u8)
+        let result = decoded(input, mut scratch)
+        let .Ok(ops) = result else { assert false; return }
+        assert ops.len() == 4 && ops[0].operator == .Tf && ops[1].operator == .BT
+        assert ops[0].group.operands[0] == arg(prefix.len(), prefix.len() + font.len(), .Name(std.bytes.of_str(name)))
+        let start = before.len()
+        let adjust = start + 1 + word.len() + gap.len()
+        let hex = adjust + number.len()
+        let tj = start + body.len() + gap.len()
+        let items: Vec<Element> = [
+            part(start + 1, start + 1 + word.len(), .String(std.bytes.of_str("$i"))),
+            part(adjust, hex, .Adjustment(.Integer(n))),
+            part(hex, hex + 5, .String([0, 240])),
+        ]
+        assert ops[2] == op(.TJ, tj, tj + 2, [arg(start, start + body.len(), .TextArray(items))])
+        assert ops[3] == op(.ET, input.len() - 2, input.len(), [])
+    }
+}
+
+test "pipeline no nonempty strict prefix of a text object completes" {
+    let input = b"BT/R#32 9 Tf(x)Tj<4c>Tj[(a)-20<42>3.5(\\051)]TJ ET"
+    let scratch = Vec.filled(3, 0u8)
+    for end in 1u64..input.len() {
+        assert decoded(input[..end], mut scratch) is .Err(_)
+    }
+    assert decoded(input, mut scratch) is .Ok(_)
+}
+
+// Python base64.a85encode(zlib.compress(input)) followed by the PDF marker.
+// The caller chooses the filter order and sets an exact limit at each stage.
+test "pipeline independently encoded filter sequence" {
+    let file = b">>stream\r\nGarg^d19,52H\x24bY#YELDcj\\%%0hJe]abnY?eC6?2YV@l<1Y+A4LbUS@e;Ok,;K*(Bc-HRo>%8!r~>endstream "
+    let raw = visceral.streams.read(file, 2, 77, .Unfiltered, 77)?
+    assert raw.start == 10 && raw.end == 87 && raw.next == file.len() - 1
+    let compressed = Vec.filled(60, 0u8)
+    let report = visceral.ascii85.decode(raw.decoded, mut compressed)
+    assert report.status == .Complete && report.consumed == 77 && report.written == 60
+    let data = std.compress.deflate.inflate_zlib(compressed, max_out: 52)?
+    assert std.bytes.eq(data, b"BT/R#32 9 Tf(x)Tj<4c>Tj[(a)-20<42>3.5(\\051)]TJ ET%ok")
+    shows(data)
+}

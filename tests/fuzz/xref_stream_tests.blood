@@ -1,0 +1,57 @@
+namespace visceral.xref_streams
+
+// Build a sparse section independently from the expected typed values.
+test "xref streams generated widths, destinations and cuts" (seed: u64, mut t: std.Tape) {
+    let first = t.pick(1000000) + 1
+    let second = first + 1 + t.pick(1000000)
+    let size = second + 100
+    let kind = t.pick(9)
+    let field = 4 + t.pick(5)
+    let last = t.pick(9)
+    let source = "<</Type/XRef/Size $size/W[$kind $field $last]/Index[$first 1 $second 1]>>"
+    let payload = std.bytes.Bytes.new()
+    let expected = Vec.new<Row>()
+    for object in [first, second] {
+        let code = if kind == 0 { 1u64 } else { t.pick(5) }
+        let value = if code == 1 { t.pick(4294967296) } else { second + 1 + t.pick(99) }
+        let extra = if last == 0 { 0u64 } else if last == 1 { t.pick(256) } else { t.pick(65535) }
+        let target: Location = match code {
+            0 => .Free { next: value, generation: extra },
+            1 => .InUse { offset: value, generation: extra },
+            2 => .Compressed { stream: value, index: extra },
+            _ => .Null { kind: code },
+        }
+        expected.push(.{ object, location: target })
+        let fields = std.bytes.Bytes.new()
+        fields.push_u64_be(code)
+        fields.push_u64_be(value)
+        fields.push_u64_be(extra)
+        payload.push_bytes(fields.view_of()[8 - kind..8])
+        payload.push_bytes(fields.view_of()[16 - field..16])
+        payload.push_bytes(fields.view_of()[24 - last..24])
+    }
+    let rows = Vec.filled<Row>(2, .{})
+    let width = kind + field + last
+    assert section(source, payload.view_of(), mut rows)? == .Ok(.{ size, count: 2, width })
+    assert rows == expected
+    let cut = t.pick(payload.len())
+    assert section(source, payload.view_of()[..cut], mut rows)? == .Err(.Truncated)
+    payload.push_byte(t.pick(256).to_u8())
+    assert section(source, payload.view_of(), mut rows)? == .Err(.Trailing)
+}
+
+test "xref streams generated Size clipping" (seed: u64, mut t: std.Tape) {
+    let start = 1 + t.pick(1000000)
+    let length = 1 + t.pick(32)
+    let keep = t.pick(length + 1)
+    let size = start + keep
+    let source = "<</Type/XRef/Size $size/W[0 1 0]/Index[$start $length]>>"
+    let payload = Vec.new<u8>()
+    for _ in 0u64..length { payload.push(t.pick(256).to_u8()) }
+    let rows = Vec.filled<Row>(keep, .{})
+    assert section(source, payload, mut rows)? == .Ok(.{ size, count: keep, width: 1 })
+    for i in 0u64..keep {
+        assert rows[i] == .{ object: start + i, location: .InUse { offset: payload[i].to_u64(), generation: 0 } }
+    }
+    assert section(source, payload[..length - 1], mut rows)? == .Err(.Truncated)
+}

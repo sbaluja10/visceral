@@ -1,0 +1,111 @@
+namespace visceral.tests
+
+// Build histories forwards. Look up a number after every generated change,
+// including replacements, deletions, reuse and untouched inherited rows.
+test "document generated histories match a forward replay" (seed: u64, mut t: std.Tape) {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.")
+    file.push_byte('0' + t.pick(8).to_u8())
+    file.push_str("\r\n1 0 obj\n<</Type/Catalog>>\nendobj\n")
+    let count = 1 + t.pick(5)
+    let budget = 0u64
+    let previous = 0u64
+    let generation = 0u64
+    let offset = 0u64
+    let value = 0u64
+    let reader = visceral.objects.Bare {}
+    for i in 0u64..count {
+        let action = if i == 0 { 0u64 } else { t.pick(3) }
+        let changed = action == 0 || (action == 1 && offset != 0)
+        let was_free = i != 0 && offset == 0
+        if action == 0 {
+            offset = file.len()
+            value = t.pick(99999)
+            file.push_str("2 $generation obj\n$value\nendobj\n")
+        } else if changed {
+            generation = generation + 1
+            offset = 0
+        }
+        let xref = file.len()
+        file.push_str("xref\n")
+        if i == 0 {
+            file.push_str("0 3\n0000000000 65535 f \n0000000010 00000 n \n")
+            budget = budget + 2
+        } else {
+            file.push_str("0 1\n")
+            file.push_str(if offset == 0 { "0000000002 65535 f \n" } else { "0000000000 65535 f \n" })
+            budget = budget + 1
+            if changed { file.push_str("2 1\n") }
+        }
+        if changed {
+            padded(mut file, offset, 10)
+            file.push_byte(' ')
+            padded(mut file, generation, 5)
+            file.push_str(if offset == 0 { " f\r\n" } else { " n\r\n" })
+            budget = budget + 1
+        }
+        file.push_str("trailer\n<</Size 3/Root 1 0 R")
+        if i > 0 { file.push_str("/Prev $previous") }
+        file.push_str(">>\r\nstartxref\r\n$xref\r\n%%EOF\r\n")
+        previous = xref
+        let doc = visceral.document.load(file, reader, .{ entries: budget, revisions: i + 1 })?
+        assert doc.size == 3 && doc.revisions == i + 1
+        let id = visceral.resolver.Reference { object: 2, generation }
+        assert doc.index.get(2)?.id == id
+        let found = visceral.resolver.resolve(file, doc.index, id, visceral.resolver.Numbers {}, 64)?
+        if offset == 0 { assert found == .Null(.Free) } else {
+            let .Found { start, value: number, .. } = found else { assert false; return }
+            assert start == offset && number == .Integer(value.to_i64())
+            if was_free {
+                let old = visceral.resolver.Reference { object: 2, generation: generation - 1 }
+                assert visceral.resolver.resolve(file, doc.index, old, visceral.resolver.Numbers {}, 64)? == .Null(.Stale)
+            }
+        }
+    }
+    assert (try visceral.document.load(file, reader, .{ entries: budget - 1 })) is .Err(.Limit)
+    // Replacing arbitrary bytes may still produce a valid file. Require
+    // index consistency for every success and no traps for any mutation.
+    let position = t.pick(file.len())
+    let raw = std.bytes.Bytes.into_vec(move file)
+    raw[position] = t.pick(256).to_u8()
+    if (try visceral.document.load(raw, reader, .{ entries: budget })) is .Ok(doc) {
+        assert doc.index.len() == doc.size
+        let root = doc.index.get(doc.root.object)?
+        assert root.id == doc.root && root.location != .Free
+    }
+}
+
+test "document added numbers cannot invent prior generations" (seed: u64, mut t: std.Tape) {
+    let pdf = small_file("/Size 2/Root 1 0 R")
+    let generation = if t.pick(2) == 0 { 0u64 } else { 1 + t.pick(65534) }
+    let start = pdf.len()
+    pdf.push_str("2 $generation obj\n42\nendobj\n")
+    let xref = pdf.len()
+    pdf.push_str("xref\n2 1\n")
+    padded(mut pdf, start, 10)
+    pdf.push_byte(' ')
+    padded(mut pdf, generation, 5)
+    pdf.push_str(" n \ntrailer\n<</Size 3/Root 1 0 R/Prev 29>>\nstartxref\n$xref\n%%EOF\n")
+    let result = try visceral.document.load(pdf, visceral.objects.Bare {}, .{})
+    if generation != 0 { assert result is .Err(.Identity); return }
+    let .Ok(doc) = result else { assert false; return }
+    assert doc.index.get(2)?.location == .InUse { offset: start }
+}
+
+test "document added free rows start unused or retired" (seed: u64, mut t: std.Tape) {
+    let pdf = small_file("/Size 2/Root 1 0 R")
+    let generation = match t.pick(3) {
+        0 => 0u64, 1 => 65535u64, _ => 1 + t.pick(65534),
+    }
+    let xref = pdf.len()
+    pdf.push_str("xref\n")
+    if generation != 65535 { pdf.push_str("0 1\n0000000002 65535 f \n") }
+    pdf.push_str("2 1\n0000000000 ")
+    padded(mut pdf, generation, 5)
+    pdf.push_str(" f \ntrailer\n<</Size 3/Root 1 0 R/Prev 29>>\nstartxref\n$xref\n%%EOF\n")
+    let result = try visceral.document.load(pdf, visceral.objects.Bare {}, .{})
+    if generation != 0 && generation != 65535 { assert result is .Err(.Identity); return }
+    let .Ok(doc) = result else { assert false; return }
+    let row = doc.index.get(2)?
+    assert row.location == .Free && row.id.generation == generation
+}

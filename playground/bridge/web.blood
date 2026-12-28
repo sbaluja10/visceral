@@ -168,3 +168,32 @@ pub fn tounicode(input: [u8], code: [u8], mut output: [u32]) -> u32 {
         },
     }
 }
+
+// The first two words are provisional section locations. Return the
+// current root and revision counts only for a successful document load.
+// At most 8 MiB and 4096 rows keep each value within 32 bits.
+@export("xref")
+pub fn xref(input: [u8], mut output: [u8]) -> u32 {
+    if output.len() < 28 { return 0 }
+    let .Ok(section) = try visceral.xref.read_latest(input, 4096) else { return 0 }
+    let .Some(count) = visceral.xref.row_count(section) else { return 0 }
+    for i in 0u64..4 {
+        output[i] = ((section.offset >> (8 * i)) & 255).to_u8()
+        output[4 + i] = ((section.dictionary >> (8 * i)) & 255).to_u8()
+    }
+    for i in 8u64..28 { output[i] = 0 }
+    let limits = visceral.document.Limits { entries: 4096, revisions: 32 }
+    if (try visceral.document.load(input, visceral.objects.Bare {}, limits)) is .Ok(doc) {
+        if doc.index.lookup(doc.root.object) is .Some(entry) && entry.location is .InUse { offset } {
+            for i in 0u64..4 {
+                let shift = 8 * i
+                output[8 + i] = ((doc.revisions >> shift) & 255).to_u8()
+                output[12 + i] = ((doc.size >> shift) & 255).to_u8()
+                output[16 + i] = ((doc.root.object >> shift) & 255).to_u8()
+                output[20 + i] = ((doc.root.generation >> shift) & 255).to_u8()
+                output[24 + i] = ((offset >> shift) & 255).to_u8()
+            }
+        }
+    }
+    count.to_u32()
+}

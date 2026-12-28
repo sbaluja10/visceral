@@ -8,6 +8,7 @@
 | 7.2.2, 7.3.3–5, [plain tokens](#plain-tokens) | [Greeting, adjacent delimiters, binary separators and rejected inputs](../tests/specification/plain_tests.blood) | Plain token grammar | [Transition and EOF checks](../tests/verification/plain_refinement_tests.blood) |
 | 7.2.2–3 Token boundaries and comments | [Separators, adjacency, binary data, literal handoff, truncation](../tests/specification/boundary_tests.blood) | Lexical boundaries | [Proved for the scanner step](../tests/verification/README.md#scanner-refinement). [Replays and fuzzing](../tests/fuzz/boundary_tests.blood) check ranges. |
 | 7.2–3, 7.8.2 [Content tokens](#content-tokens) | [Spans, values, errors and EOF](../tests/specification/content_tests.blood) | [Bounded token sequences](../tests/verification/content_model_tests.blood) | [Dispatch through reader handoff](../tests/verification/README.md#content-token-refinement) |
+| 7.8.2, 9.4 [Content pipeline](#content-pipeline) | [Groups and failures](../tests/specification/pipeline_tests.blood), [bounded streams to text instructions](../tests/specification/page_content_tests.blood) | [Numeric operand grouping](../tests/verification/pipeline_model_tests.blood) | [Grouping through EOF or rejection](../tests/verification/README.md#pipeline-refinement) |
 | 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
 | 7.3.4.2 Literal strings | [Nested, escaped, binary, CRLF, continued and octal](../tests/specification/literal_tests.blood) | [Literal strings](../tests/verification/README.md#literal-strings) | [Byte and EOF transitions at depths 1–3](../tests/verification/README.md#literal-refinement) |
 | 7.3.4.3 [Hexadecimal strings](#hexadecimal-strings) | [Odd digit, whitespace, binary data, offsets and errors](../tests/specification/hex_string_tests.blood) | [Bodies up to three bytes](../tests/verification/hex_string_tests.blood) | [11,312 calls](../tests/verification/hex_string_refinement_tests.blood) |
@@ -17,15 +18,21 @@
 | 7.3.8 [Streams](#bounded-streams) | [Two files, binary data, offsets and malformed framing](../tests/specification/stream_tests.blood) | Encoded extent and decoded budget | [576 complete calls](../tests/verification/README.md#stream-refinement) |
 | 7.3.4–10, 7.5.4 [Indexed objects](indexed-objects.md) | [Decoded trees, aliases and bounded streams](../tests/specification/loader_tests.blood) | [Length sources and markers](../tests/verification/loader_model_tests.blood) | [160 calls](../tests/verification/README.md#indexed-stream-refinement) |
 | 7.3.9–10, 7.5.4 [Indirect objects](#indirect-objects) | [Identity, spans, undefined references, cycles and limits](../tests/specification/resolver_tests.blood) | [Indexed lookup](../tests/verification/resolver_tests.blood) | [480 numeric lookups](../tests/verification/README.md#resolver-refinement) |
+| 7.3.8, 7.4.1 [Filter chains](#filter-chains) | [Order, parameters, errors and limits](../tests/specification/filter_chain_tests.blood) | [Nine declarations](../tests/verification/filter_chain_model_tests.blood) | [270 complete calls](../tests/verification/README.md#filter-chain-refinement) |
 | 7.4.3 [ASCII85Decode](#ascii85decode) | [Groups, budgets, markers, exhaustive pairs and composition](../tests/specification/ascii85_tests.blood) | [Single groups](../tests/verification/ascii85_tests.blood) | [2,425 bounded calls](../tests/verification/ascii85_refinement_tests.blood) |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | [Four short zlib members](../tests/verification/stream_refinement_tests.blood), no DEFLATE proof |
+| 7.5.2–6 [Classic documents](document.md) | [Headers, trailers, updates, identity and limits](../tests/specification/document_tests.blood) | [Newest rows across two revisions](../tests/verification/document_model_tests.blood) | [105 complete loads](../tests/verification/README.md#document-refinement) |
+| 7.5.5, 7.5.8 [Cross-reference streams](xref-streams.md) | [Sparse sections, defaults, locations, bounds and resolver bridge](../tests/specification/xref_stream_tests.blood) | [Two-row sections](../tests/verification/xref_stream_model_tests.blood) | [480 complete reads](../tests/verification/README.md#cross-reference-stream-refinement) |
 | 7.7.2–3 [Catalog and page dictionaries](page-tree.md#from-a-catalog) | [Parsed values, identity, inheritance and limits](../tests/specification/page_objects_tests.blood) | [One page, two streams and six faults](../tests/verification/page_objects_model_tests.blood) | [144 parsed walks](../tests/verification/README.md#catalog-refinement) |
 | 7.7.2–3 [Page tree](page-tree.md) | [Ordered traversal, inherited attributes, contents and malformed graphs](../tests/specification/page_tree_tests.blood) | [Two leaves, branch overrides and defects](../tests/verification/page_tree_model_tests.blood) | [192 complete walks](../tests/verification/README.md#page-tree-refinement) |
+| 7.5.4–6 [Classic cross-reference sections](#classic-cross-reference-sections) | [Tables, tails, revisions, limits and errors](../tests/specification/xref_tests.blood) | [One-row sections](../tests/verification/xref_model_tests.blood) | [360 supplied-offset reads](../tests/verification/xref_refinement_tests.blood) |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
+| 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
+| 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
-The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. File-level cross-reference parsing, automatic font selection and rendering remain outside this suite.
+The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. Automatic font selection and rendering remain outside this suite.
 
 ## Byte classification
 
@@ -127,18 +134,64 @@ operand assembly, stream extraction, font decoding or recovery. Use `scan_plain`
 The reader owns the syntax and exact extent. The tokenizer checks progress, bounds, closing delimiters
 and scratch capacity. Only `Bytes(format, written)` makes `scratch[0..written]` valid. Copy bytes you need
 before the next call. Discard scratch on failure, including on a short buffer. An empty value needs no space.
-The built-in `Pending {}` returns `Reader(format, Unavailable)`. Supply a `Reader` adapter to call the name and string readers.
+The built-in `Pending {}` returns `Reader(format, Unavailable)`. Pass [`Objects {}`](../src/content_objects.blood) to use the name and string readers.
 
 For `[(A) -120 <42>] TJ` with readers, the tokens are `[ [0,1)`, literal `41 [1,4)`,
 integer `-120 [5,9)`, hex string `42 [10,14)`, `] [14,15)` and operator `TJ [16,18)`.
 The string values here are decoded bytes in hexadecimal. With `Pending {}` the second call stops at byte 1.
 
-CI uses [scripted reader responses](../tests/specification/content_reader_tests.blood) for the 17 existing
-synthetic fragments. To repeat the separate native integration with the pinned commits available locally,
-run `python3 tests/integration/content_readers.py`. The [runner](../tests/integration/content_readers.py)
-uses `git show` in a temporary package and substitutes [real reader adapters](../tests/integration/content_readers.blood.in)
-for the test double. It also exercises malformed and truncated objects, byte limits, binary data and scratch reuse.
-The extra test fragments are original synthetic examples redistributable with Visceral.
+The [token examples](../tests/specification/content_tests.blood) use those same readers in CI.
+[Error cases](../tests/specification/content_reader_tests.blood) cover malformed and truncated objects,
+byte limits, binary data, impossible results and scratch reuse.
+
+## Content pipeline
+
+ISO 32000-1 §§7.8.2 and 9.4.1–3 put each instruction's operands immediately before its word.
+Call [`visceral.pipeline.read_stream(input, at, length, filter, budget, mut scratch)`](../src/pipeline.blood)
+at the `stream` keyword with a resolved length, filter and decoded byte budget. The result retains
+the [bounded stream](#bounded-streams) with its encoded file range, next file position and decoded
+bytes, plus the ordered instructions. A failure distinguishes the stream error from a content error.
+
+For already decoded bytes, call `visceral.pipeline.decoded(input, mut scratch)`. It reads one complete
+source, checks each operator and requires a complete state after trailing comments and whitespace.
+Only success returns instructions. The lower-level `next_group(input, mut at, mut scratch, max_operands)`
+returns the next word candidate and its typed operands before operator validation.
+
+- All ranges are half-open offsets into the decoded bytes. Keep that input for original spellings.
+  Names omit the slash in their value. Both string forms carry raw bytes. A text array retains every
+  string and exact numeric adjustment, each with its own source range.
+- Supply scratch for the largest name, string or complete array payload. The [array reader](#tj-arrays)
+  validates from `[` through `]`. The pipeline checks the end and element ranges before committing.
+  Each byte object is copied before scratch is reused. The text array adapter needs room for the sum
+  of the array's string bytes. The result uses memory proportional to the decoded input.
+- Stop on error. A failed group leaves its input cursor unchanged. Syntax errors identify the bad
+  token, the array opener for an array failure, or decoded EOF for dangling operands. Operator errors
+  carry the word range. An unfinished operator state reports the decoded length. Discard scratch.
+  Clean EOF advances to the input length and repeats there. A group at its operand limit
+  rejects another array at its opening bracket before decoding it. A stray closing bracket
+  always reports an unsupported operand.
+- The pipeline calls `instructions.step` and `complete` with the `TextOnly` profile and a two-operand limit.
+  It supports `BT ET Tf Td Tj TJ`. Other words fail. No compatibility handling, text layout,
+  character mapping, resource lookup, stream concatenation, object or page resolution runs here.
+
+For `BT 12 -.5 Td%up\r3 4 Td ET` (actual CR), the word ranges are [0,2), [10,12), [20,22) and
+[23,25). The two moves receive (12, −0.5) and (3, 4). EOF is 25. In `pipeline-shows`, the name
+`/R#32` becomes bytes 52 32 in hex. The two shows yield 78 and 4c. The array [23,44) holds byte
+61, adjustment −20, byte 42, adjustment 3.5 and byte 29. `TJ` occupies [44,46). The final comment
+takes EOF to 52. Both fragments and the generated cases are original and redistributable with Visceral.
+
+### Reproducing the pipeline checks
+
+With the pinned compiler and packages, run `blood --frozen test -k pipeline`. The normal CI suite
+includes both [greeting PDFs and generated text objects](../tests/specification/page_content_tests.blood),
+[scratch ownership](../tests/specification/pipeline_bytes_tests.blood), [generated groups](../tests/fuzz/pipeline_tests.blood),
+[bounded refinement](../tests/verification/pipeline_refinement_tests.blood) and the independent pypdf cases.
+All readers come from this package. No sibling checkout or extra Git fetch is needed.
+
+The [filter sequence test](../tests/specification/page_content_tests.blood) uses Python zlib and
+ASCII85 as independent encoders. It explicitly bounds the raw payload, decodes ASCII85, inflates
+zlib and calls `decoded`. The stream API supports unfiltered data and default Flate alone.
+For ordered filters, use the separate [chain decoder](#filter-chains) before calling `decoded`.
 
 ## Numeric objects
 
@@ -245,7 +298,7 @@ For example, `>>stream\r\n\x00\nendstream\n%X\r\nendstream\nendobj` at offset 2 
 | `Flate(error)` | Blood's zlib error, including malformed data, invalid checksum or block limit |
 
 Framing is checked first. Failure returns no bytes or next cursor. Use `.Unfiltered` for raw bytes or `.FlateDecode` for exactly one zlib member with default parameters (§7.4.4).
-The caller must resolve the dictionary, exclude external streams and handle encryption before calling.
+The caller must resolve the dictionary, exclude external streams and handle encryption before calling. For multiple filters use the [chain decoder](#filter-chains) on the encoded extent.
 [Indexed object loading](indexed-objects.md) supplies a framed byte range and dictionary. Predictors and filter chains are outside this reader.
 The output limit is per call. It bounds the decoded length and does not account for decoder workspace or other objects.
 
@@ -306,33 +359,63 @@ order, values, separators, byte mutations and output sizes.
 
 ## Text instructions
 
-Start with `visceral.instructions.State {}`. Pass each already delimited `Token` to
-[`step(mut state, source, token)`](../src/instructions.blood) in source order. Keep the same decoded
-source throughout. The caller owns the cursor and supplies the operand types. Only `Word` tokens
-are read as raw bytes. A name, number, byte string or validated text array occupies one slot.
-For example, in the [greeting](../tests/specification/content.json), the two numbers at
-`[13,15)` and `[16,19)` produce no output until `Td` at `[20,22)`. That step returns both
-number tokens in order along with the operator and its word token.
+### Content pipeline contract
+
+Start a logical content stream with `visceral.instructions.State {}`. Use one state and stable decoded
+byte buffer across a page's ordered Contents fragments. The caller owns the cursor, delimits the
+tokens in order and supplies validated types. Use `Number` for integer and real tokens, `Bytes` for
+literal or hex strings and `TextArray` only for validated `TJ` arrays. Keep the original half-open
+ranges in that buffer. Neither string contents nor font names are decoded here.
+
+[`identify(word)`](../src/instructions.blood) recognizes exact bytes without context. Pass each token,
+including every operator as a `Word`, to `step(mut state, source, token)`. Each operand returns
+`None`. A valid operator emits one `Instruction` with the original word and ordered operand spans
+and clears all slots. For example, `0 1 -1 0 +12 .75 cm` emits `Concat` at `[17,19)` with six numbers
+at `[0,1)`, `[2,3)`, `[4,6)`, `[7,8)`, `[9,12)` and `[13,16)`. The caller's next byte is 19.
+Retain these exact slices for numeric interpretation. Each quote also emits a single instruction.
 
 | Word | Operands in source order | Allowed context |
 | --- | --- | --- |
-| `BT` | None | Outside text |
-| `ET` | None | Inside text |
-| `Tf` | Name, Number | Either, selects a font until replaced |
-| `Td` | Number, Number | Inside text |
-| `Tj` | Bytes | Inside text with a selected font |
+| `q` / `Q` | None | Outside text, save / restore |
+| `cm` | Six numbers | Outside text |
+| `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
+| `ri` | Name | Either |
+| `BT` / `ET` | None | Outside / inside text |
+| `Tf` | Name, Number | Either, selects a font |
+| `Tc`, `Tw`, `Tz`, `TL`, `Tr`, `Ts` | One number | Either |
+| `Td`, `TD` | Number, Number | Inside text |
+| `Tm` | Six numbers | Inside text |
+| `T*` | None | Inside text |
+| `Tj`, `'` | Bytes | Inside text with a selected font |
+| `"` | Number, Number, Bytes | Inside text with a selected font |
 | `TJ` | TextArray | Inside text with a selected font |
 
-Every emitted instruction empties the slots. Stop on error. A rejected step leaves both slots
-and the text and font flags untouched. `InvalidSpan` rejects an empty or out-of-bounds range or
-overlap with pending operands. The caller maintains ordering across instructions. `Unsupported`
-covers every other spelling. `Operands` covers excess operands and signature errors. `TextScope`
-and `MissingFont` report context errors. At EOF require `complete(state)` after all steps succeed.
-It accepts empty input and rejects open text or leftover operands.
+ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 105–109 govern these signatures. The assembler rereads
+only constrained numeric parameters with the [exact number reader](#numeric-objects). It requires
+integer `J` and `j` in 0–2, integer `Tr` in 0–7, nonnegative `w` and `i` in 0–100 inclusive. This
+strict input policy rejects out-of-range values before rendering and sets a local minimum of 1 for
+`M`. Once a text object enters a clipping mode (4–7), it must stay in clipping modes until `ET`
+(§9.3.6). Font selection and the clipping flag persist across text objects. Each `q` saves both
+validation flags and `Q` restores them in reverse order. The local limit is 32 frames.
 
-The assembler does no tokenization, string decoding, array validation, compatibility handling,
-resource lookup, graphics-state restoration or rendering. [Fuzz cases](../tests/fuzz/instruction_tests.blood)
-vary keyword offsets, lengths and bytes independently of the finite proof.
+Stop on the first error. A rejected step emits nothing and preserves all pending tokens and state.
+`InvalidSpan` covers empty, reversed or out-of-buffer ranges and overlap with a pending operand.
+The caller maintains order across instructions. `Operands` covers a seventh operand and invalid
+signatures or constrained values. `TextScope`, `MissingFont`, `Underflow` and `StackLimit` report
+context and stack failures. At the end of all fragments require `complete(state)`. Empty input
+succeeds. Pending operands, open text or unmatched saves fail.
+
+Every other spelling returns `Unsupported`, including dash arrays (`d`), external graphics state
+(`gs`, which can change the font), path, colour, image, XObject, marked-content and compatibility
+operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
+Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
+operators, errors and `Three` through `Six` variants. Only `Three` and `Six` of those can be emitted.
+
+The assembler retains only state needed for validation. Consumers apply the emitted values, including
+matrix concatenation for `cm`, replacement for `Tm`, leading for `TD`, word then character spacing for
+`"`, and restoration of their own parameters at `Q`. Resource resolution, drawing and text extraction
+are outside this interface. [Generated cases](../tests/fuzz/graphics_tests.blood) vary number spellings,
+gaps, bad slots, font selection and clipping through the full stack limit.
 
 ## TJ arrays
 
@@ -373,6 +456,48 @@ pub fn strings(input: [u8], start: u64, mut output: [u8]) -> Result<Decoded, Err
     }
 }
 ```
+
+## Filter chains
+
+[Chain decoding](../src/filters.blood) takes an exact encoded slice and the two resolved values from
+one successful [object parse](#dictionaries-and-references). The optional indices use the same node and decoded
+byte buffers as `objects.lookup`. Pass the returned indices directly for a dictionary with direct values.
+
+```blood
+let filter = visceral.objects.lookup(nodes, bytes, root, b"Filter")
+let parms = visceral.objects.lookup(nodes, bytes, root, b"DecodeParms")
+let decoded = visceral.filters.decode(file[start..end], nodes, bytes, filter, parms,
+    .{ filters: 8, intermediate: 1048576, output: 1048576 })?
+```
+
+For `/Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 1>>]`,
+the [21 bytes](../tests/specification/filter_chain_tests.blood) `GapQj0N#nk#R184M?/M~>` decode
+to a 15-byte zlib member, then to `33 20 34 20 6d 20 53` (`3 4 m S`).
+The caller owns the cursor, resolves references and the encoded extent, excludes external data and
+handles encryption. No framing bytes are consumed. The legacy single-filter APIs are unchanged.
+
+- Table 5 permits absent or null entries and zero, one or more filter names. No filters means an owned copy.
+  Apply full names in declared order, including repetitions. Inline image abbreviations are unsupported.
+- Omit default parameters or supply a dictionary for one filter. A parameter array requires a filter
+  array of equal length. Each entry is null or a dictionary. An empty dictionary works for either filter.
+  As elsewhere, a dictionary entry whose value is null is absent.
+- Flate accepts no prediction (absent or integer `/Predictor 1`). Tables 8 and 10 reserve `Colors`,
+  `BitsPerComponent` and `Columns` for prediction. TIFF and PNG predictors are unsupported.
+  Unknown filters and unsupported parameter dictionaries yield `UnsupportedFilter` and `UnsupportedParms`.
+  Invalid types, counts and predictor values yield `MalformedFilter` or `MalformedParms`. Resolve
+  `Unresolved` references before retrying.
+- Planning checks the count (`FilterLimit`) and declarations before running either decoder.
+  Each nonfinal stage has its own `intermediate` limit (`IntermediateLimit`).
+  Identity and the final stage use `output` (`OutputLimit`). Limits count produced bytes.
+  The borrowed input, plan, spare vector capacity and decoder workspace are separate.
+  Two owned buffers alternate, so stages never copy the previous result. A decoder error
+  (`Ascii85(status)` or `Flate(error)`) discards all output, even after successful earlier stages.
+
+The drawing and binary inputs are original synthetic data redistributable with Visceral.
+The [independent reference](../tests/differential/reference.py) checks both orders with pypdf.
+[Python](../tests/differential/filter_chains.py) also encodes five payloads for each of the 63 orders
+of length zero through five with `base64.a85encode` and `zlib.compress`. Run `make fuzz` to replay
+[315 comparisons](../tests/fuzz/filter_chain_tests.blood), exact and short budgets, and byte mutations.
 
 ## ASCII85Decode
 
@@ -512,9 +637,86 @@ and playground example are original synthetic data redistributable with Visceral
 [Independent pypdf checks](../tests/differential/reference.py) read both numeric headers and bodies and a stream
 whose ten encoded bytes are `A endobj B`. These are file syntax fragments, outside the page instruction inventory.
 
+## Classic cross-reference sections
+
+[Blood reader](../src/xref.blood) · ISO 32000-1 §§7.5.4–7.5.6, §7.5.8.4 Table 19
+
+1. Pass the original file bytes to `visceral.xref.read_latest(input, max_entries)`. It reads the last three lines backwards and requires the offset to name a section before `startxref`. There is no keyword search through payloads or fallback to an older revision. For an already known absolute offset, use `read_at(input, offset, max_entries)`. That call needs no footer.
+2. Both return a pending section. Its `dictionary` is the absolute offset of the first `<` in `<<`. Give that position to a separate dictionary reader. `row_count` returns the provisional classic row count or `.None` for an indirect dictionary candidate. An indirect candidate requires a positive object number and a generation below 65535. The object and dictionary readers must confirm the stream and its `/Type /XRef` before reporting it as unsupported.
+3. Call `finish(input, move section, parsed)` with the **same bytes** and the dictionary reader's result. A trailer supplies the exclusive end after `>>` and the presence of a decoded top-level `/XRefStm` key. For the latest section, only whitespace and comments may intervene before the final footer. A hybrid trailer produces `UnsupportedHybrid`, a confirmed indirect cross-reference stream produces `UnsupportedStream`, and a wrong target or inconsistent extent produces `Malformed`. The reader never guesses dictionary keys by searching raw bytes. The tests supply dictionary facts explicitly.
+
+A successful result contains the rows in physical order. Each has an absolute source position, object number, generation and either an in-use byte offset or the next free object number. The latter can exceed the file length. Numbering restarts at each subsection and duplicate object numbers in one section fail. Object 0, when present, must be free with generation 65535. Retired generations cannot be reused.
+
+**Local policies.** Use LF, CR or CRLF for line breaks. Require separate unpadded `startxref`, unsigned decimal offset and `%%EOF` lines with at most one final line break. The xref line and subsection headers permit trailing spaces. For indirect stream candidates, reject an earlier percent sign on the same line. Without parsing the preceding object, it could start a comment that hides the header (§7.2.3). This conservative rule can also reject a percent sign inside earlier data on that line. Separate the two unsigned header numbers with a single space. Rows are exactly 20 bytes with SP CR, SP LF or CR LF endings. Require positive counts except for the single `0 0` header in an empty hybrid section (§7.5.8.4 example 2). Offsets of live objects must be positive and precede the section. Linearized layouts with forward offsets and repair of damaged files are outside this reader.
+
+Decimal values and exclusive object range ends must fit in `u64`. The caller chooses the total row budget per section. The reader checks remaining input by division before iterating and returns `Limit` on budget exhaustion. Storage grows with actual rows up to that limit, including a set for duplicate detection. Neither a large starting number nor a declared count reserves storage. Parsing is expected linear time in examined bytes.
+
+**Resolution remains separate.** A section can be sparse or reordered. The [document loader](document.md) validates the header, dictionary and `/Size`, follows `/Prev` with cycle and aggregate resource limits, enforces coverage and prefers the newest row even when it marks an object free. Checking complete free chains, object headers, identity at a given address and payload boundaries requires other layers. No dictionary, stream or indirect object is decoded here.
+
+**Examples.** In `hello.pdf`, the final suffix `startxref\n441\n%%EOF\n` identifies six rows and the dictionary starts at byte 578. In `hello-flate.pdf` the corresponding positions are 470 and 607. An [in-memory update](../tests/specification/xref_tests.blood) adds a literal with false footer lines, then a new catalog. The latest section at 730 lists objects 6 and 1 at 624 and 681. [pypdf 6.21.4](../tests/differential/reference.py) reports the same offsets after merging the older entries. It warns about the nonzero subsection start, which §7.5.6 permits for an update.
+
+The suffix, fragments, benchmark and [generated inputs](../tests/fuzz/xref_tests.blood) are original synthetic exercises redistributable with Visceral. The generated cases vary padding bytes, address ranges, generations, free links, subsection count, order, lengths and line endings. A separate check replaces each byte of a free row by all 256 values. The [offline playground](../playground/README.md#inspect-bytes) displays the pending locations.
+
+## Unicode extraction
+
+[Blood extraction](../src/extraction.blood) implements the mapping step in ISO 32000-1 §§9.4.3 and 9.10.2.
+Call `visceral.extraction.extract(bytes, pieces, fonts, limits)` on validated text runs in the desired order.
+Supply the following inputs.
+
+- `bytes` is a pool of decoded string bytes. Keep it with the result to recover the original codes.
+- Each `Piece` identifies a page, text object, run and resolved font. The IDs are opaque. Resolve names
+  in their resource context before assigning IDs. Preserve that context across font and graphics state changes.
+  `source` is a half-open byte range in the caller's content stream. Retain the stream identity with the run.
+- Each `Code` span indexes exactly one code in the pool, including any leading zeros. The caller decodes string
+  syntax and segments by font encoding (single bytes for simple fonts, the encoding CMap for composite fonts).
+  Source spellings can be longer than codes, for example with hex or octal escapes. Reused pool spans are legal.
+  Pass numeric `TJ` members as `Adjustment` and empty strings as `EmptyString`.
+- Implement `FontMap.lookup(font, code)` for complete code bytes. The provider handles §9.10.2 priority,
+  including ToUnicode and any applicable simple-font or CID mappings. It must return deterministic results
+  and bound its own work and allocations. See the [optional ToUnicode check](../tests/integration/README.md).
+
+Success consumes every piece. Each record preserves its input and indexes a half-open range of Unicode
+**scalars** in the concatenated result. `Mapped` preserves the sequence exactly, even when empty.
+`MissingMap` means no provider mapping for the font, `OutsideCodespace` a code outside the supplied map,
+and `Unmapped` an in-range miss. These outcomes emit no text and processing continues. Adjustments and
+empty strings have their own zero-length records. There is no fallback byte encoding or silent substitution.
+
+Visceral's local limits apply per call. A batch over the piece cap fails first at index `limits.pieces`.
+Otherwise errors identify the first offending piece (zero based), with no partial result. Each source span requires
+`start < end`, with `start == end` also allowed for an empty string. Offsets may decrease between pieces.
+The caller validates spans against the source. Code spans must be in bounds and 1–4 bytes. For mapped values the remaining scalar budget is
+checked before rejecting surrogates or values above U+10FFFF. Choose caps appropriate to available memory.
+The extractor uses linear time and space in pieces and emitted scalars, plus provider costs.
+
+Only explicitly mapped spaces appear. Run, text object and page changes add no separators. This stage does
+not sort, normalize, apply bidirectional reordering or replace marked content with `ActualText`. Spatial
+reading order and inferred word or line breaks require a separate pass with text and graphics matrices,
+glyph advances, writing mode, positioning adjustments and layout or structure information.
+
+The original, redistributable [font-switch fragment](../tests/specification/content.json) uses decoded
+strings `8140`, `217e` and `21`. With the [synthetic maps](../tests/specification/extraction_tests.blood),
+`8140` yields 山, the adjustment yields nothing, and the two fonts map `21` to `fi` and 🚲 respectively.
+The explicit space comes from `7e`. Five pieces yield `山fi 🚲` (UTF-8 `e5b1b1666920f09f9ab2`).
+The [reference check](../tests/differential/reference.py) combines pypdf's operand bytes with independently
+specified boundaries and UTF-16BE destinations decoded by Python.
+
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 20 streams, including one decoded ToUnicode CMap. Nineteen agree with pypdf 6.21.4. One deliberately records a difference. In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
+The [reference suite](../tests/differential/reference.py) checks 29 streams, including one decoded ToUnicode CMap. Twenty-seven agree with pypdf 6.21.4. Two deliberately record differences.
+
+In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
+
+In `pipeline-nul-font`, the bytes `2f 23 34 45 31 00 31 20 54 66` place a NUL after `/#4E1`.
+Section 7.2.2 table 1 classifies NUL as whitespace. The [Blood pipeline](../tests/specification/page_content_tests.blood)
+returns the name bytes `4e 31` and integer 1 as separate operands of `Tf`. pypdf 6.21.4 returns
+one name with bytes `4e 31 00 31` after the slash. This original, redistributable case reduces
+a generated text array example to the font instruction that exposed the difference.
+
+The `saved-matrices`, `quarter-turn`, `saved-parameters` and `quote-lines` fragments are original
+synthetic programs redistributable with the tests. pypdf checks operator spelling, order and operands.
+Scope, resource limits and rejection policy are checked in Blood.
+
+The [document tests](document.md#initial-generation) also record a difference when a new object number in an update claims a nonzero generation. The loader rejects the update under §7.5.4 even if the new header and row agree.
 
 The `numeric-objects` stream is a hand-written synthetic drawing fragment using the numeric spellings from §7.3.3 examples 1 and 2. It contains no copied PDF pages or assets and may be redistributed with the tests. The JSON comparison distinguishes `4.0` from `4`. The [Blood cases](../tests/specification/number_tests.blood) separately check precision and range beyond this example, all 256 possible bytes before and after `7`, and the two example formats that §7.3.3 excludes. [Generated cases](../tests/fuzz/number_tests.blood) vary the sign, decimal point and zero padding, append a forbidden suffix and probe both signed limits with 19 and 20 digits.
 

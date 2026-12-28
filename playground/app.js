@@ -142,6 +142,7 @@ function showTj(input) {
 }
 
 function invalidate() {
+  $("xref").hidden = true;
   tjWorker?.terminate();
   tjWorker = null;
   $("tjLesson").hidden = true;
@@ -167,16 +168,23 @@ function classify(input, index = 0) {
 }
 
 function requestClasses() {
+  const sample = $("examples").value;
   engine.postMessage({
     id: revision, action: "classify", bytes,
-    content: $("examples").value === "signed",
+    content: ["signed", "moves", "shows"].includes(sample) ? sample : null,
     ascii85: !$("ascii85").hidden,
+    chain: !$("chainHint").hidden,
     objects: !$("editor").hidden,
   });
 }
 
 function showContent(spans) {
-  const kinds = ["", "Integer", "Real", "Operator"];
+  const groups = ["moves", "shows"].includes($("examples").value);
+  $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
+  $("spanHint").textContent = groups
+    ? "Blood checks each instruction and groups the operator with its operands. Select a group to see its first byte. The end offset is exclusive."
+    : "Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.";
+  const kinds = groups ? ["0 operands", "1 operand", "2 operands"] : ["", "Integer", "Real", "Operator"];
   const tokens = document.createDocumentFragment();
   let previous = 0;
   for (let i = 0; i < spans.length; i += 3) {
@@ -225,6 +233,8 @@ function handleMessage({ data }) {
     if (data.error) return engineError(data.error);
     try {
       setupLesson(data);
+      showExtraction(data.rows);
+      setupMatrices(data.matrices);
     } catch (err) { return engineError(err.message); }
     ready = true;
     $("reference").disabled = false;
@@ -273,7 +283,9 @@ function handleMessage({ data }) {
   if (data.error) return error(data.error);
   if (data.ascii85) {
     const { rejected, size, preview } = data.ascii85;
-    if (rejected) {
+    if (data.ascii85.chainError) {
+      $("decoded").textContent = "Chain rejected the input. Check the encoding and the 64 KiB limits.";
+    } else if (rejected) {
       $("decoded").textContent = `Rejected after ${rejected} input bytes.`;
     } else {
       const hex = Array.from(preview, hexByte).join(" ");
@@ -294,6 +306,22 @@ function handleMessage({ data }) {
     $("objects").hidden = false;
   }
   labels = data.result;
+  if (data.section) {
+    const { count, offset, dictionary } = data.section;
+    $("rowCount").textContent = count.toLocaleString() + (count === 1 ? " entry" : " entries");
+    $("xrefOffset").textContent = "xref · " + offset;
+    $("xrefOffset").onclick = () => move(offset);
+    $("dictionaryOffset").textContent = "Trailer dictionary · " + dictionary;
+    $("dictionaryOffset").onclick = () => move(dictionary);
+    const { revisions, size, root, generation, address } = data.section;
+    $("indexStatus").textContent = revisions
+      ? revisions + (revisions === 1 ? " revision" : " revisions") + " · " + size + " indexed"
+      : "Latest section only. Document index unavailable.";
+    $("rootOffset").hidden = !revisions;
+    $("rootOffset").textContent = revisions ? "Root " + root + " " + generation + " R · " + address : "";
+    $("rootOffset").onclick = revisions ? () => move(address) : null;
+    $("xref").hidden = false;
+  }
   if ($("examples").value === "tj") showTj(bytes);
   if (data.spans) showContent(data.spans);
   const counts = [0, 0, 0, 0];
@@ -440,7 +468,11 @@ function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
   const sample = decode(samples[id]);
   $("examples").value = id;
-  $("ascii85").hidden = id !== "ascii85";
+  const chain = id === "chain";
+  $("ascii85").hidden = id !== "ascii85" && !chain;
+  $("filterLabel").textContent = chain ? "ASCII85Decode → FlateDecode · Blood" : "ASCII85Decode · Blood";
+  $("chainHint").hidden = !chain;
+  $("asciiHint").hidden = chain;
   $("editor").hidden = $("formatSwitch").hidden = false;
   $("file").hidden = true;
   setEditor(sample, canEditText(sample) && id !== "file" ? "text" : "hex");
@@ -528,7 +560,7 @@ function boot() {
     engine.onmessage = handleMessage;
     engine.onerror = () => engineError();
     engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello),
-      escapedFont: decode(samples.escapedFont),
+      codes: decode(samples.fontCodes), escapedFont: decode(samples.escapedFont), matrices: decode(samples.matrices),
       file: decode(samples.file), flate: decode(samples.flate) });
   } catch (err) { engineError(err.message); }
 }

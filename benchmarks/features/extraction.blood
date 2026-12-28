@@ -1,0 +1,32 @@
+namespace visceral.extraction
+
+@derive(Copy)
+priv struct BenchFonts {}
+
+impl FontMap for BenchFonts {
+    fn lookup(_fonts: Self, font: u64, code: [u8]) -> Mapping {
+        if font == 1 && code == b"\x80\x00" { return .Mapped([0x65, 0x301]) }
+        if font == 2 && code == b"\x00" { return .Mapped([0x1f32f]) }
+        .Unmapped
+    }
+}
+
+// Three decoded code bytes, one adjustment and a font switch.
+pub fn bench_extraction(mut b: std.perf.Bencher) -> u64 {
+    let pieces: Vec<Piece> = [
+        .{ page: 0, object: 0, run: 1, font: 1, source: .{ start: 3, end: 7 }, item: .Code(.{ start: 0, end: 2 }) },
+        .{ page: 0, object: 0, run: 1, font: 1, source: .{ start: 9, end: 11 }, item: .Adjustment(.Integer(50)) },
+        .{ page: 0, object: 0, run: 2, font: 2, source: .{ start: 21, end: 23 }, item: .Code(.{ start: 2, end: 3 }) },
+    ]
+    let bytes = b"\x80\x00\x00"
+    b.set_bytes_per_iter(bytes.len())
+    let total = 0u64
+    while b.step() {
+        let result = try extract(bytes[0..bytes.len().black_box()], pieces, BenchFonts {}, .{ pieces: 3, scalars: 3 })
+        let .Ok(text) = result else { assert false; return 0 }
+        assert text.records.len() == 3 && text.records[1].outcome == .Adjustment
+        assert text.scalars.len() == 3 && text.scalars[0] == 101 && text.scalars[1] == 769 && text.scalars[2] == 0x1f32f
+        total = total.wrapping_add(text.scalars[2].to_u64() + text.records[2].scalars.start)
+    }
+    total
+}

@@ -1,17 +1,5 @@
 namespace visceral.content
 
-// Script one response per expected object. The isolated integration run
-// replaces just this test double with adapters for the committed readers.
-impl Reader for Example {
-    fn read(e: Self, format: Format, input: [u8], start: u64, mut output: [u8]) -> Decoded fails { ReadError } {
-        if e.token.kind != .Bytes(format, e.value.len()) || start != e.token.start ||
-           e.token.end > input.len() || !std.bytes.eq(input[start..e.token.end], e.raw) { fail .Malformed }
-        if output.len() < e.value.len() { fail .OutputTooSmall }
-        for i in 0u64..e.value.len() { output[i] = e.value.byte(i) }
-        .{ end: e.token.end, written: e.value.len() }
-    }
-}
-
 impl Reader for Decoded {
     fn read(mock: Self, _format: Format, _input: [u8], _start: u64, mut _output: [u8]) -> Decoded fails { ReadError } {
         mock
@@ -29,4 +17,38 @@ test "content rejects impossible reader results before committing" {
     assert long == .Err(.{ at: 1, reason: .InvalidResult }) && at == 0
     let short = try next_token(" /ABC", mut at, mut scratch, Decoded { end: 3, written: 1 })
     assert short == .Err(.{ at: 1, reason: .InvalidResult }) && at == 0
+}
+
+priv fn reader_error(input: [u8], format: Format, error: ReadError, capacity: u64) needs { std.test.Asserts } {
+    let at = 1u64
+    let storage = Vec.filled(capacity + 2, 255u8)
+    let actual = try next_token(input, mut at, mut storage[1..capacity + 1], Objects {})
+    assert actual == .Err(.{ at: 2, reason: .Reader(format, error) }) && at == 1
+    assert storage[0] == 255 && storage[capacity + 1] == 255
+}
+
+test "content tokens · integrated reader errors" {
+    reader_error("q /A#00", .Name, .Malformed, 4)
+    reader_error("q /A#1", .Name, .Unfinished, 4)
+    reader_error("q (A\\", .Literal, .Unfinished, 4)
+    reader_error("q <41%", .Hex, .Malformed, 4)
+    reader_error("q <41", .Hex, .Unfinished, 4)
+    reader_error("q /A#42", .Name, .OutputTooSmall, 1)
+    reader_error("q (AB)", .Literal, .OutputTooSmall, 1)
+    reader_error("q <414>", .Hex, .OutputTooSmall, 1)
+}
+
+test "content tokens · integrated scratch reuse and binary values" {
+    let input = b"/#25% ID\r(BI)<00ff>()"
+    let at = 0u64
+    let output = [0u8, 0u8]
+    let reader = Objects {}
+    assert next_token(input, mut at, mut output, reader)? == .Some(.{ start: 0, end: 4, kind: .Bytes(.Name, 1) })
+    assert output[0] == '%'
+    assert next_token(input, mut at, mut output, reader)? == .Some(.{ start: 9, end: 13, kind: .Bytes(.Literal, 2) })
+    assert output[0] == 'B' && output[1] == 'I'
+    assert next_token(input, mut at, mut output, reader)? == .Some(.{ start: 13, end: 19, kind: .Bytes(.Hex, 2) })
+    assert output[0] == 0 && output[1] == 255
+    assert next_token(input, mut at, mut output[0..0], reader)? == .Some(.{ start: 19, end: 21, kind: .Bytes(.Literal, 0) })
+    assert next_token(input, mut at, mut output, reader)? is .None && at == 21
 }
