@@ -10,6 +10,7 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/synthetic"
 DIGESTS = {
     "hello": "2742569e9f7656c82f56fcbe676cddb5efa51ed5c9b911eda8071b3ea64ee2b7",
     "hello-xref": "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
+    "hello-reuse": "68bf024f00ce585faa32b32e695f776e17c2f4541238f0488d614358ee9d7719",
     "hello-packed": "064fd6848c35a25c3afc3885d0f71748028dbd2a80e7450dd9bc44e047c31119",
     "hello-flate": "ce1ba8e79997be87b427fee2476945176fb5c74665c213cb1151b237e5f41489",
     "hello-blank-line": "6495cd210d5f88a017622c45881f2da128fb8ccd2a30a1cc145ac8cdd084fd2a",
@@ -132,7 +133,7 @@ def ledger(flate, *, png=False):
 def workloads():
     hello = (Page(612, 792, (Line(18, 72, 720, b"Hello, Blood!"),)),)
     cases = [Workload(name, (FIXTURES / f"{name}.pdf").read_bytes(), hello)
-             for name in ("hello", "hello-flate", "hello-xref", "hello-packed")]
+             for name in ("hello", "hello-flate", "hello-xref", "hello-packed", "hello-reuse")]
     raw = cases[0].data
     cases.append(Workload("hello-blank-line", raw[:570] + b"\n" + raw[570:], hello))
     cases.extend([ledger(False), ledger(True), ledger(True, png=True)])

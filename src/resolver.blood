@@ -7,7 +7,12 @@ pub struct Reference { pub object: u64, pub generation: u64 }
 pub enum Location { Free, InUse { offset: u64 }, Compressed { stream: u64, index: u64 } }
 
 @derive(Copy, Eq, Show)
-pub struct Entry { pub id: Reference, pub location: Location }
+pub struct Entry {
+    pub id: Reference,
+    pub location: Location,
+    /// The current physical object reuses a previously free number.
+    pub reused: bool = false,
+}
 
 @derive(Copy, Eq, Show)
 pub enum Error { InvalidReference, InvalidEntry, Offset, Header, Identity, Body, Ending, Limit, Unsupported }
@@ -113,7 +118,7 @@ priv fn field(input: [u8], mut at: u64, clipped: bool) -> i64 fails { Error } {
 // Both the supplied BodyReader and the indexed object loader use these
 // same offset, identity, byte-window and closing boundary checks.
 @derive(Copy)
-priv struct Window { offset: u64, start: u64, first_end: u64, limit: u64 }
+priv struct Window { offset: u64, start: u64, first_end: u64, limit: u64, reused: bool }
 
 @derive(Copy)
 priv enum Opened { Null(Missing), Body(Window), Compressed { stream: u64, index: u64 } }
@@ -125,7 +130,8 @@ priv fn open_body<I: Index>(file: [u8], index: I, id: Reference, max_bytes: u64)
     let offset = match entry.location {
         .Free => return .Null(.Free),
         .Compressed { stream, index: slot } => {
-            if entry.id.generation != 0 || stream == 0 || stream > std.i64.MAX.to_u64() || stream == id.object {
+            if entry.reused || entry.id.generation != 0 || stream == 0 ||
+               stream > std.i64.MAX.to_u64() || stream == id.object {
                 fail .InvalidEntry
             }
             if id.generation != 0 { return .Null(.Stale) }
@@ -143,12 +149,12 @@ priv fn open_body<I: Index>(file: [u8], index: I, id: Reference, max_bytes: u64)
     let first = token(input, mut at, clipped, .Body)?
     if clipped && at == limit { fail .Limit }
     let start = first.start
-    .Body(.{ offset, start, first_end: first.end, limit })
+    .Body(.{ offset, start, first_end: first.end, limit, reused: entry.reused })
 }
 
 priv fn close_body<T>(file: [u8], id: Reference, window: Window, move body: Body<T>)
     -> Resolution<T> fails { Error } {
-    let Window { offset, start, first_end, limit } = window
+    let Window { offset, start, first_end, limit, .. } = window
     let Body { value, length } = move body
     let input = file[..limit]
     let clipped = limit < file.len()

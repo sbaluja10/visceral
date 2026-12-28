@@ -1,0 +1,19 @@
+namespace visceral.benchmarks
+
+// Same seven revisions in both cases. Only the original status of 7
+// differs. Count each input once and include discovery and history checks.
+pub fn bench_object_stream_history(mut b: std.perf.Bencher) -> u64 {
+    let valid = visceral.reuse_cases.build(.EarlierOwner, .{ replacements: 2, gaps: 2 })
+    let invalid = visceral.reuse_cases.build(.EarlierOwner, .{ free: true, replacements: 2, gaps: 2 })
+    b.set_bytes_per_iter(valid.len() + invalid.len())
+    let total = 0u64
+    while b.step() {
+        let limits = visceral.document.Limits { entries: 21u64.black_box(), revisions: 7 }
+        let .Ok(doc) = try visceral.document.load(valid, visceral.objects.Bare {}, limits)
+            else { assert false; return 0 }
+        assert doc.revisions == 7 && doc.root.object == 13
+        assert (try visceral.document.load(invalid, visceral.objects.Bare {}, limits)) is .Err(.Identity)
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}

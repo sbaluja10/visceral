@@ -76,12 +76,17 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on eight in-memory synthetic PDFs.
+checks opening, page geometry and source operations on nine in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
 
 ## Workloads
+
+[`bench_object_stream_history`](features/reuse.blood) merges two seven-revision
+stream histories. Each has 21 rows, two ordinary replacements and two sparse gaps.
+The earlier owner is valid in one file and reuses a free number in the other.
+The workload includes both results and counts each encoded file once.
 
 [`bench_packed_catalog`](features/packed.blood) requests the second member of a
 two-value object stream using a supplied current index. It checks the owner

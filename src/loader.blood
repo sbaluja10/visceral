@@ -135,6 +135,10 @@ priv fn read_window<I: Index>(file: [u8], index: I, id: Reference, window: Windo
         let look = at
         if visceral.lexer.next_boundary(input, mut look) is .Some(word) {
             if std.bytes.eq(input[word.start..look], "stream") {
+                // An object stream can have no current type 2 rows.
+                if (window.reused || id.generation != 0) && is_object_stream(value) {
+                    fail .Resolve(.InvalidEntry)
+                }
                 let length = stream_length(file, index, value, mut path, limits)?
                 let span = match try visceral.streams.frame(input, word.start, length) {
                     .Ok(range) => range,

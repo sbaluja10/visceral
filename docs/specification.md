@@ -26,7 +26,7 @@
 | 7.5.2–6 [Classic documents](document.md) | [Headers, trailers, updates, identity and limits](../tests/specification/document_tests.blood) | [Newest rows across two revisions](../tests/verification/document_model_tests.blood) | [105 complete loads](../tests/verification/README.md#document-refinement) |
 | 7.5.4–5, 7.5.8 [Stream-indexed documents](document.md#cross-reference-streams) | [Flate, identity, updates and limits](../tests/specification/document_stream_tests.blood), [compact free head through page text](../tests/specification/compact_reader_tests.blood) | [Version, budget, free head policy, self-entry and root](../tests/verification/document_stream_model_tests.blood) | [1,536 complete loads](../tests/verification/README.md#document-refinement) |
 | 7.5.7–8 [Object streams](object-streams.md) | [Type 2 lookups, typed values, spans and limits](../tests/specification/object_stream_tests.blood) | [Two members](../tests/verification/object_stream_model_tests.blood) | [960 selections](../tests/verification/README.md#object-stream-refinement) |
-| 7.5.6–8 [Compressed lookup](indexed-objects.md#compressed-members) | [Catalog to page bytes](../tests/specification/packed_tests.blood), [owner and length errors](../tests/specification/packed_resolver_tests.blood) | [Seven histories and two budgets](../tests/verification/packed_model_tests.blood) | [56 document and member reads](../tests/verification/README.md#compressed-lookup-refinement) |
+| 7.5.6–8 [Compressed lookup](indexed-objects.md#compressed-members) | [Catalog to page bytes](../tests/specification/packed_tests.blood), [owner and length errors](../tests/specification/packed_resolver_tests.blood), [number reuse](document.md#reusing-object-numbers) | [Current rows and free-list history](../tests/verification/packed_model_tests.blood) | [120 document and member reads](../tests/verification/README.md#compressed-lookup-refinement) |
 | 7.5.4–5, 7.5.8 [Cross-reference streams](xref-streams.md) and [compact head compatibility](xref-streams.md#compact-object-zero) | [Sparse sections, defaults, locations, bounds and resolver bridge](../tests/specification/xref_stream_tests.blood) | [Two-row sections and object zero](../tests/verification/xref_stream_model_tests.blood) | [832 complete reads](../tests/verification/README.md#cross-reference-stream-refinement) |
 | 7.3.8, 7.5, 7.7–8 [File to page](file-reader.md) | [Ordered streams, provenance, errors and limits](../tests/specification/reader_tests.blood) | [Two pages and eight layouts](../tests/verification/reader_model_tests.blood) | [144 complete selections](../tests/verification/README.md#file-reader-refinement) |
 | 7.7.2–3 [Catalog and page dictionaries](page-tree.md#from-a-catalog) | [Parsed values, identity, inheritance and limits](../tests/specification/page_objects_tests.blood) | [One page, two streams and six faults](../tests/verification/page_objects_model_tests.blood) | [144 parsed walks](../tests/verification/README.md#catalog-refinement) |
@@ -883,6 +883,10 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 ## Reference checks
 
 The [reference suite](../tests/differential/reference.py) checks 49 streams, including one decoded ToUnicode CMap. Forty-seven agree with pypdf 6.21.4. Two deliberately record differences.
+
+The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
+Strict pypdf accepts either original free row for the compressed catalog or
+its owner. Blood rejects both histories and accepts ordinary length reuse.
 
 The original, redistributable `packed-winansi` fragment replaces bytes [144,188) of
 [`hello-packed.pdf`](../fixtures/synthetic/hello-packed.pdf) in memory. The compressed page
