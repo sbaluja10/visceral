@@ -1,0 +1,55 @@
+namespace visceral.page_text_tests
+
+// §§7.8.3, 9.3.1, 9.10.2. Compare the same owner with one and 64 selected
+// names. Account for extraction only, after the page tree has been walked.
+priv fn selection_bytes(used: u64) -> u64 fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(visceral.page_text_cases.many_fonts(used), .{})?
+    let before = std.perf.heap_bytes()
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ fonts: .{ fonts: 64 } })?
+    let allocated = std.perf.heap_bytes() - before
+    let .Ok(out) = page.extraction else { assert false; return 0 }
+    assert out.fonts.len() == used && out.text.scalars.len() == used && out.text.records.len() == used
+    for i in 0u64..used {
+        assert out.fonts[i].mapping == .WinAnsi && out.text.scalars[i] == 97
+        assert out.text.records[i].piece.font == i + 1
+    }
+    allocated
+}
+
+test "page text reuses the font resource owner for WinAnsi" {
+    let one = selection_bytes(1)?
+    let many = selection_bytes(64)?
+    std.test.assert_eq("allocated bytes for one font: $one, for 64: $many", many < 4 * one, true)
+}
+
+test "page text charges every new font and binding and reloads under fresh limits" {
+    let reader = visceral.reader.open(visceral.page_text_cases.many_fonts(64), .{})?
+    let limits = visceral.page_text.Limits {}
+    limits.fonts.fonts = 63
+    let short = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert short.decoded.bytes.len() == 1083 && short.extraction is .Err(.Font(127, .FontLimit))
+    limits.runs.bindings = 63
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Runs(e))
+        && e.at == 127 && e.reason == .BindingLimit
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Ok(out) && out.fonts.len() == 64
+    limits.fonts.load.nodes = 1
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(1, .Load(.Object(.NodesFull))))
+}
+
+test "page text isolates indirect font categories with matching owner and offsets across files" {
+    let source = b"BT /F 9 Tf (A) Tj /G 9 Tf (B) Tj ET"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica"
+    for encoding in ["/WinAnsiEncoding", " null", "/WinAnsiEncoding"] {
+        let category = "<</F$font/Encoding$encoding>>/G$font/Encoding/WinAnsiEncoding>>>>"
+        let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, b"", "", "<</Font 6 0 R>>", .Some(category))
+        let reader = visceral.reader.open(move pdf.bytes, .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+        let .Ok(out) = page.extraction else { assert false; return }
+        let f = out.fonts[0].info.identity
+        let g = out.fonts[1].info.identity
+        assert f.owner == .{ object: 6, generation: 0 } && g.owner == f.owner && f.start < g.start
+        if encoding == " null" {
+            assert out.text.records[0].outcome == .MissingMap && out.text.scalars == [66u32]
+        } else { assert out.text.scalars == [65u32, 66] }
+    }
+}

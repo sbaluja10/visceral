@@ -148,10 +148,11 @@ text step checks the decoded source cap (1 MiB by default). The source also boun
 the number of instructions and input operands. Run limits allow 256 distinct
 names, 262,144 decoded code bytes and 262,144 pieces. Unicode output defaults to
 1,048,576 scalars. `limits.fonts` bounds unique fonts, object loads, individual
-map streams and their combined decoded size. Each distinct fallback font reloads
-its owner once by terminal identity and dictionary offset, with at most two more
-bounded lookups for the descriptor and encoding. Each Type 0 font reloads its
-owner and may follow an encoding reference. Tagged extraction defaults to
+map streams and their combined decoded size. The first selected name loads the
+resource path. Subsequent names in the same call share the parsed owner of the
+`/Font` dictionary. Each new font uses its validated dictionary for WinAnsi or
+Identity-H checks. Indirect fonts, encodings and descriptors still have their
+own bounded lookups. Tagged extraction defaults to
 64 nested marks, 256 nodes per inline dictionary and 4,096 replacements.
 Each call starts fresh.
 

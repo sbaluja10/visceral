@@ -99,6 +99,12 @@ checks one replacement spanning two shows. It checks `AfiA`, four records,
 eight code bytes and the covered range. Throughput counts the entire encoded
 file once. The whole-document operations stage ends before Unicode extraction.
 
+[`bench_page_font_resources`](features/font_resources.blood) opens the reader
+once, then extracts tagged text from 64 distinct WinAnsi fonts in one inherited
+256-entry font dictionary. It checks the font, record and scalar counts and
+the last scalar, font ID and source range. Throughput counts the 1,083 decoded
+content bytes per selection. The font dictionary is outside that byte count.
+
 [`bench_page_text`](features/page_text.blood) measures a complete in-memory file
 through selected-page Unicode. It copies and opens the two-page PDF, decodes
 the first page, resolves two inline fonts and switches back to the embedded
