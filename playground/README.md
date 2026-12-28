@@ -13,7 +13,7 @@ The builder also checks for the linker bundled with Rust when `rustc` is availab
 The first build also uses curl to fetch [pdf-lib 1.17.1](https://www.npmjs.com/package/pdf-lib/v/1.17.1).
 The builder checks the npm archive against its pinned SHA-256, caches it under `build/` and embeds
 the library with its MIT license. The browser needs WebAssembly and Web Workers.
-The walkthrough uses Blood zlib. Uploaded Flate pages in the race use the browser’s DecompressionStream. No server is required.
+The walkthrough uses Blood zlib. Uploaded Flate pages use the browser’s DecompressionStream. No server is required.
 
 ## Walkthrough
 
@@ -96,7 +96,7 @@ The [Wasm bridge](bridge/page_tree.blood) parses the selected dictionary bytes a
 supplies the known fragment identities and two stream dictionaries. The example shows
 the ordered stream references without reading their payloads. The bridge encodes just
 three descriptors, small references, quarter turns from −1 to 1 and up to two streams per page.
-Uploaded documents still use the independent page helper for the race.
+Uploaded documents use the independent page helper for the race and first-page inspection.
 
 ## One code, two fonts
 
@@ -126,6 +126,8 @@ Each writes a mark for every input byte. The live score shows copies processed a
   You can also select it directly after a page race. A mismatch cancels the result in either mode.
   A PDF header is required for file races. A matching classification does not establish PDF validity.
 - **Use sample** drops the comparison input and restores the 44-byte greeting. The walkthrough always uses this fixture.
+- **Inspect page 1** stops the race and opens the uploaded file in the [byte explorer](#inspect-bytes).
+  You can inspect signed numbers and other syntax even when the race uses whole-file classification.
 
 Each worker warms up for at least 60 ms, then checks all marks before a shared five-second race.
 A batch fits as many copies as possible in 32 KiB, with a minimum of one copy and a maximum of 512.
@@ -145,8 +147,21 @@ Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
 Use the arrow keys or select a byte. Try **Whitespace traps** to compare a null byte (`00`, whitespace)
 with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s line endings. Use Hex for exact bytes.
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
-The inspector classifies every byte in isolation, including compressed bytes. Uploaded files stay in raw inspection mode.
-Choose **Compare this PDF** to race the file without changing the inspector.
+The inspector starts with the original file, including headers and compressed bytes. **Compare this PDF**
+always races the original file, even when you are viewing the decoded page.
+
+Choose **Inspect page 1** to see the decoded bytes. The [page helper](page.js) uses the same
+stream, size and time limits as the [race](#live-race). If extraction fails, the raw file stays open.
+**Back to raw file** returns to the selected file offset. Neither view changes the PDF.
+
+The [Blood content tokenizer](../src/content.blood) reads the decoded page with the
+[name and string readers](../src/content_objects.blood). Select a token to jump to its first
+byte. The [Wasm bridge](bridge/web.blood) returns the kind and two 32-bit offsets from the
+start of decoded content, excluding the end. The preview shows up to 128 tokens and 48 source
+bytes per label. Nonprinting and non-ASCII bytes appear as `\xHH` and literal backslashes are doubled.
+The controls stay disabled until the Wasm startup checks pass. Operator labels identify
+candidate words without validating their operands. If the tokenizer stops on syntax such as
+an inline image, the inspector shows the stop offset and keeps the entire decoded byte map.
 
 Select **Literal with CRLF** or click an opening parenthesis in the editor’s byte map.
 The [Blood reader](../src/literal.blood) starts at that offset. The inspector marks the visible input range
@@ -168,8 +183,8 @@ Editing the fixed example hides the array results. The lesson does not interpret
 
 Choose **Signed decimals · tokens** to see the [content tokenizer](../src/content.blood) in Blood WebAssembly.
 Each button shows the original spelling, kind and half-open byte span. Select one to jump to its first byte
-or select any byte to locate its token. Editing hides the lesson. This example exports only integers, reals
-and operator candidates with one-byte offsets for the fixed sample. The race still uses `scan_plain`.
+or select any byte to locate its token. Editing hides the lesson. This sample shares the page inspector's
+token bridge. The race still uses `scan_plain`.
 
 Select **ASCII85Decode** to pass the editor bytes to the [Blood filter](../src/ascii85.blood).
 The byte map covers the encoded input. The preview shows the input range and decoded size, then the first

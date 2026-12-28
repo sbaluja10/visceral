@@ -28,9 +28,9 @@ nav button { height: 100%; padding: 2px 7px 0; color: var(--muted); border-botto
 nav button[aria-pressed=true] { color: var(--red); border-color: currentColor }
 nav button:hover { color: var(--ink) }
 .tools, .inputRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
-#compare, #useSample { color: var(--red); font-size: 13px }
+#compare, #useSample, #inspectRace { color: var(--red); font-size: 13px }
 #compare { height: 32px; padding: 0 10px }
-#useSample:hover { text-decoration: underline }
+#useSample:hover, #inspectRace:hover { text-decoration: underline }
 .status { color: var(--muted); font-size: 12px }
 .status::before, .key::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor }
 .status.ok::before { background: #2b9263; box-shadow: 0 0 0 4px #eaf6ef }
@@ -70,8 +70,8 @@ textarea:focus { outline: 0 }
 textarea::selection { background: #ffe2bd }
 #contentLesson { border-top: 1px solid var(--line); padding: 14px 18px }
 #contentLesson p { margin: 5px 0 12px; color: var(--muted); font-size: 13px }
-#contentTokens { display: flex; flex-wrap: wrap; gap: 6px }
-#contentTokens button { flex-direction: column; height: auto; padding: 7px 10px; font-family: var(--mono) }
+#contentTokens { display: flex; flex-wrap: wrap; gap: 6px; max-height: 320px; overflow-y: auto }
+#contentTokens button { flex-direction: column; height: auto; padding: 7px 10px; font-family: var(--mono); max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere }
 #contentTokens small { font: 12px/1.6 system-ui; color: var(--muted) }
 #contentTokens [aria-pressed=true] { border-color: currentColor; color: var(--red) }
 #ascii85 { padding: 12px 18px; border-top: 1px solid var(--line); font-size: 13px }

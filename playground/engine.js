@@ -115,14 +115,37 @@ function readStream(file, offset, flate, budget) {
   } finally { api.blood_free(p, size); }
 }
 
+function tokenPreview(bytes) {
+  const capacity = 2 + 3 * 128;
+  const size = 4 * capacity + bytes.length;
+  const p = api.blood_alloc(size, 16) >>> 0;
+  if (!p) throw new Error("Cannot allocate token preview.");
+  try {
+    const input = p + 4 * capacity;
+    new Uint8Array(api.memory.buffer, input, bytes.length).set(bytes);
+    const used = api.contentSpans(input, bytes.length, p, capacity);
+    if (used < 2 || used > capacity || (used - 2) % 3) throw new Error("Invalid token preview.");
+    const output = new Uint32Array(api.memory.buffer, p, used);
+    const [status, stop] = output;
+    if (status > 2 || stop > bytes.length || (!status && stop !== bytes.length) ||
+        (status === 1 && (stop === bytes.length || used !== capacity)))
+      throw new Error("Invalid token boundary.");
+    return { status, stop, spans: output.slice(2) };
+  } finally { api.blood_free(p, size); }
+}
+
 function contentSpans(bytes, groups) {
+  if (!groups) {
+    const preview = tokenPreview(bytes);
+    if (preview.status || !preview.spans.length) throw new Error("Incomplete content tokens.");
+    return preview.spans;
+  }
   const n = bytes.length, p = api.blood_alloc(4 * n, 16) >>> 0;
   if (!p) throw new Error("Could not allocate the token lesson.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const scan = groups ? api.groupSpans : api.contentSpans;
-    const size = scan(p, n, p + n, 3 * n);
-    if (!size || size % 3 || size > 3 * n) throw new Error(groups ? "Invalid text instructions." : "Incomplete content tokens.");
+    const size = api.groupSpans(p, n, p + n, 3 * n);
+    if (!size || size % 3 || size > 3 * n) throw new Error("Invalid text instructions.");
     return new Uint8Array(api.memory.buffer, p + n, size).slice();
   } finally {
     api.blood_free(p, 4 * n);
@@ -309,7 +332,7 @@ self.onmessage = async ({ data }) => {
         if (!batch.classify()) throw new Error("Incomplete classification.");
         const result = batch.output.slice();
         const spans = data.content ? contentSpans(bytes, data.content !== "signed") : null;
-        const section = batch.section();
+        const section = data.decodedPage ? null : batch.section();
         const ascii85 = data.ascii85 ? readAscii85(bytes, data.chain) : null;
         const tree = data.objects ? objectTree(bytes) : null;
         self.postMessage({ action, id, result, spans, section, ascii85, tree }, [result.buffer]);

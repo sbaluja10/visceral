@@ -164,6 +164,7 @@
               <button id="pageTokens" aria-pressed="true">Page 1 tokens</button>
               <button id="whole" aria-pressed="false">Whole file</button>
             </div>
+            <button id="inspectRace" hidden disabled>Inspect page 1</button>
             <button id="useSample" hidden>Use sample</button>
           </div>
           <p id="raceNote">Choose or drop a PDF up to 8 MiB. Your file stays on this device.</p>
@@ -196,7 +197,7 @@
     <div class="intro">
       <div>
         <h1 id="title">Byte explorer</h1>
-        <p id="subtitle">Select a byte to see its class. Try hello.pdf to jump from its cross-reference table to the trailer.</p>
+        <p id="subtitle">Open a PDF to explore the original bytes or inspect the tokens on its first page.</p>
       </div>
       <button class="primary" id="open">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
@@ -238,6 +239,15 @@
           </div>
         </div>
         <div id="sourceNote" hidden></div>
+        <div id="file" hidden>
+          <strong id="filename"></strong>
+          <p id="filesize" role="status"></p>
+          <div class="tools">
+            <button class="quiet" id="inspectPage" disabled>Inspect page 1</button>
+            <button class="quiet" id="raceFile" disabled>Compare this PDF</button>
+            <button class="quiet" id="clear">Return to sample</button>
+          </div>
+        </div>
         <div id="xref" class="bar" hidden>
           <span id="rowCount"></span>
           <button class="quiet" id="xrefOffset"></button>
@@ -269,14 +279,6 @@
         <div id="objects" hidden>
           <p>Blood object tree · Select a range to jump to its first byte. References stay unresolved.</p>
           <div class="tools" id="objectNodes"></div>
-        </div>
-        <div id="file" hidden>
-          <strong id="filename"></strong>
-          <p id="filesize"></p>
-          <div class="tools">
-            <button class="quiet" id="raceFile" disabled>Compare this PDF</button>
-            <button class="quiet" id="clear">Return to sample</button>
-          </div>
         </div>
       </section>
 

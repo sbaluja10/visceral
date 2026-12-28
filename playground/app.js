@@ -40,6 +40,7 @@ const EDIT_LIMIT = 16 * 1024;
 let mode = "tour", format = "text", at = 0;
 let bytes = new Uint8Array(), labels = new Uint8Array();
 let revision = 0, reading = 0, engine, ready = false, failure;
+let inspectedFile, pageJob;
 const editor = $("source");
 const highlight = $("highlight");
 let ranges = [];
@@ -170,7 +171,7 @@ function classify(input, index = 0) {
 function requestClasses() {
   const sample = $("examples").value;
   engine.postMessage({
-    id: revision, action: "classify", bytes,
+    id: revision, action: "classify", bytes, decodedPage: showingPage(),
     content: ["signed", "moves", "shows"].includes(sample) ? sample : null,
     ascii85: !$("ascii85").hidden,
     chain: !$("chainHint").hidden,
@@ -178,13 +179,29 @@ function requestClasses() {
   });
 }
 
-function showContent(spans) {
+function previewByte(b) {
+  if (b === 92) return "\\\\";
+  return b >= 32 && b <= 126 ? String.fromCharCode(b) : "\\x" + hexByte(b);
+}
+
+function showContent(spans, preview = null) {
   const groups = ["moves", "shows"].includes($("examples").value);
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
-  $("spanHint").textContent = groups
-    ? "Blood checks each instruction and groups the operator with its operands. Select a group to see its first byte. The end offset is exclusive."
-    : "Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.";
-  const kinds = groups ? ["0 operands", "1 operand", "2 operands"] : ["", "Integer", "Real", "Operator"];
+  if (preview) {
+    $("spanTitle").textContent = "Page 1 tokens";
+    $("spanHint").textContent = [
+      spans.length ? "Select a token to find its first byte. Each range excludes the end offset. Operator names are unverified." : "No tokens on this page.",
+      "Showing the first " + spans.length / 3 + " tokens. The next starts at byte " + preview.stop + ".",
+      "Blood stopped at byte " + preview.stop + " on unsupported or malformed syntax. You can still inspect every byte.",
+    ][preview.status];
+  } else {
+    $("spanHint").textContent = groups
+      ? "Blood checks each instruction and groups the operator with its operands. Select a group to see its first byte. The end offset is exclusive."
+      : "Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.";
+  }
+  const kinds = groups ? ["0 operands", "1 operand", "2 operands"] :
+    ["", "Integer", "Real", "Operator", "Name", "Literal", "Hex string", "Array open", "Array close",
+      "Dictionary open", "Dictionary close", "Boolean", "Null"];
   const tokens = document.createDocumentFragment();
   let previous = 0;
   for (let i = 0; i < spans.length; i += 3) {
@@ -194,7 +211,10 @@ function showContent(spans) {
     token.className = "quiet";
     token.dataset.start = start;
     token.dataset.end = end;
-    token.textContent = new TextDecoder().decode(bytes.subarray(start, end));
+    // File strings can contain binary data. Show a bounded, escaped prefix.
+    token.textContent = preview
+      ? Array.from(bytes.subarray(start, Math.min(start + 48, end)), previewByte).join("") + (end - start > 48 ? "…" : "")
+      : new TextDecoder().decode(bytes.subarray(start, end));
     const caption = document.createElement("small");
     caption.textContent = kind + " [" + start + ", " + end + ")";
     token.append(caption);
@@ -237,6 +257,7 @@ function handleMessage({ data }) {
       setupMatrices(data.matrices);
     } catch (err) { return engineError(err.message); }
     ready = true;
+    $("inspectPage").disabled = $("inspectRace").disabled = false;
     $("reference").disabled = false;
     $("reference").onchange = resolveExample;
     resolveExample();
@@ -324,6 +345,10 @@ function handleMessage({ data }) {
   }
   if ($("examples").value === "tj") showTj(bytes);
   if (data.spans) showContent(data.spans);
+  if (showingPage()) {
+    const { preview } = inspectedFile.page;
+    showContent(preview.spans, preview);
+  }
   const counts = [0, 0, 0, 0];
   for (const label of labels) counts[label]++;
   for (let i = 1; i < 4; i++) $(names[i].toLowerCase()).textContent = counts[i].toLocaleString();
@@ -332,6 +357,8 @@ function handleMessage({ data }) {
 
 function engineError(message) {
   ready = false;
+  cancelPage();
+  $("inspectPage").disabled = $("inspectRace").disabled = true;
   pauseTour();
   stopRace();
   for (const id of ["play", "nextStep", "previousStep", "start", "compare", "choose", "raceFile"]) $(id).disabled = true;
@@ -344,6 +371,10 @@ function engineError(message) {
 
 function show(modeName) {
   if (mode === modeName) return;
+  if (mode === "explore") {
+    reading++;
+    cancelPage();
+  }
   pauseTour();
   if (raceRunning) cancelRace();
   mode = modeName;
@@ -355,7 +386,7 @@ function show(modeName) {
   $("scope").textContent = {
     tour: "Sample PDF · 624 bytes",
     race: $("workload").textContent,
-    explore: "Raw byte classes · ISO 32000-1 §7.2.2",
+    explore: "Byte classes · ISO 32000-1 §7.2.2",
   }[mode];
   $("compare").hidden = mode === "race";
   $("drop").textContent = mode === "explore" ? "Drop a PDF to inspect its bytes" : "Drop a PDF to compare";
@@ -466,6 +497,8 @@ function edit() {
 
 function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
+  cancelPage();
+  inspectedFile = null;
   const sample = decode(samples[id]);
   $("examples").value = id;
   const chain = id === "chain";
@@ -479,21 +512,81 @@ function loadSample(id, index = id === "hello" ? 3 : 0) {
   classify(sample, index);
 }
 
+function showingPage() {
+  return inspectedFile?.page?.bytes === bytes;
+}
+
+function showFile(page) {
+  const input = page ? inspectedFile.page.bytes : inspectedFile.raw;
+  $("filesize").textContent = input.length.toLocaleString() + (page
+    ? " bytes · Decoded page 1. Offsets start at the first decoded byte."
+    : " bytes · Original file, including headers and compressed data.");
+  $("inspectPage").textContent = page ? "Back to raw file" : "Inspect page 1";
+  classify(input, page ? 0 : inspectedFile.rawOffset);
+}
+
+function cancelPage() {
+  if (!pageJob) return;
+  clearTimeout(pageJob.timer);
+  pageJob.worker.terminate();
+  pageJob = null;
+  $("inspectPage").disabled = !ready;
+  $("inspectPage").textContent = "Inspect page 1";
+}
+
+function inspectPage() {
+  if (!ready || !inspectedFile || pageJob) return;
+  if (showingPage()) return showFile(false);
+  if (inspectedFile.page) {
+    inspectedFile.rawOffset = at;
+    return showFile(true);
+  }
+  error("");
+  try {
+    const worker = spawnWorker($("pdf").textContent);
+    const job = pageJob = { worker };
+    function finish(data) {
+      if (pageJob !== job) return;
+      cancelPage();
+      if (!data.bytes) return error(data.note || data.error);
+      inspectedFile.rawOffset = at;
+      inspectedFile.page = data;
+      showFile(true);
+    }
+    $("inspectPage").disabled = true;
+    $("inspectPage").textContent = "Reading page…";
+    worker.onmessage = e => finish(e.data);
+    worker.onerror = () => finish({ error: "Couldn’t read page 1." });
+    job.timer = setTimeout(() => finish({ note: "Page 1 took too long to decode." }), 5000);
+    worker.postMessage({ action: "inspect", raw: inspectedFile.raw, wasm: decode(wasm) });
+  } catch {
+    cancelPage();
+    error("Couldn’t start the page reader.");
+  }
+}
+
+function inspectFile(name, raw) {
+  reading++;
+  cancelPage();
+  inspectedFile = { name, raw, rawOffset: 0 };
+  $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
+  $("ascii85").hidden = true;
+  $("file").hidden = false;
+  $("examples").value = "custom";
+  $("filename").textContent = name;
+  showFile(false);
+}
+
 async function openFile(file) {
   if (!file) return;
   show("explore");
+  cancelPage();
   const token = ++reading;
   if (file.size > FILE_LIMIT || !file.size) return error("Choose a non-empty file up to 8 MiB. The current input is unchanged.");
   try {
     const raw = new Uint8Array(await file.arrayBuffer());
     if (token !== reading) return;
-    $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
-    $("ascii85").hidden = true;
-    $("file").hidden = false;
-    $("examples").value = "custom";
-    $("filename").textContent = file.name;
-    $("filesize").textContent = raw.length.toLocaleString() + " bytes · Raw file, including headers and compressed data. No decoding or tokenization.";
-    classify(raw);
+    inspectFile(file.name, raw);
   } catch {
     if (token === reading) error("Couldn't read that file.");
   }
@@ -502,6 +595,7 @@ async function openFile(file) {
 document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => show(b.dataset.view));
 $("examples").onchange = e => loadSample(e.target.value);
 $("open").onclick = () => $("upload").click();
+$("inspectPage").onclick = inspectPage;
 $("upload").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };
 $("clear").onclick = () => loadSample("hello");
 document.ondragover = e => {
