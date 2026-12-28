@@ -1,0 +1,71 @@
+name: Full PDF coverage
+run-name: 'Measure PDF coverage at ${{ inputs.revision || github.sha }}'
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Merged commit on main (defaults to the current tip)
+        required: false
+        type: string
+
+# Never hold the merge queue while measuring coverage.
+concurrency:
+  group: visceral-full-corpus
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  EXPECTED: ${{ inputs.revision || github.sha }}
+
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      result: ${{ steps.summary.outputs.result }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a merged revision
+        run: |
+          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$EXPECTED" "$GITHUB_SHA"
+          git checkout --detach "$EXPECTED"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/blood
+      - run: python -m pip install --require-hashes --only-binary=":all:" -r benchmarks/documents/requirements.txt
+      - name: Measure 11,597 PDFs and 116,272 pages
+        run: python -m tests.ci.full_corpus
+      - id: summary
+        run: echo "result=$(jq -ec . .reports/full-corpus/summary.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: full-corpus
+          path: .reports/full-corpus/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
+
+  publish:
+    needs: measure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Publish badges and report on pdf-coverage
+        env:
+          RESULT: ${{ needs.measure.outputs.result }}
+        run: python3 -m tests.ci.publish

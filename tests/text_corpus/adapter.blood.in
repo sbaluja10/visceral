@@ -42,7 +42,7 @@ priv fn extract(move file: Vec<u8>) -> str {
 
 pub fn main() fails { std.sys.IoError } {
     provide { std.sys.Host } {
-        let file = std.sys.Stdio.read_all_bytes(2097152)?
+        let file = std.sys.Stdio.read_all_bytes(@INPUT_LIMIT@)?
         std.sys.Stdio.write_out(extract(std.bytes.Bytes.into_vec(move file)))?
     }
 }
