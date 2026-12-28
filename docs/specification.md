@@ -30,6 +30,7 @@
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, scope and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
+| 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
@@ -175,7 +176,7 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [45 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [51 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
   Unsupported words such as `gs` and `Do` fail explicitly. There is no compatibility handling, text
@@ -394,6 +395,9 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `cm` | Six numbers | Outside text |
 | `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
 | `ri` | Name | Either |
+| `g` / `G` | Gray | Either |
+| `rg` / `RG` | Red, green, blue | Either |
+| `k` / `K` | Cyan, magenta, yellow, black | Either |
 | `BT` / `ET` | None | Outside / inside text |
 | `Tf` | Name, Number | Either, selects a font |
 | `Tc`, `Tw`, `Tz`, `TL`, `Tr`, `Ts` | One number | Either |
@@ -404,7 +408,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `"` | Number, Number, Bytes | Inside text with a selected font |
 | `TJ` | TextArray | Inside text with a selected font |
 
-ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 105–109 govern these signatures. The assembler rereads
+ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 74, 105–109 govern these signatures. The assembler rereads
 only constrained numeric parameters with the [exact number reader](#numeric-objects). It requires
 integer `J` and `j` in 0–2, integer `Tr` in 0–7, nonnegative `w` and `i` in 0–100 inclusive. This
 strict input policy rejects out-of-range values before rendering and sets a local minimum of 1 for
@@ -419,8 +423,9 @@ signatures or constrained values. `TextScope`, `MissingFont`, `Underflow` and `S
 context and stack failures. At the end of all fragments require `complete(state)`. Empty input
 succeeds. Pending operands, open text, unfinished paths or unmatched saves fail.
 
-Extended also accepts the [path operators](#path-instructions). Every other spelling returns `Unsupported`, including dash arrays (`d`), external graphics state
-(`gs`, which can change the font), colour, image, XObject, marked-content and compatibility
+Extended also accepts the [path operators](#path-instructions).
+Every other spelling returns `Unsupported`, including dash arrays (`d`), external graphics state
+(`gs`, which can change the font), other colour, image, XObject, marked-content and compatibility
 operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
 Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
 operators, errors and `Three` through `Six` variants. Only `Five` is never emitted.
@@ -460,6 +465,25 @@ complete at EOF. The text rendering flag `State.clipping` remains independent.
 [Generated checks](../tests/fuzz/path_tests.blood) vary the coordinate types and spans.
 The path fragments in [content.json](../tests/specification/content.json) are original
 synthetic inputs distributed with this repository.
+
+### Device colours
+
+In `Extended`, lowercase `g rg k` select the nonstroking (fill) colour space and value.
+Uppercase `G RG K` select the stroking ones. The corresponding operators are
+`FillGray`, `FillRGB`, `FillCMYK` and `StrokeGray`, `StrokeRGB`, `StrokeCMYK`.
+They work at page level and inside text objects, even before font selection.
+Each component must be a [number](#numeric-objects) in [0, 1] (§§8.6.4.2–4 and 8.6.8, Table 74).
+Gray runs from black to white, RGB measures intensity and CMYK measures ink concentration.
+The [validator](../src/device_colour.blood) checks each component exactly. A wrong count,
+wrong type or out-of-range value fails with `Operands` at the word without consuming the pending
+operands. The original spellings survive, including signed zero. There is no clamping.
+
+For `0 .25 1 rg 1 0 .5 .75 K`, `rg` at [8,10) emits three spans [0,1), [2,5), [6,7).
+`K` at [22,23) emits four spans [11,12), [13,14), [15,17), [18,21). Resume at byte 23.
+The caller applies the values and saves or restores them across `q` and `Q`. The assembler
+does not resolve default colour spaces, implement overprint or render the result.
+The original synthetic `device-colours` and `colour-pair` examples, [generated cases](../tests/fuzz/device_colour_tests.blood)
+and benchmark may be redistributed with Visceral. pypdf checks the words and ordered operands.
 
 ## Marked content
 
@@ -775,7 +799,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 35 streams, including one decoded ToUnicode CMap. Thirty-three agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 37 streams, including one decoded ToUnicode CMap. Thirty-five agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

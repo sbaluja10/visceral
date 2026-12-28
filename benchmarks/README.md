@@ -170,8 +170,12 @@ Throughput counts 12 keyword bytes per iteration. No tokenization or matrix arit
 [`bench_paths`](features/paths.blood) assembles seven typed tokens from `0 -.5 40 20 re W* n`.
 It checks the three operators, path states, offsets and EOF. Throughput counts the five operator
 bytes. `bench_pipeline_paths` checks the same geometry inside a saved state with text and counts
-all 44 decoded bytes, including tokenization and owned operands. The whole-document operations
-recorder currently accepts only text instructions.
+all 44 decoded bytes, including tokenization and owned operands.
+
+[`bench_device_colour`](features/device_colour.blood) assembles `0 .25 1 rg 1 0 .5 .75 K .5 g`
+from typed ranges. Each iteration checks numeric ranges, operator order, a weighted offset
+checksum and EOF. Throughput counts the 18 component and keyword bytes, excluding spaces.
+The whole-document operations recorder supports only text instructions.
 
 [`bench_tounicode`](features/tounicode.blood) parses a 180-byte synthetic decoded CMap and checks
 three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
