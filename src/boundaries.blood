@@ -46,17 +46,17 @@ pub fn boundary_step(mut mode: ScanMode, byte: Option<u8>) -> Handoff {
 /// After '(' the caller owns the literal and resumes after its closing ')'.
 pub fn next_boundary(input: [u8], mut at: u64) -> Option<Boundary> {
     let mode = ScanMode.Gap
-    let start = at
     while at < input.len() {
-        if mode != .Word { start = at }
+        let start = at
         let step = boundary_step(mut mode, .Some(input[at]))
-        // Leave the lookahead for the next call, including a '%' or '/'.
-        if step.finish_word { return .Some(.{ kind: .Word, start, end: at }) }
         at = at + 1
         if step.delimiter { return .Some(.{ kind: .Delimiter, start, end: at }) }
-    }
-    if boundary_step(mut mode, .None).finish_word {
-        return .Some(.{ kind: .Word, start, end: at })
+        if mode == .Word {
+            // A word continues only on regular bytes. Leave its terminator
+            // for the next call, including a '%' or '/'.
+            while at < input.len() && is_regular(input[at]) { at = at + 1 }
+            return .Some(.{ kind: .Word, start, end: at })
+        }
     }
     .None
 }
