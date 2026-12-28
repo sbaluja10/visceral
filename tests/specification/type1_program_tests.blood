@@ -92,3 +92,22 @@ test "Type 1 program accepts bounded metadata before and after the array" {
         assert read(bad)?.fonts[0].mapping == .Missing
     }
 }
+
+test "Type 1 program charges repeated failed decodes and unsupported layouts" {
+    let size = visceral.type1_cases.header().len() + 4
+    for filtered in [true, false] {
+        // ASCII85 emits 64 bytes before the invalid terminator.
+        let data = if filtered { "zzzzzzzzzzzzzzzz~!" } else { "unknown\nxxxx" }
+        let filter = if filtered { "/Filter/ASCII85Decode" } else { "" }
+        let charge = if filtered { size } else { data.len() }
+        let reader = visceral.reader.open(visceral.type1_cases.budget_page(data, filter), .{})?
+        for short in [1u64, 0] {
+            let limits = visceral.fonts.Limits { total_decoded: 2 * charge + size - short }
+            limits.decode.output = size
+            let page = visceral.page_text.extract_tagged(reader, 0, .{ fonts: limits })?
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert out.fonts.len() == 3 && out.fonts[0].mapping == .Missing && out.fonts[1].mapping == .Missing
+            std.test.assert_eq("third font fits only at exact shared budget", out.text.scalars.len(), 1 - short)
+        }
+    }
+}

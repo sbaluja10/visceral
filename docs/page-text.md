@@ -131,8 +131,10 @@ remain errors. Unavailable optional program data leaves the map missing.
 
 ## Embedded Type 1 programs
 
-Under ISO 32000-1 §§9.6.6.2, 9.9 and 9.10.2, a Type 1 font can define its
-own code assignments. Both page readers use this fallback only when
+ISO 32000-1 §§9.6.6.2 and 9.9 allow a Type 1 font to define its own code
+assignments. Recovering Unicode from these glyph names is a local extraction
+policy beyond the standard conversion conditions in §9.10.2. Both page
+readers use this fallback only when
 `ToUnicode` and `Encoding` are absent or null. An explicit Differences array
 keeps its own base policy even if the embedded program contains other names.
 
@@ -142,7 +144,10 @@ Exactly one of Symbolic and Nonsymbolic must be set. Only a single indirect
 must account for the complete decoded stream. The second segment needs at
 least four bytes. Only the first segment is inspected, up to 16 KiB.
 The existing encoded, filter and cumulative decoded font budgets apply.
-A decoded program consumes budget even if its layout proves unsupported.
+A decoded program consumes its actual length even if its layout proves
+unsupported. Each intermediate stage is also capped at the remaining output
+allowance. A filter error consumes that full allowance because the decoder
+does not report partial output. No program decode starts at zero allowance.
 
 The [reader](../src/type1_program.blood) recognizes a narrow, printable ASCII,
 LF-delimited Type 1 subset with a matching FontName, FontType 1, selected

@@ -18,6 +18,11 @@ pub fn type3_marked(source: str, subtype: str = "/Type3") -> Vec<u8> {
         "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
         "<</Length ${glyph.len()}>>\nstream\n$glyph\nendstream", "/Type#33",
     ]
+    eight_objects(objects)
+}
+
+pub fn eight_objects(objects: [str]) -> Vec<u8> {
+    assert objects.len() == 8
     let pdf = "%PDF-1.7\n"
     let rows = "xref\n0 9\n0000000000 65535 f \n"
     for i in 0u64..objects.len() {

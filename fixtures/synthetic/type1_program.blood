@@ -12,3 +12,19 @@ pub fn file(clear: str, content: [u8] = b"BT /F 9 Tf (AB) Tj ET", extra: str = "
     let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, b"", "", "<</Font<<$font>>>>", .Some(move target))
     move pdf.bytes
 }
+
+// Two distinct dictionaries share a bad stream. The last font is valid.
+pub fn budget_page(bad: str, filter: str) -> Vec<u8> {
+    let source = "BT /A 9 Tf (A) Tj /B 9 Tf (A) Tj /C 9 Tf (A) Tj ET"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile 5 0 R>>>>"
+    let good = header()
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</A 7 0 R/B 8 0 R/C ${font.replace("5 0 R", "6 0 R")}>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        "<</Length ${bad.len()}/Length1 ${bad.len() - 4}/Length2 4/Length3 0$filter>>\nstream\n$bad\nendstream",
+        "<</Length ${good.len() + 4}/Length1 ${good.len()}/Length2 4/Length3 0>>\nstream\n${good}xxxx\nendstream",
+        font.clone(), font,
+    ])
+}

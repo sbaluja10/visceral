@@ -114,12 +114,13 @@ priv fn field_name<I: visceral.resolver.Index>(file: [u8], index: I, font: Objec
     classify(font.tree, at)?
 }
 
-priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts) -> Vec<u8> fails { Error } {
+priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, program: bool = false) -> Vec<u8> fails { Error } {
     let .Some(span) = obj.tree.stream else { fail .Malformed }
     if obj.entry("F").is_some() || obj.entry("UseCMap").is_some() { fail .Unsupported }
     if span.length() > fonts.limits.encoded { fail .EncodedLimit }
     let budget = fonts.limits.decode
     budget.output = std.num.min(budget.output, fonts.limits.total_decoded - fonts.decoded)
+    if program { budget.intermediate = std.num.min(budget.intermediate, budget.output) }
     let data = match try visceral.filters.decode(file[span.start..span.end], obj.tree.nodes, obj.tree.bytes,
                         obj.entry("Filter"), obj.entry("DecodeParms"), budget) {
         .Err(e) => fail .Filter(e),
@@ -150,7 +151,15 @@ priv fn type1_clear<I: visceral.resolver.Index>(file: [u8], index: I, id: viscer
     let .Some(second) = segment(obj, "Length2") else { return .None }
     let .Some(third) = segment(obj, "Length3") else { return .None }
     if first == 0 || first > 16384 || second < 4 || obj.entry("Subtype").is_some() { return .None }
-    let .Ok(data) = try decoded_stream(file, obj, fonts) else { return .None }
+    // A failed optional filter can have produced its entire allowance.
+    // Unlike ToUnicode, extraction continues and may select another font.
+    let allowance = std.num.min(fonts.limits.decode.output, fonts.limits.total_decoded - fonts.decoded)
+    if allowance == 0 { return .None }
+    let result = try decoded_stream(file, obj, fonts, true)
+    let .Ok(data) = result else {
+        if result is .Err(.Filter(_)) { fonts.decoded = fonts.decoded + allowance }
+        return .None
+    }
     fonts.decoded = fonts.decoded + data.len()
     if first > data.len() || second > data.len() - first || third != data.len() - first - second { return .None }
     .Some(data[0..first].to_vec())
