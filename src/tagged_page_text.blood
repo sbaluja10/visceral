@@ -34,12 +34,14 @@ priv struct Scope { value: visceral.marked.Bytes, end: u64 }
 
 // Preserve every ordinary instruction for the run validator, including gs,
 // saves and restores, even inside a scope whose glyphs will be suppressed.
-priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8], mut scopes: Vec<Scope>)
+priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8],
+                   mut scopes: Vec<Scope>, mut reversed: Vec<visceral.pipeline.Span>)
         -> Vec<visceral.pipeline.Instruction> fails { Error } {
     let nodes = Vec.filled<visceral.objects.Node>(std.num.min(limits.property_nodes, source.len()), .{})
     let state = visceral.marked.State {}
     let cursor = 0u64
     let active = 0u64
+    let reverse_depth = 0u64
     let ops: Vec<visceral.pipeline.Instruction> = []
     while true {
         let event = try { visceral.marked.next(source, mut cursor, mut state, mut scratch, mut nodes, limits.marked_depth)? }
@@ -55,6 +57,19 @@ priv fn marked_ops(source: [u8], limits: Limits, mut scratch: [u8], mut scopes: 
                 if scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
                 active = state.depth
                 scopes.push(.{ value: move value, end: 0 })
+            },
+            // A nested tag describes the same show order. Track only
+            // disjoint outer intervals, bounded by the source length.
+            .Begin { tag, word, .. } => {
+                if reverse_depth == 0 && std.bytes.eq(tag.data, b"ReversedChars") {
+                    reverse_depth = state.depth
+                    reversed.push(.{ start: word.end, end: 0 })
+                }
+            },
+            .End(word) if state.depth < reverse_depth => {
+                let last = reversed.len() - 1
+                reversed[last].end = word.start
+                reverse_depth = 0
             },
             .End(word) if state.depth < active => {
                 let last = scopes.len() - 1
@@ -115,4 +130,39 @@ priv fn substitute(run: visceral.runs.Runs, maps: Maps, scopes: [Scope], cap: u6
                              records: .{ start: covered, end: i }, scalars: .{ start, end } })
     }
     text
+}
+
+priv fn reverse_range<T>(mut items: Vec<T>, first: u64, end: u64) {
+    for i in 0u64..(end - first) / 2 { items.swap(first + i, end - 1 - i) }
+}
+
+// §14.8.2.3.3. Run assembly gives each string (including a TJ item) a
+// distinct source span. Reorder only after successful extraction, preserving
+// the original code pool, error indices, scalar limits and replacement spans.
+priv fn order_strings(mut text: visceral.extraction.Text, reversed: [visceral.pipeline.Span]) {
+    let i = 0u64
+    for scope in reversed {
+        while i < text.records.len() && text.records[i].piece.source.start < scope.start { i = i + 1 }
+        while i < text.records.len() && text.records[i].piece.source.start < scope.end {
+            let first = i
+            let source = text.records[i].piece.source
+            i = i + 1
+            while i < text.records.len() && text.records[i].piece.source == source { i = i + 1 }
+            if i == first + 1 || text.records[first].outcome == .Covered { continue }
+
+            // Mirror the code records and their scalar blocks in place.
+            // Restore the internal order of every multi-scalar expansion.
+            let start = text.records[first].scalars.start
+            let end = text.records[i - 1].scalars.end
+            reverse_range(mut text.records, first, i)
+            reverse_range(mut text.scalars, start, end)
+            for j in first..i {
+                let old = text.records[j].scalars
+                let left = start + (end - old.end)
+                let right = start + (end - old.start)
+                text.records[j].scalars = .{ start: left, end: right }
+                reverse_range(mut text.scalars, left, right)
+            }
+        }
+    }
 }

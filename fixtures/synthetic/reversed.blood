@@ -1,0 +1,12 @@
+namespace visceral.page_text_cases
+
+// Original, redistributable examples. One decoded code expands to two scalars.
+pub fn reversed_file(content: [u8]) -> Vec<u8> {
+    let fonts = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let map = "begincmap 1 begincodespacerange <0000><00ff> endcodespacerange 3 beginbfchar <0021><0041> <0022><00660069> <0023><0042> endbfchar endcmap"
+    build(fonts, content, map)
+}
+
+pub fn reversed() -> Vec<u8> {
+    reversed_file("BT /F 9 Tf /ReversedChars BMC <00210022> Tj [<00230021> -8 <> <00220023>] TJ EMC <00210022> Tj ET")
+}

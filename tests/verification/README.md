@@ -64,7 +64,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.6, 9.7.5.2, 9.10.2–3, 14.9.4 and local scalar cap | 118 | 234 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.6, 9.7.5.2, 9.10.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 138 | 274 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -76,7 +76,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **61,268** | **131,047** | |
+| **Model totals** | | **61,288** | **131,087** | |
 
 These are 36 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -378,11 +378,19 @@ suppresses both shows with an empty string. A vertical encoding, a truncated
 code and an intervening `gs` must each fail even inside a replacement.
 These reads use the same terminal state policy and require no fairness.
 
+For `ReversedChars`, 20 more reads split three distinct Identity-H codes after
+the first or second code, using two `Tj` operators or two strings in one `TJ`.
+The expansion lengths are 1, 2 and 1. The model mirrors code indices within
+each string and checks their exact permutation or atomic rejection at scalar
+limits 0–4. These reads also terminate in one step without fairness.
+
 The [adapter](page_text_refinement_tests.blood) builds and opens a fresh PDF,
 then runs a whole selection. It checks decoded input, code, page, font ID,
 source and scalar ranges, exact output or the specific error. The call retains
 no state. Tagged successes also check covered ranges, code width and run IDs.
-The snapshot and projection are Ready, with 117 edges and zero stutter.
+Reverse-order reads check the source code pool, individual scalar sequences,
+string boundaries, run IDs and the original piece index on overflow.
+The snapshot and projection are Ready, with 137 edges and zero stutter.
 This assumes returning calls. Multiple fonts, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -840,6 +848,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter uses the first ID twice | Same transaction, code `41` | `select` / `conform.output` |
 | Repeat replacement for each show | Ligature, two shows, capacity 2 | `once-per-scope` |
 | Adapter discards replacement | Ligature, one show, capacity 2 | `read-text` / `conform.output` |
+| Reverse a whole scope | Split after code 1, two Tj, capacity 4 | `within-string` |
+| Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |
 | Adapter drops the second scalar | Embedded, code 21 hex, capacity 2 | `read-text` / `conform.output` |
 | Search payload for closing word | Direct length 9, plain key, decoy, correct ending, three lookups | `declared-extent` |

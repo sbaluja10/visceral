@@ -9,16 +9,18 @@ pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongTyp
 pub enum MarkedCase { Plain, Ligature, Empty, Vertical, Truncated, Stale }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum ReadText { Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Idle }
+pub enum ReadText { Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Idle }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum PageAnswer { Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed }
+pub enum PageAnswer {
+    Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed, Order(u8, u8, u8),
+}
 
 @derive(Copy, Eq, Hash)
 pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 
 @derive(Copy)
-pub struct PageTextModel { pub fill_gaps: bool = false, pub repeat: bool = false }
+pub struct PageTextModel { pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
     for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent,
@@ -32,6 +34,23 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             for capacity in 0u64..3 { out.push(.Tagged(kind, shows, capacity)) }
         }
     }
+    for split in [1u8, 2] {
+        for array in [false, true] {
+            for cap in 0u64..5 { out.push(.Reverse(split, array, cap)) }
+        }
+    }
+}
+
+// §14.8.2.3.3. Three code identities with expansion lengths 1, 2, 1.
+// The boundary between the strings stays fixed in both Tj and TJ.
+priv fn mirrored(i: u8, split: u8) -> u8 {
+    if i < split { split - 1 - i } else { split + (2 - i) }
+}
+
+priv fn reverse_answer(split: u8, cap: u64, whole: bool) -> PageAnswer {
+    if cap < 4 { return .Limit }
+    let boundary = if whole { 3u8 } else { split }
+    .Order(mirrored(0, boundary), mirrored(1, boundary), mirrored(2, boundary))
 }
 
 // §§8.4.5, 9.7.5.2, 14.9.4. One scope over one or two shows of A.
@@ -72,9 +91,16 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .Tagged(kind, shows, cap) {
             return .Some(.Done(a, tagged_answer(kind, shows, cap, m.repeat)))
         }
+        if a is .Reverse(split, _, cap) {
+            return .Some(.Done(a, reverse_answer(split, cap, m.whole)))
+        }
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Reverse(split, _, cap), answer) {
+            let order: PageAnswer = if split == 1 { PageAnswer.Order(0, 2, 1) } else { .Order(1, 0, 2) }
+            obligation(answer == (if cap == 4 { order } else { .Limit }), "within-string", mut broken)
+        }
         if s is .Done(.Tagged(kind, shows, cap), answer) {
             match kind {
                 .Ligature => obligation(answer == (if cap == 2 { PageAnswer.Pair } else { .Limit }), "once-per-scope", mut broken),
@@ -138,6 +164,20 @@ test "model tagged page text rejects repeated replacement" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("repeat-replacement")
             assert steps == [ReadText.Tagged(.Ligature, 2, 2)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects reversing a whole scope" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { whole: true })
+        let bad = spec.try_explore(name: "reverse-whole-scope", deadlock: true, max_states: .Some(50000))
+        witness("reverse-whole-scope", bad.verdict)
+        verify.breaks("reverse-whole-scope", bad.verdict, op: .Some("within-string"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("reverse-whole-scope")
+            assert steps == [ReadText.Reverse(1, false, 4)]
         } else { assert false }
     }
 }

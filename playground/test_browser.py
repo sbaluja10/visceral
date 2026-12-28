@@ -52,7 +52,11 @@ def tagged_page_objects():
     cmap = (b"begincmap 1 begincodespacerange <0000><00ff> endcodespacerange "
             b"1 beginbfchar <0021><0041> endbfchar endcmap")
 
-    return stream, [
+    return stream, identity_objects(stream, cmap)
+
+
+def identity_objects(stream, cmap):
+    return [
         b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count 1/Kids[3 0 R]>>",
         b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
         payload(stream), b"<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>", payload(cmap),
@@ -1036,12 +1040,34 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(self.get("#length")).to_have_text("95 bytes")
-        objects[3] = payload(stream.replace(b"<0021> Tj", b"<0021> Tj " * 129, 1) + b" /Span<</ActualText(!)>>BDC EMC")
+        many = stream.replace(b"<0021> Tj", b"<0021> Tj " * 129, 1) + b" /Span<</ActualText(!)>>BDC EMC"
+        objects[3] = payload(many)
         self.open_for_inspection(classic_pdf(objects))
         expect(self.get("#pageTextValue")).to_have_text("A" * 129 + "fiA!")
         expect(links).to_have_count(128)
         expect(links.last).to_contain_text("ActualText · Decoded")
         expect(links.last).to_contain_text("scalars [132, 133)")
+
+    def test_reversed_chars_links_each_string_in_content_order(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "reversed-chars").encode("ascii")
+        cmap = (b"begincmap 1 begincodespacerange <0000><00ff> endcodespacerange "
+                b"3 beginbfchar <0021><0041> <0022><00660069> <0023><0042> endbfchar endcmap")
+        self.open_for_inspection(classic_pdf(identity_objects(stream, cmap)))
+        expect(self.get("#pageTextValue")).to_have_text("fiAABBfiAfi")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Identity-H · ToUnicode · Decoded [30, 40) → scalars [0, 3)",
+            "Identity-H · ToUnicode · Decoded [45, 55) → scalars [3, 5)",
+            "Adjustment · Decoded [56, 58) → scalars [5, 5)",
+            "Empty string · Decoded [59, 61) → scalars [5, 5)",
+            "Identity-H · ToUnicode · Decoded [62, 72) → scalars [5, 8)",
+            "Identity-H · ToUnicode · Decoded [81, 91) → scalars [8, 11)",
+        ])
+        links.nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 62")
 
     def test_page_text_map_precedence_sources_and_missing_mapping(self):
         self.page.set_viewport_size({"width": 360, "height": 800})

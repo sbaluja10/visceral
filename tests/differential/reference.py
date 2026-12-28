@@ -50,6 +50,9 @@ REQUIRED_CASES = {
     "tagged-page-text": ("14.9.4", (
         b"BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET"
     )),
+    "reversed-chars": ("14.8.2.3.3", (
+        b"BT /F 9 Tf /ReversedChars BMC <00210022> Tj [<00230021> -8 <> <00220023>] TJ EMC <00210022> Tj ET"
+    )),
     "operator-in-string": ("7.3.4.2", b"(ET) Tj"),
     "balanced-parentheses": ("7.3.4.2", b"(a(b)c) Tj"),
     "escaped-parentheses-and-backslash": ("7.3.4.2", rb"(\(\)\\) Tj"),
@@ -417,6 +420,26 @@ class ReferenceTests(unittest.TestCase):
                     else:
                         pieces.append(item)
         self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
+
+    def test_reversed_chars(self):
+        # pypdf supplies raw operands. Apply §14.8.2.3.3 to each Identity-H
+        # string independently, before expanding any code to Unicode.
+        mapping = {0x21: "A", 0x22: "fi", 0x23: "B"}
+        reverse = False
+        pieces = []
+        for op, args in instructions(REQUIRED_CASES["reversed-chars"][1]):
+            if op == "BMC":
+                reverse = args == ["/ReversedChars"]
+            elif op == "EMC":
+                reverse = False
+            elif op in ("Tj", "TJ"):
+                for item in args[0] if op == "TJ" else args:
+                    if isinstance(item, dict):
+                        codes = [cid for cid, in struct.iter_unpack(">H", bytes.fromhex(item["bytes"]))]
+                        pieces.extend([mapping[c] for c in (reversed(codes) if reverse else codes)] or [""])
+                    else:
+                        pieces.append(item)
+        self.assertEqual(pieces, ["fi", "A", "A", "B", -8, "", "B", "fi", "A", "fi"])
 
     def test_font_switch(self):
         # Hand-supplied code boundaries and UTF-16BE destinations (§9.10.3).

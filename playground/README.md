@@ -219,7 +219,9 @@ Uncheck it, replace the file or return to the sample to restore strict mode.
 
 **Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
 Blood applies inline `ActualText` once per span and reads explicitly encoded
-Identity-H fonts with embedded ToUnicode maps. **Text sources** links up to
+Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverses
+codes within each string and preserves the order of strings and replacements.
+**Text sources** links up to
 128 groups to decoded bytes, with exclusive scalar ranges. Replacement strings
 and covered codes get priority. The links stay in content order. Missing or
 unmapped codes are counted and omitted. Unsupported instructions, fonts and metadata leave the

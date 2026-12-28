@@ -89,6 +89,10 @@ wrapper, decoded catalog tree and nested reference. Throughput counts all 111
 physical bytes once. The `hello-packed` document workload adds xref discovery,
 Flate decoding, page traversal and content operations.
 
+[`bench_reversed_chars`](features/reversed.blood) copies and opens a complete
+file and checks the tagged result for mixed `Tj` and `TJ` strings, a two-scalar
+mapping and a trailing unmarked string. Throughput counts the encoded file once.
+
 [`bench_tagged_page_text`](features/tagged_page_text.blood) copies and opens
 an in-memory file, resolves a Type 0 Identity-H font, maps the page and
 checks one replacement spanning two shows. It checks `AfiA`, four records,

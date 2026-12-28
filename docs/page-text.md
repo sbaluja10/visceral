@@ -33,7 +33,7 @@ Content errors preserve pipeline offsets. Font, metadata, encoding and composite
 errors carry the zero-based instruction index. Run errors carry their instruction
 index and extraction errors their piece index.
 
-Success gives Unicode scalars in showing order. The [records](specification.md#unicode-extraction)
+Ordinary extraction gives Unicode scalars in showing order. The [records](specification.md#unicode-extraction)
 preserve the source string or adjustment span, object, run, outcome and scalar range.
 A code span addresses `out.codes`. Several codes can share the same spelling.
 Use `out.fonts[record.piece.font - 1]` for the resolved identity and mapping policy.
@@ -85,6 +85,29 @@ For a Type 0 font this call requires an embedded ToUnicode map and an explicit
 Each decoded showing string must contain complete two-byte codes (§9.7.5.2).
 Pairs cannot cross strings in a `TJ` array. Unicode comes from ToUnicode, including
 its usual unmapped and out-of-codespace outcomes. Other composite encodings fail.
+
+The decoded tag `/ReversedChars` on `BMC` or inline `BDC` reverses character
+codes **within each show string** (§14.8.2.3.3). This includes `Tj`, both quote
+operators and each string of `TJ`. Strings, adjustments and operators stay in
+stream order. Nested occurrences apply once. A one-code string stays unchanged,
+even when a writer positions every glyph separately in visual order. The reader
+does not infer bidirectional layout or check the writer's restriction on interior
+spaces.
+
+After successful extraction, records follow the resulting code order, including
+misses. Each record still addresses its original string and its original bytes
+in `out.codes`, so code offsets can decrease. Scalar ranges follow the output.
+An expansion such as `fi` stays intact. The pass skips covered records and
+leaves replacement strings untouched. It scans disjoint outer scopes once
+and reorders in place. The source limit bounds the number of scopes.
+
+The original, redistributable [example](../fixtures/synthetic/reversed.blood)
+ends at byte 97. The codes `0021`, `0022` and `0023` map to `A`, `fi` and `B`.
+The string at [30,40) gives `fiA`. The array gives `ABBfi`, then an unmarked
+string gives `Afi`. The [reference](../tests/differential/reference.py) applies
+the clause to pypdf's raw operands. [Parser tests](../tests/specification/reversed_tests.blood)
+and [generated arrays](../tests/fuzz/reversed_tests.blood) check provenance,
+limits and order.
 
 A `/Span` with inline `/ActualText` emits its text once (§14.9.4). This includes
 graphic-only scopes. An empty value suppresses the covered text. Adjacent
