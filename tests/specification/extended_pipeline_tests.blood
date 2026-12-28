@@ -160,3 +160,47 @@ test "Do accepts one decoded name in page context only" {
     extended_error("/A /B Do", .Operator(.{ start: 6, end: 8 }, .Operands))
     assert decoded_with_profile(b"/#00 Do", .Extended, mut scratch) is .Err(.Syntax(_))
 }
+
+priv fn collect_cursor(input: [u8], profile: visceral.instructions.Profile, mut scratch: [u8])
+        -> Result<Vec<Instruction>, Failure> needs { std.test.Asserts } {
+    let state = visceral.instructions.State { profile }
+    let at = 0u64
+    let out: Vec<Instruction> = []
+    loop {
+        match try next_instruction(input, mut at, mut scratch, mut state) {
+            .Err(e) => return .Err(e),
+            .Ok(.None) => {
+                assert at == input.len()
+                return .Ok(out)
+            },
+            .Ok(.Some(op)) => {
+                assert at == op.group.word.end
+                out.push(move op)
+            },
+        }
+    }
+}
+
+// Compare every prefix, including unfinished strings, arrays, operands,
+// paths and scopes. Equality includes each owned value and every error span.
+test "pipeline batch and resumable cursor agree on both profiles at every byte" {
+    for source in [
+        "BT /F#31 9 Tf (A)Tj [(B)-20<43>]TJ ET%end",
+        "q 0 1 -1 0 +12 .75 cm /X Do /G gs /F 9 Tf BT (x)' ET Q",
+        "0 0 m 4 5 l W n 1 0 0 rg",
+        "1 2 3 4 5 6 7 cm", "BT /F 9 Tf /X Do ET", "BT [(A)<xx>]TJ ET",
+        "BT ET ET", "BT 1 2 Td %tail", "q /X do Q",
+    ] {
+        let bytes = std.bytes.of_str(source)
+        for profile in [visceral.instructions.Profile.TextOnly, .Extended] {
+            for end in 0u64..bytes.len() + 1 {
+                let input = bytes[..end]
+                let batch = [0u8, 0u8]
+                let cursor = [0u8, 0u8]
+                let got = decoded_with_profile(input, profile, mut batch)
+                let want = collect_cursor(input, profile, mut cursor)
+                std.test.assert_eq("$profile $source through byte $end", got, want)
+            }
+        }
+    }
+}
