@@ -1,0 +1,114 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct ChainDomain {}
+
+impl verify.Model<Ready, ChainAction> for ChainDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<ChainAction>) { chain_offers(mut out) }
+    fn step(_m: Self, s: Ready, a: ChainAction) -> Option<Ready> {
+        if a is .Decode(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<ChainAction> for ChainDomain {
+    fn action_name(_m: Self, _a: ChainAction) -> str { "decode-chain" }
+}
+
+@derive(Copy)
+pub struct ChainReader {
+    pub result: Option<ChainAnswer> = .None,
+    pub reverse: bool = false,
+}
+
+impl verify.Sut<Ready, ChainAction> for ChainReader {
+    fn reset(mut sut: Self) { sut.result = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, action: ChainAction) fails { verify.Refused } {
+        let .Decode(c) = action else { fail verify.Refused {} }
+        sut.result = .None
+        // Encode X independently with Python base64.a85encode (+ PDF EOD)
+        // and zlib.compress. Reverse only the declarations in the control.
+        let input: [u8] = match c.form {
+            .AF => b"GasZl!!$.%=T~>",
+            .FA => b"\x78\x9c\xb3\xb5\xac\xb3\x03\x00\x02\xdd\x01\x33",
+            .A => b"=9~>",
+            .F => b"\x78\x9c\x8b\x00\x00\x00\x59\x00\x59",
+            _ => b"X",
+        }
+        let af = "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <<>>]>>"
+        let fa = "<</Filter [/FlateDecode /ASCII85Decode] /DecodeParms [<<>> null]>>"
+        let dictionary = match c.form {
+            .Raw => "<<>>",
+            .Empty => "<</Filter [] /DecodeParms []>>",
+            .A => "<</Filter /ASCII85Decode>>",
+            .F => "<</Filter /FlateDecode /DecodeParms <</Predictor 1>>>>",
+            .AF => if sut.reverse { fa } else { af },
+            .FA => if sut.reverse { af } else { fa },
+            .Unknown => "<</Filter /RunLengthDecode>>",
+            .ShortParms => "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null]>>",
+            .Predictor => "<</Filter /FlateDecode /DecodeParms <</Predictor 12>>>>",
+        }
+        let nodes = Vec.filled<visceral.objects.Node>(12, .{})
+        let bytes = Vec.filled<u8>(64, 0)
+        let at = 0u64
+        let read = try visceral.objects.read(dictionary, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+        if read.is_err() || at != dictionary.len() { return }
+        let filter = visceral.objects.lookup(nodes, bytes, 0, b"Filter")
+        let parms = visceral.objects.lookup(nodes, bytes, 0, b"DecodeParms")
+        let actual = try visceral.filters.decode(input, nodes, bytes, filter, parms,
+            .{ filters: c.count.to_u64(), intermediate: c.middle.to_u64(), output: c.output.to_u64() })
+        sut.result = match actual {
+            .Ok(data) => if std.bytes.eq(data, "X") { .Some(.Payload) } else { .None },
+            .Err(.FilterLimit) => .Some(.TooMany),
+            .Err(.IntermediateLimit) => .Some(.Intermediate),
+            .Err(.OutputLimit) => .Some(.Final),
+            .Err(.MalformedParms) => .Some(.Mismatch),
+            .Err(.UnsupportedFilter) => .Some(.Unknown),
+            .Err(.UnsupportedParms) => .Some(.Prediction),
+            _ => .None,
+        }
+    }
+}
+
+impl verify.Snapshot<Ready> for ChainReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.result = .None }
+}
+
+priv fn matches_chain(_state: Ready, a: ChainAction, sut: ChainReader) -> bool {
+    let .Decode(c) = a else { return false }
+    sut.result == .Some(chain_answer(Chains {}, c))
+}
+
+@tag("verification")
+test "refinement filter chains" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<ChainDomain, Ready, ChainAction>(ChainDomain {})
+        let walk = sp.try_explore(name: "filter-chains", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = ChainReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "filter-chains" },
+                                      { state: Ready => state }, matches_chain)
+        witness("filter-chains", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 270
+            std.sys.Stdio.eprintln("REFINEMENT filter-chains states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = ChainReader { reverse: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "reverse-filters" },
+                                    { state: Ready => state }, matches_chain)
+        witness("reverse-filters", bad)
+        verify.breaks("reverse-filters", bad, op: .Some("decode-chain"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("reverse-filters")
+            assert steps == [ChainAction.Decode(.{ form: .AF, count: 2, middle: 0, output: 0 })]
+            assert stutters.len() == 0
+        } else { assert false }
+    }
+}

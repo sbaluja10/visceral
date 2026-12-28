@@ -1,0 +1,67 @@
+namespace visceral.instructions
+
+// Vary every slot, gap and orientation independently. The caller supplies
+// typed ranges. Delimiters, high bytes and signs remain exact in the slice.
+test "matrix instructions require six numbers in order" (seed: u64, mut t: std.Tape) {
+    let inside = t.pick(2) == 0
+    let state = State { in_text: inside }
+    let source = std.bytes.Bytes.new()
+    let args: Vec<Token> = []
+    let bad = t.pick(10)
+    let forms = ["-.25", "+17", "00", "1.", "-123.75", ".2", "42"]
+    for i in 0u64..6u64 {
+        for _ in 0u64..t.pick(9) { source.push_byte(' ') }
+        let start = source.len()
+        source.push_str(if i == bad { "(B)" } else { forms[t.pick(forms.len())] })
+        let token = at(if i == bad { .Bytes } else { .Number }, start, source.len())
+        args.push(token)
+        assert step(mut state, source, token)? == .None
+        assert !complete(state)
+        source.push_byte(10)
+    }
+    let start = source.len()
+    source.push_str(if inside { "Tm" } else { "cm" })
+    let word = at(.Word, start, start + 2)
+    source.push_byte(t.pick(256).to_u8())
+    let before = state
+    let result = try step(mut state, source, word)
+    if bad < 6 { assert result == .Err(.Operands) && state == before }
+    else {
+        assert result == .Ok(.Some(.{ operator: if inside { .Tm } else { .Concat }, word,
+            operands: .Six(args[0], args[1], args[2], args[3], args[4], args[5]) }))
+        assert state == State { in_text: inside }
+    }
+}
+
+// Compare against a separate stack of pairs including the top bit of the
+// 32nd frame. Individual steps use fixed spans as in the refinement.
+test "graphics instructions restore nested validation flags" (seed: u64, mut t: std.Tape) {
+    let state = State {}
+    let stack: Vec<(bool, bool)> = []
+    let source = b"/F 8 Tf 0 Tr 7 Tr q Q"
+    let font = false
+    for i in 0u64..32u64 {
+        if t.pick(6) == 0 {
+            for token in [at(.Name, 0, 2), at(.Number, 3, 4), at(.Word, 5, 7)] {
+                let _ = step(mut state, source, token)?
+            }
+            font = true
+        }
+        let clip = i == 0 || t.pick(2) == 0
+        let x = if clip { 13u64 } else { 8u64 }
+        let _ = step(mut state, source, at(.Number, x, x + 1))?
+        let _ = step(mut state, source, at(.Word, x + 2, x + 4))?
+        stack.push((font, clip))
+        let _ = step(mut state, source, at(.Word, 18, 19))?
+        assert state.depth.to_u64() == stack.len() && !complete(state)
+    }
+    rejected(state, source, at(.Word, 18, 19), .StackLimit)
+    while !stack.is_empty() {
+        let expected = stack.pop()?
+        let _ = step(mut state, source, at(.Word, 20, 21))?
+        assert (state.font, state.clipping) == expected && state.depth.to_u64() == stack.len()
+        assert complete(state) == stack.is_empty()
+    }
+    assert state.saved == 0
+    rejected(state, source, at(.Word, 20, 21), .Underflow)
+}

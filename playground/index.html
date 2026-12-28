@@ -79,6 +79,13 @@
           </div>
         </div>
       </div>
+      <details id="matrices">
+        <summary>Explore a saved graphics state and two matrices</summary>
+        <p>Choose an instruction to locate its bytes in this separate example.</p>
+        <div class="tools" id="matrixOps" role="group" aria-label="Graphics instructions"></div>
+        <code id="matrixSource"></code>
+        <p id="matrixReading" aria-live="polite"></p>
+      </details>
       <details id="cmap">
         <summary>How a character code becomes Unicode</summary>
         <div class="cmapExample">
@@ -91,6 +98,16 @@
           </div>
           <pre id="cmapData" aria-label="Decoded ToUnicode stream"></pre>
         </div>
+      </details>
+      <details class="panel" id="xrefStream">
+        <summary>Where is an object stored?</summary>
+        <p>Choose an object in this cross-reference stream. Each five-byte row gives its type
+          and two fields whose meaning depends on the type.</p>
+        <code id="xrefDict">&lt;&lt;/Type/XRef/Size <span id="xrefSize">12</span>/W[1 2 2]/Index[0 1 7 3]/Length 20&gt;&gt;</code>
+        <p><label><input type="checkbox" id="xrefClip"> Set <code>/Size</code> to 8 to ignore objects 8 and above.</label></p>
+        <label>Object <select id="xrefObject"></select></label>
+        <output id="xrefResult" for="xrefObject"></output>
+        <pre id="xrefBytes" aria-label="Decoded cross-reference bytes"></pre>
       </details>
       <details class="panel" id="lookup">
         <summary>Follow an indirect reference</summary>
@@ -113,6 +130,15 @@
         <ol id="treeResults"></ol>
         <pre id="treeSource" aria-live="polite"></pre>
       </details>
+      <section class="panel extraction" aria-labelledby="fontTitle">
+        <h2 id="fontTitle">One code, two fonts</h2>
+        <p>In this separate example, both fonts use byte 21 (hex). Select a result to trace it back to the stream.
+          We supply the font maps and code boundaries. Blood extracts the Unicode text in order.</p>
+        <code id="fontStream"></code>
+        <div id="fontPieces" role="group" aria-label="Extracted pieces"></div>
+        <p id="fontDetail" aria-live="polite"></p>
+        <div class="fontResult">Extracted text <output id="fontText"></output></div>
+      </section>
     </section>
     <input id="raceUpload" type="file" accept="application/pdf,.pdf" hidden>
     <section id="race" hidden>
@@ -170,7 +196,7 @@
     <div class="intro">
       <div>
         <h1 id="title">Byte explorer</h1>
-        <p id="subtitle">Select a byte to see its class. Local files up to 8 MiB show raw bytes only.</p>
+        <p id="subtitle">Select a byte to see its class. Try hello.pdf to jump from its cross-reference table to the trailer.</p>
       </div>
       <button class="primary" id="open">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
@@ -188,9 +214,12 @@
             <option value="literal">Literal with CRLF</option>
             <option value="hexString">Hex string · odd digit</option>
             <option value="tj">TJ text array</option>
+            <option value="shows">Text shows · operand groups</option>
+            <option value="moves">Text moves · operand groups</option>
             <option value="signed">Signed decimals · tokens</option>
             <option value="space">Whitespace traps</option>
             <option value="ascii85">ASCII85Decode</option>
+            <option value="chain">ASCII85Decode → FlateDecode</option>
             <option value="objects">Dictionary and reference</option>
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
@@ -209,6 +238,13 @@
           </div>
         </div>
         <div id="sourceNote" hidden></div>
+        <div id="xref" class="bar" hidden>
+          <span id="rowCount"></span>
+          <button class="quiet" id="xrefOffset"></button>
+          <button class="quiet" id="dictionaryOffset"></button>
+          <span id="indexStatus"></span>
+          <button class="quiet" id="rootOffset" hidden></button>
+        </div>
         <div id="hexResult" hidden aria-live="polite">
           <strong>Hex string · Blood</strong>
           <span id="hexSpan"></span>
@@ -220,14 +256,15 @@
           <span>Choose a result to inspect its first byte. Blood assembles the array using string bytes supplied by pdf-lib. Ranges exclude the end offset.</span>
         </div>
         <section id="contentLesson" hidden>
-          <h2>Content tokens</h2>
-          <p>Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.</p>
+          <h2 id="spanTitle"></h2>
+          <p id="spanHint"></p>
           <div id="contentTokens"></div>
         </section>
         <div id="ascii85" hidden>
-          <strong>ASCII85Decode · Blood</strong>
+          <strong id="filterLabel">ASCII85Decode · Blood</strong>
           <output id="decoded" aria-live="polite"></output>
-          <p>Five digits encode four bytes. Try <code>z~&gt;</code> for four zero bytes. Keep the final <code>~&gt;</code>.</p>
+          <p id="chainHint" hidden>Blood decodes the selected input as ASCII85, then inflates the resulting zlib stream. Each step allows up to 64 KiB.</p>
+          <p id="asciiHint">Five digits encode four bytes. Try <code>z~&gt;</code> for four zero bytes. Keep the final <code>~&gt;</code>.</p>
         </div>
         <div id="objects" hidden>
           <p>Blood object tree · Select a range to jump to its first byte. References stay unresolved.</p>
@@ -307,6 +344,7 @@
     <!--APP-->
     <!--TOUR-->
     <!--CMAP-->
+    <!--XREF_STREAMS-->
     <!--PAGE_TREE-->
     <!--RACE-->
     boot();

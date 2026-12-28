@@ -1,0 +1,39 @@
+namespace visceral.pipeline
+
+test "pipeline generated word boundaries and operand order" (seed: u64, mut t: std.Tape) {
+    let input = ""
+    let expected: Vec<Group> = []
+    let gaps = [" ", "%word\r", "\n%7\r\n", "\x00", "\t", "\x0c"]
+    for _ in 0u64..t.pick(10) {
+        let args: Vec<Operand> = []
+        for _ in 0u64..t.pick(7) {
+            let n = t.pick(10000).to_i64() - 5000
+            let start = input.len()
+            input.push("$n")
+            args.push(.{ source: .{ start, end: input.len() }, value: .Number(.Integer(n)) })
+            input.push(gaps[t.pick(gaps.len())])
+        }
+        let word = input.len()
+        input.push(if t.pick(2) == 0 { "Td" } else { "Unknown" })
+        expected.push(.{ operands: args, word: .{ start: word, end: input.len() } })
+        input.push(gaps[t.pick(gaps.len())])
+    }
+    let before_tail = input.len()
+    let dangling = t.pick(2) == 1
+    if dangling { input.push("1") }
+    input.push("% omitted")
+    let at = 0u64
+    let scratch: Vec<u8> = []
+    for g in move expected {
+        let end = g.word.end
+        assert next_group(input, mut at, mut scratch, 6)? == .Some(g)
+        assert at == end
+    }
+    assert at <= before_tail
+    let before = at
+    for _ in 0..2 {
+        let result = try next_group(input, mut at, mut scratch, 6)
+        if dangling { assert result == .Err(.{ at: input.len(), reason: .MissingOperator }) && at == before }
+        else { assert result == .Ok(.None) && at == input.len() }
+    }
+}

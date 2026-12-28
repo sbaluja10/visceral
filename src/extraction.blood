@@ -1,0 +1,93 @@
+namespace visceral.extraction
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub start: u64, pub end: u64 }
+
+/// Code spans index the supplied pool of decoded string bytes. Each is
+/// exactly one code, segmented upstream according to the selected font.
+@derive(Copy, Eq, Show)
+pub enum Item { Code(Span), Adjustment(visceral.numbers.Number), EmptyString }
+
+/// Opaque page, text object, run and resolved font IDs. Source offsets
+/// refer to the original spelling in the caller's content stream.
+@derive(Eq, Show)
+pub struct Piece {
+    pub page: u64,
+    pub object: u64,
+    pub run: u64,
+    pub font: u64,
+    pub source: Span,
+    pub item: Item,
+}
+
+pub enum Mapping { MissingMap, OutsideCodespace, Unmapped, Mapped(Vec<u32>) }
+
+pub trait FontMap {
+    fn lookup(fonts: Self, font: u64, code: [u8]) -> Mapping;
+}
+
+@derive(Copy, Eq, Show)
+pub enum Outcome { MissingMap, OutsideCodespace, Unmapped, Mapped, Adjustment, EmptyString }
+
+@derive(Eq, Show)
+pub struct Record { pub piece: Piece, pub outcome: Outcome, pub scalars: Span }
+
+@derive(Eq, Show)
+pub struct Text { pub scalars: Vec<u32>, pub records: Vec<Record> }
+
+@derive(Copy)
+pub struct Limits { pub pieces: u64, pub scalars: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Reason { PieceLimit, ScalarLimit, InvalidSource, InvalidCode, InvalidScalar }
+
+@derive(Copy, Eq, Show)
+pub struct Error { pub at: u64, pub reason: Reason }
+
+priv fn append(mapping: Mapping, mut scalars: Vec<u32>, limit: u64, at: u64) -> Outcome fails { Error } {
+    match mapping {
+        .MissingMap => .MissingMap,
+        .OutsideCodespace => .OutsideCodespace,
+        .Unmapped => .Unmapped,
+        .Mapped(values) => {
+            if values.len() > limit - scalars.len() { fail Error { at, reason: .ScalarLimit } }
+            for value in values {
+                if value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff) {
+                    fail Error { at, reason: .InvalidScalar }
+                }
+                scalars.push(value)
+            }
+            .Mapped
+        },
+    }
+}
+
+/// ISO 32000-1 §§9.4.3 and 9.10.2. Consume one record per supplied piece,
+/// without inferring whitespace or reading order. Errors discard the batch
+/// and identify the zero-based piece. The caller bounds provider work.
+pub fn extract<M: FontMap>(bytes: [u8], pieces: [Piece], fonts: M, limit: Limits) -> Text fails { Error } {
+    if pieces.len() > limit.pieces { fail Error { at: limit.pieces, reason: .PieceLimit } }
+    let scalars: Vec<u32> = []
+    let records: Vec<Record> = []
+    for at in 0u64..pieces.len() {
+        let piece = pieces[at]
+        let source = piece.source
+        if source.start > source.end || (source.start == source.end && piece.item != .EmptyString) {
+            fail Error { at, reason: .InvalidSource }
+        }
+        let start = scalars.len()
+        let outcome = match piece.item {
+            .Adjustment(_) => Outcome.Adjustment,
+            .EmptyString => Outcome.EmptyString,
+            .Code(span) => {
+                if span.end > bytes.len() || span.start >= span.end || span.end - span.start > 4 {
+                    fail Error { at, reason: .InvalidCode }
+                }
+                let mapping = FontMap.lookup(fonts, piece.font, bytes[span.start..span.end])
+                append(mapping, mut scalars, limit.scalars, at)?
+            },
+        }
+        records.push(.{ piece, outcome, scalars: .{ start, end: scalars.len() } })
+    }
+    Text { scalars, records }
+}

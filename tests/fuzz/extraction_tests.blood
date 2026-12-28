@@ -1,0 +1,72 @@
+namespace visceral.extraction
+
+// A synthetic font assigns a distinct sequence to each (font, code) pair.
+// Traverse the bytes backwards, preserving zeroes in every position.
+@derive(Copy)
+priv struct Palette {}
+
+impl FontMap for Palette {
+    fn lookup(_fonts: Self, font: u64, code: [u8]) -> Mapping {
+        let values: Vec<u32> = [0x410u32 + font.to_u32()]
+        for i in 0u64..code.len() {
+            values.push(0x20000 + code[code.len() - 1 - i].to_u32())
+        }
+        .Mapped(values)
+    }
+}
+
+test "extraction is invariant under splitting runs at code boundaries" (seed: u64, mut tape: std.Tape) {
+    let pool: Vec<u8> = []
+    let pieces: Vec<Piece> = []
+    let expected: Vec<u32> = []
+    let records: Vec<Record> = []
+    let font = tape.pick(16)
+    for i in 0u64..tape.pick(25) {
+        if i % 5 == 0 { font = tape.pick(16) }
+        let start = pool.len()
+        let before = expected.len()
+        let width = tape.pick(5)
+        let outcome = Outcome.Adjustment
+        let item = Item.Adjustment(.Integer(tape.pick(4001).to_i64() - 2000))
+        if width > 0 {
+            let code: Vec<u8> = []
+            expected.push(1040 + font.to_u32())
+            for _ in 0u64..width {
+                let n = tape.pick(256)
+                expected.push(131072 + n.to_u32())
+                code.push(n.to_u8())
+            }
+            while !code.is_empty() { pool.push(code.pop()?) }
+            item = .Code(.{ start, end: pool.len() })
+            outcome = .Mapped
+        }
+        let piece = Piece { page: i / 10, object: i / 5, run: i / 5, font,
+                            source: .{ start: 8 * i, end: 8 * i + 7 }, item }
+        pieces.push(piece.clone())
+        records.push(.{ piece, outcome, scalars: .{ start: before, end: expected.len() } })
+    }
+
+    let limit = Limits { pieces: pieces.len(), scalars: expected.len() }
+    let whole = extract(pool, pieces, Palette {}, limit)?
+    assert whole.scalars == expected && whole.records == records
+    let split = tape.pick(pieces.len() + 1)
+    // Reassign every code its own run and restart the extraction at split.
+    for i in 0u64..pieces.len() { pieces[i].run = i }
+    let left = extract(pool, pieces[0..split], Palette {}, limit)?
+    let right = extract(pool, pieces[split..pieces.len()], Palette {}, limit)?
+    assert left.records.len() == split && right.records.len() == pieces.len() - split
+    assert left.scalars.len() + right.scalars.len() == expected.len()
+    for i in 0u64..pieces.len() {
+        let record = if i < split { left.records[i] } else { right.records[i - split] }
+        let offset = if i < split { 0u64 } else { left.scalars.len() }
+        assert record.piece == pieces[i] && record.outcome == records[i].outcome
+        assert record.scalars.start + offset == records[i].scalars.start
+        assert record.scalars.end + offset == records[i].scalars.end
+    }
+    for i in 0u64..left.scalars.len() { assert left.scalars[i] == expected[i] }
+    for i in 0u64..right.scalars.len() { assert right.scalars[i] == expected[i + left.scalars.len()] }
+    if !expected.is_empty() {
+        let short = try extract(pool, pieces, Palette {}, .{ pieces: pieces.len(), scalars: expected.len() - 1 })
+        assert short is .Err(Error { reason: .ScalarLimit, .. })
+    }
+}

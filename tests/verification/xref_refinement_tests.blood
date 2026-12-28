@@ -1,0 +1,108 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct XrefDomain {}
+
+impl verify.Model<Ready, XrefAction> for XrefDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<XrefAction>) { rows(mut out) }
+    fn step(_m: Self, s: Ready, a: XrefAction) -> Option<Ready> {
+        if a is .Read(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<XrefAction> for XrefDomain {
+    fn action_name(_m: Self, _a: XrefAction) -> str { "read-xref" }
+}
+
+@derive(Copy)
+pub enum Observation { Wrong, Malformed, Parsed(visceral.xref.Entry) }
+
+@derive(Copy)
+pub struct TableReader {
+    pub output: Observation = .Wrong,
+    pub lose_link: bool = false,
+}
+
+// Build bytes from the chosen fields, with the dictionary at [46,50).
+// The nine-byte prefix is opaque. No dereferencing occurs in this layer.
+priv fn observe_row(r: Row, lose_link: bool) -> Observation {
+    let line = std.bytes.Bytes.new()
+    line.push_str("prefix!!\nxref\n${r.object} 1\n000000000${r.field} ")
+    let gen = "${r.generation}"
+    for _ in gen.len()..5 { line.push_byte('0') }
+    line.push_str("$gen ")
+    line.push_byte(r.flag)
+    line.push_str(match r.ending {
+        .SpaceLF => " \n", .SpaceCR => " \r", .CRLF => "\r\n", .LFLF => "\n\n",
+    })
+    line.push_str("trailer\n<<>>")
+    let result = try visceral.xref.read_at(line, 9, 1)
+    if result is .Err(.Malformed) { return .Malformed }
+    let .Ok(section) = result else { return .Wrong }
+    if section.offset != 9 || section.dictionary != 46 || section.footer.is_some() { return .Wrong }
+    let .Ok(entries) = try visceral.xref.finish(line, move section,
+        .Trailer { end: 50, has_xref_stm: false }) else { return .Wrong }
+    if entries.len() != 1 { return .Wrong }
+    let entry = entries[0]
+    if lose_link && entry.target is .Free { .. } { entry.target = .Free { next: 0 } }
+    .Parsed(entry)
+}
+
+impl verify.Sut<Ready, XrefAction> for TableReader {
+    fn reset(mut sut: Self) { sut.output = .Wrong }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: XrefAction) fails { verify.Refused } {
+        let .Read(r) = a else { fail verify.Refused {} }
+        sut.output = observe_row(r, sut.lose_link)
+    }
+}
+
+impl verify.Snapshot<Ready> for TableReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .Wrong }
+}
+
+priv fn matches_row(_s: Ready, a: XrefAction, sut: TableReader) -> bool {
+    let .Some(.Done(r, outcome)) = verify.Model.step(Xrefs {}, XrefState.Ready, a) else { return false }
+    if outcome == .Reject { return sut.output is .Malformed }
+    let .Parsed(e) = sut.output else { return false }
+    if e.source != 18 || e.object != r.object || e.generation != r.generation { return false }
+    match e.target {
+        .Free { next } => outcome == .Link(next),
+        .InUse { offset } => outcome == .Address(offset),
+    }
+}
+
+@tag("verification")
+test "refinement xref" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<XrefDomain, Ready, XrefAction>(XrefDomain {})
+        let walk = sp.try_explore(name: "xref", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = TableReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "xref" },
+                                      { state: Ready => state }, matches_row)
+        witness("xref", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 360
+            std.sys.Stdio.eprintln("REFINEMENT xref states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let mutant = TableReader { lose_link: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "drop-free-link" },
+                                    { state: Ready => state }, matches_row)
+        witness("drop-free-link", bad)
+        verify.breaks("drop-free-link", bad, op: .Some("read-xref"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-free-link")
+            assert steps == [XrefAction.Read(Row { object: 0, field: 1, generation: 65535,
+                                                    flag: 'f', ending: .SpaceLF })]
+            assert stutters.len() == 0
+        } else { assert false }
+    }
+}

@@ -51,9 +51,18 @@ REQUIRED_CASES = {
     "unescaped-crlf": ("7.3.4.2", b"(X\r\nY) Tj"),
     "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
+    "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
+    "filter-chain": ("7.4.1", b"3 4 m S"),
     "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
+    "pipeline-nul-font": ("7.2.2", b"/#4E1\x001 Tf"),
+    "pipeline-moves": ("7.8.2", b"BT 12 -.5 Td%up\r3 4 Td ET"),
+    "pipeline-shows": ("9.4.3", rb"BT/R#32 9 Tf(x)Tj<4c>Tj[(a)-20<42>3.5(\051)]TJ ET%ok"),
+    "saved-matrices": ("8.4.4", b"q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
+    "quarter-turn": ("8.4.4", b"0 1 -1 0 +12 .75 cm"),
+    "quote-lines": ("9.4.3", b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"),
+    "saved-parameters": ("9.3.1", b"q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q"),
     "hello": ("7.8.2", HELLO),
 }
 
@@ -61,6 +70,10 @@ REQUIRED_CASES = {
 # verbatim so a pypdf upgrade or a change in either answer requires review.
 CRLF_ISO = [["Tj", [{"bytes": "580a59"}]]]
 CRLF_PYPDF = [["Tj", [{"bytes": "580d0a59"}]]]
+
+# §7.2.2 table 1 makes NUL a separator between a name and a number.
+NUL_FONT_ISO = [["Tf", ["/N1", 1]]]
+NUL_FONT_PYPDF = [["Tf", ["/N1\x001"]]]
 
 # Object 5's dictionary and encoded bytes, then the whole-file identity.
 # These are the reviewed synthetic fixtures, independent of Blood's samples.
@@ -111,6 +124,11 @@ class ReferenceTests(unittest.TestCase):
         self.assertCountEqual(actual, REQUIRED_CASES.items())
 
     def check_answer(self, case, actual):
+        if case["id"] == "pipeline-nul-font":
+            self.assertEqual(json.dumps(case["expect"]), json.dumps(NUL_FONT_ISO), "ISO 32000-1 §7.2.2")
+            self.assertEqual(pypdf.__version__, "6.21.4", "review the pypdf disagreement")
+            self.assertEqual(actual, NUL_FONT_PYPDF, "pypdf 6.21.4 name at NUL")
+            return
         if case["id"] == "unescaped-crlf":
             # check_inventory pins the exact clause and input bytes.
             self.assertEqual(case["expect"], CRLF_ISO, "ISO 32000-1 §7.3.4.2")
@@ -132,6 +150,38 @@ class ReferenceTests(unittest.TestCase):
         self.assertIsInstance(ref, IndirectObject)
         self.assertEqual((ref.idnum, ref.generation), (9, 2))
         self.assertIsInstance(nested.raw_get("/X"), NullObject)
+
+    def test_xref_stream_rows(self):
+        # Feed independent section fragments to pypdf's binary xref reader.
+        # It consumes free entries but only retains live and compressed objects.
+        for layout, data, direct, compressed in (
+            (b"/W[1 2 2]/Index[0 1 7 2]", bytes.fromhex("00 0000 ffff 01 1234 0004 02 0003 0002"),
+             {4: {7: 4660}}, {8: (3, 2)}),
+            (b"/W[0 2 0]/Index[9 1]", b"\x01\x00", {0: {9: 256}}, {}),
+        ):
+            with self.subTest(layout=layout):
+                reader = PdfReader(PDFS / "hello.pdf", strict=True)
+                reader.xref.clear()
+                source = BytesIO(b"11 0 obj<</Type/XRef/Size 12" + layout
+                                 + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream\nendobj")
+                source.seek(1)  # pypdf has already inspected the first digit at dispatch.
+                self.assertEqual(reader._read_pdf15_xref_stream(source).get_data(), data)
+                self.assertEqual(source.read(), b"\nendobj")
+                self.assertEqual(reader.xref, direct)
+                self.assertEqual(reader.xref_objStm, compressed)
+
+    def test_xref_stream_beyond_size(self):
+        # Pin the discrepancy at the binary reader boundary. Table 15
+        # requires Visceral to omit object 5 while preserving object 1.
+        reader = PdfReader(PDFS / "hello.pdf", strict=True)
+        reader.xref.clear()
+        data = bytes.fromhex("01 11 00 01 22 00")
+        source = BytesIO(b"3 0 obj<</Type/XRef/Size 4/W[1 1 1]/Index[1 1 5 1]/Length 6>>\nstream\n"
+                         + data + b"\nendstream\nendobj")
+        source.seek(1)
+        self.assertEqual(reader._read_pdf15_xref_stream(source).get_data(), data)
+        self.assertEqual(source.read(), b"\nendobj")
+        self.assertEqual(reader.xref, {0: {1: 17, 5: 34}})
 
     def test_indirect_object_spans(self):
         # Independently authored object fragments, separate from page instructions.
@@ -193,6 +243,20 @@ class ReferenceTests(unittest.TestCase):
                 actual = instructions(data)
                 self.check_answer(case, actual)
 
+    def test_filter_chain(self):
+        case = next(c for c in CASES if c["id"] == "filter-chain")
+        drawing = case["stream"].encode("ascii")
+        encoded = case["encoded"].encode("ascii")
+        self.assertEqual(encoded, b"GapQj0N#nk#R184M?/M~>")
+        self.assertEqual(zlib.decompress(base64.a85decode(encoded[:-2])), drawing)
+        for filters, data in [
+            (b"[/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 1>>]", encoded),
+            (b"[/FlateDecode /ASCII85Decode]", bytes.fromhex("789c33748df1297651374aacb303001319034c")),
+        ]:
+            source = b"<</Length %d /Filter " % len(data) + filters + b">>\nstream\n" + data + b"\nendstream"
+            stream = read_object(BytesIO(source), SimpleNamespace(strict=True))
+            self.assertEqual(stream.get_data(), drawing)
+
     def test_ascii85(self):
         example = next(c for c in CASES if c["id"] == "ascii85")
         encoded = example["encoded"].encode("ascii")
@@ -201,6 +265,24 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(ASCII85Decode.decode(b"z87cURD Z~>"), bytes(4) + b"Hello")
         compressed = base64.a85decode(b"Gar8O?srce^s9_(!!aJEM?")
         self.assertEqual(zlib.decompress(compressed), bytes.fromhex("00000000ff80070003"))
+
+    def test_font_switch(self):
+        # Hand-supplied code boundaries and UTF-16BE destinations (§9.10.3).
+        # pypdf supplies the string bytes and operator order only.
+        ops = instructions(REQUIRED_CASES["font-switch"][1])
+        fonts = {"/East": {"8140": "5c71", "21": "00660069", "7e": "0020"}, "/West": {"21": "d83ddeb2"}}
+        segments = iter((("8140",), ("21", "7e"), ("21",)))
+        text = []
+        for op, args in ops:
+            if op == "Tf":
+                table = fonts[args[0]]
+            elif op in ("Tj", "TJ"):
+                for item in args if op == "Tj" else args[0]:
+                    if isinstance(item, dict):
+                        codes = next(segments)
+                        self.assertEqual("".join(codes), item["bytes"])
+                        text.extend(bytes.fromhex(table[c]).decode("utf-16-be") for c in codes)
+        self.assertEqual("".join(text), "山fi 🚲")
 
     def test_rejects_missing_or_duplicate_cases(self):
         for index, case in enumerate(CASES):
@@ -222,6 +304,15 @@ class ReferenceTests(unittest.TestCase):
         wrong = {"id": "operator-in-string", "expect": [["Tj", [{"bytes": "4555"}]]]}
         with self.assertRaisesRegex(AssertionError, "4555"):
             self.check_answer(wrong, instructions(b"(ET) Tj"))
+
+    def test_rejects_changed_nul_font_disagreement(self):
+        case = {"id": "pipeline-nul-font", "expect": NUL_FONT_ISO}
+        with self.assertRaisesRegex(AssertionError, "ISO 32000-1"):
+            self.check_answer(case | {"expect": NUL_FONT_PYPDF}, NUL_FONT_PYPDF)
+        with self.assertRaisesRegex(AssertionError, "pypdf"):
+            self.check_answer(case, NUL_FONT_ISO)
+        with patch.object(pypdf, "__version__", "6.21.5"), self.assertRaisesRegex(AssertionError, "review"):
+            self.check_answer(case, NUL_FONT_PYPDF)
 
     def test_rejects_changed_crlf_disagreement(self):
         case = {"id": "unescaped-crlf", "expect": CRLF_ISO}
@@ -254,6 +345,81 @@ class ReferenceTests(unittest.TestCase):
         links = [(case["id"], name) for case in cases for name in case.get("pdfs", [])]
         self.assertCountEqual(links, [("hello", name) for name in REQUIRED_PDFS])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_classic_sections(self):
+        # §7.5.4–5. Offsets count original bytes, even in the compressed file.
+        for name, offset, dictionary in [("hello.pdf", 441, 578), ("hello-flate.pdf", 470, 607)]:
+            pdf = (PDFS / name).read_bytes()
+            reader = PdfReader(BytesIO(pdf), strict=True)
+            self.assertEqual(reader._startxref, offset)
+            self.assertEqual(reader.xref[0], {1: 15, 2: 64, 3: 121, 4: 250, 5: 347})
+            self.assertTrue(reader.xref_free_entry[65535][0])
+            self.assertEqual(pdf.index(b"<<", offset), dictionary)
+            self.assertEqual(reader.trailer["/Size"], 6)
+
+    def test_reordered_increment(self):
+        # §7.5.6. The new catalog supersedes object 1. pypdf follows /Prev
+        # automatically, so its map also includes the four untouched objects.
+        suffix = (
+            b"6 0 obj\n(payload\nxref\ntrailer\nstartxref\n1\n%%EOF\n)\nendobj\n"
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            b"xref\n6 1\n0000000624 00000 n \n1 1\n0000000681 00000 n \n"
+            b"trailer\n<< /Size 7 /Root 1 0 R /Prev 441 >>\nstartxref\n730\n%%EOF\n"
+        )
+        pdf = (PDFS / "hello.pdf").read_bytes() + suffix
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 730)
+        self.assertEqual(pdf.index(b"<<", 730), 791)
+        self.assertEqual(reader.trailer["/Prev"], 441)
+        self.assertEqual(reader.xref[0], {6: 624, 1: 681, 2: 64, 3: 121, 4: 250, 5: 347})
+
+    def test_document_initial_generation(self):
+        # §7.5.4. pypdf checks header identity but also accepts generation
+        # 42 for a new number with no previous free entry. See document.md.
+        for g, offset in [(0, 673), (42, 674)]:
+            pdf = (PDFS / "hello.pdf").read_bytes()
+            pdf += b"6 %d obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" % g
+            self.assertEqual(len(pdf), offset)
+            pdf += (b"xref\n6 1\n0000000624 %05d n \ntrailer\n<< /Size 7 /Root 6 %d R /Prev 441 >>\n"
+                    b"startxref\n%d\n%%%%EOF\n" % (g, g, offset))
+            reader = PdfReader(BytesIO(pdf), strict=True)
+            self.assertEqual(reader.trailer.raw_get("/Root").generation, g)
+            self.assertEqual(reader.xref[g][6], 624)
+            self.assertEqual(reader.trailer["/Root"]["/Type"], "/Catalog")
+
+    def test_document_free_then_reuse(self):
+        # A free row for a previously absent number has no previous
+        # generation. pypdf still follows the final address for both files.
+        for g in (0, 42):
+            pdf = (PDFS / "hello.pdf").read_bytes()
+            pdf += (b"xref\n0 1\n0000000006 65535 f \n6 1\n0000000000 %05d f \ntrailer\n"
+                    b"<< /Size 7 /Root 1 0 R /Prev 441 >>\nstartxref\n624\n%%%%EOF\n" % g)
+            self.assertEqual(len(pdf), 741)
+            pdf += b"6 %d obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" % g
+            pdf += (b"xref\n0 1\n0000000000 65535 f \n6 1\n0000000741 %05d n \ntrailer\n"
+                    b"<< /Size 7 /Root 6 %d R /Prev 624 >>\nstartxref\n%d\n%%%%EOF\n" % (g, g, len(pdf)))
+            reader = PdfReader(BytesIO(pdf), strict=True)
+            self.assertEqual(reader.trailer.raw_get("/Root").generation, g)
+            self.assertEqual(reader.xref[g][6], 741)
+            self.assertEqual(reader.trailer["/Root"]["/Type"], "/Catalog")
+
+    def test_document_deletion(self):
+        # §§7.5.5–6. Add a number, then delete it and replace the catalog.
+        pdf = (PDFS / "hello.pdf").read_bytes() + (
+            b"6 0 obj\n42\nendobj\nxref\n6 1\n0000000624 00000 n \n"
+            b"trailer\n<< /Size 7 /Root 1 0 R /Prev 441 >>\nstartxref\n642\n%%EOF\n"
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            b"xref\n0 2\n0000000006 65535 f \n0000000735 00000 n \n6 1\n0000000000 00001 f \n"
+            b"trailer\n<< /Size 7 /Root 1 0 R /Prev 642 >>\nstartxref\n784\n%%EOF\n"
+        )
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual((len(pdf), reader._startxref, pdf.index(b">>", 784) + 2), (921, 784, 900))
+        root = reader.trailer.raw_get("/Root")
+        self.assertEqual((reader.trailer["/Size"], root.idnum, root.generation), (7, 1, 0))
+        self.assertEqual((reader.xref[0][1], reader.xref[0][2]), (735, 64))
+        self.assertTrue(reader.xref_free_entry[1][6])
+        # pypdf keeps historical generations. Visceral exposes only current rows.
+        self.assertEqual(reader.xref[0][6], 624)
 
     def test_complete_files(self):
         self.check_pdf_inventory(CASES, [pdf.name for pdf in PDFS.glob("*.pdf")])
@@ -304,4 +470,5 @@ class ReferenceTests(unittest.TestCase):
 if __name__ == "__main__":
     print(f"pypdf reference checks for {len(CASES)} streams and {len(list(PDFS.glob('*.pdf')))} PDFs")
     print("Expected unescaped-crlf disagreement (§7.3.4.2 requires 580a59, pypdf 6.21.4 returns 580d0a59).")
+    print("Expected pipeline-nul-font disagreement (§7.2.2 separates the name and size at NUL).")
     unittest.main()

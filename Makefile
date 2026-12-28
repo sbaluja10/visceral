@@ -13,6 +13,7 @@ test: test-review-gate test-classifiers test-performance
 
 fuzz: exhaustive
 	$(PYTHON) tests/differential/ascii85.py
+	$(PYTHON) tests/differential/filter_chains.py
 	blood --frozen test --engine vm --fuzz $(FUZZ_CASES) --skip-tag verification --skip-tag assurance
 
 exhaustive:

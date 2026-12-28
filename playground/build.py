@@ -73,13 +73,23 @@ def samples():
     stream = pdf[379:423]
     if stream != inputs["hello"] or len(pdf) != 624:
         raise ValueError("Review hello.pdf, its page preview and the walkthrough together")
+    # Fixed string spans for the second lesson. Only the input goes into
+    # the page. Blood supplies every output scalar and source range.
+    font_stream = inputs["font-switch"]
+    codes = bytes.fromhex((font_stream[17:21] + font_stream[29:34]).decode("ascii")) + font_stream[52:53]
     return {
+        "fontStream": encode(font_stream),
+        "fontCodes": encode(codes),
         "hello": encode(stream),
         "escapedFont": encode(inputs["escaped-font-name"]),
         "tj": encode(inputs["mixed-text-array"]),
+        "shows": encode(inputs["pipeline-shows"]),
+        "moves": encode(inputs["pipeline-moves"]),
         "signed": encode(inputs["signed-and-decimal-numbers"]),
         "ascii85": encode(next(c["encoded"] for c in cases if c["id"] == "ascii85").encode("ascii")),
+        "chain": encode(next(c["encoded"] for c in cases if c["id"] == "filter-chain").encode("ascii")),
         "tounicode": encode(inputs["tounicode"]),
+        "matrices": encode(inputs["saved-matrices"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "literal": encode(inputs["unescaped-crlf"]),
         "hexString": encode(inputs["odd-hex-digit-padded-on-right"]),
@@ -102,6 +112,7 @@ def main():
         "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
         "CMAP": (HERE / "tounicode.js").read_text(encoding="utf-8"),
+        "XREF_STREAMS": (HERE / "xref_streams.js").read_text(encoding="utf-8"),
         "PAGE_TREE": (HERE / "page_tree.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
         "RACE": (HERE / "race.js").read_text(encoding="utf-8"),

@@ -1,0 +1,30 @@
+namespace visceral.content
+
+/// Dispatch name, literal and hex tokens to the native byte readers.
+@derive(Copy)
+pub struct Objects {}
+
+impl Reader for Objects {
+    fn read(_e: Self, format: Format, input: [u8], start: u64, mut output: [u8]) -> Decoded fails { ReadError } {
+        match format {
+            .Name => match try visceral.names.read(input, start, mut output) {
+                .Ok(v) => .{ end: v.end, written: v.written },
+                .Err(.Malformed) => fail .Malformed,
+                .Err(.Unfinished) => fail .Unfinished,
+                .Err(.OutputTooSmall) => fail .OutputTooSmall,
+            },
+            .Literal => match try visceral.literals.read(input, start, mut output) {
+                .Ok(v) => .{ end: v.end, written: v.written },
+                .Err(.Malformed) => fail .Malformed,
+                .Err(.Unfinished) => fail .Unfinished,
+                .Err(.OutputTooSmall) => fail .OutputTooSmall,
+            },
+            .Hex => match try visceral.hex_strings.read(input, start, mut output) {
+                .Ok(v) => .{ end: v.end, written: v.written },
+                .Err(.Dictionary) | .Err(.Malformed) => fail .Malformed,
+                .Err(.Unfinished) => fail .Unfinished,
+                .Err(.OutputTooSmall) => fail .OutputTooSmall,
+            },
+        }
+    }
+}

@@ -1,0 +1,203 @@
+namespace visceral.xref
+
+@derive(Copy, Eq, Show)
+pub enum Error { Malformed, Limit, UnsupportedStream, UnsupportedHybrid }
+
+@derive(Copy, Eq, Show)
+pub enum Target { Free { next: u64 }, InUse { offset: u64 } }
+
+@derive(Copy, Eq, Show)
+pub struct Entry {
+    pub source: u64,
+    pub object: u64,
+    pub generation: u64,
+    pub target: Target,
+}
+
+/// Parsed section prefix. Offsets are absolute and dictionary points to
+/// the first '<'. Only read_latest sets footer (the startxref keyword).
+pub struct Pending {
+    pub offset: u64,
+    pub dictionary: u64,
+    pub footer: Option<u64>,
+    entries: Option<Vec<Entry>>,
+}
+
+@derive(Copy)
+pub enum Dictionary { Trailer { end: u64, has_xref_stm: bool }, XRefStream, Other }
+
+priv fn starts(input: [u8], at: u64, token: [u8]) -> bool {
+    at <= input.len() && token.len() <= input.len() - at &&
+        std.bytes.cmp(input[at..at + token.len()], token) == .Equal
+}
+
+priv fn decimal(bytes: [u8]) -> u64 fails { Error } {
+    if bytes.len() == 0 { fail .Malformed }
+    let value = 0u64
+    for b in bytes {
+        if b < '0' || b > '9' { fail .Malformed }
+        let digit = (b - '0').to_u64()
+        if value > (std.u64.MAX - digit) / 10 { fail .Malformed }
+        value = value * 10 + digit
+    }
+    value
+}
+
+priv fn eol(b: u8) -> bool { b == '\r' || b == '\n' }
+
+// Remove exactly one complete line separator. Never skip empty lines in
+// the three-line suffix or search a previous revision for a better footer.
+priv fn before_eol(input: [u8], end: u64) -> u64 fails { Error } {
+    if end == 0 || !eol(input[end - 1]) { fail .Malformed }
+    if end >= 2 && input[end - 1] == '\n' && input[end - 2] == '\r' { end - 2 } else { end - 1 }
+}
+
+priv fn line_start(input: [u8], end: u64) -> u64 {
+    let i = end
+    while i > 0 && !eol(input[i - 1]) { i = i - 1 }
+    i
+}
+
+/// §7.5.5. In the latest revision the dictionary must precede startxref.
+/// Its closing position comes back from the dictionary reader in finish.
+pub fn read_latest(input: [u8], max_entries: u64) -> Pending fails { Error } {
+    let end = input.len()
+    if end > 0 && eol(input[end - 1]) { end = before_eol(input, end)? }
+    if end < 5 || !starts(input, end - 5, b"%%EOF") { fail .Malformed }
+    let number_end = before_eol(input, end - 5)?
+    let number = line_start(input, number_end)
+    let offset = decimal(input[number..number_end])?
+    let keyword_end = before_eol(input, number)?
+    let footer = line_start(input, keyword_end)
+    if keyword_end - footer != 9 || !starts(input, footer, b"startxref") || offset == 0 {
+        fail .Malformed
+    }
+    let section = read_at(input[..footer], offset, max_entries)?
+    section.footer = .Some(footer)
+    section
+}
+
+// §7.5.4. Header lines can have trailing spaces. Entry lines are exactly
+// twenty bytes, including the two bytes used to terminate each row.
+priv fn header_end(input: [u8], mut at: u64) fails { Error } {
+    while at < input.len() && input[at] == ' ' { at = at + 1 }
+    if at == input.len() || !eol(input[at]) { fail .Malformed }
+    at = at + (if starts(input, at, b"\r\n") { 2 } else { 1 })
+}
+
+priv fn unsigned(input: [u8], mut at: u64) -> u64 fails { Error } {
+    let start = at
+    while at < input.len() && input[at] >= '0' && input[at] <= '9' { at = at + 1 }
+    decimal(input[start..at])?
+}
+
+priv fn entry(row: [u8], source: u64, object: u64, section: u64) -> Entry fails { Error } {
+    if row[10] != ' ' || row[16] != ' ' ||
+       !((row[18] == ' ' && eol(row[19])) || (row[18] == '\r' && row[19] == '\n')) {
+        fail .Malformed
+    }
+    let field = decimal(row[..10])?
+    let generation = decimal(row[11..16])?
+    if generation > 65535 { fail .Malformed }
+    let target: Target = match row[17] {
+        'f' => {
+            if object == 0 && generation != 65535 { fail .Malformed }
+            .Free { next: field }
+        },
+        'n' => {
+            // Ordinary (non-linearized) sections follow their objects.
+            if object == 0 || generation == 65535 || field == 0 || field >= section { fail .Malformed }
+            .InUse { offset: field }
+        },
+        _ => fail .Malformed,
+    }
+    Entry { source, object, generation, target }
+}
+
+priv fn dictionary_at(input: [u8], mut at: u64) -> u64 fails { Error } {
+    let .Some(token) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
+    if !starts(input, token.start, b"<<") { fail .Malformed }
+    token.start
+}
+
+// A pointer to an indirect dictionary could identify an xref stream, or
+// simply be wrong. Only the dictionary reader can confirm /Type /XRef.
+priv fn indirect(input: [u8], offset: u64) -> Pending fails { Error } {
+    let at = offset
+    let object = unsigned(input, mut at)?
+    let .Some(gen) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
+    if object == 0 || decimal(input[gen.start..gen.end])? >= 65535 { fail .Malformed }
+    let .Some(obj) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
+    if obj.end - obj.start != 3 || !starts(input, obj.start, b"obj") { fail .Malformed }
+    let dictionary = dictionary_at(input, mut at)?
+    Pending { offset, dictionary, footer: .None, entries: .None }
+}
+
+/// Read one section at an absolute byte offset, including a supplied /Prev.
+/// No storage indexed by object number, no allocation from an untrusted count.
+pub fn read_at(input: [u8], offset: u64, max_entries: u64) -> Pending fails { Error } {
+    if offset >= input.len() || (offset > 0 && !visceral.lexer.is_whitespace(input[offset - 1])) {
+        fail .Malformed
+    }
+    let classic = starts(input, offset, b"xref")
+    // The keyword needs its own line. Indirect objects may follow other
+    // tokens, but an earlier percent on this line could hide the header.
+    for byte in input[line_start(input, offset)..offset] {
+        if byte == '%' || (classic && !visceral.lexer.is_whitespace(byte)) { fail .Malformed }
+    }
+    if !classic { return indirect(input, offset)? }
+    let at = offset + 4
+    header_end(input, mut at)?
+    let entries: Vec<Entry> = []
+    let seen = std.Set.new<u64>()
+    while true {
+        let first = unsigned(input, mut at)?
+        if at == input.len() || input[at] != ' ' { fail .Malformed }
+        at = at + 1
+        let count = unsigned(input, mut at)?
+        header_end(input, mut at)?
+        // Check both exclusive ends before iterating or slicing.
+        if count > std.u64.MAX - first || count > (input.len() - at) / 20 { fail .Malformed }
+        if count > max_entries - entries.len() { fail .Limit }
+        // §7.5.8.4 example 2 has an empty hybrid section ("0 0").
+        if count == 0 && (first != 0 || entries.len() != 0 || !starts(input, at, b"trailer")) {
+            fail .Malformed
+        }
+        for object in first..first + count {
+            if !seen.insert(object) { fail .Malformed }
+            entries.push(entry(input[at..at + 20], at, object, offset)?)
+            at = at + 20
+        }
+        if starts(input, at, b"trailer") { break }
+    }
+    at = at + 7
+    let dictionary = dictionary_at(input, mut at)?
+    Pending { offset, dictionary, footer: .None, entries: .Some(entries) }
+}
+
+/// Supply the result of parsing the dictionary at pending.dictionary.
+/// Do not release a partial index for hybrid files or mistake a stale
+/// startxref pointing at an earlier revision for the final section.
+pub fn finish(input: [u8], move pending: Pending, parsed: Dictionary) -> Vec<Entry> fails { Error } {
+    let .Some(entries) = pending.entries else {
+        if parsed is .XRefStream { fail .UnsupportedStream }
+        fail .Malformed
+    }
+    let .Trailer { end, has_xref_stm } = parsed else { fail .Malformed }
+    if end > input.len() || end < pending.dictionary || end - pending.dictionary < 4 ||
+       !starts(input, end - 2, b">>") { fail .Malformed }
+    if pending.footer is .Some(footer) {
+        let at = end
+        if end > footer || footer > input.len() ||
+           visceral.lexer.next_boundary(input[..footer], mut at).is_some() { fail .Malformed }
+    }
+    if has_xref_stm { fail .UnsupportedHybrid }
+    if entries.len() == 0 { fail .Malformed }
+    entries
+}
+
+/// A classic section can be inspected before the dictionary is read.
+/// An indirect dictionary candidate has no classic row count.
+pub fn row_count(section: Pending) -> Option<u64> {
+    if section.entries is .Some(rows) { .Some(rows.len()) } else { .None }
+}

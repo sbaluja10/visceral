@@ -11,16 +11,24 @@ Visceral [scans decoded page content](src/boundaries.blood) and reads [numbers](
 [names](docs/specification.md#name-objects), [literal strings](docs/specification.md#literal-strings)
 and [hexadecimal strings](docs/specification.md#hexadecimal-strings).
 The [content tokenizer](docs/specification.md#content-tokens) returns one typed token at a time.
-Callers supply readers for names and strings. A [simpler tokenizer](docs/specification.md#plain-tokens) drives the playground race.
+Use `visceral.content.Objects {}` to read names and strings. A [simpler tokenizer](docs/specification.md#plain-tokens) drives the playground race.
 
-With a string decoder, Visceral [assembles the array operand of `TJ`](docs/specification.md#tj-arrays).
-Given typed operands and keyword ranges, it can [assemble six text instructions](docs/specification.md#text-instructions).
-It can [decode a bounded ASCII85 stream](docs/specification.md#ascii85decode) and
+Given a resolved stream offset, length and filter, the [content pipeline](docs/specification.md#content-pipeline)
+reads unfiltered or Flate data and returns [typed text instructions](docs/specification.md#text-instructions)
+with byte ranges and ordered [`TJ` adjustments](docs/specification.md#tj-arrays).
+The [instruction assembler](docs/specification.md#text-instructions) also accepts an extended profile of 26 graphics and text operators.
+Visceral can [decode chains of ASCII85 and Flate filters](docs/specification.md#filter-chains) and
 [map a character code to Unicode](docs/specification.md#tounicode-cmaps) using a decoded ToUnicode CMap.
 
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.
+Given a parsed dictionary and decoded bytes, it can [read a cross-reference stream](docs/xref-streams.md).
 With a current index, Visceral can [load typed objects and locate encoded streams](docs/indexed-objects.md).
+With a current index and a body reader, Visceral can [resolve one indirect reference](docs/specification.md#indirect-objects).
 With a trailer’s `/Root` and a parsed object lookup, it can [list pages and their content streams](docs/page-tree.md#from-a-catalog) in document order.
+It also [reads a classic cross-reference section](docs/specification.md#classic-cross-reference-sections)
+and [loads a classic file](docs/document.md) into a current index and catalog reference.
+
+With code boundaries and font maps, it can [extract Unicode text in supplied order](docs/specification.md#unicode-extraction).
 
 ## Try two percent signs
 
@@ -83,14 +91,14 @@ make ci PYTHON=.venv/bin/python
 
 | Check | What passing means |
 | --- | --- |
-| `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, object lookup, page traversal, ToUnicode mappings, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
-| `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, instructions, streams, object lookup, page trees and ToUnicode mappings. |
+| `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
+| `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 20 streams, a standalone dictionary, four indirect object fragments, both PDFs, a synthetic page tree, [one documented pypdf disagreement](docs/specification.md#reference-checks), the published tables and the reference benchmark. |
+| `make reference` | Checks 29 streams, a standalone dictionary, three indirect object fragments, three cross-reference stream fragments, both PDFs, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Checks eighteen finite models and eighteen implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks 25 finite models and 25 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, bounded streams, ASCII85, zlib, object parsing and lookup, page traversal and ToUnicode lookup. Whole-parser timings are pending. |
+| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, ASCII85, zlib, object parsing and lookup, cross-reference tables and streams, document loading, page traversal, ToUnicode lookup and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.

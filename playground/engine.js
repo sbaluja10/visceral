@@ -61,12 +61,13 @@ function load(wasm) {
 
 // One allocation for a batch. Both scans write every byte. Neither scanner
 // allocates or grows memory during a call.
-function buffers(bytes, copies, js) {
+function buffers(bytes, copies, js, lesson = false) {
   const width = bytes.length, n = width * copies;
   if (!n) throw new Error("Provide at least one byte.");
-  const p = js ? 0 : api.blood_alloc(n * 2, 16) >>> 0;
+  const size = n * (lesson ? 4 : 2);
+  const p = js ? 0 : api.blood_alloc(size, 16) >>> 0;
   if (!js && !p) throw new Error("Couldn't allocate WebAssembly memory.");
-  const memory = js ? new ArrayBuffer(n * 2) : api.memory.buffer;
+  const memory = js ? new ArrayBuffer(size) : api.memory.buffer;
   const input = new Uint8Array(memory, p, n);
   const output = new Uint8Array(memory, p + n, n);
   for (let i = 0; i < n; i += width) input.set(bytes, i);
@@ -74,11 +75,27 @@ function buffers(bytes, copies, js) {
     input, output,
     scan: js ? () => scanJS(input, output, width) : () => api.tokenize(p, n, p + n, n, width) === n,
     resolveNumber: generation => api.resolveNumber(p, n, p + n, n, generation),
-    assemble: () => api.assemble(p, n, p + n, n),
+    assemble() {
+      if (!lesson) throw new Error("Missing instruction buffer.");
+      const length = api.assemble(p, n, p + n, n, p + 2 * n, 2 * n);
+      if (!length || length > 2 * n) throw new Error("Invalid text instructions.");
+      return new Uint8Array(api.memory.buffer, p + 2 * n, length).slice();
+    },
     classify: js ? () => classifyJS(input, output) : () => api.classify(p, n, p + n, n) === n,
+    // Only the inspector asks for a section, after copying the byte marks.
+    // Wasm may grow memory while collecting rows, so refresh the view.
+    section() {
+      if (js || n < 28) return null;
+      const count = api.xref(p, n, p + n, 28);
+      if (!count) return null;
+      const view = new DataView(api.memory.buffer, p + n, 28);
+      const word = i => view.getUint32(i * 4, true);
+      return { count, offset: word(0), dictionary: word(1), revisions: word(2), size: word(3),
+        root: word(4), generation: word(5), address: word(6) };
+    },
     name: start => api.read_name(p, n, p + n, n, start),
     readHex: start => api.readHex(p, n, p + n, n, start),
-    release() { if (!js) api.blood_free(p, n * 2); },
+    release() { if (!js) api.blood_free(p, size); },
   };
 }
 
@@ -98,13 +115,14 @@ function readStream(file, offset, flate, budget) {
   } finally { api.blood_free(p, size); }
 }
 
-function contentSpans(bytes) {
+function contentSpans(bytes, groups) {
   const n = bytes.length, p = api.blood_alloc(4 * n, 16) >>> 0;
   if (!p) throw new Error("Could not allocate the token lesson.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const size = api.contentSpans(p, n, p + n, 3 * n);
-    if (!size || size % 3 || size > 3 * n) throw new Error("Incomplete content tokens.");
+    const scan = groups ? api.groupSpans : api.contentSpans;
+    const size = scan(p, n, p + n, 3 * n);
+    if (!size || size % 3 || size > 3 * n) throw new Error(groups ? "Invalid text instructions." : "Incomplete content tokens.");
     return new Uint8Array(api.memory.buffer, p + n, size).slice();
   } finally {
     api.blood_free(p, 4 * n);
@@ -112,14 +130,12 @@ function contentSpans(bytes) {
 }
 
 function read(bytes, lesson = false) {
-  const batch = buffers(bytes, 1, false);
+  const batch = buffers(bytes, 1, false, lesson);
   try {
     if (!(lesson ? batch.scan() : batch.classify())) throw new Error("Unsupported input.");
     const marks = batch.output.slice();
     if (!lesson) return marks;
-    const length = batch.assemble();
-    if (!length) throw new Error("Invalid text instructions.");
-    return { marks, offsets: batch.output.slice(0, length) };
+    return { marks, offsets: batch.assemble() };
   } finally {
     batch.release();
   }
@@ -158,20 +174,22 @@ function readName(bytes, start) {
   }
 }
 
-// Only the editable ASCII85 example uses this path. Even all z bytes
-// cannot produce more than four times the bounded editor input.
-function readAscii85(bytes) {
+// A single ASCII85 stage produces at most four bytes per input byte.
+// The chain bridge owns its bounded output and exports only a preview.
+function readAscii85(bytes, chain) {
   const n = bytes.length;
   if (!n || n > 16384) throw new Error("ASCII85 input outside the editor limit.");
-  const p = api.blood_alloc(n * 5, 16) >>> 0;
+  const capacity = chain ? 32 : n * 4;
+  const p = api.blood_alloc(n + capacity, 16) >>> 0;
   if (!p) throw new Error("Could not allocate ASCII85 buffers.");
   try {
     new Uint8Array(api.memory.buffer, p, n).set(bytes);
-    const size = api.ascii85(p, n, p + n, n * 4);
-    if (size < 0) return { rejected: -size };
+    const decode = chain ? api.filter_chain : api.ascii85;
+    const size = decode(p, n, p + n, capacity);
+    if (size < 0) return chain ? { chainError: true } : { rejected: -size };
     return { size, preview: new Uint8Array(api.memory.buffer, p + n, Math.min(size, 32)).slice() };
   } finally {
-    api.blood_free(p, n * 5);
+    api.blood_free(p, n + capacity);
   }
 }
 
@@ -186,6 +204,21 @@ function objectTree(bytes) {
     return new TextDecoder().decode(new Uint8Array(api.memory.buffer, p + n, size));
   } finally {
     api.blood_free(p, n + capacity);
+  }
+}
+
+// Fixed lesson ABI. Five rows of six u32s followed by the decoded input.
+// Build a fresh view after extraction because allocating can grow memory.
+function extractSample(codes) {
+  const size = 120 + codes.length;
+  const p = api.blood_alloc(size, 16) >>> 0;
+  if (!p) throw new Error("Couldn't allocate the extraction sample.");
+  try {
+    new Uint8Array(api.memory.buffer, p + 120, codes.length).set(codes);
+    if (api.extract_sample(p + 120, codes.length, p, 30) !== 5) throw new Error("Incomplete extraction.");
+    return new Uint32Array(api.memory.buffer, p, 30).slice();
+  } finally {
+    api.blood_free(p, size);
   }
 }
 
@@ -244,7 +277,7 @@ self.onmessage = async ({ data }) => {
       const escaped = readName(data.escapedFont, 0);
       checkEqual(font.value, escaped.value);
       self.postMessage({ action, marks, offsets, classes: read(flate.decoded),
-        plain, flate, greeting, fonts: [font, escaped] });
+        plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.codes) });
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });
     } else if (action === "hexString") {
@@ -271,11 +304,16 @@ self.onmessage = async ({ data }) => {
       while (now() < data.start) { /* Shared clock across workers. */ }
       race(data.start, data.deadline);
     } else {
-      const result = read(bytes);
-      const spans = data.content ? contentSpans(bytes) : null;
-      const ascii85 = data.ascii85 ? readAscii85(bytes) : null;
-      const tree = data.objects ? objectTree(bytes) : null;
-      self.postMessage({ action, id, result, spans, ascii85, tree }, [result.buffer]);
+      const batch = buffers(bytes, 1, false);
+      try {
+        if (!batch.classify()) throw new Error("Incomplete classification.");
+        const result = batch.output.slice();
+        const spans = data.content ? contentSpans(bytes, data.content !== "signed") : null;
+        const section = batch.section();
+        const ascii85 = data.ascii85 ? readAscii85(bytes, data.chain) : null;
+        const tree = data.objects ? objectTree(bytes) : null;
+        self.postMessage({ action, id, result, spans, section, ascii85, tree }, [result.buffer]);
+      } finally { batch.release(); }
     }
   } catch (error) {
     self.postMessage({ action, id, start: data.start, error: error.message });

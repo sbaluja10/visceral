@@ -1,0 +1,137 @@
+namespace visceral.tests
+
+priv fn filter_example(dictionary: [u8], encoded: [u8], limits: visceral.filters.Limits)
+        -> Vec<u8> needs { std.test.Asserts } fails { visceral.filters.Error } {
+    let nodes = Vec.filled<visceral.objects.Node>(64, .{})
+    let bytes = Vec.filled<u8>(dictionary.len(), 0)
+    let at = 0u64
+    let parsed = try visceral.objects.read(dictionary, mut at, mut nodes, mut bytes, visceral.objects.Bare {})
+    assert parsed.is_ok() && at == dictionary.len()
+    let filter = visceral.objects.lookup(nodes, bytes, 0, b"Filter")
+    let parms = visceral.objects.lookup(nodes, bytes, 0, b"DecodeParms")
+    visceral.filters.decode(encoded, nodes, bytes, filter, parms, limits)?
+}
+
+test "stream filter chain decodes in declared order" {
+    let dictionary = b"<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 1>>]>>"
+    let input = b"!GapQj0N#nk#R184M?/M~>!"
+    let result = try filter_example(dictionary, input[1..22], .{ filters: 2, intermediate: 15, output: 7 })
+    assert result.is_ok()
+    let .Ok(decoded) = result else { return }
+    assert std.bytes.eq(decoded, "3 4 m S")
+}
+
+priv fn chain_rejection(dictionary: [u8], encoded: [u8], expected: visceral.filters.Error)
+        needs { std.test.Asserts } {
+    let result = try filter_example(dictionary, encoded, .{ filters: 8, intermediate: 64, output: 64 })
+    assert result is .Err(error) && error == expected
+}
+
+test "stream filter chain accepts zero or one filter and defaults" {
+    let limits = visceral.filters.Limits { filters: 0, intermediate: 0, output: 3 }
+    for dictionary in ["<<>>", "<</Filter null /DecodeParms null>>", "<</Filter []>>",
+                       "<</Filter [] /DecodeParms []>>"] {
+        let result = filter_example(dictionary, b"A\x00\xff", limits)?
+        assert std.bytes.cmp(result, b"A\x00\xff") == .Equal
+        assert (try filter_example(dictionary, b"four", limits)) is .Err(.OutputLimit)
+    }
+    limits.filters = 1
+    limits.output = 4
+    for dictionary in ["<</Filter /ASCII85Decode>>", "<</Filter /ASCII85Decode /DecodeParms null>>",
+                       "<</Filter [/ASCII85Decode] /DecodeParms [null]>>",
+                       "<</Filter [/ASCII85Decode] /DecodeParms [<<>>]>>"] {
+        let result = filter_example(dictionary, b"z~>", limits)?
+        assert std.bytes.cmp(result, b"\x00\x00\x00\x00") == .Equal
+    }
+    for dictionary in ["<</Filter /FlateDecode /DecodeParms <<>>>>",
+                       "<</Filter /FlateDecode /DecodeParms <</Predictor null>>>>",
+                       "<</Filter [/FlateDecode] /DecodeParms <</Predictor 1>>>>",
+                       "<</Filter [/FlateDecode] /DecodeParms [<</Predictor 1>>]>>"] {
+        let result = filter_example(dictionary, b"\x78\x9c\x8b\x00\x00\x00\x59\x00\x59", limits)?
+        assert std.bytes.eq(result, "X")
+    }
+}
+
+test "stream filter chain checks each budget independently" {
+    let af = b"<</Filter [/ASCII85Decode /FlateDecode]>>"
+    let fa = b"<</Filter [/FlateDecode /ASCII85Decode] /DecodeParms [<</Predictor 1>> null]>>"
+    let data = b"GapQj0N#nk#R184M?/M~>"
+    let reversed = b"\x78\x9c\x33\x74\x8d\xf1\x29\x76\x51\x37\x4a\xac\xb3\x03\x00\x13\x19\x03\x4c"
+    let limits = visceral.filters.Limits { filters: 1, intermediate: 15, output: 7 }
+    assert (try filter_example(af, data, limits)) is .Err(.FilterLimit)
+    limits.filters = 2
+    limits.intermediate = 14
+    assert (try filter_example(af, data, limits)) is .Err(.IntermediateLimit)
+    limits.intermediate = 10
+    assert (try filter_example(fa, reversed, limits)) is .Err(.IntermediateLimit)
+    limits.intermediate = 11
+    assert std.bytes.eq(filter_example(fa, reversed, limits)?, "3 4 m S")
+    limits.intermediate = 15
+    limits.output = 6
+    assert (try filter_example(af, data, limits)) is .Err(.OutputLimit)
+    assert (try filter_example(fa, reversed, limits)) is .Err(.OutputLimit)
+    limits.output = 0
+    assert filter_example(af, b"Ganj9!!!!\"~>", limits)?.is_empty()
+    limits.output = std.u64.MAX
+    assert std.bytes.eq(filter_example(af, data, limits)?, "3 4 m S")
+}
+
+test "stream filter chain rejects invalid declarations before processing bytes" {
+    for dictionary in ["<</Filter 3>>", "<</Filter [null]>>", "<</Filter [[/FlateDecode]]>>",
+                       "<</Filter [/ASCII85Decode false]>>"] {
+        chain_rejection(dictionary, b"", .MalformedFilter)
+    }
+    for dictionary in ["<</DecodeParms <<>>>>", "<</Filter [] /DecodeParms [null]>>",
+                       "<</Filter /FlateDecode /DecodeParms [null]>>",
+                       "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms <<>>>>",
+                       "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null]>>",
+                       "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null null null]>>",
+                       "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null 0]>>",
+                       "<</Filter /FlateDecode /DecodeParms <</Predictor true>>>>",
+                       "<</Filter /FlateDecode /DecodeParms <</Predictor 3>>>>",
+                       "<</Filter /FlateDecode /DecodeParms <</Predictor 12 /Columns 0>>>>",
+                       "<</Filter /FlateDecode /DecodeParms <</Predictor 2 /BitsPerComponent 3>>>>",
+                       "<</Filter /FlateDecode /DecodeParms <</Colors 3>>>>"] {
+        chain_rejection(dictionary, b"", .MalformedParms)
+    }
+    chain_rejection("<</Filter [/ASCII85Decode /DCTDecode]>>", b"", .UnsupportedFilter)
+    chain_rejection("<</Filter /Fl>>", b"", .UnsupportedFilter)
+    for dictionary in ["<</Filter /FlateDecode /DecodeParms <</Predictor 2 /Colors 4>>>>",
+                       "<</Filter /FlateDecode /DecodeParms <</Columns 20 /Predictor 15 /BitsPerComponent 8>>>>",
+                       "<</Filter /FlateDecode /DecodeParms <</Other 1>>>>",
+                       "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [<</Predictor 1>> null]>>"] {
+        chain_rejection(dictionary, b"", .UnsupportedParms)
+    }
+    for dictionary in ["<</Filter 1 0 R>>", "<</Filter [1 0 R]>>", "<</Filter /FlateDecode /DecodeParms 1 0 R>>",
+                       "<</Filter [/FlateDecode] /DecodeParms [1 0 R]>>",
+                       "<</Filter /FlateDecode /DecodeParms <</Predictor 1 0 R>>>>"] {
+        chain_rejection(dictionary, b"", .Unresolved)
+    }
+}
+
+test "stream filter chain rejects corruption without a partial result" {
+    let af = b"<</Filter [/ASCII85Decode /FlateDecode]>>"
+    chain_rejection(af, b"GapQj0N#nk#R184M?/M~>!", .Ascii85(.TrailingData))
+    chain_rejection(af, b"GapQj0N#nk#R184M?/M~", .Ascii85(.BadEod))
+    chain_rejection(af, b"GapQj0N#nk#R184M?*\\~>", .Flate(.ChecksumMismatch))
+    chain_rejection("<</Filter [/FlateDecode /ASCII85Decode]>>",
+                    b"\x78\x9c\xab\xaa\xb3\x53\x04\x00\x04\x03\x01\x58", .Ascii85(.TrailingData))
+}
+
+test "stream filter chain validates supplied node bounds and uses decoded name bytes" {
+    let limits = visceral.filters.Limits { filters: 2, intermediate: 0, output: 4 }
+    let nodes = Vec.filled<visceral.objects.Node>(2, .{})
+    nodes[0] = .{ value: .Array, next: 2 }
+    nodes[1] = .{ value: .Bytes(.Name, .{ start: 1, end: 14 }), next: 2 }
+    let bytes = b"!ASCII85Decode!"
+    let decoded = visceral.filters.decode(b"z~>", nodes, bytes, .Some(0), .None, limits)?
+    assert std.bytes.cmp(decoded, b"\x00\x00\x00\x00") == .Equal
+    assert (try visceral.filters.decode(b"", nodes, bytes, .Some(2), .None, limits)) is .Err(.MalformedFilter)
+    assert (try visceral.filters.decode(b"", nodes, bytes, .Some(0), .Some(9), limits)) is .Err(.MalformedParms)
+    assert (try visceral.filters.decode(b"", nodes, b"", .Some(0), .None, limits)) is .Err(.MalformedFilter)
+    nodes[0].next = std.u64.MAX
+    assert (try visceral.filters.decode(b"", nodes, bytes, .Some(0), .None, limits)) is .Err(.MalformedFilter)
+    nodes[0].next = 2
+    nodes[1].next = 1
+    assert (try visceral.filters.decode(b"", nodes, bytes, .Some(0), .None, limits)) is .Err(.MalformedFilter)
+}

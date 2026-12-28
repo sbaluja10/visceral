@@ -1,0 +1,99 @@
+namespace visceral.proofs
+
+// Table 5 and §7.4.1. Atomic calls with a one-byte payload. Opaque
+// encodings A and F occupy four and nine bytes respectively.
+@derive(Copy, Eq, Hash, Show)
+pub enum ChainForm { Raw, Empty, A, F, AF, FA, Unknown, ShortParms, Predictor }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct ChainCall { pub form: ChainForm, pub count: u8, pub middle: u8, pub output: u8 }
+
+@derive(Copy, Eq, Show)
+pub enum ChainAction { Decode(ChainCall), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum ChainAnswer { Payload, TooMany, Intermediate, Final, Unknown, Mismatch, Prediction }
+
+@derive(Copy, Eq, Hash)
+pub enum ChainState { Ready, Done(ChainCall, ChainAnswer) }
+
+@derive(Copy)
+pub struct Chains { pub unbounded_middle: bool = false }
+
+priv fn chain_offers(mut out: Vec<ChainAction>) {
+    for form in [ChainForm.Raw, .Empty, .A, .F, .AF, .FA, .Unknown, .ShortParms, .Predictor] {
+        for count in 0u8..=2u8 {
+            for middle in [0u8, 3u8, 4u8, 8u8, 9u8] {
+                for output in 0u8..=1u8 { out.push(.Decode(.{ form, count, middle, output })) }
+            }
+        }
+    }
+}
+
+priv fn chain_answer(m: Chains, c: ChainCall) -> ChainAnswer {
+    let count = match c.form {
+        .Raw | .Empty => 0u8,
+        .A | .F | .Unknown | .Predictor => 1u8,
+        .AF | .FA | .ShortParms => 2u8,
+    }
+    if count > c.count { return .TooMany }
+    let intermediate = match c.form {
+        .Unknown => return .Unknown,
+        .ShortParms => return .Mismatch,
+        .Predictor => return .Prediction,
+        .AF => 9u8,
+        .FA => 4u8,
+        _ => 0u8,
+    }
+    if !m.unbounded_middle && c.middle < intermediate { return .Intermediate }
+    if c.output == 0 { .Final } else { .Payload }
+}
+
+impl verify.Model<ChainState, ChainAction> for Chains {
+    fn init(_m: Self, mut out: Vec<ChainState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: ChainState, mut out: Vec<ChainAction>) {
+        if s == .Ready { chain_offers(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: ChainState, a: ChainAction) -> Option<ChainState> {
+        if a is .Decode(c) { return .Some(.Done(c, chain_answer(m, c))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: ChainState, mut broken: Vec<verify.FailureId>) {
+        let .Done(c, result) = s else { return }
+        let pair = c.form is .AF | .FA | .ShortParms
+        let over = (pair && c.count < 2) || (c.count == 0 && !(c.form is .Raw | .Empty))
+        obligation((result == .TooMany) == over, "filter-count", mut broken)
+        if over { return }
+        obligation((result == .Mismatch) == (c.form == .ShortParms), "aligned-parameters", mut broken)
+        obligation((result == .Prediction) == (c.form == .Predictor), "no-prediction", mut broken)
+        obligation((result == .Unknown) == (c.form == .Unknown), "known-filter", mut broken)
+        if c.form is .ShortParms | .Predictor | .Unknown { return }
+        let short = (c.form == .AF && c.middle < 9) || (c.form == .FA && c.middle < 4)
+        obligation((result == .Intermediate) == short, "intermediate-budget", mut broken)
+        if !short { obligation(result == (if c.output == 0 { ChainAnswer.Final } else { .Payload }),
+                               "final-budget", mut broken) }
+    }
+}
+
+impl verify.Temporal<ChainState, ChainAction, Goal, Law> for Chains {
+    fn holds(_m: Self, _p: Goal, s: ChainState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model filter chains" {
+    provide { std.sys.Host } {
+        verify_model<Chains, ChainState, ChainAction>("filter-chains", Chains {})
+        let sp = verify.spec<Chains, ChainState, ChainAction>(Chains { unbounded_middle: true })
+        let bad = sp.try_explore(name: "uncapped-intermediate", deadlock: true, max_states: .Some(50000))
+        witness("uncapped-intermediate", bad.verdict)
+        verify.breaks("uncapped-intermediate", bad.verdict, op: .Some("intermediate-budget"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("uncapped-intermediate")
+            assert steps == [ChainAction.Decode(.{ form: .AF, count: 2, middle: 0, output: 0 })]
+        } else { assert false }
+    }
+}

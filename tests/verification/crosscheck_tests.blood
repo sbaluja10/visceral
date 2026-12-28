@@ -41,6 +41,8 @@ priv fn export_graph<M: verify.Model<S, A>, S: std.Clone + std.Eq + std.Hash, A:
 test "independent graph traversal" {
     provide { std.sys.Host } {
         std.sys.Fs.make_dir_all(".reports/verification/graphs")?
+        export_graph<Grouping, ContentState, ContentAction>("pipeline", Grouping {},
+            { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
         export_graph<ContentGrammar, ContentState, ContentAction>("content", ContentGrammar {},
             { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
         export_graph<ObjectGrammar, ObjectState, ObjectAction>("objects", ObjectGrammar {},
@@ -48,6 +50,10 @@ test "independent graph traversal" {
         export_graph<CatalogModel, CatalogState, CatalogAction>("page-objects", CatalogModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<XrefStreams, XrefStreamState, XrefStreamAction>("xref-streams", XrefStreams {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<Extraction, Transaction, TextAction>("extraction", Extraction {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},
             { s => s is .Complete | .Rejected },
@@ -61,6 +67,8 @@ test "independent graph traversal" {
             { s => (s.now.mode is .Closed | .TooDeep | .Truncated) && s.event is .None },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
             { s => LiteralState { now: s.now } })?
+        export_graph<Chains, ChainState, ChainAction>("filter-chains", Chains {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Ascii85, GroupState, GroupAction>("ascii85", Ascii85 {},
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },
@@ -79,6 +87,10 @@ test "independent graph traversal" {
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },
             { s => if s is .Read(_, value) { NumericState.Done(value) } else { NumericState.Ready } })?
+        export_graph<Xrefs, XrefState, XrefAction>("xref", Xrefs {},
+            { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
+        export_graph<Documents, DocState, DocAction>("document", Documents {},
+            { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
         export_graph<Names, NameState, NameAction>("names", Names {},
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },
@@ -91,6 +103,10 @@ test "independent graph traversal" {
             { s => s.failed || s.complete },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
             { s => Dispatch { now: s.now } })?
+        export_graph<Graphics, GraphicsState, GraphicEvent>("graphics", Graphics {},
+            { s => s.status != .Reading },
+            { a => if a == .End { "end" } else { "step" } },
+            { s => s })?
         export_graph<Streams, StreamState, Part>("streams", Streams {},
             { s => s.now.phase is .Done | .Failed },
             { a => if a == .Release { "release" } else { "step" } },

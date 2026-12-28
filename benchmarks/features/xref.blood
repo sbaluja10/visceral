@@ -1,0 +1,27 @@
+namespace visceral.benchmarks
+
+// Count the suffix from xref through %%EOF once. The dictionary end is
+// supplied by the benchmark, as it would be by a separate dictionary reader.
+pub fn bench_xref(mut b: std.perf.Bencher) -> u64 {
+    let input = b"%PDF-1.7\n8 2 obj\n42\nendobj\nxref\n8 1\n0000000009 00002 n\r\n0 1\n0000000003 65535 f \n3 1\n0000000000 00001 f \ntrailer\n<< /Size 9 >>\nstartxref\n27\n%%EOF\n"
+    b.set_bytes_per_iter(input.len() - 27)
+    let total = 0u64
+    while b.step() {
+        let .Ok(section) = try visceral.xref.read_latest(input, 3u64.black_box()) else {
+            assert false
+            return 0
+        }
+        assert section.offset == 27 && section.dictionary == 112
+        let .Ok(rows) = try visceral.xref.finish(input, move section,
+            .Trailer { end: 125, has_xref_stm: false }) else {
+            assert false
+            return 0
+        }
+        assert rows.len() == 3
+        assert rows[0].object == 8 && rows[0].generation == 2 && rows[0].target == .InUse { offset: 9 }
+        assert rows[1].object == 0 && rows[1].generation == 65535 && rows[1].target == .Free { next: 3 }
+        assert rows[2].object == 3 && rows[2].generation == 1 && rows[2].target == .Free { next: 0 }
+        total = total.wrapping_add(rows[0].source + rows[1].source + rows[2].source)
+    }
+    total
+}

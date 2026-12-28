@@ -1,0 +1,196 @@
+namespace visceral.instructions
+
+// ISO 32000-1 §8.4.4, Table 57. Rotation and translation, exact source spans.
+test "extended instructions preserve a six-number transform" {
+    let source = b"0 1 -1 0 +12 .75 cm"
+    let state = State {}
+    let args = [at(.Number, 0, 1), at(.Number, 2, 3), at(.Number, 4, 6),
+                at(.Number, 7, 8), at(.Number, 9, 12), at(.Number, 13, 16)]
+    for i in 0u64..args.len() {
+        let result = try step(mut state, source, args[i])
+        std.test.assert_eq("operand $i => $result", result, .Ok(.None))
+        assert !complete(state)
+    }
+    let word = at(.Word, 17, 19)
+    let result = try step(mut state, source, word)
+    let expected = Operands.Six(args[0], args[1], args[2], args[3], args[4], args[5])
+    std.test.assert_eq("cm => $result", result, .Ok(.Some(.{ operator: .Concat, word, operands: expected })))
+    assert word.end == source.len() && state == State {} && complete(state)
+}
+
+test "extended instructions save and restore validation state" {
+    let source = b"q /A 7 Tf 4 Tr q 0 Tr Q Q"
+    let state = State {}
+    let result = try step(mut state, source, at(.Word, 0, 1))
+    std.test.assert_eq("q => $result", result,
+        .Ok(.Some(.{ operator: .Save, word: at(.Word, 0, 1), operands: .Empty })))
+    assert state.depth == 1 && !complete(state)
+    for token in [at(.Name, 2, 4), at(.Number, 5, 6), at(.Word, 7, 9),
+                  at(.Number, 10, 11), at(.Word, 12, 14)] {
+        let _ = step(mut state, source, token)?
+    }
+    let outer = state
+    assert outer.font && outer.clipping
+    for token in [at(.Word, 15, 16), at(.Number, 17, 18), at(.Word, 19, 21)] {
+        let _ = step(mut state, source, token)?
+    }
+    assert state.depth == 2 && state.font && !state.clipping
+    let _ = step(mut state, source, at(.Word, 22, 23))?
+    assert state == outer
+    let _ = step(mut state, source, at(.Word, 24, 25))?
+    assert state == State {} && complete(state)
+}
+
+// §9.4 Tables 108–109. Each quote emits one instruction, retaining raw bytes.
+test "extended instructions keep quote order and positioning" {
+    let source = b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"
+    let state = State {}
+    for token in [at(.Word, 0, 2), at(.Name, 3, 5), at(.Number, 6, 8), at(.Word, 9, 11),
+                  at(.Number, 12, 13), at(.Number, 14, 19)] {
+        let _ = step(mut state, source, token)?
+    }
+    let td = try step(mut state, source, at(.Word, 20, 22))
+    std.test.assert_eq("TD => $td", td, .Ok(.Some(.{ operator: .TD, word: at(.Word, 20, 22),
+        operands: .Two(at(.Number, 12, 13), at(.Number, 14, 19)) })))
+    assert step(mut state, source, at(.Word, 23, 25))? ==
+        .Some(.{ operator: .NextLine, word: at(.Word, 23, 25), operands: .Empty })
+    let a = at(.Bytes, 26, 29)
+    let b = at(.Bytes, 38, 41)
+    assert std.bytes.cmp(source[27..28], b"A") == .Equal && std.bytes.cmp(source[39..40], b"B") == .Equal
+    let _ = step(mut state, source, a)?
+    assert step(mut state, source, at(.Word, 30, 31))? ==
+        .Some(.{ operator: .Quote, word: at(.Word, 30, 31), operands: .One(a) })
+    let aw = at(.Number, 32, 33)
+    let ac = at(.Number, 34, 37)
+    for t in [aw, ac, b] { assert step(mut state, source, t)? == .None }
+    assert step(mut state, source, at(.Word, 42, 43))? ==
+        .Some(.{ operator: .DoubleQuote, word: at(.Word, 42, 43), operands: .Three(aw, ac, b) })
+    let _ = step(mut state, source, at(.Word, 44, 46))?
+    assert source.len() == 46 && complete(state)
+}
+
+test "extended instructions allow general and text state in either scope" {
+    let source = b"q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q"
+    let values = [at(.Number, 2, 4), at(.Number, 7, 8), at(.Number, 11, 12),
+                  at(.Number, 15, 16), at(.Number, 19, 20), at(.Name, 23, 34),
+                  at(.Number, 38, 39), at(.Number, 43, 44), at(.Number, 48, 50),
+                  at(.Number, 54, 55), at(.Number, 59, 61)]
+    let words = [at(.Word, 5, 6), at(.Word, 9, 10), at(.Word, 13, 14),
+                 at(.Word, 17, 18), at(.Word, 21, 22), at(.Word, 35, 37),
+                 at(.Word, 40, 42), at(.Word, 45, 47), at(.Word, 51, 53),
+                 at(.Word, 56, 58), at(.Word, 62, 64)]
+    let ops = [Operator.Width, .Cap, .Join, .Miter, .Flatness, .Intent, .Tc, .Tw, .Tz, .Tr, .Ts]
+    for inside in [true, false] {
+        let state = State { in_text: inside }
+        if !inside { let _ = step(mut state, source, at(.Word, 0, 1))? }
+        for i in 0u64..values.len() {
+            assert step(mut state, source, values[i])? == .None
+            let result = try step(mut state, source, words[i])
+            std.test.assert_eq("parameter $i => $result", result,
+                .Ok(.Some(.{ operator: ops[i], word: words[i], operands: .One(values[i]) })))
+        }
+        assert state.clipping && !complete(state)
+        if !inside {
+            let _ = step(mut state, source, at(.Word, 65, 66))?
+            assert state == State {} && complete(state)
+        }
+    }
+}
+
+test "instruction bounds and scope fail without partial effects" {
+    let state = State {}
+    rejected(state, b"Q", at(.Word, 0, 1), .Underflow)
+    let text = State { in_text: true, font: true }
+    for s in ["q", "Q"] { rejected(text, s, at(.Word, 0, 1), .TextScope) }
+    for s in ["T*", "ET"] { rejected(state, s, at(.Word, 0, 2), .TextScope) }
+    for s in ["d", "gs", "Do", "RG", "m", "h", "BI", "BX", "EX", "BMC", "cmx", "tD", "T**", "''"] {
+        rejected(state, s, at(.Word, 0, s.len()), .Unsupported)
+    }
+    rejected(State { profile: .TextOnly }, b"q", at(.Word, 0, 1), .Unsupported)
+    let source = b"1 2 3 4 5 6 7 cm Tm TD TL q"
+    for i in 0u64..6u64 {
+        rejected(state, source, at(.Word, 14, 16), .Operands)
+        rejected(state, source, at(.Word, 17, 19), .Operands)
+        assert step(mut state, source, at(.Number, i * 2, i * 2 + 1))? == .None
+        assert !complete(state)
+        rejected(state, source, at(.Number, i * 2, i * 2 + 1), .InvalidSpan)
+        rejected(state, source, at(.Word, 26, 27), .Operands)
+    }
+    rejected(state, source, at(.Number, 12, 13), .Operands)
+    rejected(state, source, at(.Word, 17, 19), .TextScope)
+    rejected(state, source, at(.Word, 20, 22), .Operands)
+    rejected(state, source, at(.Word, 23, 25), .Operands)
+    state.in_text = true
+    rejected(state, source, at(.Word, 14, 16), .TextScope)
+    let operands = state.operands
+    assert step(mut state, source, at(.Word, 17, 19))? ==
+        .Some(.{ operator: .Tm, word: at(.Word, 17, 19), operands })
+    assert state == State { in_text: true }
+
+    let a = at(.Number, 0, 1)
+    let b = at(.Number, 2, 3)
+    let bytes = at(.Bytes, 4, 6)
+    let spaced = State { operands: .Three(a, b, bytes) }
+    let quote = State { operands: .One(bytes) }
+    rejected(spaced, b"1 2 () \"", at(.Word, 7, 8), .TextScope)
+    rejected(quote, b"    () '", at(.Word, 7, 8), .TextScope)
+    rejected(State { in_text: true, ..spaced }, b"1 2 () \"", at(.Word, 7, 8), .MissingFont)
+    rejected(State { in_text: true, ..quote }, b"    () '", at(.Word, 7, 8), .MissingFont)
+    rejected(State { operands: .Three(bytes, a, b), ..text }, b"1 2 () \"", at(.Word, 7, 8), .Operands)
+    rejected(State { operands: .One(a), ..text }, b"1 '", at(.Word, 2, 3), .Operands)
+    rejected(State { operands: .Two(a, b) }, b"1 2 TD", at(.Word, 4, 6), .TextScope)
+    rejected(State { operands: .One(a) }, b"1 ri", at(.Word, 2, 4), .Operands)
+    for op in ["Tc", "Tw", "Tz", "TL", "Tr", "Ts", "TD"] {
+        rejected(quote, "    () $op", at(.Word, 7, 9), .Operands)
+    }
+}
+
+test "instruction constrained numbers respect exact values and clipping scope" {
+    for (s, end) in [("8 Tr", 1u64), ("-1 Tr", 2), ("2. Tr", 2), ("+3 J", 2), ("1.0 j", 3),
+                     ("-0.1 w", 4), ("-1 i", 2), ("100.000000000000001 i", 19),
+                     (".999999999999999999 M", 19), ("0 M", 1), ("9223372036854775808 Tr", 19)] {
+        let state = State { operands: .One(at(.Number, 0, end)) }
+        rejected(state, s, at(.Word, end + 1, s.len()), .Operands)
+    }
+    for (s, end) in [("+007 Tr", 4u64), ("-0 J", 2), ("0 j", 1), ("-0. w", 3),
+                     ("100. i", 4), ("100 i", 3), (".999 i", 4), ("99.999999999999999 i", 18),
+                     ("1.0 M", 3), ("1000000000000000000000.0 M", 24)] {
+        let state = State { operands: .One(at(.Number, 0, end)) }
+        let result = try step(mut state, s, at(.Word, end + 1, s.len()))
+        std.test.assert_eq("$s => $result", result.is_ok(), true)
+        assert complete(state)
+    }
+    let source = b"4 Tr BT 3 Tr 7 Tr ET 3 Tr"
+    let state = State {}
+    for token in [at(.Number, 0, 1), at(.Word, 2, 4), at(.Word, 5, 7)] {
+        let _ = step(mut state, source, token)?
+    }
+    assert state.clipping && state.in_text
+    rejected(State { operands: .One(at(.Number, 8, 9)), ..state }, source, at(.Word, 10, 12), .TextScope)
+    for token in [at(.Number, 13, 14), at(.Word, 15, 17), at(.Word, 18, 20),
+                  at(.Number, 21, 22), at(.Word, 23, 25)] {
+        let _ = step(mut state, source, token)?
+    }
+    assert state == State {}
+}
+
+// Pin the complete one- and two-byte vocabulary independently of scope.
+test "instruction recognition has no extra one or two byte aliases" {
+    let words = ["BT", "ET", "Tf", "Td", "Tj", "TJ", "q", "Q", "cm", "w", "J", "j", "M",
+                 "i", "ri", "Tc", "Tw", "Tz", "TL", "Tr", "Ts", "TD", "Tm", "T*", "'", "\""]
+    let ops = [Operator.BT, .ET, .Tf, .Td, .Tj, .TJ, .Save, .Restore, .Concat, .Width, .Cap,
+               .Join, .Miter, .Flatness, .Intent, .Tc, .Tw, .Tz, .TL, .Tr, .Ts, .TD, .Tm,
+               .NextLine, .Quote, .DoubleQuote]
+    for i in 0u64..words.len() { assert identify(words[i])? == ops[i] }
+    let count = 0u64
+    let bytes = b"  "
+    for i in 0u64..256u64 {
+        bytes[0] = i.to_u8()
+        if (try identify(bytes[0..1])).is_ok() { count = count + 1 }
+        for j in 0u64..256u64 {
+            bytes[1] = j.to_u8()
+            if (try identify(bytes)).is_ok() { count = count + 1 }
+        }
+    }
+    assert count == words.len()
+}

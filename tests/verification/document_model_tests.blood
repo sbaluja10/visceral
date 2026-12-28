@@ -1,0 +1,131 @@
+namespace visceral.proofs
+
+// §§7.5.4–6. An initial table has 0 free and 1, 2 live at generation
+// zero. An update replaces 1 and may replace or free 2. Size 4
+// requires a new object 3. A short budget is one row short.
+@derive(Copy, Eq, Hash, Show)
+pub enum DocChange { Keep, Replace, Delete, Add, Reserve(u64) }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct DocUpdate {
+    pub change: DocChange,
+    pub catalog: u64 = 1,
+    pub generation: u64 = 0,
+    pub size: u64 = 3,
+    pub cycle: bool = false,
+    pub short: bool = false,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum DocOutcome { Original, Replacement, Freed, BadGeneration, BadRoot, Hole, Cycle, OverBudget }
+
+@derive(Copy, Eq, Hash)
+pub enum DocState { Ready, Done(DocUpdate, DocOutcome) }
+
+@derive(Copy, Eq, Show)
+pub enum DocAction { Load(DocUpdate), Idle }
+
+priv fn document_updates(mut out: Vec<DocAction>) {
+    for change in [DocChange.Keep, DocChange.Replace, DocChange.Delete] {
+        for catalog in 1u64..3 {
+            for generation in 0u64..2 {
+                for size in 3u64..5 {
+                    for cycle in [false, true] {
+                        for short in [false, true] {
+                            out.push(.Load(DocUpdate { change, catalog, generation, size, cycle, short }))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for generation in [0u64, 1u64, 42u64, 65534u64] {
+        out.push(.Load(DocUpdate { change: .Add, catalog: 3, generation, size: 4 }))
+    }
+    for generation in [0u64, 1u64, 42u64, 65534u64, 65535u64] {
+        out.push(.Load(DocUpdate { change: .Reserve(generation), size: 4 }))
+    }
+}
+
+@derive(Copy)
+pub struct Documents { pub resurrect: bool = false }
+
+priv fn merge_update(u: DocUpdate, resurrect: bool) -> DocOutcome {
+    if u.cycle { return .Cycle }
+    if u.short { return .OverBudget }
+    if u.size != 3 && !(u.change is .Add | .Reserve(_)) { return .Hole }
+    let current: DocOutcome = match u.change {
+        .Keep => .Original,
+        .Reserve(g) => {
+            if g > 0 && g < 65535 { return .BadGeneration }
+            .Original
+        },
+        .Add => {
+            if u.generation > 0 { return .BadGeneration }
+            .Original
+        },
+        .Replace => .Replacement,
+        .Delete => if resurrect { .Original } else { .Freed },
+    }
+    if u.generation != 0 || (u.catalog == 2 && current == .Freed) { return .BadRoot }
+    current
+}
+
+impl verify.Model<DocState, DocAction> for Documents {
+    fn init(_m: Self, mut out: Vec<DocState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: DocState, mut out: Vec<DocAction>) {
+        if s == .Ready { document_updates(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: DocState, a: DocAction) -> Option<DocState> {
+        match a {
+            .Load(u) => .Some(.Done(u, merge_update(u, m.resurrect))),
+            .Idle => .Some(s),
+        }
+    }
+    fn check(_m: Self, s: DocState, mut broken: Vec<verify.FailureId>) {
+        let .Done(u, result) = s else { return }
+        if u.change == .Add {
+            obligation((u.generation == 0 && result == .Original) ||
+                (u.generation != 0 && result == .BadGeneration), "initial-generation", mut broken)
+            return
+        }
+        if u.change is .Reserve(g) {
+            let permitted = g == 0 || g == 65535
+            obligation((permitted && result == .Original) || (!permitted && result == .BadGeneration),
+                       "initial-free-generation", mut broken)
+            return
+        }
+        let reachable = !u.cycle && !u.short
+        obligation((result == .Cycle) == u.cycle, "backward-only", mut broken)
+        obligation((result == .OverBudget) == (!u.cycle && u.short), "aggregate-rows", mut broken)
+        obligation((result == .Hole) == (reachable && u.size == 4), "full-coverage", mut broken)
+        let complete = reachable && u.size == 3
+        let live = (u.catalog == 1 || u.change != .Delete) && u.generation == 0
+        obligation((result == .BadRoot) == (complete && !live), "live-catalog", mut broken)
+        if complete && live {
+            obligation((result == .Freed) == (u.change == .Delete), "deletion-wins", mut broken)
+            obligation((result == .Replacement) == (u.change == .Replace), "new-address", mut broken)
+            obligation((result == .Original) == (u.change == .Keep), "retain-untouched", mut broken)
+        }
+    }
+}
+
+impl ReleaseRule<DocAction> for DocState {
+    fn valid(_s: Self, _a: DocAction, _next: Option<Self>) -> bool { true }
+}
+
+impl verify.Temporal<DocState, DocAction, Goal, Law> for Documents {
+    fn holds(_m: Self, _p: Goal, s: DocState) -> bool { s is .Done(_, _) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model document" {
+    provide { std.sys.Host } {
+        verify_model<Documents, DocState, DocAction>("document", Documents {})
+        assert_mutant<Documents, DocState, DocAction>("resurrect", Documents { resurrect: true },
+            "deletion-wins", [.Load(DocUpdate { change: .Delete })])
+    }
+}

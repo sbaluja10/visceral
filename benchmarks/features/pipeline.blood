@@ -1,0 +1,45 @@
+namespace visceral.benchmarks
+
+pub fn bench_pipeline_groups(mut b: std.perf.Bencher) -> u64 {
+    let input = b"BT 12 -.5 Td%up\r3 4 Td ET"
+    let scratch: Vec<u8> = []
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let at = 0u64.black_box()
+        let sum = 0u64
+        for end in [2u64, 12, 22, 25] {
+            let result = try visceral.pipeline.next_group(input, mut at, mut scratch, 2)
+            let .Ok(.Some(group)) = result else { assert false; break }
+            assert group.word.end == end && at == end
+            sum = sum + group.word.start
+            for operand in group.operands { sum = sum + operand.source.start + operand.source.end }
+        }
+        let eof = try visceral.pipeline.next_group(input, mut at, mut scratch, 2)
+        assert eof == .Ok(.None) && at == input.len() && sum == 146
+        total = total.wrapping_add(sum)
+    }
+    total
+}
+
+// Includes framing, Flate, token and byte decoding, typed dispatch and EOF.
+pub fn bench_pipeline_flate(mut b: std.perf.Bencher) -> u64 {
+    let source = std.bytes.Bytes.new()
+    source.push_str("stream\n")
+    source.push_bytes(visceral.samples.compressed_hello())
+    source.push_str("\nendstream")
+    let scratch = Vec.filled(13, 0u8)
+    b.set_bytes_per_iter(44)
+    let total = 0u64
+    while b.step() {
+        let page = try visceral.pipeline.read_stream(source, 0u64.black_box(), 52, .FlateDecode, 44, mut scratch)
+        let .Ok(content) = page else { assert false; break }
+        assert content.instructions.len() == 5 && content.stream.next == source.len()
+        let show = content.instructions[3]
+        assert show.operator == .Tj && show.group.word.start == 39
+        let .Bytes(data) = show.group.operands[0].value else { assert false; break }
+        assert std.bytes.eq(data, "Hello, Blood!")
+        total = total.wrapping_add(show.group.word.end + data.len())
+    }
+    total
+}

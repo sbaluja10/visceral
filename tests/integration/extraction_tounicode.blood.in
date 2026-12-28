@@ -1,0 +1,45 @@
+namespace visceral.extraction
+
+// Optional integration against the separately published CMap reader.
+// Both decoded CMaps are original synthetic inputs, redistributable with Visceral.
+priv struct Fonts { east: visceral.tounicode.CMap, west: visceral.tounicode.CMap }
+
+impl FontMap for Fonts {
+    fn lookup(fonts: Self, font: u64, code: [u8]) -> Mapping {
+        let result = match font {
+            1 => visceral.tounicode.lookup(fonts.east, code),
+            2 => visceral.tounicode.lookup(fonts.west, code),
+            _ => return .MissingMap,
+        }
+        match move result {
+            .OutsideCodespace => .OutsideCodespace,
+            .Unmapped => .Unmapped,
+            .Mapped { scalars, .. } => .Mapped(scalars),
+        }
+    }
+}
+
+priv fn segment(font: u64, start: u64, end: u64) -> Piece {
+    Piece { page: 1, object: 2, run: start, font, source: .{ start, end }, item: .Code(.{ start, end }) }
+}
+
+test "extract with the real ToUnicode reader" {
+    let east = visceral.tounicode.read(r#"begincmap
+2 begincodespacerange <20> <7e> <8140> <81ff> endcodespacerange
+3 beginbfchar <8140> <5c71> <21> <00660069> <7e> <0020> endbfchar
+endcmap"#)?
+    let west = visceral.tounicode.read(r#"begincmap
+1 begincodespacerange <00> <7f> endcodespacerange
+1 beginbfchar <21> <d83ddeb2> endbfchar
+endcmap"#)?
+    let fonts = Fonts { east, west }
+    let pieces = [
+        segment(1, 0, 2), segment(1, 2, 3), segment(1, 3, 4), segment(2, 4, 5),
+        segment(1, 5, 6), segment(2, 6, 7), segment(3, 7, 8),
+    ]
+    let text = extract(b"\x81\x40!~!?\xff!", pieces, fonts, .{ pieces: 7, scalars: 5 })?
+    assert text.scalars == [0x5c71u32, 102, 105, 32, 0x1f6b2]
+    assert text.records[4].outcome == .Unmapped
+    assert text.records[5].outcome == .OutsideCodespace
+    assert text.records[6].outcome == .MissingMap
+}

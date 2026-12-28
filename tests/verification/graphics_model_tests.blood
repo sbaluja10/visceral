@@ -1,0 +1,168 @@
+namespace visceral.proofs
+
+// §§8.2, 8.4.2, 8.4.4, 9.3.1, 9.4. Already typed input. Restrict
+// operand prefixes and omit a third save to keep this graph finite.
+@derive(Copy, Eq, Hash, Show)
+pub enum GraphicEvent {
+    Number, Name, String, Save, Restore, Begin, EndText, Font, Concat, Matrix,
+    Down, Next, Quote, Spaced, End, Idle,
+}
+
+@derive(Copy, Eq, Hash)
+pub enum Prefix { Numbers(u8), Named(u8), String(u8), Spaced(u8) }
+
+// The count includes all slots. After the initial shape any further
+// numeric operands are buffered up to six, even on an unusable prefix.
+pub fn prefix_size(p: Prefix) -> u8 {
+    match p { .Numbers(n) => n, .Named(n) => n, .String(n) => n, .Spaced(n) => n }
+}
+
+@derive(Copy, Eq, Hash)
+pub enum Frames { Empty, One(bool), Two(bool, bool) }
+
+@derive(Copy, Eq, Hash)
+pub enum GraphicsOutcome { Reading, Failed, Done }
+
+@derive(Copy, Eq, Hash)
+pub struct GraphicsState {
+    pub args: Prefix = .Numbers(0),
+    pub text: bool = false,
+    pub font: bool = false,
+    pub frames: Frames = .Empty,
+    pub status: GraphicsOutcome = .Reading,
+}
+
+@derive(Copy)
+pub struct Graphics { pub leak: bool = false }
+
+pub fn graphics_rule(m: Graphics, s: GraphicsState, a: GraphicEvent) -> GraphicsState {
+    let bad = GraphicsState { status: .Failed, ..s }
+    let empty = s.args == .Numbers(0)
+    let next = GraphicsState { args: .Numbers(0), ..s }
+    match a {
+        .Idle => return s,
+        .End if empty && !s.text && s.frames == .Empty => next.status = .Done,
+        .Number => {
+            let n = prefix_size(s.args)
+            if n >= 6 { return bad }
+            next.args = match s.args {
+                .Numbers(_) => .Numbers(n + 1), .Named(_) => .Named(n + 1),
+                .String(_) => .String(n + 1), .Spaced(_) => .Spaced(n + 1),
+            }
+        },
+        .Name if empty => next.args = .Named(1),
+        .String if empty => next.args = .String(1),
+        .String if s.args == .Numbers(2) => next.args = .Spaced(3),
+        .Save if empty && !s.text => {
+            next.frames = match s.frames {
+                .Empty => .One(s.font),
+                .One(x) => .Two(x, s.font),
+                .Two(_, _) => return bad,
+            }
+        },
+        .Restore if empty && !s.text => {
+            match s.frames {
+                .Empty => return bad,
+                .One(x) => { next.frames = .Empty; next.font = x },
+                .Two(x, y) => { next.frames = .One(x); next.font = y },
+            }
+            if m.leak { next.font = s.font }
+        },
+        .Begin if empty && !s.text => next.text = true,
+        .EndText if empty && s.text => next.text = false,
+        .Font if s.args == .Named(2) => next.font = true,
+        .Concat if !s.text && s.args == .Numbers(6) => {},
+        .Matrix if s.text && s.args == .Numbers(6) => {},
+        .Down if s.text && s.args == .Numbers(2) => {},
+        .Next if s.text && empty => {},
+        .Quote if s.text && s.font && s.args == .String(1) => {},
+        .Spaced if s.text && s.font && s.args == .Spaced(3) => {},
+        _ => return bad,
+    }
+    next
+}
+
+impl verify.Model<GraphicsState, GraphicEvent> for Graphics {
+    fn init(_m: Self, mut out: Vec<GraphicsState>) { out.push(.{}) }
+    fn actions(_m: Self, s: GraphicsState, mut out: Vec<GraphicEvent>) {
+        if s.status != .Reading { out.push(.Idle); return }
+        out.push(.Number)
+        if s.args == .Numbers(0) { out.push(.Name) }
+        if s.args == .Numbers(0) || s.args == .Numbers(2) { out.push(.String) }
+        if !(s.frames is .Two(_, _)) { out.push(.Save) }
+        for a in [GraphicEvent.Restore, .Begin, .EndText, .Font, .Concat, .Matrix, .Down,
+                  .Next, .Quote, .Spaced, .End] { out.push(a) }
+    }
+    fn step(m: Self, s: GraphicsState, a: GraphicEvent) -> Option<GraphicsState> {
+        .Some(graphics_rule(m, s, a))
+    }
+    fn check(m: Self, s: GraphicsState, mut broken: Vec<verify.FailureId>) {
+        if s.status != .Reading { return }
+        let clean = !s.text && s.args == .Numbers(0)
+        obligation((graphics_rule(m, s, .End).status == .Done) == (clean && s.frames == .Empty),
+                   "balanced-eof", mut broken)
+        if clean {
+            let pop = graphics_rule(m, s, .Restore)
+            let restored = match s.frames {
+                .Empty => pop.status == .Failed,
+                .One(f) => pop == GraphicsState { font: f },
+                .Two(f, g) => pop == GraphicsState { font: g, frames: .One(f) },
+            }
+            obligation(restored, "restore-font", mut broken)
+        }
+        let number = graphics_rule(m, s, .Number)
+        let count = prefix_size(s.args)
+        obligation(if count == 6 { number.status == .Failed }
+                   else { number.status == .Reading && prefix_size(number.args) == count + 1 },
+                   "six-slots", mut broken)
+        if s.args is .Numbers(n) {
+            let cm = graphics_rule(m, s, .Concat)
+            let tm = graphics_rule(m, s, .Matrix)
+            obligation((cm.status == .Reading) == (n == 6 && !s.text) &&
+                       (tm.status == .Reading) == (n == 6 && s.text),
+                       "matrix-shape", mut broken)
+        }
+        let actions: Vec<GraphicEvent> = []
+        verify.Model.actions(m, s, mut actions)
+        for a in actions {
+            let t = graphics_rule(m, s, a)
+            if t.status == .Failed {
+                obligation(t == GraphicsState { status: .Failed, ..s }, "atomic-rejection", mut broken)
+            } else if !(a is .Number | .Name | .String) {
+                obligation(t.args == .Numbers(0), "consume-prefix", mut broken)
+                if a is .Spaced | .Quote { obligation(s.text && s.font, "show-in-text", mut broken) }
+            }
+        }
+    }
+}
+
+impl verify.Named<GraphicEvent> for Graphics {
+    fn action_name(_m: Self, _a: GraphicEvent) -> str { "graphics-step" }
+}
+
+impl verify.Temporal<GraphicsState, GraphicEvent, Goal, Law> for Graphics {
+    fn holds(_m: Self, _p: Goal, s: GraphicsState) -> bool { s.status != .Reading }
+    fn law(_m: Self, a: GraphicEvent) -> Option<Law> {
+        if a == .End { .Some(.EndOfInput) } else { .None }
+    }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut f: Vec<verify.Fairness<Law>>) {
+        finite_source(mut p, mut f)
+    }
+}
+
+@tag("verification")
+test "model graphics" {
+    provide { std.sys.Host } {
+        verify_model<Graphics, GraphicsState, GraphicEvent>("graphics", Graphics {})
+        let sp = verify.spec<Graphics, GraphicsState, GraphicEvent>(Graphics { leak: true })
+        let bad = sp.try_explore(name: "leak-font", deadlock: true, max_states: .Some(50000))
+        witness("leak-font", bad.verdict)
+        verify.breaks("leak-font", bad.verdict, op: .Some("restore-font"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("leak-font")
+            let trace: Vec<GraphicEvent> = [.Save, .Name, .Number, .Font]
+            assert steps == trace
+        } else { assert false }
+    }
+}

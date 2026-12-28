@@ -92,6 +92,16 @@ The [byte benchmarks](features/byte_class.blood) time each predicate separately 
 Each iteration checks the seven kinds and exact numbers, the span checksum and final cursor.
 This isolates dispatch with whitespace, regular words and numeric conversion. No byte object reader runs.
 
+[`bench_pipeline_groups`](features/pipeline.blood) groups the 25 decoded bytes of
+`BT 12 -.5 Td%up\r3 4 Td ET` with an actual CR. It measures tokenization, owned operand
+collection and EOF. The timed loop checks four word ends, a range checksum and the final cursor.
+No stream decoder or operator validator runs.
+
+[`bench_pipeline_flate`](features/pipeline.blood) takes a framed Flate stream through bounded
+decoding, tokenization, owned operands, operator validation and EOF. Throughput counts the 44
+decoded bytes. The timed loop checks the end of the frame, instruction count, show range and
+raw greeting bytes. It excludes file and page lookup.
+
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
 
 The [hexadecimal string benchmark](features/hex_strings.blood) decodes `<00fF 41\n4>` with an actual LF.
@@ -101,6 +111,11 @@ Each iteration counts the 11 encoded bytes once, including brackets and whitespa
 The [stream benchmarks](features/streams.blood) call the bounded PDF reader on the greeting with a resolved length of 44 (unfiltered) or 52 (FlateDecode).
 Throughput counts 44 decoded bytes in both cases. Each iteration checks the framing, range, cursor and every output byte, including allocation and decoding.
 Fixture setup and dictionary resolution are outside the timed work. Run both with `blood --frozen bench -k bench_stream`.
+
+[`bench_filter_chain`](features/filter_chains.blood) plans ASCII85Decode followed by FlateDecode
+from parsed dictionary values. Each iteration decodes 21 encoded bytes through a 15-byte zlib member
+and checks all seven output bytes. Throughput counts the 21 input bytes once. The measurement includes
+allocations and excludes dictionary parsing, lookup and stream framing.
 
 The [TJ benchmark](features/tj.blood) reads the 20 bytes of `[(A) -120 <42> -.25]` into preallocated element and byte buffers. It includes outer scanning, both exact adjustments, copying two prevalidated one-byte strings and checking the output. It excludes string decoding and operator processing. Run `blood --frozen bench -k bench_tj_array`.
 
@@ -113,6 +128,8 @@ an array, an integer, a comment inside a reference, a nested dictionary, a boole
 Each iteration checks the end, output counts, reference, subtree boundary and boolean in preallocated
 storage. Throughput counts each input byte once. Run `blood --frozen bench -k bench_objects`.
 It uses unescaped names and excludes object resolution.
+
+[`bench_xref`](features/xref.blood) reads a synthetic three-subsection suffix with reordered numbers, a live address and two free links. Each iteration counts the 118 bytes from `xref` through the final LF, including the supplied trailer span. It checks footer discovery, table parsing, the dictionary handoff, row data and source positions. The benchmark supplies the dictionary end and hybrid flag. It excludes dictionary parsing, revision merging and dereferencing.
 
 The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decoded bytes. Throughput counts **decoded** bytes. Fixture construction happens outside the loop. The [pypdf baseline](reference.py) measures parsing and converting instructions to the test representation. Full-file runs include opening the in-memory PDF, resolving its page and reading its content. They exclude disk I/O. These are different operations. No direct speed comparison between them is valid.
 
@@ -132,6 +149,10 @@ all three end offsets and all nine decoded bytes. Run it alone with `blood --fro
 [`bench_instructions`](features/instructions.blood) assembles ten typed greeting tokens and checks EOF,
 the five operators and a checksum of keyword and operand offsets. Throughput counts only the ten
 keyword bytes read by the assembler. Tokenization and operand validation happen outside this workload.
+
+[`bench_graphics`](features/graphics.blood) feeds the 20 typed tokens of `saved-matrices` through
+`q cm BT Tm TL ET Q` and checks EOF, operator order and a weighted checksum of the offsets.
+Throughput counts 12 keyword bytes per iteration. No tokenization or matrix arithmetic is timed.
 
 [`bench_tounicode`](features/tounicode.blood) parses a 180-byte synthetic decoded CMap and checks
 three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
@@ -154,6 +175,17 @@ pre-parsed objects. Each iteration includes eight synthetic index lookups with n
 and decoded byte copies, validation, inheritance, two pages, an indirect array,
 one reused stream and a checksum. Report time per tree or trees per second.
 Setup, object parsing, file access, decoding and whole-document work are excluded.
+
+[`bench_xref_streams`](features/xref_streams.blood) reads two sparse ranges with
+128 entries each, alternating file offsets and compressed locations. Each iteration
+validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
+checks the counts and two destinations. Throughput counts decoded payload bytes.
+Dictionary parsing, decompression, revision merging and object lookup are excluded.
+
+The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
+code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
+the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.
+Run it with `blood --frozen bench -k bench_extraction`. No whole-document extraction path exists yet.
 
 [`bench_indexed_stream`](features/loader.blood) loads an eight-node dictionary and
 its indirect length, checks the decoded strings, encoded range and object end,
@@ -191,6 +223,11 @@ the timings. For example, with LLVM's Wasm disassembler on macOS, run
 python3 -c 'from pathlib import Path; from playground.build import build_wasm; Path("build/playground.wasm").write_bytes(build_wasm())'
 /usr/bin/objdump -d build/playground.wasm | sed -n '/<classify>:/,/^$/p'
 ```
+
+[`bench_document`](features/document.blood) loads two complete classic sections from memory,
+including both dictionaries, header checks, replacement, deletion and index construction.
+One iteration counts the file length once and checks the current rows, revision count and trailer end.
+It excludes disk I/O, body parsing, page traversal and decoding.
 
 ## Adding workloads
 

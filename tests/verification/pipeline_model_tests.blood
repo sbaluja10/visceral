@@ -1,0 +1,106 @@
+namespace visceral.proofs
+
+// §7.8.2. Generate whole two-byte cells so grouping is independent of
+// the byte scanner. Only the word's trailing space can straddle two calls.
+@derive(Copy)
+pub struct Grouping { pub drop_first: bool = false }
+
+@derive(Eq)
+priv enum GroupingOutcome { Word(Vec<u64>, u64), Excess(u64), Invalid(u64), Dangling, End }
+
+priv fn group_rule(m: Grouping, input: str, at: u64) -> GroupingOutcome {
+    let operands: Vec<u64> = []
+    for i in (at + 1) / 2..input.len() / 2 {
+        let offset = i * 2
+        match input.byte(offset) {
+            '%' => continue,
+            ']' => return .Invalid(offset),
+            'q' => {
+                if m.drop_first && !operands.is_empty() { operands = operands.slice(1, operands.len()) }
+                return .Word(operands, offset)
+            },
+            _ => {
+                if operands.len() == 2 { return .Excess(offset) }
+                operands.push(offset)
+            },
+        }
+    }
+    if operands.is_empty() { .End } else { .Dangling }
+}
+
+impl verify.Model<ContentState, ContentAction> for Grouping {
+    fn init(_m: Self, mut out: Vec<ContentState>) { out.push(.Empty) }
+    fn actions(_m: Self, s: ContentState, mut out: Vec<ContentAction>) {
+        if s is .Stopped(_, _) { out.push(.Idle); return }
+        if s is .At(_, _) { out.push(.Next); return }
+        let cells = ["7 ", "0 ", "q ", "%\r", "] "]
+        out.push(.Load(""))
+        for a in cells {
+            out.push(.Load(a.clone()))
+            for b in cells {
+                out.push(.Load("$a$b"))
+                for c in cells {
+                    out.push(.Load("$a$b$c"))
+                    for d in cells { out.push(.Load("$a$b$c$d")) }
+                }
+            }
+        }
+    }
+    fn step(m: Self, s: ContentState, a: ContentAction) -> Option<ContentState> {
+        if a is .Load(input) { return .Some(.At(input.clone(), 0)) }
+        if a == .Idle { return .Some(s.clone()) }
+        let .At(input, at) = s else { return .None }
+        match group_rule(m, input, at) {
+            .Word(_, start) => .Some(.At(input.clone(), start + 1)),
+            .End => .Some(.Stopped(input.clone(), input.len())),
+            _ => .Some(.Stopped(input.clone(), at)),
+        }
+    }
+    fn check(m: Self, s: ContentState, mut broken: Vec<verify.FailureId>) {
+        let .At(input, at) = s else { return }
+        let result = group_rule(m, input, at)
+        if result is .Word(args, start) {
+            obligation(start >= at && start < input.len() && args.len() <= 2, "word-bound", mut broken)
+            let n = 0u64
+            for i in at..start {
+                if input.byte(i) == '0' || input.byte(i) == '7' {
+                    obligation(n < args.len() && args[n] == i, "all-operands", mut broken)
+                    n = n + 1
+                }
+            }
+            obligation(n == args.len(), "all-operands", mut broken)
+        }
+        if result == .End {
+            for i in at..input.len() {
+                obligation(member(" %\r", input.byte(i)), "empty-at-end", mut broken)
+            }
+        }
+    }
+}
+
+impl verify.Temporal<ContentState, ContentAction, Goal, Law> for Grouping {
+    fn holds(_m: Self, _p: Goal, s: ContentState) -> bool { s is .Stopped(_, _) }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+impl verify.Named<ContentAction> for Grouping {
+    fn action_name(_m: Self, _a: ContentAction) -> str { "next-group" }
+}
+
+@tag("verification")
+test "model pipeline grouping" {
+    provide { std.sys.Host } {
+        verify_model<Grouping, ContentState, ContentAction>("pipeline", Grouping {})
+        let sp = verify.spec<Grouping, ContentState, ContentAction>(Grouping { drop_first: true })
+        let bad = sp.try_explore(name: "drop-first", deadlock: true, max_states: .Some(50000))
+        witness("drop-first", bad.verdict)
+        verify.breaks("drop-first", bad.verdict, op: .Some("all-operands"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("drop-first")
+            assert steps == [ContentAction.Load("7 7 q ")]
+        } else { assert false }
+    }
+}

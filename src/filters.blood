@@ -1,0 +1,168 @@
+namespace visceral.filters
+
+@derive(Copy, Eq, Show)
+pub struct Limits {
+    pub filters: u64,
+    pub intermediate: u64,
+    pub output: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    MalformedFilter, MalformedParms, UnsupportedFilter, UnsupportedParms, Unresolved,
+    FilterLimit, IntermediateLimit, OutputLimit,
+    Ascii85(visceral.ascii85.Status), Flate(std.compress.deflate.Error),
+}
+
+@derive(Copy, Eq)
+priv enum Stage { Ascii85, Flate }
+
+@derive(Copy)
+priv struct Items {
+    first: u64 = 0,
+    end: u64 = 0,
+    array: bool = false,
+}
+
+// A singleton covers its complete subtree. Arrays exclude the opener.
+// Direct null values have the same meaning as missing dictionary keys.
+priv fn items(nodes: [visceral.objects.Node], index: Option<u64>, malformed: Error) -> Items fails { Error } {
+    let .Some(i) = index else { return .{} }
+    if i >= nodes.len() { fail malformed }
+    let node = nodes[i]
+    if node.next <= i || node.next > nodes.len() { fail malformed }
+    match node.value {
+        .Null => .{},
+        .Reference { .. } => fail .Unresolved,
+        .Array => .{ first: i + 1, end: node.next, array: true },
+        _ => .{ first: i, end: node.next },
+    }
+}
+
+priv fn stage(node: visceral.objects.Node, bytes: [u8]) -> Stage fails { Error } {
+    if node.value is .Reference { .. } { fail .Unresolved }
+    let .Bytes(.Name, span) = node.value else { fail .MalformedFilter }
+    if span.start > span.end || span.end > bytes.len() { fail .MalformedFilter }
+    let name = bytes[span.start..span.end]
+    if std.bytes.eq(name, "ASCII85Decode") { return .Ascii85 }
+    if std.bytes.eq(name, "FlateDecode") { return .Flate }
+    fail .UnsupportedFilter
+}
+
+// Table 8. Only Predictor 1 (no differencing) is implemented. Distinguish
+// invalid values from valid TIFF/PNG requests. Ignore null-valued entries.
+priv fn parameters(nodes: [visceral.objects.Node], bytes: [u8], at: u64, kind: Stage) fails { Error } {
+    let end = nodes[at].next
+    match nodes[at].value {
+        .Null => return,
+        .Reference { .. } => fail .Unresolved,
+        .Dictionary => {},
+        _ => fail .MalformedParms,
+    }
+    let predictor = 1i64
+    let geometry = false
+    let key = at + 1
+    while key < end {
+        let .Bytes(.Name, span) = nodes[key].value else { fail .MalformedParms }
+        if span.start > span.end || span.end > bytes.len() || key + 1 >= end { fail .MalformedParms }
+        let name = bytes[span.start..span.end]
+        let field = nodes[key + 1]
+        if field.next <= key + 1 || field.next > end { fail .MalformedParms }
+        key = field.next
+        if field.value == .Null { continue }
+        if field.value is .Reference { .. } { fail .Unresolved }
+        if kind == .Ascii85 { fail .UnsupportedParms }
+        if std.bytes.eq(name, "Predictor") {
+            let .Number(.Integer(n)) = field.value else { fail .MalformedParms }
+            if n != 1 && n != 2 && (n < 10 || n > 15) { fail .MalformedParms }
+            predictor = n
+        } else if std.bytes.eq(name, "Colors") || std.bytes.eq(name, "Columns") {
+            let .Number(.Integer(n)) = field.value else { fail .MalformedParms }
+            if n < 1 { fail .MalformedParms }
+            geometry = true
+        } else if std.bytes.eq(name, "BitsPerComponent") {
+            let .Number(.Integer(n)) = field.value else { fail .MalformedParms }
+            if n != 1 && n != 2 && n != 4 && n != 8 && n != 16 { fail .MalformedParms }
+            geometry = true
+        } else { fail .UnsupportedParms }
+    }
+    if predictor != 1 { fail .UnsupportedParms }
+    if geometry { fail .MalformedParms }
+}
+
+// Each name is a single node. Parameters can be nested, so advance
+// through their array by subtree boundaries, never by raw node count.
+priv fn plan(nodes: [visceral.objects.Node], bytes: [u8], filter: Option<u64>,
+             parms: Option<u64>, limit: u64) -> Vec<Stage> fails { Error } {
+    let names = items(nodes, filter, .MalformedFilter)?
+    let count = names.end - names.first
+    if count > limit { fail .FilterLimit }
+    let args = items(nodes, parms, .MalformedParms)?
+    let present = args.array || args.first < args.end
+    if present && (args.array && !names.array || !args.array && count != 1) { fail .MalformedParms }
+    let steps = Vec.with_capacity<Stage>(count)
+    let p = args.first
+    for i in names.first..names.end {
+        let kind = stage(nodes[i], bytes)?
+        if nodes[i].next != i + 1 { fail .MalformedFilter }
+        if present {
+            if p == args.end || nodes[p].next <= p || nodes[p].next > args.end { fail .MalformedParms }
+            parameters(nodes, bytes, p, kind)?
+            p = nodes[p].next
+        }
+        steps.push(kind)
+    }
+    if p != args.end { fail .MalformedParms }
+    steps
+}
+
+priv fn apply_stage(input: [u8], kind: Stage, budget: u64, exceeded: Error,
+                    mut output: Vec<u8>) fails { Error } {
+    output.clear()
+    match kind {
+        .Ascii85 => {
+            // Even a run of z cannot expand more than fourfold.
+            let size = if input.len() > budget / 4 { budget } else { input.len() * 4 }
+            output.resize_u8(size, 0)
+            let result = visceral.ascii85.decode(input, mut output)
+            match result.status {
+                .Complete => output.truncate(result.written),
+                .OutputLimit => fail exceeded,
+                other => fail .Ascii85(other),
+            }
+        },
+        .Flate => {
+            let _ = try { std.compress.deflate.inflate_zlib_into(input, .{ max_out: budget }, mut output)? }
+            catch {
+                std.compress.deflate.Error.OutputTooLarge => fail exceeded,
+                error => fail .Flate(error),
+            }
+        },
+    }
+}
+
+/// ISO 32000-1 Table 5 and §7.4.1. Supply the exact encoded extent and
+/// resolved /Filter and /DecodeParms indices in one successful object parse.
+/// Validate the complete chain before decoding. Each nonfinal stage gets
+/// limits.intermediate bytes. Identity and the last stage get limits.output.
+/// The caller retains the file cursor. No output escapes on failure.
+pub fn decode(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
+              filter: Option<u64>, parms: Option<u64>, limits: Limits) -> Vec<u8> fails { Error } {
+    let steps = plan(nodes, bytes, filter, parms, limits.filters)?
+    let current: Vec<u8> = []
+    if steps.is_empty() {
+        if encoded.len() > limits.output { fail .OutputLimit }
+        current.push_bytes(encoded)
+        return current
+    }
+    let scratch: Vec<u8> = []
+    for i in 0u64..steps.len() {
+        let last = i + 1 == steps.len()
+        let budget = if last { limits.output } else { limits.intermediate }
+        let exceeded = if last { Error.OutputLimit } else { Error.IntermediateLimit }
+        if i == 0 { apply_stage(encoded, steps[i], budget, exceeded, mut scratch)? }
+        else { apply_stage(current, steps[i], budget, exceeded, mut scratch)? }
+        std.mem.swap(mut current, mut scratch)
+    }
+    current
+}

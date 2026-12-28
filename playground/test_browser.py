@@ -54,6 +54,19 @@ class PlaygroundTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual([], self.errors)
 
+    def test_filter_chain_live_decode(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "chain")
+        expect(self.get("#source")).to_have_value("GapQj0N#nk#R184M?/M~>")
+        output = self.get("#decoded")
+        expect(output).to_have_text("Input [0, 21) → 7 bytes 33 20 34 20 6D 20 53 3 4 m S")
+        self.page.fill("#source", "z~>")
+        expect(output).to_contain_text("Chain rejected")
+        self.page.fill("#source", 'Ganj9!!!!"~>')
+        expect(output).to_have_text("Input [0, 12) → 0 bytes")
+        self.page.select_option("#examples", "ascii85")
+        expect(output).to_contain_text("q 2 3 m Q")
+
     def test_ascii85_live_decode(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "ascii85")
@@ -68,6 +81,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(output).to_have_text("Input [0, 2) → 0 bytes")
         self.page.select_option("#examples", "space")
         expect(output).to_be_hidden()
+
+    def test_xref_stream_locations_and_bytes(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#xrefStream summary")
+        expect(self.get("#xrefObject option")).to_have_text(["0", "7", "8", "9"])
+        for obj, label, row in (
+            ("0", "Free · next 0 · generation 65535 · bytes [0, 5)", "00 00 00 FF FF"),
+            ("7", "File byte 4660 · generation 4 · bytes [5, 10)", "01 12 34 00 04"),
+            ("8", "Object stream 3 · index 2 · bytes [10, 15)", "02 00 03 00 02"),
+            ("9", "Null · unknown type 9 · bytes [15, 20)", "09 00 00 00 00"),
+        ):
+            self.page.select_option("#xrefObject", label=obj)
+            expect(self.get("#xrefResult")).to_have_text(label)
+            expect(self.get("#xrefBytes mark")).to_have_text(row)
+        self.page.check("#xrefClip")
+        expect(self.get("#xrefObject option")).to_have_text(["0", "7"])
+        self.page.select_option("#xrefObject", label="7")
+        expect(self.get("#xrefBytes mark")).to_have_text("01 12 34 00 04")
+        expect(self.get("#xrefBytes")).to_contain_text("02 00 03 00 02 09 00 00 00 00")
+        self.page.uncheck("#xrefClip")
+        expect(self.get("#xrefObject option")).to_have_text(["0", "7", "8", "9"])
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
 
     def test_indirect_reference_uses_the_indexed_generation(self):
         self.page.click("#lookup summary")
@@ -163,6 +198,72 @@ class PlaygroundTests(unittest.TestCase):
         self.page.fill("#source", "<</A null/#41 false>>")
         expect(self.get("#objects")).to_be_hidden()
         expect(nodes).to_have_count(0)
+
+    def test_xref_handoff(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "file")
+        expect(self.get("#rowCount")).to_have_text("6 entries")
+        self.page.click("#xrefOffset")
+        expect(self.get("#position")).to_have_text("Byte 441")
+        expect(self.get("#highlight mark")).to_have_text("78")
+        self.page.click("#dictionaryOffset")
+        expect(self.get("#position")).to_have_text("Byte 578")
+        expect(self.get("#highlight mark")).to_have_text("3C")
+        expect(self.get("#hexBytes")).to_have_text("Dictionary opener (<<)")
+        # Change the layout, then corrupt the row flag. Never retain stale jumps.
+        pdf = split_page(b"/Length 2", b"")
+        self.page.fill("#source", pdf.hex(" "))
+        expect(self.get("#rowCount")).to_have_text("7 entries")
+        self.page.click("#xrefOffset")
+        expect(self.get("#position")).to_have_text(f"Byte {pdf.index(b'xref')}")
+        self.page.fill("#source", pdf.replace(b"65535 f", b"65535 x").hex(" "))
+        expect(self.get("#length")).to_have_text(f"{len(pdf)} bytes")
+        expect(self.get("#xref")).to_be_hidden()
+
+    def test_document_root_follows_revision(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "file")
+        expect(self.get("#indexStatus")).to_have_text("1 revision · 6 indexed")
+        expect(self.get("#rootOffset")).to_have_text("Root 1 0 R · 15")
+        pdf = split_page(b"/Length 2")
+        previous, address = pdf.index(b"xref"), len(pdf)
+        pdf += b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+        pdf += (b"xref\n1 1\n%010d 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R /Prev %d >>\n"
+                b"startxref\n%d\n%%%%EOF\n" % (address, previous, len(pdf)))
+        self.page.fill("#source", pdf.hex(" "))
+        expect(self.get("#indexStatus")).to_have_text("2 revisions · 7 indexed")
+        self.page.click("#rootOffset")
+        expect(self.get("#position")).to_have_text(f"Byte {address}")
+        expect(self.get("#highlight mark")).to_have_text("31")
+        self.page.fill("#source", pdf.replace(b"/Root 1", b"/Root 8").hex(" "))
+        expect(self.get("#indexStatus")).to_contain_text("index unavailable")
+        expect(self.get("#rootOffset")).to_be_hidden()
+        expect(self.get("#xrefOffset")).to_be_visible()
+
+    def test_document_rejects_new_catalog_with_nonzero_generation(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "file")
+        for reuse, generation in [(False, 0), (False, 42), (True, 0), (True, 42)]:
+            pdf = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes()
+            prev = 441
+            if reuse:
+                prev = len(pdf)
+                pdf += (b"xref\n0 1\n0000000006 65535 f \n6 1\n0000000000 %05d f \ntrailer\n"
+                        b"<< /Size 7 /Root 1 0 R /Prev 441 >>\nstartxref\n624\n%%%%EOF\n" % generation)
+            address = len(pdf)
+            pdf += b"6 %d obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" % generation
+            xref = len(pdf)
+            pdf += b"xref\n"
+            if reuse:
+                pdf += b"0 1\n0000000000 65535 f \n"
+            pdf += (b"6 1\n%010d %05d n \ntrailer\n<< /Size 7 /Root 6 %d R /Prev %d >>\n"
+                    b"startxref\n%d\n%%%%EOF\n" % (address, generation, generation, prev, xref))
+            self.page.fill("#source", pdf.hex(" "))
+            if generation == 0:
+                expect(self.get("#rootOffset")).to_have_text(f"Root 6 0 R · {address}")
+            else:
+                expect(self.get("#indexStatus")).to_contain_text("index unavailable")
+                expect(self.get("#rootOffset")).to_be_hidden()
 
     def test_hex_string_at_selected_opener(self):
         self.page.click('[data-view="explore"]')
@@ -272,6 +373,40 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#literalSpan")).to_have_text("Unfinished string starting at byte 0.")
         expect(self.get("#literalBytes")).to_be_empty()
 
+    def test_pipeline_operand_groups(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "moves")
+        expect(self.get("#spanTitle")).to_have_text("Operand groups")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "0 operands [0, 2)", "2 operands [3, 12)", "2 operands [16, 22)", "0 operands [23, 25)",
+        ])
+        self.get("#contentTokens button").nth(2).click()
+        expect(self.get("#position")).to_have_text("Byte 16")
+        expect(self.get("#highlight mark")).to_have_text("33")
+        self.page.click('[data-index="12"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_have_count(0)
+        self.page.click('[data-index="8"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("12 -.5 Td")
+        self.page.fill("#source", "42 54")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
+    def test_pipeline_shows_and_invalid_word(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "shows")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "0 operands [0, 2)", "2 operands [2, 12)", "1 operand [12, 17)", "1 operand [17, 23)",
+            "1 operand [23, 46)", "0 operands [47, 49)",
+        ])
+        self.get("#contentTokens button").nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 23")
+        expect(self.get("#highlight mark")).to_have_text("[")
+        self.page.click('[data-index="34"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("3.5")
+        self.page.evaluate('samples.moves = btoa("BT 1 2 XX ET")')
+        self.page.select_option("#examples", "moves")
+        expect(self.get("#error")).to_contain_text("Invalid text instructions")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")
@@ -312,6 +447,20 @@ class PlaygroundTests(unittest.TestCase):
             expect(result).to_contain_text(message)
             expect(mark).to_have_count(0)
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_extraction_tracks_font_and_source(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.assertEqual(self.get("#fontText").text_content(), "山fi 🚲")
+        buttons = self.get("#fontPieces button")
+        expect(buttons).to_have_text(["山", "Position", "fi", "Space", "🚲"])
+        for i, (source, detail) in enumerate([
+            ("8140", "/East · U+5C71"), ("-350", "Position adjustment"),
+            ("21", "/East · U+0066 U+0069"), ("7E", "/East · U+0020"), ("!", "/West · U+1F6B2"),
+        ]):
+            buttons.nth(i).click()
+            expect(self.get("#fontStream mark")).to_have_text(source)
+            expect(self.get("#fontDetail")).to_contain_text(detail)
+            self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_guided_playback_on_small_screen(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
@@ -383,6 +532,24 @@ class PlaygroundTests(unittest.TestCase):
                           "offsets[2] = 7; offsets[3] = 3; instructions = readInstructions(offsets);")
         expect(self.get("#error")).to_contain_text("Unexpected instruction offset.")
         expect(self.get("#play")).to_be_disabled()
+
+    def test_saved_matrices_follow_blood_offsets(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click("#matrices summary")
+        buttons = self.get("#matrixOps button")
+        expect(buttons).to_have_text(["q", "cm", "BT", "Tm", "TL", "ET", "Q"])
+        for index, span, source in [
+            (1, "Bytes 2–16", "2 0 0 3 17 9 cm"),
+            (3, "Bytes 21–34", "1 0 0 1 8 4 Tm"),
+            (0, "Byte 0", "q"), (4, "Bytes 36–40", "14 TL"), (6, "Byte 45", "Q"),
+        ]:
+            buttons.nth(index).click()
+            expect(self.get("#matrixSource mark")).to_have_text(source)
+            expect(self.get("#matrixReading")).to_contain_text(span + " ·")
+            self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.inject_fault("const groups = readInstructions(offsets, items);",
+                          "offsets[8] = 13; const groups = readInstructions(offsets, items);")
+        expect(self.get("#error")).to_contain_text("Unexpected instruction offset.")
 
     def test_file_input_and_limits(self):
         self.page.click('[data-view="explore"]')
