@@ -90,6 +90,16 @@
     "expect": [["Tf", ["/F1", 18]]]
   },
   {
+    "id": "simple-runs",
+    "clause": "9.4.3",
+    "stream": "BT /F#31 10 Tf [(A\\041) -2.5 <> <00>] TJ /G 9 Tf (!) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F1", 10]],
+      ["TJ", [[{"bytes": "4121"}, -2.5, {"bytes": ""}, {"bytes": "00"}]]],
+      ["Tf", ["/G", 9]], ["Tj", [{"bytes": "21"}]], ["ET", []]
+    ]
+  },
+  {
     "id": "font-switch",
     "clause": "9.4.3",
     "stream": "BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET",

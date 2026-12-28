@@ -98,6 +98,14 @@ the ordered stream references without reading their payloads. The bridge encodes
 three descriptors, small references, quarter turns from −1 to 1 and up to two streams per page.
 Uploaded documents use the independent page helper for the race and first-page inspection.
 
+## From instructions to characters
+
+Open **How do text instructions become characters?** and select a piece. The [Wasm lesson](bridge/runs.blood)
+reads the [58-byte example](../docs/text-runs.md#example) through the pipeline, run assembler and extractor.
+The first two codes highlight the same literal. The adjustment and empty string have their own source ranges.
+Only this lesson supplies the two synthetic simple fonts. Its fixed interface accepts at most 128 source bytes,
+six pieces and two scalars per piece. The browser displays run numbers starting at one.
+
 ## One code, two fonts
 
 Select a piece below the walkthrough to highlight its half-open source byte range. The [builder](build.py)

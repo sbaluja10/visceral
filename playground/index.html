@@ -130,6 +130,15 @@
         <ol id="treeResults"></ol>
         <pre id="treeSource" aria-live="polite"></pre>
       </details>
+      <details class="panel extraction" id="textRuns">
+        <summary>How do text instructions become characters?</summary>
+        <p>Blood reads two text runs from this stream. Select a piece to see the string or number it came from.
+          The same code, 21 in hex, maps to different characters in our two example fonts.</p>
+        <code id="runSource"></code>
+        <div id="runPieces" role="group" aria-label="Text run pieces"></div>
+        <p id="runDetail" aria-live="polite"></p>
+        <div class="fontResult">Extracted text <output id="runText"></output></div>
+      </details>
       <section class="panel extraction" aria-labelledby="fontTitle">
         <h2 id="fontTitle">One code, two fonts</h2>
         <p>In this separate example, both fonts use byte 21 (hex). Select a result to trace it back to the stream.
@@ -348,6 +357,7 @@
     <!--CMAP-->
     <!--XREF_STREAMS-->
     <!--PAGE_TREE-->
+    <!--RUNS-->
     <!--RACE-->
     boot();
     window.onhashchange = () => show(location.hash === "#compare" ? "race" : "tour");

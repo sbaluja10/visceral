@@ -1,0 +1,187 @@
+namespace visceral.runs
+
+@derive(Copy)
+priv struct Symbols {}
+
+impl visceral.extraction.FontMap for Symbols {
+    fn lookup(_fonts: Self, font: u64, code: [u8]) -> visceral.extraction.Mapping {
+        if font == 7 {
+            if code == b"A" { return .Mapped([0x3b1]) }
+            if code == b"!" { return .Mapped([102, 105]) }
+            if code == b"\x00" { return .Mapped([32]) }
+        }
+        if font == 9 && code == b"!" { return .Mapped([0x2605]) }
+        .Unmapped
+    }
+}
+
+priv fn simple(name: [u8], font: u64) -> Binding {
+    .{ name: name.to_vec(), font, encoding: .Simple }
+}
+
+priv fn piece(font: u64, run: u64, start: u64, end: u64, item: visceral.extraction.Item)
+    -> visceral.extraction.Piece {
+    .{ page: 42, object: 0, run, font, source: .{ start, end }, item }
+}
+
+// ISO 32000-1 §§9.4.3, 9.6, 9.10.2. "simple-runs" in content.json.
+test "text runs connect decoded content to mapped scalars" {
+    let source = b"BT /F#31 10 Tf [(A\\041) -2.5 <> <00>] TJ /G 9 Tf (!) Tj ET"
+    let scratch = Vec.filled(3, 0u8)
+    let .Ok(ops) = visceral.pipeline.decoded(source, mut scratch) else { assert false; return }
+    assert ops.len() == 6 && ops[5].group.word.end == 58
+    let fonts = [simple(b"F1", 7), simple(b"G", 9)]
+    let result = try assemble(42, source, ops, fonts, .{ source: 58, bindings: 2, bytes: 4, pieces: 6 })
+    let want = Runs { objects: 1, runs: 2, bytes: [65, 33, 0, 33], pieces: [
+        piece(7, 0, 16, 23, .Code(.{ start: 0, end: 1 })),
+        piece(7, 0, 16, 23, .Code(.{ start: 1, end: 2 })),
+        piece(7, 0, 24, 28, .Adjustment(.Real { coefficient: -25, exponent: -1 })),
+        piece(7, 0, 29, 31, .EmptyString),
+        piece(7, 0, 32, 36, .Code(.{ start: 2, end: 3 })),
+        piece(9, 1, 49, 52, .Code(.{ start: 3, end: 4 })),
+    ] }
+    std.test.assert_eq("ordered pool and pieces: $result", result, .Ok(want))
+    let .Ok(batch) = result else { return }
+    let text = visceral.extraction.extract(batch.bytes, batch.pieces, Symbols {}, .{ pieces: 6, scalars: 5 })?
+    assert text.scalars == [0x3b1u32, 102, 105, 32, 0x2605]
+    assert text.records[2].outcome == .Adjustment && text.records[3].outcome == .EmptyString
+}
+
+// Produce typed groups without asking the TextOnly pipeline to accept
+// Extended operators. Invalid signatures and sequences also reach the bridge.
+priv fn typed(source: [u8]) -> Vec<visceral.pipeline.Instruction>
+    fails { visceral.pipeline.Error, visceral.instructions.Error } {
+    let at = 0u64
+    let scratch = Vec.filled(128, 0u8)
+    let ops: Vec<visceral.pipeline.Instruction> = []
+    while true {
+        let .Some(group) = visceral.pipeline.next_group(source, mut at, mut scratch, 6)? else { break }
+        let operator = visceral.instructions.identify(source[group.word.start..group.word.end])?
+        ops.push(.{ operator, group })
+    }
+    ops
+}
+
+priv fn caps() -> Limits { .{ source: 1024, bindings: 4, bytes: 16, pieces: 16 } }
+
+test "text runs restore nested selections and preserve empty shows" {
+    let source = b"/A 1 Tf q /B 2 Tf q /C 3 Tf BT (x) ' ET Q BT 2 3 <> \" ET Q BT [] TJ (z) Tj ET"
+    let ops = typed(source)?
+    let fonts = [simple(b"A", 0), simple(b"B", 1), simple(b"C", 2)]
+    let batch = assemble(7, source, ops, fonts, caps())?
+    assert batch.objects == 3 && batch.runs == 4 && batch.bytes == [120u8, 122]
+    assert batch.pieces.len() == 3
+    for i in 0u64..3u64 {
+        let part = batch.pieces[i]
+        assert part.page == 7 && part.object == i && part.font == 2 - i
+        assert part.run == (if i == 2 { 3u64 } else { i })
+    }
+    let empty = batch.pieces[1]
+    assert empty.item == .EmptyString && source[empty.source.start..empty.source.end] == b"<>"
+}
+
+test "text runs keep resource scopes local and selected font across BT" {
+    let source = b"BT /A 9 Tf ET BT () Tj [(x)] TJ ET"
+    let ops = typed(source)?
+    for page in [0u64, 1u64] {
+        let fonts = [simple(b"A", 70 + page)]
+        let batch = assemble(page, source, ops, fonts, caps())?
+        assert batch.objects == 2 && batch.runs == 2 && batch.pieces.len() == 2
+        assert batch.pieces[0].item == .EmptyString
+        for i in 0u64..2u64 {
+            let part = batch.pieces[i]
+            assert part.font == 70 + page && part.page == page && part.object == 1 && part.run == i
+        }
+    }
+    let blank = assemble(0, b"", [], [], .{ source: 0, bindings: 0, bytes: 0, pieces: 0 })?
+    assert blank == Runs { objects: 0, runs: 0, bytes: [], pieces: [] }
+}
+
+test "text runs reject unbound unsupported and ambiguous font selections" {
+    let source = b"/A 9 Tf"
+    let ops = typed(source)?
+    let fonts = [simple(b"A", 4), simple(b"AA", 5)]
+    assert (try assemble(0, source, ops, fonts[1..], caps())) == .Err(.{ at: 0, reason: .UnknownFont })
+    fonts[0].encoding = .Unsupported
+    assert (try assemble(0, source, ops, fonts, caps())) == .Err(.{ at: 0, reason: .UnsupportedEncoding })
+    fonts[0] = simple(b"AA", 3)
+    assert (try assemble(0, source, ops, fonts, caps())) == .Err(.{ at: 0, reason: .InvalidBindings })
+    fonts[0] = simple(b"B", 4)
+    assert (try assemble(0, source, ops, fonts, caps())) == .Err(.{ at: 0, reason: .InvalidBindings })
+    fonts[0] = simple(b"\x00", 4)
+    assert (try assemble(0, source, ops, fonts[..1], caps())) == .Err(.{ at: 0, reason: .InvalidBindings })
+    fonts[0].name = Vec.filled(128, 65u8)
+    assert (try assemble(0, source, ops, fonts[..1], caps())) == .Err(.{ at: 0, reason: .InvalidBindings })
+    fonts[0].name = Vec.filled(127, 65u8)
+    assert (try assemble(0, source, ops, fonts[..1], caps())) == .Err(.{ at: 0, reason: .UnknownFont })
+}
+
+priv fn rejects(source: [u8], at: u64, reason: Reason) needs { std.test.Asserts }
+    fails { visceral.pipeline.Error, visceral.instructions.Error } {
+    let ops = typed(source)?
+    let result = try assemble(0, source, ops, [simple(b"A", 7)], caps())
+    std.test.assert_eq("rejected at $at: $result", result, .Err(.{ at, reason }))
+}
+
+test "text runs validate typed signatures scope stack and completion" {
+    rejects(b"BT BT", 1, .Operator(.TextScope))?
+    rejects(b"BT q", 1, .Operator(.TextScope))?
+    rejects(b"Q", 0, .Operator(.Underflow))?
+    rejects(b"q /A 9 Tf Q BT () Tj ET", 4, .Operator(.MissingFont))?
+    rejects(b"q", 1, .Incomplete)?
+    rejects(b"BT /A 9 Tf (a) Tj", 3, .Incomplete)?
+    rejects(b"/A 9 Tf () Tj", 1, .Operator(.TextScope))?
+    rejects(b"BT (A) 9 Tf", 1, .Operator(.Operands))?
+    rejects(b"BT /A 9 Tf (x) TJ", 2, .Operator(.Operands))?
+    rejects(b"BT /A 9 Tf 1 (x) \"", 2, .Operator(.Operands))?
+    rejects(b"BT /A 9 Tf 8 Tr", 2, .Operator(.Operands))?
+    let deep = std.bytes.Bytes.new()
+    for _ in 0u64..32u64 { deep.push_str("q ") }
+    for _ in 0u64..32u64 { deep.push_str("Q ") }
+    let ops = typed(deep)?
+    assert assemble(0, deep, ops, [], caps())?.runs == 0
+    let extra = deep.slice_mut(64, 65)
+    extra[0] = 'q'
+    rejects(deep, 32, .Operator(.StackLimit))?
+}
+
+test "text runs reject inconsistent typed spans and operators" {
+    let source = b"BT /A 1 Tf [(x) 4] TJ ET"
+    let ops = typed(source)?
+    let fonts = [simple(b"A", 1)]
+    ops[2].operator = .Tj
+    assert (try assemble(0, source, ops, fonts, caps())) == .Err(.{ at: 2, reason: .WrongOperator })
+    ops[2].operator = .TJ
+    for start in [11u64, 12u64, 14u64, 17u64, 18u64, std.u64.MAX] {
+        ops[2].group.operands[0].value = .TextArray([
+            .{ source: .{ start: 12, end: 15 }, item: .String([120]) },
+            .{ source: .{ start, end: 17 }, item: .Adjustment(.Integer(4)) },
+        ])
+        assert (try assemble(0, source, ops, fonts, caps())) == .Err(.{ at: 2, reason: .InvalidSpan })
+    }
+    ops[2].group.operands[0].value = .TextArray([.{ source: .{ start: 12, end: 15 }, item: .String([1, 2]) }])
+    assert (try assemble(0, source, ops, fonts, caps())) == .Err(.{ at: 2, reason: .InvalidSpan })
+    ops[1].group.operands[0].source.start = 1
+    assert (try assemble(0, source, ops, fonts, caps())) == .Err(.{ at: 1, reason: .InvalidSpan })
+    ops[0].group.word.end = std.u64.MAX
+    assert (try assemble(0, source, ops, fonts, caps())) == .Err(.{ at: 0, reason: .Operator(.InvalidSpan) })
+}
+
+test "text runs fail atomically at each budget" {
+    let source = b"BT /A 9 Tf (x) Tj [() 1 (yz)] TJ ET"
+    let ops = typed(source)?
+    let fonts = [simple(b"A", 1)]
+    let limit = Limits { source: source.len(), bindings: 1, bytes: 3, pieces: 5 }
+    assert assemble(1, source, ops, fonts, limit)?.pieces.len() == 5
+    limit.bytes = 2
+    assert (try assemble(1, source, ops, fonts, limit)) == .Err(.{ at: 3, reason: .ByteLimit })
+    limit.bytes = 3
+    for cap in 1u64..5u64 {
+        limit.pieces = cap
+        assert (try assemble(1, source, ops, fonts, limit)) == .Err(.{ at: 3, reason: .PieceLimit })
+    }
+    limit.bindings = 0
+    assert (try assemble(1, source, ops, fonts, limit)) == .Err(.{ at: 0, reason: .BindingLimit })
+    limit.source = source.len() - 1
+    assert (try assemble(1, source, ops, fonts, limit)) == .Err(.{ at: 0, reason: .SourceLimit })
+}

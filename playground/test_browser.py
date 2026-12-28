@@ -448,6 +448,26 @@ class PlaygroundTests(unittest.TestCase):
             expect(mark).to_have_count(0)
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_text_runs_from_stream(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.get("#textRuns summary").click()
+        expect(self.get("#runText")).to_have_text("αfi ★")
+        buttons = self.get("#runPieces button")
+        expect(buttons).to_have_text(["α", "fi", "Adjustment", "Empty", "Space", "★"])
+        for i, (source, detail) in enumerate([
+            (r"(A\041)", "Code 41 · Bytes [16, 23)"),
+            (r"(A\041)", "Code 21 · Bytes [16, 23)"),
+            ("-2.5", "Adjustment · Bytes [24, 28)"),
+            ("<>", "Empty · Bytes [29, 31)"),
+            ("<00>", "Code 00 · Bytes [32, 36)"),
+            ("(!)", "Code 21 · Bytes [49, 52)"),
+        ]):
+            buttons.nth(i).click()
+            expect(self.get("#runSource mark")).to_have_text(source)
+            prefix = "Run 2 · Font 9" if i == 5 else "Run 1 · Font 7"
+            expect(self.get("#runDetail")).to_have_text(f"{prefix} · {detail}")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_extraction_tracks_font_and_source(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.assertEqual(self.get("#fontText").text_content(), "山fi 🚲")

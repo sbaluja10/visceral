@@ -1,10 +1,10 @@
 # Formal verification
 
-**25 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**26 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
-page traversal, ToUnicode lookup and Unicode extraction.
+page traversal, ToUnicode lookup, text run assembly and Unicode extraction.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -61,12 +61,13 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.5.4 | 361 | 720 | [One-row sections](#cross-reference-refinement) |
+| [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6 and local piece policy | 81 | 160 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,372** | **109,832** | |
+| **Model totals** | | **54,453** | **109,992** | |
 
-These are 25 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 26 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -420,6 +421,23 @@ location field, width, size and count or the precise error. Discard scratch on
 error. This assumes returning calls and excludes other field widths, invalid
 dictionaries, resolver conversion, object streams and revision handling.
 
+## Text run refinement
+
+The [model](run_model_tests.blood) enumerates two outer and two inner font choices, four forms of
+the first show and piece caps 0 through 4. Each page saves the outer choice, selects the inner,
+shows in one object, restores and shows a single code in another object. The first show is a
+two-byte `Tj`, a `TJ` with code, adjustment and empty string, or either quote with a single byte.
+Safety requires the selected and restored identities, total piece count or first short run.
+Each call terminates in success or rejection with an idle loop. No fairness assumption is needed.
+
+The [adapter](run_refinement_tests.blood) has **one state and 80 transitions**. It constructs typed
+instructions from real groups, calls [assemble](../../src/runs.blood) and compares both counts,
+the entire pool, every piece including its spelling span, or the exact limit error and instruction
+index. The page call retains no state. Reset and restore clear its observation. Idle is model-only.
+Each call must return, with zero stuttering. The domain excludes malformed inputs, arbitrary strings,
+more stack frames and other caps. [Generated tests](../fuzz/run_tests.blood) exercise depths 0–32,
+binary codes, escaped names and short budgets separately.
+
 ## Extraction refinement
 
 The [model](extraction_model_tests.blood) enumerates ordered pairs of nine symbols at scalar budgets
@@ -465,7 +483,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 20 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
 
 ## Independent checks
 
@@ -626,6 +644,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Escaped close ends a string | backslash, right parenthesis | `escaped-depth` |
 | Font operand leaks | name, number, `Tf` | `consume-all` |
 | Assembler adapter reverses emitted operands | name, number, `Tf` | `assemble` / `conform.output` |
+| Model keeps inner font | outer 1, inner 2, two-byte `Tj`, cap 3 | `restore-selection` |
+| Adapter merges runs | outer 1, inner 1, two-byte `Tj`, cap 3 | `assemble` / `conform.output` |
 | Model turns adjustments into spaces | two adjustments, scalar budget 0 | `exact-order` |
 | Adapter loses the second font | adjustment then OtherFont, scalar budget 1 | `extract` / `conform.output` |
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |

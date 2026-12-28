@@ -51,6 +51,7 @@ REQUIRED_CASES = {
     "unescaped-crlf": ("7.3.4.2", b"(X\r\nY) Tj"),
     "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
+    "simple-runs": ("9.4.3", rb"BT /F#31 10 Tf [(A\041) -2.5 <> <00>] TJ /G 9 Tf (!) Tj ET"),
     "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
@@ -265,6 +266,21 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(ASCII85Decode.decode(b"z87cURD Z~>"), bytes(4) + b"Hello")
         compressed = base64.a85decode(b"Gar8O?srce^s9_(!!aJEM?")
         self.assertEqual(zlib.decompress(compressed), bytes.fromhex("00000000ff80070003"))
+
+    def test_simple_runs(self):
+        # Synthetic single-byte tables. pypdf decodes names and strings.
+        tables = {"/F1": {65: "α", 33: "fi", 0: " "}, "/G": {33: "★"}}
+        pieces = []
+        for op, args in instructions(REQUIRED_CASES["simple-runs"][1]):
+            if op == "Tf":
+                table = tables[args[0]]
+            elif op in ("TJ", "Tj"):
+                for item in args[0] if op == "TJ" else args:
+                    if isinstance(item, dict):
+                        pieces.extend([table[b] for b in bytes.fromhex(item["bytes"])] or [""])
+                    else:
+                        pieces.append(item)
+        self.assertEqual(pieces, ["α", "fi", -2.5, "", " ", "★"])
 
     def test_font_switch(self):
         # Hand-supplied code boundaries and UTF-16BE destinations (§9.10.3).

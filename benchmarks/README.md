@@ -185,6 +185,12 @@ validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
 checks the counts and two destinations. Throughput counts decoded payload bytes.
 Dictionary parsing, decompression, revision merging and object lookup are excluded.
 
+[`bench_text_runs`](features/runs.blood) assembles the six typed instructions in
+[`simple-runs`](../docs/text-runs.md#example) with two supplied font bindings. Each iteration
+checks the pool, object and run counts, adjustment, empty string and font switch.
+Throughput counts four decoded string bytes. Tokenization and Unicode mapping are excluded.
+The document harness stops at source operations and has no equivalent run stage.
+
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.

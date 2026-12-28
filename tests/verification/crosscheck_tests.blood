@@ -55,6 +55,8 @@ test "independent graph traversal" {
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Extraction, Transaction, TextAction>("extraction", Extraction {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<RunModel, RunState, RunAction>("text-runs", RunModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PlainGrammar, Run, LexEvent>("plain-tokens", PlainGrammar {},
             { s => s is .Complete | .Rejected },
             { a => if a == .End { "end" } else { "step" } },
