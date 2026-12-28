@@ -33,7 +33,7 @@
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
-| 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
+| 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood), [paths and colours](../tests/specification/marked_graphics_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
 The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. Automatic font selection and rendering remain outside this suite.
@@ -501,13 +501,27 @@ Each successful call returns one event with absolute half-open ranges and owned 
 - `End` gives the `EMC` span. Use a caller stack to associate each end with the innermost begin.
   Marks can enclose text objects or nest inside them. Crossing a `BT` or `ET` boundary fails.
 - `Ordinary` carries a validated [extended instruction](#text-instructions). Unknown words fail.
-  The existing text-only pipeline still rejects marked content.
+  Choose the ordinary instruction profile once, with `Extended` as the default. Both profiles of the
+  standalone pipeline reject marked content. Only the marked reader handles these boundaries.
 
 Keep the same depth limit throughout. The scratch byte slice must fit each individual token, all decoded
 bytes of one inline dictionary or all strings in one text array. Supply enough object nodes for the
 largest dictionary, including keys. The [object limits](#dictionaries-and-references) also apply.
 An error leaves the cursor and state unchanged. Discard scratch contents. Only successful EOF confirms
-balanced scopes, text and saved graphics state. Stop at the first error or retry with more storage.
+balanced scopes, text, paths and saved graphics state. Stop at the first error or retry with more storage.
+
+A mark can surround a complete path. During construction or after `W` or `W*`, a well-formed
+`BMC`, named or inline `BDC`, `EMC` or device colour fails with `Operator(PathScope)` at the word
+(§8.2 Figure 9 and §14.6.1). This check precedes the depth and underflow checks. The reader reports
+events in source order. It does not determine clipping membership or enforce the restriction on
+`q` and `Q` in marked clipping sequences (§14.6.3).
+
+The original redistributable [marked-graphics example](../tests/specification/marked_graphics_tests.blood)
+encloses a rectangle, `W* n`, an RGB fill, a text object and a CMYK stroke. Inside the text object,
+the inline `ActualText` at [65,68) yields byte 41 in hex. The double quote at [82,83) retains
+the shown byte 42. After 15 events the cursor is at byte 106. The
+[generated cases](../tests/fuzz/marked_graphics_tests.blood) vary nesting, comments, path termination
+and interruptions.
 
 The original redistributable [examples](../tests/specification/content.json) isolate a named list and
 the shape of a Span in RFC 9279 without copying any page content. In `marked-actual-text`, the
@@ -799,7 +813,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 37 streams, including one decoded ToUnicode CMap. Thirty-five agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 38 streams, including one decoded ToUnicode CMap. Thirty-six agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

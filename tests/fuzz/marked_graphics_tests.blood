@@ -1,0 +1,40 @@
+namespace visceral.marked
+
+test "marked graphics generated path interruptions and nested recovery" (seed: u64, mut t: std.Tape) {
+    let depth = 1 + t.pick(6)
+    let gap = if t.pick(2) == 0 { "% EMC\r" } else { "\x00" }
+    let path = if t.pick(2) == 0 { "0 -2 m" } else { "1 .5 20 30 re" }
+    let clip = ["", " W", " W*"][t.pick(3)]
+    let boundary = ["/P BMC", "/T/P1 BDC", "/T<<>>BDC", "EMC"][t.pick(4)]
+    let paint = ["n", "S", "f*", "B"][t.pick(4)]
+    let colour = ["0 g", "1 G", ".5 1 0 rg", "0 0 1 RG", "0 1 1 0 k", "0 0 0 1 K"][t.pick(6)]
+    let prefix = ""
+    for _ in 0u64..depth { prefix.push("/P BMC") }
+    prefix.push("$gap$path$clip$gap")
+    let scratch = Vec.filled(8, 0u8)
+    let nodes = Vec.filled<visceral.objects.Node>(3, .{})
+    for interrupted in [true, false] {
+        let input = prefix.clone()
+        if interrupted { input.push(boundary) }
+        input.push("$gap$paint$gap$colour")
+        for _ in 0u64..depth { input.push("${gap}EMC") }
+        let at = 0u64
+        let state = State {}
+        while true {
+            let start = at
+            let before = state.clone()
+            match try next(input, mut at, mut state, mut scratch, mut nodes, depth + 1) {
+                .Ok(.Some(_)) => assert at > start,
+                .Ok(.None) => {
+                    assert !interrupted && at == input.len() && state == State {}
+                    break
+                },
+                .Err(e) => {
+                    assert interrupted && state == before && at == start && state.depth == depth
+                    assert e == Error { at: prefix.len() + boundary.len() - 3, reason: .Operator(.PathScope) }
+                    break
+                },
+            }
+        }
+    }
+}

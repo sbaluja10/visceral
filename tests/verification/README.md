@@ -2,7 +2,8 @@
 
 **28 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
-hexadecimal strings, `TJ` arrays, text and graphics instructions, marked content, streams, ASCII85, filter chains,
+hexadecimal strings, `TJ` arrays, text and graphics instructions, paths, device colours, marked content,
+streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
 page traversal, ToUnicode lookup and Unicode extraction.
 
@@ -267,6 +268,11 @@ to the two counts. It checks cursor, exact events, bytes, ranges, errors and ins
 zero stutter across **19 states and 91 transitions**. Dropping the first inline event gives
 `ConformOutput` after `Inline`. Calls are assumed to return. The proof excludes arbitrary spellings,
 cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
+
+The [combined tests](../specification/marked_graphics_tests.blood) separately check all 30 pairs
+of three unfinished path states and ten interruptions (four boundary forms and six colour words).
+They require the exact error offset and unchanged cursor and state. The graphs for marked content,
+paths and graphics remain separate. Their totals do not include this cross-check.
 
 ## Graphics refinement
 
@@ -692,6 +698,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Model turns adjustments into spaces | two adjustments, scalar budget 0 | `exact-order` |
 | Adapter loses the second font | adjustment then OtherFont, scalar budget 1 | `extract` / `conform.output` |
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |
+| Accept EOF with an open mark | `BMC` | `marked-eof` |
+| Drop an inline begin event | inline `BDC` | `marked-step` / `conform.output` |
 | Accept EOF with a pending even-odd clip | two numbers, `m W*` | `path-eof` |
 | Swap rectangle dimensions | four numbers, `re` | `path-step` / `conform.output` |
 | Seventh number overlaps the sixth | seven numbers | `graphics-step` / `conform.output` |

@@ -72,3 +72,30 @@ test "marked graphics clip and colour before nested replacement text" {
     assert visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch) ==
         .Err(.Operator(.{ start: 5, end: 8 }, .Unsupported))
 }
+
+test "marked graphics keep signature, nesting and profile errors distinct" {
+    reject("/P BMC 0 0 m W", .Incomplete)
+    reject("0 0 m W* EMC", .Operator(.PathScope))
+    reject("/P BMC /T BMC 0 0 m /A BMC", .Operator(.PathScope))
+    reject("/P BMC 0 0 m n BT EMC", .Crossing)
+    reject("BT 0 g /P BMC /T/N BDC EMC ET", .Crossing)
+    reject("/P BMC BT /F 9 Tf 0 0 0 \"", .Operator(.Operands))
+    reject("/P BMC BT /F 9 Tf 0 0 (A) rg", .Operator(.Operands))
+    reject("/P BMC 0 0 0 2 K", .Operator(.Operands))
+    reject("/P BMC /GS1 gs", .Operator(.Unsupported))
+
+    let scratch = Vec.filled(8, 0u8)
+    let nodes: Vec<visceral.objects.Node> = []
+    for (body, offset, error) in [("0 g", 9u64, Reason.Operator(.Unsupported)),
+                                  ("0 0 m", 11, .Operator(.Unsupported)),
+                                  ("0 0 0 rg", 11, .Syntax(.TooManyOperands))] {
+        let input = "/P BMC $body EMC"
+        let state = State { instructions: .{ profile: .TextOnly } }
+        let at = 0u64
+        assert next(input, mut at, mut state, mut scratch, mut nodes, 1)? is .Some(.Begin { .. })
+        let before = state.clone()
+        let result = try next(input, mut at, mut state, mut scratch, mut nodes, 1)
+        assert result == .Err(.{ at: offset, reason: error })
+        assert at == 6 && state == before
+    }
+}

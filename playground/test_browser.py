@@ -596,6 +596,12 @@ class PlaygroundTests(unittest.TestCase):
                           "offsets[8] = 13; const groups = readInstructions(offsets, items);")
         expect(self.get("#error")).to_contain_text("Unexpected instruction offset.")
 
+    def test_pending_clip_rejects_colour_before_termination(self):
+        self.inject_fault("matrices: decode(samples.matrices)",
+                          'matrices: encoder.encode("0 0 40 20 re W 0 1 0 rg n")')
+        expect(self.get("#error")).to_contain_text("Invalid text instructions.")
+        expect(self.get("#play")).to_be_disabled()
+
     def test_file_input_and_limits(self):
         self.page.click('[data-view="explore"]')
         self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")

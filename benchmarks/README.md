@@ -104,6 +104,10 @@ No stream decoder or operator validator runs.
 EOF with reusable scratch and node storage. It includes owned output allocation and checks the tag,
 replacement bytes, ranges, depth and final cursor. There is no file, font or layout work.
 
+[`bench_marked_graphics`](features/marked.blood) reads all 106 decoded bytes of `marked-graphics`
+through EOF. It checks 15 events, nested replacement text and the final state, and accumulates
+their end offsets. The benchmark includes grouping, path and device colour checks and owned output.
+
 [`bench_pipeline_flate`](features/pipeline.blood) takes a framed Flate stream through bounded
 decoding, tokenization, owned operands, operator validation and EOF. Throughput counts the 44
 decoded bytes. The timed loop checks the end of the frame, instruction count, show range and
