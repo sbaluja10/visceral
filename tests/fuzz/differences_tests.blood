@@ -1,0 +1,30 @@
+namespace visceral.differences_tests
+
+// Vary run ordering, overlap, the top of the code space and unknown
+// names independently. Observe both assigned slots through the page API.
+test "Type 1 generated Differences runs" (seed: u64, mut t: std.Tape) {
+    let first = t.pick(256)
+    let other = if t.pick(2) == 0 { first + t.pick(2) } else { t.pick(256) }
+    let unknown = t.pick(2) == 0
+    let name = if unknown { "B.unknown" } else { "#42" }
+    let array = if t.pick(2) == 0 { "[$first/$name/fl $other/A]" } else { "[$other/A $first/$name/fl]" }
+    let fields = if t.pick(2) == 0 { "Encoding<</Differences 6 0 R>>" } else { "Encoding<</Differences$array>>" }
+    let content = "BT/F 9 Tf("
+    for value in [first, first + 1, other] {
+        content.push("\\${value / 64}${(value / 8) % 8}${value % 8}")
+    }
+    content.push(")Tj ET")
+    let file = visceral.page_text_cases.metadata(fields, array, content)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = if t.pick(2) == 0 { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    if first == 255 || other == first || other == first + 1 {
+        assert page.extraction is .Err(.Encoding(1, .Differences))
+        return
+    }
+    let .Ok(out) = page.extraction else { assert false; return }
+    let expected: Vec<u32> = if unknown { [0xfb02, 65] } else { [66, 0xfb02, 65] }
+    assert out.text.scalars == expected && out.codes == [first.to_u8(), (first + 1).to_u8(), other.to_u8()]
+    assert out.text.records.len() == 3 && (out.text.records[0].outcome == .Unmapped) == unknown
+    for r in out.text.records { assert r.piece.source == .{ start: 9, end: 23 } }
+}

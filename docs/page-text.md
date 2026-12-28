@@ -108,23 +108,60 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
    This includes codes with no mapping. Invalid declared maps fail the selection's
    text step. The implementation never retries a miss with an encoding.
-2. Without a map or an encoding, a code yields `MissingMap`. With an explicit
-   encoding, the only supported fallback is WinAnsi for a nonsymbolic Type 1 or
-   TrueType font. Both a name and a dictionary with an explicit `BaseEncoding`
-   are accepted. A dictionary's optional `Type` must be the name `Encoding`
-   (§9.6.6, Table 114). A `Differences` array, even empty, disables this fallback.
-3. A descriptor must have type `FontDescriptor`, a matching `FontName` and integer
-   `Flags` with Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
+2. Without a map or an encoding, a code yields `MissingMap`. The simple
+   [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
+   with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
+   A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
+   rules below. A dictionary's optional direct `Type` must be the name `Encoding`.
+3. The page fallback requires direct subtype and nonempty base font names.
+   A descriptor must have type `FontDescriptor`, a matching `FontName` and integer
+   `Flags` in the unsigned 32-bit range. These fields are direct. A Latin base
+   requires Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
    only exact Latin standard Type 1 names qualify (§9.6.2.2). Symbol and
-   ZapfDingbats never qualify. A standard name alone provides no encoding.
-   The encoding and descriptor themselves may be indirect. This bounded subset
-   requires direct metadata fields inside those dictionaries and direct font
-   subtype and base names for fallback. Unsupported metadata fails explicitly.
+   ZapfDingbats never qualify. A standard font name alone supplies no encoding.
 
-A direct null or a reference resolving to a null object counts as an absent
-`Encoding` or `FontDescriptor` (§7.3.9). Missing encoding skips descriptor
-inspection. A missing descriptor still requires a Latin standard Type 1 font.
-Stale references, unresolved targets and cycles remain errors.
+The encoding and descriptor may be indirect. A direct null or a reference
+resolving to a null object counts as absent (§7.3.9). Missing encoding skips
+descriptor inspection. Stale references, unresolved targets and cycles remain
+errors.
+
+## Type 1 Differences
+
+Both page entry points apply §9.6.6, Table 114 and §9.10.2 on a selected
+`/Type1` font without ToUnicode. The [example](../fixtures/synthetic/differences.blood)
+uses `/Encoding << /Type /Encoding /Differences [65 /B /A] >>`.
+The stream `BT /F 12 Tf 20 100 Td (AB) Tj ET` ends at 32. Both records link
+to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
+`BA`, with scalar ranges [0,1) and [1,2).
+
+- Each run starts with an integer in 0–255 followed by one or more direct
+  glyph names. The names assign consecutive codes. Runs may reset in either
+  direction. Empty arrays, overlaps, overflow, malformed elements, bare resets
+  and decoded names over 127 bytes fail with `Encoding(_, Differences)`. At
+  most 256 slots and 512 array elements are accepted per bound font. The
+  array may be indirect. Null removes the entry. With a Differences array,
+  the optional base name can also be indirect. Resolution uses the font load
+  limits, including object nodes, bytes and reference hops.
+- An assigned slot overrides any base, even for embedded or symbolic fonts.
+  The [name lookup](../src/latin_glyphs.blood) uses exact case-sensitive
+  Adobe Glyph List values for the 229 names in Annex D.2 plus `ff`, `ffi` and
+  `ffl`. For example `/fi` and `/fl` yield U+FB01 and U+FB02. An unsupported
+  name, including `.notdef`, a suffixed name or a generated `uni` name, gives
+  `Unmapped` with no scalar. There is no retry against the base.
+- For untouched slots, an established Latin font can use explicit
+  `WinAnsiEncoding` or `MacRomanEncoding` (D.2 including duplicate space and
+  hyphen notes). An omitted base selects StandardEncoding only with that Latin
+  evidence and no font program declaration. For example code 39 then means
+  U+2019. A non-null `FontFile`, `FontFile2` or `FontFile3` entry conservatively
+  counts as a program declaration. No program is opened. An unavailable
+  built-in encoding, unconfirmed Latin status or `MacExpertEncoding` yields
+  `MissingMap` for untouched codes. A hole in a known base yields `Unmapped`.
+  Other explicit base names, including `StandardEncoding`, are invalid.
+- `Mapping.Differences(base, overrides)` records the base policy and
+  `overrides.contains(code)` identifies an assigned slot. Count all missed
+  code records before treating a result as complete. The [inspector](../playground/README.md#inspect-bytes)
+  labels each source and shows the omitted count. Name resolution happens
+  once per font identity. The usual scalar, run, binding and font limits apply.
 
 ## Tagged page text
 

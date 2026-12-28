@@ -1,0 +1,219 @@
+namespace visceral.differences_tests
+
+// §§9.6.6 and 9.10.2. Keep AB in the code pool, emit BA in content order.
+test "Type 1 Differences swap AB without a BaseEncoding" {
+    let reader = visceral.reader.open(visceral.page_text_cases.differences(), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert std.bytes.eq(page.decoded.bytes, b"BT /F 12 Tf 20 100 Td (AB) Tj ET")
+        assert page.decoded.sources[0].end == 32
+        let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+        std.test.assert_eq("valid Type 1 encoding: $error", error, .None)
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("Differences select BA", out.text.scalars, [66, 65])
+        assert out.codes == [65, 66] && out.text.records.len() == 2
+        for i in 0u64..2 {
+            let r = out.text.records[i]
+            assert r.outcome == .Mapped && r.piece.source == .{ start: 22, end: 26 }
+            assert r.piece.font == 1 && r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}
+
+priv fn read(fields: str, target: str, codes: str = "41") -> Result<visceral.page_text.Output, visceral.page_text.Error>
+        fails { visceral.reader.Error } {
+    let source = "BT /F 9 Tf <$codes> Tj ET"
+    let file = visceral.page_text_cases.metadata(fields, target, source)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert std.bytes.eq(page.decoded.bytes, source)
+    move page.extraction
+}
+
+test "Type 1 Differences reset in any order and match complete decoded glyph names" {
+    let runs = "[128/Adieresis/Aring 39/quotesingle 96/grave 2/f#69/fl/ff/ffi/ffl 255/Euro 0/minus]"
+    let codes = "276080810203040506ff00"
+    let expected = [39u32, 96, 196, 197, 0xfb01, 0xfb02, 0xfb00, 0xfb03, 0xfb04, 8364, 8722]
+    let indirect = read("Encoding 6 0 R", "<</Differences$runs>>", codes)?
+    assert indirect is .Ok(out) && out.text.scalars == expected
+    let .Ok(out) = read("Encoding<</Differences 6 0 R>>", runs, codes)? else { assert false; return }
+    assert out.text.scalars == expected && out.text.records.len() == 11
+    let .Differences(.Standard, mask) = out.fonts[0].mapping else { assert false; return }
+    for code in out.codes { assert mask.contains(code) }
+    assert !mask.contains(1) && !mask.contains(127) && !mask.contains(254)
+}
+
+test "Type 1 Differences leave only established base meanings for untouched codes" {
+    let diff = "/Differences[65/B 160/space 173/hyphen]"
+    let codes = "41276080a0ad"
+    let .Ok(latin) = read("Encoding<<$diff>>", "null", codes)? else { assert false; return }
+    assert latin.text.scalars == [66u32, 0x2019, 0x2018, 32, 45]
+    assert latin.text.records[3].outcome == .Unmapped
+    let win = read("Encoding<</BaseEncoding 6 0 R$diff>>", "/WinAnsiEncoding", codes)?
+    assert win is .Ok(w) && w.text.scalars == [66u32, 39, 96, 8364, 32, 45]
+    let mac = read("Encoding<</BaseEncoding/MacRomanEncoding$diff>>", "", "4180cade")?
+    assert mac is .Ok(m) && m.text.scalars == [66u32, 196, 160, 0xfb01]
+    let explicit = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/B]>>"
+    assert read(explicit, "null", "a0ad")? is .Ok(v) && v.text.scalars == [160u32, 173]
+    for base in [" null", " 6 0 R"] {
+        assert read("Encoding<</BaseEncoding$base$diff>>", "null", "27")? is .Ok(t) && t.text.scalars == [0x2019u32]
+    }
+}
+
+test "Type 1 Differences shadow base even on unsupported overrides and count every miss" {
+    let invalid = read("Encoding<</Differences[65/#FF#FE]>>", "null")?
+    assert invalid is .Ok(o) && o.text.scalars.is_empty() && o.text.records[0].outcome == .Unmapped
+    let diff = "/Differences[65/B/.notdef/uni0043/A.alt/nonexistent 70/fi]"
+    for extra in ["", "/BaseEncoding/WinAnsiEncoding", "/BaseEncoding/MacExpertEncoding"] {
+        let .Ok(out) = read("Encoding<<$extra$diff>>", "null", "41424344454647")? else { assert false; return }
+        let unresolved = extra == "/BaseEncoding/MacExpertEncoding"
+        let expected: Vec<u32> = if unresolved { [66, 0xfb01] } else { [66, 0xfb01, 71] }
+        assert out.text.scalars == expected && out.text.records.len() == 7
+        for i in 1u64..5 {
+            let r = out.text.records[i]
+            assert r.outcome == .Unmapped && r.scalars == .{ start: 1, end: 1 }
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 })
+        }
+        assert out.text.records[6].outcome == (if unresolved { visceral.extraction.Outcome.MissingMap } else { .Mapped })
+    }
+}
+
+test "Type 1 Differences do not infer an embedded or symbolic built in encoding" {
+    let enc = "/Encoding<</Differences[65/B]>>"
+    let desc = "/FontDescriptor<</Type/FontDescriptor/FontName/Custom/Flags"
+    for fields in ["Custom", "Symbol", "Custom$desc 4>>", "Custom$desc 32/FontFile 6 0 R>>",
+                   "Custom$desc 32/FontFile3 6 0 R>>"] {
+        let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$fields$enc>>"
+        let reader = visceral.reader.open(visceral.page_text_cases.build(font, b"BT /F 9 Tf (AB) Tj ET", b""), .{})?
+        let page = visceral.page_text.extract(reader, 0, .{})?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars == [66u32] && out.text.records[1].outcome == .MissingMap
+        assert out.fonts[0].mapping is .Differences(.Unresolved, _)
+    }
+    let metadata = "FontDescriptor<</Type/FontDescriptor/FontName/Helvetica/Flags 32/FontFile 6 0 R>>"
+    let explicit = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/B]>>"
+    assert read("$metadata$explicit", "null", "4180")? is .Ok(t) && t.text.scalars == [66u32, 8364]
+}
+
+test "Type 1 Differences reject invalid runs and malformed metadata atomically" {
+    for bad in ["[]", "42", "/A", "[/A]", "[65]", "[1 65/A]", "[65/A 1]", "[256/B]", "[-1/B]",
+                "[65.0/B]", "[255/B/A]", "[65/A 65/B]", "[65/A/B 66/C]", "[65/.notdef 65/A]",
+                "[1(A)]", "[1 null]", "[1[/A]]", "[65 7 0 R]"] {
+        let result = read("Encoding<</Differences $bad>>", "null")?
+        std.test.assert_eq("invalid $bad", result is .Err(.Encoding(1, .Differences)), true)
+    }
+    let name = "X"
+    for _ in 0u64..126 { name.push("x") }
+    assert read("Encoding<</Differences[65/$name]>>", "null")? is .Ok(out) && out.text.records[0].outcome == .Unmapped
+    assert read("Encoding<</Differences[65/${name}x]>>", "null")? is .Err(.Encoding(1, .Differences))
+    assert read("Encoding<</Type/Page/Differences[65/B]>>", "null")? is .Err(.Metadata(1))
+    assert read("Encoding<</BaseEncoding/StandardEncoding/Differences[65/B]>>", "null")? is .Err(.Encoding(1, .Encoding))
+    assert read("Encoding<</BaseEncoding 42/Differences[65/B]>>", "null")? is .Err(.Metadata(1))
+    let desc = "Encoding<</Differences[65/B]>>/FontDescriptor<</Type/FontDescriptor/FontName"
+    assert read("$desc/Other/Flags 32>>", "null")? is .Err(.Metadata(1))
+    assert read("$desc/Helvetica/Flags -1>>", "null")? is .Err(.Metadata(1))
+    let font = "/F<</Type/Font/Subtype/TrueType/BaseFont/Courier/Encoding<</Differences[65/B]>>>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, b"BT /F 9 Tf (A) Tj ET", b""), .{})?
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Encoding(1, .Differences))
+}
+
+test "Type 1 Differences preserve reference errors and null semantics" {
+    for key in ["/Differences", "/BaseEncoding"] {
+        let prefix = if key == "/Differences" { "/BaseEncoding/WinAnsiEncoding" } else { "/Differences[65/B]" }
+        let fields = "Encoding<<$prefix$key"
+        assert read("$fields 6 1 R>>", "null")? is .Err(.Font(1, .Undefined(.Stale)))
+        assert read("$fields 6 0 R>>", "6 0 R")? is .Err(.Font(1, .Load(.Cycle)))
+        assert read("$fields 90 0 R>>", "null")? is .Err(.Font(1, .Undefined(_)))
+        assert read("$fields 5 0 R>>", "null")? is .Err(.Metadata(1))
+    }
+    let base = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences"
+    for value in ["null", "6 0 R"] {
+        assert read("$base $value>>", "null")? is .Ok(out) && out.fonts[0].mapping == .WinAnsi
+    }
+}
+
+test "Type 1 Differences never fill ToUnicode gaps or hide a broken map" {
+    let source = b"BT/F 9 Tf<414280>Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <00><7f> endcodespacerange 1 beginbfchar <41><0058> endbfchar endcmap"
+    for changes in ["[65/B/A 128/Euro]", "90 0 R"] {
+        let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding<</Differences $changes>>/ToUnicode 6 0 R>>"
+        let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, cmap), .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [88u32]
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .OutsideCodespace
+        let broken = visceral.reader.open(visceral.page_text_cases.build(font, source, b"bad"), .{})?
+        assert visceral.page_text.extract(broken, 0, .{})?.extraction is .Err(.Font(1, .CMap(_)))
+    }
+}
+
+test "Type 1 Differences reuse a selected font across aliases saves and repeated forms" {
+    let page = "/F 9 Tf /X Do /X Do BT(A)Tj ET"
+    let form = "/F 8 Tf q /G 9 Tf BT(A)Tj ET Q BT(A)Tj /Alias 9 Tf (A)Tj ET"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding<</Differences[65"
+    let options = visceral.invocations.Options {
+        fields: "/Resources<</Font<</F 8 0 R/Alias 8 0 R/G$font/C]>>>>>>>>",
+        extra: "$font/B]>>>>",
+    }
+    let file = visceral.invocations.build(page, form, b"", options)
+    let reader = visceral.reader.open(move file, .{})?
+    let exact = visceral.page_text.Limits { fonts: .{ fonts: 3 }, scalars: 7,
+        runs: .{ source: page.len() + 2 * form.len(), bytes: 7, pieces: 7, bindings: 4 } }
+    for tagged in [false, true] {
+        let result = if tagged { visceral.page_text.extract_tagged(reader, 0, exact)? }
+                     else { visceral.page_text.extract(reader, 0, exact)? }
+        let .Ok(out) = result.extraction else { assert false; return }
+        assert out.text.scalars == [67u32, 66, 66, 67, 66, 66, 65] && std.bytes.eq(out.codes, "AAAAAAA")
+        assert out.fonts.len() == 3 && out.fonts[1].info.identity.owner.object == 8
+        let ids = [3u64, 2, 2, 3, 2, 2, 1]
+        let offsets = [20u64, 33, 51]
+        for i in 0u64..7 {
+            let r = out.text.records[i]
+            let start = if i == 6 { 22u64 } else { page.len() + (i / 3) * form.len() + offsets[i % 3] }
+            assert r.piece.font == ids[i] && r.piece.source == .{ start, end: start + 3 }
+        }
+    }
+    let short = exact.clone()
+    short.runs.bindings = 3
+    assert visceral.page_text.extract(reader, 0, short)?.extraction is .Err(.Runs(e)) && e.reason == .BindingLimit
+    short = exact.clone()
+    short.fonts.fonts = 2
+    assert visceral.page_text.extract(reader, 0, short)?.extraction is .Err(.Font(_, .FontLimit))
+    short = exact.clone()
+    short.scalars = 6
+    assert visceral.page_text.extract_tagged(reader, 0, short)?.extraction is .Err(.Extraction(e))
+        && e.reason == .ScalarLimit && e.at == 6
+}
+
+test "Type 1 Differences bound all 256 slots and the indirect array reader" {
+    let array = "["
+    for i in 0u64..256 { array.push("$i/A ") }
+    let fields = "Encoding<</Differences 6 0 R>>"
+    let file = visceral.page_text_cases.metadata(fields, "$array]", b"BT/F 9 Tf<003f407f80bfc0ff>Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.page_text.Limits {}
+    limits.fonts.load.nodes = 512
+    assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Err(.Font(1, .Load(.Object(.NodesFull))))
+    limits.fonts.load.nodes = 513
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65u32, 65, 65, 65, 65, 65, 65, 65]
+    let .Differences(_, mask) = out.fonts[0].mapping else { assert false; return }
+    for i in 0u64..256 { assert mask.contains(i.to_u8()) }
+    assert read(fields, "$array/B]")? is .Err(.Encoding(1, .Differences))
+}
+
+test "Type 1 Differences preserve tagged replacements and original reversed code spans" {
+    let source = "/F 9 Tf /ReversedChars BMC BT(AB)Tj ET EMC /Span<</ActualText(X)>>BDC BT(AB)Tj ET EMC"
+    let file = visceral.page_text_cases.metadata("Encoding<</Differences[65/B/fi]>>", "null", source)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ scalars: 3 })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [0xfb01u32, 66, 88] && std.bytes.eq(out.codes, "ABAB")
+    assert out.text.records[0].piece.item == .Code(.{ start: 1, end: 2 })
+    assert out.text.records[1].piece.item == .Code(.{ start: 0, end: 1 })
+    assert out.replacements[0].records == .{ start: 2, end: 4 }
+    assert out.text.records[2].outcome == .Covered && out.text.records[3].outcome == .Covered
+}
