@@ -161,7 +161,7 @@ function inspectedText(words, length) {
   if (cursor !== count) throw Error("Incomplete page text.");
   let value = "";
   for (let i = 0; i < count; i += 4096) value += String.fromCodePoint(...scalars.subarray(i, i + 4096));
-  // Prioritize replacements, then restore execution order across form returns.
+  // Prioritize replacements, then restore execution order across excluded clips and form returns.
   const links = ordinary.slice(0, 128 - marked.length).concat(marked).sort((a, b) => a.order - b.order);
   return { value, count, missed, replacements, links, groups };
 }

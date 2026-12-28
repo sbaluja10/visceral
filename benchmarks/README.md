@@ -89,6 +89,11 @@ wrapper, decoded catalog tree and nested reference. Throughput counts all 111
 physical bytes once. The `hello-packed` document workload adds xref discovery,
 Flate decoding, page traversal and content operations.
 
+[`bench_marked_clipping`](features/marked_clipping.blood) extracts a page with
+two rendering modes under `ReversedChars`. It checks `ABDC`, the original code
+order and source links. Throughput counts 68 decoded stream bytes. Opening the
+reader is outside the loop.
+
 [`bench_reversed_chars`](features/reversed.blood) copies and opens a complete
 file and checks the tagged result for mixed `Tj` and `TJ` strings, a two-scalar
 mapping and a trailing unmarked string. Throughput counts the encoded file once.

@@ -1070,6 +1070,80 @@ class PlaygroundTests(unittest.TestCase):
         expect(links.last).to_contain_text("ActualText · Decoded")
         expect(links.last).to_contain_text("scalars [132, 133)")
 
+    def test_marked_clipping_keeps_excluded_text_and_links_in_output_order(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "marked-clipping").encode("ascii")
+
+        def inspect(source):
+            objects = identity_objects(source, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+
+        inspect(stream)
+        expect(self.get("#pageTextValue")).to_have_text("ABDC")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [35, 39) → scalars [0, 2)",
+            "WinAnsi · Decoded [54, 58) → scalars [2, 4)",
+        ])
+        actual = stream.replace(b"/ReversedChars BMC", b"/Span <</ActualText(X)>> BDC")
+        inspect(actual)
+        expect(self.get("#pageTextValue")).to_have_text("ABX")
+        self.page.click("#pageTextSummary")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [45, 49) → scalars [0, 2)",
+            "ActualText · Decoded [19, 22) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [64, 68) → scalars [3, 3)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 19")
+        inspect(actual.replace(b"7 Tr", b"(EF) Tj 7 Tr"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+
+    def test_marked_clipping_links_follow_form_return_and_clear_on_disjoint_coverage(self):
+        self.page.click('[data-view="explore"]')
+
+        def inspect(source, body):
+            self.open_for_inspection(classic_pdf([
+                b"<</Type/Catalog/Pages 2 0 R>>",
+                b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources"
+                b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+                b"/XObject<</X 5 0 R/I 6 0 R>>>>>>",
+                b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+                payload(source),
+                payload(body, b"/Subtype/Form/BBox[0 0 1 1]"),
+                payload(b"x", b"/Subtype/Image/Width 1/Height 1/ImageMask true"),
+            ]))
+
+        for target in (b"/I", b"/X"):
+            inspect(b"/F 9 Tf /ReversedChars BMC 7 Tr BT(AB)Tj ET " + target + b" Do EMC", b"")
+            expect(self.get("#pageTextValue")).to_have_text("AB")
+
+        begin = b"/F 9 Tf /Span<</ActualText(X)>>BDC "
+        inspect(begin + b"7 Tr BT(AB)Tj ET 0 Tr /X Do BT(EF)Tj ET EMC", b"BT(CD)Tj ET")
+        expect(self.get("#pageTextValue")).to_have_text("ABX")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [42, 46) → scalars [0, 2)",
+            "ActualText · Decoded [26, 29) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [80, 84) → scalars [3, 3)",
+            "Covered by ActualText · Decoded [65, 69) → scalars [3, 3)",
+        ])
+        for index, byte in enumerate((42, 26, 80, 65)):
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {byte}")
+
+        inspect(begin + b"BT(AB)Tj ET /X Do BT(EF)Tj ET EMC", b"7 Tr BT(CD)Tj ET")
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+        expect(self.get("#pageSources button").last).to_contain_text("Form 5 0 R · Decoded [68, 84)")
+
     def test_reversed_chars_links_each_string_in_content_order(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

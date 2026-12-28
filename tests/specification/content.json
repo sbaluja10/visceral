@@ -93,6 +93,16 @@
     ]
   },
   {
+    "id": "marked-clipping",
+    "clause": "14.6.3",
+    "stream": "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC",
+    "expect": [
+      ["BMC", ["/ReversedChars"]], ["BT", []], ["Tf", ["/F", 9]], ["Tr", [7]],
+      ["Tj", [{"bytes": "4142"}]], ["ET", []], ["Tr", [0]], ["BT", []],
+      ["Tj", [{"bytes": "4344"}]], ["ET", []], ["EMC", []]
+    ]
+  },
+  {
     "id": "reversed-chars",
     "clause": "14.8.2.3.3",
     "stream": "BT /F 9 Tf /ReversedChars BMC <00210022> Tj [<00230021> -8 <> <00220023>] TJ EMC <00210022> Tj ET",

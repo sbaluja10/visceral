@@ -230,7 +230,9 @@ Uncheck it, replace the file or return to the sample to restore strict mode.
 **Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
 Blood applies inline `ActualText` once per span and reads explicitly encoded
 Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverses
-codes within each string and preserves the order of strings and replacements.
+codes within each member string and preserves the order of strings and replacements.
+In a mixed sequence, clipping-only text keeps its own links and ordinary mapping.
+A replacement that would need disjoint record ranges makes Unicode unavailable.
 Form XObjects run in invocation order. Each **Form** source links the decoded
 bytes of that call to its encoded stream, including repeated calls. The token
 preview covers the original page contents only. Images contribute no text.
