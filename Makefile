@@ -6,6 +6,7 @@ FUZZ_CASES ?= 1000
 .PHONY: playground test-playground test-performance bench-wasm
 
 test: test-review-gate test-classifiers test-performance
+	$(PYTHON) -m unittest benchmarks.documents.test_adapter
 	blood --frozen check
 	blood --frozen lint
 	blood --frozen test --skip-tag verification --skip-tag assurance
@@ -37,6 +38,7 @@ check-standard:
 reference: reference-examples check-standard bench-reference
 
 reference-examples:
+	$(PYTHON) -m unittest benchmarks.documents.test_workloads
 	$(PYTHON) tests/differential/reference.py
 	$(PYTHON) tests/differential/page_tree.py
 
@@ -64,13 +66,17 @@ test-playground: playground
 	$(PYTHON) playground/test_browser.py
 
 BASE ?= HEAD
-.PHONY: compare bench-reference
+.PHONY: compare bench-reference bench-documents-smoke
 
 compare:
 	$(PYTHON) benchmarks/compare.py "$(BASE)"
 
 bench-reference:
 	$(PYTHON) -m benchmarks.reference
+
+bench-documents-smoke:
+	$(PYTHON) -m unittest benchmarks.documents.test_engines
+	$(PYTHON) -m benchmarks.documents --require mupdf pdfium > .benchmarks/documents-smoke.json
 
 .PHONY: boundary-demo
 boundary-demo:
