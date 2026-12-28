@@ -61,10 +61,18 @@ A non-null `/Encrypt` fails with `UnsupportedEncrypted`, a non-null `/XRefStm` w
 
 For PDF 1.5 through 1.7 the [stream loader](../src/document_stream.blood) accepts an
 indirect `/Type /XRef` object at the exact `startxref` offset. Each such section must
-index its own header with the same number, generation and byte address. Other live
-objects precede that header. The stream itself cannot serve as the catalog.
-`trailer_end` still points just after the dictionary. Check `endstream`, `endobj`
-and the matching footer separately, including in every older revision.
+index its own header with the same number, generation and byte address. The stream
+itself cannot serve as the catalog. `trailer_end` still points just after the
+dictionary. The loader checks `endstream`, `endobj` and the matching footer
+separately, including in every older revision.
+
+Ordinary objects can precede or follow the stream (§7.5.8.1). For the latter,
+walk from the closing `endobj` to the footer in physical order. Each object must
+start at an indexed address and consume one complete wrapper. Use the
+[indexed loader](indexed-objects.md) with the same node and decoded dictionary
+byte limits and one hop. This requires direct lengths for these intervening
+streams. An indirect length returns `UnsupportedStream`. This extra check keeps
+a stale footer, unindexed object or header inside the payload from being skipped.
 
 - Require direct `/Length`, `/Type`, `/Size`, `/W`, optional `/Index` and optional
   `/Prev`. Keep `/Root` indirect. Use the [filter reader](specification.md#filter-chains)
@@ -101,6 +109,11 @@ page 3 and the original 44 content bytes. The [whole-file workload](../benchmark
 also walks the page tree and checks all five instructions. The in-memory updates,
 [generated files](../tests/fuzz/document_stream_tests.blood) and focused benchmark
 are original synthetic examples under the same redistribution terms.
+
+A second in-memory layout puts the raw rows at [90, 125) in a 588-byte file.
+Object 6 begins at 15, the dictionary ends at 82 and objects 1–5 follow at
+143, 192, 249, 378 and 475. Both readers recover the original page. The Blood
+test also appends a revision inheriting the forward catalog.
 
 ## Three revisions
 

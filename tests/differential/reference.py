@@ -372,6 +372,20 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual([p.indirect_reference.idnum for p in reader.pages], [3])
         self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
 
+    def test_xref_stream_before_catalog(self):
+        # ISO 32000-1 §7.5.8.1 allows ordinary objects after endobj.
+        hello = (PDFS / "hello.pdf").read_bytes()
+        pdf = (hello[:15] + b"6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 2] /Length 35 >>\nstream\n"
+               + bytes.fromhex("000000ffff 01008f0000 0100c00000 0100f90000 01017a0000 0101db0000 01000f0000")
+               + b"\nendstream\nendobj\n" + hello[15:441] + b"startxref\n15\n%%EOF\n")
+        self.assertEqual(len(pdf), 588)
+        self.assertEqual(pdf[80:82], b">>")
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 15)
+        self.assertEqual(reader.xref, {0: {1: 143, 2: 192, 3: 249, 4: 378, 5: 475, 6: 15}})
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 1)
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+
     def test_classic_sections(self):
         # §7.5.4–5. Offsets count original bytes, even in the compressed file.
         for name, offset, dictionary in [("hello.pdf", 441, 578), ("hello-flate.pdf", 470, 607)]:

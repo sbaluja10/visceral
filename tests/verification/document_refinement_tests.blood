@@ -134,7 +134,7 @@ test "refinement document" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 201
+            assert states == 1 && edges == 297
             std.sys.Stdio.eprintln("REFINEMENT document states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
 

@@ -30,7 +30,7 @@ GRAPHS = {
     "literal": (4730, 9005),
     "numbers": (9447, 18777),
     "xref": (361, 720),
-    "document": (202, 402),
+    "document": (298, 594),
     "names": (14916, 28958),
     "hex-strings": (11369, 22680),
     "operators": (1176, 2184),
@@ -66,7 +66,7 @@ REFINEMENTS = {
     "indexed-streams": (1, 160),
     "instructions": (170, 1178),
     "xref": (1, 360),
-    "document": (1, 201),
+    "document": (1, 297),
     "tj-arrays": (1, 936),
     "graphics": (830, 5668),
 }

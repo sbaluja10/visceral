@@ -8,7 +8,6 @@ priv fn stream_frame(input: [u8], mut at: u64, nodes: [visceral.objects.Node], b
     if !std.bytes.eq(bytes[name.start..name.end], b"XRef") { fail .Malformed }
     let .Some(word) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
     if !std.bytes.eq(input[word.start..at], b"stream") { fail .Malformed }
-    if input[7] < '5' { fail .UnsupportedStream }
     if value(nodes, bytes, b"XRefStm") != .Null { fail .UnsupportedHybrid }
     if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
     if value(nodes, bytes, b"F") != .Null || value(nodes, bytes, b"FFilter") != .Null ||
@@ -19,18 +18,38 @@ priv fn stream_frame(input: [u8], mut at: u64, nodes: [visceral.objects.Node], b
     at = span.next
     let .Some(close) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
     if !std.bytes.eq(input[close.start..at], b"endobj") { fail .Malformed }
-    if length == 0 { fail .UnsupportedStream }
+    if input[7] < '5' || length == 0 { fail .UnsupportedStream }
     span
+}
+
+// §7.5.8.1 permits objects after the xref stream. Require the exact
+// indexed sequence, in physical order, up to this revision's footer.
+// A single-entry lookup cannot follow an indirect length into another
+// revision. Fail explicitly when the extent needs such a lookup.
+priv fn following_objects(input: [u8], mut at: u64, mut pending: Map<u64, visceral.resolver.Reference>,
+                          limits: Limits) fails { Error } {
+    let bounds = visceral.resolver.LoadLimits { nodes: limits.nodes, bytes: limits.bytes, hops: 1 }
+    while pending.len() != 0 {
+        let look = at
+        let .Some(token) = visceral.lexer.next_boundary(input, mut look) else { fail .Identity }
+        let offset = token.start
+        let .Some(id) = pending.remove(offset) else { fail .Identity }
+        let entry = visceral.resolver.Entry { id, location: .InUse { offset } }
+        match try visceral.resolver.load(input, entry, id, bounds) {
+            .Ok(.Found { end, .. }) => at = end,
+            .Err(.Resolve(.Identity)) => fail .Identity,
+            .Err(.Object(.NodesFull)) | .Err(.Object(.OutputTooSmall)) |
+            .Err(.Object(.DepthLimit)) | .Err(.Object(.EntryLimit)) => fail .Limit,
+            .Err(.HopLimit) => fail .UnsupportedStream,
+            _ => fail .Malformed,
+        }
+    }
 }
 
 priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
                     nodes: [visceral.objects.Node], bytes: [u8], mut remaining: Limits)
         -> Vec<visceral.xref.Entry> fails { Error } {
     let span = stream_frame(input, mut at, nodes, bytes)?
-    if pending.footer.is_some() {
-        let next = at
-        if visceral.lexer.next_boundary(input, mut next).is_some() { fail .Malformed }
-    }
     if span.length() > remaining.encoded { fail .Limit }
     remaining.encoded = remaining.encoded - span.length()
     let .Ok(width) = try visceral.xref_streams.row_width(nodes, bytes, 0) else { fail .Trailer }
@@ -61,6 +80,7 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
     // Reuse the same revision merger for both representations. A stream
     // must index itself. The merger checks that header against the row.
     let entries = Vec.with_capacity<visceral.xref.Entry>(parsed.count)
+    let following = Map.new<u64, visceral.resolver.Reference>()
     let found = false
     for i in 0u64..parsed.count {
         let row = rows[i]
@@ -69,7 +89,10 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
         match row.location {
             .Free { next, generation } => entries.push(.{ source, object, generation, target: .Free { next } }),
             .InUse { offset, generation } => {
-                if offset > pending.offset { fail .Identity }
+                if offset > pending.offset {
+                    if offset < at || offset >= input.len() || following.contains(offset) { fail .Identity }
+                    following.insert(offset, .{ object, generation })
+                }
                 if offset == pending.offset { found = true }
                 entries.push(.{ source, object, generation, target: .InUse { offset } })
             },
@@ -77,5 +100,10 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
         }
     }
     if !found { fail .Identity }
+    following_objects(input, mut at, mut following, remaining)?
+    if pending.footer.is_some() {
+        let next = at
+        if visceral.lexer.next_boundary(input, mut next).is_some() { fail .Malformed }
+    }
     entries
 }

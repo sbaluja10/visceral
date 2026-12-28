@@ -12,6 +12,7 @@ pub enum WireBudget { Exact, ShortRows, ShortInput, ShortOutput }
 @derive(Copy, Eq, Hash, Show)
 pub struct StreamRequest {
     pub minor: u8 = 5,
+    pub after: bool = false,
     pub own: SelfRow = .Exact,
     pub stale: bool = false,
     pub budget: WireBudget = .Exact,
@@ -22,7 +23,9 @@ priv fn stream_requests(mut out: Vec<DocAction>) {
         for own in [SelfRow.Exact, SelfRow.OtherOffset, SelfRow.OtherGeneration, SelfRow.Free] {
             for stale in [false, true] {
                 for budget in [WireBudget.Exact, WireBudget.ShortRows, WireBudget.ShortInput, WireBudget.ShortOutput] {
-                    out.push(.Stream(.{ minor, own, stale, budget }))
+                    for after in [false, true] {
+                        out.push(.Stream(.{ minor, own, stale, budget, after }))
+                    }
                 }
             }
         }

@@ -47,6 +47,7 @@ test "document stream direct fields, sparse coverage and complete wrapper" {
     let fields = "/Type/XRef/Size 3/Root 1 0 R/W[1 1 2]"
     let base = "$fields/Length 12"
     let rows = initial_rows()
+    document_error(b"%PDF-1.4\n3 0 obj\n<</Type/XRef/Length 1>>\nstream\rX\nendstream\nendobj\nstartxref\n9\n%%EOF", .Malformed)
     let reader = visceral.objects.Bare {}
     let file = stream_file("$base/Index[0 1 1 2]", rows, "endobj % comment")
     let doc = visceral.document.load(file, reader, .{ entries: 3, decoded: 12, encoded: 12, header_bytes: 8 })?
@@ -71,7 +72,8 @@ test "document stream direct fields, sparse coverage and complete wrapper" {
                   "/Filter/FlateDecode/DecodeParms<</Predictor 1 0 R>>"] {
         document_error(stream_file("$base$extra", rows, "endobj"), .Malformed)
     }
-    for extra in ["/F 1 0 R", "/FFilter/FlateDecode", "/Filter/Crypt", "/Filter/LZWDecode"] {
+    for extra in ["/F 1 0 R", "/FFilter/FlateDecode", "/Filter/Crypt", "/Filter/LZWDecode",
+                  "/Filter[/ASCII85Decode /FlateDecode]", "/Filter/FlateDecode/DecodeParms<</Predictor 2>>"] {
         document_error(stream_file("$base$extra", rows, "endobj"), .UnsupportedStream)
     }
     document_error(stream_file("$base/Encrypt 1 0 R", rows, "endobj"), .UnsupportedEncrypted)
@@ -183,4 +185,77 @@ test "document stream revisions enforce history, aggregate limits and no fallbac
     let mixed = stream_file(base, initial_rows(), "endobj")
     append_table(mut mixed, "0 1\n0000000000 65535 f \n", "/Size 3/Root 1 0 R/Prev 29")
     document_error(mixed, .UnsupportedHybrid)
+}
+
+test "document review classic Prev to an unrelated dictionary is malformed" {
+    document_error(small_file("/Size 2/Root 1 0 R/Prev 9"), .Malformed)
+    let broken = std.bytes.Bytes.into_vec(small_file("/Size 2/Root 1 0 R/Prev 9"))
+    broken[19] = '/'
+    document_error(broken, .Trailer)
+}
+
+priv fn forward_greeting(hello: [u8]) -> std.bytes.Bytes {
+    let file = std.bytes.Bytes.new()
+    file.push_bytes(hello[..15])
+    file.push_str("6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 2] /Length 35 >>\nstream\n")
+    file.push_bytes([0u8, 0, 0, 255, 255])
+    for address in [143u16, 192, 249, 378, 475, 15] {
+        file.push_byte(1)
+        file.push_u16_be(address)
+        file.push_u16_be(0)
+    }
+    file.push_str("\nendstream\nendobj\n")
+    file.push_bytes(hello[15..441])
+    file.push_str("startxref\n15\n%%EOF\n")
+    file
+}
+
+test "document stream following objects require bounded bodies and direct lengths" {
+    provide { std.sys.Host } {
+        let hello = std.sys.Fs.read("fixtures/synthetic/hello.pdf")?
+        let file = std.bytes.Bytes.into_vec(forward_greeting(hello))
+        // Fourteen nodes fit the xref dictionary, but not the page.
+        assert (try visceral.document.load(file, visceral.objects.Full {}, .{ nodes: 14 })) is .Err(.Limit)
+        let indirect = std.bytes.Bytes.new()
+        indirect.push_bytes(file[..494])
+        indirect.push_str("4 0 R")
+        indirect.push_bytes(file[496..])
+        document_error(indirect, .UnsupportedStream)
+    }
+}
+
+test "document review stream before catalog validates every intervening object" {
+    provide { std.sys.Host } {
+        let hello = std.sys.Fs.read("fixtures/synthetic/hello.pdf")?
+        let file = forward_greeting(hello)
+        assert file.len() == 588
+        let reader = visceral.objects.Full {}
+        let result = try visceral.document.load(file, reader, .{ entries: 7 })
+        if result is .Err(error) { std.sys.Stdio.eprintln("Expected forward catalog at 143, got $error") }
+        let .Ok(doc) = result else { assert false; return }
+        assert doc.trailer_end == 82 && doc.root == .{ object: 1, generation: 0 }
+        assert doc.index.get(1)?.location == .InUse { offset: 143 }
+        assert doc.index.get(6)?.location == .InUse { offset: 15 }
+        let content = visceral.resolver.load(file, doc.index, doc.index.get(5)?.id, .{})?
+        let .Found { value, .. } = content else { assert false; return }
+        let .Some(span) = value.stream else { assert false; return }
+        assert std.bytes.eq(file.view_of()[span.start..span.end], visceral.samples.hello())
+        let raw = std.bytes.Bytes.into_vec(move file)
+        for (i, b) in [(97u64, 90u8), (97, 144), (97, 192), (143, '2'), (188, 'x'), (558, 'x')] {
+            let original = raw[i]
+            raw[i] = b
+            assert (try visceral.document.load(raw, reader, .{})) is .Err(_)
+            raw[i] = original
+        }
+        let stale = forward_greeting(hello)
+        stale.push_str("startxref\n15\n%%EOF\n")
+        document_error(stale, .Malformed)
+
+        let update = forward_greeting(hello)
+        update.push_str("7 0 obj\n<</Type/XRef/Root 1 0 R/Size 8/Index[7 1]/Prev 15/W[0 2 0]/Length 2>>\nstream\n")
+        update.push_u16_be(588)
+        update.push_str("\nendstream\nendobj\nstartxref\n588\n%%EOF\n")
+        let current = visceral.document.load(update, reader, .{ entries: 8, decoded: 37 })?
+        assert current.revisions == 2 && current.index.get(1)?.location == .InUse { offset: 143 }
+    }
 }

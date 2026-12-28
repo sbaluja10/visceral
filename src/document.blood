@@ -29,6 +29,7 @@ pub struct Document {
 priv struct Revision {
     offset: u64,
     end: u64,
+    // End of the last object before a stream revision’s footer.
     stream_end: Option<u64>,
     size: u64,
     root: visceral.resolver.Reference,
@@ -181,7 +182,7 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
             },
             .InUse { offset } => {
                 // Only the stream's own header can occur at startxref.
-                let stop = if offset == section.offset { section.stream_end ?? section.offset } else { section.offset }
+                let stop = if offset >= section.offset { section.stream_end ?? section.offset } else { section.offset }
                 check_address(input[..stop], start, id, offset, window)?
                 .InUse { offset }
             },
@@ -230,9 +231,9 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
             .Ok(p) => p,
             .Err(e) => fail xref_error(e),
         }
-        let older_stream = visceral.xref.row_count(pending).is_none()
-        if older_stream != section.stream_end.is_some() { fail .UnsupportedHybrid }
+        // An indirect dictionary alone is not evidence of a mixed history.
         let older = revision(prefix, move pending, reader, mut nodes, mut bytes, mut remaining)?
+        if older.stream_end.is_some() != section.stream_end.is_some() { fail .UnsupportedHybrid }
         let start = historical_end(prefix, older)?
         merge_rows(input, section, start, older.size, limits.header_bytes, mut history, mut doc.index)?
         section = move older
