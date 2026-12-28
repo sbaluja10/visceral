@@ -1,0 +1,158 @@
+"""Offline tests of the gate. No compiler, downloads or native libraries needed."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from . import inputs
+from .__main__ import make_report, summary
+from .controls import cases, controls
+from .runner import FAILURES, agreements, compare, compare_file, counts, describe, worker
+
+
+class TextGate(unittest.TestCase):
+    def setUp(self):
+        self.text = describe(["abc", ""])
+        self.refs = {"mupdf": self.text, "pdfium": describe(["a b c", ""])}
+        self.blocked = dict(status="extract", pages=2, done=1)
+
+    def test_panel_and_membership(self):
+        self.assertEqual(sha256(inputs.PANEL.read_bytes()).hexdigest(),
+                         "ebbd08912af05171bd48682d076d776fbf486fedfedf0969d23456f648dded94")
+        cases = inputs.panel()
+        self.assertEqual(len(cases), 128)
+        self.assertLessEqual({"d", "Do", "cs", "CS", "sc", "BX", "sh", "blank", "lines",
+                              "compact", "disagree"}, {r["stratum"] for r in cases})
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            row = cases[0]
+            with self.assertRaises(ValueError):
+                inputs.read(path, row)
+            (path / (row["sha256"] + ".pdf")).write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                inputs.read(path, row)
+
+    def test_positive_controls_are_self_contained(self):
+        samples = list(cases())
+        self.assertEqual(len(samples), 12)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 12)
+        for name, data, pages, _ in samples:
+            self.assertTrue(data.startswith(b"%PDF-"), name)
+            self.assertEqual(describe(pages)["status"], "nonempty")
+
+    def test_page_order_is_required_before_tagged_support(self):
+        for result in (self.blocked, describe(["second", "A B"]), describe(["A B", ""])):
+            with patch("tests.text_corpus.controls.worker", return_value=result):
+                rows = controls("base", "head", tagged=False)
+                self.assertTrue(next(r for r in rows if r["name"] == "page-order")["failed"])
+
+    def test_empty_open_is_not_an_open_failure(self):
+        def outcome(data):
+            with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, data)):
+                return worker("worker", b"")
+
+        rejected = outcome(b"open 0 0")
+        empty = outcome(b"empty 0 0")
+        self.assertEqual(compare(rejected, rejected, self.refs), "blocked")
+        self.assertEqual(compare(rejected, empty, self.refs), "wrong_page_count")
+        self.assertIn("wrong_page_count", FAILURES)
+
+    def test_whitespace_page_boundaries_and_blanks(self):
+        result = describe(["a b\nc", ""])
+        self.assertEqual(agreements(result, self.refs), {"mupdf_compact", "pdfium_compact"})
+        self.assertIn("mupdf_lines", agreements(describe(["a\nbc", ""]), self.refs))
+        self.assertFalse(agreements(describe(["ab", "c"]), self.refs))
+        blank = describe([" ", "\r\n"])
+        self.assertEqual(blank["status"], "blank")
+        self.assertFalse(agreements(blank, {"mupdf": blank}))
+
+    def test_gain_cannot_cancel_a_loss(self):
+        rows = [dict(base=a, head=b, **self.refs)
+                for a, b in [(self.text, self.blocked), (self.blocked, self.text)]]
+        self.assertEqual(counts(rows, "base"), counts(rows, "head"))
+        self.assertEqual([compare(r["base"], r["head"], self.refs) for r in rows],
+                         ["lost_document", "new_document"])
+        self.assertIn("lost_document", FAILURES)
+        self.assertEqual(compare(self.text, self.refs["pdfium"], self.refs), "lost_agreement")
+
+    def test_progress_text_changes_and_wrong_success(self):
+        self.assertEqual(compare(self.blocked, dict(self.blocked, done=0), self.refs), "lost_pages")
+        self.assertEqual(compare(dict(self.blocked, done=0), self.blocked, self.refs), "advanced")
+        self.assertEqual(compare(describe(["x", ""]), describe(["y", ""]), self.refs), "changed_text")
+        self.assertEqual(compare(describe(["x", ""]), self.text, self.refs), "better_agreement")
+        self.assertEqual(compare(self.blocked, describe(["", ""]), self.refs), "wrong_blank_status")
+        self.assertEqual(compare(self.blocked, describe(["abc"]), self.refs), "wrong_page_count")
+
+    def test_worker_protocol_and_failures(self):
+        for data in [b"", b"[]", b"[[true]]", b"[[-1]]", b"[[55296]]", b"extract 1 1", b"bad 0 0"]:
+            with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, data)):
+                self.assertEqual(worker("worker", b"")["status"], "protocol_error")
+        with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("worker", 1)):
+            self.assertEqual(worker("worker", b"")["status"], "timeout")
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], -11)):
+            self.assertEqual(worker("worker", b"")["status"], "crash")
+        for failure in ("crash", "timeout", "protocol_error"):
+            self.assertIn(compare(self.blocked, dict(status=failure), self.refs), FAILURES)
+
+    def test_worker_continues_past_errors_without_returning_partial_text(self):
+        output = b'[[65],"decode","extract","mapping",[66],[]]'
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, output)):
+            doc = worker("worker", b"")
+        self.assertEqual((doc["status"], doc["pages"], doc["done"]), ("decode", 6, 3))
+        self.assertNotIn("raw", doc)
+        self.assertEqual([p["status"] for p in doc["page_results"]],
+                         ["nonempty", "decode", "extract", "mapping", "nonempty", "blank"])
+        self.assertEqual(doc["page_results"][4]["raw"], describe(["B"])["raw"])
+        self.assertNotIn('"B"', json.dumps(doc))
+        for data in (b'["bogus"]', b'["open"]', b'[null]', b'[1]', b'["decode",[true]]',
+                     b'[[65],[55296]]', b"decode 4 2"):
+            with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, data)):
+                self.assertEqual(worker("worker", b"")["status"], "protocol_error")
+
+    def test_page_loss_cannot_hide_behind_gain_on_same_document(self):
+        refs = {name: describe(["xyz", "abc", ""]) for name in self.refs}
+        error = {"status": "extract"}
+        old = describe([error, "abc", ""])
+        new = describe(["xyz", error, ""])
+        row = compare_file({"sha256": "c" * 64}, old, new, refs)
+        self.assertEqual([p["change"] for p in row["pages"]], ["new_page", "lost_page", "unchanged"])
+        report = make_report([row], [], "before", "after", False, False)
+        self.assertTrue(report["failed"])
+        self.assertEqual(report["page_totals"]["head"], report["page_totals"]["base"])
+        self.assertEqual(report["page_totals"]["head"]["both_raw"], 1)
+        self.assertEqual(report["page_totals"]["head"]["total"], 3)
+        self.assertEqual(report["totals"]["head"]["nonempty"], 0)
+        self.assertIn("1 (33.3%)", summary(report))
+        self.assertIn("page 2", summary(report))
+        self.assertNotIn("xyz", str(report))
+
+    def test_partial_text_and_reference_changes_are_checked_by_page(self):
+        error = {"status": "mapping"}
+
+        def result(old, new):
+            row = compare_file({}, describe([old, error]), describe([new, error]), self.refs)
+            return row["pages"][0]["change"], make_report([row], [], "a", "b", True, True)["failed"]
+
+        self.assertEqual(result("abc", "a b c"), ("lost_agreement", True))
+        self.assertEqual(result("x", "y"), ("changed_text", True))
+        self.assertEqual(result("x", "abc"), ("better_agreement", False))
+        self.assertEqual(result(error, ""), ("wrong_blank_status", True))
+        self.assertEqual(result(error, "abc"), ("new_page", False))
+
+    def test_reference_denominator_includes_unopened_and_fatal_files(self):
+        rejected = dict(status="open", pages=0, done=0)
+        for new in (rejected, {"status": "timeout"}, describe(["abc"])):
+            row = compare_file({}, rejected, new, self.refs)
+            report = make_report([row], [], "a", "b", False, False)
+            self.assertEqual(report["failed"], new != rejected)
+            self.assertEqual(report["page_totals"]["base"]["unopened"], 2)
+            self.assertEqual(report["page_totals"]["head"]["failed"], 2)
+            self.assertEqual(report["totals"]["head"]["failed"], 1)
+            self.assertEqual(report["totals"]["head"].get("completed_pages", 0), 0)
+            self.assertEqual(len(row["pages"]), 2)
+        with self.assertRaises(ValueError):
+            compare_file({}, rejected, rejected, dict(self.refs, pdfium=describe(["abc"])))

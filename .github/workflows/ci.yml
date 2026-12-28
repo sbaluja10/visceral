@@ -3,56 +3,138 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
+env:
+  BASE: ${{ inputs.base || github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+
 jobs:
-  tests:
-    name: Blood tests
+  unit:
+    name: Unit tests and lint
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 0 # Pinned fast Wasm control and the native comparison base
+          ref: ${{ inputs.candidate || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - &python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
       - uses: ./.github/actions/blood
       - run: make test
+      - run: python -m unittest discover -s tests/ci -p 'test_*.py'
+
+  fuzz:
+    name: Fuzz and exhaustive tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *python
+      - uses: ./.github/actions/blood
       - run: make fuzz
-      - run: python -m pip install --require-hashes --only-binary=":all:" -r benchmarks/requirements-ci.txt
-      - name: Gate release Wasm and compare native benchmarks
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
-        # Keep both reports even when one comparison fails.
-        run: make -k bench-wasm compare PYTHON=python
-      - name: Keep performance measurements
+
+  browser:
+    name: Playground browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - *checkout
+      - *python
+      - uses: ./.github/actions/blood
+      - &browser-deps
+        run: python -m pip install --require-hashes --only-binary=":all:" -r benchmarks/requirements-ci.txt
+      - run: make test-playground PYTHON=python
+
+  wasm:
+    name: Wasm performance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - &history
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.candidate || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - *python
+      - uses: ./.github/actions/blood
+      - *browser-deps
+      - run: make bench-wasm PYTHON=python
+      - name: Keep Wasm measurements
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: performance-report
-          path: |
-            .benchmarks/wasm.json
-            .benchmarks/comparison.json
+          name: wasm-performance
+          path: .benchmarks/wasm.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
+
+  native:
+    name: Native benchmarks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *history
+      - *python
+      - uses: ./.github/actions/blood
+      - run: make bench-smoke
+      - run: make compare PYTHON=python
+      - name: Keep native measurements
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: native-performance
+          path: .benchmarks/comparison.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+  text-corpus:
+    name: Full-document text extraction
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *history
+      - *python
+      - uses: ./.github/actions/blood
+      - run: python -m pip install --require-hashes --only-binary=":all:" -r benchmarks/documents/requirements.txt
+      - run: make text-corpus PYTHON=python
+      - name: Keep text outcomes and digests
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: text-corpus
+          path: .reports/text-corpus.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
 
   examples:
     name: Reference examples
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.12'
+      - *checkout
+      - *python
+      - uses: ./.github/actions/blood
       - run: python -m pip install --require-hashes -r tests/requirements.txt --only-binary=":all:"
       - run: make reference
 
@@ -61,9 +143,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
+      - *checkout
+      - *python
       - uses: ./.github/actions/blood
       - run: make verify
       - name: Keep proof metrics and counterexamples
@@ -74,3 +155,18 @@ jobs:
           path: .reports/verification/
           if-no-files-found: error
           retention-days: 30
+
+  # Keep the check name required by the existing main ruleset. Fail closed on skips too.
+  tests:
+    name: Blood tests
+    if: always()
+    needs: [unit, fuzz, browser, wasm, native, text-corpus, examples, verification]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require every job to pass
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          echo "$JOBS" | jq -e 'length == 8 and all(.[]; .result == "success")'

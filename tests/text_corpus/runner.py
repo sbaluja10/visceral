@@ -1,0 +1,210 @@
+"""Compare individual pages and complete documents on a stable public panel."""
+
+from collections import Counter
+from hashlib import sha256
+from importlib.metadata import version
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+from ..corpus.runner import child_limits
+from . import inputs
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+REFERENCES = ("mupdf", "pdfium")
+MODES = ("raw", "lines", "compact")
+COMPLETE = {"nonempty", "blank"}
+FATAL = {"timeout", "crash", "protocol_error"}
+
+
+def build(source, directory, *, tagged, input_limit=inputs.MAX_PDF):
+    shutil.copytree(source / "src", directory / "src")
+    for name in ("package.blood", "package.lock"):
+        shutil.copy(source / name, directory)
+    code = (HERE / "adapter.blood.in").read_text()
+    limits = ".{ document: .{ allow_compact_object_zero: true } }" if tagged else ".{}"
+    code = code.replace("@INPUT_LIMIT@", str(input_limit))
+    code = code.replace("@LIMITS@", limits).replace("@EXTRACT@", "extract_tagged" if tagged else "extract")
+    (directory / "adapter.blood").write_text(code)
+    subprocess.run(["blood", "--frozen", "build", "visceral.text_corpus.main",
+                    "--release", "-o", "worker"], cwd=directory, check=True,
+                   env={**os.environ, "BLOOD_THREADS": "1"})
+    return directory / "worker"
+
+
+def text_result(pages):
+    def digest(strings):
+        return sha256(json.dumps(strings, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+    compact = ["".join(p.split()) for p in pages]
+    lines = [p.replace("\r", "").replace("\n", "") for p in pages]
+    return dict(status="nonempty" if any(compact) else "blank",
+                raw=digest(pages), lines=digest(lines), compact=digest(compact))
+
+
+def describe(pages):
+    """Keep successful pages after an error, but never hash an incomplete document."""
+    if not pages:
+        raise ValueError("expected at least one page")
+    results = [text_result([p]) if isinstance(p, str) else p for p in pages]
+    failures = [p for p in results if p["status"] not in COMPLETE]
+    document = failures[0] if failures else text_result(pages)
+    return dict(document, pages=len(pages), done=len(pages) - len(failures), page_results=results)
+
+
+def decode_page(row):
+    if isinstance(row, str) and row in {"decode", "extract", "mapping"}:
+        return {"status": row}
+    if not isinstance(row, list) or any(type(c) is not int for c in row):
+        raise ValueError("invalid worker page")
+    return "".join(map(chr, row))
+
+
+def worker(command, data, timeout=5, *, limits=child_limits):
+    try:
+        proc = subprocess.run([command], input=data, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=timeout, preexec_fn=limits)
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout"}
+    if proc.returncode:
+        return {"status": "crash", "exit": proc.returncode}
+    try:
+        if proc.stdout.startswith(b"["):
+            rows = json.loads(proc.stdout)
+            return describe([decode_page(row) for row in rows])
+        if proc.stdout in (b"open 0 0", b"empty 0 0"):
+            return dict(status=proc.stdout.split()[0].decode("ascii"), pages=0, done=0)
+    except (ValueError, OverflowError, RecursionError):
+        pass
+    return {"status": "protocol_error"}
+
+
+def references(data, *, record_unicode_errors=False):
+    import pymupdf
+    import pypdfium2
+
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        mupdf = describe([p.get_text("text", sort=False) for p in doc])
+    strings = []
+    with pypdfium2.PdfDocument(data) as doc:
+        for page in doc:
+            try:
+                text = page.get_textpage()
+                try:
+                    strings.append(text.get_text_bounded(errors="strict"))
+                except UnicodeDecodeError:
+                    if not record_unicode_errors:
+                        raise
+                    strings.append({"status": "unicode_error"})
+                finally:
+                    text.close()
+            finally:
+                page.close()
+    return {"mupdf": mupdf, "pdfium": describe(strings)}
+
+
+def agreements(result, refs):
+    if result["status"] != "nonempty":
+        return set()
+    return {f"{name}_{key}" for name, ref in refs.items() for key in MODES
+            if ref["status"] == "nonempty" and result[key] == ref[key]}
+
+
+def compare(old, new, refs):
+    """A gain on a different file or reference cannot offset a regression."""
+    if old["status"] in FATAL or new["status"] in FATAL:
+        return "worker_failure"
+    # Only an open failure has no page count. A successful empty read reports zero.
+    if new["status"] != "open" and any(new["pages"] != r["pages"] for r in refs.values()):
+        return "wrong_page_count"
+    if new["status"] not in COMPLETE:
+        if old["status"] in COMPLETE:
+            return "lost_document"
+        if (old["pages"] and not new["pages"]) or new["done"] < old["done"]:
+            return "lost_pages"
+        return "advanced" if new["done"] > old["done"] or new["pages"] > old["pages"] else "blocked"
+    return compare_text(old, new, refs, "document")
+
+
+def compare_text(old, new, refs, unit):
+    if new["status"] not in COMPLETE:
+        return "lost_page" if old["status"] in COMPLETE else "blocked"
+    if all(new["status"] != r["status"] for r in refs.values()):
+        return "wrong_blank_status"
+    if old["status"] not in COMPLETE:
+        return "new_" + unit
+    left, right = agreements(old, refs), agreements(new, refs)
+    if left - right:
+        return "lost_agreement"
+    if old["raw"] == new["raw"]:
+        return "unchanged"
+    if right - left:
+        return "better_agreement"
+    return "changed_text"
+
+
+FAILURES = {"worker_failure", "wrong_page_count", "wrong_blank_status", "lost_document",
+            "lost_pages", "lost_page", "lost_agreement", "changed_text"}
+
+
+def compare_file(case, old, new, refs):
+    n = refs["mupdf"]["pages"]
+    if refs["pdfium"]["pages"] != n:
+        raise ValueError("reference page counts disagree")
+
+    def checked(doc):
+        # A truncated output cannot be credited as a shorter complete PDF.
+        if doc["status"] not in FATAL and doc["status"] != "open" and doc["pages"] != n:
+            return dict(status="wrong_page_count", pages=doc["pages"], done=0)
+        return doc
+
+    def page(doc, i):
+        if "page_results" not in doc:
+            return {"status": doc["status"]}
+        return doc["page_results"][i]
+
+    old, new = checked(old), checked(new)
+    pages = []
+    for i in range(n):
+        before, after = page(old, i), page(new, i)
+        targets = {e: page(refs[e], i) for e in REFERENCES}
+        pages.append(dict(page=i + 1, base=before, head=after, **targets,
+                          change=compare_text(before, after, targets, "page")))
+    # Store each digest only once, beside the matching physical page.
+    documents = {k: {key: v for key, v in doc.items() if key != "page_results"}
+                 for k, doc in dict(base=old, head=new, **refs).items()}
+    return dict(case, **documents, change=compare(old, new, refs), pages=pages)
+
+
+def evaluate(directory, before, after):
+    if version("pymupdf") != "1.26.7" or version("pypdfium2") != "5.16.1":
+        raise RuntimeError("install the pinned benchmarks/documents/requirements.txt")
+    rows = []
+    for case in inputs.panel():
+        data = inputs.read(directory, case)
+        refs = references(data)
+        old, new = worker(before, data), worker(after, data)
+        rows.append(compare_file(case, old, new, refs))
+    if sum(len(r["pages"]) for r in rows) != 973:
+        raise ValueError("unexpected public panel page count")
+    return rows
+
+
+def counts(rows, side):
+    result = Counter(total=len(rows), nonempty=0, blank=0, failed=0, unopened=0)
+    for r in rows:
+        item = r[side]
+        result[item["status"] if item["status"] in COMPLETE else "failed"] += 1
+        if item["status"] == "open":
+            result["unopened"] += 1
+        if "done" in item:
+            result["completed_pages"] += item["done"]
+        matches = agreements(item, {e: r[e] for e in REFERENCES})
+        result.update(matches)
+        for mode in MODES:
+            if all(f"{e}_{mode}" in matches for e in REFERENCES):
+                result["both_" + mode] += 1
+    return result
