@@ -1,0 +1,99 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §§8.2, 8.4.3.6 and Table 57. The nonnegative and
+// not-all-zero requirements apply to the array, separately from the phase.
+@derive(Copy, Eq, Hash, Show)
+pub enum DashValue { Zero, Half, Negative, String }
+
+@derive(Eq, Hash, Show)
+pub struct DashCall {
+    pub lengths: Vec<DashValue>, pub phase: DashValue, pub context: Surround, pub extended: bool,
+}
+
+@derive(Eq, Show)
+pub enum DashAction { Read(DashCall), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum DashAnswer { Emit, Unsupported, Operands }
+
+@derive(Eq, Hash)
+pub enum DashState { Ready, Done(DashCall, DashAnswer) }
+
+@derive(Copy)
+pub struct Dashes { pub allow_zero_pattern: bool = false }
+
+priv fn dash_calls(lengths: Vec<DashValue>, mut out: Vec<DashAction>) {
+    let alphabet = [DashValue.Zero, .Half, .Negative, .String]
+    for extended in [false, true] {
+        for context in [Surround.Bare, .Saved, .Text] {
+            for phase in alphabet {
+                out.push(.Read(.{ lengths: lengths.clone(), phase, context, extended }))
+            }
+        }
+    }
+    if lengths.len() == 3 { return }
+    for item in alphabet {
+        let next = lengths.clone()
+        next.push(item)
+        dash_calls(next, mut out)
+    }
+}
+
+priv fn dash_answer(m: Dashes, c: DashCall) -> DashAnswer {
+    if !c.extended { return .Unsupported }
+    if c.phase == .String { return .Operands }
+    let positive = false
+    for length in c.lengths {
+        match length {
+            .Zero => {},
+            .Half => positive = true,
+            .Negative | .String => return .Operands,
+        }
+    }
+    if c.lengths.is_empty() || positive || m.allow_zero_pattern { .Emit } else { .Operands }
+}
+
+impl verify.Model<DashState, DashAction> for Dashes {
+    fn init(_m: Self, mut out: Vec<DashState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: DashState, mut out: Vec<DashAction>) {
+        if s == .Ready { dash_calls([], mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: DashState, a: DashAction) -> Option<DashState> {
+        if a is .Read(c) { return .Some(.Done(c.clone(), dash_answer(m, c))) }
+        .Some(s.clone())
+    }
+    fn check(_m: Self, s: DashState, mut broken: Vec<verify.FailureId>) {
+        let .Done(c, answer) = s else { return }
+        obligation((answer == .Unsupported) == !c.extended, "dash-profile", mut broken)
+        let legal = !c.lengths.contains(.Negative) && !c.lengths.contains(.String) &&
+                    (c.lengths.is_empty() || c.lengths.contains(.Half))
+        obligation((answer == .Emit) == (c.extended && c.phase != .String && legal), "dash-values", mut broken)
+    }
+}
+
+impl verify.Temporal<DashState, DashAction, Goal, Law> for Dashes {
+    fn holds(_m: Self, _p: Goal, s: DashState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+impl verify.Named<DashAction> for Dashes {
+    fn action_name(_m: Self, _a: DashAction) -> str { "read-dash" }
+}
+
+@tag("verification")
+test "model dash patterns" {
+    provide { std.sys.Host } {
+        verify_model<Dashes, DashState, DashAction>("dashes", Dashes {})
+        let sp = verify.spec<Dashes, DashState, DashAction>(Dashes { allow_zero_pattern: true })
+        let bad = sp.try_explore(name: "zero-pattern", deadlock: true, max_states: .Some(50000))
+        witness("zero-pattern", bad.verdict)
+        verify.breaks("zero-pattern", bad.verdict, op: .Some("dash-values"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("zero-pattern")
+            assert steps == [DashAction.Read(.{ lengths: [.Zero], phase: .Zero, context: .Bare, extended: true })]
+        } else { assert false }
+    }
+}

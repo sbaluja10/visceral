@@ -1,0 +1,23 @@
+namespace visceral.instructions
+
+test "colour spaces require exact Extended words and reject atomically" {
+    for word in ["Cs", "cS", "sC", "Sc", "csn", "CSN", "SCn", "scN", "sCn", "ScN", "scnn", "SCNX"] {
+        rejected(State {}, word, at(.Word, 0, word.len()), .Unsupported)
+    }
+    for word in ["cs", "CS", "sc", "SC", "scn", "SCN"] {
+        rejected(State { profile: .TextOnly }, word, at(.Word, 0, word.len()), .Unsupported)
+    }
+    let state = State { font: true, clipping: true, in_text: true }
+    for name in ["RGB", "/#00", "/#", "/R X"] {
+        let pending = State { operands: .One(at(.Name, 0, name.len())), ..state }
+        rejected(pending, "$name cs", at(.Word, name.len() + 1, name.len() + 3), .Operands)
+    }
+    let source = b"/DeviceRGB cs 0 1 2 scn"
+    let _ = step(mut state, source, at(.Name, 0, 10))?
+    rejected(state, source, at(.Word, 9, 13), .InvalidSpan)
+    let _ = step(mut state, source, at(.Word, 11, 13))?
+    assert state.spaces == ColourSpaces { fill: .DeviceRGB }
+    for n in [14u64, 16, 18] { let _ = step(mut state, source, at(.Number, n, n + 1))? }
+    rejected(state, source, at(.Word, 20, 23), .Operands)
+    assert state.in_text && state.clipping && state.font
+}

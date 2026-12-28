@@ -10,6 +10,7 @@
 | 7.2–3, 7.8.2 [Content tokens](#content-tokens) | [Spans, values, errors and EOF](../tests/specification/content_tests.blood) | [Bounded token sequences](../tests/verification/content_model_tests.blood) | [Dispatch through reader handoff](../tests/verification/README.md#content-token-refinement) |
 | 7.8.2, 9.4 [Content pipeline](#content-pipeline) | [Groups and failures](../tests/specification/pipeline_tests.blood), [bounded streams to text instructions](../tests/specification/page_content_tests.blood) | [Numeric operand grouping](../tests/verification/pipeline_model_tests.blood) | [Grouping through EOF or rejection](../tests/verification/README.md#pipeline-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Decoded profiles](#content-pipeline) | [Mixed graphics and text, limits and errors](../tests/specification/extended_pipeline_tests.blood) | [Two profiles, three contexts and up to seven numbers](../tests/verification/profile_model_tests.blood) | [Complete numeric calls in both profiles](../tests/verification/README.md#pipeline-profiles) |
+| 8.4.3.6, 8.4.4 [Line dash patterns](#line-dash-patterns) | [Lengths, phases, resets, scope and bounds](../tests/specification/dash_tests.blood) | [Arrays up to three items, four phases and both profiles](../tests/verification/dash_model_tests.blood) | [2,040 complete calls](../tests/verification/README.md#dash-refinement) |
 | 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
 | 7.3.4.2 Literal strings | [Nested, escaped, binary, CRLF, continued and octal](../tests/specification/literal_tests.blood) | [Literal strings](../tests/verification/README.md#literal-strings) | [Byte and EOF transitions at depths 1–3](../tests/verification/README.md#literal-refinement) |
 | 7.3.4.3 [Hexadecimal strings](#hexadecimal-strings) | [Odd digit, whitespace, binary data, offsets and errors](../tests/specification/hex_string_tests.blood) | [Bodies up to three bytes](../tests/verification/hex_string_tests.blood) | [11,312 calls](../tests/verification/hex_string_refinement_tests.blood) |
@@ -39,6 +40,7 @@
 | 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
 | 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, scope and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
+| 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and errors](../tests/specification/page_fonts_tests.blood) | [Two contexts](../tests/verification/font_model_tests.blood) | [144 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
@@ -192,10 +194,10 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [53 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [60 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
-  Unsupported words such as `d` and `BI` fail explicitly. There is no compatibility handling, text
+  Unsupported words such as `sh` and `BI` fail explicitly. There is no compatibility handling, text
   layout, character mapping, resource lookup, stream concatenation, object or page resolution here.
 
 In the original, redistributable [`pipeline-extended` example](../tests/specification/content.json),
@@ -395,8 +397,9 @@ order, values, separators, byte mutations and output sizes.
 Start a logical content stream with `visceral.instructions.State {}`. Use one state and stable decoded
 byte buffer across a page's ordered Contents fragments. The caller owns the cursor, delimits the
 tokens in order and supplies validated types. Use `Number` for integer and real tokens, `Bytes` for
-literal or hex strings and `TextArray` only for validated `TJ` arrays. Keep the original half-open
-ranges in that buffer. Neither string contents nor font names are decoded here.
+literal or hex strings and `TextArray` for flat arrays of strings and numbers. Keep the original half-open
+ranges in that buffer. The assembler decodes colour names to check the signature. It leaves
+string contents and font names to the caller.
 
 [`identify(word)`](../src/instructions.blood) recognizes exact bytes without context. Pass each token,
 including every operator as a `Word`, to `step(mut state, source, token)`. Each operand returns
@@ -411,11 +414,14 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `cm` | Six numbers | Outside text |
 | `Do` | Name | Outside text, Extended only |
 | `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
+| `d` | [Dash array, numeric phase](#line-dash-patterns) | Either |
 | `ri` | Name | Either |
 | `gs` | Name | Either, invalidates the known font |
 | `g` / `G` | Gray | Either |
 | `rg` / `RG` | Red, green, blue | Either |
 | `k` / `K` | Cyan, magenta, yellow, black | Either |
+| `cs` / `CS` | One name for nonstroking / stroking operations | Either |
+| `sc` / `SC`, `scn` / `SCN` | [Depends on the selected colour space](#colour-spaces) | Either |
 | `BT` / `ET` | None | Outside / inside text |
 | `Tf` | Name, Number | Either, selects a font |
 | `Tc`, `Tw`, `Tz`, `TL`, `Tr`, `Ts` | One number | Either |
@@ -431,8 +437,8 @@ only constrained numeric parameters with the [exact number reader](#numeric-obje
 integer `J` and `j` in 0–2, integer `Tr` in 0–7, nonnegative `w` and `i` in 0–100 inclusive. This
 strict input policy rejects out-of-range values before rendering and sets a local minimum of 1 for
 `M`. Once a text object enters a clipping mode (4–7), it must stay in clipping modes until `ET`
-(§9.3.6). Font selection and the clipping flag persist across text objects. Each `q` saves both
-validation flags and `Q` restores them in reverse order. The local limit is 32 frames.
+(§9.3.6). Font selection, the clipping flag and both colour spaces persist across text objects.
+Each `q` saves these values and `Q` restores them in reverse order. The local limit is 32 frames.
 
 Stop on the first error. A rejected step emits nothing and preserves all pending tokens and state.
 `InvalidSpan` covers empty, reversed or out-of-buffer ranges and overlap with a pending operand.
@@ -442,17 +448,38 @@ context and stack failures. At the end of all fragments require `complete(state)
 succeeds. Pending operands, open text, unfinished paths or unmatched saves fail.
 
 Extended also accepts the [path operators](#path-instructions).
-Every other spelling returns `Unsupported`, including dash arrays (`d`),
+Every other spelling returns `Unsupported`, including
 other colour, inline image, marked-content and compatibility
 operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
 Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
-operators, errors and `Three` through `Six` variants. Only `Five` is never emitted.
+operators, errors and `Three` through `Six` variants. All operand counts through six can be emitted.
 
 The assembler retains only state needed for validation. Consumers apply the emitted values, including
 matrix concatenation for `cm`, replacement for `Tm`, leading for `TD`, word then character spacing for
 `"`, and restoration of their own parameters at `Q`. Resource resolution, drawing and text extraction
 are outside this interface. [Generated cases](../tests/fuzz/graphics_tests.blood) vary number spellings,
 gaps, bad slots, font selection and clipping through the full stack limit.
+
+### Line dash patterns
+
+Section 8.4.3.6 and Table 57 define `array phase d`. In the Extended profile the entire array
+occupies one operand slot. An empty array is valid. Every length in a nonempty array must be
+nonnegative and at least one must be positive. The sign restriction applies to lengths.
+The parser preserves the numeric phase, including fractional, signed and multi-cycle offsets.
+It leaves odd patterns intact and does no cycling, summing or drawing.
+
+The [array reader](#tj-arrays) accepts strings and numbers before the word is known.
+Both operators retain the existing `TextArray` representation. For `Dash`, each `Adjustment`
+holds a length in user space units. The assembler checks the array span again at `d`, so a string,
+negative length or all-zero pattern fails with `Operands` at the word. Malformed arrays and
+numeric overflows within them fail at the opening bracket. A malformed numeric phase fails
+at its own token. Numeric-only arrays need no string scratch. The same arrays may still contain
+negative or all-zero adjustments for `TJ`.
+
+In the original, redistributable [`line-dashes` fragment](../tests/specification/content.json)
+`q [3 0 .5] 1.25 d [] 0 d Q`, the first `Dash` at [16,17) uses the array [2,10) and phase [11,15).
+The second at [23,24) resets to a solid line. The final cursor after `Q` is 26.
+The [reference check](#reference-checks) compares both arrays and phases with pypdf.
 
 ### Named graphics state
 
@@ -516,10 +543,47 @@ operands. The original spellings survive, including signed zero. There is no cla
 
 For `0 .25 1 rg 1 0 .5 .75 K`, `rg` at [8,10) emits three spans [0,1), [2,5), [6,7).
 `K` at [22,23) emits four spans [11,12), [13,14), [15,17), [18,21). Resume at byte 23.
+The assembler remembers DeviceRGB for subsequent `sc` or `scn` and DeviceCMYK for `SC` or `SCN`.
+Each device operator changes only its own channel. The [combined tests](../tests/specification/colour_space_pipeline_tests.blood)
+check all six operators in both scopes from all 25 initial pairs, including restoration by `Q`.
 The caller applies the values and saves or restores them across `q` and `Q`. The assembler
 does not resolve default colour spaces, implement overprint or render the result.
 The original synthetic `device-colours` and `colour-pair` examples, [generated cases](../tests/fuzz/device_colour_tests.blood)
 and benchmark may be redistributed with Visceral. pypdf checks the words and ordered operands.
+
+### Colour spaces
+
+Under §8.6.8 Table 74, `cs` selects the nonstroking space and `CS` selects the stroking space.
+Both start in DeviceGray. The [assembler](../src/colour_spaces.blood) remembers the space category
+needed to check subsequent instructions. A consumer applying an emitted selection must reset the
+corresponding colour to its initial value even on reselection. Consumers maintain their own current
+colour values, resource bindings and saved copies. Visceral performs no painting or colour conversion.
+
+| Selected space | `sc` / `SC` | `scn` / `SCN` |
+| --- | --- | --- |
+| DeviceGray, DeviceRGB, DeviceCMYK | Respectively 1, 3 or 4 numbers in [0,1] | Same |
+| Direct Pattern | Rejected | One pattern name |
+| Resource, unresolved | 1, 3 or 4 numbers | 1–6 numbers, or 0–5 numbers followed by one pattern name |
+
+The device checks compare exact decimals without rounding. Name comparisons use decoded,
+case-sensitive bytes. The local limit is 127 decoded bytes per colour space or pattern name.
+Any other space name denotes a resource. Only the possible operand shapes can be checked without
+the resource dictionary. In particular, a named space may use DeviceN, Indexed, ICCBased or an
+underlying space for an uncoloured pattern (§8.7.3.3). The six-slot limit includes any final name.
+The reader cannot establish resource existence, component counts or ranges for a specific named
+space, default space substitutions, or pattern type and paint type. The decoded pipeline preserves
+the names, numbers and original ranges for subsequent interpretation. Unsupported spellings fail
+at the word. Invalid signatures and overlong colour names fail there with `Operands`. Malformed name
+escapes, insufficient scratch and a seventh operand are earlier syntax failures.
+
+In the original, redistributable `colour-spaces` and `pattern-operands` fragments,
+[pypdf checks](../tests/differential/reference.py) the instructions and decoded operands.
+In the first, `/DeviceR#47B` at [0,12) decodes to DeviceRGB. `cs` at [13,15) selects it.
+`/C#30 CS` selects C0 between `q` and `Q`. The text show at [60,62) retains byte 41 hex.
+The final `0 SC` ends at byte 72, after restoration to DeviceGray. The [Blood tests](../tests/specification/colour_space_pipeline_tests.blood)
+also split that input between two streams in the original synthetic reader fixture.
+[Generated cases](../tests/fuzz/colour_space_tests.blood) vary the operands and restore both channels
+through all 32 frames.
 
 ## Marked content
 
@@ -548,7 +612,7 @@ An error leaves the cursor and state unchanged. Discard scratch contents. Only s
 balanced scopes, text, paths and saved graphics state. Stop at the first error or retry with more storage.
 
 A mark can surround a complete path. During construction or after `W` or `W*`, a well-formed
-`BMC`, named or inline `BDC`, `EMC`, `gs` or device colour fails with `Operator(PathScope)` at the word
+`BMC`, named or inline `BDC`, `EMC`, `gs`, `d`, `Do` or colour instruction fails with `Operator(PathScope)` at the word
 (§8.2 Figure 9 and §14.6.1). This check precedes the depth and underflow checks. The reader reports
 events in source order. It does not determine clipping membership or enforce the restriction on
 `q` and `Q` in marked clipping sequences (§14.6.3). The [tagged page
@@ -886,7 +950,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 54 streams, including one decoded ToUnicode CMap. Fifty-two agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 57 streams, including one decoded ToUnicode CMap. Fifty-five agree with pypdf 6.21.4. Two deliberately record differences.
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

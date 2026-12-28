@@ -1,0 +1,153 @@
+namespace visceral.pipeline
+
+// Table 74. Each device word replaces just one of the 25 current pairs,
+// even inside BT. Q must restore the original pair and clear its slot.
+test "device colours select one channel for generic colour operators" {
+    let families = [visceral.instructions.ColourSpace.DeviceGray, .DeviceRGB, .DeviceCMYK, .Pattern, .Resource]
+    let scratch = [0u8; 12]
+    for fill in families {
+        for stroke in families {
+            for (word, setter, space, is_stroke) in [
+                ("0 g", "0 sc", visceral.instructions.ColourSpace.DeviceGray, false),
+                ("1 G", "1 SCN", .DeviceGray, true),
+                ("0 1 0 rg", "0 1 1 scn", .DeviceRGB, false),
+                ("1 0 1 RG", "1 0 0 SC", .DeviceRGB, true),
+                ("1 0 0 1 k", "0 1 0 1 sc", .DeviceCMYK, false),
+                ("0 1 0 0 K", "1 1 0 0 SCN", .DeviceCMYK, true),
+            ] {
+                for text in [false, true] {
+                    let input = if text { "q BT $word $setter ET Q" } else { "q $word $setter Q" }
+                    let state = visceral.instructions.State { spaces: .{ fill, stroke } }
+                    let before = state
+                    let expected = before.spaces
+                    if is_stroke { expected.stroke = space } else { expected.fill = space }
+                    let cursor = 0u64
+                    while next_instruction(input, mut cursor, mut scratch, mut state)? is .Some(op) {
+                        if op.operator is .Save | .BT | .Restore { continue }
+                        assert state.spaces == expected && state.saved_spaces[0] == before.spaces
+                    }
+                    assert cursor == input.len() && state == before
+                }
+            }
+        }
+    }
+}
+
+// §8.6.8 Table 74. The original spelling, decoded name bytes and each
+// component belong to the emitted group, even after scratch is reused.
+test "colour spaces retain escaped names and text in Extended" {
+    let input = b"/DeviceR#47B cs 1 .5 0 sc q /C#30 CS BT /F 9 Tf .25 SCN (A) Tj ET Q 0 SC"
+    let scratch = Vec.filled<u8>(9, 0)
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    scratch[0] = 0
+    let want: Vec<Instruction> = [
+        op(.FillSpace, 13, 15, [arg(0, 12, .Name(b"DeviceRGB".to_vec()))]),
+        op(.FillColour, 23, 25, [
+            arg(16, 17, .Number(.Integer(1))), arg(18, 20, .Number(.Real { coefficient: 5, exponent: -1 })),
+            arg(21, 22, .Number(.Integer(0))),
+        ]),
+        op(.Save, 26, 27, []),
+        op(.StrokeSpace, 34, 36, [arg(28, 33, .Name([67, 48]))]),
+        op(.BT, 37, 39, []),
+        op(.Tf, 45, 47, [arg(40, 42, .Name([70])), arg(43, 44, .Number(.Integer(9)))]),
+        op(.StrokeColourN, 52, 55, [arg(48, 51, .Number(.Real { coefficient: 25, exponent: -2 }))]),
+        op(.Tj, 60, 62, [arg(56, 59, .Bytes([65]))]),
+        op(.ET, 63, 65, []),
+        op(.Restore, 66, 67, []),
+        op(.StrokeColour, 70, 72, [arg(68, 69, .Number(.Integer(0)))]),
+    ]
+    assert input.len() == 72
+    std.test.assert_eq("colour spaces => $result", result, .Ok(want))
+}
+
+test "colour spaces survive Contents boundaries and preserve the text group" {
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "[5 0 R 6 0 R]", b"/DeviceR#47B cs ",
+        b"1 .5 0 sc q /C#30 CS BT /F 9 Tf .25 SCN (A) Tj ET Q 0 SC", "")
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let page = reader.contents(0, .{})?
+    assert page.sources.len() == 2 && page.sources[0].end == 16 && page.sources[1].start == 16
+    let scratch = [0u8; 9]
+    let .Ok(ops) = decoded_with_profile(page.bytes, .Extended, mut scratch) else { assert false; return }
+    assert ops.len() == 11 && ops[1].operator == .FillColour
+    assert ops[7] == op(.Tj, 60, 62, [arg(56, 59, .Bytes([65]))])
+    assert ops[10].group.word.end == page.bytes.len()
+    assert decoded(page.bytes, mut scratch) == .Err(.Operator(.{ start: 13, end: 15 }, .Unsupported))
+}
+
+test "colour spaces preserve pattern names and preceding components" {
+    let input = b"/Pattern CS /P#31 SCN /CS0 cs .5 1 0 /P2 scn"
+    let scratch = [0u8; 7]
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    let want: Vec<Instruction> = [
+        op(.StrokeSpace, 9, 11, [arg(0, 8, .Name(b"Pattern".to_vec()))]),
+        op(.StrokeColourN, 18, 21, [arg(12, 17, .Name([80, 49]))]),
+        op(.FillSpace, 27, 29, [arg(22, 26, .Name([67, 83, 48]))]),
+        op(.FillColourN, 41, 44, [
+            arg(30, 32, .Number(.Real { coefficient: 5, exponent: -1 })),
+            arg(33, 34, .Number(.Integer(1))), arg(35, 36, .Number(.Integer(0))),
+            arg(37, 40, .Name([80, 50])),
+        ]),
+    ]
+    std.test.assert_eq("pattern operands", result, .Ok(want))
+}
+
+priv fn colour_failure(source: str, word: str, reason: visceral.instructions.Error) needs { std.test.Asserts } {
+    let input = "$source$word"
+    let scratch = [0u8; 128]
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    let span = Span { start: source.len(), end: input.len() }
+    std.test.assert_eq("$input => $result", result, .Err(.Operator(span, reason)))
+}
+
+test "colour spaces reject wrong arity types ranges and scope at the first word" {
+    for word in ["cs", "CS"] {
+        for args in ["", "1 ", "/A /B ", "(DeviceRGB) ", "[(P)] ", "/A 1 "] {
+            colour_failure(args, word, .Operands)
+        }
+    }
+    for word in ["sc", "SC", "scn", "SCN"] {
+        for args in ["", "/P ", "0 1 ", "(0) ", "[] ", "-.0001 ", "1.000000000000001 ", "10.0 "] {
+            colour_failure(args, word, .Operands)
+        }
+    }
+    for args in ["/C cs 1 2 ", "/C cs 1 2 3 4 5 ", "/C cs /P ", "/DeviceR#47B cs .5 ",
+                 "/DeviceRGB cs 1 1 -1 ", "/DeviceRGB cs 1 2 0 ", "/Pattern cs /P "] {
+        colour_failure(args, "sc", .Operands)
+    }
+    for args in ["/P#61ttern CS 0 /P ", "/Pattern CS 0 ", "/DeviceCMYK CS 1 0 0 ",
+                 "/DeviceCMYK CS 0 0 0 2 ", "/C CS /P 1 ", "/C CS /P /Q ", "/C CS 0 (X) /P ",
+                 "/DeviceRGB CS 1 0 /P ", "/DeviceGray CS /P "] {
+        colour_failure(args, "SCN", .Operands)
+    }
+    colour_failure("q /DeviceRGB cs Q 0 0 0 ", "sc", .Operands)
+    colour_failure("BT /DeviceRGB cs 0 0 0 sc (A) ", "Tj", .MissingFont)
+    colour_failure("BT 4 Tr /C CS 1 SCN 3 ", "Tr", .TextScope)
+    colour_failure("BT /C cs ", "q", .TextScope)
+    colour_failure("/C cs 1 scn ", "xyz", .Unsupported)
+    extended_error("/#00 CS", .Syntax(.{ at: 0, reason: .Token(.Reader(.Name, .Malformed)) }))
+    extended_error("/#G0 cs", .Syntax(.{ at: 0, reason: .Token(.Reader(.Name, .Malformed)) }))
+    extended_error("/DeviceRGB cs", .Syntax(.{ at: 0, reason: .Token(.Reader(.Name, .OutputTooSmall)) }))
+    extended_error("/C cs 1 2 3 4 5 6 7 scn", .Syntax(.{ at: 18, reason: .TooManyOperands }))
+    extended_error("/C CS 1 2 3 4 5 6 /P SCN", .Syntax(.{ at: 18, reason: .TooManyOperands }))
+    extended_error("q /C cs", .Incomplete(7))
+    extended_error("BT /C CS", .Incomplete(8))
+}
+
+test "colour spaces bound names and accept typed unresolved resource forms" {
+    let scratch = [0u8; 128]
+    for input in ["-0. sc +1.000 SC .999999999999999999 scn 0 SCN",
+                  "/DeviceCMYK CS 1 0 .25 1 SCN /DeviceRGB cs 1 0 .75 sc 1 1 1 1 SC",
+                  "/C#2f cs -52 0 2 sc /N CS 0 0 0 1 SC 1 2 SCN 0 1 2 3 4 5 SCN",
+                  "/U CS 1 2 3 4 5 /P SCN /P#61ttern cs /P#2F1 scn",
+                  "/#ff cs 1 2 scn /deviceRGB CS 1 SCN /DeviceRGBX cs 1 sc",
+                  "BT /DeviceRGB cs /F 9 Tf 0 0 1 sc (a) Tj /Pattern CS /A SCN [(b)] TJ ET 1 1 1 sc",
+                  "/DeviceRGB cs q /Pattern cs q /C cs 2 3 scn Q /P scn Q 1 1 0 sc"] {
+        let result = decoded_with_profile(input, .Extended, mut scratch)
+        std.test.assert_eq("$input => $result", result.is_ok(), true)
+    }
+    let name = "/"
+    for _ in 0..127 { name.push("#41") }
+    assert decoded_with_profile("$name cs /Pattern CS $name SCN", .Extended, mut scratch).is_ok()
+    colour_failure("${name}B ", "CS", .Operands)
+    colour_failure("/Pattern cs ${name}B ", "scn", .Operands)
+}

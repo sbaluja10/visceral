@@ -233,11 +233,12 @@ priv fn enter(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64,
     catch { e => fail .Form(at, e) }
     let resources = page
     if form.resources is .Some(value) { resources = .{ owner: form.id, value } }
-    // Inherit the selected font and clipping mode. A fresh q/Q stack
-    // prevents a form from consuming a caller's save or leaving one open.
+    // Inherit the selected font and subtype, rendering mode and both colour
+    // spaces. A form starts with its own empty q/Q stacks.
     .Some(.{ id: .Some(form.id), resources, cursor: start, end: decoded.bytes.len(),
              base_depth: caller.base_depth + caller.state.depth, graphics: .{ current: caller.graphics.current },
-             state: .{ instructions: .{ font: caller.state.instructions.font, clipping: caller.state.instructions.clipping } },
+             state: .{ instructions: .{ font: caller.state.instructions.font, clipping: caller.state.instructions.clipping,
+                                         spaces: caller.state.instructions.spaces } },
              runs: visceral.runs.Cursor.new(caller.runs.selected) })
 }
 

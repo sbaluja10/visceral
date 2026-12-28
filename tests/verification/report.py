@@ -33,6 +33,7 @@ GRAPHS = {
     "content": (1168, 1638),
     "pipeline": (1995, 2775),
     "profiles": (241, 480),
+    "dashes": (2041, 4080),
     "literal": (4730, 9005),
     "numbers": (9447, 18777),
     "xref": (1801, 3600),
@@ -43,6 +44,7 @@ GRAPHS = {
     "graphics": (1290, 13242),
     "marked": (19, 91),
     "paths": (71, 876),
+    "colour-spaces": (2625, 40375),
     "progress": (22, 38),
     "streams": (942, 1548),
     "tj-arrays": (937, 1872),
@@ -74,6 +76,7 @@ REFINEMENTS = {
     "content": (1168, 1638),
     "pipeline": (1995, 2775),
     "profiles": (241, 480),
+    "dashes": (2041, 4080),
     "numbers": (1, 9331),
     "literal-step": (230, 4505),
     "names": (1, 14043),
@@ -93,6 +96,7 @@ REFINEMENTS = {
     "graphics": (1290, 13242),
     "marked": (19, 91),
     "paths": (71, 876),
+    "colour-spaces": (8449, 46199),
 }
 CONTROLS = {
     "win-del", "fold-nbsp",
@@ -124,6 +128,7 @@ CONTROLS = {
     "drop-adjustment", "skip-bracket",
     "split-dictionary", "reverse-dictionary", "drop-first", "reverse-operands",
     "two-slots", "force-text",
+    "zero-pattern", "lose-phase-sign",
     "number-prefix", "lose-real-zero", "integer-for-real", "repeat-lf",
     "unchecked-flush", "extra-flate-byte", "swap-operands",
     "accept-name-nul", "consume-name-slash",
@@ -132,8 +137,9 @@ CONTROLS = {
     "resurrect", "old-address", "trust-self", "drop-self", "implicit-compact", "ignore-compact",
     "open-mark", "drop-mark",
     "accept-pending-clip", "swap-dimensions",
-    "short-cmyk", "swap-inks", "leak-font", "swap-translation", "overlap-seventh",
+    "short-cmyk", "swap-inks", "swap-channel", "leak-font", "swap-translation", "overlap-seventh",
     "stale-gs-font", "omit-gs",
+    "leak-space", "swap-space",
 }
 
 

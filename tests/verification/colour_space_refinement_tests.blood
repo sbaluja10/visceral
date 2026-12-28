@@ -1,0 +1,168 @@
+namespace visceral.proofs
+
+@derive(Eq, Hash)
+priv struct ColourSnapshot {
+    state: visceral.instructions.State = .{},
+    status: GraphicsOutcome = .Reading,
+}
+
+priv struct ColourReader {
+    cursor: ColourSnapshot = .{},
+    output: Option<visceral.instructions.Instruction> = .None,
+    error: Option<visceral.instructions.Error> = .None,
+    wrong_case: bool = false,
+}
+
+priv fn family(space: visceral.instructions.ColourSpace) -> Family {
+    match space {
+        .DeviceGray => .Gray, .DeviceRGB => .RGB, .DeviceCMYK => .CMYK,
+        .Pattern => .Pattern, .Resource => .Named,
+    }
+}
+
+priv fn pair_of(spaces: visceral.instructions.ColourSpaces) -> Pair {
+    .{ fill: family(spaces.fill), stroke: family(spaces.stroke) }
+}
+
+priv fn project_colour(c: ColourSnapshot) -> ColourState {
+    let saved: Option<Pair> = if c.state.depth == 0 { .None } else { .Some(pair_of(c.state.saved_spaces[0])) }
+    .{ current: pair_of(c.state.spaces), saved, text: c.state.in_text, status: c.status }
+}
+
+// The typed bank supplies one spelling per action. Disjoint offsets
+// distinguish every component even when two values are identical.
+priv fn colour_case(a: ColourEvent) -> (str, visceral.instructions.Instruction) fails { verify.Refused } {
+    let prefix = ""
+    let args: visceral.instructions.Operands = .Empty
+    let op: visceral.instructions.Operator = .Save
+    let word = match a {
+        .Select(stroke, f) => {
+            prefix = match f {
+                .Gray => "/DeviceGray ", .RGB => "/DeviceR#47B ", .CMYK => "/DeviceCMYK ",
+                .Pattern => "/P#61ttern ", .Named => "/C#30 ",
+            }
+            args = .One(graphic_token(.Name, 0, prefix.len() - 1))
+            op = if stroke { .StrokeSpace } else { .FillSpace }
+            if stroke { "CS" } else { "cs" }
+        },
+        .Set(stroke, p) => {
+            let one = graphic_token(.Number, 0, 1)
+            let two = graphic_token(.Number, 2, 3)
+            let three = graphic_token(.Number, 4, 5)
+            let four = graphic_token(.Number, 6, 7)
+            match p {
+                .One => { prefix = "1 "; args = .One(one) },
+                .Two | .TwoN => { prefix = "1 0 "; args = .Two(one, two) },
+                .Three | .ThreeN => { prefix = "1 0 1 "; args = .Three(one, two, three) },
+                .Four => { prefix = "1 0 1 0 "; args = .Four(one, two, three, four) },
+                .PatternN => { prefix = "/P "; args = .One(graphic_token(.Name, 0, 2)) },
+                .AboveOne => { prefix = "2 "; args = .One(one) },
+            }
+            if p is .TwoN | .ThreeN | .PatternN {
+                op = if stroke { .StrokeColourN } else { .FillColourN }
+                if stroke { "SCN" } else { "scn" }
+            } else {
+                op = if stroke { .StrokeColour } else { .FillColour }
+                if stroke { "SC" } else { "sc" }
+            }
+        },
+        .Save => "q",
+        .Restore => { op = .Restore; "Q" },
+        .Begin => { op = .BT; "BT" },
+        .EndText => { op = .ET; "ET" },
+        _ => fail verify.Refused {},
+    }
+    let token = graphic_token(.Word, prefix.len(), prefix.len() + word.len())
+    prefix.push(word)
+    (prefix, .{ operator: op, word: token, operands: args })
+}
+
+priv fn send_arg(mut s: visceral.instructions.State, src: str, t: visceral.instructions.Token) fails { verify.Refused } {
+    if (try visceral.instructions.step(mut s, src, t)) != .Ok(.None) { fail verify.Refused {} }
+}
+
+impl verify.Sut<ColourSnapshot, ColourEvent> for ColourReader {
+    fn reset(mut sut: Self) { sut.cursor = .{}; sut.output = .None; sut.error = .None }
+    fn observe(sut: Self) -> ColourSnapshot { sut.cursor.clone() }
+    fn apply(mut sut: Self, a: ColourEvent) fails { verify.Refused } {
+        sut.output = .None
+        sut.error = .None
+        if a == .Idle { return }
+        if a == .End {
+            sut.cursor.status = if visceral.instructions.complete(sut.cursor.state) { .Done } else { .Failed }
+            return
+        }
+        let (src, instruction) = colour_case(a)?
+        match instruction.operands {
+            .Empty => {},
+            .One(x) => send_arg(mut sut.cursor.state, src, x)?,
+            .Two(x, y) => for t in [x, y] { send_arg(mut sut.cursor.state, src, t)? },
+            .Three(x, y, z) => for t in [x, y, z] { send_arg(mut sut.cursor.state, src, t)? },
+            .Four(w, x, y, z) => for t in [w, x, y, z] { send_arg(mut sut.cursor.state, src, t)? },
+            _ => fail verify.Refused {},
+        }
+        match try visceral.instructions.step(mut sut.cursor.state, src, instruction.word) {
+            .Ok(out) => sut.output = out,
+            .Err(e) => { sut.error = .Some(e); sut.cursor.status = .Failed },
+        }
+        if sut.wrong_case && sut.output is .Some(i) && i.operator == .FillSpace {
+            sut.output = .Some(.{ operator: .StrokeSpace, ..i })
+        }
+    }
+}
+
+impl verify.Snapshot<ColourSnapshot> for ColourReader {
+    fn save(sut: Self) -> ColourSnapshot { sut.cursor.clone() }
+    fn restore(mut sut: Self, move snap: ColourSnapshot) { sut.cursor = snap; sut.output = .None; sut.error = .None }
+}
+
+priv fn colour_matches(s: ColourState, a: ColourEvent, sut: ColourReader) -> bool {
+    let state = sut.cursor.state
+    if state.depth > 1 || state.profile != .Extended || state.font || state.clipping ||
+       state.path != .Empty || state.saved != 0 { return false }
+    for pair in state.saved_spaces[state.depth.to_u64()..] {
+        if pair != (visceral.instructions.ColourSpaces {}) { return false }
+    }
+    if a is .Idle | .End { return sut.output.is_none() && sut.error.is_none() }
+    let .Ok((_, expected)) = try colour_case(a) else { return false }
+    if colour_rule(Colours {}, s, a).status == .Failed {
+        let error: visceral.instructions.Error = match a {
+            .Set(_, _) => .Operands,
+            .Restore if !s.text => .Underflow,
+            _ => .TextScope,
+        }
+        return state.operands == expected.operands && sut.error == .Some(error) && sut.output.is_none()
+    }
+    state.operands == .Empty && sut.error.is_none() && sut.output == .Some(expected)
+}
+
+@tag("verification")
+test "refinement colour spaces" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<Colours, ColourState, ColourEvent>(Colours {})
+        let walk = sp.try_explore(name: "colour-spaces", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = ColourReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "colour-spaces" }, project_colour, colour_matches)
+        witness("colour-spaces", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            // Pending operands distinguish 112 failed prefixes across
+            // 25 current pairs × 52 saved-pair and text combinations.
+            assert states == 8449 && edges == 46199
+            std.sys.Stdio.eprintln("REFINEMENT colour-spaces states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = ColourReader { wrong_case: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "swap-space" }, project_colour, colour_matches)
+        witness("swap-space", bad)
+        verify.breaks("swap-space", bad, op: .Some("colour-step"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("swap-space")
+            let trace: Vec<ColourEvent> = [.Select(false, .Gray)]
+            assert steps == trace && stutters.len() == 0
+        } else { assert false }
+    }
+}
