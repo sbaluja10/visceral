@@ -79,10 +79,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
-| [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
+| [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **66,610** | **176,850** | |
+| **Model totals** | | **66,626** | **176,882** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -814,16 +814,22 @@ category and font, two total decoded-byte budgets, and nine cases before
 applying the budget (B, unmapped, outside, no map, cycle, stale reference,
 ordinary object, missing name and null font). The local budget covers either the first
 map alone or both. Invariants check resource isolation, errors and budget
-precedence. Each transaction reaches an absorbing terminal state without fairness.
+precedence. Sixteen further actions use inline resources and category, an
+indirect font and enough budget. They cross simple or composite, strict or
+opted in, and four two-byte declarations. A full range has one-byte, two-byte
+or mixed sources. A partial range has a one-byte source. The only repair is a
+full range with one-byte sources on an opted-in simple font. A valid two-byte
+map remains usable on a composite font. Each transaction reaches an absorbing
+terminal state without fairness.
 
-The [adapter](font_refinement_tests.blood) has **one state and 144 transitions**.
+The [adapter](font_refinement_tests.blood) has **one state and 160 transitions**.
 Each action builds a fresh index and table, calls the [provider](../../src/page_fonts.blood)
 twice and checks the first mapping after the second selection, both IDs or
 rejection without a second entry, and the second lookup or error. Reset and
 restore clear the observation. No table survives a transaction. Idle is
 model-only, with zero stutter and returning calls assumed. The proof excludes
-arbitrary dictionaries, composite encodings, filtering, longer sequences and
-page traversal. [Concrete tests](../specification/page_fonts_tests.blood) cover
+arbitrary dictionaries, composite segmentation, filtering, bfrange repair, longer
+sequences and page traversal. [Concrete tests](../specification/page_fonts_tests.blood) cover
 a compressed stream and a shared page program separately.
 
 ## Named XObject refinement
@@ -997,6 +1003,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter folds the nonbreaking space | byte 160 | `classify` / `conform.output` |
 | Cache `/F` by name alone | Hit, inline resources and category, indirect font, both maps fit | `font-context` |
 | Adapter uses the first ID twice | Same transaction, code `41` | `select` / `conform.output` |
+| Repair a composite map | Opted-in Type 0, full two-byte codespace, source `41` | `font-source-width` |
+| Adapter forces repair | Strict simple font, full two-byte codespace, source `41` | `select` / `conform.output` |
 | Repeat replacement for each show | Ligature, two shows, capacity 2 | `once-per-scope` |
 | Adapter discards replacement | Ligature, one show, capacity 2 | `read-text` / `conform.output` |
 | Include every clip | Modes 0 and 7 in ReversedChars | `clip-membership` |

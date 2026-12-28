@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from . import diagnostics, inputs
-from .__main__ import make_report, summary
+from .__main__ import base_has_repair, make_report, summary
 from .controls import cases, controls
 from .runner import FAILURES, adapter_source, agreements, compare, compare_file, counts, describe, worker
 
@@ -39,11 +39,31 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 12)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 12)
+        self.assertEqual(len(samples), 13)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 13)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
+
+    def test_wide_control_requires_correct_mapping_even_when_old_reader_rejected(self):
+        expected = describe(["α β", ""])
+        for result in (self.blocked, describe(["A B", ""]), expected):
+            with patch("tests.text_corpus.controls.worker",
+                       side_effect=lambda cmd, data: self.blocked if cmd == "base" else result):
+                rows = controls("base", "head", tagged=True)
+                wide = next(r for r in rows if r["name"] == "wide-simple")
+                self.assertEqual(wide["failed"], result != expected)
+
+    def test_profiles_identify_when_the_base_lacks_the_repair(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "src").mkdir()
+            fonts = source / "src/page_fonts.blood"
+            for present in (False, True):
+                fonts.write_text("pub allow_wide_simple_codespace: bool = false," if present else "")
+                report = make_report([], [], "a", "b", True, True, old_wide=base_has_repair(source))
+                self.assertEqual("wide simple-font repair" in report["base_profile"], present)
+                self.assertIn("wide simple-font repair", report["head_profile"])
 
     def test_page_order_is_required_before_tagged_support(self):
         for result in (self.blocked, describe(["second", "A B"]), describe(["A B", ""])):

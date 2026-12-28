@@ -38,3 +38,40 @@ test "page fonts escaped names, generations and exact stream budgets" (seed: u64
     let fresh = Fonts {}
     assert (try resolve(file, index, r, name, mut fresh)) == .Err(.Undefined(.Stale))
 }
+
+// The same map under a correct declaration must preserve every source byte.
+// Insert a two-byte code before or after it to exercise both mixed orders.
+test "page fonts wide simple codespace agrees with one-byte declaration" (seed: u64, mut t: std.Tape) {
+    let start = t.pick(256)
+    let last = start + t.pick(256 - start)
+    let block = std.bytes.Bytes.new()
+    block.push_str("1 beginbfrange <")
+    block.push_hex(start, 2, .Lower)
+    block.push_str("><")
+    block.push_hex(last, 2, .Lower)
+    block.push_str("><04")
+    block.push_hex(t.pick(256 - (last - start)), 2, .Lower)
+    block.push_str("> endbfrange")
+    let range = block.to_str()?
+    let wide = "begincmap 1 begincodespacerange <0000><ffff> endcodespacerange"
+    let data = "$wide $range endcmap"
+    let reference = visceral.tounicode.read(data.replace("<0000><ffff>", "<00><ff>"))?
+    let o = width_objects(data)
+    let fonts = Fonts.new(.{ allow_wide_simple_codespace: true })
+    let id = resolve(o.file, o.index, resource(1), "F", mut fonts)?
+    for n in [start, last, t.pick(256)] {
+        let key = [n.to_u8()]
+        let actual = visceral.extraction.FontMap.lookup(fonts, id, key)
+        match visceral.tounicode.lookup(reference, key) {
+            .Mapped { scalars, .. } => { assert actual is .Mapped(hit) && hit == scalars },
+            .Unmapped => { assert actual is .Unmapped },
+            .OutsideCodespace => { assert false },
+        }
+        assert visceral.extraction.FontMap.lookup(fonts, id, [0u8, n.to_u8()]) is .OutsideCodespace
+    }
+    let other = "1 beginbfchar <0041><0042> endbfchar"
+    let mixed = if t.pick(2) == 0 { "$other $range" } else { "$range $other" }
+    let bad = width_objects("$wide $mixed endcmap")
+    let fresh = Fonts.new(.{ allow_wide_simple_codespace: true })
+    assert (try resolve(bad.file, bad.index, resource(1), "F", mut fresh)) == .Err(.CMap(.Range)) && fresh.info(1).is_none()
+}

@@ -1359,6 +1359,48 @@ class PlaygroundTests(unittest.TestCase):
         links.nth(4).click()
         expect(self.get("#position")).to_have_text("Byte 62")
 
+    def test_wide_simple_codespace_is_scoped_and_preserves_byte_links(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        cmap = next(c["stream"] for c in cases if c["id"] == "wide-simple-codespace").encode("ascii")
+        objects = identity_objects(b"BT /F 9 Tf <208081ff> Tj ET", cmap)
+        composite = classic_pdf(objects)
+        objects[4] = b"<</Type/Font/Subtype/TrueType/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>"
+        raw = classic_pdf(objects)
+        self.open_for_inspection(raw)
+        option = self.get("#allowWideSimpleCodespace")
+        links = self.get("#pageTextLinks button")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+        expect(links).to_have_count(0)
+        option.check()
+        expect(self.get("#allowCompactObjectZero")).not_to_be_checked()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fiαβ")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        self.page.click("#pageTextSummary")
+        expect(links).to_have_text([
+            "ToUnicode · repaired codespace · Decoded [11, 21) → scalars [0, 4)",
+            "Unmapped · Decoded [11, 21) → scalars [4, 4)",
+        ])
+        links.first.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        expect(self.get("#glyph")).to_have_text("<")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        option.uncheck()
+        expect(links).to_have_count(0)
+        expect(self.get("#pageTextValue")).to_be_empty()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+        option.check()
+        self.open_for_inspection(composite)
+        expect(option).not_to_be_checked()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+        expect(links).to_have_count(0)
+
     def test_page_text_map_precedence_sources_and_missing_mapping(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')

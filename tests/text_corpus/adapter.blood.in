@@ -81,7 +81,7 @@ priv fn extract(move file: Vec<u8>) -> str {
     let result = "["
     for i in 0u64..n {
         if i > 0 { result.push(",") }
-        let page = match try visceral.page_text.@EXTRACT@(reader, i, .{}) {
+        let page = match try visceral.page_text.@EXTRACT@(reader, i, @PAGE_LIMITS@) {
             .Ok(value) => move value,
             .Err(e) => { result.push("\"${decoding(e)}\""); continue },
         }

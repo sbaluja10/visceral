@@ -237,3 +237,87 @@ test "page fonts never substitute unsupported streams or guess composite code wi
         assert fresh.info(1).is_none()
     }
 }
+
+test "page fonts recover a wide simple codespace only by request" {
+    let cmap = "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n<80> <81> <03B1>\nendbfrange\nendcmap\n"
+    let content = "BT /F 9 Tf <208081ff> Tj ET"
+    let font = "/F<</Type/Font/Subtype/TrueType/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, content, cmap), .{})?
+    assert (try visceral.tounicode.read(cmap)) is .Err(.Range)
+    let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert strict.extraction is .Err(.Font(1, .CMap(.Range))) && std.bytes.eq(strict.decoded.bytes, content)
+    let limits = visceral.page_text.Limits { fonts: .{ allow_wide_simple_codespace: true, total_decoded: 155 } }
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    let .Ok(out) = page.extraction else {
+        if page.extraction is .Err(e) { std.test.assert_eq("expected fiαβ, got $e", false, true) }
+        return
+    }
+    assert out.fonts.len() == 1 && out.fonts[0].mapping == .ToUnicode && out.fonts[0].info.repaired_codespace
+    assert out.codes == [32, 128, 129, 255] && out.text.scalars == [102, 105, 0x3b1, 0x3b2]
+    assert std.bytes.eq(page.decoded.bytes, content) && out.text.records.len() == 4
+    for i in 0u64..4 {
+        let r = out.text.records[i]
+        assert r.piece.source == .{ start: 11, end: 21 } && r.piece.item == .Code(.{ start: i, end: i + 1 })
+        assert r.scalars.start == (if i == 0 { 0 } else { i + 1 })
+        assert r.scalars.end == (if i == 3 { 4 } else { i + 2 })
+        assert r.outcome == (if i == 3 { .Unmapped } else { .Mapped })
+    }
+    limits.fonts.total_decoded = 154
+    assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Err(.Font(1, .Filter(.OutputLimit)))
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Font(1, .CMap(.Range)))
+}
+
+priv fn width_objects(data: str) -> Objects {
+    let o = Objects {}
+    o.add(1, 0, "<</Font<</F<</Type/Font/Subtype/Type1/ToUnicode 2 0 R>>/C<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 2 0 R>>>>>>")
+    o.add(2, 0, stream_body(data, ""))
+    move o
+}
+
+test "page fonts keep one-byte keys and mapping spans on codespace repair" {
+    let data = "begincmap 1 begincodespacerange <00 00><ffff> endcodespacerange 1 beginbfrange <00><01>[<0041><D83DDE80>] endbfrange 1 beginbfchar <ff><00660069> endbfchar endcmap\n"
+    let o = width_objects(data)
+    let fonts = Fonts.new(.{ allow_wide_simple_codespace: true, fonts: 1, total_decoded: data.len() })
+    assert (try o.select(1, "C", mut fonts)) == .Err(.CMap(.Range))
+    assert fonts.info(1).is_none()
+    assert o.select(1, "F", mut fonts)? == 1 && o.select(1, "F", mut fonts)? == 1
+    let .Some(map) = fonts.entries[0].map else { assert false; return }
+    assert map.end == data.len() && map.single_byte()
+    let item = data.find("<D83DDE80>")?
+    let pair = data.find("<ff>")?
+    assert visceral.tounicode.lookup(map, b"\x01") == .Mapped { scalars: [0x1f680], start: item, end: item + 10 }
+    assert visceral.tounicode.lookup(map, b"\xff") == .Mapped { scalars: [102, 105], start: pair, end: pair + 14 }
+    assert visceral.tounicode.lookup(map, b"\x00\x01") == .OutsideCodespace
+    assert visceral.tounicode.lookup(map, b"\x7f") == .Unmapped
+
+    let valid = width_objects(data.replace("<00 00><ffff>", "<00><ff>"))
+    let fresh = Fonts.new(.{ allow_wide_simple_codespace: true })
+    let id = valid.select(1, "F", mut fresh)?
+    assert fresh.info(id) is .Some(info) && !info.repaired_codespace
+}
+
+test "page fonts reject ambiguous widths and broken destinations atomically even with recovery" {
+    let full = "1 begincodespacerange <0000><ffff> endcodespacerange"
+    let single = "1 beginbfchar <41><0042> endbfchar"
+    for (spaces, mappings, error) in [
+        ("1 begincodespacerange <0000><00ff> endcodespacerange", single.clone(), Error.CMap(.Range)),
+        ("1 begincodespacerange <0001><ffff> endcodespacerange", single.clone(), .CMap(.Range)),
+        ("1 begincodespacerange <000000><ffffff> endcodespacerange", single.clone(), .CMap(.Range)),
+        ("2 begincodespacerange <0000><7fff> <8000><ffff> endcodespacerange", single.clone(), .CMap(.Range)),
+        (full.clone(), "1 beginbfchar <0041><0042> endbfchar", .SimpleCodespace),
+        (full.clone(), "2 beginbfchar <0041><0042> <42><0043> endbfchar", .CMap(.Range)),
+        (full.clone(), "$single 1 beginbfrange <0042><0043><0044> endbfrange", .CMap(.Range)),
+        (full.clone(), "1 beginbfrange <41><0042><0043> endbfrange", .CMap(.Range)),
+        (full.clone(), "1 beginbfrange <42><41><0043> endbfrange", .CMap(.Range)),
+        (full.clone(), "1 beginbfrange <41><42>[<0041>] endbfrange", .CMap(.Malformed)),
+        (full.clone(), "1 beginbfrange <41><42><00ff> endbfrange", .CMap(.Overflow)),
+        (full.clone(), "$single $single", .CMap(.Overlap)),
+        (full.clone(), "$single 1 beginbfchar <42><D800> endbfchar", .CMap(.Utf16)),
+    ] {
+        let o = width_objects("begincmap $spaces $mappings endcmap")
+        let fonts = Fonts.new(.{ allow_wide_simple_codespace: true })
+        let result = try o.select(1, "F", mut fonts)
+        std.test.assert_eq("$spaces $mappings got $result", result, .Err(error))
+        assert fonts.info(1).is_none() && fonts.decoded == 0
+    }
+}

@@ -81,6 +81,44 @@ including for a supplied map reference. Wrong types, malformed streams,
 unsupported forms and exhausted limits return errors without publishing a
 font or charging decoded bytes. No file cursor changes.
 
+## Wide simple-font codespace
+
+ISO 32000-1 §§9.6 and 9.10.3 require one-byte character codes and codespaces for
+simple fonts. For a one-byte mapping in a two-byte codespace, the standalone
+reader reports `Range`. The provider reports `CMap(.Range)` by default.
+
+To allow one specific declaration error, enable the option on the provider
+or on either page text entry point.
+
+```blood
+let fonts = visceral.fonts.Fonts.new(.{ allow_wide_simple_codespace: true })
+let page = visceral.page_text.extract_tagged(reader, 0, .{
+    fonts: .{ allow_wide_simple_codespace: true },
+})?
+```
+
+After checking the font subtype, the provider may interpret a sole
+`<0000> <FFFF>` declaration as `<00> <FF>` for a simple font. Every
+`bfchar` source and both ends of every `bfrange` must decode to exactly
+one byte. A later mismatch rejects the whole map. The provider sets
+`Info.repaired_codespace` only when it made this change. The decoded byte
+budget covers the original stream. No source bytes are padded or discarded.
+
+This option leaves Type 0 fonts, the standalone reader, valid maps and all
+other checks unchanged. It cannot fix a partial or split two-byte range,
+mixed source widths, overlaps, bad destinations or an invalid block count.
+The effective codespace includes all 256 single bytes. A missing entry remains
+`Unmapped`, even with an explicit encoding. A two-byte query remains
+`OutsideCodespace`.
+
+The original, redistributable `wide-simple-codespace` fragment in
+[content.json](../tests/specification/content.json) declares the full two-byte
+range for one-byte sources. With recovery the reader consumes all 155 decoded
+bytes including the last LF. In `BT /F 9 Tf <208081ff> Tj ET`, the string
+occupies [11,21). Byte `20` maps to fi from [78,93), bytes `80` and `81` map
+to α and β from [119,135), and `FF` has no mapping. pypdf 6.21.4 agrees on
+all three source keys and destinations.
+
 ## Evidence
 
 The PDF, [incremental objects](../tests/specification/font_pages.txt), lesson,

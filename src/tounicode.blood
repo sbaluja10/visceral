@@ -30,6 +30,7 @@ priv struct Entry {
 
 pub struct CMap {
     pub end: u64,
+    priv repaired_codespace: bool = false,
     priv spaces: Vec<Space> = [],
     priv entries: Vec<Entry> = [],
     priv scalars: Vec<u32> = [],
@@ -136,7 +137,8 @@ priv fn destination(input: [u8], mut at: u64, open: Token, mut bytes: Vec<u8>,
     map.entries.push(.{ low, high, first, after: map.scalars.len(), start, end: at })
 }
 
-priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u64) fails { Error } {
+priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u64,
+              allow_wide_simple_codespace: bool) fails { Error } {
     let kind = token(input, mut at)?
     let spaces = is_word(kind, input, "begincodespacerange")
     let single = is_word(kind, input, "beginbfchar")
@@ -154,6 +156,15 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
         if spaces {
             add_space(mut map, low, high)?
             continue
+        }
+        // Only the first mapping may narrow a sole <0000>..<FFFF> declaration.
+        // Later sources must pass ordinary coverage in the chosen space. Keep
+        // every original code key and declaration offset, including array items.
+        if allow_wide_simple_codespace && map.entries.is_empty() && map.spaces.len() == 1 &&
+           map.spaces[0].low == 0x10000 && map.spaces[0].high == 0x1ffff &&
+           width(low) == 1 && width(high) == 1 {
+            map.spaces[0] = .{ low: 0x100, high: 0x1ff }
+            map.repaired_codespace = true
         }
         if high < low || high / 256 != low / 256 || !covered(map, low, high) { fail .Range }
         let dest = token(input, mut at)?
@@ -174,6 +185,10 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
 /// Read one complete decoded ToUnicode stream, including trailing trivia.
 /// Errors discard the entire map. The caller supplies font and stream context.
 pub fn read(input: [u8]) -> CMap fails { Error } {
+    parse(input, false)?
+}
+
+priv fn parse(input: [u8], allow_wide_simple_codespace: bool) -> CMap fails { Error } {
     if input.len() > 4194304 { fail .Limit }
     let at = 0u64
     let wrapped = prologue(input, mut at)?
@@ -183,7 +198,7 @@ pub fn read(input: [u8]) -> CMap fails { Error } {
         let t = token(input, mut at)?
         if is_word(t, input, "endcmap") { break }
         if input[t.start] == '/' { metadata(input, mut at, t)? }
-        else { block(input, mut at, mut map, mut bytes, count(input, t)?)? }
+        else { block(input, mut at, mut map, mut bytes, count(input, t)?, allow_wide_simple_codespace)? }
     }
     epilogue(input, mut at, wrapped)?
     if map.entries.len() == 0 { fail .Missing }
@@ -220,4 +235,18 @@ pub fn lookup(map: CMap, code: [u8]) -> Lookup {
 pub fn CMap.single_byte(map: CMap) -> bool {
     for space in map.spaces { if width(space.low) != 1 { return false } }
     true
+}
+
+// Keep compatibility private to the provider that checked the font subtype.
+namespace visceral.fonts
+
+priv fn parse_embedded(data: [u8], allow_wide_simple_codespace: bool, mut info: Info)
+        -> visceral.tounicode.CMap fails { Error } {
+    let map = match try visceral.tounicode.parse(data, !info.composite && allow_wide_simple_codespace) {
+        .Err(e) => fail .CMap(e),
+        .Ok(parsed) => move parsed,
+    }
+    if !info.composite && !map.single_byte() { fail .SimpleCodespace }
+    info.repaired_codespace = map.repaired_codespace
+    move map
 }

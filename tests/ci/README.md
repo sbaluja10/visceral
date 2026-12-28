@@ -125,9 +125,11 @@ For a manual retry select `main` and supply the full merged SHA or leave it blan
   stops publication. GitHub retains the per-file and per-page counts, statuses and
   digests for 90 days. No PDF bytes or extracted text enter the report.
 - The [128-file regression panel](../text_corpus/README.md) remains mandatory before merge.
-  Both runs use tagged extraction with compact cross-reference support. The full
+  Both runs use tagged extraction with compact cross-reference support and
+  [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace).
+  The report flags changes to the repair setting between runs. The full
   run allows a 64 MiB PDF, 1.5 GiB of worker address space and 120 seconds per PDF.
-  It checks 14 small controls and 1,000 generated invoices separately. The full job
+  It checks 15 small controls and 1,000 generated invoices separately. The full job
   measures coverage and reference agreement. It does not measure execution speed.
 - A PDF counts as nonempty only if every page completes without a mapping miss and
   some text remains after whitespace removal. Each of 116,272 pages counts independently,

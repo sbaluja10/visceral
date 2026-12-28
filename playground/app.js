@@ -35,6 +35,7 @@ function describe(b) {
 }
 
 const PAGE = 48;
+const inspectionOptions = [$("allowCompactObjectZero"), $("allowWideSimpleCodespace")];
 const FILE_LIMIT = 8 * 1024 * 1024;
 const EDIT_LIMIT = 16 * 1024;
 let mode = "tour", format = "text", at = 0;
@@ -277,7 +278,8 @@ function handleMessage({ data }) {
       setupMatrices(data.matrices);
     } catch (err) { return engineError(err.message); }
     ready = true;
-    $("allowCompactObjectZero").disabled = $("inspectPage").disabled = $("inspectRace").disabled = false;
+    for (const option of inspectionOptions) option.disabled = false;
+    $("inspectPage").disabled = $("inspectRace").disabled = false;
     $("reference").disabled = false;
     $("reference").onchange = resolveExample;
     resolveExample();
@@ -378,7 +380,8 @@ function handleMessage({ data }) {
 function engineError(message) {
   ready = false;
   cancelPage();
-  $("allowCompactObjectZero").disabled = $("pageChoice").disabled = $("inspectPage").disabled = $("inspectRace").disabled = true;
+  for (const option of inspectionOptions) option.disabled = true;
+  $("pageChoice").disabled = $("inspectPage").disabled = $("inspectRace").disabled = true;
   pauseTour();
   stopRace();
   for (const id of ["play", "nextStep", "previousStep", "start", "compare", "choose", "raceFile"]) $(id).disabled = true;
@@ -519,7 +522,7 @@ function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
   cancelPage();
   inspectedFile = null;
-  $("allowCompactObjectZero").checked = false;
+  for (const option of inspectionOptions) option.checked = false;
   const sample = decode(samples[id]);
   $("examples").value = id;
   const chain = id === "chain" || id === "png";
@@ -636,7 +639,8 @@ function inspectPage() {
     worker.onerror = () => finish({ error: "The page worker stopped." });
     job.timer = setTimeout(() => finish({ note: "Reading took longer than five seconds." }), 5000);
     worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm),
-      allowCompactObjectZero: $("allowCompactObjectZero").checked });
+      allowCompactObjectZero: $("allowCompactObjectZero").checked,
+      allowWideSimpleCodespace: $("allowWideSimpleCodespace").checked });
   } catch {
     cancelPage();
     error("Couldn’t start the Blood page reader.");
@@ -658,7 +662,7 @@ function resetPage() {
   showFile(false);
 }
 
-$("allowCompactObjectZero").onchange = () => {
+for (const option of inspectionOptions) option.onchange = () => {
   if (!inspectedFile) return;
   cancelPage();
   if (!showingPage()) inspectedFile.rawOffset = at;
@@ -668,7 +672,7 @@ $("allowCompactObjectZero").onchange = () => {
 function inspectFile(name, raw) {
   reading++;
   cancelPage();
-  $("allowCompactObjectZero").checked = false;
+  for (const option of inspectionOptions) option.checked = false;
   inspectedFile = { name, raw, rawOffset: 0 };
   $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
   $("ascii85").hidden = true;

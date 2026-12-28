@@ -37,16 +37,18 @@ must match its SHA-256. Missing, changed or oversized inputs fail the run.
 Changing the panel requires reviewing the new hashes and updating the
 membership test. Keep comparisons on identical inputs.
 
-The 14 separate controls use three existing synthetic PDFs, four original
+The 15 separate controls use three existing synthetic PDFs, four original
 redistributable greeting variants from the Visceral compressed-reader tests
 at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
-a malformed byte string and six original, redistributable two-page cases
+a malformed byte string and seven original, redistributable two-page cases
 generated in memory. Every reader must return `A B` on page one and `second`
 on page two of the page-order control. The after-error control inserts an
 invalid operator on page one. Its text must be discarded while page two
 must still return `second`. Other cases exercise literal spaces,
 blank pages, compressed files, font mapping, compact cross-references,
-ActualText and ReversedChars. Dash, colour and form probes can reject
+ActualText and ReversedChars. The wide simple-font control requires the
+embedded map to turn `A B` into `α β` on page one with a blank second page.
+Dash, colour and form probes can reject
 while unimplemented. Once a probe succeeds its
 exact output must keep matching, including text inside the form.
 
@@ -77,8 +79,10 @@ and earns credit for those two pages only. Controls never enter either total.
 
 Both readers are built from source in release mode. The adapter uses the
 standard reader before tagged extraction exists, then opts into compact
-cross-reference offsets and tagged extraction on every page. The candidate
-cannot fall back once the base has tagged support. The isolated worker has
+cross-reference offsets and tagged extraction on every page. Tagged candidates
+also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace).
+Older bases lacking this option use their original settings. The report names
+both profiles. The candidate cannot silently drop either feature. The isolated worker has
 a five-second deadline per file and the existing corpus worker's 512 MiB
 Linux address-space limit. A failure on any page, missing map or unmapped
 code rejects the document. A rejected page never contributes partial text.

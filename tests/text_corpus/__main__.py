@@ -16,7 +16,17 @@ from .controls import controls
 from .runner import FAILURES, ROOT, build, counts, evaluate
 
 
-def make_report(rows, checks, base, head, old_tagged, tagged):
+def base_has_repair(source):
+    return "allow_wide_simple_codespace: bool" in (source / "src/page_fonts.blood").read_text()
+
+
+def profile(tagged, *, wide=True):
+    if not tagged:
+        return "standard"
+    return "tagged + compact" + (" + wide simple-font repair" if wide else "")
+
+
+def make_report(rows, checks, base, head, old_tagged, tagged, *, old_wide=False):
     pages = [p for row in rows for p in row["pages"]]
     failed = (any(r["change"] in FAILURES for r in rows + pages)
               or any(c["failed"] for c in checks))
@@ -24,8 +34,8 @@ def make_report(rows, checks, base, head, old_tagged, tagged):
     for row in rows:
         for side in reasons:
             diagnostics.record(reasons[side], row[side], (page[side] for page in row["pages"]))
-    return dict(base=base, head=head, base_profile="tagged + compact" if old_tagged else "standard",
-                head_profile="tagged + compact" if tagged else "standard",
+    return dict(base=base, head=head, base_profile=profile(old_tagged, wide=old_wide),
+                head_profile=profile(tagged),
                 totals={s: counts(rows, s) for s in ("base", "head")},
                 page_totals={s: counts(pages, s) for s in ("base", "head")},
                 failures=reasons, controls=checks, files=rows, failed=failed)
@@ -113,14 +123,17 @@ def main():
         # fall back to the legacy API once tagged extraction is available.
         old_tagged = (source / "src/tagged_page_text.blood").is_file()
         tagged = old_tagged or (ROOT / "src/tagged_page_text.blood").is_file()
+        # An older base can lack the repair. Require it on the candidate so
+        # removing the option cannot silently downgrade the measured reader.
+        old_wide = old_tagged and base_has_repair(source)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            old = pool.submit(build, source, tmp / "old", tagged=old_tagged)
-            new = pool.submit(build, ROOT, tmp / "new", tagged=tagged)
+            old = pool.submit(build, source, tmp / "old", tagged=old_tagged, wide=old_wide)
+            new = pool.submit(build, ROOT, tmp / "new", tagged=tagged, wide=tagged)
             inputs.prepare(args.inputs)
         before, after = old.result(), new.result()
         checks = controls(before, after, tagged=tagged)
         rows = evaluate(args.inputs, before, after)
-    report = make_report(rows, checks, base, head, old_tagged, tagged)
+    report = make_report(rows, checks, base, head, old_tagged, tagged, old_wide=old_wide)
     output = ROOT / ".reports/text-corpus.json"
     output.parent.mkdir(exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")

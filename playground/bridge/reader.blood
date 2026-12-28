@@ -4,7 +4,8 @@ namespace visceral.playground
 // six-word record per occurrence, then the count of original /Contents sources.
 // Preserve the actual page count even if the selected payload cannot decode.
 @export("inspect_page")
-pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32) -> u32 {
+pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32,
+                    wide_simple_codespace: u32) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
     let header = 6u64 + 6 * 64 + 1
@@ -29,7 +30,8 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
     let decoded = try visceral.page_text.extract_tagged(reader, i, .{
         decode: .{ streams: 64, encoded: 8388608, filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } },
         invocations: 1024, xobjects: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 } },
-        fonts: .{ fonts: 64, load: .{ window: 8388608, nodes: 16384, hops: 32 },
+        fonts: .{ allow_wide_simple_codespace: wide_simple_codespace == 1,
+            fonts: 64, load: .{ window: 8388608, nodes: 16384, hops: 32 },
             encoded: 1048576, decode: .{ filters: 8, intermediate: 1048576, output: 1048576 }, total_decoded: 1048576 },
         runs: .{ source: 65536, bindings: 64, bytes: 16384, pieces: 16384 }, scalars: 32768, replacements: 4096,
     })
@@ -118,6 +120,7 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
         words[at + 1] = record.piece.source.end.to_u32()
         words[at + 2] = record.scalars.end.to_u32()
         words[at + 3] = match record.outcome {
+            .Mapped if out.fonts[record.piece.font - 1].info.repaired_codespace => 14,
             .Mapped => mapped_source(out.fonts[record.piece.font - 1], record.piece.item, out.codes),
             .MissingMap => 3, .OutsideCodespace => 4, .Unmapped => 5,
             .Adjustment => 6, .EmptyString => 7, .Covered => 9,

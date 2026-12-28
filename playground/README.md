@@ -232,6 +232,13 @@ the stream link to see the greeting at file byte 144. The option applies to all 
 an active read, clears cached page data and returns to the original bytes.
 Uncheck it, replace the file or return to the sample to restore strict mode.
 
+**Allow a wide ToUnicode codespace** separately enables
+[one simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
+for this file. The only accepted mismatch is one 0000–FFFF range with
+exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
+codespace** links to the original string. Changing either checkbox clears
+the current result. Each new upload starts with both unchecked.
+
 **Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
 Blood applies inline `ActualText` once per span and reads explicitly encoded
 Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverses

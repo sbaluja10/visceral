@@ -145,6 +145,11 @@ in-memory PDF, binds a Type 1 encoding dictionary with two overrides and no
 explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 `BA` and the decoded source range. Throughput counts the encoded file once.
 
+[`bench_wide_simple_codespace`](features/wide_simple_codespace.blood) opens an in-memory
+PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
+It checks the repair flag, four scalars from three codes and a fourth unmapped
+code. Throughput counts each encoded file byte once.
+
 [`bench_page_metadata`](features/page_text.blood) times the same open-through-text
 path with two WinAnsi fonts. One has an indirect encoding dictionary with
 an explicit type. It checks the two records and the scalars for `A€`, counting
