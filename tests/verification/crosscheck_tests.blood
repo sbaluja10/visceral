@@ -111,6 +111,10 @@ test "independent graph traversal" {
             { s => s.status != .Reading },
             { a => if a == .End { "end" } else { "step" } },
             { s => s })?
+        export_graph<Colours, ColourState, ColourEvent>("colour-spaces", Colours {},
+            { s => s.status != .Reading },
+            { a => if a == .End { "end" } else { "step" } },
+            { s => s })?
         export_graph<Streams, StreamState, Part>("streams", Streams {},
             { s => s.now.phase is .Done | .Failed },
             { a => if a == .Release { "release" } else { "step" } },

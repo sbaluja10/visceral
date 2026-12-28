@@ -62,6 +62,8 @@ REQUIRED_CASES = {
     "pipeline-extended": ("7.8.2", (
         b"q 0 1 -1 0 +12 .75 cm /F#31 9 Tf BT 1 0 0 1 8 4 Tm 4 Tr (A)' 2 .25 <42>\" [(C)-20<44>]TJ ET Q%end"
     )),
+    "colour-spaces": ("8.6.8", b"/DeviceR#47B cs 1 .5 0 sc q /C#30 CS BT /F 9 Tf .25 SCN (A) Tj ET Q 0 SC"),
+    "pattern-operands": ("8.6.8", b"/Pattern CS /P#31 SCN /CS0 cs .5 1 0 /P2 scn"),
     "saved-matrices": ("8.4.4", b"q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
     "quarter-turn": ("8.4.4", b"0 1 -1 0 +12 .75 cm"),
     "quote-lines": ("9.4.3", b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"),

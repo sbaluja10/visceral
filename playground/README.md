@@ -231,7 +231,10 @@ Choose **Text moves · operand groups** or **Text shows · operand groups** for 
 that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
 mixed array. Both use the two-slot text profile. Choose **Extended graphics and text · operand groups**
 to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array between `q` and `Q`.
-This choice applies only to the example. The custom PDF page inspector still previews tokens.
+**Colour spaces · operand groups** uses the same profile. Find the escaped G in
+`/DeviceR#47B cs`, the three components of `sc` and the separate stroke space `/C#30 CS`.
+Blood checks the operand shapes and returns the original ranges. The example leaves C0 unresolved.
+These choices apply only to the examples. The custom PDF page inspector still previews tokens.
 Select an instruction to find its first byte, or select any byte to find the instruction.
 Wasm checks the entire decoded source before exporting each operand count and half-open range.
 The three-byte records limit this lesson to 255 input bytes. Stream framing runs separately.

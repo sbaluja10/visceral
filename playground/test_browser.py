@@ -434,6 +434,27 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("unsupported extended instructions")
         expect(self.get("#contentLesson")).to_be_hidden()
 
+    def test_colour_spaces_use_extended_groups_and_original_bytes(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "colourSpaces")
+        expect(self.get("#spanHint")).to_contain_text("DeviceRGB")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "1 operand [0, 15)", "3 operands [16, 25)", "0 operands [26, 27)",
+            "1 operand [28, 36)", "0 operands [37, 39)", "2 operands [40, 47)",
+            "1 operand [48, 55)", "1 operand [56, 62)", "0 operands [63, 65)",
+            "0 operands [66, 67)", "1 operand [68, 72)",
+        ])
+        self.page.click('[data-index="8"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("/DeviceR#47B cs")
+        self.get("#contentTokens button").nth(3).click()
+        expect(self.get("#position")).to_have_text("Byte 28")
+        expect(self.get("#highlight mark")).to_have_text("/")
+        self.page.select_option("#examples", "moves")
+        self.page.evaluate('samples.colourSpaces = btoa("/DeviceR#47B cs 1 sc")')
+        self.page.select_option("#examples", "colourSpaces")
+        expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")

@@ -37,6 +37,8 @@ pub struct State {
     pub clipping: bool = false,
     pub depth: u8 = 0,
     pub saved: u64 = 0,
+    pub spaces: ColourSpaces = .{},
+    pub saved_spaces: [ColourSpaces; 32] = [ColourSpaces {}; 32],
 }
 
 @derive(Copy, Eq, Show)
@@ -44,6 +46,7 @@ pub enum Operator {
     BT, ET, Tf, Td, Tj, TJ,
     Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent,
     Tc, Tw, Tz, TL, Tr, Ts, TD, Tm, NextLine, Quote, DoubleQuote,
+    FillSpace, StrokeSpace, FillColour, StrokeColour, FillColourN, StrokeColourN,
 }
 
 @derive(Eq, Show)
@@ -66,10 +69,17 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
             _ => fail .Unsupported,
         }
     }
+    if word.len() == 3 {
+        if std.bytes.eq(word, "scn") { return .FillColourN }
+        if std.bytes.eq(word, "SCN") { return .StrokeColourN }
+        fail .Unsupported
+    }
     if word.len() != 2 { fail .Unsupported }
     match (word[0], word[1]) {
         ('B', 'T') => .BT, ('E', 'T') => .ET,
         ('c', 'm') => .Concat, ('r', 'i') => .Intent,
+        ('c', 's') => .FillSpace, ('C', 'S') => .StrokeSpace,
+        ('s', 'c') => .FillColour, ('S', 'C') => .StrokeColour,
         ('T', 'f') => .Tf, ('T', 'd') => .Td,
         ('T', 'j') => .Tj, ('T', 'J') => .TJ,
         ('T', 'c') => .Tc, ('T', 'w') => .Tw, ('T', 'z') => .Tz,
@@ -86,7 +96,7 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
         .One(a) => match op {
             .Tj | .Quote => a.kind == .Bytes,
             .TJ => a.kind == .TextArray,
-            .Intent => a.kind == .Name,
+            .Intent | .FillSpace | .StrokeSpace => a.kind == .Name,
             .Tc | .Tw | .Tz | .TL | .Tr | .Ts | .Width | .Cap | .Join | .Miter | .Flatness =>
                 a.kind == .Number,
             _ => false,
@@ -103,7 +113,7 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
 }
 
 // Compare the normalized decimal to 1 and 100 without rounding, negating
-// i64.MIN or expanding a power of ten. Section 8.4, Table 57.
+// i64.MIN or expanding a power of ten. Tables 57 and 74.
 priv fn in_range(op: Operator, value: visceral.numbers.Number) -> bool {
     let (n, scale) = match value {
         .Integer(i) => (i, 0i64),
@@ -111,10 +121,11 @@ priv fn in_range(op: Operator, value: visceral.numbers.Number) -> bool {
     }
     if n < 0 { return false }
     if op == .Width { return true }
-    if n == 0 { return op == .Flatness }
+    if n == 0 { return op != .Miter }
     let leading = n
     while leading >= 10 { leading = leading / 10; scale = scale + 1 }
     if op == .Miter { return scale >= 0 }
+    if op != .Flatness { return scale < 0 || (scale == 0 && n == 1) }
     // At order 2 only exactly 100 fits. Real coefficients have no trailing zeros.
     scale < 2 || (scale == 2 && (n == 1 || value == .Integer(100)))
 }
@@ -137,7 +148,7 @@ priv fn check_parameter(op: Operator, source: [u8], args: Operands, state: State
     mode >= 4
 }
 
-/// ISO 32000-1 §§7.8.2, 8.2–4, 9.3–4. Supply validated tokens in source
+/// ISO 32000-1 §§7.8.2, 8.2–4, 8.6.8, 9.3–4. Supply validated tokens in source
 /// order against one stable buffer. Stop on error. Errors leave state intact.
 @inline(always)
 pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction> fails { Error } {
@@ -180,10 +191,14 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
     let args = state.operands
     let op = identify(source[token.start..token.end])?
     if state.profile == .TextOnly && !(op is .BT | .ET | .Tf | .Td | .Tj | .TJ) { fail .Unsupported }
-    if !accepts(op, args) { fail .Operands }
+    match op {
+        .FillColour | .FillColourN => check_colour(source, args, op, state.spaces.fill)?,
+        .StrokeColour | .StrokeColourN => check_colour(source, args, op, state.spaces.stroke)?,
+        _ => if !accepts(op, args) { fail .Operands },
+    }
 
     // Check scope before any frame, font or state change.
-    // Two validation bits per saved frame. Consumers apply the emitted
+    // Save font and clipping flags plus both spaces. Consumers apply the emitted
     // graphics and text parameters (including matrices) to their own state.
     match op {
         .Save => {
@@ -191,16 +206,22 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
             if state.depth >= 32 { fail .StackLimit }
             let flags = (if state.font { 1u64 } else { 0u64 }) + (if state.clipping { 2u64 } else { 0u64 })
             state.saved = (state.saved << 2) | flags
+            state.saved_spaces[state.depth.to_u64()] = state.spaces
             state.depth = state.depth + 1
         },
         .Restore => {
             if state.in_text { fail .TextScope }
             if state.depth == 0 { fail .Underflow }
+            if state.depth > 32 { fail .StackLimit }
             state.font = (state.saved & 1) != 0
             state.clipping = (state.saved & 2) != 0
             state.saved = state.saved >> 2
             state.depth = state.depth - 1
+            state.spaces = state.saved_spaces[state.depth.to_u64()]
+            state.saved_spaces[state.depth.to_u64()] = .{}
         },
+        .FillSpace => state.spaces.fill = selected_space(source, args)?,
+        .StrokeSpace => state.spaces.stroke = selected_space(source, args)?,
         .Tr | .Cap | .Join | .Width | .Miter | .Flatness =>
             state.clipping = check_parameter(op, source, args, state)?,
         .Tf => state.font = true,

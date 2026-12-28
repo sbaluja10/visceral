@@ -168,7 +168,7 @@ function classify(input, index = 0) {
   if (ready) requestClasses();
 }
 
-const groupSamples = ["moves", "shows", "extended"];
+const groupSamples = ["moves", "shows", "extended", "colourSpaces"];
 
 function requestClasses() {
   const sample = $("examples").value;
@@ -189,7 +189,7 @@ function previewByte(b) {
 function showContent(spans, preview = null) {
   const sample = $("examples").value;
   const groups = groupSamples.includes(sample);
-  const extended = sample === "extended";
+  const extended = sample === "extended" || sample === "colourSpaces";
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
   if (preview) {
     $("spanTitle").textContent = "Page " + inspectedFile.number + " tokens";
@@ -198,6 +198,8 @@ function showContent(spans, preview = null) {
       "Showing the first " + spans.length / 3 + " tokens. The next starts at byte " + preview.stop + ".",
       "Blood stopped at byte " + preview.stop + " on unsupported or malformed syntax. You can still inspect every byte.",
     ][preview.status];
+  } else if (sample === "colourSpaces") {
+    $("spanHint").textContent = "cs selects DeviceRGB for fills. #47 spells G. The three numbers before sc set the fill colour. CS selects a named stroke space, C0, until Q restores DeviceGray. Blood checks the groups without resolving C0.";
   } else if (extended) {
     $("spanHint").textContent = "This example uses the Extended profile. Between q and Q, cm and Tm each take six numbers. Select a group to see its first byte. The end offset is exclusive.";
   } else {

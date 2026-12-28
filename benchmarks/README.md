@@ -118,6 +118,12 @@ of word and operand ranges and the middle `TJ` adjustment. It includes grouping,
 validation and EOF. Framing, decompression and page lookup are excluded. The separate
 [document harness](documents/README.md#inputs-and-output-contracts) retains its text-only vocabulary.
 
+[`bench_colour_spaces`](features/colour_spaces.blood) counts all 72 decoded bytes of
+`colour-spaces` once. Each iteration runs the Extended pipeline through EOF, checks the
+decoded RGB name, the 11 operators and a checksum over every operand and word span.
+This includes selecting two spaces, saving and restoring graphics state, checking
+three colour settings and showing text. File lookup, resource resolution and rendering are excluded.
+
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
 
 The [hexadecimal string benchmark](features/hex_strings.blood) decodes `<00fF 41\n4>` with an actual LF.

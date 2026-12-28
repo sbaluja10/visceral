@@ -180,10 +180,11 @@ test "instruction constrained numbers respect exact values and clipping scope" {
 // Pin the complete one- and two-byte vocabulary independently of scope.
 test "instruction recognition has no extra one or two byte aliases" {
     let words = ["BT", "ET", "Tf", "Td", "Tj", "TJ", "q", "Q", "cm", "w", "J", "j", "M",
-                 "i", "ri", "Tc", "Tw", "Tz", "TL", "Tr", "Ts", "TD", "Tm", "T*", "'", "\""]
+                 "i", "ri", "Tc", "Tw", "Tz", "TL", "Tr", "Ts", "TD", "Tm", "T*", "'", "\"",
+                 "cs", "CS", "sc", "SC"]
     let ops = [Operator.BT, .ET, .Tf, .Td, .Tj, .TJ, .Save, .Restore, .Concat, .Width, .Cap,
                .Join, .Miter, .Flatness, .Intent, .Tc, .Tw, .Tz, .TL, .Tr, .Ts, .TD, .Tm,
-               .NextLine, .Quote, .DoubleQuote]
+               .NextLine, .Quote, .DoubleQuote, .FillSpace, .StrokeSpace, .FillColour, .StrokeColour]
     for i in 0u64..words.len() { assert identify(words[i])? == ops[i] }
     let count = 0u64
     let bytes = b"  "

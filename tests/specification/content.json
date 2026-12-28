@@ -161,6 +161,24 @@
     ]
   },
   {
+    "id": "colour-spaces",
+    "clause": "8.6.8",
+    "stream": "/DeviceR#47B cs 1 .5 0 sc q /C#30 CS BT /F 9 Tf .25 SCN (A) Tj ET Q 0 SC",
+    "expect": [
+      ["cs", ["/DeviceRGB"]], ["sc", [1, 0.5, 0]], ["q", []], ["CS", ["/C0"]],
+      ["BT", []], ["Tf", ["/F", 9]], ["SCN", [0.25]], ["Tj", [{"bytes": "41"}]],
+      ["ET", []], ["Q", []], ["SC", [0]]
+    ]
+  },
+  {
+    "id": "pattern-operands",
+    "clause": "8.6.8",
+    "stream": "/Pattern CS /P#31 SCN /CS0 cs .5 1 0 /P2 scn",
+    "expect": [
+      ["CS", ["/Pattern"]], ["SCN", ["/P1"]], ["cs", ["/CS0"]], ["scn", [0.5, 1, 0, "/P2"]]
+    ]
+  },
+  {
     "id": "saved-matrices",
     "clause": "8.4.4",
     "stream": "q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q",
