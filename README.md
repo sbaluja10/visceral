@@ -64,7 +64,8 @@ and [loads files with classic tables or PDF 1.5–1.7 cross-reference streams](d
 
 Given the decoded `Tf` name and page resources, Visceral can [resolve fonts and embedded ToUnicode maps](docs/page-fonts.md).
 Given page-local simple or Identity-H font bindings, Visceral can [assemble text runs](docs/text-runs.md) from typed instructions.
-Both page extractors support [Type 1 Differences](docs/page-text.md#type-1-differences) with per-code misses and source links.
+Both page extractors support [embedded Type 1 encoding arrays](docs/page-text.md#embedded-type-1-programs)
+and [Type 1 Differences](docs/page-text.md#type-1-differences) with per-code misses and source links.
 With a resolved [WinAnsi simple font](docs/winansi.md) or other font maps and code boundaries, it can [extract Unicode text in supplied order](docs/specification.md#unicode-extraction).
 
 ## Try two percent signs
@@ -140,7 +141,7 @@ make ci PYTHON=.venv/bin/python
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi results match Annex D.2 and the glyph list. |
 | `make verify` | Checks 40 finite models and 40 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi, Type 1 Differences and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
+| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi, Type 1 Differences, embedded Type 1 encoding arrays and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.

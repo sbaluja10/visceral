@@ -330,6 +330,15 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(source.tell(), 49)
         self.assertEqual(source.read(), b"\nendobj%")
 
+    def test_type1_fontfile_encoding(self):
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 65 /Z put\ndup 66 /epsilon put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, codes = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual(codes, [65, 66])
+        self.assertEqual("".join(mapping[chr(code)] for code in b"AB"), "Zε")
+
     def test_type1_differences(self):
         for changes, codes, expected in [
             (b"65/asteriskmath/angbracketleft/epsilon/angbracketright/angleleft/angleright",

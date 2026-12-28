@@ -1,9 +1,9 @@
 namespace visceral.proofs
 
-// §§9.6, 9.10.2–3. A single code under one of nine page resource
+// §§9.6, 9.10.2–3. A single code under one of eleven page resource
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
-pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor }
+pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum MarkedCase { Plain, Ligature, Empty, Vertical, Truncated, Stale }
@@ -30,13 +30,13 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 
 @derive(Copy)
 pub struct PageTextModel {
-    pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
+    pub accept_duplicate: bool = false, pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
     pub count_empty: bool = false, pub inherit_unknown: bool = false,
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
     for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent,
-                 .WrongType, .NullEncoding, .NullDescriptor] {
+                 .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate] {
         for code in [33u8, 34, 128] {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
         }
@@ -138,7 +138,12 @@ priv fn tagged_answer(kind: MarkedCase, shows: u64, capacity: u64, repeat: bool)
 priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> PageAnswer {
     match font {
         .Absent | .Composite | .Symbolic | .WrongType => return .Rejected,
-        .Bare | .NullEncoding => return .Missing,
+        .Bare | .NullEncoding | .Duplicate => return .Missing,
+        .BuiltIn => {
+            if code == 128 { return .Missing }
+            if code == 34 { return .Gap }
+            return if capacity == 0 { .Limit } else { .Single(90) }
+        },
         .Embedded => {
             if code > 127 { return .Outside }
             if code == 33 { return if capacity < 2 { .Limit } else { .Pair } }
@@ -160,6 +165,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, changed_answer(kind, code, cap, m.inherit_unknown)))
         }
         if a is .Read(font, code, capacity) {
+            if m.accept_duplicate && font == .Duplicate && code == 33 && capacity > 0 {
+                return .Some(.Done(a, .Single(90)))
+            }
             return .Some(.Done(a, page_answer(font, code, capacity, m.fill_gaps)))
         }
         if a is .Tagged(kind, shows, cap) {
@@ -234,7 +242,15 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             }
         }
         let .Done(.Read(font, code, capacity), result) = s else { return }
-        let missing = font == .Bare || font == .NullEncoding
+        if font == .BuiltIn {
+            let expected: PageAnswer = match code {
+                33 => if capacity > 0 { .Single(90) } else { .Limit },
+                34 => .Gap, _ => .Missing,
+            }
+            obligation(result == expected, "program-slot", mut broken)
+            return
+        }
+        let missing = font == .Bare || font == .NullEncoding || font == .Duplicate
         let latin = font == .Latin || font == .NullDescriptor
         let supported = missing || font == .Embedded || latin
         obligation((result != .Rejected) == supported, "trust-font", mut broken)
@@ -355,6 +371,20 @@ test "model page text rejects inheriting through an unknown glyph" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("inherit-unknown")
             assert steps == [ReadText.Changes(.Implicit, 66, false, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects duplicate Type 1 program slots" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { accept_duplicate: true })
+        let bad = spec.try_explore(name: "accept-duplicate-program", deadlock: true, max_states: .Some(50000))
+        witness("accept-duplicate-program", bad.verdict)
+        verify.breaks("accept-duplicate-program", bad.verdict, op: .Some("missing-map"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("accept-duplicate-program")
+            assert steps == [ReadText.Read(.Duplicate, 33, 1)]
         } else { assert false }
     }
 }

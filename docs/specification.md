@@ -47,6 +47,7 @@
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 9.6.6, 9.10.2, D.2 [WinAnsi](winansi.md) | [Price, map priority and unsupported fonts](../tests/specification/winansi_tests.blood) | [One byte](../tests/verification/winansi_model_tests.blood) | [All 256 codes](../tests/verification/README.md#winansi-refinement) |
 | 7.3.9, 7.8.3, 9.3–4, 9.6, 9.8, 9.10 [Page text](page-text.md) | [Inherited fonts, mixed encodings and budgets](../tests/specification/page_text_tests.blood) | [Nine resource environments](../tests/verification/page_text_model_tests.blood) | [81 full selections](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Two additional environments](../tests/verification/page_text_model_tests.blood) | [18 additional reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 Differences](page-text.md#type-1-differences) | [Overrides, bases, source links, scope and limits](../tests/specification/differences_tests.blood) | [Six encoding cases and four code queries](../tests/verification/page_text_model_tests.blood) | [96 further selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 7.9.2.2, 9.7.5.2, 14.9.4, D.3 [Tagged page text](page-text.md#tagged-page-text) | [Identity-H, replacement scopes and source records](../tests/specification/tagged_page_text_tests.blood) | [Six marked cases with one or two shows](../tests/verification/page_text_model_tests.blood) | [36 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.6.3 [Marked clipping](page-text.md#tagged-page-text) | [Nested marks, paths, rendering modes and replacement coverage](../tests/specification/marked_clip_tests.blood) | [Two text objects and five showing operands in all eight rendering modes](../tests/verification/page_text_model_tests.blood) | [128 pairs and 80 checks for glyph presence](../tests/verification/README.md#page-text-refinement) |
@@ -990,6 +991,14 @@ The `numeric-objects` stream is a hand-written synthetic drawing fragment using 
 The [ISO table check](../tests/specification/iso_tables.py) reads the published decimal and hexadecimal columns and delimiter glyphs. The reference job compares these columns to the reviewed table values. The Blood job compares the exact data used by both native and VM tests to the same values. Run both with `make iso-tables PYTHON=.venv/bin/python`. The standard stays outside Git and CI artifacts.
 
 The [Flate check](../tests/fuzz/exhaustive.py) runs the bounded stream reader and compares 52 positions × 256 replacement values × 65 output budgets against Python zlib. This includes replacements equal to the original byte. For valid streams it checks all output bytes and the exact budget error. For damaged streams a decoder may reach the limit before finding the damage. Such an input must still be rejected. This finite check complements the randomized VM test.
+
+### Type 1 built-in encoding
+
+The [original synthetic font](../fixtures/synthetic/type1_program.blood)
+assigns 65 to Z and 66 to epsilon. In `BT /F 9 Tf (AB) Tj ET` the string at
+[11,15) retains bytes 41 42 in hex and produces U+005A U+03B5. The final
+cursor is 21. The reference checks these assignments independently using
+pypdf. A repeated slot invalidates the entire table, leaving no partial result.
 
 ### Type 1 math names
 

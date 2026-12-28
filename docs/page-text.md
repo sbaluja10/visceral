@@ -110,7 +110,9 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    text step. The optional [wide codespace repair](page-fonts.md#wide-simple-font-codespace)
    applies only to a single full two-byte declaration with one-byte sources.
    The implementation never retries a miss with an encoding.
-2. Without a map or an encoding, a code yields `MissingMap`. The simple
+2. Without a map or an encoding, the reader checks for an
+   [embedded Type 1 program](#embedded-type-1-programs). If that fails the
+   code yields `MissingMap`. The simple
    [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
    with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
    A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
@@ -123,9 +125,35 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    ZapfDingbats never qualify. A standard font name alone supplies no encoding.
 
 The encoding and descriptor may be indirect. A direct null or a reference
-resolving to a null object counts as absent (§7.3.9). Missing encoding skips
-descriptor inspection. Stale references, unresolved targets and cycles remain
-errors.
+resolving to a null object counts as absent (§7.3.9). When an explicit
+encoding requires metadata, stale references, unresolved targets and cycles
+remain errors. Unavailable optional program data leaves the map missing.
+
+## Embedded Type 1 programs
+
+Under ISO 32000-1 §§9.6.6.2, 9.9 and 9.10.2, a Type 1 font can define its
+own code assignments. Both page readers use this fallback only when
+`ToUnicode` and `Encoding` are absent or null. An explicit Differences array
+keeps its own base policy even if the embedded program contains other names.
+
+The PDF font and its direct or indirect descriptor must agree on the name.
+Exactly one of Symbolic and Nonsymbolic must be set. Only a single indirect
+`FontFile` is eligible. Direct integer `Length1`, `Length2` and `Length3`
+must account for the complete decoded stream. The second segment needs at
+least four bytes. Only the first segment is inspected, up to 16 KiB.
+The existing encoded, filter and cumulative decoded font budgets apply.
+A decoded program consumes budget even if its layout proves unsupported.
+
+The [reader](../src/type1_program.blood) recognizes a narrow, printable ASCII,
+LF-delimited Type 1 subset with a matching FontName, FontType 1, selected
+dictionary and FontInfo fields and an optional FontDirectory check.
+It requires a 256-slot array initialized to `.notdef`, one or more distinct
+`dup CODE /NAME put` lines, and the exact closing sequence through
+`currentfile eexec`. It never runs PostScript or interprets encrypted bytes.
+Dynamic definitions, CFF, alternate layouts and invalid streams leave
+the map missing. An unsupported glyph name yields `Unmapped`. A slot with
+no explicit assignment stays `MissingMap`. Original codes and decoded
+string spans are preserved. The inspector labels mapped records **Type 1 program**.
 
 ## Type 1 Differences
 

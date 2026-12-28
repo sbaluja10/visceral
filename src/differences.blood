@@ -27,6 +27,11 @@ priv struct Changes {
     values: Vec<Option<u32>> = Vec.filled<Option<u32>>(256, .None),
 }
 
+priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8]) {
+    changes.overrides.insert(code.to_u8())
+    changes.values[code] = glyph_scalar(glyph)
+}
+
 priv fn decode_code(changes: Changes, bytes: [u8]) -> visceral.extraction.Mapping {
     if bytes.len() != 1 { return .OutsideCodespace }
     let code = bytes[0]
@@ -91,8 +96,7 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
             },
             .Bytes(.Name, span) => {
                 if code >= 256 || changes.overrides.contains(code.to_u8()) || span.end - span.start > 127 { fail bad }
-                changes.overrides.insert(code.to_u8())
-                changes.values[code] = glyph_scalar(tree.bytes[span.start..span.end])
+                assign_glyph(mut changes, code, tree.bytes[span.start..span.end])
                 code = code + 1
                 needs_name = false
             },

@@ -23,7 +23,7 @@ pub enum Error {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Mapping { ToUnicode, WinAnsi, Missing, Differences(Base, Overrides) }
+pub enum Mapping { ToUnicode, WinAnsi, Missing, Type1Program, Differences(Base, Overrides) }
 
 @derive(Copy, Eq, Show)
 pub struct Font { pub info: visceral.fonts.Info, pub mapping: Mapping }
@@ -53,7 +53,7 @@ pub struct Page {
     pub extraction: Result<Output, Error>,
 }
 
-priv enum Fallback { None, WinAnsi(visceral.winansi.Font), Differences(Changes) }
+priv enum Fallback { None, WinAnsi(visceral.winansi.Font), Type1Program(Changes), Differences(Changes) }
 
 priv struct Maps {
     embedded: visceral.fonts.Fonts,
@@ -65,6 +65,7 @@ impl visceral.extraction.FontMap for Maps {
         if id > 0 && id <= maps.fallback.len() {
             match maps.fallback[id - 1] {
                 .WinAnsi(font) => return visceral.extraction.FontMap.lookup(font, id, code),
+                .Type1Program(changes) => return decode_code(changes, code),
                 .Differences(changes) => return decode_code(changes, code),
                 .None => {},
             }
@@ -185,7 +186,13 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         require_identity_h(reader, tree, root, limits, at)?
     }
     let bound: Fallback = if info.to_unicode.is_some() { .None } else { fallback(reader, tree, root, limits, id, at)? }
+    if info.to_unicode.is_none() && bound is .None {
+        if program_encoding(reader, tree, root, at, mut maps.embedded) is .Some(changes) {
+            bound = .Type1Program(move changes)
+        }
+    }
     let mapping: Mapping = match bound {
+        .Type1Program(_) => .Type1Program,
         .None => if info.to_unicode.is_some() { .ToUnicode } else { .Missing },
         .WinAnsi(_) => .WinAnsi,
         .Differences(changes) => .Differences(changes.base, changes.overrides),
