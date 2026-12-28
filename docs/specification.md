@@ -46,7 +46,7 @@
 | 9.6.6, 9.10.2, D.2 [WinAnsi](winansi.md) | [Price, map priority and unsupported fonts](../tests/specification/winansi_tests.blood) | [One byte](../tests/verification/winansi_model_tests.blood) | [All 256 codes](../tests/verification/README.md#winansi-refinement) |
 | 7.3.9, 7.8.3, 9.3–4, 9.6, 9.8, 9.10 [Page text](page-text.md) | [Inherited fonts, mixed encodings and budgets](../tests/specification/page_text_tests.blood) | [Nine resource environments](../tests/verification/page_text_model_tests.blood) | [81 full selections](../tests/verification/README.md#page-text-refinement) |
 | 7.9.2.2, 9.7.5.2, 14.9.4, D.3 [Tagged page text](page-text.md#tagged-page-text) | [Identity-H, replacement scopes and source records](../tests/specification/tagged_page_text_tests.blood) | [Six marked cases with one or two shows](../tests/verification/page_text_model_tests.blood) | [36 additional selections](../tests/verification/README.md#page-text-refinement) |
-| 14.6.3 [Marked clipping](page-text.md#tagged-page-text) | [Nested marks, paths, rendering modes and replacement coverage](../tests/specification/marked_clip_tests.blood) | [Two text objects in all eight rendering modes](../tests/verification/page_text_model_tests.blood) | [128 additional selections](../tests/verification/README.md#page-text-refinement) |
+| 14.6.3 [Marked clipping](page-text.md#tagged-page-text) | [Nested marks, paths, rendering modes and replacement coverage](../tests/specification/marked_clip_tests.blood) | [Two text objects and five showing operands in all eight rendering modes](../tests/verification/page_text_model_tests.blood) | [128 pairs and 80 checks for glyph presence](../tests/verification/README.md#page-text-refinement) |
 | 9.3.6, 14.6.3 [Type 3 rendering](page-text.md#tagged-page-text) | [Painted glyphs, saved fonts, aliases and coverage](../tests/specification/type3_marked_tests.blood) | [Type 3 followed by Type 1 in all mode pairs](../tests/verification/page_text_model_tests.blood) | [128 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.8.2.3.3 [Reverse-order show strings](page-text.md#tagged-page-text) | [Simple and Identity-H strings, replacements and ranges](../tests/specification/reversed_tests.blood) | [Two string boundaries, two show forms and five scalar limits](../tests/verification/page_text_model_tests.blood) | [20 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood), [paths and colours](../tests/specification/marked_graphics_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
@@ -886,7 +886,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 53 streams, including one decoded ToUnicode CMap. Fifty-one agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 54 streams, including one decoded ToUnicode CMap. Fifty-two agree with pypdf 6.21.4. Two deliberately record differences.
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

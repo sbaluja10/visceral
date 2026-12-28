@@ -139,16 +139,23 @@ Invisible `3 Tr` text and paths ending in plain `n` always belong. Modes 4–6
 paint as well as clip and count as visible, as do painted paths. The rendering
 mode and selected font persist across text objects. Each `q` saves both for `Q`.
 
-A show with no decoded code bytes neither paints nor clips (§§9.3.6, 9.4.3).
-This includes empty strings, escaped line continuations and arrays containing
-only adjustments or empty strings. Each show still consumes a run ID and its
-usual budgets. A nonempty code counts even if Unicode mapping fails.
+A text show with no decoded character bytes neither paints nor clips (§§9.3.6,
+9.4.3). This includes escaped line continuations. Each show keeps its run ID
+and usual budgets. Empty strings and adjustments keep their source records.
+An empty array has no records. A nonempty code counts even when Unicode
+mapping fails.
 
 For replacement ranges, a `TJ` with any code owns all its records, including
 adjustments and empty strings. This is a local provenance convention. In a
 mixed sequence, shows without codes cannot set either endpoint of the range.
 Their records stay inside when they fall between members. In a sequence
 without excluded clips the entire record range remains intact.
+
+In the original, redistributable
+[`empty-text-show` example](../tests/specification/content.json), the mode 7
+array `[() -3 <>]` between two visible strings contributes three records.
+At the end of the 98-byte stream the replacement `X` covers all seven records.
+Adding a character to the final string would split the replacement and cause `Disjoint`.
 
 Only `3 Tr` affects Type 3 glyphs (§9.3.6). The reader uses the resolved
 subtype at each show and counts Type 3 text in other modes as painted for

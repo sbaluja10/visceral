@@ -238,9 +238,9 @@ Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverse
 codes within each member string and preserves the order of strings and replacements.
 In a mixed sequence, clipping-only text keeps its own links and ordinary mapping.
 Mode 7 preserves painted Type 3 text inside the mark. Only mode 3 makes it invisible.
+Empty strings and spacing adjustments keep their source links. A show with no
+character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
-Empty strings and adjustments keep their source links. On their own they
-neither paint nor clip, so they cannot split a replacement across a form.
 Form XObjects run in invocation order. Each **Form** source links the decoded
 bytes of that call to its encoded stream, including repeated calls. The token
 preview covers the original page contents only. Images contribute no text.

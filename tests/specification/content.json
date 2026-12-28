@@ -111,6 +111,17 @@
     ]
   },
   {
+    "id": "empty-text-show",
+    "clause": "9.3.6",
+    "stream": "/Span <</ActualText(X)>> BDC BT /F 9 Tf (AB) Tj ET BT 7 Tr [() -3 <>] TJ ET 0 Tr BT (CD) Tj ET EMC",
+    "expect": [
+      ["BDC", ["/Span", {"/ActualText": {"bytes": "58"}}]], ["BT", []], ["Tf", ["/F", 9]],
+      ["Tj", [{"bytes": "4142"}]], ["ET", []], ["BT", []], ["Tr", [7]],
+      ["TJ", [[{"bytes": ""}, -3, {"bytes": ""}]]], ["ET", []], ["Tr", [0]],
+      ["BT", []], ["Tj", [{"bytes": "4344"}]], ["ET", []], ["EMC", []]
+    ]
+  },
+  {
     "id": "marked-clipping",
     "clause": "14.6.3",
     "stream": "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC",

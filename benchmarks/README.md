@@ -98,6 +98,10 @@ Flate decoding, page traversal and content operations.
 mode 7 from an open reader. It checks the font switch, original code bytes and
 `BACD` output. Throughput counts the decoded page source once.
 
+[`bench_empty_show`](features/empty_show.blood) extracts 98 decoded bytes
+from an open reader. It checks one replacement spanning seven records, including
+an adjustment between two empty strings in rendering mode 7.
+
 [`bench_marked_clipping`](features/marked_clipping.blood) extracts a page with
 two rendering modes under `ReversedChars`. It checks `ABDC`, the original code
 order and source links. Throughput counts 68 decoded stream bytes. Opening the
