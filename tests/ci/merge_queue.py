@@ -23,8 +23,35 @@ def api(path, *, method="GET", data=None):
     if data is not None:
         args.extend(["--input", "-"])
         body = json.dumps(data)
+    if method == "PUT" and path.endswith("/merge-async"):
+        return submit_async(args, body)
     text = subprocess.check_output(args, text=True, input=body)
     return json.loads(text) if text else None
+
+
+def submit_async(args, body):
+    """gh exits nonzero on both immediate rejection and an existing request."""
+    response = subprocess.run([*args, "--include"], input=body, text=True, stdout=subprocess.PIPE)
+    # Text mode normalizes CRLF headers. Missing headers or invalid JSON must
+    # leave the reservation in place, just like a transport failure.
+    headers, _, payload = response.stdout.partition("\n\n")
+    status = re.match(r"HTTP/\S+ (\d{3})\b", headers)
+    if not status or not payload:
+        raise RuntimeError("Missing asynchronous merge response")
+    code = int(status[1])
+    result = json.loads(payload)
+    state, details = result.get("status"), result.get("details") or {}
+    if response.returncode == 0 and ((code == 202 and state == "pending")
+                                     or (code == 200 and state in {"merged", "enqueued"})):
+        return result
+    if (code == 400 and state == "failed" and set(details) == {"message"}
+            and isinstance(details["message"], str) and details["message"]):
+        return result
+    if code == 409 and state == "pending":
+        request_id = details.get("uuid")
+        if isinstance(request_id, str) and re.fullmatch(r"[0-9a-fA-F-]{36}", request_id):
+            raise RuntimeError(f"Existing asynchronous merge request {request_id}. Inspect it before retrying")
+    raise RuntimeError(f"Unconfirmed asynchronous merge submission (HTTP {code})")
 
 
 def snapshot(number, head):

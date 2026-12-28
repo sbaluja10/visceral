@@ -64,7 +64,9 @@ queue entries stop, including ordinary PRs and retries. The writer polls up to
 120 times at five-second intervals in a 15-minute job. It clears the tag only
 on a terminal `failed` response or after confirming the PR's merge SHA, checking
 the parents and tree, and dispatching coverage. Cancelling a run does not cancel
-GitHub's merge request. A timeout or lost response leaves the tag in place.
+GitHub's merge request. An immediate HTTP 400 with a terminal failure clears
+the tag. HTTP 409 reports the existing request UUID and keeps the tag, as
+does a timeout or lost response.
 
 If the tag remains, a maintainer should do the following.
 
@@ -72,7 +74,9 @@ If the tag remains, a maintainer should do the following.
    and look up its object SHA at `GET /repos/OWNER/REPO/git/tags/TAG_SHA`. The
    tag points to the reviewed head and records the PR, base, tree, run and attempt.
 2. Check the run log for the request UUID and query
-   `GET /repos/OWNER/REPO/pulls/NUMBER/merge-async/UUID`. Leave the tag in place
+   `GET /repos/OWNER/REPO/pulls/NUMBER/merge-async/UUID`. GitHub retains this
+   result for 24 hours after its last update. A later HTTP 404 cannot confirm
+   whether the request succeeded. Leave the tag in place
    if the outcome is pending or unknown. An open PR alone cannot rule out a live
    request. If the UUID was lost, obtain confirmation from GitHub before clearing it.
 3. Confirm terminal failure or verify the PR's merged commit on `main` against the

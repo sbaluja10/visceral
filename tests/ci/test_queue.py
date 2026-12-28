@@ -2,12 +2,14 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from tests.ci import merge_queue as queue
 
+REAL_API = queue.api
 HEAD, BASE, MERGE, TREE = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 TAG = "9" * 40
 REF = f"tags/{queue.RESERVATION}"
@@ -309,6 +311,51 @@ class Queue(unittest.TestCase):
         self.assertIsNone(self.reservation)
         del self.pr["stack"]
         queue.merge("5", HEAD, self.tested)
+
+    def submit_response(self, code, body, exit_code=1):
+        self.pr["stack"] = STACK
+        response = subprocess.CompletedProcess([], exit_code,
+            f"HTTP/2.0 {code} Result\nContent-Type: application/json\n\n{json.dumps(body)}")
+
+        def with_cli(path, **kwargs):
+            if path == "pulls/5/merge-async":
+                return REAL_API(path, **kwargs)
+            return self.api(path, **kwargs)
+
+        with patch.object(queue, "api", with_cli), patch.dict(os.environ, GITHUB_REPOSITORY="demo/repo"), \
+                patch.object(subprocess, "run", return_value=response) as cli:
+            try:
+                queue.merge("5", HEAD, dict(self.tested, stack="42"))
+            finally:
+                self.assertIn("--include", cli.call_args.args[0])
+                self.assertEqual(json.loads(cli.call_args.kwargs["input"])["sha"], HEAD)
+
+    def test_cli_immediate_rejection_releases_reservation(self):
+        with self.assertRaisesRegex(RuntimeError, "failed to merge"):
+            self.submit_response(400, {"status": "failed", "details": {"message": "Pull request is closed."}})
+        self.assertEqual([method for _, method, _ in self.writes], ["POST", "POST", "DELETE"])
+        self.assertIsNone(self.reservation)
+
+    def test_cli_conflict_reports_existing_request_without_adopting_it(self):
+        with self.assertRaisesRegex(RuntimeError, UUID):
+            self.submit_response(409, dict(PENDING, details=dict(PENDING["details"], merge_method="squash")))
+        self.assert_queue_blocked()
+
+    def test_cli_uncertain_response_keeps_reservation(self):
+        failed = {"status": "failed", "details": {"message": "unknown"}}
+        for code, result in ((400, {"message": "error"}), (400, {"status": "failed"}),
+                             (409, failed), (502, failed), (202, PENDING)):
+            with self.subTest(code=code, result=result):
+                self.reservation = None
+                with self.assertRaisesRegex(RuntimeError, "Unconfirmed"):
+                    self.submit_response(code, result)
+                self.assert_queue_blocked()
+
+    def test_cli_accepted_request_polls_until_merged(self):
+        self.responses.pop(0)
+        self.submit_response(202, PENDING, exit_code=0)
+        self.assertIsNone(self.reservation)
+        self.assertTrue(self.async_merged)
 
     def test_ambiguous_result_or_lost_response_blocks_following_entries(self):
         self.pr["stack"] = STACK
