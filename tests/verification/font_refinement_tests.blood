@@ -24,7 +24,7 @@ priv fn font_sample(q: FontCase, wrong_id: bool) -> Option<FontAnswer> {
     let b = "begincmap 1 begincodespacerange <40><4f> endcodespacerange 1 beginbfchar <41><0042> endbfchar endcmap"
     let ref = if q.second == .Stale { "6 1 R" } else { "6 0 R" }
     let map = if q.second == .Bare { "" } else { "/ToUnicode $ref" }
-    let font = "<</Type/Font/Subtype/Type1 $map>>"
+    let font = if q.second == .Null { "null" } else { "<</Type/Font/Subtype/Type1 $map>>" }
     let name = if q.second == .Absent { "G" } else { "F" }
     let field = if q.direct { font.clone() } else { "4 0 R" }
     let category = "<</$name $field>>"
@@ -109,7 +109,7 @@ test "refinement page fonts" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 128
+            assert states == 1 && edges == 144
             std.sys.Stdio.eprintln("REFINEMENT page-fonts states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
 

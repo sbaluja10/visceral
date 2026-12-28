@@ -45,7 +45,7 @@ Expand **Explore a saved graphics state and two matrices** to select each instru
 synthetic example. Blood checks both six-operand matrices and balanced scopes. The interface
 highlights the emitted spans and supplies the explanations. The [restricted scanner](../docs/specification.md#plain-tokens)
 cannot supply signed or decimal operands, `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
-The parser does not locate arbitrary page streams, resolve fonts or render pages.
+The upload inspector does not resolve fonts or render pages. Font resolution runs in the [Unicode lesson](#one-code-two-fonts).
 
 To regenerate [the page preview](hello.png) from the original fixture, run from the repository root with pypdfium2 5.16.1 and Pillow installed.
 
@@ -218,7 +218,10 @@ The [offline test](test_browser.py) also changes the layout and damages a row to
 Choose **Text moves · operand groups** or **Text shows · operand groups** for the
 [Blood text pipeline](bridge/pipeline.blood). The moves example uses hex to preserve the CR
 that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
-mixed array. Select an instruction to find its first byte, or select any byte to find the instruction.
+mixed array. Both use the two-slot text profile. Choose **Extended graphics and text · operand groups**
+to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array between `q` and `Q`.
+This choice applies only to the example. The custom PDF page inspector still previews tokens.
+Select an instruction to find its first byte, or select any byte to find the instruction.
 Wasm checks the entire decoded source before exporting each operand count and half-open range.
 The three-byte records limit this lesson to 255 input bytes. Stream framing runs separately.
 

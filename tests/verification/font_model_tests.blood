@@ -3,7 +3,7 @@ namespace visceral.proofs
 // §§7.8.3, 9.10.2–3. Two contexts both select /F. The first maps 41
 // to Z. A local decoded-byte budget may run out after the first map.
 @derive(Copy, Eq, Hash, Show)
-pub enum SecondFont { Hit, Miss, Outside, Bare, Cycle, Stale, Ordinary, Absent }
+pub enum SecondFont { Hit, Miss, Outside, Bare, Cycle, Stale, Ordinary, Absent, Null }
 
 @derive(Copy, Eq, Hash, Show)
 pub struct FontCase {
@@ -27,7 +27,7 @@ pub enum FontState { Ready, Done(FontCase, FontAnswer) }
 pub struct PageFonts { by_name: bool = false }
 
 priv fn font_cases(mut out: Vec<FontAction>) {
-    for second in [SecondFont.Hit, .Miss, .Outside, .Bare, .Cycle, .Stale, .Ordinary, .Absent] {
+    for second in [SecondFont.Hit, .Miss, .Outside, .Bare, .Cycle, .Stale, .Ordinary, .Absent, .Null] {
         for mask in 0u64..16 {
             out.push(.Select(.{ second, resources: mask & 1 != 0, category: mask & 2 != 0,
                                 direct: mask & 4 != 0, exhausted: mask & 8 != 0 }))
@@ -38,7 +38,8 @@ priv fn font_cases(mut out: Vec<FontAction>) {
 priv fn select_font(model: PageFonts, q: FontCase) -> FontAnswer {
     if model.by_name { return .Scalar(90) }
     match q.second {
-        .Bare => .Bare, .Cycle => .Cycle, .Stale => .Stale, .Ordinary => .WrongType, .Absent => .Absent,
+        .Bare => .Bare, .Cycle => .Cycle, .Stale => .Stale, .Ordinary => .WrongType,
+        .Absent | .Null => .Absent,
         .Hit => if q.exhausted { .Limit } else { .Scalar(66) },
         .Miss => if q.exhausted { .Limit } else { .Miss },
         .Outside => if q.exhausted { .Limit } else { .Outside },
@@ -60,7 +61,7 @@ impl verify.Model<FontState, FontAction> for PageFonts {
         obligation((r == .Limit) == (stream && q.exhausted), "font-map-budget", mut broken)
         obligation((r == .Bare) == (q.second == .Bare) && (r == .Cycle) == (q.second == .Cycle) &&
                    (r == .Stale) == (q.second == .Stale) && (r == .WrongType) == (q.second == .Ordinary) &&
-                   (r == .Absent) == (q.second == .Absent), "font-target", mut broken)
+                   (r == .Absent) == (q.second is .Absent | .Null), "font-target", mut broken)
         obligation((r == .Scalar(66)) == (q.second == .Hit && !q.exhausted) &&
                    (r == .Outside) == (q.second == .Outside && !q.exhausted) &&
                    (r == .Miss) == (q.second == .Miss && !q.exhausted), "font-context", mut broken)

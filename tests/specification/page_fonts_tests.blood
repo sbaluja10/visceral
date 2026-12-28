@@ -179,17 +179,22 @@ test "page fonts reject malformed selections, unresolved references and cycles" 
     o.add(12, 0, "<</F 11 0 R>>")
     o.add(13, 0, "<</Font 1>>")
     o.add(14, 0, "<<>>")
+    o.add(15, 0, "<</Font 8 0 R>>")
+    o.add(16, 0, "<</Font null>>")
+    o.add(17, 0, "<</Font <</F null>>>>")
     let fonts = Fonts {}
     for (name, reason) in [("A", Error.Undefined(.Stale)), ("B", .Undefined(.Absent)),
                            ("C", .Load(.Cycle)), ("D", .Malformed), ("E", .Load(.Cycle)),
-                           ("F", .Malformed), ("G", .Undefined(.Stale)), ("I", .Malformed),
+                           ("F", .Malformed), ("G", .Undefined(.Stale)), ("I", .MissingFont),
                            ("J", .Malformed), ("K", .MissingFont)] {
         let result = try o.select(1, name, mut fonts)
         std.test.assert_eq("font $name got $result", result, .Err(reason))
     }
     assert (try o.select(11, "F", mut fonts)) == .Err(.Load(.Cycle))
     assert (try o.select(13, "F", mut fonts)) == .Err(.Malformed)
-    assert (try o.select(14, "F", mut fonts)) == .Err(.MissingFont)
+    for id in 14u64..=17 {
+        assert (try o.select(id, "F", mut fonts)) == .Err(.MissingFont)
+    }
     assert fonts.info(1).is_none()
     let bare = o.select(1, "H", mut fonts)?
     assert bare == 1 && visceral.extraction.FontMap.lookup(fonts, bare, "!") is .MissingMap

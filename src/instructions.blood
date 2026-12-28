@@ -22,6 +22,12 @@ pub enum Operands {
 @derive(Copy, Eq, Hash, Show)
 pub enum Profile { TextOnly, Extended }
 
+/// Bound operand collection before decoding a candidate operator.
+@inline(always)
+pub fn operand_limit(profile: Profile) -> u64 {
+    match profile { .TextOnly => 2, .Extended => 6 }
+}
+
 @derive(Copy, Eq, Hash, Show)
 pub struct State {
     pub profile: Profile = .Extended,
@@ -148,7 +154,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         .Two(a, b) => {
             if token.start < b.end { fail .InvalidSpan }
             if !word {
-                if state.profile == .TextOnly { fail .Operands }
+                if operand_limit(state.profile) == 2 { fail .Operands }
                 state.operands = .Three(a, b, token)
             }
         },

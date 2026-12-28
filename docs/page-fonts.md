@@ -67,8 +67,10 @@ The provider requires `/Type /Font` and a Type0, Type1, MMType1, TrueType or
 Type3 subtype. It checks one-byte codespaces for simple fonts. It does not
 validate glyph programs, metrics, descendant fonts or compatibility with a
 composite encoding. Use an unencrypted file. External streams and `/UseCMap`
-are unsupported. Indirect filter declarations fail as unresolved.
-A missing name or category gives `MissingFont`. As a strict diagnostic,
+are unsupported. Indirect `/F` and `/UseCMap` entries are rejected without
+following their targets, even if a target is null. Indirect filter declarations
+fail as unresolved. A missing or null name entry or font category gives
+`MissingFont`, including when the null value is indirect. As a strict diagnostic,
 an explicit dangling, free or stale reference on this path gives `Undefined`,
 including for a supplied map reference. Wrong types, malformed streams,
 unsupported forms and exhausted limits return errors without publishing a

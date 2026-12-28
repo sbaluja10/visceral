@@ -149,6 +149,7 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
         let value = obj.tree.nodes[at].value
         if value is .Reference { .. } {
             let next = fetch(file, index, reference(value)?, fonts.limits)?
+            if next.tree.nodes[0].value == .Null { fail .MissingFont }
             if next.id == obj.id || next.id == root { fail .Load(.Cycle) }
             obj = move next
         } else { obj.at = at }
