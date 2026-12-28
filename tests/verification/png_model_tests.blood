@@ -83,7 +83,18 @@ impl verify.Model<PngState, PngAction> for PngRows {
             1 => base == left && left == c.delta,
             2 => base == b && left.wrapping_sub(a) == c.delta,
             3 => base.to_u64() == (left.to_u64() + b.to_u64()) / 2 && left.wrapping_sub(a / 2) == c.delta,
-            4 => (base == left || base == b || base == a) && left.wrapping_sub(a) == c.delta,
+            4 => {
+                // Check the winning distance and tie priority independently
+                // of the ordered search used by the transition.
+                let target = left.to_i64() + b.to_i64() - a.to_i64()
+                let dl = (target - left.to_i64()).abs()
+                let du = (target - b.to_i64()).abs()
+                let dc = (target - a.to_i64()).abs()
+                let winner = (base == left && dl <= du && dl <= dc) ||
+                             (base == b && du < dl && du <= dc) ||
+                             (base == a && dc < dl && dc < du)
+                winner && left.wrapping_sub(a) == c.delta
+            },
             _ => false,
         }
         obligation(valid, "png-neighbors", mut broken)
