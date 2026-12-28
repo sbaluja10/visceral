@@ -25,4 +25,4 @@ Pair each claim with a command or linked check, its observed outcome and what it
 
 ## AI review evidence
 
-Use the validator's output for the same PR and commit. Name the commit and round. Give each reviewer's verdict, confidence out of 10 and blocking finding count. Keep pending or unavailable reviews explicit. Green CI alone cannot establish approval. Summarize material findings, fixes and outstanding disagreements in your own words. Link the posted report when available. Omit local paths, private thread links, credentials and internal task identifiers.
+Use the validator's output for the same PR and commit. Name the commit and round. Name both actual reviewers. Give each verdict, readiness out of 10, evidence confidence and blocking finding count. Disclose Sol replacing Neon for exhausted quota and any material unverified risks. Keep pending or unavailable reviews explicit. Green CI alone cannot establish approval. Summarize material findings, fixes and outstanding disagreements in your own words. Link the posted report when available. Omit local paths, private thread links, credentials and internal task identifiers.

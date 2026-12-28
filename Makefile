@@ -45,6 +45,7 @@ reference-examples:
 
 test-review-gate:
 	$(PYTHON) -m unittest discover -s .agents/skills/pr-multi-model-review/scripts -p 'test_*.py' -v
+	$(PYTHON) -m unittest discover -s tests/review -p 'test_*.py' -v
 
 test-performance:
 	$(PYTHON) -m unittest benchmarks.test_performance -v

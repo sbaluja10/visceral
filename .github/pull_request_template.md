@@ -12,7 +12,7 @@
 
 ## AI review evidence
 
-<!-- Name the reviewed commit. Replace pending entries with verdicts, confidence, blocking findings and a link to the review summary. -->
+<!-- Name the reviewed commit. Replace pending entries with verdicts, readiness, confidence, blocking findings and a link to the review summary. If Neon exhausted its quota, name Sol and disclose the substitution. -->
 
 - Astra — pending
 - Neon — pending

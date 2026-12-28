@@ -23,6 +23,10 @@ With the browser test dependencies installed and full Git history, reproduce tha
 `make -k bench-wasm compare BASE=origin/main PYTHON=.venv/bin/python`. The local `make ci` target
 includes the decision tests and native smoke run. Browser measurements are separate.
 
+## Review checks
+
+Run `make test-review-gate` for the review validator, benchmark registration, test discovery, document links and verification inventory. Both local and hosted `make test` include these checks. See the [review calibration guide](review/README.md) for blind historical exercises and post-merge outcomes.
+
 ## Investigate a failure
 
 Reproduce the failure with the affected Make target before fixing it. For a failed proof, use the [verification commands](verification/README.md#reproduce-a-proof) to isolate the model or implementation. Keep the failing case. Never silently drop a test, raise an input bound or replace a baseline to obtain a pass. Rerun the full suite after a fix.

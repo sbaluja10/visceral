@@ -14,8 +14,8 @@ from typing import Any
 from urllib.parse import urlparse
 
 THRESHOLD = Decimal("9.5")
-MIN_CONFIDENCE = Decimal("0.0")
-MAX_CONFIDENCE = Decimal("10.0")
+MIN_READINESS = Decimal("0.0")
+MAX_READINESS = Decimal("10.0")
 MAX_ROUNDS = 3
 MAX_SAFE_ROUND_VALUE = Decimal("1000000")
 MAX_SAFE_JSON_INT = Decimal("1000000000000000000")
@@ -26,10 +26,9 @@ MENTION_RE = re.compile(r"@(?=[A-Za-z0-9_-])")
 MD_SPECIAL_RE = re.compile(r"([\\`*_\[\]()<>#|~])")
 BACKTICK_RUN_RE = re.compile(r"`+")
 
-REQUIRED_PANEL: dict[tuple[str, str], str] = {
-    ("codex", "gpt-6.3-astra"): "Astra",
-    ("antigravity", "gemini-4-neon"): "Neon",
-}
+ASTRA = ("codex", "gpt-6.3-astra")
+NEON = ("antigravity", "gemini-4-neon")
+SOL = ("codex", "gpt-6.2-sol")
 
 
 def _is_valid_sha40(value: Any) -> bool:
@@ -162,7 +161,7 @@ def _to_json_safe(value: Any) -> Any:
             return str(value)
         if _is_exact_integer(value) and -MAX_SAFE_JSON_INT <= value <= MAX_SAFE_JSON_INT:
             return int(value)
-        if MIN_CONFIDENCE <= value <= MAX_CONFIDENCE and _is_one_decimal_place(value):
+        if MIN_READINESS <= value <= MAX_READINESS and _is_one_decimal_place(value):
             return float(value)
         return _format_decimal_exact(value)
     if isinstance(value, list):
@@ -174,10 +173,10 @@ def _to_json_safe(value: Any) -> Any:
     return str(value)
 
 
-def _parse_confidence(value: Any) -> tuple[Decimal | None, list[str]]:
-    """Parse and validate confidence strictly in [0.0, 10.0] with <= 1 decimal place."""
+def _parse_readiness(value: Any) -> tuple[Decimal | None, list[str]]:
+    """Parse and validate readiness strictly in [0.0, 10.0] with <= 1 decimal place."""
     if isinstance(value, bool):
-        return None, [f"invalid confidence {value!r}"]
+        return None, [f"invalid readiness {value!r}"]
 
     dec: Decimal
     if isinstance(value, Decimal):
@@ -186,34 +185,34 @@ def _parse_confidence(value: Any) -> tuple[Decimal | None, list[str]]:
         dec = Decimal(value)
     elif isinstance(value, float):
         if not math.isfinite(value):
-            return None, [f"invalid confidence {value!r}"]
+            return None, [f"invalid readiness {value!r}"]
         dec = Decimal(str(value))
     else:
-        return None, [f"invalid confidence {value!r}"]
+        return None, [f"invalid readiness {value!r}"]
 
     if not dec.is_finite():
-        return None, [f"invalid confidence {value!r}"]
+        return None, [f"invalid readiness {value!r}"]
 
-    if dec < MIN_CONFIDENCE or dec > MAX_CONFIDENCE:
-        return None, [f"confidence {_format_decimal_exact(dec)} out of [0.0, 10.0]"]
+    if dec < MIN_READINESS or dec > MAX_READINESS:
+        return None, [f"readiness {_format_decimal_exact(dec)} out of [0.0, 10.0]"]
 
     if not _is_one_decimal_place(dec):
         exact = _format_decimal_exact(dec)
-        errs = [f"confidence {exact} must have at most one decimal place"]
+        errs = [f"readiness {exact} must have at most one decimal place"]
         if dec < THRESHOLD:
-            errs.append(f"confidence {exact} < {THRESHOLD:.1f}")
+            errs.append(f"readiness {exact} < {THRESHOLD:.1f}")
         return dec, errs
 
     if dec < THRESHOLD:
-        return dec, [f"confidence {dec:.1f} < {THRESHOLD:.1f}"]
+        return dec, [f"readiness {dec:.1f} < {THRESHOLD:.1f}"]
 
     return dec, []
 
 
-def _format_confidence_cell(value: Decimal | None) -> str:
+def _format_readiness_cell(value: Decimal | None) -> str:
     if value is None:
         return "invalid"
-    if MIN_CONFIDENCE <= value <= MAX_CONFIDENCE and _is_one_decimal_place(value):
+    if MIN_READINESS <= value <= MAX_READINESS and _is_one_decimal_place(value):
         return f"{value:.1f} / 10"
     return f"{_format_decimal_exact(value)} / 10"
 
@@ -238,7 +237,7 @@ def _parse_round_value(round_raw: Any) -> int:
     raise ValueError("'round' must be a positive integer (1..3).")
 
 
-def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int, str | None]:
+def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int, str | None, Any]:
     raw = json.loads(
         path.read_text(encoding="utf-8"),
         object_pairs_hook=_reject_duplicate_keys,
@@ -256,7 +255,51 @@ def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int, str | None]:
     if not isinstance(reviews, list) or not all(isinstance(r, dict) for r in reviews):
         raise ValueError("'reviews' must be a list of JSON objects.")
 
-    return reviews, round_num, pr_ref
+    return reviews, round_num, pr_ref, raw.get("neon_failure")
+
+
+def _text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _text_list(review: dict[str, Any], name: str, errors: list[str], *, required: bool = True) -> list[str]:
+    values = review.get(name) if required else review.get(name, [])
+    if not isinstance(values, list) or not all(_text(value) for value in values):
+        errors.append(f"'{name}' must be a list of non-empty strings")
+        return []
+    return [value.strip() for value in values]
+
+
+def _check_blockers(findings: list[Any], errors: list[str]) -> None:
+    for index, finding in enumerate(findings, 1):
+        label = f"blocker {index}"
+        if not isinstance(finding, dict):
+            errors.append(f"{label} must be an object")
+            continue
+        if finding.get("severity") not in ("critical", "high", "medium"):
+            errors.append(f"{label} must have critical, high or medium severity")
+        for field in ("location", "issue", "expected", "evidence", "impact", "why_blocking", "suggested_fix"):
+            if not _text(finding.get(field)):
+                errors.append(f"{label} requires '{field}'")
+
+
+def _panel(neon_failure: Any, head: str, round_num: int) -> dict[tuple[str, str], str]:
+    """A failed Neon assignment may be replaced only for this head and round."""
+    if neon_failure is None:
+        return {ASTRA: "Astra", NEON: "Neon"}
+    expected = {
+        "provider": NEON[0], "model": NEON[1], "status": "failed",
+        "reason": "quota_exhausted", "head_sha": head, "round": round_num,
+    }
+    if (
+        not isinstance(neon_failure, dict)
+        or neon_failure.keys() != expected.keys() | {"task_id"}
+        or not _text(neon_failure.get("task_id"))
+        or isinstance(neon_failure.get("round"), bool)
+        or any(neon_failure.get(k) != v for k, v in expected.items())
+    ):
+        raise ValueError("Expected a failed Neon task with quota_exhausted for this head and round.")
+    return {ASTRA: "Astra", SOL: "Sol"}
 
 
 def evaluate_gate(
@@ -264,6 +307,7 @@ def evaluate_gate(
     expected_head_sha: str,
     *,
     round_num: int,
+    neon_failure: Any = None,
 ) -> dict[str, Any]:
     """Validate all reviewer verdicts against Visceral's PR review gate."""
     if not _is_valid_sha40(expected_head_sha):
@@ -271,6 +315,7 @@ def evaluate_gate(
 
     validated_round = _parse_round_value(round_num)
     target_sha = _normalize_sha(expected_head_sha)
+    panel = _panel(neon_failure, target_sha, validated_round)
     errors: list[str] = []
     seen: dict[tuple[str, str], dict[str, Any]] = {}
     evaluated: list[dict[str, Any]] = []
@@ -300,10 +345,10 @@ def evaluate_gate(
             continue
         seen[key] = review
 
-        label = REQUIRED_PANEL.get(key, f"{model} ({provider})")
+        label = panel.get(key, f"{model} ({provider})")
         review_errors: list[str] = []
 
-        if key not in REQUIRED_PANEL:
+        if key not in panel:
             review_errors.append(f"Unexpected reviewer {provider}/{model}")
 
         head_sha = review.get("head_sha")
@@ -313,35 +358,40 @@ def evaluate_gate(
             review_errors.append(f"stale head_sha {_normalize_sha(head_sha)[:12]} != {target_sha[:12]}")
 
         verdict = review.get("verdict")
-        if verdict not in ("approve", "changes_requested"):
-            review_errors.append(f"invalid verdict {verdict!r} (expected 'approve' or 'changes_requested')")
+        if verdict not in ("approve", "changes_requested", "insufficient_evidence"):
+            review_errors.append(f"invalid verdict {verdict!r}")
         elif verdict != "approve":
             review_errors.append(f"verdict is {verdict!r}")
 
-        confidence_dec, confidence_errs = _parse_confidence(review.get("confidence"))
-        review_errors.extend(confidence_errs)
+        confidence = review.get("confidence")
+        if confidence not in ("high", "moderate", "insufficient"):
+            review_errors.append("confidence must be high, moderate or insufficient")
+        elif confidence == "insufficient":
+            review_errors.append("insufficient evidence for approval")
+        coverage = _text_list(review, "coverage", review_errors)
+        if not coverage:
+            review_errors.append("describe what was checked in 'coverage'")
+        risks = _text_list(review, "residual_risks", review_errors)
+        if verdict == "insufficient_evidence" and not risks:
+            review_errors.append("identify missing evidence in 'residual_risks'")
+
+        readiness_dec, readiness_errs = _parse_readiness(review.get("readiness"))
+        review_errors.extend(readiness_errs)
 
         if "blocking_findings" not in review or not isinstance(review["blocking_findings"], list):
             review_errors.append("'blocking_findings' must be a list")
             blocking_list: list[Any] = []
         else:
             blocking_list = _to_json_safe(review["blocking_findings"])
-            if len(blocking_list) > 0:
+            if blocking_list:
                 review_errors.append(f"{len(blocking_list)} blocking finding(s)")
+                _check_blockers(blocking_list, review_errors)
+        if verdict == "changes_requested" and not blocking_list:
+            review_errors.append("changes_requested requires an evidenced blocker")
+        if verdict == "approve" and blocking_list:
+            review_errors.append("approve conflicts with blocking findings")
 
-        notes = review.get("non_blocking_notes", [])
-        notes_list: list[str] = []
-        if not isinstance(notes, list):
-            review_errors.append("'non_blocking_notes' must be a list when provided")
-        else:
-            bad_note = False
-            for note in notes:
-                if not isinstance(note, str) or not note.strip():
-                    bad_note = True
-                else:
-                    notes_list.append(note.strip())
-            if bad_note:
-                review_errors.append("'non_blocking_notes' entries must be non-empty strings")
+        notes_list = _text_list(review, "non_blocking_notes", review_errors, required=False)
 
         summary = review.get("summary")
         if not isinstance(summary, str) or not summary.strip():
@@ -360,24 +410,27 @@ def evaluate_gate(
         if review_errors:
             errors.append(f"{label} ({provider}/{model}): " + "; ".join(review_errors))
 
-        confidence_json: float | str | None
-        if confidence_dec is None:
-            confidence_json = None
-        elif _is_one_decimal_place(confidence_dec):
-            confidence_json = float(confidence_dec)
+        readiness_json: float | str | None
+        if readiness_dec is None:
+            readiness_json = None
+        elif _is_one_decimal_place(readiness_dec):
+            readiness_json = float(readiness_dec)
         else:
-            confidence_json = _format_decimal_exact(confidence_dec)
+            readiness_json = _format_decimal_exact(readiness_dec)
 
         evaluated.append(
             {
                 "label": label,
                 "provider": provider,
                 "model": model,
-                "required": key in REQUIRED_PANEL,
+                "required": key in panel,
                 "head_sha": _normalize_sha(head_sha) if _is_valid_sha40(head_sha) else str(head_sha),
                 "verdict": _to_json_safe(verdict),
-                "confidence": confidence_json,
-                "confidence_display": _format_confidence_cell(confidence_dec),
+                "readiness": readiness_json,
+                "confidence": _to_json_safe(confidence),
+                "coverage": coverage,
+                "residual_risks": risks,
+                "readiness_display": _format_readiness_cell(readiness_dec),
                 "blocking_findings": blocking_list,
                 "non_blocking_notes": notes_list,
                 "summary": summary_clean,
@@ -388,18 +441,18 @@ def evaluate_gate(
 
     missing_seats = [
         f"{label} ({provider}/{model})"
-        for (provider, model), label in REQUIRED_PANEL.items()
+        for (provider, model), label in panel.items()
         if (provider, model) not in seen
     ]
     for seat in missing_seats:
         errors.append(f"Missing required reviewer: {seat}.")
 
-    panel_order = list(REQUIRED_PANEL.keys())
+    panel_order = list(panel.keys())
     evaluated.sort(
         key=lambda r: (
-            0 if (r["provider"], r["model"]) in REQUIRED_PANEL else 1,
+            0 if (r["provider"], r["model"]) in panel else 1,
             panel_order.index((r["provider"], r["model"]))
-            if (r["provider"], r["model"]) in REQUIRED_PANEL
+            if (r["provider"], r["model"]) in panel
             else 999,
             r["provider"],
             r["model"],
@@ -409,10 +462,11 @@ def evaluate_gate(
     return {
         "passed": len(errors) == 0,
         "threshold": float(THRESHOLD),
+        "neon_quota_fallback": neon_failure is not None,
         "max_rounds": MAX_ROUNDS,
         "round": validated_round,
         "head_sha": target_sha,
-        "required_panel_size": len(REQUIRED_PANEL),
+        "required_panel_size": len(panel),
         "reviews": evaluated,
         "missing_seats": missing_seats,
         "errors": errors,
@@ -433,9 +487,11 @@ def render_markdown(
         f"## Multi-Model PR Review Gate: {status_text}",
         "",
         f"- **Commit SHA**: {_md_code_span(str(result['head_sha']))}",
-        f"- **Threshold**: `{result['threshold']:.1f} / 10.0` "
+        f"- **Readiness threshold**: `{result['threshold']:.1f} / 10.0` "
         f"({result['required_panel_size']} required models, zero blocking findings)",
     ]
+    if result["neon_quota_fallback"]:
+        lines.append("- Neon exhausted its quota. Sol is the required second reviewer.")
     if effective_round is not None:
         lines.append(f"- **Round**: `{effective_round} / {MAX_ROUNDS}`")
     if validated_pr:
@@ -444,26 +500,26 @@ def render_markdown(
     lines.extend(
         [
             "",
-            "| Seat | Provider / Model | Confidence | Verdict | Blocking Findings | Status |",
-            "| --- | --- | ---: | --- | ---: | --- |",
+            "| Seat | Provider / Model | Readiness | Confidence | Verdict | Blocking Findings | Status |",
+            "| --- | --- | ---: | --- | --- | ---: | --- |",
         ]
     )
 
     for r in result["reviews"]:
-        conf_str = _escape_md_inline(str(r.get("confidence_display", "invalid")))
+        score = _escape_md_inline(str(r.get("readiness_display", "invalid")))
         verdict_cell = _md_code_span(str(r["verdict"]), in_table=True)
         status_cell = "PASS" if r["passed"] else "FAIL"
         lines.append(
             f"| {_escape_md_inline(str(r['label']))} "
             f"| {_md_code_span(str(r['provider']), in_table=True)} / {_md_code_span(str(r['model']), in_table=True)} "
-            f"| {conf_str} "
+            f"| {score} | {_escape_md_inline(str(r['confidence']))} "
             f"| {verdict_cell} "
             f"| {len(r['blocking_findings'])} "
             f"| {status_cell} |"
         )
 
     for seat in result["missing_seats"]:
-        lines.append(f"| {_escape_md_inline(str(seat))} | missing | — | `missing` | — | FAIL |")
+        lines.append(f"| {_escape_md_inline(str(seat))} | missing | — | — | `missing` | — | FAIL |")
 
     lines.append("")
     lines.append("### Reviewer Notes")
@@ -475,6 +531,10 @@ def render_markdown(
             f"- **{_escape_md_inline(str(r['label']))}** "
             f"({_md_code_span(seat_id)}) — {summary}"
         )
+        for item in r["coverage"]:
+            lines.append(f"  - Checked: {_escape_md_inline(item)}")
+        for item in r["residual_risks"]:
+            lines.append(f"  - Residual risk: {_escape_md_inline(item)}")
         for finding in r["blocking_findings"]:
             if isinstance(finding, dict):
                 raw_loc = finding.get("location")
@@ -482,11 +542,12 @@ def render_markdown(
                 loc = _md_code_span(loc_text or "unknown")
                 sev = _escape_md_inline(str(finding.get("severity", "unspecified")))
                 issue = _escape_md_inline(str(finding.get("issue", "")))
-                fix_raw = finding.get("suggested_fix", "")
                 detail = f"\\[{sev}\\] {loc}: {issue}"
-                if fix_raw:
-                    detail += f" — Suggested fix: {_escape_md_inline(str(fix_raw))}"
                 lines.append(f"  - Blocking: {detail}")
+                for key in ("expected", "evidence", "impact", "why_blocking", "suggested_fix"):
+                    if finding.get(key):
+                        title = key.replace("_", " ").capitalize()
+                        lines.append(f"    - {title}: {_escape_md_inline(str(finding[key]))}")
             else:
                 lines.append(f"  - Blocking: {_escape_md_inline(str(finding))}")
         for note in r["non_blocking_notes"]:
@@ -504,7 +565,7 @@ def render_markdown(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Validate Visceral's PR reviews from Astra and Neon."
+        description="Validate Visceral's two independent PR reviews."
     )
     parser.add_argument(
         "--head-sha",
@@ -514,6 +575,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--pr",
         help="Require the report's 'pr' field to match this exact PR URL or '#number'.",
+    )
+    parser.add_argument(
+        "--round",
+        type=int,
+        help="Require the report to match the current review round.",
     )
     parser.add_argument(
         "--input",
@@ -535,10 +601,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        reviews, round_num, pr_ref = _load_payload(args.input)
+        reviews, round_num, pr_ref, neon_failure = _load_payload(args.input)
         if args.pr is not None and pr_ref != _validate_pr_ref(args.pr):
             raise ValueError("Review report is missing 'pr' or does not match --pr.")
-        result = evaluate_gate(reviews, args.head_sha, round_num=round_num)
+        if args.round is not None and round_num != args.round:
+            raise ValueError("Review report does not match --round.")
+        result = evaluate_gate(reviews, args.head_sha, round_num=round_num, neon_failure=neon_failure)
         markdown = render_markdown(result, round_num=round_num, pr_ref=pr_ref)
         if args.markdown_out is not None:
             args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
