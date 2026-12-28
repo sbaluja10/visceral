@@ -99,6 +99,12 @@ checks one replacement spanning two shows. It checks `AfiA`, four records,
 eight code bytes and the covered range. Throughput counts the entire encoded
 file once. The whole-document operations stage ends before Unicode extraction.
 
+[`bench_form_text`](features/invocations.blood) opens a complete in-memory PDF,
+resolves an image and executes two calls to a form with a local font and a
+compressed child. It checks the six scalars, caller font restoration, five
+source occurrences and 116 decoded bytes. Throughput counts the encoded
+file once per iteration, including shared streams only once.
+
 [`bench_page_text`](features/page_text.blood) measures a complete in-memory file
 through selected-page Unicode. It copies and opens the two-page PDF, decodes
 the first page, resolves two inline fonts and switches back to the embedded
@@ -276,10 +282,11 @@ counts the resulting 376-byte or 382-byte file once per iteration.
 [`bench_object_streams`](features/object_streams.blood) prepares a two-field
 array of an integer and a reference for each of 128 compressed objects.
 Each iteration checks the dictionary, header, all member spans and 128
-type 2 lookups using one table. Count the 2,294 decoded bytes once.
+type 2 lookups on prepared decoded input using one table. Count the 2,294 decoded bytes once.
 Table and duplicate-set allocation and disposal are timed. Node storage,
 dictionary parsing, xref rows and decoded input are prepared outside the loop.
-The whole-document workloads do not resolve compressed members.
+The [`hello-packed` whole-document workload](documents/README.md) resolves
+the catalog, page tree and page in one Flate object stream.
 
 [`bench_text_runs`](features/runs.blood) assembles the six typed instructions in
 [`simple-runs`](../docs/text-runs.md#example) with two supplied font bindings. Each iteration
@@ -327,6 +334,18 @@ It excludes disk I/O, body parsing, page traversal and decoding.
 file once per load, including the 20-byte Flate payload. Timed work covers dictionary
 parsing, decoding, all three index rows, header checks, allocation and disposal.
 It checks the root address, self-entry and dictionary end. The source is built before timing.
+
+[Named XObjects](features/xobjects.blood) uses the [three-page PDF](../docs/xobjects.md#examples).
+A test compares the in-memory input byte for byte with the fixture. Both workloads
+check terminal identities, payload ranges and image or form metadata.
+
+- `bench_xobjects` resolves Tile twice on existing page descriptors and an existing
+  index. Count 480 bytes across the six indexed wrappers, excluding line feeds
+  between objects and five payload bytes skipped by framing.
+- `bench_xobject_document` counts all 998 bytes once. It copies the file into
+  the page source, builds the classic index, walks the catalog and resolves
+  Tile on all three pages. The name is supplied directly. This measures
+  opening through resource lookup without operator dispatch or rendering.
 
 ## Whole-file Wasm classification
 

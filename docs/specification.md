@@ -32,6 +32,8 @@
 | 7.7.2–3 [Catalog and page dictionaries](page-tree.md#from-a-catalog) | [Parsed values, identity, inheritance and limits](../tests/specification/page_objects_tests.blood) | [One page, two streams and six faults](../tests/verification/page_objects_model_tests.blood) | [144 parsed walks](../tests/verification/README.md#catalog-refinement) |
 | 7.7.2–3 [Page tree](page-tree.md) | [Ordered traversal, inherited attributes, contents and malformed graphs](../tests/specification/page_tree_tests.blood) | [Two leaves, branch overrides and defects](../tests/verification/page_tree_model_tests.blood) | [192 complete walks](../tests/verification/README.md#page-tree-refinement) |
 | 7.5.4–6 [Classic cross-reference sections](#classic-cross-reference-sections) | [Tables, tails, revisions, limits and errors](../tests/specification/xref_tests.blood) | [One-row sections](../tests/verification/xref_model_tests.blood) | [1,800 supplied-offset reads](../tests/verification/xref_refinement_tests.blood) |
+| 7.8.3, 8.8–10 [Named XObjects](xobjects.md) | [Page scopes, metadata, spans and limits](../tests/specification/xobject_tests.blood) | [Two scopes with seven binding cases](../tests/verification/xobject_model_tests.blood) | [84 indexed calls](../tests/verification/README.md#named-xobject-refinement) |
+| 7.8.3, 8.2, 8.8–10 [Execute Do](page-text.md#executing-do) | [Image, repeated forms, scopes, cycles and limits](../tests/specification/invocation_tests.blood) | [Seven targets, repeats and call budgets](../tests/verification/invocation_model_tests.blood) | [70 full selections](../tests/verification/README.md#form-invocation-refinement) |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
@@ -188,10 +190,10 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [52 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [53 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
-  Unsupported words such as `d` and `Do` fail explicitly. There is no compatibility handling, text
+  Unsupported words such as `d` and `BI` fail explicitly. There is no compatibility handling, text
   layout, character mapping, resource lookup, stream concatenation, object or page resolution here.
 
 In the original, redistributable [`pipeline-extended` example](../tests/specification/content.json),
@@ -405,6 +407,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | --- | --- | --- |
 | `q` / `Q` | None | Outside text, save / restore |
 | `cm` | Six numbers | Outside text |
+| `Do` | Name | Outside text, Extended only |
 | `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
 | `ri` | Name | Either |
 | `gs` | Name | Either, invalidates the known font |
@@ -421,7 +424,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `"` | Number, Number, Bytes | Inside text with a selected font |
 | `TJ` | TextArray | Inside text with a selected font |
 
-ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 74, 105–109 govern these signatures. The assembler rereads
+ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 74, 87, 105–109 govern these signatures. The assembler rereads
 only constrained numeric parameters with the [exact number reader](#numeric-objects). It requires
 integer `J` and `j` in 0–2, integer `Tr` in 0–7, nonnegative `w` and `i` in 0–100 inclusive. This
 strict input policy rejects out-of-range values before rendering and sets a local minimum of 1 for
@@ -438,7 +441,7 @@ succeeds. Pending operands, open text, unfinished paths or unmatched saves fail.
 
 Extended also accepts the [path operators](#path-instructions).
 Every other spelling returns `Unsupported`, including dash arrays (`d`),
-other colour, image, XObject, marked-content and compatibility
+other colour, inline image, marked-content and compatibility
 operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
 Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
 operators, errors and `Three` through `Six` variants. Only `Five` is never emitted.
@@ -880,7 +883,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 48 streams, including one decoded ToUnicode CMap. Forty-six agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 50 streams, including one decoded ToUnicode CMap. Forty-eight agree with pypdf 6.21.4. Two deliberately record differences.
 
 The original, redistributable `packed-winansi` fragment replaces bytes [144,188) of
 [`hello-packed.pdf`](../fixtures/synthetic/hello-packed.pdf) in memory. The compressed page
@@ -928,4 +931,4 @@ Each instruction is an operator followed by an array of operands. Names retain t
 
 Use the [reference runner](../tests/differential/reference.py) to compare the hand-written answer with pypdf. For a disagreement, check the clause and raw input. Record [both results and the rule that resolves the difference](#reference-checks).
 
-For file-level examples, put a synthetic one-page PDF in [fixtures/synthetic](../fixtures/synthetic/) and name it in the case's `pdfs` list. Record the expected dictionary, encoded bytes and file digest in `REQUIRED_PDFS`. The current checks pin the offset, dictionary and payload of object 5 in the greeting and mapped-font fixtures. Extend the file-to-case mapping and layout checks when adding another document. The suite also checks the decoded stream. The [Blood tests](../tests/specification/stream_tests.blood) also pin the known 44-byte payload and its independently compressed form.
+For file-level examples, use one page unless the case requires multiple pages. Put the synthetic PDF in [fixtures/synthetic](../fixtures/synthetic/) and name it in the case's `pdfs` list. Record the expected dictionary, encoded bytes and file digest in `REQUIRED_PDFS`. The checks cover object 5 in the greeting and mapped-font fixtures and shared object 6 in the [three-page XObject example](xobjects.md#examples). Extend the file-to-case mapping and layout checks when adding another document. The suite also checks the decoded stream. The [Blood tests](../tests/specification/stream_tests.blood) also pin the known 44-byte payload and its independently compressed form.

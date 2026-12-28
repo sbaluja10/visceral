@@ -6,7 +6,7 @@ Package {
         symbols: [
             "classify", "tokenize", "literal", "read_name", "readHex",
             "read_stream", "assemble", "tj_sample", "contentSpans",
-            "ascii85", "inspect_object", "tounicode", "resolveNumber", "xrefRows", "xrefDocument", "packedPage",
+            "ascii85", "inspect_object", "tounicode", "resolveNumber", "xrefRows", "xrefDocument", "packedPage", "xobject",
             "objectMembers", "page_tree", "extract_sample", "sample_runs", "winansi_sample",
             "filter_chain", "groupSpans", "markedSpans", "xref", "inspect_page"
         ]

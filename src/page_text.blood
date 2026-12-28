@@ -2,6 +2,9 @@ namespace visceral.page_text
 
 pub struct Limits {
     pub decode: visceral.reader.DecodeLimits = .{},
+    pub xobjects: visceral.xobjects.Limits = .{},
+    pub invocations: u64 = 4096,
+    pub depth: u64 = 32,
     pub fonts: visceral.fonts.Limits = .{},
     pub runs: visceral.runs.Limits = .{ source: 1048576, bindings: 256, bytes: 262144, pieces: 262144 },
     pub scalars: u64 = 1048576,
@@ -13,6 +16,8 @@ pub struct Limits {
 @derive(Copy, Eq, Show)
 pub enum Error {
     Content(visceral.pipeline.Failure), Marked(visceral.marked.Error), ActualText(u64, ReplacementError),
+    XObject(u64, visceral.xobjects.Error), Form(u64, visceral.reader.Error),
+    Cycle(u64, visceral.pages.Ref), DepthLimit(u64), InvocationLimit(u64),
     Font(u64, visceral.fonts.Error), Composite(u64), Metadata(u64), Encoding(u64, visceral.winansi.Unsupported),
     Runs(visceral.runs.Error), Extraction(visceral.extraction.Error),
 }
@@ -41,6 +46,9 @@ pub struct Output {
 }
 
 pub struct Page {
+    // First 'contents' sources are the original page. Each following
+    // source is one decoded form occurrence in invocation order.
+    pub contents: u64,
     pub decoded: visceral.reader.Decoded,
     pub extraction: Result<Output, Error>,
 }
@@ -62,12 +70,12 @@ impl visceral.extraction.FontMap for Maps {
 // Reload the precise dictionary selected by fonts.resolve. For direct fonts
 // the owner may contain several fonts, each with its own opening offset.
 priv fn load(reader: visceral.reader.Reader, id: visceral.resolver.Reference, limits: visceral.resolver.LoadLimits,
-             at: u64) -> visceral.resolver.Loaded fails { Error } {
+             at: u64, inline_owner: bool = false) -> visceral.resolver.Loaded fails { Error } {
     match try visceral.resolver.follow(reader.bytes(), reader.document().index, id, limits) {
         .Err(e) => fail .Font(at, .Load(e)),
         .Ok(.Null(e)) => fail .Font(at, .Undefined(e)),
         .Ok(.Found { value, .. }) => {
-            if value.stream.is_some() { fail .Metadata(at) }
+            if value.stream.is_some() && !inline_owner { fail .Metadata(at) }
             move value
         },
     }
@@ -140,7 +148,9 @@ priv fn bind(tree: visceral.resolver.Loaded, i: u64, id: u64, subtype: [u8], lat
 
 priv fn fallback(reader: visceral.reader.Reader, key: visceral.fonts.Identity, limits: visceral.resolver.LoadLimits,
                  id: u64, at: u64) -> Option<visceral.winansi.Font> fails { Error } {
-    let tree = load(reader, key.owner, limits, at)?
+    // An inline font may be owned by a form stream. Its dictionary
+    // still has to match the absolute offset selected by fonts.resolve.
+    let tree = load(reader, key.owner, limits, at, true)?
     for root in 0u64..tree.nodes.len() {
         if tree.nodes[root].source.start != key.start || tree.nodes[root].value != .Dictionary { continue }
         let .Some(i) = entry(tree, root, "Encoding") else { return .None }
@@ -159,67 +169,171 @@ priv fn fallback(reader: visceral.reader.Reader, key: visceral.fonts.Identity, l
     fail .Metadata(at)
 }
 
-priv fn read(reader: visceral.reader.Reader, index: u64, source: [u8], limits: Limits, tagged: bool) -> Output fails { Error } {
-    if source.len() > limits.runs.source { fail .Runs(.{ at: 0, reason: .SourceLimit }) }
-    let scratch = Vec.filled(source.len(), 0u8)
-    let scopes: Vec<Scope> = []
-    let reversed: Vec<visceral.pipeline.Span> = []
-    let ops = if tagged {
-        marked_ops(source, limits, mut scratch, mut scopes, mut reversed)?
-    } else {
-        match visceral.pipeline.decoded_with_profile(source, .Extended, mut scratch) {
-            .Err(e) => fail .Content(e),
-            .Ok(list) => move list,
-        }
-    }
-    let resources = reader.pages()[index].resources
-    let maps = Maps { embedded: visceral.fonts.Fonts.new(limits.fonts.clone()) }
-    let fonts: Vec<Font> = []
-    let names = Set.new<Vec<u8>>()
-    let bindings: Vec<visceral.runs.Binding> = []
-    for at in 0u64..ops.len() {
-        let op = ops[at]
-        if op.operator != .Tf { continue }
-        let .Name(key) = op.group.operands[0].value else { fail .Metadata(at) }
-        if names.contains(key) { continue }
-        if bindings.len() >= limits.runs.bindings { fail .Runs(.{ at, reason: .BindingLimit }) }
-        let id = match try visceral.fonts.resolve(reader.bytes(), reader.document().index, resources, key, mut maps.embedded) {
-            .Err(e) => fail .Font(at, e),
-            .Ok(value) => value,
-        }
-        if id > fonts.len() {
-            let .Some(info) = maps.embedded.info(id) else { fail .Metadata(at) }
-            if info.composite {
-                if !tagged || info.to_unicode.is_none() { fail .Composite(at) }
-                require_identity_h(reader, info.identity, limits.fonts.load, at)?
-            }
-            let win: Option<visceral.winansi.Font> = if info.to_unicode.is_some() { .None } else { fallback(reader, info.identity, limits.fonts.load, id, at)? }
-            let mapping = if info.to_unicode.is_some() { Mapping.ToUnicode }
-                          else if win.is_some() { Mapping.WinAnsi } else { Mapping.Missing }
-            fonts.push(.{ info, mapping })
-            maps.fallback.push(move win)
-        }
-        names.insert(key.clone())
-        let encoding: visceral.runs.Encoding = if fonts[id - 1].info.composite { .IdentityH } else { .Simple }
-        bindings.push(.{ name: key.clone(), font: id, encoding })
-    }
-    bindings.sort_by({ a, b => std.bytes.cmp(a.name, b.name) })
-    let run = match try visceral.runs.assemble(index, source, ops, bindings, limits.runs) {
-        .Err(e) => fail .Runs(e),
-        .Ok(value) => move value,
-    }
-    let replacements: Vec<Replacement> = []
-    let text = if scopes.is_empty() { mapped(run, maps, 0, run.pieces.len(), limits.scalars)? }
-               else { substitute(run, maps, scopes, limits.scalars, mut replacements)? }
-    if !reversed.is_empty() { order_strings(mut text, reversed) }
-    Output { codes: move run.bytes, text, fonts, replacements }
+@derive(Eq, Hash)
+priv struct Key { owner: visceral.pages.Ref, name: Vec<u8> }
+
+priv struct Table {
+    maps: Maps,
+    fonts: Vec<Font> = [],
+    bindings: Map<Key, u64> = Map.new<Key, u64>(),
 }
 
-/// Select one zero-based page from this reader's revision. Decode only once.
-/// Preserve the decoded page for inspection even when text is unsupported.
-/// A failed extraction never returns partial text.
+priv fn select(reader: visceral.reader.Reader, resources: visceral.pages.Located<visceral.pages.Resource>,
+               name: Vec<u8>, mut table: Table, limits: Limits, at: u64, tagged: bool) -> u64 fails { Error } {
+    if name.len() > 127 { fail .Runs(.{ at, reason: .InvalidBindings }) }
+    let key = Key { owner: resources.owner, name: name.clone() }
+    if table.bindings.lookup(key) is .Some(id) { return id }
+    if table.bindings.len() >= limits.runs.bindings { fail .Runs(.{ at, reason: .BindingLimit }) }
+    let id = match try visceral.fonts.resolve(reader.bytes(), reader.document().index, resources, name, mut table.maps.embedded) {
+        .Err(e) => fail .Font(at, e),
+        .Ok(value) => value,
+    }
+    if id > table.fonts.len() {
+        let .Some(info) = table.maps.embedded.info(id) else { fail .Metadata(at) }
+        if info.composite {
+            if !tagged || info.to_unicode.is_none() { fail .Composite(at) }
+            require_identity_h(reader, info.identity, limits.fonts.load, at)?
+        }
+        let win: Option<visceral.winansi.Font> = if info.to_unicode.is_some() { .None }
+            else { fallback(reader, info.identity, limits.fonts.load, id, at)? }
+        let mapping = if info.to_unicode.is_some() { Mapping.ToUnicode }
+                      else if win.is_some() { Mapping.WinAnsi } else { Mapping.Missing }
+        table.fonts.push(.{ info, mapping })
+        table.maps.fallback.push(move win)
+    }
+    table.bindings.insert(move key, id)
+    id
+}
+
+priv struct Frame {
+    id: Option<visceral.pages.Ref> = .None,
+    resources: visceral.pages.Located<visceral.pages.Resource>,
+    cursor: u64 = 0,
+    end: u64,
+    state: visceral.marked.State = .{},
+    base_depth: u64 = 0,
+    runs: visceral.runs.Cursor,
+}
+
+// §§7.8.3, 8.8–10. The active path contains terminal identities, not
+// resource names. A completed occurrence is legal to invoke again.
+priv fn enter(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64,
+              caller: Frame, stack: [Frame], mut decoded: visceral.reader.Decoded,
+              mut decode: visceral.reader.DecodeLimits, limits: Limits) -> Option<Frame> fails { Error } {
+    let page = reader.pages()[index].resources
+    let target = try {
+        visceral.xobjects.program(reader.bytes(), reader.document().index, caller.resources,
+                                  caller.resources.owner != page.owner, name, limits.xobjects)?
+    } catch { e => fail .XObject(at, e) }
+    let .Some(form) = target else { return .None }
+    if caller.id == .Some(form.id) { fail .Cycle(at, form.id) }
+    for parent in stack { if parent.id == .Some(form.id) { fail .Cycle(at, form.id) } }
+    if stack.len() >= limits.depth { fail .DepthLimit(at) }
+
+    let start = decoded.bytes.len()
+    // Bound expansion before allocating even if the page decode cap is
+    // larger than the text cap. Both budgets cover repeated calls.
+    decode.filters.output = std.num.min(decode.filters.output, limits.runs.source - start)
+    try { reader.append_content(form.id, form.object, mut decode, mut decoded)? }
+    catch { e => fail .Form(at, e) }
+    let resources = page
+    if form.resources is .Some(value) { resources = .{ owner: form.id, value } }
+    // Inherit the selected font and clipping mode. A fresh q/Q stack
+    // prevents a form from consuming a caller's save or leaving one open.
+    .Some(.{ id: .Some(form.id), resources, cursor: start, end: decoded.bytes.len(),
+             base_depth: caller.base_depth + caller.state.depth,
+             state: .{ instructions: .{ font: caller.state.instructions.font, clipping: caller.state.instructions.clipping } },
+             runs: visceral.runs.Cursor.new(caller.runs.selected) })
+}
+
+priv fn next_plain(source: [u8], mut frame: Frame, mut scratch: [u8])
+        -> Option<visceral.pipeline.Instruction> fails { Error } {
+    try { visceral.pipeline.next_instruction(source, mut frame.cursor, mut scratch, mut frame.state.instructions)? }
+    catch { e => fail .Content(e) }
+}
+
+priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.reader.Decoded,
+             mut decode: visceral.reader.DecodeLimits, limits: Limits, tagged: bool) -> Output fails { Error } {
+    if decoded.bytes.len() > limits.runs.source { fail .Runs(.{ at: 0, reason: .SourceLimit }) }
+    let scratch = Vec.filled(decoded.bytes.len(), 0u8)
+    let marks = Marks {}
+    let nodes = Vec.filled<visceral.objects.Node>(if tagged { std.num.min(limits.property_nodes, scratch.len()) } else { 0 }, .{})
+    let table = Table { maps: .{ embedded: visceral.fonts.Fonts.new(limits.fonts.clone()) } }
+    let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
+    let frame = Frame { runs: visceral.runs.Cursor.new(), resources: reader.pages()[index].resources, end: decoded.bytes.len() }
+    let stack: Vec<Frame> = []
+    let calls = 0u64
+    let count = 0u64
+    loop {
+        // Stop each stream at its own EOF, even after appending nested
+        // sources. The absolute cursor keeps every operand span addressable.
+        let next = if tagged {
+            next_tagged(decoded.bytes[..frame.end], mut frame, mut marks, run.pieces.len(), limits, mut scratch, mut nodes)?
+        } else {
+            next_plain(decoded.bytes[..frame.end], mut frame, mut scratch)?
+        }
+        let .Some(op) = next else {
+            let .Ok(parent) = try stack.pop() else { break }
+            frame = move parent
+            continue
+        }
+        let at = count
+        count = count + 1
+        if op.operator == .Do {
+            if calls >= limits.invocations { fail .InvocationLimit(at) }
+            calls = calls + 1
+            let .Name(name) = op.group.operands[0].value else { fail .Metadata(at) }
+            let child = enter(reader, index, name, at, frame, stack, mut decoded, mut decode, limits)?
+            if child is .Some(active) {
+                stack.push(move frame)
+                frame = move active
+                let length = frame.end - frame.cursor
+                if scratch.len() < length { scratch.resize_u8(length, 0) }
+                if tagged && nodes.len() < std.num.min(limits.property_nodes, length) {
+                    nodes = Vec.filled<visceral.objects.Node>(std.num.min(limits.property_nodes, length), .{})
+                }
+            }
+            continue
+        }
+        let font: Option<visceral.runs.Selection> = .None
+        if op.operator == .Tf {
+            let .Name(name) = op.group.operands[0].value else { fail .Metadata(at) }
+            let id = try { select(reader, frame.resources, name, mut table, limits, at, tagged)? }
+            catch { error => {
+                // Plain pages historically validate the whole instruction stream
+                // before resolving fonts. On a font error, check the remaining
+                // syntax up to the first call without executing another resource.
+                if !tagged && calls == 0 {
+                    while next_plain(decoded.bytes[..frame.end], mut frame, mut scratch)? is .Some(tail) {
+                        if tail.operator == .Do { break }
+                    }
+                }
+                fail error
+            } }
+            let encoding: visceral.runs.Encoding = if table.fonts[id - 1].info.composite { .IdentityH } else { .Simple }
+            font = .Some(.{ font: id, encoding })
+        }
+        try { frame.runs.apply(index, at, op, font, mut run, limits.runs)? }
+        catch { e => fail .Runs(e) }
+    }
+    let replacements: Vec<Replacement> = []
+    let text = if marks.scopes.is_empty() { mapped(run, table.maps, 0, run.pieces.len(), limits.scalars)? }
+               else { substitute(run, table.maps, marks.scopes, limits.scalars, mut replacements)? }
+    if !marks.reversed.is_empty() { order_strings(mut text, marks.reversed) }
+    Output { codes: move run.bytes, text, fonts: move table.fonts, replacements }
+}
+
+priv fn extract_page(reader: visceral.reader.Reader, index: u64, limits: Limits, tagged: bool)
+        -> Page fails { visceral.reader.Error } {
+    let remaining = limits.decode
+    let decoded = reader.contents_bounded(index, mut remaining)?
+    let contents = decoded.sources.len()
+    let extraction = try read(reader, index, mut decoded, mut remaining, limits, tagged)
+    Page { contents, decoded, extraction }
+}
+
+/// Select one zero-based page. Preserve decoded sources for inspection
+/// even on unsupported text. A failed extraction never returns partial text.
 pub fn extract(reader: visceral.reader.Reader, index: u64, limits: Limits) -> Page fails { visceral.reader.Error } {
-    let decoded = reader.contents(index, limits.decode)?
-    let extraction = try read(reader, index, decoded.bytes, limits, false)
-    Page { decoded, extraction }
+    extract_page(reader, index, limits, false)?
 }

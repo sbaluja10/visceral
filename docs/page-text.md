@@ -27,11 +27,11 @@ match page.extraction {
 ## What the result means
 
 Reading or decoding a page can fail with a [reader error](file-reader.md#local-limits-and-errors).
-Once decoding succeeds, `Page.decoded` retains the concatenated bytes and source
-stream ranges even if `Page.extraction` fails. A text error discards all partial text.
-Content errors preserve pipeline offsets. Font, metadata, encoding and composite
-errors carry the zero-based instruction index. Run errors carry their instruction
-index and extraction errors their piece index.
+Once decoding succeeds, `Page.decoded` retains the page bytes and any successfully
+decoded forms even if `Page.extraction` fails. A text error discards all partial text.
+Content errors preserve byte offsets. Font, metadata, encoding, XObject and run
+errors carry a zero-based instruction index in execution order, counting each
+`Do` and entering the invoked form immediately. Extraction errors index pieces.
 
 Ordinary extraction gives Unicode scalars in showing order. The [records](specification.md#unicode-extraction)
 preserve the source string or adjustment span, object, run, outcome and scalar range.
@@ -41,14 +41,59 @@ Font IDs are local to one selection. Missing maps, unmapped codes and codes outs
 a map's codespace have distinct records and emit no scalars. Empty strings and
 numeric adjustments also have records. No layout, spaces or line breaks are inferred.
 
+## Executing Do
+
+ISO 32000-1:2008 §8.2 Figure 9 and §8.8 Table 87 allow `Do` with one name
+outside a text object. The Extended pipeline validates this signature. The
+standalone run assembler rejects `Do` because it has no resource provider.
+The page reader resolves the decoded name against the active `/XObject`
+dictionary and checks the terminal stream identity and framing.
+
+- An image contributes no characters. The reader checks the subtype and
+  positive dimensions. Pixel filters, colour spaces, samples and OCR are
+  outside text extraction. Use the [metadata reader](xobjects.md) for its
+  additional checks on pixel declarations.
+- A form executes at the call site (§8.10). Its `/Resources` replaces the
+  caller's dictionary in full. With that entry absent the legacy rule in
+  §7.8.3 selects the page resources, including for nested forms. Graphics
+  state starts with the caller's selected font and clipping mode. The form
+  has independent operand, text and save scopes. At a clean EOF the caller
+  resumes unchanged. Matrices and bounding boxes are validated without
+  computing layout, clipping or visibility.
+- The first `page.contents` entries of `page.decoded.sources` describe the
+  concatenated page streams. Every decoded form occurrence appends one source
+  with a terminal object ID and encoded file range. Its decoded bytes have
+  their own EOF. Records point into that same byte buffer. Offsets can
+  decrease when execution returns from a form.
+- A terminal stream ID already on the active path is a cycle. Separate
+  invocations of a completed form execute again. Unknown subtypes, missing
+  bindings, external streams, reference forms, unsupported filters on forms
+  and unsupported nested instructions all fail explicitly.
+
+The original redistributable [example](../fixtures/synthetic/invocations.blood)
+reads `BT/F 9 Tf(A)Tj ET /I Do /#58 Do /X Do BT(D)Tj ET` through byte 48.
+Image I contributes no text. Form X shows B and invokes a Flate-compressed
+form showing C. The resulting code bytes are `41 42 43 42 43 44`. Each
+three-byte source string starts at 9, 58, 74, 92, 108 or 40 in show order.
+The [reference check](../tests/differential/reference.py) uses pypdf to read
+the operations and compressed bytes independently of Blood.
+
+Both page APIs execute forms. In tagged mode a caller's open marks also
+cover the pieces produced by a form. Each form must balance its own marks.
+The reader tracks scopes by piece index in execution order and preserves the
+original decoded offsets for source links. In the [mixed example](../tests/specification/invocation_tests.blood),
+`/F` selects Courier on the page and Identity-H in form X. Two calls to X
+surround a caller replacement covering form Y and a reversed page string.
+The result is `BA!PCDBA!E`. The replacement strings start at decoded bytes
+169, 32 and 272, in that order.
+
 ## Selecting a mapping
 
 Under ISO 32000-1:2008 §§7.8.3, 9.3–4 and 9.6, each distinct decoded `Tf` name
-resolves in the selected page's resources, including inheritance. Only referenced
-fonts are loaded. Names are sorted for run assembly. Aliases share a font ID.
-Repeated names reuse the same binding. The assembler restores the selected font
-across graphics saves and restores. A named graphics state (`gs`) may change the
-font. Showing text then requires another `Tf` or a restore of a known selection.
+resolves in the current resource scope. Only referenced fonts are loaded.
+Aliases share a font ID. Repeated names in the same scope reuse their binding.
+Graphics saves and restores preserve the selected font and its code width.
+A named graphics state (`gs`) may change the font. Showing text then requires another `Tf` or a restore of a known selection.
 The ordinary `extract` entry point rejects composite fonts and marked boundaries.
 
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
@@ -143,10 +188,13 @@ provenance and rejection.
 
 ## Local limits and checks
 
-The reader's decoding limits apply first. Before allocating pipeline scratch the
-text step checks the decoded source cap (1 MiB by default). The source also bounds
-the number of instructions and input operands. Run limits allow 256 distinct
-names, 262,144 decoded code bytes and 262,144 pieces. Unicode output defaults to
+The reader charges each page stream and form occurrence against the same stream,
+encoded and decoded allowances. The text step caps all decoded source bytes at
+1 MiB by default and applies the remaining capacity before expanding each form.
+A selection allows 4,096 attempted invocations and 32 active forms, with
+[lookup limits](xobjects.md#result-and-limits) per call. An explicit stack
+holds suspended callers. Run limits allow 256 distinct scoped names,
+262,144 decoded code bytes and 262,144 pieces. Unicode output defaults to
 1,048,576 scalars. `limits.fonts` bounds unique fonts, object loads, individual
 map streams and their combined decoded size. Each distinct fallback font reloads
 its owner once by terminal identity and dictionary offset, with at most two more

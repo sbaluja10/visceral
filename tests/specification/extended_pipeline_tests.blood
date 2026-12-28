@@ -57,7 +57,7 @@ test "pipeline extended checks first invalid word and decoded EOF" {
     extended_error("BT 7 Tr ET BT 0 Tr", .Operator(.{ start: 16, end: 18 }, .TextScope))
     extended_error("q Q Q", .Operator(.{ start: 4, end: 5 }, .Underflow))
     extended_error("q /X GS Q", .Operator(.{ start: 5, end: 7 }, .Unsupported))
-    extended_error("q /Im Do Q", .Operator(.{ start: 6, end: 8 }, .Unsupported))
+    extended_error("q /Im do Q", .Operator(.{ start: 6, end: 8 }, .Unsupported))
     extended_error("q BT ET%tail", .Incomplete(12))
     extended_error("q Q BT%tail", .Incomplete(11))
     extended_error("q 1 2 3 4 5 6%tail", .Syntax(.{ at: 18, reason: .MissingOperator }))
@@ -141,4 +141,22 @@ test "pipeline gs validates the single name and preserves text clipping" {
     extended_error("/F 1 Tf /X gs q /B 9 Tf Q BT (x)Tj", .Operator(.{ start: 32, end: 34 }, .MissingFont))
     let scratch = [0u8]
     assert decoded_with_profile("BT /X gs /B 1 Tf (x)Tj ET", .Extended, mut scratch).is_ok()
+}
+
+test "Do accepts one decoded name in page context only" {
+    let input = b"/A#2fB Do"
+    let scratch = [0u8, 0, 0]
+    let word = Span { start: 7, end: 9 }
+    let .Ok(ops) = decoded_with_profile(input, .Extended, mut scratch) else { assert false; return }
+    assert ops == [op(.Do, 7, 9, [arg(0, 6, .Name([65, 47, 66]))])]
+    assert decoded(input, mut scratch) == .Err(.Operator(word, .Unsupported))
+    // The standalone run assembler has no XObject provider.
+    let result = try visceral.runs.assemble(0, input, ops, [], .{ source: 9, bindings: 0, bytes: 0, pieces: 0 })
+    assert result is .Err(e) && e.at == 0 && e.reason == .Operator(.Unsupported)
+    extended_error("BT /A Do ET", .Operator(.{ start: 6, end: 8 }, .TextScope))
+    extended_error("Do", .Operator(.{ start: 0, end: 2 }, .Operands))
+    extended_error("42 Do", .Operator(.{ start: 3, end: 5 }, .Operands))
+    extended_error("(A) Do", .Operator(.{ start: 4, end: 6 }, .Operands))
+    extended_error("/A /B Do", .Operator(.{ start: 6, end: 8 }, .Operands))
+    assert decoded_with_profile(b"/#00 Do", .Extended, mut scratch) is .Err(.Syntax(_))
 }

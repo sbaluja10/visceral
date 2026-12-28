@@ -42,8 +42,8 @@ def classic_pdf(objects):
     return pdf + xref + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, len(pdf))
 
 
-def payload(data):
-    return b"<</Length %d>>\nstream\n" % len(data) + data + b"\nendstream"
+def payload(data, fields=b""):
+    return b"<<" + fields + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream"
 
 
 def tagged_page_objects():
@@ -201,6 +201,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#objectSource mark")).to_have_count(0)
         self.page.select_option("#reference", "4")
         expect(self.get("#objectSource mark")).to_have_text("-76")
+
+    def test_page_local_xobject(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#xobjects summary")
+        result = self.get("#xobjectResult")
+        selected = self.get("#xobjectSource mark")
+        image = "Resources from 2 0 R · 8 0 R · Image · 2 × 1 · bytes [570, 572)"
+        expect(result).to_have_text(image)
+        expect(selected).to_have_text("AB")
+        self.page.select_option("#xobjectPage", "2")
+        expect(result).to_have_text("Resources from 4 0 R · 9 0 R · Form · BBox [-1 0 12 20] · bytes [663, 666)")
+        expect(selected).to_have_text("q Q")
+        self.page.select_option("#xobjectPage", "3")
+        expect(result).to_have_text(image)
+        self.page.evaluate('samples.xobjects = btoa(atob(samples.xobjects).replace("/Width 2", "/Width 3"))')
+        self.page.select_option("#xobjectPage", "1")
+        expect(result).to_contain_text("Image · 3 × 1")
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+        self.page.evaluate('samples.xobjects = btoa(atob(samples.xobjects).replace("/Width 3", "/Width 0"))')
+        self.page.select_option("#xobjectPage", "3")
+        expect(result).to_have_text("Could not resolve the XObject.")
+        expect(selected).to_have_count(0)
 
     def test_page_tree_order_and_sources(self):
         self.page.set_viewport_size({"width": 340, "height": 780})
@@ -1118,6 +1140,91 @@ class PlaygroundTests(unittest.TestCase):
         inspect(b"Encoding 6 0 R/FontDescriptor 90 0 R", b"null")
         expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
         expect(self.get("#pageTextLinks button")).to_contain_text("Missing map")
+
+    def test_tagged_form_returns_keep_text_links_in_invocation_order(self):
+        source = (b"/F 9 Tf /X Do /Span<</ActualText(P)>>BDC /Y Do EMC "
+                  b"/ReversedChars BMC BT(DC)Tj ET EMC /X Do BT(E)Tj ET")
+        outer = (b"/F 8 Tf /ReversedChars BMC BT<00210022>Tj ET EMC "
+                 b"/Span<</ActualText(!)>>BDC BT<0021>Tj ET EMC")
+        form = b"/Subtype/Form/BBox[0 0 1 1]"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources"
+            b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+            b"/XObject<</X 5 0 R/Y 6 0 R>>>>>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            payload(source),
+            payload(outer, form + b"/Resources<</Font<</F<</Type/Font/Subtype/Type0"
+                    b"/Encoding/Identity-H/ToUnicode 7 0 R>>>>>>"),
+            payload(b"BT(Z)Tj ET", form),
+            payload(b"begincmap 1 begincodespacerange <0000><00ff> endcodespacerange "
+                    b"2 beginbfchar <0021><0041> <0022><0042> endbfchar endcmap"),
+        ])
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("BA!PCDBA!E")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Identity-H · ToUnicode · Decoded [131, 141) → scalars [0, 2)",
+            "ActualText · Decoded [169, 172) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [180, 186) → scalars [3, 3)",
+            "ActualText · Decoded [32, 35) → scalars [3, 4)",
+            "Covered by ActualText · Decoded [197, 200) → scalars [4, 4)",
+            "WinAnsi · Decoded [72, 76) → scalars [4, 6)",
+            "Identity-H · ToUnicode · Decoded [234, 244) → scalars [6, 8)",
+            "ActualText · Decoded [272, 275) → scalars [8, 9)",
+            "Covered by ActualText · Decoded [283, 289) → scalars [9, 9)",
+            "WinAnsi · Decoded [94, 97) → scalars [9, 10)",
+        ])
+        for index, offset in [(3, 32), (4, 197), (5, 72), (6, 234), (9, 94)]:
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {offset}")
+        sources = self.get("#pageSources button")
+        expect(sources).to_have_count(4)
+        expect(sources.last).to_contain_text("Form 5 0 R · Decoded [205, 298)")
+        sources.last.click()
+        expect(self.get("#position")).to_have_text(f"Byte {raw.index(outer)}")
+
+    def test_page_text_links_repeated_forms_without_joining_their_tokens(self):
+        def stream(fields, data):
+            return (b"<<" + fields + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream")
+
+        # Original one-page PDF. The page invokes an image and the same
+        # outer form twice. The inner form inherits its selected font.
+        source = b"/I Do /X Do /X Do"
+        outer = b"/F 9 Tf /Y Do"
+        inner = zlib.compress(b"BT(A)Tj ET")
+        objects = [
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R/Resources<</XObject<</I 5 0 R/X 6 0 R>>>>>>",
+            stream(b"", source),
+            stream(b"/Subtype/Image/Width 1/Height 1/ImageMask true", b"x"),
+            stream(b"/Subtype/Form/BBox[0 0 1 1]/Resources<</XObject<</Y 7 0 R>>"
+                   b"/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>", outer),
+            stream(b"/Subtype/Form/BBox[0 0 1 1]/Resources<<>>/Filter/FlateDecode", inner),
+        ]
+        raw = classic_pdf(objects)
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("AA")
+        expect(self.get("#contentTokens button")).to_have_count(6)
+        expect(self.get("#pageSources button")).to_have_count(5)
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button").last
+        start = len(source) + 2 * len(outer) + 10
+        expect(link).to_contain_text(f"Decoded [{start + 2}, {start + 5})")
+        link.click()
+        expect(self.get("#position")).to_have_text(f"Byte {start + 2}")
+        expect(self.get("#glyph")).to_have_text("(")
+        form = self.get("#pageSources button").last
+        expect(form).to_contain_text(f"Form 7 0 R · Decoded [{start}, {start + 10})")
+        form.click()
+        expect(self.get("#position")).to_have_text(f"Byte {raw.index(inner)}")
+        self.open_for_inspection(raw.replace(b"/Y 7 0 R", b"/Y 6 0 R"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Recursive form XObject")
+        expect(self.get("#pageTextValue")).to_be_empty()
 
     def test_page_text_uses_each_pages_resources_for_a_shared_stream(self):
         # Same incremental update as the independent page font reference.
