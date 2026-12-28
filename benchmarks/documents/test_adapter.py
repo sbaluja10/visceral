@@ -1,4 +1,4 @@
-"""Exercise the worker and the Blood ABI without a whole-file implementation."""
+"""Exercise the native worker, the ABI probe and the current Blood parser."""
 
 from dataclasses import replace
 import os
@@ -8,8 +8,60 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from .runner import Adapter, HERE, build_adapter, build_worker, execute, metrics
-from .workloads import Line, Page, Workload
+from .runner import Adapter, HERE, build_adapter, build_worker, execute, metrics, visceral_adapter
+from .workloads import Line, Page, Workload, workloads
+
+
+class VisceralDocuments(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        scratch = TemporaryDirectory()
+        cls.addClassCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        cls.worker = build_worker(root)
+        cls.adapter = visceral_adapter(root)
+        cls.cases = workloads()
+        cls.ledger = next(case for case in cls.cases if case.name == "ledger")
+
+    def test_native_documents(self):
+        for case in self.cases:
+            for stage in ("open", "pages", "operations", "objects"):
+                with self.subTest(case=case.name, stage=stage):
+                    row = execute(self.worker, self.adapter, case, stage)
+                    self.assertEqual(row["status"], "unsupported" if stage == "objects" else "checked")
+
+    def test_open_reads_header_and_declared_count_and_requires_xref(self):
+        for old, new, error in [
+            (b"%PDF-1.7", b"%PDF-1.6", "word 0: expected 17, got 16"),
+            (b"/Count 24", b"/Count 23", "word 1: expected 24, got 23"),
+            (b"startxref", b"startxreF", "expected 2 words, got 0"),
+        ]:
+            with self.subTest(field=old), self.assertRaisesRegex(ValueError, error):
+                case = replace(self.ledger, data=self.ledger.data.replace(old, new))
+                execute(self.worker, self.adapter, case, "open")
+
+    def test_last_page_changes_are_observed_only_at_the_relevant_stage(self):
+        for old, new, earlier, stage, error in [
+            (b"603 777", b"604 777", "open", "pages", "word 48: expected 603, got 604"),
+            (rb"Entry \(23/22\)", rb"Entry \(23/42\)", "pages", "operations", "word .*expected 50, got 52"),
+        ]:
+            with self.subTest(stage=stage):
+                case = replace(self.ledger, data=self.ledger.data.replace(old, new))
+                self.assertEqual(execute(self.worker, self.adapter, case, earlier)["status"], "checked")
+                with self.assertRaisesRegex(ValueError, error):
+                    execute(self.worker, self.adapter, case, stage)
+
+    def test_short_output_rejects_partial_records(self):
+        pages = self.ledger.pages
+        shorter = replace(pages[-1], lines=pages[-1].lines[:-1])
+        for stage, expected in [("pages", pages[:-1]), ("operations", (*pages[:-1], shorter))]:
+            with self.subTest(stage=stage), self.assertRaisesRegex(ValueError, "words, got 0"):
+                execute(self.worker, self.adapter, replace(self.ledger, pages=expected), stage)
+
+    def test_missing_advertised_stage_fails(self):
+        adapter = replace(self.adapter, unsupported={})
+        with self.assertRaisesRegex(ValueError, "Unexpected stage availability: visceral/objects"):
+            execute(self.worker, adapter, self.ledger, "objects")
 
 
 class DocumentAdapter(unittest.TestCase):

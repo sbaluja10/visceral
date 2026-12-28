@@ -75,10 +75,11 @@ sensitive to host noise, so their timing signals are advisory.
 
 ## Whole documents
 
-The [native document harness](documents/README.md) checks MuPDF and PDFium on the same
-in-memory synthetic files. It separates opening, page geometry, source operations and
-PDFium text objects. The default run checks outputs without timing. Visceral's whole-file
-adapter is pending. The feature workloads below remain independent.
+The [native document harness](documents/README.md) builds Visceral from this checkout and
+checks opening, page geometry and source operations on four in-memory synthetic PDFs.
+Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
+output contract. The default run checks outputs without timing. The feature workloads below
+remain independent.
 
 ## Workloads
 
