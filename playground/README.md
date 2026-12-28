@@ -150,9 +150,21 @@ The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect
 The inspector starts with the original file, including headers and compressed bytes. **Compare this PDF**
 always races the original file, even when you are viewing the decoded page.
 
-Choose **Inspect page 1** to see the decoded bytes. The [page helper](page.js) uses the same
-stream, size and time limits as the [race](#live-race). If extraction fails, the raw file stays open.
-**Back to raw file** returns to the selected file offset. Neither view changes the PDF.
+Choose **Inspect page 1** to run the [Blood file reader](../docs/file-reader.md)
+in a disposable offline worker. It opens the classic index and page tree, then decodes
+the selected page. Use **Page** to change pages in document order. The readout names
+Blood, the page and its object identity. Select a stream range to visit its encoded
+bytes in the original file. **Back to raw file** restores the previous raw position.
+An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
+
+Each selection has five seconds. Replacing the file, clearing it or leaving the explorer
+cancels pending work. The [Wasm bridge](bridge/reader.blood) caps opening at 32 revisions,
+4,096 rows, 4,096 tree nodes, 4,096 stream occurrences and 16,384 object lookups.
+A selected page allows 64 streams, 8 MiB in aggregate encoded bytes, eight filters per
+stream, 1 MiB per intermediate stage and 1 MiB in total decoded bytes. Errors leave
+the original file open. If opening succeeded, other pages remain selectable.
+The inspector has no pdf-lib fallback. The [race](#live-race) still uses pdf-lib
+for its own preparation, so its page availability can differ.
 
 The [Blood content tokenizer](../src/content.blood) reads the decoded page with the
 [name and string readers](../src/content_objects.blood). Select a token to jump to its first

@@ -1,0 +1,38 @@
+namespace visceral.reader_tests
+
+test "file reader generated binary stream order and ranges" (seed: u64, mut t: std.Tape) {
+    let a: Vec<u8> = []
+    let b: Vec<u8> = []
+    for _ in 0u64..t.pick(20) { a.push(t.pick(256).to_u8()) }
+    for _ in 0u64..t.pick(20) { b.push(t.pick(256).to_u8()) }
+    let order: Vec<bool> = []
+    let refs = "["
+    let expected: Vec<u8> = []
+    for _ in 0u64..1 + t.pick(5) {
+        let first = t.pick(2) == 0
+        order.push(first)
+        refs.push(if first { "5 0 R " } else { "6 0 R " })
+        if first { expected.push_bytes(a) } else { expected.push_bytes(b) }
+    }
+    refs.push("]")
+    let file = visceral.reader_cases.build("4 0 R 3 0 R", refs, a, b, "")
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let limits = visceral.reader.DecodeLimits { streams: order.len(), encoded: expected.len(),
+        filters: .{ filters: 0, intermediate: 0, output: expected.len() } }
+    let result = reader.contents(1, limits)?
+    assert result.bytes == expected && result.sources.len() == order.len()
+    let cursor = 0u64
+    for i in 0u64..order.len() {
+        let source = result.sources[i]
+        let start = if order[i] { file.first } else { file.second }
+        let length = if order[i] { a.len() } else { b.len() }
+        assert source.id.number == (if order[i] { 5u64 } else { 6u64 })
+        assert source.encoded.start == start && source.encoded.end == start + length
+        assert source.start == cursor && source.end == cursor + length
+        cursor = source.end
+    }
+    if cursor > 0 {
+        limits.filters.output = cursor - 1
+        assert (try reader.contents(1, limits)) is .Err(.Decode(_, .OutputLimit))
+    }
+}

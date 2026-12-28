@@ -1,0 +1,136 @@
+namespace visceral.reader
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    Document(visceral.document.Error),
+    Object(visceral.resolver.Reference, visceral.resolver.LoadError),
+    Pages(visceral.pages.Error),
+    PageIndex, StreamLimit, EncodedLimit, External(visceral.pages.Ref),
+    Decode(visceral.pages.Ref, visceral.filters.Error),
+}
+
+pub struct Limits {
+    pub document: visceral.document.Limits = .{},
+    pub object: visceral.resolver.LoadLimits = .{},
+    pub tree: visceral.pages.Limits = .{},
+    pub lookups: u64 = 1000000,
+    pub hops: u64 = 32,
+}
+
+/// The output and encoded allowances cover the entire selected page.
+@derive(Copy)
+pub struct DecodeLimits {
+    pub streams: u64 = 4096,
+    pub encoded: u64 = 67108864,
+    pub filters: visceral.filters.Limits = .{ filters: 8, intermediate: 16777216, output: 16777216 },
+}
+
+@derive(Copy, Eq, Show)
+pub struct Source {
+    pub id: visceral.pages.Ref,
+    pub encoded: visceral.streams.Encoded,
+    pub start: u64,
+    pub end: u64,
+}
+
+pub struct Decoded {
+    pub bytes: Vec<u8> = [],
+    pub sources: Vec<Source> = [],
+}
+
+pub struct Reader {
+    priv file: Vec<u8>,
+    priv doc: visceral.document.Document,
+    priv ordered: Vec<visceral.pages.Page>,
+    priv limits: visceral.resolver.LoadLimits,
+}
+
+pub fn Reader.pages(reader: Reader) -> [visceral.pages.Page] { reader.ordered.view_of() }
+pub fn Reader.document(reader: Reader) -> view visceral.document.Document { reader.doc }
+pub fn Reader.bytes(reader: Reader) -> [u8] { reader.file.view_of() }
+
+// Lookup can only fail with pages.Error. Save the exact loader failure
+// across that boundary and return it unchanged when traversal stops.
+priv struct Lookup {
+    file: Vec<u8>,
+    doc: visceral.document.Document,
+    limits: visceral.resolver.LoadLimits,
+    failure: Option<Error> = .None,
+}
+
+impl visceral.pages.Lookup for Lookup {
+    fn lookup(mut source: Self, id: visceral.resolver.Reference)
+            -> Option<visceral.pages.Object> fails { visceral.pages.Error } {
+        match try visceral.resolver.load(source.file, source.doc.index, id, source.limits) {
+            .Err(error) => {
+                source.failure = .Some(.Object(id, error))
+                fail .Malformed
+            },
+            .Ok(.Null(_)) => .None,
+            .Ok(.Found { id: key, value, .. }) => .Some(visceral.pages.Object {
+                id: key, nodes: move value.nodes, bytes: move value.bytes, stream: value.stream.is_some(),
+            }),
+        }
+    }
+}
+
+/// Take ownership of one file and bind the ordered pages to its current index.
+/// Opening checks stream framing but leaves payload decoding to contents.
+pub fn open(move file: Vec<u8>, limits: Limits) -> Reader fails { Error } {
+    let doc = match try visceral.document.load(file, visceral.objects.Full {}, limits.document) {
+        .Err(e) => fail .Document(e),
+        .Ok(value) => move value,
+    }
+    let root = doc.root
+    let source = Lookup { file: move file, doc: move doc, limits: limits.object }
+    let adapter = visceral.pages.Adapter { source: move source, lookups: limits.lookups, hops: limits.hops }
+    let ordered = match try visceral.pages.from_catalog(root, mut adapter, limits.tree) {
+        .Err(e) => fail (adapter.source.failure ?? Error.Pages(e)),
+        .Ok(pages) => move pages,
+    }
+    Reader { file: move adapter.source.file, doc: move adapter.source.doc, ordered: move ordered, limits: limits.object }
+}
+
+priv fn append(reader: Reader, id: visceral.pages.Ref, mut limits: DecodeLimits, mut out: Decoded) fails { Error } {
+    let key = id.reference()
+    let value = match try visceral.resolver.load(reader.file, reader.doc.index, key, reader.limits) {
+        .Err(e) => fail .Object(key, e),
+        .Ok(.Null(_)) => fail .Pages(.Missing),
+        .Ok(.Found { value: object, .. }) => move object,
+    }
+    let .Some(span) = value.stream else { fail .Pages(.Malformed) }
+    if visceral.objects.lookup(value.nodes, value.bytes, 0, b"F").is_some() { fail .External(id) }
+    if span.length() > limits.encoded { fail .EncodedLimit }
+    limits.encoded = limits.encoded - span.length()
+    let filter = visceral.objects.lookup(value.nodes, value.bytes, 0, b"Filter")
+    let parms = visceral.objects.lookup(value.nodes, value.bytes, 0, b"DecodeParms")
+    let data = match try visceral.filters.decode(reader.file[span.start..span.end], value.nodes,
+                                                value.bytes, filter, parms, limits.filters) {
+        .Err(e) => fail .Decode(id, e),
+        .Ok(bytes) => move bytes,
+    }
+    limits.filters.output = limits.filters.output - data.len()
+    let start = out.bytes.len()
+    if start == 0 { out.bytes = move data } else { out.bytes.push_bytes(data) }
+    out.sources.push(.{ id, encoded: span, start, end: out.bytes.len() })
+}
+
+/// Zero-based document order. Each stream occurrence contributes a half-open
+/// range in the concatenation, including empty and repeated streams.
+pub fn Reader.contents(reader: Reader, index: u64, limits: DecodeLimits) -> Decoded fails { Error } {
+    if index >= reader.ordered.len() { fail .PageIndex }
+    let out = Decoded {}
+    let remaining = limits
+    match reader.ordered[index].contents {
+        .Absent => {},
+        .Stream(id) => {
+            if limits.streams == 0 { fail .StreamLimit }
+            append(reader, id, mut remaining, mut out)?
+        },
+        .Array { streams, .. } => {
+            if streams.len() > limits.streams { fail .StreamLimit }
+            for id in streams { append(reader, id, mut remaining, mut out)? }
+        },
+    }
+    out
+}

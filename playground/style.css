@@ -86,6 +86,10 @@ textarea::selection { background: #ffe2bd }
 #hexBytes { display: block; margin: 6px 0; font: 600 15px/1.5 var(--mono); max-height: 7.5em; overflow: auto }
 .cell.hex-source { border-bottom: 3px solid var(--color) }
 #file, #empty, #noByte { padding: 22px; overflow-wrap: anywhere }
+#pagePicker { font-size: 13px }
+#pageChoice { padding: 5px; border: 1px solid var(--line); border-radius: 5px }
+#pageSources { margin-bottom: 14px }
+#pageSources button { height: auto; min-height: 30px; white-space: normal; text-align: left; padding-block: 5px }
 #file p { font-size: 13px; margin: 6px 0 14px }
 #length { font: 12px var(--mono) }
 #legend { gap: 14px; flex-wrap: wrap }

@@ -115,6 +115,46 @@ function readStream(file, offset, flate, budget) {
   } finally { api.blood_free(p, size); }
 }
 
+// Called only in a disposable worker. The page inspector never loads pdf-lib.
+function inspectPageBytes(raw, index) {
+  const words = 5 + 6 * 64, capacity = 1024 * 1024;
+  const size = words * 4 + capacity + raw.length;
+  const p = api.blood_alloc(size, 16) >>> 0;
+  if (!p) throw Error("Cannot allocate the page reader.");
+  try {
+    const output = p + words * 4, input = output + capacity;
+    new Uint8Array(api.memory.buffer, input, raw.length).set(raw);
+    const status = api.inspect_page(input, raw.length, index, p, words, output, capacity);
+    // Opening and decoding can grow memory. Read both views afterwards.
+    const info = new Uint32Array(api.memory.buffer, p, words);
+    const [count, object, generation, length, parts] = info;
+    if (count > 4096) throw Error("Invalid page count.");
+    if (status) {
+      const note = [
+        "", "Unsupported or malformed classic PDF, or a document limit was reached.",
+        "Encrypted files are unsupported.", "Cross-reference streams and hybrid files are unsupported.",
+        "Page unavailable.", "External streams are unsupported.",
+        "Decoding exceeds 1 MiB.", "Page exceeds 64 streams or 8 MiB of encoded data.",
+        "Unsupported or malformed stream or filter.",
+      ][status];
+      return { count, note: note || "Cannot read the page." };
+    }
+    if (index >= count || !object || length > capacity || parts > 64) throw Error("Invalid page metadata.");
+    const sources = [];
+    let cursor = 0;
+    for (let i = 0; i < parts; i++) {
+      const [id, gen, from, to, start, end] = info.subarray(5 + 6 * i, 11 + 6 * i);
+      if (!id || from > to || to > raw.length || start !== cursor || start > end || end > length)
+        throw Error("Invalid stream range.");
+      sources.push({ id, gen, from, to, start, end });
+      cursor = end;
+    }
+    if (cursor !== length) throw Error("Incomplete stream ranges.");
+    const bytes = new Uint8Array(api.memory.buffer, output, length).slice();
+    return { count, object, generation, sources, bytes, preview: tokenPreview(bytes) };
+  } finally { api.blood_free(p, size); }
+}
+
 function tokenPreview(bytes) {
   const capacity = 2 + 3 * 128;
   const size = 4 * capacity + bytes.length;
@@ -301,6 +341,10 @@ self.onmessage = async ({ data }) => {
       checkEqual(font.value, escaped.value);
       self.postMessage({ action, marks, offsets, classes: read(flate.decoded),
         plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.codes) });
+    } else if (action === "inspect") {
+      load(data.wasm);
+      const page = inspectPageBytes(data.raw, data.index);
+      self.postMessage(page, page.bytes ? [page.bytes.buffer, page.preview.spans.buffer] : []);
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });
     } else if (action === "hexString") {
