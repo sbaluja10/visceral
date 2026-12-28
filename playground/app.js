@@ -273,7 +273,7 @@ function handleMessage({ data }) {
       setupMatrices(data.matrices);
     } catch (err) { return engineError(err.message); }
     ready = true;
-    $("inspectPage").disabled = $("inspectRace").disabled = false;
+    $("allowCompactObjectZero").disabled = $("inspectPage").disabled = $("inspectRace").disabled = false;
     $("reference").disabled = false;
     $("reference").onchange = resolveExample;
     resolveExample();
@@ -374,7 +374,7 @@ function handleMessage({ data }) {
 function engineError(message) {
   ready = false;
   cancelPage();
-  $("pageChoice").disabled = $("inspectPage").disabled = $("inspectRace").disabled = true;
+  $("allowCompactObjectZero").disabled = $("pageChoice").disabled = $("inspectPage").disabled = $("inspectRace").disabled = true;
   pauseTour();
   stopRace();
   for (const id of ["play", "nextStep", "previousStep", "start", "compare", "choose", "raceFile"]) $(id).disabled = true;
@@ -515,6 +515,7 @@ function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
   cancelPage();
   inspectedFile = null;
+  $("allowCompactObjectZero").checked = false;
   const sample = decode(samples[id]);
   $("examples").value = id;
   const chain = id === "chain" || id === "png";
@@ -569,6 +570,7 @@ function showFile(decoded) {
   $("filesize").textContent = decoded
     ? origin + (page.sources.length ? ` · ${input.length.toLocaleString()} decoded bytes` : " · No /Contents")
     : input.length.toLocaleString() + " bytes · Original file · Blood reads PDFs locally.";
+  if (decoded && page.zeroGeneration === 255) $("filesize").textContent += " · Object 0 free, generation 255";
   $("inspectPage").textContent = decoded ? "Back to raw file" : "Inspect page " + number;
   showPageText(decoded ? page.text : null);
   $("pageSources").replaceChildren();
@@ -627,7 +629,8 @@ function inspectPage() {
     worker.onmessage = e => finish(e.data);
     worker.onerror = () => finish({ error: "The page worker stopped." });
     job.timer = setTimeout(() => finish({ note: "Reading took longer than five seconds." }), 5000);
-    worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm) });
+    worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm),
+      allowCompactObjectZero: $("allowCompactObjectZero").checked });
   } catch {
     cancelPage();
     error("Couldn’t start the Blood page reader.");
@@ -641,18 +644,32 @@ $("pageChoice").onchange = () => {
   inspectPage();
 };
 
+function resetPage() {
+  inspectedFile.page = null;
+  inspectedFile.number = 1;
+  $("pagePicker").hidden = true;
+  $("pageChoice").replaceChildren();
+  showFile(false);
+}
+
+$("allowCompactObjectZero").onchange = () => {
+  if (!inspectedFile) return;
+  cancelPage();
+  if (!showingPage()) inspectedFile.rawOffset = at;
+  resetPage();
+};
+
 function inspectFile(name, raw) {
   reading++;
   cancelPage();
-  inspectedFile = { name, raw, rawOffset: 0, number: 1 };
-  $("pagePicker").hidden = true;
-  $("pageChoice").replaceChildren();
+  $("allowCompactObjectZero").checked = false;
+  inspectedFile = { name, raw, rawOffset: 0 };
   $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
   $("ascii85").hidden = true;
   $("file").hidden = false;
   $("examples").value = "custom";
   $("filename").textContent = name;
-  showFile(false);
+  resetPage();
 }
 
 async function openFile(file) {

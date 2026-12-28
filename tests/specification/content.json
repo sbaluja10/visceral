@@ -322,7 +322,7 @@
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",
-    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf"],
+    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf", "hello-compact.pdf"],
     "expect": [
       ["BT", []],
       ["Tf", ["/F1", 18]],

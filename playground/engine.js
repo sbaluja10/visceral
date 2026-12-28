@@ -164,18 +164,19 @@ function inspectedText(words, length) {
   return { value, count, missed, replacements, links, groups };
 }
 
-function inspectPageBytes(raw, index) {
-  const header = 5 + 6 * 64, words = header + 3 + 32768 + 4 * (16384 + 4096), capacity = 1024 * 1024;
+function inspectPageBytes(raw, index, allowCompactObjectZero) {
+  const header = 6 + 6 * 64, words = header + 3 + 32768 + 4 * (16384 + 4096), capacity = 1024 * 1024;
   const size = words * 4 + capacity + raw.length;
   const p = api.blood_alloc(size, 16) >>> 0;
   if (!p) throw Error("Cannot allocate the page reader.");
   try {
     const output = p + words * 4, input = output + capacity;
     new Uint8Array(api.memory.buffer, input, raw.length).set(raw);
-    const status = api.inspect_page(input, raw.length, index, p, words, output, capacity);
+    const status = api.inspect_page(input, raw.length, index, p, words, output, capacity,
+      allowCompactObjectZero === true ? 1 : 0);
     // Opening and decoding can grow memory. Read both views afterwards.
     const info = new Uint32Array(api.memory.buffer, p, words);
-    const [count, object, generation, length, parts] = info;
+    const [count, object, generation, length, parts, zeroGeneration] = info;
     if (count > 4096) throw Error("Invalid page count.");
     if (status) {
       const note = [
@@ -188,10 +189,12 @@ function inspectPageBytes(raw, index) {
       return { count, note: note || "Cannot read the page." };
     }
     if (index >= count || !object || length > capacity || parts > 64) throw Error("Invalid page metadata.");
+    if (zeroGeneration !== 65535 && !(allowCompactObjectZero === true && zeroGeneration === 255))
+      throw Error("Invalid generation for object zero.");
     const sources = [];
     let cursor = 0;
     for (let i = 0; i < parts; i++) {
-      const [id, gen, from, to, start, end] = info.subarray(5 + 6 * i, 11 + 6 * i);
+      const [id, gen, from, to, start, end] = info.subarray(6 + 6 * i, 12 + 6 * i);
       if (!id || from > to || to > raw.length || start !== cursor || start > end || end > length)
         throw Error("Invalid stream range.");
       sources.push({ id, gen, from, to, start, end });
@@ -200,7 +203,7 @@ function inspectPageBytes(raw, index) {
     if (cursor !== length) throw Error("Incomplete stream ranges.");
     const bytes = new Uint8Array(api.memory.buffer, output, length).slice();
     const text = inspectedText(info.subarray(header), length);
-    return { count, object, generation, sources, bytes, text, preview: tokenPreview(bytes) };
+    return { count, object, generation, zeroGeneration, sources, bytes, text, preview: tokenPreview(bytes) };
   } finally { api.blood_free(p, size); }
 }
 
@@ -400,7 +403,7 @@ self.onmessage = async ({ data }) => {
         plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.fontStream) });
     } else if (action === "inspect") {
       load(data.wasm);
-      const page = inspectPageBytes(data.raw, data.index);
+      const page = inspectPageBytes(data.raw, data.index, data.allowCompactObjectZero);
       self.postMessage(page, page.bytes ? [page.bytes.buffer, page.preview.spans.buffer] : []);
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });

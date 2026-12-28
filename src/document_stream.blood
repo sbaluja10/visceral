@@ -71,7 +71,12 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
     let count = data.len() / width
     remaining.entries = remaining.entries - count
     let rows = Vec.filled<visceral.xref_streams.Row>(count, .{})
-    let parsed = match try visceral.xref_streams.read(nodes, bytes, 0, data, mut rows) {
+    let section = if remaining.allow_compact_object_zero {
+        try visceral.xref_streams.read_with_compact_object_zero(nodes, bytes, 0, data, mut rows)
+    } else {
+        try visceral.xref_streams.read(nodes, bytes, 0, data, mut rows)
+    }
+    let parsed = match section {
         .Ok(p) => p,
         .Err(.Size) => fail .Size,
         .Err(.Index) | .Err(.Width) => fail .Trailer,

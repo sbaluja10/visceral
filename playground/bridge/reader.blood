@@ -1,15 +1,16 @@
 namespace visceral.playground
 
-// One disposable worker per request. Five header words followed by one
+// One disposable worker per request. Six header words followed by one
 // six-word record per occurrence. All offsets and IDs fit the browser caps.
 // Preserve the actual page count even if the selected payload cannot decode.
 @export("inspect_page")
-pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) -> u32 {
+pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
-    if input.len() > 8388608 || info.len() < 389 + 3 + 32768 + 4 * (16384 + 4096) || output.len() < 1048576 { return 1 }
+    let header = 6u64 + 6 * 64
+    if input.len() > 8388608 || info.len() < header + 3 + 32768 + 4 * (16384 + 4096) || output.len() < 1048576 { return 1 }
     let opened = try visceral.reader.open(input.to_vec(), .{
-        document: .{ revisions: 32, entries: 4096 },
+        document: .{ revisions: 32, entries: 4096, allow_compact_object_zero: compact == 1 },
         tree: .{ nodes: 4096, streams: 4096 },
         object: .{ nodes: 16384, hops: 32 }, lookups: 16384,
     })
@@ -45,9 +46,11 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) 
     info[2] = pages[i].id.generation.to_u32()
     info[3] = data.bytes.len().to_u32()
     info[4] = data.sources.len().to_u32()
+    let .Some(zero) = reader.document().index.lookup(0) else { return 1 }
+    info[5] = zero.id.generation.to_u32()
     for j in 0u64..data.sources.len() {
         let source = data.sources[j]
-        let at = 5 + j * 6
+        let at = 6 + j * 6
         info[at] = source.id.number.to_u32()
         info[at + 1] = source.id.generation.to_u32()
         info[at + 2] = source.encoded.start.to_u32()
@@ -56,7 +59,7 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) 
         info[at + 5] = source.end.to_u32()
     }
     for j in 0u64..data.bytes.len() { output[j] = data.bytes[j] }
-    write_text(page.extraction, mut info[389..])
+    write_text(page.extraction, mut info[header..])
     0
 }
 

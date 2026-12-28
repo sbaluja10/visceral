@@ -851,6 +851,59 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageText")).to_be_hidden()
         expect(self.get("#pageSources")).to_be_hidden()
 
+    def test_compact_object_zero_is_explicit_and_scoped_to_one_file(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes()
+        option = self.page.get_by_role("checkbox", name="Allow compact object zero")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        expect(self.get("#pageText")).to_be_hidden()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 255")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [144, 188)")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        option.uncheck()
+        expect(self.get("#pageText")).to_be_hidden()
+        expect(self.get("#pageSources")).to_be_hidden()
+        expect(self.get("#length")).to_have_text("590 bytes")
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+
+        # A new upload starts strict even with the same name, length and bytes.
+        option.check()
+        self.page.set_input_files("#upload", {"name": "custom.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(option).not_to_be_checked()
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        option.check()
+        self.page.evaluate("""() => {
+          $("inspectPage").click();
+          if (!pageJob) throw Error("Expected an in-flight page read");
+          $("allowCompactObjectZero").click();
+        }""")
+        self.assertTrue(self.page.evaluate("pageJob === null && !showingPage()"))
+        expect(self.get("#inspectPage")).to_be_enabled()
+
+    def test_compact_object_zero_rejects_a_link_and_resets_on_clear(self):
+        self.page.click('[data-view="explore"]')
+        raw = bytearray((ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes())
+        raw[508] = 1
+        self.open_for_inspection(bytes(raw))
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        self.get("#allowCompactObjectZero").check()
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        expect(self.get("#pageText")).to_be_hidden()
+        self.page.click("#clear")
+        expect(self.get("#allowCompactObjectZero")).not_to_be_checked()
+        self.open_for_inspection((ROOT / "fixtures/synthetic/hello-packed.pdf").read_bytes())
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#filesize")).not_to_contain_text("generation 255")
+
     def test_page_png_prediction_after_an_indirect_null_file_specification(self):
         self.page.click('[data-view="explore"]')
         # One Up row reconstructs BT LF before the second stream supplies ET.

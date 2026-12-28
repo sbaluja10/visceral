@@ -124,6 +124,10 @@ REQUIRED_PDFS = {
         HELLO,
         "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
     ),
+    "hello-compact.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "4afaf31efb446c13a306e6868e0f74c0b9ae50cd07dd66e683610f523eeff078",
+    ),
     "hello-packed.pdf": (
         b"<< /Length 44 >>",
         HELLO,
@@ -219,6 +223,8 @@ class ReferenceTests(unittest.TestCase):
             (b"/W[1 2 2]/Index[0 1 7 2]", bytes.fromhex("00 0000 ffff 01 1234 0004 02 0003 0002"),
              {4: {7: 4660}}, {8: (3, 2)}),
             (b"/W[0 2 0]/Index[9 1]", b"\x01\x00", {0: {9: 256}}, {}),
+            (b"/W[1 4 1]/Index[0 3]", bytes.fromhex("00 00000000 ff 01 00000010 00 02 00000005 01"),
+             {0: {1: 16}}, {2: (5, 1)}),
         ):
             with self.subTest(layout=layout):
                 reader = PdfReader(PDFS / "hello.pdf", strict=True)
@@ -476,7 +482,7 @@ class ReferenceTests(unittest.TestCase):
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
         header = b"5 0 obj\n" + dictionary + b"\nstream\n"
-        offset = {"mapped.pdf": 323, "hello-packed.pdf": 112}.get(name, 347)
+        offset = {"mapped.pdf": 323, "hello-packed.pdf": 112, "hello-compact.pdf": 112}.get(name, 347)
         start = offset + len(header)
         self.assertEqual(pdf[offset:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
@@ -487,7 +493,7 @@ class ReferenceTests(unittest.TestCase):
         links = [(case["id"], name) for case in cases for name in case.get("pdfs", [])]
         self.assertCountEqual(links, [
             ("mapped", "mapped.pdf"), ("hello", "hello.pdf"), ("hello", "hello-flate.pdf"),
-            ("hello", "hello-xref.pdf"), ("hello", "hello-objects.pdf"), ("hello", "hello-packed.pdf"),
+            ("hello", "hello-xref.pdf"), ("hello", "hello-objects.pdf"), ("hello", "hello-packed.pdf"), ("hello", "hello-compact.pdf"),
         ])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
 
@@ -505,6 +511,18 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
         coloured = pdf[:144] + REQUIRED_CASES["packed-winansi"][1] + pdf[188:]
         self.assertEqual(PdfReader(BytesIO(coloured), strict=True).pages[0].extract_text(), "A€")
+
+    def test_compact_object_zero(self):
+        pdf = (PDFS / "hello-compact.pdf").read_bytes()
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 437)
+        self.assertEqual(reader.xref, {0: {4: 15, 5: 112, 6: 206, 7: 437}})
+        self.assertEqual(reader.xref_objStm, {1: (6, 1), 2: (6, 2), 3: (6, 0)})
+        xref = reader.get_object(7)
+        self.assertEqual(xref["/W"], [1, 4, 1])
+        self.assertEqual(xref.get_data(), pdf[504:552])
+        self.assertEqual(xref.get_data()[:6], bytes.fromhex("0000000000ff"))
+        self.assertEqual(reader.pages[0].extract_text(), "Hello, Blood!")
 
     def test_complete_xref_stream(self):
         pdf = (PDFS / "hello-xref.pdf").read_bytes()

@@ -51,3 +51,22 @@ priv fn document(kids: str, contents: str, first: [u8], second: [u8], fields: st
     bytes.push_bytes("${rows}trailer\n<</Root 1 0 R/Size 8>>\nstartxref\n$start\n%%EOF\n")
     File { bytes, first: a, second: b }
 }
+
+// Original redistributable one-page file for reader fuzzing and benchmarks.
+// The six unfiltered rows start at byte 314. Object 4 contains q SP Q.
+pub fn compact(head: [u8; 6]) -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.7\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n")
+    file.push_str("2 0 obj\n<</Type/Pages/Count 1/Kids[3 0 R]>>\nendobj\n")
+    file.push_str("3 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]/Resources<<>>/Contents 4 0 R>>\nendobj\n")
+    file.push_str("4 0 obj\n<</Length 3>>\nstream\nq Q\nendstream\nendobj\n")
+    file.push_str("5 0 obj\n<</Type/XRef/Size 6/Root 1 0 R/W[1 4 1]/Length 36>>\nstream\n")
+    file.push_bytes(head)
+    for offset in [9u32, 54, 105, 197, 247] {
+        file.push_byte(1)
+        file.push_u32_be(offset)
+        file.push_byte(0)
+    }
+    file.push_str("\nendstream\nendobj\nstartxref\n247\n%%EOF\n")
+    std.bytes.Bytes.into_vec(move file)
+}

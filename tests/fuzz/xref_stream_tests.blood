@@ -55,3 +55,20 @@ test "xref streams generated Size clipping" (seed: u64, mut t: std.Tape) {
     }
     assert section(source, payload[..length - 1], mut rows)? == .Err(.Truncated)
 }
+
+test "xref streams compact head byte mutations" (seed: u64, mut t: std.Tape) {
+    let source = b"<</Type/XRef/Size 4294967296/W[1 4 1]/Index[0 1]>>"
+    let rows = Vec.filled<Row>(1, .{})
+    let data = Vec.filled<u8>(6, 0)
+    data[5] = 255
+    let i = t.pick(6)
+    data[i] = t.pick(256).to_u8()
+    assert section(source, data, mut rows)? == .Err(.Entry)
+    let actual = section_mode(source, data, true, mut rows)?
+    if std.bytes.eq(data, b"\x00\x00\x00\x00\x00\xff") {
+        assert actual == .Ok(.{ size: 4294967296, count: 1, width: 6 })
+        assert rows[0] == .{ object: 0, location: .Free { next: 0, generation: 255 } }
+    } else {
+        assert actual == .Err(.Entry)
+    }
+}
