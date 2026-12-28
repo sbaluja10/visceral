@@ -10,6 +10,11 @@ test: test-review-gate test-classifiers test-performance
 	blood --frozen check
 	blood --frozen lint
 	blood --frozen test --skip-tag verification --skip-tag assurance
+# The hosted Blood job calls test directly and starts without pypdf.
+ifeq ($(GITHUB_ACTIONS),true)
+	$(PYTHON) -m pip install --require-hashes --only-binary=:all: -r tests/requirements.txt
+	$(MAKE) corpus-smoke
+endif
 
 fuzz: exhaustive
 	$(PYTHON) tests/differential/ascii85.py
@@ -27,7 +32,7 @@ verify-models:
 verify-library:
 	$(PYTHON) tests/verification/check_library.py
 
-# The two CI jobs check the same tables. Only the reference job needs pypdf.
+# Both jobs check the same tables. Only the reference job reads the standard.
 iso-tables: check-standard test-classifiers
 
 test-classifiers:
@@ -58,7 +63,11 @@ bench:
 bench-smoke:
 	blood --frozen bench --samples 8 --warmup-ms 30 --min-ms 60
 
-ci: test fuzz reference verify bench-smoke
+.PHONY: corpus-smoke
+corpus-smoke:
+	$(PYTHON) -m unittest tests.corpus.test_corpus
+
+ci: test fuzz reference corpus-smoke verify bench-smoke
 
 playground:
 	$(PYTHON) playground/build.py

@@ -1,0 +1,108 @@
+namespace visceral.corpus
+
+// The test-only bridge ends at read_pages. Keep the comparison protocol
+// independent of how the library connects a file to from_catalog.
+priv struct Source {
+    file: Vec<u8>,
+    doc: visceral.document.Document,
+    limited: bool = false,
+}
+
+impl visceral.pages.Lookup for Source {
+    fn lookup(mut source: Self, id: visceral.resolver.Reference)
+            -> Option<visceral.pages.Object> fails { visceral.pages.Error } {
+        let result = try visceral.resolver.load(source.file, source.doc.index, id, .{})
+        match move result {
+            .Ok(.Null(_)) => .None,
+            .Ok(.Found { id: key, value, .. }) => .Some(visceral.pages.Object {
+                id: key, nodes: move value.nodes, bytes: move value.bytes, stream: value.stream.is_some(),
+            }),
+            .Err(.Resolve(.Unsupported)) => fail .Unsupported,
+            .Err(.Resolve(.Limit)) | .Err(.HopLimit) | .Err(.Object(.DepthLimit)) |
+            .Err(.Object(.EntryLimit)) | .Err(.Object(.NodesFull)) | .Err(.Object(.OutputTooSmall)) => {
+                source.limited = true
+                fail .Malformed
+            },
+            .Err(_) => fail .Malformed,
+        }
+    }
+}
+
+@derive(Copy)
+priv enum Failure { Unsupported, Rejected, Limit }
+
+priv fn read_pages(move file: Vec<u8>) -> Vec<visceral.pages.Page> fails { Failure } {
+    let doc = try { visceral.document.load(file, visceral.objects.Full {}, .{ entries: 100000 })? }
+        catch { e => match e {
+            .UnsupportedEncrypted | .UnsupportedHybrid | .UnsupportedStream => fail .Unsupported,
+            .Limit => fail .Limit,
+            _ => fail .Rejected,
+        } }
+    let root = doc.root
+    let source = Source { file: move file, doc: move doc }
+    let adapter = visceral.pages.Adapter { source: move source, lookups: 50000 }
+    try { visceral.pages.from_catalog(root, mut adapter, .{ nodes: 4096, streams: 8192 })? }
+        catch { e => match e {
+            .Unsupported => fail .Unsupported,
+            .DepthLimit | .NodeLimit | .StreamLimit | .LookupLimit | .HopLimit => fail .Limit,
+            _ => {
+                if adapter.source.limited { fail .Limit }
+                fail .Rejected
+            },
+        } }
+}
+
+// Numeric JSON only. Never write PDF strings or stream data.
+priv fn identity(id: visceral.pages.Ref) -> str { "[${id.number},${id.generation}]" }
+
+priv fn array(items: Vec<str>) -> str {
+    let body = std.text.join(items, ",")
+    "[$body]"
+}
+
+priv fn box(rect: visceral.pages.Rectangle) -> str {
+    let values: Vec<str> = []
+    for n in rect.corners {
+        match n {
+            .Integer(i) => values.push("$i"),
+            .Real { coefficient, exponent } => values.push("${coefficient}e${exponent}"),
+        }
+    }
+    array(values)
+}
+
+priv fn describe(page: visceral.pages.Page) -> str {
+    let resources = match page.resources.value {
+        .Inline => "null",
+        .Dictionary(id) => identity(id),
+    }
+    let streams: Vec<str> = []
+    match page.contents {
+        .Absent => {},
+        .Stream(id) => streams.push(identity(id)),
+        .Array { streams: ids, .. } => {
+            for id in ids { streams.push(identity(id)) }
+        },
+    }
+    let row: Vec<str> = [
+        identity(page.id), identity(page.parent), "${page.degrees()}",
+        box(page.media_box.value), box(page.crop_box.value), resources, array(streams),
+    ]
+    array(row)
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let file = std.sys.Stdio.read_all_bytes(16777216)?
+        match try read_pages(std.bytes.Bytes.into_vec(move file)) {
+            .Err(.Unsupported) => std.sys.Stdio.write_out("unsupported")?,
+            .Err(.Rejected) => std.sys.Stdio.write_out("rejected")?,
+            .Err(.Limit) => std.sys.Stdio.write_out("limit")?,
+            .Ok(pages) => {
+                let rows: Vec<str> = []
+                for page in pages { rows.push(describe(page)) }
+                std.sys.Stdio.write_out(array(rows))?
+            },
+        }
+    }
+}
