@@ -80,6 +80,7 @@ def samples():
     return {
         "fontStream": encode(font_stream),
         "simpleRuns": encode(inputs["simple-runs"]),
+        "identityRuns": encode(inputs["identity-h-runs"]),
         "fontCodes": encode(codes),
         "hello": encode(stream),
         "escapedFont": encode(inputs["escaped-font-name"]),

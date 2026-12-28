@@ -3,7 +3,8 @@
 [Blood assembly](../src/runs.blood) connects the [content pipeline](specification.md#content-pipeline)
 to [Unicode extraction](specification.md#unicode-extraction). Use one call for a whole page in a
 single resource context. ISO 32000-1 §§8.4.2, 8.4.4, 9.3 and 9.4 define the font state and showing
-operations. Simple fonts use single-byte codes under §9.6.
+operations. Simple fonts use single-byte codes under §9.6. For Type 0 fonts the Encoding
+CMap defines the code boundaries (§9.7.6.2). Identity-H uses pairs, high byte first (§9.7.5.2).
 
 1. Keep the decoded source buffer and its complete, ordered `visceral.pipeline.Instruction` sequence.
    For multiple content streams, use one logical buffer with all offsets relative to it.
@@ -13,8 +14,10 @@ operations. Simple fonts use single-byte codes under §9.6.
    without the slash, strictly increasing in unsigned lexicographic order. Empty names are legal.
    NUL, duplicate keys and names longer than the local 127-byte bound are rejected. Use the
    same opaque font IDs as the independent `FontMap` provider. Different pages may bind the same
-   name to different IDs. Set `encoding` to `.Simple` only for known simple fonts. Use
-   `.Unsupported` for composite or unknown encodings, regardless of ToUnicode coverage.
+   name to different IDs. Use `.Simple` for known simple fonts and `.IdentityH` only when the
+   caller has established a Type 0 font with `/Encoding /Identity-H`. Use `.Unsupported` for
+   everything else, including Identity-V and unknown encodings. ToUnicode plays no part in
+   selecting an encoding or finding code boundaries.
 3. Call `visceral.runs.assemble(page, source, instructions, bindings, limits)`. Pass the returned
    `bytes` and `pieces` to `visceral.extraction.extract(bytes, pieces, provider, extraction_limits)`.
    Keep the source and pool with the records. Each page has its own pool and offset origin.
@@ -24,7 +27,8 @@ start at zero for the page, including empty objects and empty arrays. `Tf` selec
 or outside a text object. Selection persists across `ET` and `BT`. `q` saves it and `Q` restores it,
 including an absent selection. Quote spacing and positioning never produce characters or pieces.
 
-Each byte contributes one code pointing into the dense decoded pool. All codes in a string share
+Each decoded string starts a new sequence of one-byte or two-byte codes, even within `TJ`.
+Each code points into the dense decoded pool, preserving leading zeros. All codes in a string share
 its full source range, delimiters included. The pipeline retains no per-byte escape offsets.
 Empty strings and exact numeric adjustments each have a separate piece and consume no pool bytes.
 An empty `TJ` array contributes no pieces. Every range is half-open.
@@ -42,7 +46,9 @@ Choose `Limits` for available memory. The source byte cap and binding count cap 
 then the binding table. These failures report index zero. Other errors report the zero-based
 instruction index, or the instruction count for an incomplete final state. A missing binding
 or unsupported encoding fails at `Tf`, even for an unused selection. For each string the entire
-byte budget is checked before the piece budget. On any failure the whole result is discarded.
+byte budget is checked first. An odd decoded length under Identity-H then fails with
+`OddCodeLength` at that show, even if another string follows. The piece budget counts each
+complete code, adjustment and empty string once. On any failure the whole result is discarded.
 With ordered nonoverlapping spans, source length bounds the number of instructions and array elements.
 Work is linear in the source bound and binding count plus one binary search per selection. Extra space
 is proportional to the emitted bytes and pieces plus the bounded state stack.
@@ -61,3 +67,24 @@ The adjustment at `[24,28)` and empty string at `[29,31)` emit no text. The zero
 `[32,36)` maps to a space. The two occurrences of `21` map to `fi` and ★ respectively.
 The result is `αfi ★`. [pypdf and Python](../tests/differential/reference.py) independently
 check the operands and synthetic mappings. See also the [finite checks](../tests/verification/README.md#text-run-refinement).
+
+## Identity-H example
+
+The [identity-h-runs](../tests/specification/content.json) stream and example font map are
+original synthetic test material, redistributable with Visceral. The caller resolves `f-1-1`
+to Type 0 with `/Encoding /Identity-H` and supplies font ID 11.
+
+```text
+BT /f-1-1 9 Tf <0001> Tj [<00 73 0068> -25 <>] TJ (\000 ) ' 2 3 <8140> " ET
+```
+
+The final word ends at byte 75. Four shows give seven pieces in order. The codes are
+`0001`, `0073`, `0068`, then after the adjustment and empty string, `0020` and `8140`.
+The decoded pool is `00 01 00 73 00 68 00 20 81 40`. Both codes in the array point to
+`[26,38)`. The [reference check](../tests/differential/reference.py) unpacks pypdf's
+decoded strings individually as big-endian pairs.
+
+The [synthetic ToUnicode map](../tests/specification/run_tests.blood) yields `ﬁsh 🌊`.
+Code `0001` maps once to the ligature U+FB01. A marked-content consumer applying
+`/ActualText <FEFF00660069>` to that glyph would emit `fi` once in its place (§14.9.4).
+Run assembly and extraction leave this replacement decision to the caller.

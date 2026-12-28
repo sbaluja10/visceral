@@ -1,7 +1,8 @@
 namespace visceral.runs
 
+/// IdentityH requires a caller-resolved Type 0 font with /Encoding /Identity-H.
 @derive(Copy, Eq, Show)
-pub enum Encoding { Simple, Unsupported }
+pub enum Encoding { Simple, IdentityH, Unsupported }
 
 /// One resource context, strictly increasing by decoded name bytes (no slash).
 pub struct Binding { pub name: Vec<u8>, pub font: u64, pub encoding: Encoding }
@@ -20,15 +21,14 @@ pub struct Runs {
 @derive(Copy, Eq, Show)
 pub enum Reason {
     SourceLimit, BindingLimit, InvalidBindings, InvalidSpan, Operator(visceral.instructions.Error),
-    WrongOperator, UnknownFont, UnsupportedEncoding, ByteLimit, PieceLimit, Incomplete,
+    WrongOperator, UnknownFont, UnsupportedEncoding, ByteLimit, OddCodeLength, PieceLimit, Incomplete,
 }
 
 @derive(Copy, Eq, Show)
 pub struct Error { pub at: u64, pub reason: Reason }
 
-// A sorted page-local table bounds lookup even when many Tf names share
-// a long prefix. Unknown or composite segmentation is never inferred.
-priv fn select_font(name: [u8], bindings: [Binding], at: u64) -> u64 fails { Error } {
+// Keep the binding index across q/Q so both the font and encoding survive.
+priv fn binding_index(name: [u8], bindings: [Binding], at: u64) -> u64 fails { Error } {
     let lo = 0u64
     let hi = bindings.len()
     while lo < hi {
@@ -36,9 +36,9 @@ priv fn select_font(name: [u8], bindings: [Binding], at: u64) -> u64 fails { Err
         match std.bytes.cmp(name, bindings[mid].name) {
             .Less => hi = mid,
             .Greater => lo = mid + 1,
-            .Equal => {
-                if bindings[mid].encoding != .Simple { fail Error { at, reason: .UnsupportedEncoding } }
-                return bindings[mid].font
+            .Equal => match bindings[mid].encoding {
+                .Simple | .IdentityH => return mid,
+                .Unsupported => fail Error { at, reason: .UnsupportedEncoding },
             },
         }
     }
@@ -81,7 +81,7 @@ priv fn validate(mut state: visceral.instructions.State, source: [u8], op: visce
 }
 
 @derive(Copy)
-priv struct Showing { page: u64, font: u64, at: u64 }
+priv struct Showing { page: u64, font: u64, encoding: Encoding, at: u64 }
 
 priv fn emit(mut out: Runs, show: Showing, span: visceral.pipeline.Span, item: visceral.extraction.Item,
              limit: Limits) fails { Error } {
@@ -97,6 +97,17 @@ priv fn string(mut out: Runs, show: Showing, span: visceral.pipeline.Span, bytes
     if width < 2 || bytes.len() > width - 2 { fail Error { at: show.at, reason: .InvalidSpan } }
     if bytes.len() > limit.bytes - out.bytes.len() { fail Error { at: show.at, reason: .ByteLimit } }
     if bytes.is_empty() { emit(mut out, show, span, .EmptyString, limit)? }
+    // §9.7.5.2 requires complete high-byte-first pairs in *this* string.
+    if show.encoding == .IdentityH {
+        if bytes.len() % 2 != 0 { fail Error { at: show.at, reason: .OddCodeLength } }
+        for i in 0u64..(bytes.len() / 2) {
+            let start = out.bytes.len()
+            emit(mut out, show, span, .Code(.{ start, end: start + 2 }), limit)?
+            out.bytes.push(bytes[2 * i])
+            out.bytes.push(bytes[2 * i + 1])
+        }
+        return
+    }
     for byte in bytes {
         let start = out.bytes.len()
         emit(mut out, show, span, .Code(.{ start, end: start + 1 }), limit)?
@@ -127,7 +138,7 @@ priv fn display(mut out: Runs, show: Showing, operand: visceral.pipeline.Operand
     }
 }
 
-/// ISO 32000-1 §§8.4, 9.3–4, 9.6. Assemble one complete logical page.
+/// ISO 32000-1 §§8.4, 9.3–4, 9.6, 9.7.5.2. Assemble one complete logical page.
 /// Object and showing-instruction IDs count from zero across the page.
 /// Fail atomically at an instruction index (len for incomplete input).
 pub fn assemble(page: u64, source: [u8], instructions: [visceral.pipeline.Instruction],
@@ -154,16 +165,17 @@ pub fn assemble(page: u64, source: [u8], instructions: [visceral.pipeline.Instru
             .BT => out.objects = out.objects + 1,
             .Tf => {
                 let .Name(name) = args[0].value else { fail Error { at, reason: .Operator(.Operands) } }
-                selected = .Some(select_font(name, bindings, at)?)
+                selected = .Some(binding_index(name, bindings, at)?)
             },
             .Save => saved.push(selected),
             .Restore => {
-                let .Ok(font) = try saved.pop() else { fail Error { at, reason: .Operator(.Underflow) } }
-                selected = font
+                let .Ok(index) = try saved.pop() else { fail Error { at, reason: .Operator(.Underflow) } }
+                selected = index
             },
             .Tj | .TJ | .Quote | .DoubleQuote => {
-                let .Some(font) = selected else { fail Error { at, reason: .Operator(.MissingFont) } }
-                display(mut out, .{ page, font, at }, args[args.len() - 1], limit)?
+                let .Some(index) = selected else { fail Error { at, reason: .Operator(.MissingFont) } }
+                let show = Showing { page, font: bindings[index].font, encoding: bindings[index].encoding, at }
+                display(mut out, show, args[args.len() - 1], limit)?
                 out.runs = out.runs + 1
             },
             _ => {},

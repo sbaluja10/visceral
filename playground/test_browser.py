@@ -491,6 +491,30 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#runDetail")).to_have_text(f"{prefix} · {detail}")
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_identity_h_runs_from_stream(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.get("#textRuns summary").click()
+        self.get("#runExample").select_option("identityRuns")
+        expect(self.get("#runText")).to_have_text("ﬁsh 🌊")
+        buttons = self.get("#runPieces button")
+        expect(buttons).to_have_text(["ﬁ", "s", "h", "Adjustment", "Empty", "Space", "🌊"])
+        for i, (run, source, detail) in enumerate([
+            (1, "<0001>", "Code 0001 · Bytes [15, 21)"),
+            (2, "<00 73 0068>", "Code 0073 · Bytes [26, 38)"),
+            (2, "<00 73 0068>", "Code 0068 · Bytes [26, 38)"),
+            (2, "-25", "Adjustment · Bytes [39, 42)"),
+            (2, "<>", "Empty · Bytes [43, 45)"),
+            (3, r"(\000 )", "Code 0020 · Bytes [50, 57)"),
+            (4, "<8140>", "Code 8140 · Bytes [64, 70)"),
+        ]):
+            buttons.nth(i).click()
+            expect(self.get("#runSource mark")).to_have_text(source)
+            expect(self.get("#runDetail")).to_have_text(f"Run {run} · Font 11 · {detail}")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.get("#runExample").select_option("simpleRuns")
+        expect(self.get("#runText")).to_have_text("αfi ★")
+        expect(buttons).to_have_count(6)
+
     def test_extraction_tracks_font_and_source(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.assertEqual(self.get("#fontText").text_content(), "山fi 🚲")

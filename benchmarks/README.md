@@ -197,6 +197,12 @@ checks the pool, object and run counts, adjustment, empty string and font switch
 Throughput counts four decoded string bytes. Tokenization and Unicode mapping are excluded.
 The document harness stops at source operations and has no equivalent run stage.
 
+[`bench_identity_h_runs`](features/identity_h.blood) assembles the seven typed instructions in
+[identity-h-runs](../docs/text-runs.md#identity-h-example) with one supplied Type 0 binding.
+Each iteration checks the ten decoded string bytes, first and last code spans, shared source range,
+adjustment, empty string and run counts. Throughput counts the ten bytes. Pipeline decoding, dictionary
+resolution and Unicode mapping are outside the timer. The document harness stops before assembly.
+
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.

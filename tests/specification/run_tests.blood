@@ -188,3 +188,90 @@ test "text runs fail atomically at each budget" {
     limit.source = source.len() - 1
     assert (try assemble(1, source, ops, fonts, limit)) == .Err(.{ at: 0, reason: .SourceLimit })
 }
+
+priv struct IdentityMap { map: visceral.tounicode.CMap }
+
+impl visceral.extraction.FontMap for IdentityMap {
+    fn lookup(fonts: Self, font: u64, code: [u8]) -> visceral.extraction.Mapping {
+        if font != 11 { return .MissingMap }
+        let result = visceral.tounicode.lookup(fonts.map, code)
+        match move result {
+            .OutsideCodespace => .OutsideCodespace,
+            .Unmapped => .Unmapped,
+            .Mapped { scalars, .. } => .Mapped(scalars),
+        }
+    }
+}
+
+priv fn horizontal(name: [u8]) -> Binding {
+    .{ name: name.to_vec(), font: 11, encoding: .IdentityH }
+}
+
+// ISO 32000-1 §§9.4.3, 9.7.5.2. "identity-h-runs" in content.json.
+test "Identity-H groups each decoded showing string into pairs" {
+    let source = b"BT /f-1-1 9 Tf <0001> Tj [<00 73 0068> -25 <>] TJ (\\000 ) ' 2 3 <8140> \" ET"
+    let scratch = Vec.filled(8, 0u8)
+    let .Ok(ops) = visceral.pipeline.decoded_with_profile(source, .Extended, mut scratch)
+        else { assert false; return }
+    assert ops.len() == 7 && ops[6].group.word.end == 75
+    let limit = Limits { source: 75, bindings: 1, bytes: 10, pieces: 7 }
+    let result = try assemble(42, source, ops, [horizontal(b"f-1-1")], limit)
+    let want = Runs { objects: 1, runs: 4, bytes: [0, 1, 0, 115, 0, 104, 0, 32, 129, 64], pieces: [
+        piece(11, 0, 15, 21, .Code(.{ start: 0, end: 2 })),
+        piece(11, 1, 26, 38, .Code(.{ start: 2, end: 4 })),
+        piece(11, 1, 26, 38, .Code(.{ start: 4, end: 6 })),
+        piece(11, 1, 39, 42, .Adjustment(.Integer(-25))),
+        piece(11, 1, 43, 45, .EmptyString),
+        piece(11, 2, 50, 57, .Code(.{ start: 6, end: 8 })),
+        piece(11, 3, 64, 70, .Code(.{ start: 8, end: 10 })),
+    ] }
+    std.test.assert_eq("Identity-H pool and pieces: $result", result, .Ok(want))
+    let .Ok(batch) = result else { return }
+    // Synthetic ToUnicode destinations. 0001 maps to one ligature scalar.
+    let map = visceral.tounicode.read(r#"begincmap
+1 begincodespacerange <0000> <ffff> endcodespacerange
+5 beginbfchar <0001> <fb01> <0073> <0073> <0068> <0068> <0020> <0020> <8140> <d83cdf0a> endbfchar
+endcmap"#)?
+    let text = visceral.extraction.extract(batch.bytes, batch.pieces, IdentityMap { map }, .{ pieces: 7, scalars: 5 })?
+    assert text.scalars == [0xfb01u32, 115, 104, 32, 0x1f30a]
+    assert text.records.len() == 7 && text.records[0].piece == batch.pieces[0]
+}
+
+test "Identity-H rejects incomplete codes at each string boundary" {
+    let fonts = [horizontal(b"A")]
+    for source in [
+        b"BT /A 9 Tf <00> Tj <01> Tj ET".to_vec(),
+        b"BT /A 9 Tf [(x)(y)] TJ ET".to_vec(),
+        b"BT /A 9 Tf [<0001> <00> 3 () <01>] TJ ET".to_vec(),
+        b"BT /A 9 Tf (\\001) ' ET".to_vec(),
+        b"BT /A 9 Tf 1 2 <00010> \" ET".to_vec(),
+    ] {
+        let ops = typed(source)?
+        assert (try assemble(0, source, ops, fonts, caps())) == .Err(.{ at: 2, reason: .OddCodeLength })
+    }
+    // Three hex digits pad to two decoded bytes. Whitespace, empty
+    // strings and an empty array never create a trailing partial code.
+    let source = b"BT /A 9 Tf <0 0 1> Tj [() 0 <>] TJ [] TJ ET"
+    let batch = assemble(0, source, typed(source)?, fonts, caps())?
+    assert batch.bytes == [0u8, 16] && batch.runs == 3 && batch.pieces.len() == 4
+    assert batch.pieces[0].item == .Code(.{ start: 0, end: 2 })
+    assert batch.pieces[1].item == .EmptyString && batch.pieces[3].item == .EmptyString
+}
+
+test "Identity-H counts bytes and pieces separately at the failing show" {
+    let source = b"BT /A 9 Tf <ffff> Tj [() <00000001>] TJ ET"
+    let ops = typed(source)?
+    let fonts = [horizontal(b"A")]
+    let limit = Limits { source: source.len(), bindings: 1, bytes: 6, pieces: 4 }
+    let batch = assemble(0, source, ops, fonts, limit)?
+    assert batch.bytes == [255u8, 255, 0, 0, 0, 1] && batch.pieces.len() == 4
+    limit.pieces = 3
+    assert (try assemble(0, source, ops, fonts, limit)) == .Err(.{ at: 3, reason: .PieceLimit })
+    limit.bytes = 5
+    assert (try assemble(0, source, ops, fonts, limit)) == .Err(.{ at: 3, reason: .ByteLimit })
+    let odd = b"BT /A 9 Tf <0001> Tj (xyz) Tj ET"
+    limit.pieces = 1
+    assert (try assemble(0, odd, typed(odd)?, fonts, limit)) == .Err(.{ at: 3, reason: .OddCodeLength })
+    limit.bytes = 4
+    assert (try assemble(0, odd, typed(odd)?, fonts, limit)) == .Err(.{ at: 3, reason: .ByteLimit })
+}
