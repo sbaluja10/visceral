@@ -1,10 +1,10 @@
 # Formal verification
 
-**26 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**27 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
-page traversal, ToUnicode lookup and Unicode extraction.
+page traversal, ToUnicode lookup, WinAnsi and Unicode extraction.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -65,9 +65,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,613** | **110,312** | |
+| [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
+| **Model totals** | | **54,870** | **110,824** | |
 
-These are 26 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -438,6 +439,19 @@ location field, width, size and count or the precise error. Discard scratch on
 error. This assumes returning calls and excludes other field widths, invalid
 dictionaries, resolver conversion, object streams and revision handling.
 
+## WinAnsi refinement
+
+The [model](winansi_model_tests.blood) offers one byte from 00–FF and then idles forever.
+It checks the undefined range, bullets, duplicate glyph meanings and printable scalar ranges.
+Every path terminates after one lookup without fairness. The D.2 extension is in byte order.
+The separate [reference check](../docs/winansi.md#from-glyph-names-to-text) verifies the assignments.
+
+The [adapter](winansi_refinement_tests.blood) uses the stateless byte domain with one fixed
+TrueType binding, no Differences and no ToUnicode. Its **one state and 256 transitions** compare
+both character fields and the actual FontMap outcome and scalars with the model at zero stutter.
+Only the binding persists. Reset and restore clear the observation. Calls must return.
+Font selection, other widths, CMap priority and run budgets have concrete tests only.
+
 ## Extraction refinement
 
 The [model](extraction_model_tests.blood) enumerates ordered pairs of nine symbols at scalar budgets
@@ -483,7 +497,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 22 models require no fairness assumption.
 
 ## Independent checks
 
@@ -593,6 +607,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
+| Treat 7F as DEL | Decode(127) | `pdf-bullet` |
+| Adapter folds the nonbreaking space | byte 160 | `classify` / `conform.output` |
 | Search payload for closing word | Direct length 9, plain key, decoy, correct ending, three lookups | `declared-extent` |
 | Adapter discards encoded range | Direct length 9, plain key, ordinary bytes, correct ending, three lookups | `load` / `conform.output` |
 | Ignore the intermediate limit | ASCII85 then Flate, two filters allowed, both byte caps zero | `intermediate-budget` |

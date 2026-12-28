@@ -191,6 +191,11 @@ validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
 checks the counts and two destinations. Throughput counts decoded payload bytes.
 Dictionary parsing, decompression, revision merging and object lookup are excluded.
 
+[`bench_winansi`](features/winansi.blood) queries one bound Type 1 font for all 256
+single-byte codes in order. Timing includes FontMap dispatch, scalar vectors, undefined-code
+checks and a checksum of the 224 destinations. Throughput counts 256 input bytes.
+Font binding, string decoding and run assembly are outside the loop.
+
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.

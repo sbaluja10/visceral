@@ -79,6 +79,7 @@ def samples():
     codes = bytes.fromhex((font_stream[17:21] + font_stream[29:34]).decode("ascii")) + font_stream[52:53]
     return {
         "fontStream": encode(font_stream),
+        "winansi": encode(inputs["winansi-price"]),
         "fontCodes": encode(codes),
         "hello": encode(stream),
         "escapedFont": encode(inputs["escaped-font-name"]),
@@ -112,6 +113,7 @@ def main():
         "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
         "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
+        "WINANSI": (HERE / "winansi.js").read_text(encoding="utf-8"),
         "CMAP": (HERE / "tounicode.js").read_text(encoding="utf-8"),
         "XREF_STREAMS": (HERE / "xref_streams.js").read_text(encoding="utf-8"),
         "PAGE_TREE": (HERE / "page_tree.js").read_text(encoding="utf-8"),

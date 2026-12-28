@@ -1,0 +1,29 @@
+namespace visceral.winansi
+
+// One traversal of all possible simple codes. Include the public FontMap
+// dispatch and allocation of the one-scalar destinations.
+pub fn bench_winansi(mut b: std.perf.Bencher) -> u64 {
+    let bound = try bind(7, "Type1", "WinAnsiEncoding", .{ nonsymbolic: true, differences: false }, .None)
+    let .Ok(font) = bound else { assert false; return 0 }
+    let bytes: Vec<u8> = []
+    for code in 0u8..=255u8 { bytes.push(code) }
+    b.set_bytes_per_iter(bytes.len())
+    let total = 0u64
+    while b.step() {
+        let sum = 0u64
+        for i in 0u64..bytes.len().black_box() {
+            let result = visceral.extraction.FontMap.lookup(font, 7, bytes[i..i + 1])
+            match result {
+                .Unmapped => { assert i < 32 },
+                .Mapped(values) => {
+                    assert i >= 32 && values.len() == 1
+                    sum = sum + values[0].to_u64()
+                },
+                _ => { assert false; return 0 },
+            }
+        }
+        assert sum == 221373
+        total = total.wrapping_add(sum)
+    }
+    total
+}

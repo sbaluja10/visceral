@@ -1,0 +1,100 @@
+namespace visceral.winansi
+
+priv fn latin() -> Flags { Flags { nonsymbolic: true, differences: false } }
+
+// ISO 32000-1 §§7.3.4.3, 9.10.2 and D.2. The caller supplies resolved
+// font metadata and one code per pair of digits in this original fragment.
+test "WinAnsi extracts the price from a hex string" {
+    let stream = b"BT /F1 12 Tf <93436166E994207F2035A080> Tj ET"
+    let bytes = Vec.filled(12, 0u8)
+    let span = visceral.hex_strings.read(stream, 13, mut bytes)?
+    assert span.end == 39 && span.written == 12
+    assert bytes == b"\x93Caf\xe9\x94 \x7f 5\xa0\x80"
+    let pieces: Vec<visceral.extraction.Piece> = []
+    for i in 0u64..span.written {
+        let start = 14 + 2 * i
+        pieces.push(.{ page: 1, object: 1, run: 0, font: 7, source: .{ start, end: start + 2 },
+                       item: .Code(.{ start: i, end: i + 1 }) })
+    }
+    let map = bind(7, b"Type1", b"WinAnsiEncoding", latin(), .None)?
+    let text = visceral.extraction.extract(bytes, pieces, map, .{ pieces: 12, scalars: 12 })?
+    let expected: Vec<u32> = [0x201c, 67, 97, 102, 0xe9, 0x201d, 32, 0x2022, 32, 53, 0xa0, 0x20ac]
+    std.test.assert_eq("WinAnsi scalars", text.scalars, expected)
+    assert text.records.len() == 12
+    for i in 0u64..12u64 {
+        assert text.records[i].piece == pieces[i] && text.records[i].outcome == .Mapped
+        assert text.records[i].scalars == visceral.extraction.Span { start: i, end: i + 1 }
+    }
+    let short = try visceral.extraction.extract(bytes, pieces, map, .{ pieces: 12, scalars: 11 })
+    assert short == .Err(.{ at: 11, reason: .ScalarLimit })
+}
+
+test "WinAnsi requires established simple font metadata" {
+    for name in ["Type0", "CIDFontType2", "Type3", "type1", "", "Unknown"] {
+        let result = try bind(1, name, "WinAnsiEncoding", latin(), .None)
+        assert result is .Err(.Subtype)
+    }
+    for base in ["", "StandardEncoding", "MacRomanEncoding", "WinAnsi", "/WinAnsiEncoding", "winansiencoding"] {
+        let result = try bind(1, "Type1", base, latin(), .None)
+        assert result is .Err(.Encoding)
+    }
+    let modified = try bind(1, "TrueType", "WinAnsiEncoding", .{ nonsymbolic: true, differences: true }, .None)
+    assert modified is .Err(.Differences)
+    let symbolic = try bind(1, "Type1", "WinAnsiEncoding", .{ nonsymbolic: false, differences: false }, .None)
+    assert symbolic is .Err(.Symbolic)
+}
+
+test "WinAnsi separates unknown fonts, code widths and undefined bytes" {
+    let map = bind(9, "TrueType", "WinAnsiEncoding", latin(), .None)?
+    assert visceral.extraction.FontMap.lookup(map, 8, "A") is .MissingMap
+    assert visceral.extraction.FontMap.lookup(map, 9, "") is .OutsideCodespace
+    assert visceral.extraction.FontMap.lookup(map, 9, b"\x00A") is .OutsideCodespace
+    assert visceral.extraction.FontMap.lookup(map, 9, b"\x1f") is .Unmapped
+    for code in [0x7fu8, 0x81, 0x8d, 0x8f, 0x90, 0x95, 0x9d] {
+        let result = visceral.extraction.FontMap.lookup(map, 9, [code])
+        let .Mapped(values) = result else { assert false; return }
+        assert values == [0x2022u32]
+    }
+    assert character(0x20) == .Some(.{ glyph: 32, text: 32 })
+    assert character(0xa0) == .Some(.{ glyph: 32, text: 160 })
+    assert character(0x2d) == .Some(.{ glyph: 45, text: 45 })
+    assert character(0xad) == .Some(.{ glyph: 45, text: 173 })
+}
+
+test "ToUnicode takes priority over WinAnsi even on misses" {
+    let cmap = visceral.tounicode.read(r#"begincmap
+1 begincodespacerange <41> <42> endcodespacerange
+1 beginbfchar <41> <00660069> endbfchar
+endcmap"#)?
+    let map = bind(4, "Type1", "WinAnsiEncoding", latin(), .Some(cmap))?
+    let result = visceral.extraction.FontMap.lookup(map, 4, "A")
+    let .Mapped(values) = result else { assert false; return }
+    assert values == [102u32, 105]
+    assert visceral.extraction.FontMap.lookup(map, 4, "B") is .Unmapped
+    assert visceral.extraction.FontMap.lookup(map, 4, "C") is .OutsideCodespace
+    assert visceral.extraction.FontMap.lookup(map, 3, "A") is .MissingMap
+
+    let wide = visceral.tounicode.read(r#"begincmap
+1 begincodespacerange <0041> <0041> endcodespacerange
+1 beginbfchar <0041> <03b1> endbfchar
+endcmap"#)?
+    let other = bind(5, "Type0", "Identity-H", .{ nonsymbolic: false, differences: false }, .Some(wide))?
+    let answer = visceral.extraction.FontMap.lookup(other, 5, b"\x00A")
+    let .Mapped(greek) = answer else { assert false; return }
+    assert greek == [0x3b1u32]
+    assert visceral.extraction.FontMap.lookup(other, 5, "A") is .OutsideCodespace
+}
+
+@tag("assurance")
+test "export WinAnsi glyph and text scalars" {
+    provide { std.sys.Host } {
+        for code in 0u8..=255u8 {
+            assert character(code).is_some() == (code >= 32)
+            if character(code) is .Some(value) {
+                std.sys.Stdio.eprintln("WIN $code ${value.glyph} ${value.text}")
+            } else {
+                std.sys.Stdio.eprintln("WIN $code 0 0")
+            }
+        }
+    }
+}

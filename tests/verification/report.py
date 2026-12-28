@@ -15,6 +15,7 @@ REPORT = ROOT / ".reports" / "verification"
 # Review changes to these exact graph sizes. Losing an input action can make
 # the remaining graph easier to prove while silently reducing coverage.
 GRAPHS = {
+    "winansi": (257, 512),
     "ascii85": (2634, 5058),
     "filter-chains": (271, 540),
     "objects": (217, 432),
@@ -43,6 +44,7 @@ GRAPHS = {
     "indexed-streams": (161, 320),
 }
 REFINEMENTS = {
+    "winansi": (1, 256),
     "ascii85": (1, 2425),
     "filter-chains": (1, 270),
     "objects": (1, 216),
@@ -71,6 +73,7 @@ REFINEMENTS = {
     "graphics": (830, 5668),
 }
 CONTROLS = {
+    "win-del", "fold-nbsp",
     "ignore-group-cap", "short-count",
     "uncapped-intermediate", "reverse-filters",
     "forget-null-key", "split-reference",

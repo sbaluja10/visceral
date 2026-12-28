@@ -471,6 +471,19 @@ class PlaygroundTests(unittest.TestCase):
             expect(mark).to_have_count(0)
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_winansi_price(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.page.click("#winansi summary")
+        expect(self.get("#winSource mark")).to_have_text("7F")
+        self.assertEqual(self.get("#winText").text_content(), "“Café” • 5\u00a0€")
+        buttons = self.get("#winCodes button")
+        expect(buttons).to_have_count(12)
+        for i, code, point in [(4, "E9", "00E9"), (7, "7F", "2022"), (10, "A0", "00A0"), (11, "80", "20AC")]:
+            buttons.nth(i).click()
+            expect(self.get("#winSource mark")).to_have_text(code)
+            expect(self.get("#winDetail")).to_have_text(f"{code} → U+{point} · Bytes [{14+2*i}, {16+2*i})")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_extraction_tracks_font_and_source(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.assertEqual(self.get("#fontText").text_content(), "山fi 🚲")

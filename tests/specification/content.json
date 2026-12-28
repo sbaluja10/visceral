@@ -90,6 +90,12 @@
     "expect": [["Tf", ["/F1", 18]]]
   },
   {
+    "id": "winansi-price",
+    "clause": "9.10.2",
+    "stream": "BT /F1 12 Tf <93436166E994207F2035A080> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F1", 12]], ["Tj", [{"bytes": "93436166e994207f2035a080"}]], ["ET", []]]
+  },
+  {
     "id": "font-switch",
     "clause": "9.4.3",
     "stream": "BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET",

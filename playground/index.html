@@ -130,6 +130,15 @@
         <ol id="treeResults"></ol>
         <pre id="treeSource" aria-live="polite"></pre>
       </details>
+      <details id="winansi" class="panel extraction">
+        <summary>Why does 7F print a bullet?</summary>
+        <p>Here /F1 is a Type 1 font with WinAnsiEncoding and no ToUnicode map.
+          PDF assigns spare codes such as 7F to the bullet. Select a byte to see its Unicode value.</p>
+        <code id="winSource"></code>
+        <div id="winCodes" role="group" aria-label="WinAnsi bytes"></div>
+        <p id="winDetail" aria-live="polite"></p>
+        <div class="fontResult">Extracted text <output id="winText"></output></div>
+      </details>
       <section class="panel extraction" aria-labelledby="fontTitle">
         <h2 id="fontTitle">One code, two fonts</h2>
         <p>In this separate example, both fonts use byte 21 (hex). Select a result to trace it back to the stream.
@@ -347,6 +356,7 @@
     <!--APP-->
     <!--TOUR-->
     <!--CMAP-->
+    <!--WINANSI-->
     <!--XREF_STREAMS-->
     <!--PAGE_TREE-->
     <!--RACE-->

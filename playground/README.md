@@ -98,6 +98,13 @@ the ordered stream references without reading their payloads. The bridge encodes
 three descriptors, small references, quarter turns from −1 to 1 and up to two streams per page.
 Uploaded documents use the independent page helper for the race and first-page inspection.
 
+## Why does 7F print a bullet?
+
+Open the [WinAnsi example](../docs/winansi.md#price-example) and select a hex byte.
+The [Wasm bridge](bridge/winansi.blood) reads the fixed string and looks up each byte in a
+nonsymbolic Type 1 font with no ToUnicode map. Each row returns one scalar and the two source
+digits that produced it. This lesson uses only the built-in fragment and supplied font metadata.
+
 ## One code, two fonts
 
 Select a piece below the walkthrough to highlight its half-open source byte range. The [builder](build.py)

@@ -51,6 +51,7 @@ REQUIRED_CASES = {
     "unescaped-crlf": ("7.3.4.2", b"(X\r\nY) Tj"),
     "odd-hex-digit-padded-on-right": ("7.3.4.3", b"<41 4> Tj"),
     "escaped-font-name": ("7.3.5", b"/F#31 18 Tf"),
+    "winansi-price": ("9.10.2", b"BT /F1 12 Tf <93436166E994207F2035A080> Tj ET"),
     "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
@@ -268,6 +269,12 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(ASCII85Decode.decode(b"z87cURD Z~>"), bytes(4) + b"Hello")
         compressed = base64.a85decode(b"Gar8O?srce^s9_(!!aJEM?")
         self.assertEqual(zlib.decompress(compressed), bytes.fromhex("00000000ff80070003"))
+
+    def test_winansi_price(self):
+        ops = instructions(REQUIRED_CASES["winansi-price"][1])
+        codes = bytes.fromhex(ops[2][1][0]["bytes"])
+        # Here only 7F differs from CP1252. Preserve D.2 note 6's nonbreaking space.
+        self.assertEqual(codes.decode("cp1252").replace("\x7f", "•"), "“Café” • 5\u00a0€")
 
     def test_font_switch(self):
         # Hand-supplied code boundaries and UTF-16BE destinations (§9.10.3).
