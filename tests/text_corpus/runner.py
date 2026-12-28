@@ -150,13 +150,18 @@ def compare_file(case, old, new, refs):
     if refs["pdfium"]["pages"] != n:
         raise ValueError("reference page counts disagree")
 
+    def checked(doc):
+        # A truncated output cannot be credited as a shorter complete PDF.
+        if doc["status"] not in FATAL and doc["status"] != "open" and doc["pages"] != n:
+            return dict(status="wrong_page_count", pages=doc["pages"], done=0)
+        return doc
+
     def page(doc, i):
-        if doc["status"] in FATAL or doc["status"] == "open":
+        if "page_results" not in doc:
             return {"status": doc["status"]}
-        if doc["pages"] != n:
-            return {"status": "wrong_page_count"}
         return doc["page_results"][i]
 
+    old, new = checked(old), checked(new)
     pages = []
     for i in range(n):
         before, after = page(old, i), page(new, i)

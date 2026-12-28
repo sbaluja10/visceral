@@ -151,6 +151,8 @@ class TextGate(unittest.TestCase):
             self.assertEqual(report["failed"], new != rejected)
             self.assertEqual(report["page_totals"]["base"]["unopened"], 2)
             self.assertEqual(report["page_totals"]["head"]["failed"], 2)
+            self.assertEqual(report["totals"]["head"]["failed"], 1)
+            self.assertEqual(report["totals"]["head"].get("completed_pages", 0), 0)
             self.assertEqual(len(row["pages"]), 2)
         with self.assertRaises(ValueError):
             compare_file({}, rejected, rejected, dict(self.refs, pdfium=describe(["abc"])))
