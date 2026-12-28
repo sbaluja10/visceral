@@ -123,6 +123,32 @@ class NativeTests(unittest.TestCase):
                 with patch.object(native, "run", return_value=payload), self.assertRaisesRegex(ValueError, "Invalid measurements"):
                     native.measure(native.ROOT)
 
+    def test_native_names_follow_the_declared_namespace(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            features = root / "benchmarks/features"
+            features.mkdir(parents=True)
+            for name in ("benchmarks", "extraction"):
+                (features / f"{name}.blood").write_text(
+                    f"namespace visceral.{name}\n\npub fn bench_sample() {{}}\n")
+            self.assertEqual(set(native.workloads(root)), {
+                "visceral.benchmarks.bench_sample", "visceral.extraction.bench_sample",
+            })
+            row = dict(self.row, name="visceral.benchmarks.bench_sample")
+            with patch.object(native, "run", return_value=json.dumps(dict(ok=True, benchmarks=[row]))):
+                with self.assertRaisesRegex(ValueError, r"Unmeasured native benchmarks: .*visceral\.extraction\.bench_sample"):
+                    native.measure(root)
+
+    def test_native_inventory_requires_one_namespace(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            feature = root / "benchmarks/features/example.blood"
+            feature.parent.mkdir(parents=True)
+            for header in ("", "namespace a\nnamespace b\n"):
+                feature.write_text(header + "pub fn bench_sample() {}")
+                with self.assertRaisesRegex(ValueError, "Expected one benchmark namespace"):
+                    native.workloads(root)
+
     def test_same_size_fixture_change(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -130,7 +156,7 @@ class NativeTests(unittest.TestCase):
             fixture = root / "fixtures/synthetic/streams.blood"
             feature.parent.mkdir(parents=True)
             fixture.parent.mkdir(parents=True)
-            feature.write_text("pub fn bench_plain() { visceral.samples.hello() }")
+            feature.write_text("namespace visceral.benchmarks\n\npub fn bench_plain() { visceral.samples.hello() }")
             fixture.write_text("abc")
             before = native.workloads(root)
             fixture.write_text("xyz")

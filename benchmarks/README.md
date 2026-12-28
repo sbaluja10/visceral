@@ -59,7 +59,9 @@ still fails. Never advance the pin merely because the PR base has slowed down.
 
 `make compare BASE=origin/main` runs every native benchmark on one Blood thread,
 with 30 samples per workload. CI uses the PR base SHA, previous push SHA or
-parent on manual runs. The comparison requires matching byte counts and source
+parent on manual runs. The inventory uses each file's Blood namespace and public
+`bench_*` function names to match the compiler's fully qualified results.
+The comparison requires matching byte counts and source
 hashes for the benchmark file and its known synthetic fixtures. New, changed or
 unrecognized workloads are listed separately. Missing benchmarks or invalid
 measurements fail the command. When adding a shared fixture, update
