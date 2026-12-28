@@ -27,15 +27,18 @@ pub struct XrefReader {
 
 priv fn read_head(mut sut: XrefReader, h: XrefHead) {
     let widths = match h.layout {
-        .Compact => "1 4 1", .ShortLink => "1 3 1",
+        .One => "1 1 1", .Two => "1 2 1", .Three => "1 3 1", .Four => "1 4 1", .Five => "1 5 1",
         .WideType => "2 4 1", .WideGeneration => "1 4 2",
     }
     let source = "<</Type/XRef/Size 2/W[$widths]/Index[0 1]>>"
     let data = std.bytes.Bytes.new()
     if h.layout == .WideType { data.push_byte(0) }
     data.push_byte(h.kind)
-    if h.layout != .ShortLink { data.push_byte(0) }
-    data.push_u24_be(h.next.to_u32())
+    let link_bytes = match h.layout {
+        .One => 1u64, .Two => 2u64, .Three => 3u64, .Five => 5u64, _ => 4u64,
+    }
+    for _ in 1u64..link_bytes { data.push_byte(0) }
+    data.push_byte(h.next)
     if h.layout == .WideGeneration { data.push_u16_be(h.generation) }
     else { data.push_byte(h.generation.to_u8()) }
 
@@ -111,7 +114,9 @@ priv fn matches_xref(_s: Ready, a: XrefStreamAction, sut: XrefReader) -> bool {
     let state = verify.Model.step(XrefStreams {}, XrefStreamState.Ready, a)
     if state is .Some(.Head(h, accepted)) {
         if !accepted { return sut.output == .Some(.Err(.Entry)) }
-        let width = match h.layout { .Compact => 6u64, .ShortLink => 5u64, _ => 7u64 }
+        let width = match h.layout {
+            .One => 3u64, .Two => 4u64, .Three => 5u64, .Four => 6u64, _ => 7u64,
+        }
         let free = visceral.xref_streams.Location.Free { next: h.next.to_u64(), generation: h.generation.to_u64() }
         return sut.output == .Some(.Ok(.{ size: 2, count: 1, width })) &&
                sut.rows[0] == .{ object: 0, location: free } &&
@@ -154,7 +159,7 @@ test "refinement xref streams" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 688
+            assert states == 1 && edges == 832
             std.sys.Stdio.eprintln("REFINEMENT xref-streams states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let normalizer = XrefReader { normalize: true }

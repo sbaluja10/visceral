@@ -23,13 +23,13 @@ pub enum XrefStreamAction { Decode(XrefCase), Head(XrefHead), Idle }
 
 // One free-list head candidate at object zero, /Size 2.
 @derive(Copy, Eq, Hash, Show)
-pub enum HeadLayout { Compact, ShortLink, WideType, WideGeneration }
+pub enum HeadLayout { Four, Three, Two, One, Five, WideType, WideGeneration }
 
-// The default record is the sole permitted nonstandard request.
+// The default record uses the four-byte offset layout.
 @derive(Copy, Eq, Hash, Show)
 pub struct XrefHead {
     pub compatible: bool = true,
-    pub layout: HeadLayout = .Compact,
+    pub layout: HeadLayout = .Four,
     pub kind: u8 = 0,
     pub next: u8 = 0,
     pub generation: u16 = 255,
@@ -43,7 +43,7 @@ pub struct XrefStreams { flatten: bool = false, retain: bool = false, allow_link
 
 priv fn xref_cases(mut out: Vec<XrefStreamAction>) {
     for compatible in [false, true] {
-        for layout in [HeadLayout.Compact, .ShortLink, .WideType, .WideGeneration] {
+        for layout in [HeadLayout.Four, .Three, .Two, .One, .Five, .WideType, .WideGeneration] {
             for kind in [0u8, 1u8, 2u8, 3u8] {
                 for next in [0u8, 1u8] {
                     for generation in [0u16, 254u16, 255u16, 65535u16] {
@@ -77,7 +77,8 @@ impl verify.Model<XrefStreamState, XrefStreamAction> for XrefStreams {
     fn step(m: Self, s: XrefStreamState, a: XrefStreamAction) -> Option<XrefStreamState> {
         if a is .Head(h) {
             let standard = h.kind == 0 && h.generation == 65535
-            let exception = h == XrefHead {} || (m.allow_link && h == XrefHead { next: 1 })
+            let exception = h == XrefHead {} || h == XrefHead { layout: .Three } ||
+                            h == XrefHead { layout: .Two } || (m.allow_link && h == XrefHead { next: 1 })
             return .Some(.Head(h, standard || exception))
         }
         let .Decode(q) = a else { return .Some(s) }
@@ -95,7 +96,8 @@ impl verify.Model<XrefStreamState, XrefStreamAction> for XrefStreams {
     }
     fn check(_m: Self, s: XrefStreamState, mut broken: Vec<verify.FailureId>) {
         if s is .Head(h, accepted) {
-            let compact = h.compatible && h.layout == .Compact && h.next == 0 && h.generation == 255
+            let compact = h.compatible && (h.layout is .Two | .Three | .Four) &&
+                          h.next == 0 && h.generation == 255
             obligation(accepted == (h.kind == 0 && (h.generation == 65535 || compact)),
                        "xref-head", mut broken)
             return

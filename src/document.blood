@@ -15,7 +15,7 @@ pub struct Limits {
     pub header_bytes: u64 = 1024,
     pub encoded: u64 = 33554432,
     pub decoded: u64 = 33554432,
-    /// Accept only the compact /W [1 4 1] free head (next 0, generation 255).
+    /// Accept a free head with /W [1 n 1] (n = 2, 3 or 4), next 0 and generation 255.
     pub allow_compact_object_zero: bool = false,
 }
 
