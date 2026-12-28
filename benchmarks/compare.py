@@ -1,12 +1,17 @@
 """Compare the working tree with a trusted local revision on this machine."""
 
 import argparse
+import hashlib
 import io
 import json
+import math
 import os
+import platform
+import re
 import subprocess
 import tarfile
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,58 +21,155 @@ def run(root, *args):
     return subprocess.check_output(args, cwd=root, env={**os.environ, "BLOOD_THREADS": "1"})
 
 
+def revision(ref):
+    return run(ROOT, "git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
+
+
+def environment():
+    cpu = platform.processor()
+    if platform.system() == "Linux":
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                cpu = line.partition(":")[2].strip()
+                break
+    elif platform.system() == "Darwin":
+        cpu = run(ROOT, "sysctl", "-n", "machdep.cpu.brand_string").decode().strip()
+    return dict(platform=platform.platform(), cpu=cpu, compiler=run(ROOT, "blood", "--version").decode().strip())
+
+
+@contextmanager
+def report(path):
+    data = {}
+    try:
+        yield data
+    except Exception as error:
+        data["error"] = str(error)
+        raise
+    finally:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n")
+        print(f"See {path.parent.name}/{path.name} for raw results.")
+
+
+@contextmanager
+def snapshot(rev):
+    with tempfile.TemporaryDirectory(prefix="visceral-base-") as folder:
+        root = Path(folder)
+        with tarfile.open(fileobj=io.BytesIO(run(ROOT, "git", "archive", rev))) as archive:
+            archive.extractall(root, filter="data")
+        if (root / "package.blood").read_bytes() != (ROOT / "package.blood").read_bytes():
+            raise ValueError("Blood manifests differ. Review the toolchain and dependencies before comparing.")
+        yield root
+
+
+def workloads(root):
+    """Compare the timed code and its synthetic fixtures, even at equal sizes."""
+    result = {}
+    for path in (root / "benchmarks/features").glob("*.blood"):
+        source = path.read_bytes()
+        digest = hashlib.sha256(source)
+        for marker, fixture in (
+            (b"visceral.samples.", "fixtures/synthetic/streams.blood"),
+            (b"visceral.pages.Example", "examples/page_tree.blood"),
+            (b"visceral.page_tests.", "tests/integration/page_index.blood"),
+        ):
+            if marker in source:
+                digest.update((root / fixture).read_bytes())
+        for name in re.findall(r"^pub fn (bench_\w+)\(", source.decode(), re.MULTILINE):
+            result["visceral.benchmarks." + name] = digest.hexdigest()
+    return result
+
+
 def measure(root):
     raw = run(root, "blood", "--frozen", "--json", "bench", "--samples", "30")
-    result = json.loads(raw)["benchmarks"]
-    if not result:
-        raise SystemExit("No benchmarks were measured")
-    return result
+    payload = json.loads(raw)
+    rows = payload["benchmarks"]
+    if not payload["ok"] or not rows or len({r["name"] for r in rows}) != len(rows):
+        raise ValueError("Failed, missing or duplicate native benchmarks")
+    sources = workloads(root)
+    missing = sources.keys() - {row["name"] for row in rows}
+    if missing:
+        raise ValueError(f"Unmeasured native benchmarks: {sorted(missing)}")
+    for row in rows:
+        stats = row["stats"]
+        if (len(row["batch_ns"]) != 30 or stats["samples"] != 30
+                or not all(math.isfinite(t) and t > 0 for t in
+                           [*row["batch_ns"], stats["median_ns_per_iter"], stats["p95_ns_per_iter"]])
+                or not math.isfinite(stats["allocs_per_iter"]) or stats["allocs_per_iter"] < 0):
+            raise ValueError(f"Invalid measurements for {row['name']}")
+        row["workload_sha256"] = sources.get(row["name"])
+    return rows
 
 
 def compare(base, candidate):
     before = {r["name"]: r for r in base}
     after = {r["name"]: r for r in candidate}
+    results = {}
     for name in sorted(before.keys() | after.keys()):
         if name not in before or name not in after:
-            print(name, "new" if name in after else "missing")
+            results[name] = dict(status="new" if name in after else "missing")
             continue
-        if before[name]["bytes_per_iter"] != after[name]["bytes_per_iter"]:
-            print(name, "input size changed, skipping comparison")
+        a, b = before[name], after[name]
+        if (not a["workload_sha256"] or a["workload_sha256"] != b["workload_sha256"]
+                or a["bytes_per_iter"] != b["bytes_per_iter"]):
+            results[name] = dict(status="changed or unknown workload")
             continue
-        old, new = before[name]["stats"], after[name]["stats"]
-        delta = 100 * (new["median_ns_per_iter"] / old["median_ns_per_iter"] - 1)
-        signal = "investigate" if delta > 10 else "repeat" if delta > 5 else ""
-        if new["allocs_per_iter"] > old["allocs_per_iter"]:
-            signal += " more allocations"
-        print(f"{name}  {old['median_ns_per_iter']:.2f} -> {new['median_ns_per_iter']:.2f} ns  "
-              f"({delta:+.1f}%)  allocations {old['allocs_per_iter']:.2f} -> {new['allocs_per_iter']:.2f}  {signal}")
+        old, new = a["stats"], b["stats"]
+        ratio = new["median_ns_per_iter"] / old["median_ns_per_iter"]
+        extra = new["allocs_per_iter"] > old["allocs_per_iter"]
+        results[name] = dict(status="measured", ratio=ratio, extra_allocations=extra,
+                             base_ns=old["median_ns_per_iter"], candidate_ns=new["median_ns_per_iter"])
+    return results
+
+
+def investigate(row):
+    return row["status"] == "measured" and (row["ratio"] > 1.05 or row["extra_allocations"])
+
+
+def summarize(first, repeat):
+    for name, row in first.items():
+        if row["status"] != "measured":
+            print(name, row["status"])
+            continue
+        label = ""
+        if investigate(row):
+            other = repeat[name]
+            if (min(row["ratio"], other["ratio"]) > 1.10
+                    or (row["extra_allocations"] and other["extra_allocations"])):
+                label = "::warning::Investigate "
+            else:
+                label = "Rechecked "
+        runs = [row] + ([repeat[name]] if repeat else [])
+        print(label + name, " / ".join(
+            f"{r['base_ns']:.2f} -> {r['candidate_ns']:.2f} ns ({r['ratio']:.3f}x)"
+            + (" more allocations" if r["extra_allocations"] else "") for r in runs))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", nargs="?", default="HEAD")
     args = parser.parse_args()
-    rev = run(ROOT, "git", "rev-parse", "--verify", "--end-of-options", args.base + "^{commit}").decode().strip()
-    print(f"Comparing {rev[:12]} with the working tree on one thread", flush=True)
-    with tempfile.TemporaryDirectory(prefix="visceral-base-") as folder:
-        root = Path(folder)
-        with tarfile.open(fileobj=io.BytesIO(run(ROOT, "git", "archive", rev))) as archive:
-            archive.extractall(root, filter="data")
-        if (root / "package.blood").read_bytes() != (ROOT / "package.blood").read_bytes():
-            raise SystemExit("Blood manifests differ. Review the toolchain and dependencies before comparing.")
-        run(root, "blood", "pkg", "fetch")
-        base = measure(root)
-        candidate = measure(ROOT)
-    compare(base, candidate)
-    report = ROOT / ".benchmarks" / "comparison.json"
-    report.parent.mkdir(exist_ok=True)
-    report.write_text(json.dumps({
-        "revision": rev, "base": base, "working_tree": candidate,
-        "head": run(ROOT, "git", "rev-parse", "HEAD").decode().strip(),
-        "dirty": bool(run(ROOT, "git", "status", "--porcelain")),
-        "compiler": run(ROOT, "blood", "--version").decode().strip(),
-    }, indent=2) + "\n")
-    print("See .benchmarks/comparison.json for raw results.")
+    with report(ROOT / ".benchmarks" / "comparison.json") as data:
+        rev = revision(args.base)
+        print(f"Comparing {rev[:12]} with the working tree on one thread", flush=True)
+        data.update(revision=rev, head=revision("HEAD"), **environment(),
+                    dirty=bool(run(ROOT, "git", "status", "--porcelain")))
+        with snapshot(rev) as root:
+            run(root, "blood", "pkg", "fetch")
+            data["base"] = measure(root)
+            data["working_tree"] = measure(ROOT)
+            data["results"] = first = compare(data["base"], data["working_tree"])
+            repeat = {}
+            if any(investigate(row) for row in first.values()):
+                print("Repeating in reverse order for >5% slowdowns or extra allocations", flush=True)
+                candidate, base = measure(ROOT), measure(root)
+                repeat = compare(base, candidate)
+                if {k: v["status"] for k, v in repeat.items()} != {k: v["status"] for k, v in first.items()}:
+                    raise ValueError("Native workloads changed between runs")
+                data["repeat"] = dict(base=base, working_tree=candidate, results=repeat)
+            summarize(first, repeat)
+            if any(row["status"] == "missing" for row in first.values()):
+                raise ValueError("Missing native benchmark(s)")
 
 
 if __name__ == "__main__":

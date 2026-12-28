@@ -15,6 +15,11 @@ The [Makefile](../Makefile) defines the checks included in `ci`. Save the revisi
 For the playground or parser code it uses, also run [the browser tests](../playground/README.md#test-the-page)
 with `make test-playground`. Include the result separately in the PR testing evidence.
 
+The hosted **Blood tests** job also runs [the performance comparisons](../benchmarks/README.md#release-wasm-regression-check).
+With the browser test dependencies installed and full Git history, reproduce that step locally with
+`make -k bench-wasm compare BASE=origin/main PYTHON=.venv/bin/python`. The local `make ci` target
+includes the decision tests and native smoke run. Browser measurements are separate.
+
 ## Investigate a failure
 
 Reproduce the failure with the affected Make target before fixing it. For a failed proof, use the [verification commands](verification/README.md#reproduce-a-proof) to isolate the model or implementation. Keep the failing case. Never silently drop a test, raise an input bound or replace a baseline to obtain a pass. Rerun the full suite after a fix.
