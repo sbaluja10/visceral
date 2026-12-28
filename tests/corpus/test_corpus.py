@@ -12,7 +12,7 @@ import unittest
 
 from pypdf import PdfReader
 
-from .generate import generate
+from .generate import Document, generate
 from .runner import (FIELDS, MAX_BYTES, REFERENCE, build, classify, differences, local_cases,
                      run, worker)
 
@@ -58,6 +58,31 @@ class Corpus(unittest.TestCase):
             changed[0][i] = "different"
             self.assertEqual(differences(changed, after), [field])
         self.assertEqual(classify("ok", "ok", ["order"]), "wrong_output")
+
+    def test_indirect_targets(self):
+        stream = "<< /Length 4 >>\nstream\nq Q \nendstream"
+
+        def document(target, resources=""):
+            pdf = Document(1)
+            catalog = pdf.add("<< /Type /Catalog /Pages 2 0 R >>")
+            pdf.add("<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources 6 0 R /MediaBox [0 0 300 400] >>")
+            pdf.add(f"<< /Type /Page /Parent 2 0 R /Contents [4 0 R 5 0 R 4 0 R] {resources} >>")
+            pdf.add(target)
+            pdf.add(stream)
+            pdf.add("<< >>")
+            return pdf.render(catalog, None)
+
+        # pypdf 6.21.4 cannot cache an indirect reference as an object body.
+        # Visceral follows the alias. Never compare it against raw object 4.
+        alias = document("5 0 R")
+        status, rows = worker(self.blood, alias, 5)
+        self.assertEqual(status, "ok")
+        self.assertEqual(rows[0][-1], [[5, 0]] * 3)
+        files = [alias, document("42"), document("null"), document(stream, "/Resources null"), document(stream)]
+        report = run(enumerate(files), self.blood, 5, MAX_BYTES)
+        self.assertEqual(report["totals"], {"reference_rejected": 2, "rejected": 2, "match": 1})
+        self.assertEqual([f["case"] for f in report["failures"] if f["blood"] == "ok"], [0, 3])
+        self.assertTrue(all(item["pypdf"] == "rejected" for item in report["failures"]))
 
     def test_strict_rejection_and_explicit_unsupported(self):
         data = generate(0)

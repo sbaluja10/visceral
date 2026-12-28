@@ -35,6 +35,12 @@ This checks neither resource dictionary contents nor rendering, decoded graphics
 text extraction or full conformance. pypdf may tolerate malformed files even
 in strict mode. A disagreement needs investigation.
 
+Stream array members must resolve to streams before comparison. Two negative
+controls record `reference_rejected` with pypdf 6.21.4. It fails to load an
+object whose body is another reference, and an explicit null leaf resource
+entry hides an inherited dictionary in its flattened page. Blood reaches the
+terminal stream and inherits the dictionary respectively.
+
 ## Limits and results
 
 The default is 1,000 synthetic cases. Choose 1–10,000 per run. Directory mode
@@ -70,7 +76,8 @@ Cases 0–999 yielded 1,000 distinct synthetic files (588–9,086 bytes, 1–23 
 including 191 incremental revisions that reverse the root children. The writer
 varies physical order, generations, LF and CRLF, nesting, escaped names,
 inheritance and overrides, indirect values and lengths, plain and ASCIIHex
-streams. All 11,934 pages matched. Of those, 2,921 had no contents, 2,946 had
+streams. Nonzero generations represent previously reused objects retained in
+a rewritten standalone file. All 11,934 pages matched. Of those, 2,921 had no contents, 2,946 had
 single streams and 6,067 used arrays, including 3,569 with repeated references.
 The two repository greetings also matched in directory mode. No real-world PDFs
 were tested. The generated suite covers classic tables only.

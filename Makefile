@@ -10,11 +10,6 @@ test: test-review-gate test-classifiers test-performance
 	blood --frozen check
 	blood --frozen lint
 	blood --frozen test --skip-tag verification --skip-tag assurance
-# The hosted Blood job calls test directly and starts without pypdf.
-ifeq ($(GITHUB_ACTIONS),true)
-	$(PYTHON) -m pip install --require-hashes --only-binary=:all: -r tests/requirements.txt
-	$(MAKE) corpus-smoke
-endif
 
 fuzz: exhaustive
 	$(PYTHON) tests/differential/ascii85.py
@@ -66,6 +61,15 @@ bench-smoke:
 .PHONY: corpus-smoke
 corpus-smoke:
 	$(PYTHON) -m unittest tests.corpus.test_corpus
+
+# The hosted Blood job calls test directly and starts without pypdf.
+ifeq ($(GITHUB_ACTIONS),true)
+test: corpus-smoke
+corpus-smoke: install-corpus-reference
+.PHONY: install-corpus-reference
+install-corpus-reference:
+	$(PYTHON) -m pip install --require-hashes --only-binary=:all: -r tests/requirements.txt
+endif
 
 ci: test fuzz reference corpus-smoke verify bench-smoke
 

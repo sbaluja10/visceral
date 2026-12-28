@@ -176,6 +176,8 @@ def main():
     if args.directory and args.start:
         parser.error("--start is for generated cases")
     if args.directory:
+        if os.path.islink(args.directory) or not os.path.isdir(args.directory):
+            parser.error("expected a local directory, excluding symlinks")
         cases = local_cases(args.directory, args.max_bytes)
         origin = {"source": "local"}
     else:
