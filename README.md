@@ -28,7 +28,9 @@ Use [`visceral.reader.open`](docs/file-reader.md) to list pages in a classic PDF
 decode a selected page's contents with stream identities and file ranges.
 Use [`visceral.page_text.extract`](docs/page-text.md) for Unicode in content order,
 including source ranges, unmapped codes and the selected simple fonts.
-The offline [page inspector](playground/README.md#inspect-bytes) runs this reader in Blood WebAssembly.
+Use [`visceral.page_text.extract_tagged`](docs/page-text.md#tagged-page-text) to include
+Identity-H fonts and apply inline `ActualText` while retaining the covered codes.
+The offline [page inspector](playground/README.md#inspect-bytes) uses this call in Blood WebAssembly.
 
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.
 Given a parsed dictionary and decoded bytes, it can [read a cross-reference stream](docs/xref-streams.md).

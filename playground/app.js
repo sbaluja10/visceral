@@ -542,14 +542,15 @@ function showPageText(text) {
     $("pageTextStatus").textContent = "Unicode unavailable · " + text.message;
     return;
   }
-  const { value, count, missed, links, groups } = text;
+  const { value, count, missed, replacements, links, groups } = text;
   const missing = missed ? ` · ${missed} unmapped code${missed === 1 ? "" : "s"} omitted` : "";
-  $("pageTextStatus").textContent = count || missed
-    ? `Unicode in content order · ${count} scalar${count === 1 ? "" : "s"}${missing}`
+  const replaced = replacements ? ` · ${replacements} replacement${replacements === 1 ? "" : "s"}` : "";
+  $("pageTextStatus").textContent = count || missed || replacements
+    ? `Unicode in content order · ${count} scalar${count === 1 ? "" : "s"}${replaced}${missing}`
     : "No text on this page";
   $("pageTextValue").textContent = value;
   $("pageTextDetails").hidden = !groups;
-  $("pageTextSummary").textContent = "Text sources" + (groups > links.length ? ` · First ${links.length} of ${groups}` : "");
+  $("pageTextSummary").textContent = "Text sources" + (groups > links.length ? ` · Showing ${links.length} of ${groups}` : "");
   for (const { start, end, from, to, label } of links) {
     const button = document.createElement("button");
     button.className = "quiet";

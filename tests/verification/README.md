@@ -62,7 +62,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.5, 7.5.8 | 481 | 960 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local scalar cap | 55 | 108 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.8.3, 9.6, 9.7.5.2, 9.10.2–3, 14.9.4 and local scalar cap | 91 | 180 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -73,7 +73,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **57,530** | **123,577** | |
+| **Model totals** | | **57,566** | **123,649** | |
 
 These are 33 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -348,13 +348,20 @@ The map ends at 7F. Each read goes directly to an idle terminal state.
 Safety checks mapping priority, both kinds of miss, missing metadata, trusted
 encoding and atomic scalar exhaustion. Termination needs no fairness.
 
+Another 36 reads cross one or two shows of `0021` and caps 0–2 with six cases.
+A plain mark emits one A per show. A single replacement emits `fi` once or
+suppresses both shows with an empty string. A vertical encoding, a truncated
+code and an intervening `gs` must each fail even inside a replacement.
+These reads use the same terminal state policy and require no fairness.
+
 The [adapter](page_text_refinement_tests.blood) builds and opens a fresh PDF,
 then runs a whole selection. It checks decoded input, code, page, font ID,
 source and scalar ranges, exact output or the specific error. The call retains
-no state. The snapshot and projection are Ready, with 54 edges and zero
-stutter. This assumes returning calls. Multiple strings and fonts, descriptor
-flags, compressed maps, other limits and the Wasm interface have concrete
-tests only.
+no state. Tagged successes also check covered ranges, code width and run IDs.
+The snapshot and projection are Ready, with 90 edges and zero stutter.
+This assumes returning calls. Multiple fonts, descriptor flags, compressed
+maps, general text string decoding, nested scopes, other limits and the
+Wasm interface have concrete tests only.
 
 ## File reader refinement
 
@@ -747,6 +754,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter folds the nonbreaking space | byte 160 | `classify` / `conform.output` |
 | Cache `/F` by name alone | Hit, inline resources and category, indirect font, both maps fit | `font-context` |
 | Adapter uses the first ID twice | Same transaction, code `41` | `select` / `conform.output` |
+| Repeat replacement for each show | Ligature, two shows, capacity 2 | `once-per-scope` |
+| Adapter discards replacement | Ligature, one show, capacity 2 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |
 | Adapter drops the second scalar | Embedded, code 21 hex, capacity 2 | `read-text` / `conform.output` |
 | Search payload for closing word | Direct length 9, plain key, decoy, correct ending, three lookups | `declared-extent` |

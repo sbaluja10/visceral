@@ -7,7 +7,7 @@ namespace visceral.playground
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
-    if input.len() > 8388608 || info.len() < 389 + 3 + 32768 + 4 * 16384 || output.len() < 1048576 { return 1 }
+    if input.len() > 8388608 || info.len() < 389 + 3 + 32768 + 4 * (16384 + 4096) || output.len() < 1048576 { return 1 }
     let opened = try visceral.reader.open(input.to_vec(), .{
         document: .{ revisions: 32, entries: 4096 },
         tree: .{ nodes: 4096, streams: 4096 },
@@ -25,11 +25,11 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) 
     info[0] = pages.len().to_u32()
     let i = index.to_u64()
     if i >= pages.len() { return 4 }
-    let decoded = try visceral.page_text.extract(reader, i, .{
+    let decoded = try visceral.page_text.extract_tagged(reader, i, .{
         decode: .{ streams: 64, encoded: 8388608, filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } },
         fonts: .{ fonts: 64, load: .{ window: 8388608, nodes: 16384, hops: 32 },
             encoded: 1048576, decode: .{ filters: 8, intermediate: 1048576, output: 1048576 }, total_decoded: 1048576 },
-        runs: .{ source: 65536, bindings: 64, bytes: 16384, pieces: 16384 }, scalars: 32768,
+        runs: .{ source: 65536, bindings: 64, bytes: 16384, pieces: 16384 }, scalars: 32768, replacements: 4096,
     })
     if decoded is .Err(error) {
         return match error {
@@ -65,7 +65,12 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) 
 priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.Error>, mut words: [u32]) {
     if result is .Err(e) {
         words[0] = match e {
-            .Content(_) => 1,
+            .Marked(err) if err.reason is .DepthLimit | .Dictionary(.NodesFull) |
+                .Dictionary(.DepthLimit) | .Dictionary(.EntryLimit) => 5,
+            .Marked(err) if err.reason == .ActualText => 8,
+            .Content(_) | .Marked(_) => 1,
+            .ActualText(_, .ScalarLimit) | .ActualText(_, .ScopeLimit) => 5,
+            .ActualText(_, _) => 8,
             .Composite(_) => 2,
             .Metadata(_) | .Encoding(_, _) => 3,
             .Font(_, .MissingFont) => 4,
@@ -80,18 +85,32 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
     let .Ok(out) = result else { return }
     words[0] = 0
     words[1] = out.text.scalars.len().to_u32()
-    words[2] = out.text.records.len().to_u32()
+    words[2] = (out.text.records.len() + out.replacements.len()).to_u32()
     for i in 0u64..out.text.scalars.len() { words[3 + i] = out.text.scalars[i] }
-    for i in 0u64..out.text.records.len() {
+    // A graphic-only scope can share an insertion point with another
+    // replacement, including just after the last showing string.
+    let j = 0u64
+    for i in 0u64..out.text.records.len() + 1 {
+        while j < out.replacements.len() && out.replacements[j].records.start == i {
+            let replacement = out.replacements[j]
+            let at = 3 + out.text.scalars.len() + (i + j) * 4
+            words[at] = replacement.source.start.to_u32()
+            words[at + 1] = replacement.source.end.to_u32()
+            words[at + 2] = replacement.scalars.end.to_u32()
+            words[at + 3] = 8
+            j = j + 1
+        }
+        if i == out.text.records.len() { break }
         let record = out.text.records[i]
-        let at = 3 + out.text.scalars.len() + i * 4
+        let at = 3 + out.text.scalars.len() + (i + j) * 4
         words[at] = record.piece.source.start.to_u32()
         words[at + 1] = record.piece.source.end.to_u32()
         words[at + 2] = record.scalars.end.to_u32()
         words[at + 3] = match record.outcome {
+            .Mapped if out.fonts[record.piece.font - 1].info.composite => 10,
             .Mapped => if out.fonts[record.piece.font - 1].mapping == .ToUnicode { 1 } else { 2 },
             .MissingMap => 3, .OutsideCodespace => 4, .Unmapped => 5,
-            .Adjustment => 6, .EmptyString => 7,
+            .Adjustment => 6, .EmptyString => 7, .Covered => 9,
         }
     }
 }

@@ -39,6 +39,7 @@
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 9.6.6, 9.10.2, D.2 [WinAnsi](winansi.md) | [Price, map priority and unsupported fonts](../tests/specification/winansi_tests.blood) | [One byte](../tests/verification/winansi_model_tests.blood) | [All 256 codes](../tests/verification/README.md#winansi-refinement) |
 | 7.8.3, 9.3–4, 9.6, 9.8, 9.10 [Page text](page-text.md) | [Inherited fonts, mixed encodings and budgets](../tests/specification/page_text_tests.blood) | [Six resource environments](../tests/verification/page_text_model_tests.blood) | [54 full selections](../tests/verification/README.md#page-text-refinement) |
+| 7.9.2.2, 9.7.5.2, 14.9.4, D.3 [Tagged page text](page-text.md#tagged-page-text) | [Identity-H, replacement scopes and source records](../tests/specification/tagged_page_text_tests.blood) | [Six marked cases with one or two shows](../tests/verification/page_text_model_tests.blood) | [36 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood), [paths and colours](../tests/specification/marked_graphics_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
@@ -522,7 +523,8 @@ Each successful call returns one event with absolute half-open ranges and owned 
   including inside arrays. Use the dictionary range to revisit other entries with the object reader.
 - A direct `ActualText` string preserves its original range and decoded string bytes. Null means absent.
   The reader exposes this key regardless of tag. Section 14.9.4 defines replacement semantics for
-  `Span`. The caller chooses how to handle the bytes. The reader never substitutes or decodes characters.
+  `Span`. The [tagged page extractor](page-text.md#tagged-page-text) performs substitution.
+  The event reader leaves the bytes undecoded.
 - `End` gives the `EMC` span. Use a caller stack to associate each end with the innermost begin.
   Marks can enclose text objects or nest inside them. Crossing a `BT` or `ET` boundary fails.
 - `Ordinary` carries a validated [extended instruction](#text-instructions). Unknown words fail.
@@ -841,7 +843,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 44 streams, including one decoded ToUnicode CMap. Forty-two agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 45 streams, including one decoded ToUnicode CMap. Forty-three agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 
