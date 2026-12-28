@@ -74,3 +74,21 @@ test "Type 1 program never overrides a malformed explicit ToUnicode" {
     let page = visceral.page_text.extract_tagged(reader, 0, .{})?
     assert page.extraction is .Err(.Font(1, .CMap(_)))
 }
+
+test "Type 1 program accepts bounded metadata before and after the array" {
+    let clear = visceral.type1_cases.header()
+    let info = "/FontInfo 10 dict dup begin\n/ascent 750 def\nend readonly def\n"
+    let bbox = "/FontBBox{-33 -250 945 749}readonly def\n"
+    let post = clear.replace("AdobeFont-1.0", "AdobeFont-1.1").replace("currentdict end", "${bbox}currentdict end")
+    let simple = clear.replace("%!PS-AdobeFont-1.0:", "%!FontType1-1.0:").replace("/FontType 1 def\n", "")
+    let tail = "/FontBBox {-251 -250 1009 969} readonly def\n/FontType 1 def\n/StrokeWidth 0 def\n"
+    let meta = "/FontInfo 5 dict dup begin\n/FamilyName (Example) def\nend readonly def\n"
+    let variant = simple.replace("/Encoding", "${meta}/Encoding").replace("currentdict end", "${tail}currentdict end")
+    for good in [clear.replace("/Encoding", "${info}/Encoding"), post.clone(), variant.clone()] {
+        std.test.assert_eq("program metadata retains assignments", read(good)?.text.scalars, [90, 0x3b5])
+    }
+    for bad in [post.replace("945", "exec"), variant.replace("/StrokeWidth 0 def", "dup 65 /B put"),
+                variant.replace("end readonly def\n/Encoding", "/Encoding"), variant.replace("(Example)", "(open")] {
+        assert read(bad)?.fonts[0].mapping == .Missing
+    }
+}
