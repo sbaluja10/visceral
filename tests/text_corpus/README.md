@@ -1,0 +1,93 @@
+# Full-document text extraction in CI
+
+The **Full-document text extraction** job compares the same 128 public files on
+both sides of a change. Open the GitHub Actions run summary for before/after
+counts and flagged file IDs. Download the `text-corpus` artifact for per-file
+digests, page counts, stages, control results and revision IDs (90 days).
+There are no PDFs or extracted strings in the artifact.
+
+- Pull requests compare the PR base to GitHub's test merge.
+- Pushes to `main` compare the previous tip to the new tip. Each merged
+  improvement therefore becomes part of the next comparison.
+- A manual run compares the selected revision with its first parent.
+
+The existing [page-tree checks](../corpus/README.md) and native performance
+comparisons run independently. This job measures text coverage and agreement.
+It has no speed threshold. The default runner is GitHub-hosted Ubuntu 24.04.
+To route this job to Boat, connect the Boat CI GitHub App to this repository,
+enable the repository in Boat's CI settings (including public-repo access if
+applicable), and set the Actions repository variable `TEXT_CORPUS_RUNNER`
+to `boat`. Fork PRs stay on GitHub-hosted runners. No Boat token is needed
+in the workflow. A required merge check must be configured in repository rules.
+
+## Inputs and coverage
+
+[panel.csv](panel.csv) freezes 64 TeX Live documents and 64 DocLayNet pages
+from the 11,597-file December 2026 benchmark. The 128 files total 18,089,119 bytes
+and 973 pages. Selection deliberately includes successes, blanks, divergent
+text, multi-page inputs, mapping and decoding errors, and every unsupported
+operator seen as a first failure (`d`, `Do`, `cs`, `CS`, `sc`, `BX`, `sh`).
+The stratum is the historical first outcome on `5d7e4ff3`. This is a regression
+sample. Do not extrapolate its percentages to the full corpus. Use the full
+run to find new failure classes and verify release-wide coverage.
+
+PDFs stay under their original licenses. The [loader](inputs.py) retrieves
+Ubuntu's checksum-pinned TeX Live humanities documentation package and three
+12 MiB ranges of the [DocLayNet](https://github.com/DS4SD/DocLayNet) 1.0.0
+extra archive ([CDLA-Permissive-1.0](https://cdla.io/permissive-1-0/)).
+It reads package members without installing the package. Each selected PDF
+must match its SHA-256. Missing, changed or oversized inputs fail the run.
+Changing the panel requires reviewing the new hashes and updating the
+membership test. Keep comparisons on identical inputs.
+
+The 12 separate controls use three existing synthetic PDFs, four original
+redistributable greeting variants from the Visceral compressed-reader tests
+at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
+a malformed byte string and four original, redistributable two-page cases
+generated in memory. They exercise literal spaces, blank pages, compressed files, font
+mapping, compact cross-references, ActualText and ReversedChars. Dash, colour
+and form probes can reject while unimplemented. Once a probe succeeds its
+exact output must keep matching, including text inside the form.
+
+## Interpreting a failure
+
+Both readers are built from source in release mode. The adapter uses the
+standard reader before tagged extraction exists, then opts into compact
+cross-reference offsets and tagged extraction on every page. The candidate
+cannot fall back once the base has tagged support. The isolated worker has
+a five-second deadline per file and the existing corpus worker's 512 MiB
+Linux address-space limit. A failure on any page, missing map or unmapped
+code rejects the document. Partial pages count only in the progress metric.
+
+The pinned PyMuPDF and pypdfium2 engines extract fresh reference strings.
+Hash the ordered list of page strings verbatim, with CR and LF removed,
+and with all whitespace removed. No normalization crosses a page boundary.
+Only nonempty documents earn agreement. Neither reference provides ground
+truth. In particular a newly completed file can still have divergent text.
+
+A lost document, lost page progress, lost agreement with either reference,
+unexpected text change, wrong page count or blank status against both
+references, malformed worker output, crash or timeout fails the job.
+An output change is accepted when it gains a reference match without
+losing another. Existing rejections can persist. A gain never cancels a
+loss on another file. Review flagged IDs against the two reference outputs
+and the PDF before changing any expectation.
+
+## Reproduce
+
+Use Linux with Python 3.12, curl, dpkg-deb, the [pinned Blood toolchain](../../README.md)
+and the trusted base revision available locally. From the repository root run
+
+```sh
+blood pkg fetch
+.venv/bin/python -m pip install --require-hashes --only-binary=:all: -r benchmarks/documents/requirements.txt
+make text-corpus BASE=origin/main PYTHON=.venv/bin/python
+```
+
+The first run fetches the panel into `.benchmarks/text-panel/`. Later local
+runs verify and reuse those files. An offline worker can receive just the
+public panel and a previously exported base containing `src`, `package.blood`
+and `package.lock`. Set `TEXT_CORPUS_BASE_DIR` to the export and `BASE` to its
+exact commit ID. Read `.reports/text-corpus.json` for details.
+Run `python3 -m unittest tests.text_corpus.test_runner` for offline tests of
+the comparison rules, invalid outputs, timeouts and panel identity.

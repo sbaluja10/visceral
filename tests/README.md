@@ -18,6 +18,11 @@ with `make test-playground`. Include the result separately in the PR testing evi
 Both `make ci` and the hosted **Blood tests** job run the [whole-document smoke checks](corpus/README.md).
 Run `make corpus-smoke PYTHON=.venv/bin/python` separately for the 16 generated PDFs and negative controls.
 
+The separate [Full-document text extraction job](text_corpus/README.md)
+compares 128 fixed public PDFs plus 12 controls against the base on each PR
+and push to main. Run `make text-corpus BASE=origin/main PYTHON=.venv/bin/python`
+after installing the document reference engines. The first run downloads public inputs.
+
 The hosted **Blood tests** job also runs [the performance comparisons](../benchmarks/README.md#release-wasm-regression-check).
 With the browser test dependencies installed and full Git history, reproduce that step locally with
 `make -k bench-wasm compare BASE=origin/main PYTHON=.venv/bin/python`. The local `make ci` target

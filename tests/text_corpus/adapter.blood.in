@@ -1,0 +1,38 @@
+namespace visceral.text_corpus
+
+// The parent consumes numeric page arrays privately. Never emit partial text.
+priv fn extract(move file: Vec<u8>) -> str {
+    let .Ok(reader) = try visceral.reader.open(move file, @LIMITS@) else {
+        return "open 0 0"
+    }
+    let n = reader.pages().len()
+    if n == 0 { return "empty 0 0" }
+    let result = "["
+    for i in 0u64..n {
+        let .Ok(page) = try visceral.page_text.@EXTRACT@(reader, i, .{}) else {
+            return "decode $n $i"
+        }
+        let .Ok(data) = page.extraction else { return "extract $n $i" }
+        for record in data.text.records {
+            if record.outcome is .MissingMap | .Unmapped | .OutsideCodespace {
+                return "mapping $n $i"
+            }
+        }
+        if i > 0 { result.push(",") }
+        result.push("[")
+        for j in 0u64..data.text.scalars.len() {
+            if j > 0 { result.push(",") }
+            std.text.push_u64(mut result, data.text.scalars[j].to_u64())
+        }
+        result.push("]")
+    }
+    result.push("]")
+    result
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let file = std.sys.Stdio.read_all_bytes(2097152)?
+        std.sys.Stdio.write_out(extract(std.bytes.Bytes.into_vec(move file)))?
+    }
+}
