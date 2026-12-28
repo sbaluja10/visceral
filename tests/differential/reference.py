@@ -133,6 +133,10 @@ REQUIRED_PDFS = {
         HELLO,
         "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
     ),
+    "hello-reuse.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "68bf024f00ce585faa32b32e695f776e17c2f4541238f0488d614358ee9d7719",
+    ),
     "hello-compact.pdf": (
         b"<< /Length 44 >>", HELLO,
         "4afaf31efb446c13a306e6868e0f74c0b9ae50cd07dd66e683610f523eeff078",
@@ -558,8 +562,30 @@ class ReferenceTests(unittest.TestCase):
         self.assertCountEqual(links, [
             ("mapped", "mapped.pdf"), ("hello", "hello.pdf"), ("hello", "hello-flate.pdf"),
             ("hello", "hello-xref.pdf"), ("hello", "hello-objects.pdf"), ("hello", "hello-packed.pdf"), ("hello", "hello-compact.pdf"),
+            ("hello", "hello-reuse.pdf"),
         ])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_reused_length_and_live_object_stream_updates(self):
+        pdf = (PDFS / "hello-reuse.pdf").read_bytes()
+        old = PdfReader(BytesIO(pdf[:633]), strict=True)
+        self.assertEqual((old._startxref, old.get_object(7), old.get_object(8)), (477, 42, 43))
+        self.assertEqual(pdf[545:550], bytes.fromhex("000009ffff"))
+        self.assertEqual(pdf[590:595], bytes(5))
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 759)
+        self.assertEqual(reader.xref_objStm, {8: (7, 0)})
+        self.assertEqual(reader.get_object(9), 33)
+        self.assertEqual(reader.get_object(7).get_data(), pdf[690:723])
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 8)
+        # pypdf selects current rows without checking §7.5.7 free-list history.
+        for number, offset in [(7, 441), (8, 459)]:
+            changed = bytearray(pdf)
+            changed[offset:offset + 18] = b"% unused number  \n"
+            changed[547] = number
+            at = 545 + 5 * number
+            changed[at:at + 5] = bytes.fromhex("0000090000")
+            self.assertEqual(PdfReader(BytesIO(changed), strict=True).pages[0].get_contents().get_data(), HELLO)
 
     def test_packed_catalog_and_page(self):
         pdf = (PDFS / "hello-packed.pdf").read_bytes()

@@ -13,22 +13,42 @@ pub struct PackedRequest {
     pub one_member: bool = false,
 }
 
+// §7.5.7, p. 47. A spare number may become an ordinary object, but it
+// never becomes fresh again, even across intervening live revisions.
+@derive(Copy, Eq, Hash, Show)
+pub enum NumberUse { Member, Owner, EarlierOwner, Ordinary }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct NumberHistory {
+    pub role: NumberUse,
+    pub free: bool,
+    pub replaced: bool = false,
+    pub gap: bool = false,
+    pub compact: bool = false,
+}
+
 @derive(Copy, Eq, Show)
-pub enum PackedAction { Read(PackedRequest), Idle }
+pub enum PackedAction { Read(PackedRequest), History(NumberHistory), Idle }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum PackedAnswer { Integer(i64), Free, Stale, Hops, Members, MissingOwner, Identity, Index }
 
 @derive(Copy, Eq, Hash)
-pub enum PackedState { Ready, Done(PackedRequest, PackedAnswer) }
+pub enum PackedState { Ready, Done(PackedRequest, PackedAnswer), Checked(NumberHistory, bool) }
 
 @derive(Copy)
-pub struct PackedModel { resurrect: bool = false }
+pub struct PackedModel { resurrect: bool = false, forget_free: bool = false }
 
 priv fn requests_packed(mut out: Vec<PackedAction>) {
     for change in [Update.Original, .Replace, .Delete, .OtherSlot, .PastEnd, .RewriteOwner, .DeleteOwner] {
         for bits in 0u64..8 {
             out.push(.Read(.{ change, stale: bits & 1 != 0, one_hop: bits & 2 != 0, one_member: bits & 4 != 0 }))
+        }
+    }
+    for role in [NumberUse.Member, .Owner, .EarlierOwner, .Ordinary] {
+        for mask in 0u64..16 {
+            out.push(.History(.{ role, free: mask & 1 != 0, replaced: mask & 2 != 0,
+                                 gap: mask & 4 != 0, compact: mask & 8 != 0 }))
         }
     }
 }
@@ -55,9 +75,21 @@ impl verify.Model<PackedState, PackedAction> for PackedModel {
     }
     fn step(m: Self, s: PackedState, a: PackedAction) -> Option<PackedState> {
         if a is .Read(q) { return .Some(.Done(q, answer_packed(q, m.resurrect))) }
+        if a is .History(h) {
+            let recycled = h.free && !(m.forget_free && h.replaced)
+            let allowed = match h.role {
+                .Ordinary => true,
+                .Member | .Owner | .EarlierOwner => !recycled,
+            }
+            return .Some(.Checked(h, allowed))
+        }
         .Some(s)
     }
     fn check(_m: Self, s: PackedState, mut broken: Vec<verify.FailureId>) {
+        if s is .Checked(h, accepted) {
+            obligation(accepted == (!h.free || h.role == .Ordinary), "packed-origin", mut broken)
+            return
+        }
         let .Done(q, r) = s else { return }
         let live = q.change != .Delete
         let current = live && !q.stale
@@ -98,6 +130,15 @@ test "model packed lookup" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("old-packed-row")
             assert steps == [PackedAction.Read(.{ change: .Delete })]
+        } else { assert false }
+        let history = verify.spec<PackedModel, PackedState, PackedAction>(PackedModel { forget_free: true })
+        let lost = history.try_explore(name: "forget-free-origin", deadlock: true, max_states: .Some(50000))
+        witness("forget-free-origin", lost.verdict)
+        verify.breaks("forget-free-origin", lost.verdict, op: .Some("packed-origin"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if lost.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("forget-free-origin")
+            assert steps == [PackedAction.History(.{ role: .Member, free: true, replaced: true })]
         } else { assert false }
     }
 }

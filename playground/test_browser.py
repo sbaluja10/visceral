@@ -853,6 +853,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextLinks button")).to_have_text("WinAnsi · Decoded [30, 36) → scalars [0, 2)")
         expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [144, 188)")
 
+    def test_only_ordinary_objects_may_reuse_free_numbers(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-reuse.pdf").read_bytes()
+        for number, offset in [(7, 441), (8, 459)]:
+            with self.subTest(number=number):
+                self.open_for_inspection(raw)
+                expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+                expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [379, 423)")
+                broken = bytearray(raw)
+                broken[offset:offset + 18] = b"% unused number  \n"
+                broken[547] = number
+                at = 545 + 5 * number
+                broken[at:at + 5] = bytes.fromhex("0000090000")
+                self.open_for_inspection(bytes(broken))
+                for allow in (False, True):
+                    if allow:
+                        self.page.check("#allowCompactObjectZero")
+                        self.page.click("#inspectPage")
+                    expect(self.get("#error")).to_contain_text("malformed PDF")
+                    expect(self.get("#pageText")).to_be_hidden()
+                    expect(self.get("#pageSources")).to_be_hidden()
+
     def test_page_text_from_a_cross_reference_stream(self):
         self.page.click('[data-view="explore"]')
         for name, offset in [("hello-xref", 379), ("hello-objects", 379), ("hello-packed", 144)]:

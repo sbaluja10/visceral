@@ -152,6 +152,9 @@ priv fn check_generation(row: visceral.xref.Entry, current: visceral.resolver.En
 priv struct History {
     roots: std.Map<u64, u64>,
     changed: std.Map<u64, visceral.resolver.Entry>,
+    // §7.5.7. A later type 2 row requires both numbers to have no
+    // free-list origin, even across omitted rows and live replacements.
+    packed: Set<u64>,
 }
 
 priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u64, window: u64,
@@ -194,9 +197,29 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
             if location == .Free || required != id.generation ||
                location == (.InUse { offset: section.offset }) { wrong_root = true }
         }
-        if history.changed.remove(number) is .Some(newer) { check_generation(row, newer)? }
+        if history.changed.remove(number) is .Some(newer) {
+            check_generation(row, newer)?
+            if location == .Free && newer.location != .Free {
+                if history.packed.contains(number) { fail .Identity }
+                // A type 1 row alone cannot distinguish ordinary reuse
+                // from an unreferenced /ObjStm. Check that on body load.
+                if index.lookup(number) is .Some(current) && current.location is .InUse { .. } {
+                    index.insert(number, .{ id: current.id, location: current.location, reused: true })
+                }
+            }
+        }
         if number < previous_size { history.changed.insert(number, .{ id, location }) }
         if !index.contains(number) { index.insert(number, .{ id, location }) }
+    }
+    // Record requirements for older revisions only, independently of row
+    // order. Numbers introduced here cannot have an earlier free row.
+    if previous_size != 0 && section.stream_end.is_some() {
+        for row in section.rows {
+            if row.target is .Compressed { stream, .. } {
+                if row.object < previous_size { history.packed.insert(row.object) }
+                if stream < previous_size { history.packed.insert(stream) }
+            }
+        }
     }
     // read_at proved uniqueness in the section. Cardinality therefore
     // proves coverage of the entire new interval without iterating Size.
@@ -226,6 +249,7 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
     }
     let history = History {
         roots: std.Map.new<u64, u64>(), changed: std.Map.new<u64, visceral.resolver.Entry>(),
+        packed: Set.new<u64>(),
     }
     while section.prev is .Some(prev) {
         if doc.revisions == limits.revisions { fail .Limit }

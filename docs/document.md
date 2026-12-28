@@ -1,6 +1,6 @@
 # Loading a PDF
 
-[Blood loader](../src/document.blood) · ISO 32000-1 §§7.5.2–7.5.6 and 7.5.8
+[Blood loader](../src/document.blood) · ISO 32000-1 §§7.5.2–7.5.8
 
 Pass the original file bytes and a [byte reader](specification.md#dictionaries-and-references)
 to `visceral.document.load`. A successful call returns a complete index, including object zero
@@ -99,6 +99,43 @@ a stale footer, unindexed object or header inside the payload from being skipped
   the owner number against the section size. Loading the object checks the current
   owner, stream dictionary, payload and member identity. An unrequested object
   stream can remain unread.
+
+### Reusing object numbers
+
+ISO 32000-1 §7.5.7, printed page 47, requires generation zero for both the
+member and its object stream. A number taken from the free list can only
+be reused for an ordinary uncompressed object. Generation zero alone does
+not establish that a number is fresh.
+
+The backward merge remembers both numbers of every type 2 row that can
+have earlier history. At an older free-to-live transition either number
+causes `Identity`, even if intervening revisions omitted the row or replaced
+a live value. A later deletion does not invalidate an earlier legal use.
+Live replacements and ordinary reuse still follow the generation rules.
+This check applies with either object-zero policy. The set grows with the
+rows read and requires no additional stream decoding or lookups in the file.
+
+A type 1 entry alone cannot identify a stream's type. The winning physical
+entry carries `reused` when an earlier free row proves reuse. If a direct
+[body read](indexed-objects.md#compressed-members) identifies an `/ObjStm`
+that was reused or has nonzero generation, it fails with `Resolve(.InvalidEntry)`
+even without a current type 2 row. Unreferenced payloads remain lazy.
+
+[hello-reuse.pdf](../fixtures/synthetic/hello-reuse.pdf) preserves the first
+441 bytes of the redistributable greeting. The two new revisions, generated
+[histories](../fixtures/synthetic/reuse.blood) and their tests are original
+synthetic examples redistributable with Visceral. The first stream at 477
+lists live objects 7 and 8 and free object 9. The update at 759 replaces
+7 with an object stream and 8 with its catalog at slot zero. It reuses 9
+for the ordinary integer `/Length` 33. File [690,723) holds the owner
+payload, decoded [4,33) holds the catalog and page content stays at
+[379,423). The row for 8 at [862,867) is `02 0007 0000`.
+
+The [negative tests](../tests/specification/reuse_tests.blood) change only
+the first revision, replacing 7 or 8 with a comment and linking its free
+row from object zero to 9. [Strict pypdf](../tests/differential/reference.py)
+6.21.4 still returns the greeting from both files. Blood rejects them under
+§7.5.7 before any page or partial index escapes.
 
 ### One complete file
 

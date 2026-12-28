@@ -51,6 +51,9 @@ with [filters.decode](specification.md#filter-chains) and validates **all**
 members with [object_streams.read](../src/object_streams.blood). The slot must
 hold the requested number. A later free entry, replacement or changed owner
 wins, even if the old stream still contains a plausible value.
+The [revision check](document.md#reusing-object-numbers) also excludes
+numbers taken from the free list. Custom indexes should preserve `Entry.reused`
+for physical entries. The default is false when no reuse history is known.
 
 On success `Found.id` identifies the member. The outer and body spans cover
 the physical owner. `value.packed` supplies the owner's identity, slot and

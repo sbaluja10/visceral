@@ -72,11 +72,11 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 1,642 | 3,282 | [Classic updates and stream sections](#document-refinement) |
-| [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 57 | 112 | [56 complete calls](#compressed-lookup-refinement) |
+| [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **61,544** | **131,599** | |
+| **Model totals** | | **61,608** | **131,727** | |
 
 These are 36 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -703,11 +703,21 @@ one or two lookups and members. Each action reaches an absorbing terminal
 state. No fairness is needed. The invariants require current generation and
 location, sufficient budgets and the exact value or failure reason.
 
-The [adapter](packed_refinement_tests.blood) builds each binary history and
+The 56 lookup requests are joined by 64 §7.5.7 histories. Cross the initial
+status of number 7 (free or live), zero or two ordinary replacements,
+zero or two omitted rows in sparse updates, strict or compact heads and four
+roles (member, owner, owner written before the final member row, ordinary).
+A free origin permits only ordinary reuse. Each of these histories calls
+`reader.open` and checks either `Document(.Identity)` or the current root,
+revision count, page, content bytes and exact source coordinates.
+The combined model has 121 states and 240 transitions. Its refinement has
+one ready state and 120 edges.
+
+For the original requests the [adapter](packed_refinement_tests.blood) builds each binary history and
 calls `document.load` and `resolver.load`. It compares null reasons, errors or
 the complete integer node, identity, wrapper, slot, encoded and decoded spans.
 The concrete state always returns to ready. Each action replaces the observation.
-Reset and restore clear the result and its replacement offset. Idle is model-only
+Reset and restore clear both observations and the replacement offset. Idle is model-only
 and no stuttering is allowed. This assumes returning calls and excludes arbitrary
 histories, decoding filters, general object syntax and page traversal. The
 [complete greeting](../tests/specification/packed_tests.blood) tests those
@@ -902,6 +912,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter counts the omitted row | same size 2 input | `decode-xref` / `conform.output` |
 | Revive a deleted member | delete member, generation zero, two hops and two members | `packed-deletion` |
 | Adapter selects slot zero | original row, generation zero, two hops and two members | `load-member` / `conform.output` |
+| Forget a free origin after replacements | standard head, free 7, two ordinary writes then member, no gap | `packed-origin` |
+| Adapter accepts an inherited recycled owner | standard head, free 7, earlier owner, two sparse gaps | `check-origin` / `conform.output` |
 | Treat a compressed row as an offset | exact adjacent rows, type 2, stream 6, omitted last field | `xref-location` |
 | Adapter drops the object stream index | exact adjacent rows, type 2, stream 6, index 7 | `decode-xref` / `conform.output` |
 | Allow a linked compact head | opt-in, widths 1/4/1, object 0, free, next 1, generation 255 | `xref-head` |

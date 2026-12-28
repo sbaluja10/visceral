@@ -207,6 +207,11 @@ Blood, the page and its object identity. Select a stream range to visit its enco
 bytes in the original file. **Back to raw file** restores the previous raw position.
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
 
+Open [the incremental greeting](../fixtures/synthetic/hello-reuse.pdf) to see
+`Hello, Blood!` from [379,423). Changing the first revision to put its catalog
+or object stream number on the free list fails in both modes. No previous page
+text or source links remain visible.
+
 The inspector starts each file in strict mode. To try the
 [compact greeting](../fixtures/synthetic/hello-compact.pdf), open it and choose
 **Inspect page 1**. Strict mode rejects it. Check **Allow compact object zero**
