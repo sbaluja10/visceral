@@ -10,7 +10,7 @@ import resource
 import subprocess
 from tempfile import TemporaryDirectory
 
-from tests.text_corpus import runner
+from tests.text_corpus import diagnostics, runner
 from tests.text_corpus.controls import controls
 from . import full_inputs
 
@@ -35,7 +35,7 @@ def measure(task):
     return dict(sha256=key, corpus=group, head=result, **refs)
 
 
-def score(row):
+def score(row, failures=None):
     """Count every physical page, including all pages of unopened files."""
     head = row["head"]
     n = row["mupdf"]["pages"]
@@ -49,6 +49,8 @@ def score(row):
         for name in runner.REFERENCES:
             page[name] = row[name]["page_results"][i]
         pages.append(page)
+    if failures is not None:
+        diagnostics.record(failures, head, [head] * n if head["status"] == "open" else head["page_results"])
     return runner.counts([row], "head"), runner.counts(pages, "head")
 
 
@@ -80,6 +82,7 @@ def main():
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     REPORT.mkdir(parents=True, exist_ok=True)
     docs, pages, stops = Counter(), Counter(), Counter()
+    failures = diagnostics.empty()
     with TemporaryDirectory() as temp:
         root = Path(temp)
         worker = runner.build(runner.ROOT, root, tagged=True, input_limit=full_inputs.MAX_PDF)
@@ -91,7 +94,7 @@ def main():
         with gzip.open(REPORT / "digests.jsonl.gz", "wt", compresslevel=1) as output, \
                 ProcessPoolExecutor(max_workers=3) as pool:
             for row in pool.map(measure, tasks):
-                documents, physical = score(row)
+                documents, physical = score(row, failures)
                 docs.update(documents)
                 pages.update(physical)
                 if row["head"]["status"] not in runner.COMPLETE:
@@ -101,7 +104,7 @@ def main():
                     print(f"{docs['total']} PDFs measured", flush=True)
     if (docs["total"], pages["total"]) != (DOCUMENTS, PAGES):
         raise ValueError("Incomplete corpus")
-    summary = dict(revision=revision, documents=docs, pages=pages, first_errors=stops,
+    summary = dict(revision=revision, documents=docs, pages=pages, first_errors=stops, failures=failures,
                    membership=full_inputs.MEMBERSHIP, references=versions, invoice_controls=INVOICES)
     (REPORT / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary))

@@ -52,7 +52,7 @@ def controls(before, after, *, tagged):
         results.append(dict(name=name, base=old["status"], head=new["status"], failed=failed))
     # Page one shows text before the invalid operator. None of it may leak.
     broken = two_pages("InvalidOperator", last_content="BT /F 9 Tf (second) Tj ET")
-    oracle = describe([{"status": "extract"}, "second"])
+    oracle = describe([{"status": "extract", "reason": "unsupported_operator"}, "second"])
     old, new = worker(before, broken), worker(after, broken)
     results.append(dict(name="after-error", base=old["status"], head=new["status"],
                         failed=old != oracle or new != oracle))
