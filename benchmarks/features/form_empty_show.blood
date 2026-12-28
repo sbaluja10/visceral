@@ -1,0 +1,19 @@
+namespace visceral.benchmarks
+
+// Count both decoded streams. The form adjusts position without any codes.
+pub fn bench_form_empty_show(mut b: std.perf.Bencher) -> u64 {
+    let source = "/F 9 Tf /Span<</ActualText(X)>>BDC BT(AB)Tj ET /X Do BT(EF)Tj ET EMC"
+    let body = "7 Tr BT [() -12 <>] TJ ET"
+    let file = visceral.invocations.build(source, body, "")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(source.len() + body.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [88] && out.replacements[0].records == .{ start: 0, end: 7 }
+        assert out.text.records[3].outcome == .Adjustment && out.text.records[5].piece.source.start == 55
+        total = total.wrapping_add(out.text.records[3].piece.source.start + out.text.scalars[0].to_u64())
+    }
+    total
+}

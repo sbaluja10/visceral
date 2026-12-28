@@ -68,6 +68,21 @@ priv struct Graphics {
     saved: Vec<GraphicsSnapshot> = [],
 }
 
+// §9.4.3. Use the decoded final operand, before Unicode mapping. A TJ
+// adjustment moves the text position but supplies no character code.
+priv fn has_codes(value: visceral.pipeline.Value) -> bool {
+    match value {
+        .Bytes(bytes) => !bytes.is_empty(),
+        .TextArray(items) => {
+            for entry in items {
+                if entry.item is .String(bytes) && !bytes.is_empty() { return true }
+            }
+            false
+        },
+        _ => false,
+    }
+}
+
 // §14.6.3. A Do is visible even for an image or an empty form.
 priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: visceral.instructions.Path,
                 ended: bool, order: u64, mut marks: Membership) fails { Error } {
@@ -94,6 +109,13 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             return
         },
         .Tj | .TJ | .Quote | .DoubleQuote => {
+            let args = op.group.operands
+            if !has_codes(args[args.len() - 1].value) {
+                // Keep the run ID even for [] TJ. No glyph means no paint,
+                // clipping object or endpoint for a mixed replacement.
+                marks.shows.push(.{ clip: false, reverse: 0 })
+                return
+            }
             // §9.3.6. Only mode 3 affects Type 3 glyphs. Keep the raw Tr
             // so switching back to an ordinary font restores clip-only shows.
             let effective = if g.current.type3 && g.current.mode == .Clip { Paint.Visible } else { g.current.mode }

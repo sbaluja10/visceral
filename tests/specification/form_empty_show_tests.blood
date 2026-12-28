@@ -1,0 +1,78 @@
+namespace visceral.invocation_tests
+
+// Original redistributable caller and form. §§8.10, 9.3.6, 14.6.3.
+// Do remains visible. Its adjustment-only body must not split the mark.
+test "a form without codes keeps adjustments and contiguous caller coverage" {
+    let source = "/F 9 Tf /Span<</ActualText(X)>>BDC BT(AB)Tj ET /X Do BT(EF)Tj ET EMC"
+    let body = "7 Tr BT [() -12 <>] TJ ET"
+    let reader = visceral.reader.open(visceral.invocations.build(source, body, ""), .{})?
+    let exact = visceral.page_text.Limits { runs: .{ source: 93, bindings: 1, bytes: 4, pieces: 7 }, scalars: 1 }
+    let page = visceral.page_text.extract_tagged(reader, 0, exact)?
+    assert page.decoded.sources.len() == 2 && page.decoded.sources[0].end == 68 && page.decoded.sources[1].end == 93
+    if page.extraction is .Err(error) { dbg(error) }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [88] && std.bytes.eq(out.codes, "ABEF")
+    assert out.replacements[0].records == .{ start: 0, end: 7 } && out.text.records.len() == 7
+    let starts = [37u64, 37, 77, 80, 84, 55, 55]
+    let widths = [4u64, 4, 2, 3, 2, 4, 4]
+    let runs = [0u64, 0, 1, 1, 1, 2, 2]
+    for i in 0u64..7 {
+        let r = out.text.records[i]
+        assert r.piece.run == runs[i] && r.piece.object == runs[i] && r.piece.font == 1
+        assert r.piece.source == .{ start: starts[i], end: starts[i] + widths[i] } && r.scalars == .{ start: 1, end: 1 }
+        if i == 3 { assert r.outcome == .Adjustment && r.piece.item == .Adjustment(.Integer(-12)) }
+        else if i == 2 || i == 4 { assert r.outcome == .EmptyString && r.piece.item == .EmptyString }
+        else { assert r.outcome == .Covered }
+    }
+    let short = exact.clone()
+    short.runs.pieces = 4
+    assert visceral.page_text.extract_tagged(reader, 0, short)?.extraction is .Err(.Runs(e)) && e.reason == .PieceLimit && e.at == 7
+    let real = marked_form(source, "7 Tr BT [() -12 <43>] TJ ET")?
+    assert real.extraction is .Err(.ActualText(26, .Disjoint))
+}
+
+test "empty shows inside forms respect the local mark and the visible Do" {
+    let page = marked_form("/F 9 Tf /X Do", "/ReversedChars BMC 7 Tr BT(AB)Tj ET 0 Tr BT [() -12 <>] TJ ET EMC")?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("BA within form", out.text.scalars, [66u32, 65])
+    assert out.text.records[0].piece.source == .{ start: 39, end: 43 }
+    assert out.text.records[3].piece.source == .{ start: 61, end: 64 }
+    let caller = "/F 9 Tf /ReversedChars BMC 7 Tr BT(AB)Tj ET /X Do EMC"
+    for body in ["BT () Tj ET", "BT [] TJ ET", "BT [-12] TJ ET"] {
+        assert marked_form(caller, body)?.extraction is .Ok(a) && a.text.scalars == [65u32, 66]
+    }
+}
+
+test "an empty inherited Type 3 show leaves a local clip alone on repeated calls" {
+    let source = "/F 9 Tf 7 Tr /X Do BT(AB)Tj ET /F 9 Tf /X Do BT(AB)Tj ET"
+    let body = "/ReversedChars BMC BT()Tj ET /F 8 Tf BT(CD)Tj ET EMC"
+    let reader = painted_form(source, body)?
+    let limits = visceral.page_text.Limits { fonts: .{ fonts: 2 } }
+    limits.runs.bindings = 2
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("DCABDCAB", out.text.scalars, [68u32, 67, 65, 66, 68, 67, 65, 66])
+    assert std.bytes.eq(out.codes, "CDABCDAB") && out.fonts.len() == 2
+    let starts = [77u64, 95, 95, 21, 21, 129, 147, 147, 47, 47]
+    let runs = [0u64, 1, 1, 2, 2, 3, 4, 4, 5, 5]
+    assert out.text.records.len() == 10
+    for i in 0u64..10 {
+        let r = out.text.records[i]
+        assert r.piece.run == runs[i] && r.piece.source.start == starts[i]
+        assert r.piece.font == (if i % 5 == 1 || i % 5 == 2 { 2u64 } else { 1u64 })
+        if i % 5 == 0 { assert r.outcome == .EmptyString }
+    }
+}
+
+test "a mark owns neutral records between members without extending across real clips" {
+    let begin = "/F 9 Tf /Span<</ActualText(X)>>BDC"
+    let middle = "7 Tr BT [(AB) -5] TJ ET 0 Tr BT (CD) Tj ET 7 Tr BT [-6 (EF)] TJ ET"
+    let page = marked_form("$begin BT[-1]TJ ET $middle 0 Tr BT()Tj ET EMC", "")?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65, 66, 88, 69, 70] && out.replacements[0].records == .{ start: 4, end: 6 }
+    assert out.text.records[0].outcome == .Adjustment && out.text.records[9].outcome == .EmptyString
+    assert out.text.records[3].piece.item == .Adjustment(.Integer(-5))
+    assert out.text.records[6].piece.item == .Adjustment(.Integer(-6))
+    let cross = marked_form("$begin BT(A)Tj ET /X Do BT(B)Tj ET 7 Tr BT(C)Tj ET EMC", "7 Tr BT[-1]TJ ET")?
+    assert cross.extraction is .Ok(v) && v.text.scalars == [88u32, 67] && v.replacements[0].records == .{ start: 0, end: 3 }
+}

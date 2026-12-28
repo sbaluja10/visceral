@@ -119,6 +119,10 @@ once, then extracts tagged text from 64 distinct WinAnsi fonts in one inherited
 the last scalar, font ID and source range. Throughput counts the 1,083 decoded
 content bytes per selection. The font dictionary is outside that byte count.
 
+[`bench_form_empty_show`](features/form_empty_show.blood) checks the caller's
+replacement across a mode-7 form with empty strings and an adjustment.
+Throughput counts 93 decoded bytes per selection from an open reader.
+
 [`bench_form_text`](features/invocations.blood) opens a complete in-memory PDF,
 resolves an image and executes two calls to a form with a local font and a
 compressed child. It checks the six scalars, caller font restoration, five

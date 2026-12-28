@@ -77,8 +77,8 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
-| [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10 | 71 | 140 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **61,764** | **132,035** | |
+| [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
+| **Model totals** | | **61,768** | **132,043** | |
 
 These are 38 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -775,15 +775,22 @@ Every attempted call costs one unit by local policy. Invariants check explicit
 errors, multiplicities and restoration of the caller's font. Each transaction
 reaches an absorbing terminal state without fairness.
 
+Four further transactions vary scope and the last operand of a form's
+`[() -12 <>] TJ`. An empty final string contributes no glyph. With `<43>`,
+the form shows a C. In a caller's replacement a mode-7 C separates the two
+covered strings. Inside a form's reversal a mode-0 C excludes a mode-7 pair.
+The enclosing `Do` is outside that local mark. The same terminal rule applies.
+
 The [adapter](invocation_refinement_tests.blood) opens an independent file
-for each of **70 transitions from one ready state**. It checks mapped order,
+for each of **74 transitions from one ready state**. It checks mapped order,
 source bytes, object and run IDs, selected font and errors from the actual
 page reader. Reset and restore discard the last observation. The idle loop
 is model-only, with zero stutter and returning calls assumed. The proof excludes
 arbitrary graphs, alias resolution, compression and byte budgets. The
 [concrete tests](../specification/invocation_tests.blood) exercise those separately.
-Neither the invocation model nor the page text model represents a marked
-caller resuming at a smaller byte offset. The mixed example checks exact
+The marked adapter checks a caller resuming at a smaller decoded offset,
+the adjustment, returned run, code order and replacement or disjoint error.
+The [mixed example](../specification/type3_form_tests.blood) checks exact
 record, scalar and source ranges across two returns. An [offline browser
 test](../../playground/test_browser.py) follows those links in execution order.
 The [nested font test](../specification/form_font_tests.blood) checks reuse
@@ -1015,6 +1022,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Inherited image leaks into the local scope | local resources, inline category, bound name, budget 4 | `xobject-scope` |
 | Adapter includes the closing marker | inherited resources, inline category, bound name, budget 4 | `resolve-xobject` / `conform.output` |
 | Second form invocation suppressed | nested form, twice, budget 4 | `invoke-each-occurrence` |
+| Form adjustment counts as a glyph | local reversal, empty final string | `form-show-membership` |
+| Adapter splits coverage at an empty form show | caller replacement, empty final string | `execute-do` / `conform.output` |
 | Form font leaks into the caller | nested form, once, budget 2 | `execute-do` / `conform.output` |
 | Last invalid byte retried forever | three consumed bytes, invalid byte, then repeat skip | liveness, a repeating cycle |
 | Optional EOL counted as payload | length 0, cap 0, LF, flush 0, optional EOL | `encoded-boundary` |

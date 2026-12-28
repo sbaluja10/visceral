@@ -103,6 +103,14 @@
     ]
   },
   {
+    "id": "form-empty-clip",
+    "clause": "9.3.6",
+    "stream": "7 Tr BT [() -12 <>] TJ ET",
+    "expect": [
+      ["Tr", [7]], ["BT", []], ["TJ", [[{"bytes": ""}, -12, {"bytes": ""}]]], ["ET", []]
+    ]
+  },
+  {
     "id": "marked-clipping",
     "clause": "14.6.3",
     "stream": "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC",

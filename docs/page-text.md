@@ -139,6 +139,17 @@ Invisible `3 Tr` text and paths ending in plain `n` always belong. Modes 4–6
 paint as well as clip and count as visible, as do painted paths. The rendering
 mode and selected font persist across text objects. Each `q` saves both for `Q`.
 
+A show with no decoded code bytes neither paints nor clips (§§9.3.6, 9.4.3).
+This includes empty strings, escaped line continuations and arrays containing
+only adjustments or empty strings. Each show still consumes a run ID and its
+usual budgets. A nonempty code counts even if Unicode mapping fails.
+
+For replacement ranges, a `TJ` with any code owns all its records, including
+adjustments and empty strings. This is a local provenance convention. In a
+mixed sequence, shows without codes cannot set either endpoint of the range.
+Their records stay inside when they fall between members. In a sequence
+without excluded clips the entire record range remains intact.
+
 Only `3 Tr` affects Type 3 glyphs (§9.3.6). The reader uses the resolved
 subtype at each show and counts Type 3 text in other modes as painted for
 membership. It does not render or inspect glyph programs. The original mode
@@ -157,6 +168,12 @@ Every `Do` counts as visible in the enclosing sequence, including an image
 or an empty form. A [mark inside the form](../tests/specification/form_clip_tests.blood)
 uses only the objects executed inside that mark. Instruction order determines
 membership even when returning to a smaller decoded byte offset.
+
+In the [empty form show example](../tests/specification/form_empty_show_tests.blood),
+the caller shows `AB`, executes a form containing `7 Tr BT [() -12 <>] TJ ET`,
+then shows `EF`. The form contributes records [2,5) and no glyphs.
+The caller’s `ActualText` emits `X` for records [0,7). Replacing `<>` with
+`<43>` creates an excluded clip and fails with `Disjoint` at byte 26.
 
 In the [painted form example](../tests/specification/type3_form_tests.blood),
 the page and the form each bind `/F`. The form inherits Type 3, then selects

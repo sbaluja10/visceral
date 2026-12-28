@@ -53,6 +53,7 @@ REQUIRED_CASES = {
     "type3-marked": ("9.3.6", (
         b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT /G 9 Tf (CD) Tj ET EMC"
     )),
+    "form-empty-clip": ("9.3.6", b"7 Tr BT [() -12 <>] TJ ET"),
     "marked-clipping": ("14.6.3", (
         b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
     )),

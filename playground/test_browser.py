@@ -1240,7 +1240,27 @@ class PlaygroundTests(unittest.TestCase):
             links.nth(index).click()
             expect(self.get("#position")).to_have_text(f"Byte {byte}")
 
-        inspect(begin + b"BT(AB)Tj ET /X Do BT(EF)Tj ET EMC", b"7 Tr BT(CD)Tj ET")
+        caller = begin + b"BT(AB)Tj ET /X Do BT(EF)Tj ET EMC"
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        body = next(c["stream"] for c in cases if c["id"] == "form-empty-clip").encode("ascii")
+        inspect(caller, body)
+        expect(self.get("#pageTextValue")).to_have_text("X")
+        self.page.click("#pageTextSummary")
+        expect(links).to_have_text([
+            "ActualText · Decoded [26, 29) → scalars [0, 1)",
+            "Covered by ActualText · Decoded [37, 41) → scalars [1, 1)",
+            "Empty string · Decoded [77, 79) → scalars [1, 1)",
+            "Adjustment · Decoded [80, 83) → scalars [1, 1)",
+            "Empty string · Decoded [84, 86) → scalars [1, 1)",
+            "Covered by ActualText · Decoded [55, 59) → scalars [1, 1)",
+        ])
+        for index, byte in enumerate((26, 37, 77, 80, 84, 55)):
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {byte}")
+
+        inspect(b"/F 9 Tf /X Do", b"/ReversedChars BMC 7 Tr BT(AB)Tj ET 0 Tr BT [() -12 <>] TJ ET EMC")
+        expect(self.get("#pageTextValue")).to_have_text("BA")
+        inspect(caller, b"7 Tr BT(CD)Tj ET")
         expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(links).to_have_count(0)

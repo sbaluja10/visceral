@@ -7,16 +7,16 @@ namespace visceral.proofs
 pub enum Target { Image, Nested, Shadow, Cycle, Missing, Unknown, BadBody }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Call { Invoke(Target, u64, u64), Idle }
+pub enum Call { Invoke(Target, u64, u64), Marked(bool, bool), Idle }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum ResultOfCall { Text(u64, u64, bool), Limit, Cycle, Missing, Unknown, BadBody }
+pub enum ResultOfCall { Text(u64, u64, bool), Limit, Cycle, Missing, Unknown, BadBody, Reversed, Ordered, Replaced, Disjoint }
 
 @derive(Copy, Eq, Hash)
 pub enum CallState { Ready, Done(Call, ResultOfCall) }
 
 @derive(Copy)
-pub struct InvocationModel { pub suppress_repeat: bool = false }
+pub struct InvocationModel { pub suppress_repeat: bool = false, pub paint_adjustment: bool = false }
 
 priv fn call_actions(mut out: Vec<Call>) {
     for target in [Target.Image, .Nested, .Shadow, .Cycle, .Missing, .Unknown, .BadBody] {
@@ -24,6 +24,17 @@ priv fn call_actions(mut out: Vec<Call>) {
             for budget in 0u64..5 { out.push(.Invoke(target, times, budget)) }
         }
     }
+    for caller in [false, true] {
+        for code in [false, true] { out.push(.Marked(caller, code)) }
+    }
+}
+
+// §§9.3.6, 14.6.3. A form's TJ either shows one code or only moves
+// the text position. A caller's replacement straddles the mode-7 TJ.
+// In the local reversal case the TJ is a mode-0 peer of a real clip.
+priv fn marked_call(caller: bool, code: bool) -> ResultOfCall {
+    if caller { return if code { .Disjoint } else { .Replaced } }
+    if code { .Ordered } else { .Reversed }
 }
 
 // Count B and C shows and observe whether D uses the page font. A nested
@@ -61,9 +72,18 @@ impl verify.Model<CallState, Call> for InvocationModel {
         if a is .Invoke(target, times, budget) {
             return .Some(.Done(a, calls(target, times, budget, m.suppress_repeat)))
         }
+        if a is .Marked(caller, code) {
+            return .Some(.Done(a, marked_call(caller, code || m.paint_adjustment)))
+        }
         .Some(s)
     }
     fn check(_m: Self, s: CallState, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Marked(caller, code), result) {
+            obligation((result == .Disjoint || result == .Replaced) == caller &&
+                       (result == .Ordered || result == .Reversed) != caller &&
+                       (result == .Disjoint || result == .Ordered) == code, "form-show-membership", mut broken)
+            return
+        }
         let .Done(.Invoke(target, times, budget), value) = s else { return }
         let cost = match target {
             .Image => times, .Nested | .Shadow => 2 * times, .Cycle => 2, _ => 1,
@@ -96,6 +116,14 @@ test "model form invocation" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("suppress-repeat")
             assert steps == [Call.Invoke(.Nested, 2, 4)]
+        } else { assert false }
+        let faulty = verify.spec<InvocationModel, CallState, Call>(InvocationModel { paint_adjustment: true })
+        let paints = faulty.try_explore(name: "paint-form-adjustment", deadlock: true, max_states: .Some(50000))
+        witness("paint-form-adjustment", paints.verdict)
+        verify.breaks("paint-form-adjustment", paints.verdict, op: .Some("form-show-membership"), kind: .Some(.Custom("safety"))).assert_caught()
+        if paints.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("paint-form-adjustment")
+            assert steps == [Call.Marked(false, false)]
         } else { assert false }
     }
 }
