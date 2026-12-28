@@ -145,6 +145,10 @@ in-memory PDF, binds a Type 1 encoding dictionary with two overrides and no
 explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 `BA` and the decoded source range. Throughput counts the encoded file once.
 
+[`bench_type1_math_glyphs`](features/math_glyphs.blood) opens an in-memory
+PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
+and the source span. Throughput counts the encoded file once.
+
 [`bench_wide_simple_codespace`](features/wide_simple_codespace.blood) opens an in-memory
 PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
 It checks the repair flag, four scalars from three codes and a fourth unmapped

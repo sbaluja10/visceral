@@ -332,6 +332,8 @@ class ReferenceTests(unittest.TestCase):
 
     def test_type1_differences(self):
         for changes, codes, expected in [
+            (b"65/asteriskmath/angbracketleft/epsilon/angbracketright/angleleft/angleright",
+             b"ABCDEF", "∗⟨ε⟩〈〉"),
             (b"65/B/A", b"AB", "BA"),
             (b"2/fi/fl", bytes([2, 3]), "ﬁﬂ"),
             (b"128/Adieresis/Aring 39/quotesingle 96/grave", bytes([39, 96, 128, 129]), "'`ÄÅ"),

@@ -1,0 +1,17 @@
+namespace visceral.benchmarks
+
+pub fn bench_type1_math_glyphs(mut b: std.perf.Bencher) -> u64 {
+    let fields = "Encoding<</Differences[65/asteriskmath/angbracketleft/epsilon/angbracketright]>>"
+    let file = visceral.page_text_cases.metadata(fields, "null", b"BT /F 9 Tf (ABCD) Tj ET")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x2217, 0x27e8, 0x3b5, 0x27e9] && out.codes == [65, 66, 67, 68]
+        assert out.text.records[3].piece.source == .{ start: 11, end: 17 }
+        total = total.wrapping_add(out.text.scalars[2].to_u64())
+    }
+    total
+}
