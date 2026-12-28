@@ -1,6 +1,6 @@
 # Calibrate independent reviews
 
-Run `make test-review-gate` for the policy tests and the checkout checks. They inspect local Markdown links, benchmark names and namespaces, test selections and coverage floors, verification manifests, proof totals and refinement links. They use Python's standard library. These checks cannot establish that a proof or benchmark passed.
+Run `make test-review-gate` for the policy tests and the checkout checks. They inspect local Markdown links, benchmark names and namespaces, test selections and coverage floors, verification manifests, proof totals and refinement links. They use Python's standard library and Make dry runs to verify the standard and fuzz selections and required assurance runners. These checks cannot establish that a proof or benchmark passed.
 
 ## Blind historical exercise
 
@@ -17,7 +17,7 @@ Use a full clone. The [case manifest](cases.json) pins 10 correctness defects, 5
 ```
 
    Use one-based indices into `blocking_findings`. List each confirmed blocker once, excluding duplicate claims. A target mentioned only as a note counts as missed. Set `match` to null for a miss, a minor issue or a clean control. Record a reason even for no findings. If a control reveals a genuine new defect, adjudicate and version the changed key, then rerun affected comparisons.
-4. Run `python3 -m tests.review.calibration score RUN`. Compare runs on identical cases. Report sample sizes, missed targets, unnecessary blocks and abstentions. Repeat after model, rubric or prompt changes. Keep raw responses and labels separate from publications.
+4. Run `python3 -m tests.review.calibration score RUN`. Scoring rejects responses that violate the live evidence contract. It accepts the exercise ID in place of a commit SHA and leaves the live readiness cutoff out of the scoring. Compare runs on identical cases. Report sample sizes, missed targets, unnecessary blocks and abstentions. Repeat after model, rubric or prompt changes. Keep raw responses and labels separate from publications.
 
 The initial diagnostic targets are 100% critical and 95% high detection, 90% confirmed blockers, at most 5% blocked clean changes and 85% severity agreement with the key on matched blockers. These are exploratory targets for larger samples. A null percentage means there were no examples to measure. In a ten-case clean set, a single false block moves the rate by ten percentage points.
 

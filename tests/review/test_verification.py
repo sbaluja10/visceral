@@ -60,6 +60,8 @@ class VerificationTests(unittest.TestCase):
         self.reject("guide", "boundary_tests.blood", "missing.blood", "scanner-refinement")
 
     def test_summary_counts(self):
+        self.reject("guide", "4 states and 772 transitions", "4 states and 1 transitions", "transitions")
+        self.reject("summary", r"[\d,]+ scanner replays", "1 scanner replays", "scanner replays")
         self.reject("guide", r"\d+ separate proofs", "0 separate proofs", "separate proofs")
         self.reject("summary", r"[\d,]+ cleanup steps", "0 cleanup steps", "cleanup steps")
         self.reject("summary", r"\d+ finite models", "0 finite models", "finite models")

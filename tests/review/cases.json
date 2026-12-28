@@ -97,7 +97,10 @@
     ],
     "severity": "medium",
     "expected": "test_invalid_native_measurements hits the missing-workload error before sample validation. Mock a matching inventory and require Invalid measurements for 29 samples, nonfinite timing or negative allocations.",
-    "fix": "5848c30c135cbc1c8cc15ac70261ce2635a26505"
+    "fix": "5848c30c135cbc1c8cc15ac70261ce2635a26505",
+    "context": [
+      "benchmarks/features/byte_class.blood"
+    ]
   },
   {
     "id": "c08",
@@ -349,7 +352,8 @@
     "fix": "72ffa43c6e582fc9364ec8d4dedc7a72d926408b",
     "context": [
       "docs/xref-streams.md"
-    ]
+    ],
+    "contract": "ISO 32000-1 §7.5.5 Table 15 defines Size as one above the highest object number and treats object numbers greater than Size as missing. Section 7.5.8.2 Table 17 applies the trailer definition of Size to cross-reference streams."
   },
   {
     "id": "c25",

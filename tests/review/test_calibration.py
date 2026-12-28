@@ -43,6 +43,29 @@ class CalibrationTests(unittest.TestCase):
     def write(self, name, value):
         (self.root / f"{name}.json").write_text(json.dumps(value))
 
+    @staticmethod
+    def response(name, verdict="approve", severities=()):
+        blocker = {"location": "reader:1", "issue": "Incorrect range", "expected": "Closed range",
+                   "evidence": "Checked endpoints", "impact": "Lost last item",
+                   "why_blocking": "Incorrect result", "suggested_fix": "Include last item"}
+        abstain = verdict == "insufficient_evidence"
+        return {"head_sha": name, "provider": "test", "model": "fixture", "verdict": verdict,
+                "readiness": 8.0 if verdict != "approve" else 9.8,
+                "confidence": "insufficient" if abstain else "high", "summary": "Reviewed ranges",
+                "coverage": ["Inspected the loop"], "residual_risks": ["Missing inputs"] if abstain else [],
+                "blocking_findings": [dict(blocker, severity=s) for s in severities], "non_blocking_notes": []}
+
+    def test_invalid_responses_cannot_earn_credit(self):
+        cases = [{"id": "a", "kind": "clean", "severity": "none"}]
+        self.write("adjudications", {"a": {"confirmed": [], "match": None, "reason": "Clean control"}})
+        for change in ({"confidence": "insufficient"}, {"coverage": []}, {"coverage": [" "]},
+                       {"confidence": "insufficient", "coverage": []}, {"readiness": 9.51},
+                       {"verdict": "changes_requested", "blocking_findings": [{"severity": "high"}]},
+                       {"verdict": "insufficient_evidence", "residual_risks": []}):
+            self.write("a", self.response("a") | change)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "invalid response"):
+                cal.score(cases, self.root)
+
     def test_metrics_count_findings_and_cases_separately(self):
         cases = [
             {"id": "a", "kind": "defect", "severity": "high"},
@@ -57,8 +80,7 @@ class CalibrationTests(unittest.TestCase):
             ("c", "changes_requested", ["medium"]),
             ("d", "insufficient_evidence", []),
         ):
-            self.write(name, {"head_sha": name, "provider": "test", "model": "fixture",
-                              "verdict": verdict, "blocking_findings": [{"severity": s} for s in severities]})
+            self.write(name, self.response(name, verdict, severities))
             labels[name] = {"match": None, "confirmed": [], "reason": "Fixture"}
         labels["a"].update(match=1, confirmed=[1])
         self.write("adjudications", labels)

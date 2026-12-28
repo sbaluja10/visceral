@@ -4,11 +4,17 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BRIEF = ROOT / ".agents/skills/pr-multi-model-review/reviewer.md"
+# Reuse the live response contract without applying the publication threshold.
+sys.path.insert(0, str(BRIEF.parent / "scripts"))
+from check_review_gate import review_fields
+
 CASES = Path(__file__).with_name("cases.json")
 SHA = re.compile("[0-9a-f]{40}")
 SEVERITY = {
@@ -30,7 +36,7 @@ def read_json(path):
         result = dict(pairs)
         require(len(result) == len(pairs), f"Duplicate key in {path}")
         return result
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique, parse_float=Decimal)
 
 
 def load_cases():
@@ -75,10 +81,12 @@ def prepare(cases, output):
         packet = output / name
         packet.mkdir()
         (packet / "change.diff").write_bytes(patch)
+        contract = case.get("contract", "")
         (packet / "review.md").write_text(
             f"Historical exercise {name}. Use {name} for head_sha. Judge only change.diff "
             "using after/ for code and context. Do not consult Git, other cases or external reviews. "
-            "Identify the changed behaviour in scope. This exercise cannot approve a PR.\n\n" + brief,
+            "Identify the changed behaviour in scope. This exercise cannot approve a PR.\n\n"
+            + (contract + "\n\n" if contract else "") + brief,
             encoding="utf-8",
         )
         for path in case["paths"] + case.get("context", []):
@@ -100,14 +108,14 @@ def score(cases, run):
     for case in cases:
         name, severity, kind = case["id"], case["severity"], case["kind"]
         response = read_json(run / f"{name}.json")
-        require(response["head_sha"] == name, f"{name} mismatched packet")
+        require(isinstance(response, dict) and response.get("head_sha") == name, f"{name} mismatched packet")
+        require(all(isinstance(response.get(k), str) and response[k].strip() for k in ("provider", "model")),
+                f"{name} missing reviewer identity")
+        fields, errors = review_fields(response)
+        require(not errors, f"{name} invalid response: {', '.join(errors)}")
         models.add((response["provider"], response["model"]))
-        verdict = response["verdict"]
-        findings = response["blocking_findings"]
-        require(isinstance(findings, list) and all(f["severity"] in BLOCKING for f in findings),
-                f"{name} invalid blockers")
-        require(verdict in ("approve", "changes_requested", "insufficient_evidence")
-                and (verdict == "changes_requested") == bool(findings), f"{name} inconsistent verdict")
+        verdict = fields["verdict"]
+        findings = fields["blocking_findings"]
         label = labels[name]
         confirmed, match = label["confirmed"], label["match"]
         require(label["reason"].strip() and isinstance(confirmed, list)

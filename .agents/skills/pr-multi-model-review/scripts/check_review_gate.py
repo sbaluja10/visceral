@@ -197,14 +197,7 @@ def _parse_readiness(value: Any) -> tuple[Decimal | None, list[str]]:
         return None, [f"readiness {_format_decimal_exact(dec)} out of [0.0, 10.0]"]
 
     if not _is_one_decimal_place(dec):
-        exact = _format_decimal_exact(dec)
-        errs = [f"readiness {exact} must have at most one decimal place"]
-        if dec < THRESHOLD:
-            errs.append(f"readiness {exact} < {THRESHOLD:.1f}")
-        return dec, errs
-
-    if dec < THRESHOLD:
-        return dec, [f"readiness {dec:.1f} < {THRESHOLD:.1f}"]
+        return dec, [f"readiness {_format_decimal_exact(dec)} must have at most one decimal place"]
 
     return dec, []
 
@@ -262,8 +255,8 @@ def _text(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _text_list(review: dict[str, Any], name: str, errors: list[str], *, required: bool = True) -> list[str]:
-    values = review.get(name) if required else review.get(name, [])
+def _text_list(review: dict[str, Any], name: str, errors: list[str]) -> list[str]:
+    values = review.get(name)
     if not isinstance(values, list) or not all(_text(value) for value in values):
         errors.append(f"'{name}' must be a list of non-empty strings")
         return []
@@ -281,6 +274,72 @@ def _check_blockers(findings: list[Any], errors: list[str]) -> None:
         for field in ("location", "issue", "expected", "evidence", "impact", "why_blocking", "suggested_fix"):
             if not _text(finding.get(field)):
                 errors.append(f"{label} requires '{field}'")
+
+
+def review_fields(review: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Validate the evidence contract for both live and historical reviews.
+
+    Identity, commit binding, and the publication decision belong to the caller.
+    """
+    review_errors: list[str] = []
+    verdict = review.get("verdict")
+    if verdict not in ("approve", "changes_requested", "insufficient_evidence"):
+        review_errors.append(f"invalid verdict {verdict!r}")
+
+    confidence = review.get("confidence")
+    if confidence not in ("high", "moderate", "insufficient"):
+        review_errors.append("confidence must be high, moderate or insufficient")
+    elif confidence == "insufficient" and verdict != "insufficient_evidence":
+        review_errors.append("insufficient evidence for approval")
+    coverage = _text_list(review, "coverage", review_errors)
+    if not coverage:
+        review_errors.append("describe what was checked in 'coverage'")
+    risks = _text_list(review, "residual_risks", review_errors)
+    if verdict == "insufficient_evidence" and not risks:
+        review_errors.append("identify missing evidence in 'residual_risks'")
+
+    readiness_dec, readiness_errs = _parse_readiness(review.get("readiness"))
+    review_errors.extend(readiness_errs)
+
+    if "blocking_findings" not in review or not isinstance(review["blocking_findings"], list):
+        review_errors.append("'blocking_findings' must be a list")
+        blocking_list: list[Any] = []
+    else:
+        _check_blockers(review["blocking_findings"], review_errors)
+        blocking_list = _to_json_safe(review["blocking_findings"])
+    if verdict == "changes_requested" and not blocking_list:
+        review_errors.append("changes_requested requires an evidenced blocker")
+    if verdict != "changes_requested" and blocking_list:
+        review_errors.append("blocking findings require changes_requested")
+
+    notes_list = _text_list(review, "non_blocking_notes", review_errors)
+
+    summary = review.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        review_errors.append("'summary' must be a non-empty string")
+        summary_clean = ""
+    else:
+        summary_clean = summary.strip()
+
+    readiness_json: float | str | None
+    if readiness_dec is None:
+        readiness_json = None
+    elif _is_one_decimal_place(readiness_dec):
+        readiness_json = float(readiness_dec)
+    else:
+        readiness_json = _format_decimal_exact(readiness_dec)
+
+    return {
+        "verdict": _to_json_safe(verdict),
+        "readiness": readiness_json,
+        "confidence": _to_json_safe(confidence),
+        "coverage": coverage,
+        "residual_risks": risks,
+        "readiness_display": _format_readiness_cell(readiness_dec),
+        "blocking_findings": blocking_list,
+        "non_blocking_notes": notes_list,
+        "summary": summary_clean,
+    }, review_errors
 
 
 def _panel(neon_failure: Any, head: str, round_num: int) -> dict[tuple[str, str], str]:
@@ -357,48 +416,14 @@ def evaluate_gate(
         elif _normalize_sha(head_sha) != target_sha:
             review_errors.append(f"stale head_sha {_normalize_sha(head_sha)[:12]} != {target_sha[:12]}")
 
-        verdict = review.get("verdict")
-        if verdict not in ("approve", "changes_requested", "insufficient_evidence"):
-            review_errors.append(f"invalid verdict {verdict!r}")
-        elif verdict != "approve":
-            review_errors.append(f"verdict is {verdict!r}")
-
-        confidence = review.get("confidence")
-        if confidence not in ("high", "moderate", "insufficient"):
-            review_errors.append("confidence must be high, moderate or insufficient")
-        elif confidence == "insufficient":
-            review_errors.append("insufficient evidence for approval")
-        coverage = _text_list(review, "coverage", review_errors)
-        if not coverage:
-            review_errors.append("describe what was checked in 'coverage'")
-        risks = _text_list(review, "residual_risks", review_errors)
-        if verdict == "insufficient_evidence" and not risks:
-            review_errors.append("identify missing evidence in 'residual_risks'")
-
-        readiness_dec, readiness_errs = _parse_readiness(review.get("readiness"))
-        review_errors.extend(readiness_errs)
-
-        if "blocking_findings" not in review or not isinstance(review["blocking_findings"], list):
-            review_errors.append("'blocking_findings' must be a list")
-            blocking_list: list[Any] = []
-        else:
-            blocking_list = _to_json_safe(review["blocking_findings"])
-            if blocking_list:
-                review_errors.append(f"{len(blocking_list)} blocking finding(s)")
-                _check_blockers(blocking_list, review_errors)
-        if verdict == "changes_requested" and not blocking_list:
-            review_errors.append("changes_requested requires an evidenced blocker")
-        if verdict == "approve" and blocking_list:
-            review_errors.append("approve conflicts with blocking findings")
-
-        notes_list = _text_list(review, "non_blocking_notes", review_errors, required=False)
-
-        summary = review.get("summary")
-        if not isinstance(summary, str) or not summary.strip():
-            review_errors.append("'summary' must be a non-empty string")
-            summary_clean = ""
-        else:
-            summary_clean = summary.strip()
+        fields, field_errors = review_fields(review)
+        review_errors.extend(field_errors)
+        if fields["verdict"] != "approve":
+            review_errors.append(f"verdict is {fields['verdict']!r}")
+        if fields["blocking_findings"]:
+            review_errors.append(f"{len(fields['blocking_findings'])} blocking finding(s)")
+        if not field_errors and fields["readiness"] < float(THRESHOLD):
+            review_errors.append(f"readiness {fields['readiness']:.1f} < {THRESHOLD:.1f}")
 
         task_id = review.get("task_id")
         if task_id is not None and (not isinstance(task_id, str) or not task_id.strip()):
@@ -410,14 +435,6 @@ def evaluate_gate(
         if review_errors:
             errors.append(f"{label} ({provider}/{model}): " + "; ".join(review_errors))
 
-        readiness_json: float | str | None
-        if readiness_dec is None:
-            readiness_json = None
-        elif _is_one_decimal_place(readiness_dec):
-            readiness_json = float(readiness_dec)
-        else:
-            readiness_json = _format_decimal_exact(readiness_dec)
-
         evaluated.append(
             {
                 "label": label,
@@ -425,15 +442,7 @@ def evaluate_gate(
                 "model": model,
                 "required": key in panel,
                 "head_sha": _normalize_sha(head_sha) if _is_valid_sha40(head_sha) else str(head_sha),
-                "verdict": _to_json_safe(verdict),
-                "readiness": readiness_json,
-                "confidence": _to_json_safe(confidence),
-                "coverage": coverage,
-                "residual_risks": risks,
-                "readiness_display": _format_readiness_cell(readiness_dec),
-                "blocking_findings": blocking_list,
-                "non_blocking_notes": notes_list,
-                "summary": summary_clean,
+                **fields,
                 "task_id": task_id_clean,
                 "passed": len(review_errors) == 0,
             }

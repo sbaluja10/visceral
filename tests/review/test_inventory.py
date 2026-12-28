@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import re
+import shlex
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -19,12 +20,13 @@ class Checkout(unittest.TestCase):
 
     def test_python_discovery(self):
         # Load the standard-library suites from make test without running their fixtures.
-        commands = re.findall(r"^\t.*? -m unittest (.+)$", (ROOT / "Makefile").read_text(), re.M)
+        commands = [shlex.join(cmd[3:]) for cmd in inventory.make_commands((ROOT / "Makefile").read_text(), "test")
+                    if cmd[:3] == ["python3", "-m", "unittest"]]
         floors = {
             "benchmarks.documents.test_adapter": 9,
             "benchmarks.test_performance": 13,
             ".agents/skills/pr-multi-model-review/scripts": 28,
-            "tests/review": 18,
+            "tests/review": 21,
         }
         for suite, minimum in floors.items():
             with self.subTest(suite=suite):
@@ -33,6 +35,7 @@ class Checkout(unittest.TestCase):
                 self.assertGreaterEqual(inventory.python_count(selected[0]), minimum)
 
     def test_blood_selections(self):
+        inventory.check_blood_commands((ROOT / "Makefile").read_text())
         tests = ROOT / "tests"
         sources = [path.read_text() for folder in (tests, ROOT / "examples")
                    for path in folder.rglob("*.blood")]
@@ -47,6 +50,21 @@ class Checkout(unittest.TestCase):
 
 
 class NegativeControls(unittest.TestCase):
+    def test_narrowed_blood_selection(self):
+        makefile = (ROOT / "Makefile").read_text()
+        for goal, command in (("test", "test --skip-tag"), ("fuzz", "test --engine vm --fuzz")):
+            narrowed = makefile.replace(command, command.replace("test ", "test -k 'boundary walkthrough' "), 1)
+            self.assertNotEqual(makefile, narrowed)
+            with self.subTest(goal=goal), self.assertRaisesRegex(ValueError, f"make {goal}"):
+                inventory.check_blood_commands(narrowed)
+
+    def test_omitted_assurance_runner(self):
+        makefile = (ROOT / "Makefile").read_text()
+        for runner in ("differential/ascii85.py", "specification/iso_tables.py", "verification/report.py"):
+            reduced = makefile.replace(f"$(PYTHON) tests/{runner}", "true")
+            with self.subTest(runner=runner), self.assertRaisesRegex(ValueError, "must run"):
+                inventory.check_blood_commands(reduced)
+
     def test_local_links(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

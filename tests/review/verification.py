@@ -123,7 +123,15 @@ def check_verification(summary, guide, report, crosscheck, blood):
 
     check_table(guide, graphs, models, adapters)
     releases = sum(count for count, _ in actions.values())
+    # Every pair of bytes is replayed from gap, word and comment states.
+    scanner_replays = 3 * 256 * 256
+    scanner = guide.partition("## Scanner refinement\n")[2].partition("\n## ")[0]
+    states, edges = refinements["boundary-step"]
+    check_counts("Scanner refinement", scanner, {
+        "states": states, "transitions": edges, "inputs": scanner_replays,
+    })
     check_counts("README.md", summary, {
+        "scanner replays": scanner_replays,
         "finite models": len(graphs), "implementation refinements": len(refinements), "cleanup steps": releases,
     })
     check_counts("tests/verification/README.md", guide, {

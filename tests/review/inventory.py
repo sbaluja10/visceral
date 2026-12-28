@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import subprocess
 import sys
 import unittest
 from unittest.mock import Mock, patch
@@ -104,6 +105,38 @@ def python_count(selection):
     if not count:
         raise ValueError(f"Empty test selection {selection}")
     return count
+
+
+def make_commands(makefile, goal):
+    # Use a sentinel to check that the fuzz recipe honours the requested count.
+    output = subprocess.check_output(
+        ["make", "-Bn", "-f", "-", goal, "PYTHON=python3", "FUZZ_CASES=97"],
+        cwd=ROOT, input=makefile, text=True,
+    )
+    return [shlex.split(line) for line in output.splitlines() if line.startswith(("python3 ", "blood "))]
+
+
+def check_blood_commands(makefile):
+    """Dry-run the CI targets so omitted runners and focused filters cannot hide in recipes."""
+    common = ["blood", "--frozen", "test"]
+    exclusions = ["--skip-tag", "verification", "--skip-tag", "assurance"]
+    # iso_tables calls winansi.check_blood. The verification report runs crosscheck.
+    runners = {
+        "test": ["tests/specification/iso_tables.py classifiers"],
+        "fuzz": ["tests/fuzz/exhaustive.py", "tests/differential/ascii85.py",
+                 "tests/differential/filter_chains.py"],
+        "verify": ["tests/verification/report.py"],
+    }
+    for goal, scripts in runners.items():
+        commands = make_commands(makefile, goal)
+        for script in scripts:
+            if ["python3", *script.split()] not in commands:
+                raise ValueError(f"make {goal} must run {script}")
+        if goal in ("test", "fuzz"):
+            flags = [] if goal == "test" else ["--engine", "vm", "--fuzz", "97"]
+            selected = [cmd for cmd in commands if cmd[:3] == common]
+            if selected != [common + flags + exclusions]:
+                raise ValueError(f"Unexpected Blood selection for make {goal}: {selected}")
 
 
 def assurance_filters(source):
