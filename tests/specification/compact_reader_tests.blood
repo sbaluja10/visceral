@@ -28,6 +28,34 @@ test "compact reader requires explicit permission and preserves the free generat
     }
 }
 
+test "tagged then compact then strict keeps page text and object zero local to each reader" {
+    provide { std.sys.Host } {
+        let tagged = visceral.reader.open(visceral.page_text_cases.tagged(), .{})?
+        let first = visceral.page_text.extract_tagged(tagged, 0, .{})?
+        let .Ok(a) = first.extraction else { assert false; return }
+        assert a.text.scalars == [65, 102, 105, 65] && a.text.records.len() == 4
+        assert a.replacements.len() == 1 && a.replacements[0].source == .{ start: 39, end: 53 }
+        assert a.fonts[0].info.composite && a.fonts[0].mapping == .ToUnicode
+
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?
+        let compact = visceral.reader.open(file.clone(), .{ document: .{ allow_compact_object_zero: true } })?
+        let second = visceral.page_text.extract_tagged(compact, 0, .{})?
+        let .Ok(b) = second.extraction else { assert false; return }
+        assert b.text.scalars == [72, 101, 108, 108, 111, 44, 32, 66, 108, 111, 111, 100, 33]
+        assert b.text.records.len() == 13 && b.replacements.is_empty()
+        assert b.text.records[0].piece.source == .{ start: 23, end: 38 }
+        assert b.fonts.len() == 1 && b.fonts[0].mapping == .WinAnsi && !b.fonts[0].info.composite
+        assert compact.document().index.get(0)?.id.generation == 255
+
+        assert (try visceral.reader.open(move file, .{})) is .Err(.Document(.Malformed))
+        assert tagged.document().index.get(0)?.id.generation == 65535
+        let again = visceral.page_text.extract_tagged(tagged, 0, .{})?
+        let .Ok(c) = again.extraction else { assert false; return }
+        assert c.text.scalars == a.text.scalars && c.replacements == a.replacements
+        assert c.text.records == a.text.records && c.fonts == a.fonts
+    }
+}
+
 test "compact reader rejects neighboring heads and invalid live entries" {
     provide { std.sys.Host } {
         let file = std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?

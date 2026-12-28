@@ -536,6 +536,8 @@ function showingPage() {
 
 function showPageText(text) {
   $("pageText").hidden = !text;
+  $("pageTextStatus").textContent = "";
+  $("pageTextSummary").textContent = "Text sources";
   $("pageTextValue").textContent = "";
   $("pageTextLinks").replaceChildren();
   $("pageTextDetails").open = false;
@@ -553,7 +555,7 @@ function showPageText(text) {
     : "No text on this page";
   $("pageTextValue").textContent = value;
   $("pageTextDetails").hidden = !groups;
-  $("pageTextSummary").textContent = "Text sources" + (groups > links.length ? ` · Showing ${links.length} of ${groups}` : "");
+  if (groups > links.length) $("pageTextSummary").textContent += ` · Showing ${links.length} of ${groups}`;
   for (const { start, end, from, to, label } of links) {
     const button = document.createElement("button");
     button.className = "quiet";

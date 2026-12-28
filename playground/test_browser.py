@@ -42,6 +42,23 @@ def classic_pdf(objects):
     return pdf + xref + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, len(pdf))
 
 
+def payload(data):
+    return b"<</Length %d>>\nstream\n" % len(data) + data + b"\nendstream"
+
+
+def tagged_page_objects():
+    cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+    stream = next(c["stream"] for c in cases if c["id"] == "tagged-page-text").encode("ascii")
+    cmap = (b"begincmap 1 begincodespacerange <0000><00ff> endcodespacerange "
+            b"1 beginbfchar <0021><0041> endbfchar endcmap")
+
+    return stream, [
+        b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count 1/Kids[3 0 R]>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
+        payload(stream), b"<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>", payload(cmap),
+    ]
+
+
 class PlaygroundTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -851,6 +868,64 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageText")).to_be_hidden()
         expect(self.get("#pageSources")).to_be_hidden()
 
+    def test_tagged_replacement_after_the_last_code_slot(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (" + b"x" * 16384 + b") Tj /Span<</ActualText(!)>>BDC EMC "
+        fonts = b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>"
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, resources=fonts))
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 16385 scalars · 1 replacement")
+        expect(self.get("#pageTextValue")).to_have_text("x" * 16384 + "!")
+        expect(self.get("#pageTextLinks button").last).to_contain_text("scalars [16384, 16385)")
+
+    def test_tagged_then_compact_then_strict_in_one_session(self):
+        self.page.click('[data-view="explore"]')
+        option = self.get("#allowCompactObjectZero")
+        links = self.get("#pageTextLinks button")
+        sources = self.get("#pageSources button")
+
+        # Fill every source slot. The last span ends just before the text header in Wasm.
+        _, objects = tagged_page_objects()
+        objects.append(payload(b""))
+        refs = b"[" + b"7 0 R " * 63 + b"4 0 R]"
+        objects[2] = objects[2].replace(b"/Contents 4 0 R", b"/Contents " + refs)
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        expect(sources).to_have_count(64)
+        expect(sources.last).to_contain_text("4 0 R · Decoded [0, 95)")
+        expect(self.get("#pageTextValue")).to_have_text("AfiA")
+        expect(self.get("#pageTextStatus")).to_contain_text("4 scalars · 1 replacement")
+        expect(links).to_have_count(5)
+        expect(links.nth(1)).to_have_text("ActualText · Decoded [39, 53) → scalars [1, 3)")
+
+        raw = (ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes()
+        self.open_for_inspection(raw)
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        expect(links).to_have_count(0)
+        expect(sources).to_have_count(0)
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 255")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 13 scalars")
+        expect(links).to_have_text(["WinAnsi · Decoded [23, 38) → scalars [0, 13)"])
+        expect(sources).to_have_text(["5 0 R · Decoded [0, 44) → file [144, 188)"])
+
+        # The same name, object IDs and bytes must not reuse the opt-in or its result.
+        self.page.set_input_files("#upload", {"name": "custom.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(option).not_to_be_checked()
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        expect(self.get("#filesize")).not_to_contain_text("generation 255")
+        expect(self.get("#pageText")).to_be_hidden()
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#pageTextStatus")).to_be_empty()
+        expect(links).to_have_count(0)
+        expect(sources).to_have_count(0)
+        self.open_for_inspection((ROOT / "fixtures/synthetic/mapped.pdf").read_bytes())
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        expect(links).to_have_text(["ToUnicode · Decoded [15, 19) → scalars [0, 2)"])
+        expect(self.get("#error")).to_be_hidden()
+
     def test_compact_object_zero_is_explicit_and_scoped_to_one_file(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')
@@ -921,19 +996,7 @@ class PlaygroundTests(unittest.TestCase):
 
     def test_tagged_page_text_links_replacements_and_covered_codes(self):
         self.page.click('[data-view="explore"]')
-        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
-        stream = next(c["stream"] for c in cases if c["id"] == "tagged-page-text").encode("ascii")
-        cmap = (b"begincmap 1 begincodespacerange <0000><00ff> endcodespacerange "
-                b"1 beginbfchar <0021><0041> endbfchar endcmap")
-
-        def payload(data):
-            return b"<</Length %d>>\nstream\n" % len(data) + data + b"\nendstream"
-
-        objects = [
-            b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count 1/Kids[3 0 R]>>",
-            b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
-            payload(stream), b"<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>", payload(cmap),
-        ]
+        stream, objects = tagged_page_objects()
         raw = classic_pdf(objects)
         self.open_for_inspection(raw)
         expect(self.get("#pageTextValue")).to_have_text("AfiA")
