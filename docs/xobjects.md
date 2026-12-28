@@ -27,8 +27,10 @@ bound the encoded payload and `stream.next` is just after `endstream`.
 All ranges are absolute and half-open. There is no caller cursor. The
 [indexed loader](../src/loader.blood) checks the wrapper, resolves `/Length`
 and checks the marker at the declared end. No payload bytes are copied or
-decoded. `filter` identifies an absent filter or a single supported filter
-name, optionally in a singleton array. It makes no claim about parameters,
+decoded. An absent filter or empty array gives `Filter.None` (§7.3.8.2, Table 5).
+A single filter name may appear alone or in a singleton array. A chain of
+names is unsupported. Non-name elements are malformed. The descriptor
+makes no claim about parameters,
 payload validity or decoder availability.
 
 [Dictionary checks](../src/xobject_metadata.blood) require a name `/Subtype`
@@ -36,8 +38,10 @@ and accept `/Type` only as `/XObject` when present.
 
 - **Image** (§8.9.5, Table 89) returns positive integer width and height,
   component depth (1, 2, 4, 8 or 16) and a device space or an ICCBased
-  profile reference. An image mask returns Stencil, defaults to one bit
-  and excludes `/Mask` and `/ColorSpace`. Fax and JBIG2 require one bit,
+  profile reference. Device spaces accept either the family name or a
+  singleton array (§8.6.3). An image mask returns Stencil, defaults to one bit
+  and excludes `/Mask` and `/ColorSpace`. Both entries respect indirect nulls
+  and the shared lookup limit. Fax and JBIG2 require one bit,
   DCT and RunLength eight. Dimensions never size an allocation. Profile
   references, optional decoding parameters and pixel data remain unexamined.
 - **Form** (§8.10, Table 95) requires a four-number bounding box. Preserve

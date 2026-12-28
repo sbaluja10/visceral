@@ -197,3 +197,75 @@ test "bounded follow charges unsuccessful calls and length aliases" {
     assert left == 0
     assert (try visceral.resolver.follow_bounded(s.file, s.index, id, .{}, mut left)) is .Err(.HopLimit)
 }
+
+// ISO 32000-1 §8.6.3. A bare family name abbreviates a parameterless array.
+test "named XObject device colour space arrays" {
+    let fields = "/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace"
+    for name in ["DeviceGray", "DeviceRGB", "DeviceCMYK"] {
+        let direct = inspect("$fields/$name")?
+        let array = try inspect("$fields[/$name]")
+        let .Ok(d) = array else { assert false; return }
+        std.test.assert_eq("one-element colour space", d.kind, direct.kind)
+        assert (try inspect("$fields[/$name 0]")) is .Err(.Malformed)
+    }
+    let s = Sample {}
+    s.add(1, 0, "<</Type/Page/Resources<</XObject<</I 2 0 R>>>>>>")
+    s.add(2, 0, "<<$fields 3 0 R/Length 1>>stream\nx\nendstream")
+    s.add(3, 0, "[4 0 R]")
+    s.add(4, 0, "/DeviceGr#61y")
+    let scope = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 1 }, value: .Inline }
+    let d = resolve(s.file, s.index, scope, b"I", .{ lookups: 4 })?
+    assert d.kind == .Image(.{ width: 1, height: 1, bits: 8, color: .DeviceGray })
+    assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 3 })) is .Err(.LookupLimit)
+}
+
+test "named XObject null stencil Mask references" {
+    let s = Sample {}
+    s.add(1, 0, "<</Type/Page/Resources<</XObject<</I 2 0 R>>>>>>")
+    s.add(2, 0, "<</Subtype/Image/Width 1/Height 1/ImageMask true/Mask 3 0 R/Length 1>>stream\nx\nendstream")
+    let scope = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 1 }, value: .Inline }
+    let expected = Kind.Image(.{ width: 1, height: 1, bits: 1, color: .Stencil })
+    for state in ["undefined", "stale", "free", "null"] {
+        if state == "stale" { s.add(3, 1, "[0 1]") }
+        if state == "free" { s.index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .Free }) }
+        if state == "null" { s.add(3, 0, "null") }
+        let result = try resolve(s.file, s.index, scope, b"I", .{ lookups: 3 })
+        let .Ok(d) = result else { assert false; return }
+        std.test.assert_eq("null Mask", d.kind, expected)
+        assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 2 })) is .Err(.LookupLimit)
+    }
+    s.add(3, 0, "[0 1]")
+    assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Malformed)
+}
+
+test "named XObject empty filter arrays" {
+    let form = "/Subtype/Form/BBox[0 0 1 1]"
+    let image = "/Subtype/Image/Width 1/Height 1/ImageMask true"
+    for keys in [form, image] {
+        let result = try inspect("$keys/Filter[]")
+        let .Ok(d) = result else { assert false; return }
+        assert d.filter == .None && d.kind == inspect(keys)?.kind
+    }
+}
+
+test "named XObject malformed filter chains" {
+    let form = "/Subtype/Form/BBox[0 0 1 1]"
+    for chain in ["[1 2]", "[/ASCII85Decode true]", "[/FlateDecode null]", "[[/FlateDecode]]"] {
+        assert (try inspect("$form/Filter$chain")) is .Err(.Malformed)
+    }
+}
+
+test "bounded follow detects repeated second and later identities before spending another lookup" {
+    let s = Sample {}
+    s.add(1, 0, "2 0 R")
+    s.add(2, 0, "3 0 R")
+    s.add(3, 0, "4 0 R")
+    let id = visceral.resolver.Reference { object: 1, generation: 0 }
+    for target_id in [1u64, 2, 3, 4] {
+        s.add(4, 0, "$target_id 0 R")
+        let remaining = 5u64
+        let result = try visceral.resolver.follow_bounded(s.file, s.index, id, .{ hops: 4 }, mut remaining)
+        assert result is .Err(.Cycle)
+        assert remaining == 1
+    }
+}

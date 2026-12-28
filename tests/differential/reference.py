@@ -431,6 +431,19 @@ class ReferenceTests(unittest.TestCase):
         # pypdf keeps historical generations. Visceral exposes only current rows.
         self.assertEqual(reader.xref[0][6], 624)
 
+    def test_xobject_empty_filters_and_device_spaces(self):
+        reader = PdfReader(PDFS / "xobjects.pdf", strict=True)
+        for family in (b"DeviceGray", b"DeviceRGB", b"DeviceCMYK"):
+            for space in (b"/" + family, b"[/" + family + b"]"):
+                image = b"/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace" + space
+                raw = b"<<" + image + b"/Filter[]/Length 1>>stream\nx\nendstream"
+                obj = read_object(BytesIO(raw), reader)
+                value = obj["/ColorSpace"]
+                self.assertEqual(value[0] if isinstance(value, list) else value, "/" + family.decode())
+                self.assertEqual(obj.get_data(), b"x")
+        form = b"<</Subtype/Form/BBox[0 0 1 1]/Filter[]/Length 3>>stream\nq Q\nendstream"
+        self.assertEqual(read_object(BytesIO(form), reader).get_data(), b"q Q")
+
     def check_xobjects(self, pdf):
         reader = PdfReader(BytesIO(pdf), strict=True)
         self.assertEqual(len(reader.pages), 3)
