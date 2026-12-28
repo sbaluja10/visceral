@@ -1,0 +1,45 @@
+{
+  "revision": "8b6b52ffc749c71eac00650697826dc17c97b02a",
+  "documents": {
+    "total": 11597,
+    "nonempty": 863,
+    "blank": 344,
+    "failed": 10390,
+    "unopened": 1006,
+    "completed_pages": 23555,
+    "mupdf_compact": 827,
+    "pdfium_compact": 502,
+    "mupdf_lines": 142,
+    "both_compact": 502,
+    "pdfium_lines": 29,
+    "both_lines": 29,
+    "pdfium_raw": 8
+  },
+  "pages": {
+    "total": 116272,
+    "nonempty": 22785,
+    "blank": 770,
+    "failed": 92717,
+    "unopened": 24197,
+    "mupdf_compact": 21798,
+    "pdfium_compact": 14914,
+    "both_compact": 14908,
+    "mupdf_lines": 783,
+    "pdfium_lines": 552,
+    "pdfium_raw": 41,
+    "both_lines": 552
+  },
+  "first_errors": {
+    "extract": 8215,
+    "open": 1006,
+    "decode": 644,
+    "mapping": 525
+  },
+  "membership": "c04597ca8b8fd077251a748e57cdf5fabf36ce4e70571cf97c57ca293d0b4130",
+  "references": {
+    "PyMuPDF": "1.26.7",
+    "pypdfium2": "5.16.1"
+  },
+  "invoice_controls": 1000,
+  "run": 52298378009
+}
