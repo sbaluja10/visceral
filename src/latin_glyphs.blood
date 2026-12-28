@@ -1,6 +1,6 @@
 namespace visceral.page_text
 
-// ISO 32000-1 D.2 and §9.10.2. Exact Adobe glyph names only. Every
+// ISO 32000-1 D.2 and §9.10.2. Exact glyph names only. Every
 // supported name is ASCII. Resolve it once at binding, never per show.
 priv fn glyph_scalar(g: [u8]) -> Option<u32> {
     if g.len() == 1 {
@@ -51,6 +51,32 @@ priv fn glyph_scalar(g: [u8]) -> Option<u32> {
         "quotedblbase" => 0x201e, "dagger" => 0x2020, "daggerdbl" => 0x2021, "bullet" => 0x2022,
         "ellipsis" => 0x2026, "perthousand" => 0x2030, "guilsinglleft" => 0x2039,
         "guilsinglright" => 0x203a, "fraction" => 0x2044, "Euro" => 0x20ac, "trademark" => 0x2122,
+        // Exact Greek names. Adobe Delta and Omega denote compatibility
+        // characters, distinct from Deltagreek and Omegagreek.
+        "Alpha" => 0x391, "Beta" => 0x392, "Gamma" => 0x393, "Deltagreek" => 0x394,
+        "Epsilon" => 0x395, "Zeta" => 0x396, "Eta" => 0x397, "Theta" => 0x398,
+        "Iota" => 0x399, "Kappa" => 0x39a, "Lambda" => 0x39b, "Mu" => 0x39c,
+        "Nu" => 0x39d, "Xi" => 0x39e, "Omicron" => 0x39f, "Pi" => 0x3a0,
+        "Rho" => 0x3a1, "Sigma" => 0x3a3, "Tau" => 0x3a4, "Upsilon" => 0x3a5,
+        "Phi" => 0x3a6, "Chi" => 0x3a7, "Psi" => 0x3a8, "Omegagreek" => 0x3a9,
+        "alpha" => 0x3b1, "beta" => 0x3b2, "gamma" => 0x3b3, "delta" => 0x3b4,
+        "epsilon" => 0x3b5, "zeta" => 0x3b6, "eta" => 0x3b7, "theta" => 0x3b8,
+        "iota" => 0x3b9, "kappa" => 0x3ba, "lambda" => 0x3bb, "mugreek" => 0x3bc,
+        "nu" => 0x3bd, "xi" => 0x3be, "omicron" => 0x3bf, "pi" => 0x3c0,
+        "rho" => 0x3c1, "sigma1" => 0x3c2, "sigma" => 0x3c3, "tau" => 0x3c4,
+        "upsilon" => 0x3c5, "phi" => 0x3c6, "chi" => 0x3c7, "psi" => 0x3c8, "omega" => 0x3c9,
+        "theta1" => 0x3d1, "phi1" => 0x3d5, "omega1" => 0x3d6,
+        "Omega" => 0x2126, "Delta" => 0x2206,
+        "arrowleft" => 0x2190, "arrowup" => 0x2191, "arrowright" => 0x2192,
+        "arrowdown" => 0x2193, "arrowboth" => 0x2194, "partialdiff" => 0x2202,
+        "emptyset" => 0x2205, "gradient" => 0x2207, "element" => 0x2208, "notelement" => 0x2209,
+        "product" => 0x220f, "summation" => 0x2211, "asteriskmath" => 0x2217,
+        "radical" => 0x221a, "infinity" => 0x221e, "intersection" => 0x2229, "union" => 0x222a,
+        "integral" => 0x222b, "approxequal" => 0x2248, "notequal" => 0x2260, "equivalence" => 0x2261,
+        "lessequal" => 0x2264, "greaterequal" => 0x2265,
+        "angleleft" => 0x2329, "angleright" => 0x232a,
+        // TeX mathematical brackets, not Adobe angleleft and angleright.
+        "angbracketleft" => 0x27e8, "angbracketright" => 0x27e9,
         "minus" => 0x2212,
         "ff" => 0xfb00, "fi" => 0xfb01, "fl" => 0xfb02, "ffi" => 0xfb03, "ffl" => 0xfb04,
         _ => return .None,

@@ -250,7 +250,8 @@ character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 [Type 1 Differences](../docs/page-text.md#type-1-differences) links distinguish
 an explicit glyph override from a byte inherited from StandardEncoding,
-WinAnsi or MacRoman. An unsupported override shows **Unmapped**. An untouched
+WinAnsi or MacRoman. Greek and math overrides such as `/epsilon` and
+`/asteriskmath` link ε and ∗ to their original string token. An unsupported override shows **Unmapped**. An untouched
 code without a known base shows **Missing map**. Both count as omitted.
 Form XObjects run in invocation order. Each **Form** source links the decoded
 bytes of that call to its encoded stream, including repeated calls. The token

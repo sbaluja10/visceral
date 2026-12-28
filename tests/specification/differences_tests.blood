@@ -217,3 +217,47 @@ test "Type 1 Differences preserve tagged replacements and original reversed code
     assert out.replacements[0].records == .{ start: 2, end: 4 }
     assert out.text.records[2].outcome == .Covered && out.text.records[3].outcome == .Covered
 }
+
+// ISO 32000-1 §§9.6.6, 9.10.2. TeX and Adobe bracket names are distinct.
+test "Type 1 math glyphs preserve bracket pairs and unknown slots" {
+    let fields = "Encoding<</Differences[65/asteriskmath/angbracketleft/epsilon/angbracketright/angleleft/angleright/epsilon.alt]>>"
+    let content = b"BT /F 9 Tf (ABCDEFG) Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, "null", content), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 26
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("math glyph scalars", out.text.scalars, [0x2217, 0x27e8, 0x03b5, 0x27e9, 0x2329, 0x232a])
+        assert out.codes == [65, 66, 67, 68, 69, 70, 71] && out.text.records.len() == 7
+        for i in 0u64..7 {
+            let r = out.text.records[i]
+            assert r.piece.source == .{ start: 11, end: 20 }
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.outcome == (if i == 6 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+        }
+    }
+}
+
+// Every additional name through one consecutive run, including the final slot.
+test "Type 1 math glyphs cover the full named repertoire" {
+    let capitals = "/Alpha/Beta/Gamma/Deltagreek/Epsilon/Zeta/Eta/Theta/Iota/Kappa/Lambda/Mu/Nu/Xi/Omicron/Pi/Rho/Sigma/Tau/Upsilon/Phi/Chi/Psi/Omegagreek"
+    let lower = "/alpha/beta/gamma/delta/epsilon/zeta/eta/theta/iota/kappa/lambda/mugreek/nu/xi/omicron/pi/rho/sigma1/sigma/tau/upsilon/phi/chi/psi/omega"
+    let variants = "/theta1/phi1/omega1/Omega/Delta"
+    let arrows = "/arrowleft/arrowup/arrowright/arrowdown/arrowboth"
+    let symbols = "/partialdiff/emptyset/gradient/element/notelement/product/summation/asteriskmath/radical/infinity/intersection/union/integral"
+    let relations = "/approxequal/notequal/equivalence/lessequal/greaterequal/angleleft/angleright/angbracketleft/angbracketright"
+    let names = "[175$capitals$lower$variants$arrows$symbols$relations]"
+    let content = std.bytes.of_str("BT/F 9 Tf(")
+    for c in 175u64..256 { content.push(c.to_u8()) }
+    content.push_bytes(b")Tj ET")
+    let file = visceral.page_text_cases.metadata("Encoding<</Differences 6 0 R>>", names, content)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    let expected: Vec<u32> = []
+    for ch in "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρςστυφχψωϑϕϖΩ∆←↑→↓↔∂∅∇∈∉∏∑∗√∞∩∪∫≈≠≡≤≥〈〉⟨⟩".chars() {
+        let scalar: u32 = ch; expected.push(scalar)
+    }
+    assert expected.len() == 81 && out.text.scalars == expected
+}

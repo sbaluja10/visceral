@@ -991,6 +991,18 @@ The [ISO table check](../tests/specification/iso_tables.py) reads the published 
 
 The [Flate check](../tests/fuzz/exhaustive.py) runs the bounded stream reader and compares 52 positions × 256 replacement values × 65 output budgets against Python zlib. This includes replacements equal to the original byte. For valid streams it checks all output bytes and the exact budget error. For damaged streams a decoder may reach the limit before finding the damage. Such an input must still be rejected. This finite check complements the randomized VM test.
 
+### Type 1 math names
+
+Under §§9.6.6 and 9.10.2 the original, redistributable test stream
+`BT /F 9 Tf (ABCDEFG) Tj ET` ends at byte 26. The seven bytes at the string
+token [11,20) use a Differences run starting at 65. Both page readers return
+`∗⟨ε⟩〈〉` with a final unmapped record for `epsilon.alt`. The
+[reference test](../tests/differential/reference.py) checks the six named
+values against pypdf. The existing model covers override precedence and
+unknown names. The additional table is stateless, so a [separate exhaustive
+check](../tests/specification/differences_tests.blood) passes all 81 new names
+through the parser at codes 175–255 and compares against literal Unicode text.
+
 ## Adding a concrete case
 
 For each new fixture, document its origin and redistribution rights. For a parser change, follow the [feature development workflow](feature-development.md).

@@ -146,8 +146,12 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   limits, including object nodes, bytes and reference hops.
 - An assigned slot overrides any base, even for embedded or symbolic fonts.
   The [name lookup](../src/latin_glyphs.blood) uses exact case-sensitive
-  Adobe Glyph List values for the 229 names in Annex D.2 plus `ff`, `ffi` and
-  `ffl`. For example `/fi` and `/fl` yield U+FB01 and U+FB02. An unsupported
+  names from Annex D.2, `ff`, `ffi`, `ffl` and a [tested set of Greek and
+  math names](../tests/specification/differences_tests.blood). Adobe Glyph List
+  names keep their individual scalar values. For example `/Delta` means U+2206
+  and `/Deltagreek` means U+0394. As a TeX extension, `/angbracketleft` and
+  `/angbracketright` map to U+27E8 and U+27E9. The Adobe names `/angleleft`
+  and `/angleright` keep U+2329 and U+232A. An unsupported
   name, including `.notdef`, a suffixed name or a generated `uni` name, gives
   `Unmapped` with no scalar. There is no retry against the base.
 - For untouched slots, an established Latin font can use explicit
