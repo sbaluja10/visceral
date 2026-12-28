@@ -58,7 +58,7 @@ impl visceral.extraction.FontMap for Fonts {
     }
 }
 
-priv struct Object { id: visceral.resolver.Reference, tree: visceral.resolver.Loaded, at: u64 = 0 }
+priv struct Object { id: visceral.resolver.Reference, tree: visceral.resolver.Loaded }
 
 priv fn fetch<I: visceral.resolver.Index>(file: [u8], index: I, id: visceral.resolver.Reference,
         limits: Limits) -> Object fails { Error } {
@@ -70,8 +70,8 @@ priv fn fetch<I: visceral.resolver.Index>(file: [u8], index: I, id: visceral.res
     }
 }
 
-priv fn Object.entry(obj: Object, key: [u8]) -> Option<u64> {
-    visceral.objects.lookup(obj.tree.nodes, obj.tree.bytes, obj.at, key)
+priv fn Object.entry(obj: Object, key: [u8], at: u64 = 0) -> Option<u64> {
+    visceral.objects.lookup(obj.tree.nodes, obj.tree.bytes, at, key)
 }
 
 priv fn reference(value: visceral.objects.Value) -> visceral.resolver.Reference fails { Error } {
@@ -79,8 +79,8 @@ priv fn reference(value: visceral.objects.Value) -> visceral.resolver.Reference 
     .{ object: object.to_u64(), generation: generation.to_u64() }
 }
 
-priv fn dictionary(obj: Object) fails { Error } {
-    if obj.tree.stream.is_some() || obj.tree.nodes[obj.at].value != .Dictionary { fail .Malformed }
+priv fn dictionary(obj: Object, at: u64 = 0) fails { Error } {
+    if obj.tree.stream.is_some() || obj.tree.nodes[at].value != .Dictionary { fail .Malformed }
 }
 
 @derive(Copy, Eq)
@@ -96,9 +96,9 @@ priv fn classify(tree: visceral.resolver.Loaded, at: u64) -> Name fails { Error 
     .Other
 }
 
-priv fn field_name<I: visceral.resolver.Index>(file: [u8], index: I, font: Object,
+priv fn field_name<I: visceral.resolver.Index>(file: [u8], index: I, font: Object, root: u64,
         limits: Limits, key: [u8]) -> Name fails { Error } {
-    let .Some(at) = font.entry(key) else { fail .Malformed }
+    let .Some(at) = font.entry(key, root) else { fail .Malformed }
     let value = font.tree.nodes[at].value
     if value is .Reference { .. } {
         let obj = fetch(file, index, reference(value)?, limits)?
@@ -127,45 +127,80 @@ priv fn read_map(file: [u8], obj: Object, fonts: Fonts, composite: bool)
     move map
 }
 
-/// §§7.7.3, 7.8.3, 9.3.1 and 9.10.2–3. Supply page.resources and the
-/// decoded Tf name without a slash. Only commit a font after full validation.
-/// Complete code boundaries still come from the caller's font encoding.
-pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
-        resources: visceral.pages.Located<visceral.pages.Resource>, name: [u8], mut fonts: Fonts)
-        -> u64 fails { Error } {
+// Keep just the tree containing /Font. Its ancestor identity is still needed
+// to detect a font reference back to the original resource dictionary.
+priv struct Category {
+    root: visceral.resolver.Reference,
+    owner: Object,
+    at: u64,
+}
+
+// Direct dictionary values borrow their parent. Follow an indirect edge
+// with its own full loader budget and check both terminal ancestors.
+priv fn child<I: visceral.resolver.Index>(file: [u8], index: I, owner: Object, root: visceral.resolver.Reference,
+        at: u64, limits: Limits) -> Option<Object> fails { Error } {
+    let value = owner.tree.nodes[at].value
+    if !(value is .Reference { .. }) {
+        dictionary(owner, at)?
+        return .None
+    }
+    let next = fetch(file, index, reference(value)?, limits)?
+    if next.tree.nodes[0].value == .Null { fail .MissingFont }
+    if next.id == owner.id || next.id == root { fail .Load(.Cycle) }
+    dictionary(next)?
+    .Some(move next)
+}
+
+priv fn category<I: visceral.resolver.Index>(file: [u8], index: I,
+        resources: visceral.pages.Located<visceral.pages.Resource>, limits: Limits) -> Category fails { Error } {
     let owner = match resources.value { .Inline => resources.owner, .Dictionary(id) => id }
-    let obj = fetch(file, index, owner.reference(), fonts.limits)?
+    let obj = fetch(file, index, owner.reference(), limits)?
     dictionary(obj)?
+    let base = 0u64
     if resources.value == .Inline {
         let .Some(at) = obj.entry("Resources") else { fail .Malformed }
-        obj.at = at
-        dictionary(obj)?
+        dictionary(obj, at)?
+        base = at
     }
-    // At most two dictionary edges after /Resources. Check both ancestors
-    // across calls in addition to follow's own alias and /Length path.
+    let .Some(at) = obj.entry("Font", base) else { fail .MissingFont }
     let root = obj.id
-    for category in [true, false] {
-        let key: [u8] = if category { b"Font" } else { name }
-        let .Some(at) = obj.entry(key) else { fail .MissingFont }
-        let value = obj.tree.nodes[at].value
-        if value is .Reference { .. } {
-            let next = fetch(file, index, reference(value)?, fonts.limits)?
-            if next.tree.nodes[0].value == .Null { fail .MissingFont }
-            if next.id == obj.id || next.id == root { fail .Load(.Cycle) }
-            obj = move next
-        } else { obj.at = at }
-        dictionary(obj)?
+    if child(file, index, obj, root, at, limits)? is .Some(next) {
+        return .{ root, owner: move next, at: 0 }
     }
-    let identity = Identity { owner: obj.id, start: obj.tree.nodes[obj.at].source.start }
+    .{ root, owner: move obj, at }
+}
+
+priv struct Selection { id: u64, at: u64, indirect: Option<Object> }
+
+priv fn Selection.tree(selected: Selection, group: Category) -> view visceral.resolver.Loaded {
+    if selected.indirect is .Some(font) { return font.tree }
+    group.owner.tree
+}
+
+priv fn select<I: visceral.resolver.Index>(file: [u8], index: I, group: Category, name: [u8], mut fonts: Fonts)
+        -> Selection fails { Error } {
+    let .Some(at) = group.owner.entry(name, group.at) else { fail .MissingFont }
+    let indirect = child(file, index, group.owner, group.root, at, fonts.limits)?
+    if indirect is .Some(font) {
+        let id = register(file, index, font, 0, mut fonts)?
+        return .{ id, at: 0, indirect: move indirect }
+    }
+    let id = register(file, index, group.owner, at, mut fonts)?
+    .{ id, at, indirect: .None }
+}
+
+priv fn register<I: visceral.resolver.Index>(file: [u8], index: I, obj: Object, root: u64, mut fonts: Fonts)
+        -> u64 fails { Error } {
+    let identity = Identity { owner: obj.id, start: obj.tree.nodes[root].source.start }
     if fonts.ids.lookup(identity) is .Some(id) { return id }
     if fonts.entries.len() >= fonts.limits.fonts { fail .FontLimit }
-    if field_name(file, index, obj, fonts.limits, "Type")? != .Font { fail .Malformed }
-    let composite = match field_name(file, index, obj, fonts.limits, "Subtype")? {
+    if field_name(file, index, obj, root, fonts.limits, "Type")? != .Font { fail .Malformed }
+    let composite = match field_name(file, index, obj, root, fonts.limits, "Subtype")? {
         .Composite => true, .Simple => false, _ => fail .Unsupported,
     }
     let info = Info { identity, composite, to_unicode: .None }
     let map: Option<visceral.tounicode.CMap> = .None
-    if obj.entry("ToUnicode") is .Some(at) {
+    if obj.entry("ToUnicode", root) is .Some(at) {
         let target = reference(obj.tree.nodes[at].value)?
         let stream = fetch(file, index, target, fonts.limits)?
         if stream.tree.nodes[0].value != .Null {
@@ -179,4 +214,38 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
     let id = fonts.entries.len()
     fonts.ids.insert(identity, id)
     id
+}
+
+/// §§7.7.3, 7.8.3, 9.3.1 and 9.10.2–3. Supply page.resources and the
+/// decoded Tf name without a slash. Only commit a font after full validation.
+/// Complete code boundaries still come from the caller's font encoding.
+pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
+        resources: visceral.pages.Located<visceral.pages.Resource>, name: [u8], mut fonts: Fonts)
+        -> u64 fails { Error } {
+    let group = category(file, index, resources, fonts.limits)?
+    select(file, index, group, name, mut fonts)?.id
+}
+
+// This private bridge keeps the borrowed dictionary inside one page call.
+// The public provider can still be reused across unrelated page contexts.
+namespace visceral.page_text
+
+priv struct FontResources { group: Option<visceral.fonts.Category> = .None }
+
+priv fn select_font(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64, tagged: bool,
+        mut resources: FontResources, mut maps: Maps, mut fonts: Vec<Font>) -> u64 fails { Error } {
+    let file = reader.bytes()
+    let rows = reader.document().index
+    if resources.group.is_none() {
+        let group = try { visceral.fonts.category(file, rows, reader.pages()[index].resources, maps.embedded.limits)? }
+                    catch { e => fail .Font(at, e) }
+        resources.group = .Some(move group)
+    }
+    let .Some(group) = resources.group else { fail .Metadata(at) }
+    let selected = try { visceral.fonts.select(file, rows, group, name, mut maps.embedded)? }
+                   catch { e => fail .Font(at, e) }
+    if selected.id > fonts.len() {
+        bind_font(reader, selected.tree(group), selected.at, selected.id, at, tagged, mut maps, mut fonts)?
+    }
+    selected.id
 }
