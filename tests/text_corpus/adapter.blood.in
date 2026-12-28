@@ -30,7 +30,9 @@ priv fn decoding(error: visceral.reader.Error) -> str {
 priv fn instruction(error: visceral.instructions.Error) -> str {
     match error {
         .Unsupported => "unsupported_operator",
+// @if paths
         .PathScope => "path_scope",
+// @end
         .MissingFont => "font_selection",
         _ => "instruction",
     }
@@ -50,17 +52,21 @@ priv fn extraction(error: visceral.page_text.Error) -> str {
         .Encoding(_, _) => "font_encoding",
         .Composite(_) => "composite_font",
         .Runs(_) => "text_runs",
+// @if marked
         .ActualText(_, _) => "actual_text",
         .Marked(e) => match e.reason {
             .Operator(err) => instruction(err),
             .Syntax(_) => "content_syntax",
             _ => "marked_content",
         },
+// @end
         .Content(.Operator(_, err)) => instruction(err),
         .Content(.Syntax(_)) => "content_syntax",
         .Content(_) => "instruction",
+// @if forms
         .XObject(_, _) => "xobject",
         .Form(_, _) | .Cycle(_, _) | .DepthLimit(_) | .InvocationLimit(_) => "form",
+// @end
         .Extraction(_) => "text_output",
     }
 }

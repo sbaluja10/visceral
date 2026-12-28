@@ -12,7 +12,7 @@ from unittest.mock import patch
 from . import diagnostics, inputs
 from .__main__ import make_report, summary
 from .controls import cases, controls
-from .runner import FAILURES, agreements, compare, compare_file, counts, describe, worker
+from .runner import FAILURES, adapter_source, agreements, compare, compare_file, counts, describe, worker
 
 
 class TextGate(unittest.TestCase):
@@ -99,6 +99,23 @@ class TextGate(unittest.TestCase):
             self.assertEqual(worker("worker", b"")["status"], "crash")
         for failure in ("crash", "timeout", "protocol_error"):
             self.assertIn(compare(self.blocked, dict(status=failure), self.refs), FAILURES)
+
+    def test_worker_compares_pre_tagged_and_pre_form_readers(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "src").mkdir()
+            for paths, marked, forms in ((False, False, False), (True, False, False),
+                                         (True, True, False), (True, True, True)):
+                (source / "src/instructions.blood").write_text("PathScope" if paths else "")
+                (source / "src/page_text.blood").write_text("Marked(" * marked + "XObject(" * forms)
+                code = adapter_source(source, tagged=marked)
+                self.assertNotIn("@", code)
+                self.assertIn('.Unsupported => "unsupported_operator"', code)
+                self.assertEqual(".PathScope" in code, paths)
+                for match in (".Marked(", ".ActualText(", "extract_tagged("):
+                    self.assertEqual(match in code, marked)
+                for match in (".XObject(", ".Form(", ".Cycle(", ".DepthLimit(", ".InvocationLimit("):
+                    self.assertEqual(match in code, forms)
 
     def test_worker_reason_vocabulary(self):
         source = Path(__file__).with_name("adapter.blood.in").read_text()

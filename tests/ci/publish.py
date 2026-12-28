@@ -31,6 +31,8 @@ def validate(report, *, historical=False):
     if historical and "failures" not in report:
         return
     details = report.get("failures", {})
+    if not isinstance(details, dict) or details.keys() != {"first", "pages", "partial"}:
+        raise ValueError("Invalid failure fields")
     for key, unit in (("first", "documents"), ("pages", "pages")):
         by_reason = details.get(key)
         if (not isinstance(by_reason, dict) or not by_reason.keys() <= diagnostics.STAGE.keys()
@@ -43,8 +45,10 @@ def validate(report, *, historical=False):
             raise ValueError("Inconsistent unopened totals")
         if key == "first" and {s: n for s, n in by_stage.items() if n} != report["first_errors"]:
             raise ValueError("Inconsistent failure stages")
-    partial = details.get("partial", {})
-    if (partial.keys() != diagnostics.empty()["partial"].keys()
+    if any(n > details["pages"].get(reason, 0) for reason, n in details["first"].items()):
+        raise ValueError("More first failures than failed pages for a reason")
+    partial = details["partial"]
+    if (not isinstance(partial, dict) or partial.keys() != diagnostics.empty()["partial"].keys()
             or any(type(v) is not int or v < 0 for v in partial.values())
             or not partial["one_failed_page"] <= partial["documents"] <= report["documents"]["failed"] - report["documents"]["unopened"]
             or not partial["after_error"] <= partial["nonempty_pages"] <= report["pages"]["nonempty"]

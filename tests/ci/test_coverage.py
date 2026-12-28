@@ -61,6 +61,8 @@ class Coverage(unittest.TestCase):
 
     def test_inconsistent_or_untrusted_diagnostics_cannot_publish(self):
         for field, bad in (("first", {"private data": 11586}), ("pages", {"font_metadata": 1}),
+                           ("extra", "private data"), ("partial", None),
+                           ("pages", {"font_metadata": 11585, "cmap_range": 104676}),
                            ("first", {"unmapped": 11586}), ("first", {"page_tree": 11586}),
                            ("partial", dict(documents=1, nonempty_pages=1, after_error=2, one_failed_page=0))):
             data = sample("a" * 40)

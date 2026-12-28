@@ -20,14 +20,26 @@ COMPLETE = {"nonempty", "blank"}
 FATAL = {"timeout", "crash", "protocol_error"}
 
 
+def adapter_source(source, *, tagged, input_limit=inputs.MAX_PDF):
+    """Match only error variants available in the revision being measured."""
+    code = (HERE / "adapter.blood.in").read_text()
+    page = (source / "src/page_text.blood").read_text()
+    instructions = (source / "src/instructions.blood").read_text()
+    for name, available in (("paths", "PathScope" in instructions),
+                            ("marked", "Marked(" in page), ("forms", "XObject(" in page)):
+        before, rest = code.split(f"// @if {name}\n")
+        section, after = rest.split("// @end\n", 1)
+        code = before + (section if available else "") + after
+    limits = ".{ document: .{ allow_compact_object_zero: true } }" if tagged else ".{}"
+    code = code.replace("@INPUT_LIMIT@", str(input_limit))
+    return code.replace("@LIMITS@", limits).replace("@EXTRACT@", "extract_tagged" if tagged else "extract")
+
+
 def build(source, directory, *, tagged, input_limit=inputs.MAX_PDF):
     shutil.copytree(source / "src", directory / "src")
     for name in ("package.blood", "package.lock"):
         shutil.copy(source / name, directory)
-    code = (HERE / "adapter.blood.in").read_text()
-    limits = ".{ document: .{ allow_compact_object_zero: true } }" if tagged else ".{}"
-    code = code.replace("@INPUT_LIMIT@", str(input_limit))
-    code = code.replace("@LIMITS@", limits).replace("@EXTRACT@", "extract_tagged" if tagged else "extract")
+    code = adapter_source(source, tagged=tagged, input_limit=input_limit)
     (directory / "adapter.blood").write_text(code)
     subprocess.run(["blood", "--frozen", "build", "visceral.text_corpus.main",
                     "--release", "-o", "worker"], cwd=directory, check=True,
