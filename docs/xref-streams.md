@@ -106,9 +106,9 @@ This original, redistributable reduction uses 18 decoded bytes and the dictionar
 | 01 00 00 00 10 00 | [6,12) | 1 | File byte 16, generation 0 |
 | 02 00 00 00 05 01 | [12,18) | 2 | Object stream 5, index 1 |
 
-Success consumes all 18 bytes. Discard the output on any error. The opt-in
-only covers decoded sections. It does not enable file loading, object stream
-resolution or playground support.
+Success consumes all 18 bytes. Discard the output on any error. For original file bytes use the
+[file reader option](file-reader.md#compact-object-zero) or the
+[offline inspector](../playground/README.md#inspect-bytes).
 
 ## Entries beyond the declared size
 

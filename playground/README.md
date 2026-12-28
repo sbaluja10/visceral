@@ -207,6 +207,16 @@ Blood, the page and its object identity. Select a stream range to visit its enco
 bytes in the original file. **Back to raw file** restores the previous raw position.
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
 
+The inspector starts each file in strict mode. To try the
+[compact greeting](../fixtures/synthetic/hello-compact.pdf), open it and choose
+**Inspect page 1**. Strict mode rejects it. Check **Allow compact object zero
+(PyMuPDF)** and choose **Inspect page 1** again. Blood accepts the
+[exact compact free head](../docs/xref-streams.md#compact-object-zero) and reports
+**Object 0 free, generation 255**. Select the stream link to see the greeting at
+file byte 144. The option applies to all pages of this file. Changing it cancels
+an active read, clears cached page data and returns to the original bytes.
+Uncheck it, replace the file or return to the sample to restore strict mode.
+
 **Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
 Blood applies inline `ActualText` once per span and reads explicitly encoded
 Identity-H fonts with embedded ToUnicode maps. **Text sources** links up to
@@ -322,6 +332,9 @@ They check the five §7.3.4.2 examples against the hand-written bytes and inspec
 arrays, signed decimals, ASCII85 data and dictionary references. The walkthrough checks cover ToUnicode
 lookups, cross-reference locations, checksum failures, compressed objects, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
 They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
+One session checks a tagged page with 64 stream occurrences, an opt-in compact file,
+strict rejection on re-upload and a fresh mapped page. A separate page fills all 16,384
+code slots before a final replacement.
 Faults change the stream budget, font name, instruction offsets and a reference class at startup.
 Other faults corrupt race results after warmup, including a byte beyond the visible preview. No test requires a particular winner.
 

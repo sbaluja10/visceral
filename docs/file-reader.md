@@ -46,6 +46,41 @@ one-to-one mapping between a decoded byte and a file byte. For example, in
 `[400,452)` decode to `BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET`
 at `[0,44)`, with `next = 462`. The uncompressed fixture uses `[379,423)`.
 
+## Compact object zero
+
+By default, `open` returns `Document(Malformed)` for the nonstandard
+[compact free head](xref-streams.md#compact-object-zero) found in some PyMuPDF files.
+To accept it for one file, set the option on the document limits.
+
+```blood
+let reader = visceral.reader.open(move file, .{
+    document: .{ allow_compact_object_zero: true },
+})?
+```
+
+The exception requires object 0, `/W [1 4 1]` and exactly `00 00 00 00 00 ff`.
+The index keeps generation 255 and marks the object free. Classic tables,
+other entries, revision checks and budgets use the same rules in both modes.
+Omit the option on the next open to return to strict handling.
+
+[hello-compact.pdf](../fixtures/synthetic/hello-compact.pdf) reuses the first
+437 bytes of the [packed greeting](../fixtures/synthetic/hello-packed.pdf).
+Its new synthetic suffix and the in-memory variants are original examples
+redistributable with Visceral. Object 7 has a dictionary ending at 496 and
+eight rows at [504, 552). Object zero occupies [504, 510). The
+[reader test](../tests/specification/compact_reader_tests.blood) and
+[pypdf reference](../tests/differential/reference.py) select page 3 via
+object stream 6. Stream 5 supplies the 44 greeting bytes at [144, 188).
+The decoded span is [0, 44) and `next` is 198.
+
+For an independent check, create 1, 2 and 12 pages with PyMuPDF 1.26.7,
+insert `Page N probe` at (72, 100) on each page and save with
+`use_objstms=1`, once each with `deflate=0` and `deflate=1`. The native
+reader and offline inspector rejected all six original files in strict mode.
+With the option enabled, all 30 pages matched pypdf 6.21.4's
+`get_contents().get_data()` and `extract_text()`. The generated files stay
+outside the fixture inventory.
+
 ## Local limits and errors
 
 - `Limits.document`, `object` and `tree` default to the component limits. They bound

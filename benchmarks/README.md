@@ -255,8 +255,14 @@ Dictionary parsing, decompression, revision merging and object lookup are exclud
 [`bench_compact_object_zero`](features/compact_object_zero.blood) times the
 [opt-in reader](../docs/xref-streams.md#compact-object-zero) on 18 decoded bytes
 with a pre-parsed dictionary and reused output. Each iteration checks the
-original generation, file offset and compressed location. The classic file
-reader does not exercise this API.
+original generation, file offset and compressed location.
+
+[`bench_compact_reader`](features/compact_object_zero.blood) opens a
+[388-byte synthetic PDF](../fixtures/synthetic/reader.blood) with the option
+enabled, checks free object zero and page 3, then decodes `q Q`. Each iteration
+counts the file once and includes the input copy. The native document harness
+retains its strict contract. The pypdf reference also reads the 590-byte
+[compact greeting](../fixtures/synthetic/hello-compact.pdf).
 
 [`bench_object_streams`](features/object_streams.blood) prepares a two-field
 array of an integer and a reference for each of 128 compressed objects.

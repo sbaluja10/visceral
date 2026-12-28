@@ -66,6 +66,13 @@ itself cannot serve as the catalog. `trailer_end` still points just after the
 dictionary. The loader checks `endstream`, `endobj` and the matching footer
 separately, including in every older revision.
 
+Object zero normally requires generation 65,535 (§7.5.4). To accept the
+[compact free head](xref-streams.md#compact-object-zero), pass
+`.{ allow_compact_object_zero: true }` to `document.load` or set the
+[nested option on open](file-reader.md#compact-object-zero). This selects
+`read_with_compact_object_zero` after bounded decoding in every stream revision.
+An invalid head returns `Malformed`. The loader never retries a failed strict read.
+
 Ordinary objects can precede or follow the stream (§7.5.8.1). For the latter,
 walk from the closing `endobj` to the footer in physical order. Each object must
 start at an indexed address and consume one complete wrapper. Use the
