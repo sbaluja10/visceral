@@ -1,0 +1,40 @@
+namespace visceral.fonts
+
+// A generated name can contain any nonzero byte, including PDF delimiters
+// or non-UTF8. Hold the key fixed while changing only the target generation.
+test "page fonts escaped names, generations and exact stream budgets" (seed: u64, mut t: std.Tape) {
+    let key = std.bytes.Bytes.new()
+    let name: Vec<u8> = []
+    for _ in 0u64..(1 + t.pick(12)) {
+        let byte = 1 + t.pick(255)
+        name.push(byte.to_u8())
+        key.push_byte('#')
+        key.push_hex(byte, 2, .Lower)
+    }
+    let generation = t.pick(65534)
+    let scalar = 0x400 + t.pick(256)
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <21><")
+    data.push_hex(scalar, 4, .Lower)
+    data.push_str("> endbfchar endcmap")
+    let encoded = key.to_str()?
+    let payload = data.to_str()?
+    let file = "1 0 obj <</Font <</$encoded 2 $generation R>>>> endobj\n"
+    let index = Map.new<u64, visceral.resolver.Entry>()
+    index.insert(1, .{ id: .{ object: 1, generation: 0 }, location: .InUse { offset: 0 } })
+    let location = visceral.resolver.Location.InUse { offset: file.len() }
+    index.insert(2, .{ id: .{ object: 2, generation }, location })
+    file.push("2 $generation obj <</Type/Font/Subtype/Type1/ToUnicode 3 0 R>> endobj\n")
+    index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: file.len() } })
+    file.push("3 0 obj <</Length ${payload.len()}>>stream\n$payload\nendstream endobj")
+    let r = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 5 }, value: .Dictionary(.{ number: 1 }) }
+    let exact = Fonts.new(.{ encoded: payload.len(), total_decoded: payload.len() })
+    let id = resolve(file, index, r, name, mut exact)?
+    let .Mapped(hit) = visceral.extraction.FontMap.lookup(exact, id, "!") else { assert false; return }
+    assert hit == [scalar.to_u32()]
+    let short = Fonts.new(.{ total_decoded: payload.len() - 1 })
+    assert (try resolve(file, index, r, name, mut short)) == .Err(.Filter(.OutputLimit))
+    index.insert(2, .{ id: .{ object: 2, generation: generation + 1 }, location })
+    let fresh = Fonts {}
+    assert (try resolve(file, index, r, name, mut fresh)) == .Err(.Undefined(.Stale))
+}

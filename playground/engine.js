@@ -115,6 +115,89 @@ function readStream(file, offset, flate, budget) {
   } finally { api.blood_free(p, size); }
 }
 
+// Called only in a disposable worker. The page inspector never loads pdf-lib.
+// The bridge returns Unicode scalars, never a byte string for JS to decode.
+// Records from one string share a source range. Group adjacent like outcomes.
+function inspectedText(words, length) {
+  const [status, count, records] = words;
+  if (status) {
+    const message = [
+      "", "Unsupported or malformed page instructions.", "Composite fonts are unsupported.",
+      "Unsupported or unverified font encoding.", "Missing font resource.",
+      "Page exceeds a text extraction limit.", "Couldn’t load this font or its ToUnicode map.",
+      "Couldn’t assemble or map the text.",
+    ][status];
+    if (!message) throw Error("Invalid page text status.");
+    return { message };
+  }
+  if (count > 32768 || records > 16384) throw Error("Invalid page text size.");
+  const scalars = words.subarray(3, 3 + count);
+  for (const value of scalars) {
+    if (value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) throw Error("Invalid Unicode scalar.");
+  }
+  const labels = ["", "ToUnicode", "WinAnsi", "Missing map", "Outside codespace", "Unmapped", "Adjustment", "Empty string"];
+  const links = [];
+  let missed = 0, cursor = 0, groups = 0, last;
+  for (let i = 0, at = 3 + count; i < records; i++, at += 4) {
+    const [start, end, next, outcome] = words.subarray(at, at + 4);
+    const label = labels[outcome];
+    if (!label || start >= end || end > length || next < cursor || next > count || (outcome > 2 && next !== cursor))
+      throw Error("Invalid page text range.");
+    if (outcome >= 3 && outcome <= 5) missed++;
+    if (last && last.start === start && last.end === end && last.label === label) last.to = next;
+    else {
+      last = { start, end, label, from: cursor, to: next };
+      groups++;
+      if (groups <= 128) links.push(last);
+    }
+    cursor = next;
+  }
+  if (cursor !== count) throw Error("Incomplete page text.");
+  let value = "";
+  for (let i = 0; i < count; i += 4096) value += String.fromCodePoint(...scalars.subarray(i, i + 4096));
+  return { value, count, missed, links, groups };
+}
+
+function inspectPageBytes(raw, index) {
+  const header = 5 + 6 * 64, words = header + 3 + 32768 + 4 * 16384, capacity = 1024 * 1024;
+  const size = words * 4 + capacity + raw.length;
+  const p = api.blood_alloc(size, 16) >>> 0;
+  if (!p) throw Error("Cannot allocate the page reader.");
+  try {
+    const output = p + words * 4, input = output + capacity;
+    new Uint8Array(api.memory.buffer, input, raw.length).set(raw);
+    const status = api.inspect_page(input, raw.length, index, p, words, output, capacity);
+    // Opening and decoding can grow memory. Read both views afterwards.
+    const info = new Uint32Array(api.memory.buffer, p, words);
+    const [count, object, generation, length, parts] = info;
+    if (count > 4096) throw Error("Invalid page count.");
+    if (status) {
+      const note = [
+        "", "Unsupported or malformed classic PDF, or a document limit was reached.",
+        "Encrypted files are unsupported.", "Cross-reference streams and hybrid files are unsupported.",
+        "Page unavailable.", "External streams are unsupported.",
+        "Decoding exceeds 1 MiB.", "Page exceeds 64 streams or 8 MiB of encoded data.",
+        "Unsupported or malformed stream or filter.",
+      ][status];
+      return { count, note: note || "Cannot read the page." };
+    }
+    if (index >= count || !object || length > capacity || parts > 64) throw Error("Invalid page metadata.");
+    const sources = [];
+    let cursor = 0;
+    for (let i = 0; i < parts; i++) {
+      const [id, gen, from, to, start, end] = info.subarray(5 + 6 * i, 11 + 6 * i);
+      if (!id || from > to || to > raw.length || start !== cursor || start > end || end > length)
+        throw Error("Invalid stream range.");
+      sources.push({ id, gen, from, to, start, end });
+      cursor = end;
+    }
+    if (cursor !== length) throw Error("Incomplete stream ranges.");
+    const bytes = new Uint8Array(api.memory.buffer, output, length).slice();
+    const text = inspectedText(info.subarray(header), length);
+    return { count, object, generation, sources, bytes, text, preview: tokenPreview(bytes) };
+  } finally { api.blood_free(p, size); }
+}
+
 function tokenPreview(bytes) {
   const capacity = 2 + 3 * 128;
   const size = 4 * capacity + bytes.length;
@@ -237,16 +320,16 @@ function objectTree(bytes) {
   }
 }
 
-// Fixed lesson ABI. Five rows of six u32s followed by the decoded input.
+// Fixed lesson ABI. Five rows of seven u32s followed by the content stream.
 // Build a fresh view after extraction because allocating can grow memory.
-function extractSample(codes) {
-  const size = 120 + codes.length;
+function extractSample(stream) {
+  const size = 140 + stream.length;
   const p = api.blood_alloc(size, 16) >>> 0;
   if (!p) throw new Error("Couldn't allocate the extraction sample.");
   try {
-    new Uint8Array(api.memory.buffer, p + 120, codes.length).set(codes);
-    if (api.extract_sample(p + 120, codes.length, p, 30) !== 5) throw new Error("Incomplete extraction.");
-    return new Uint32Array(api.memory.buffer, p, 30).slice();
+    new Uint8Array(api.memory.buffer, p + 140, stream.length).set(stream);
+    if (api.extract_sample(p + 140, stream.length, p, 35) !== 5) throw new Error("Incomplete extraction.");
+    return new Uint32Array(api.memory.buffer, p, 35).slice();
   } finally {
     api.blood_free(p, size);
   }
@@ -307,7 +390,11 @@ self.onmessage = async ({ data }) => {
       const escaped = readName(data.escapedFont, 0);
       checkEqual(font.value, escaped.value);
       self.postMessage({ action, marks, offsets, classes: read(flate.decoded),
-        plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.codes) });
+        plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.fontStream) });
+    } else if (action === "inspect") {
+      load(data.wasm);
+      const page = inspectPageBytes(data.raw, data.index);
+      self.postMessage(page, page.bytes ? [page.bytes.buffer, page.preview.spans.buffer] : []);
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });
     } else if (action === "hexString") {

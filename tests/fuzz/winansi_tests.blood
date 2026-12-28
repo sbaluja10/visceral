@@ -1,0 +1,21 @@
+namespace visceral.winansi
+
+test "WinAnsi font identity, code width and byte domain" (seed: u64, mut tape: std.Tape) {
+    let id = tape.pick(1024)
+    let subtype = if tape.pick(2) == 0 { "Type1" } else { "TrueType" }
+    let map = bind(id, subtype, "WinAnsiEncoding", .{ nonsymbolic: true, differences: false }, .None)?
+    let code: Vec<u8> = []
+    for _ in 0u64..tape.pick(7) { code.push(tape.pick(256).to_u8()) }
+    assert visceral.extraction.FontMap.lookup(map, id + 1, code) is .MissingMap
+    let answer = visceral.extraction.FontMap.lookup(map, id, code)
+    if code.len() != 1 {
+        assert answer is .OutsideCodespace
+    } else if code[0] < 32 {
+        assert answer is .Unmapped
+    } else {
+        let .Mapped(values) = answer else { assert false; return }
+        assert values.len() == 1
+        if code[0] < 127 || code[0] >= 160 { assert values[0] == code[0].to_u32() }
+        else { assert values[0] > 255 && values[0] < 0xd800 }
+    }
+}

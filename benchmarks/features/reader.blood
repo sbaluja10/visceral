@@ -1,0 +1,21 @@
+namespace visceral.benchmarks
+
+// Open a fresh classic file, enumerate both pages and decode a mixed array.
+pub fn bench_file_reader(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.reader_cases.build("4 0 R 3 0 R", "[5 0 R 6 0 R]",
+        visceral.samples.compressed_hello(), b"\n", "/Filter/FlateDecode")
+    let expected = visceral.samples.hello()
+    b.set_bytes_per_iter(file.bytes.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.bytes.clone(), .{}) else { assert false; return 0 }
+        let pages = reader.pages()
+        assert pages.len() == 2 && pages[0].id.number == 4 && pages[1].id.number == 3
+        let .Ok(page) = try reader.contents(1u64.black_box(), .{}) else { assert false; return 0 }
+        assert page.bytes.len() == 45 && std.bytes.eq(page.bytes[..44], expected) && page.bytes[44] == 10
+        assert page.sources.len() == 2 && page.sources[0].encoded.start == file.first
+        assert page.sources[1].start == 44 && page.sources[1].encoded.start == file.second
+        total = total.wrapping_add(page.sources[1].end)
+    }
+    total
+}

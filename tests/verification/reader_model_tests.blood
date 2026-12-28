@@ -1,0 +1,114 @@
+namespace visceral.proofs
+
+// §§7.7.3, 7.8.2. One blank page and one with one or two single-byte
+// streams. Vary logical page order independently of stream order.
+@derive(Copy, Eq, Hash, Show)
+pub enum Layout { Single, Pair, Reverse, Repeat, External, IndirectFile, NullFile, MissingFile }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Selection {
+    pub layout: Layout = .Single,
+    pub blank_first: bool = false,
+    pub index: u64 = 0,
+    pub capacity: u64 = 0,
+}
+
+@derive(Copy, Eq, Show)
+pub enum SelectAction { Read(Selection), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum Selected { Blank, A, AB, BA, AA, External, Limit, Outside }
+
+@derive(Copy, Eq, Hash)
+pub enum FileState { Ready, Done(Selection, Selected) }
+
+@derive(Copy)
+pub struct FileModel { pub reset_budget: bool = false, pub reject_null: bool = false }
+
+priv fn selections(mut out: Vec<SelectAction>) {
+    for layout in [Layout.Single, .Pair, .Reverse, .Repeat, .External, .IndirectFile, .NullFile, .MissingFile] {
+        for blank_first in [false, true] {
+            for index in 0u64..3u64 {
+                for capacity in 0u64..3u64 {
+                    out.push(.Read(.{ layout, blank_first, index, capacity }))
+                }
+            }
+        }
+    }
+}
+
+priv fn selected(c: Selection, reset_budget: bool) -> Selected {
+    if c.index >= 2 { return .Outside }
+    if (c.index == 0) == c.blank_first { return .Blank }
+    if c.layout is .External | .IndirectFile { return .External }
+    if c.capacity == 0 { return .Limit }
+    if c.layout is .Single | .NullFile | .MissingFile { return .A }
+    if c.capacity == 1 && !reset_budget { return .Limit }
+    if c.layout == .Reverse { return .BA }
+    if c.layout == .Repeat { return .AA }
+    .AB
+}
+
+impl verify.Model<FileState, SelectAction> for FileModel {
+    fn init(_m: Self, mut out: Vec<FileState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: FileState, mut out: Vec<SelectAction>) {
+        if s == .Ready { selections(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: FileState, a: SelectAction) -> Option<FileState> {
+        if a is .Read(c) {
+            let value = selected(c, m.reset_budget)
+            if m.reject_null && c.layout == .NullFile && value == .A { return .Some(.Done(c, .External)) }
+            return .Some(.Done(c, value))
+        }
+        .Some(s)
+    }
+    fn check(_m: Self, s: FileState, mut broken: Vec<verify.FailureId>) {
+        let .Done(c, value) = s else { return }
+        let content = c.index == (if c.blank_first { 1u64 } else { 0u64 })
+        obligation((value == .Outside) == (c.index == 2), "page-index", mut broken)
+        obligation((value == .Blank) == (!content && c.index < 2), "blank-page", mut broken)
+        let external = c.layout is .External | .IndirectFile
+        obligation((value == .External) == (content && external), "external-data", mut broken)
+        if content && !external {
+            let needed = if c.layout is .Pair | .Reverse | .Repeat { 2u64 } else { 1u64 }
+            obligation((value == .Limit) == (needed > c.capacity), "page-budget", mut broken)
+            if needed <= c.capacity {
+                obligation((value == .A) == (needed == 1) && (value == .AB) == (c.layout == .Pair) &&
+                           (value == .BA) == (c.layout == .Reverse) && (value == .AA) == (c.layout == .Repeat),
+                           "contents-order", mut broken)
+            }
+        }
+    }
+}
+
+impl verify.Temporal<FileState, SelectAction, Goal, Law> for FileModel {
+    fn holds(_m: Self, _p: Goal, s: FileState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model file reader" {
+    provide { std.sys.Host } {
+        verify_model<FileModel, FileState, SelectAction>("file-reader", FileModel {})
+        let strict = verify.spec<FileModel, FileState, SelectAction>(FileModel { reject_null: true })
+        let fault = strict.try_explore(name: "reject-null-file", deadlock: true, max_states: .Some(50000))
+        witness("reject-null-file", fault.verdict)
+        verify.breaks("reject-null-file", fault.verdict, op: .Some("external-data"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if fault.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("reject-null-file")
+            assert steps == [SelectAction.Read(.{ layout: .NullFile, capacity: 1 })]
+        } else { assert false }
+        let spec = verify.spec<FileModel, FileState, SelectAction>(FileModel { reset_budget: true })
+        let bad = spec.try_explore(name: "reset-page-budget", deadlock: true, max_states: .Some(50000))
+        witness("reset-page-budget", bad.verdict)
+        verify.breaks("reset-page-budget", bad.verdict, op: .Some("page-budget"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("reset-page-budget")
+            assert steps == [SelectAction.Read(.{ layout: .Pair, capacity: 1 })]
+        } else { assert false }
+    }
+}

@@ -12,24 +12,28 @@ from benchmark_classify import check_classification
 from build import OUTPUT, ROOT
 
 
-def split_page(length, separator=b"", first=b"BT\n"):
+def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=b"4 0 R 5 0 R", sixth=b"3"):
     """Original synthetic page for the browser tests, redistributable with Visceral."""
     # By default the LF is part of the first stream. A separate EOL before endstream
     # is optional. The two decoded streams must concatenate to BT LF ET.
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources <<>> /Contents [4 0 R 5 0 R] >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources <<>> /Contents [" + refs + b"] >>",
         b"<< " + length + b" >>\nstream\n" + first + separator + b"endstream",
         b"<< /Length 2 >>\nstream\nET\nendstream",
-        b"3",
+        sixth,
     ]
+    if extra_pages:
+        objects[1] = b"<</Type/Pages/Count 3/Kids[3 0 R 8 0 R 7 0 R]/Resources<<>>/MediaBox[0 0 50 60]>>"
+        objects.extend([b"<</Type/Page/Parent 2 0 R/Contents 5 0 R>>", b"<</Type/Page/Parent 2 0 R>>"])
+    size = len(objects) + 1
     pdf = b"%PDF-1.7\n"
-    xref = b"xref\n0 7\n0000000000 65535 f \n"
+    xref = b"xref\n0 %d\n0000000000 65535 f \n" % size
     for i, obj in enumerate(objects, 1):
         xref += b"%010d 00000 n \n" % len(pdf)
         pdf += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
-    return pdf + xref + b"trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % len(pdf)
+    return pdf + xref + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, len(pdf))
 
 
 class PlaygroundTests(unittest.TestCase):
@@ -219,6 +223,16 @@ class PlaygroundTests(unittest.TestCase):
         self.page.fill("#source", pdf.replace(b"65535 f", b"65535 x").hex(" "))
         expect(self.get("#length")).to_have_text(f"{len(pdf)} bytes")
         expect(self.get("#xref")).to_be_hidden()
+
+    def test_xref_blank_line_before_trailer(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "xrefGap")
+        expect(self.get("#rowCount")).to_have_text("1 entry")
+        self.page.click("#xrefOffset")
+        expect(self.get("#position")).to_have_text("Byte 9")
+        self.page.click("#dictionaryOffset")
+        expect(self.get("#position")).to_have_text("Byte 47")
+        expect(self.get("#highlight mark")).to_have_text("<")
 
     def test_document_root_follows_revision(self):
         self.page.click('[data-view="explore"]')
@@ -486,6 +500,38 @@ class PlaygroundTests(unittest.TestCase):
             expect(mark).to_have_count(0)
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_text_runs_from_stream(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.get("#textRuns summary").click()
+        expect(self.get("#runText")).to_have_text("αfi ★")
+        buttons = self.get("#runPieces button")
+        expect(buttons).to_have_text(["α", "fi", "Adjustment", "Empty", "Space", "★"])
+        for i, (source, detail) in enumerate([
+            (r"(A\041)", "Code 41 · Bytes [16, 23)"),
+            (r"(A\041)", "Code 21 · Bytes [16, 23)"),
+            ("-2.5", "Adjustment · Bytes [24, 28)"),
+            ("<>", "Empty · Bytes [29, 31)"),
+            ("<00>", "Code 00 · Bytes [32, 36)"),
+            ("(!)", "Code 21 · Bytes [49, 52)"),
+        ]):
+            buttons.nth(i).click()
+            expect(self.get("#runSource mark")).to_have_text(source)
+            prefix = "Run 2 · Font 9" if i == 5 else "Run 1 · Font 7"
+            expect(self.get("#runDetail")).to_have_text(f"{prefix} · {detail}")
+
+    def test_winansi_price(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.page.click("#winansi summary")
+        expect(self.get("#winSource mark")).to_have_text("7F")
+        self.assertEqual(self.get("#winText").text_content(), "“Café” • 5\u00a0€")
+        buttons = self.get("#winCodes button")
+        expect(buttons).to_have_count(12)
+        for i, code, point in [(4, "E9", "00E9"), (7, "7F", "2022"), (10, "A0", "00A0"), (11, "80", "20AC")]:
+            buttons.nth(i).click()
+            expect(self.get("#winSource mark")).to_have_text(code)
+            expect(self.get("#winDetail")).to_have_text(f"{code} → U+{point} · Bytes [{14+2*i}, {16+2*i})")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_extraction_tracks_font_and_source(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.assertEqual(self.get("#fontText").text_content(), "山fi 🚲")
@@ -498,6 +544,9 @@ class PlaygroundTests(unittest.TestCase):
             buttons.nth(i).click()
             expect(self.get("#fontStream mark")).to_have_text(source)
             expect(self.get("#fontDetail")).to_contain_text(detail)
+            if i != 1:
+                objects = "Font 2 0 R → ToUnicode 5 0 R" if i == 4 else "Font 1 0 R → ToUnicode 4 0 R"
+                expect(self.get("#fontDetail")).to_contain_text(objects)
             self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_guided_playback_on_small_screen(self):
@@ -633,6 +682,11 @@ class PlaygroundTests(unittest.TestCase):
             self.page.click("#inspectPage", timeout=1500)
             expect(self.get("#length")).to_have_text("44 bytes")
             expect(self.get("#xref")).to_be_hidden()
+            expect(self.get("#filesize")).to_contain_text("Blood · Page 1 of 1 · 3 0 R")
+            expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+            expect(self.get("#pageTextLinks button")).to_contain_text("WinAnsi · Decoded [23, 38)")
+            span = "[379, 423)" if size == 624 else "[400, 452)"
+            expect(self.get("#pageSources button")).to_have_text(f"5 0 R · Decoded [0, 44) → file {span}")
             expect(self.get("#contentTokens small")).to_have_text([
                 "Operator [0, 2)", "Name [3, 6)", "Integer [7, 9)", "Operator [10, 12)",
                 "Integer [13, 15)", "Integer [16, 19)", "Operator [20, 22)",
@@ -647,6 +701,127 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#position")).to_have_text(raw_position)
             expect(self.get("#contentLesson")).to_be_hidden()
             expect(self.get("#xref")).to_be_visible()
+
+    def open_for_inspection(self, raw):
+        self.page.set_input_files("#upload", {"name": "custom.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(self.get("#length")).to_have_text(f"{len(raw):,} bytes")
+        self.page.click("#inspectPage")
+
+    def test_page_text_map_precedence_sources_and_missing_mapping(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/mapped.pdf").read_bytes()
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        expect(self.get("#pageTextStatus")).to_contain_text("2 scalars")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("ToUnicode · Decoded [15, 19) → scalars [0, 2)")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 15")
+        expect(self.get("#glyph")).to_have_text("<")
+        self.page.click("#inspectPage")
+        expect(self.get("#pageText")).to_be_hidden()
+        for pdf, label in [(raw.replace(b"<21>", b"<22>"), "Unmapped"),
+                           (raw.replace(b"/ToUnicode", b"/NoUnicode"), "Missing map")]:
+            self.open_for_inspection(pdf)
+            expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+            expect(self.get("#pageTextValue")).to_be_empty()
+            self.page.click("#pageTextSummary")
+            expect(link).to_contain_text(label)
+
+    def test_page_text_uses_each_pages_resources_for_a_shared_stream(self):
+        # Same incremental update as the independent page font reference.
+        pdf = (ROOT / "fixtures/synthetic/mapped.pdf").read_bytes()
+        pdf += (ROOT / "tests/specification/font_pages.txt").read_bytes()
+        pdf += (b"xref\n2 1\n0000001019 00000 n \n8 3\n0000001134 00000 n \n0000001214 00000 n \n0000001324 00000 n \n"
+                b"trailer\n<< /Size 11 /Root 1 0 R /Prev 796 >>\nstartxref\n1479\n%%EOF\n")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(pdf)
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        self.page.select_option("#pageChoice", "2")
+        expect(self.get("#pageTextValue")).to_have_text("λ")
+        expect(self.get("#pageTextLinks button")).to_have_text("ToUnicode · Decoded [15, 19) → scalars [0, 1)")
+        self.page.select_option("#pageChoice", "1")
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+
+    def test_page_text_does_not_hide_decoded_bytes_on_failure(self):
+        self.page.click('[data-view="explore"]')
+        pdf = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes()
+        self.open_for_inspection(pdf.replace(b"/Helvetica", b"/Symbol   "))
+        expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#length")).to_have_text("44 bytes")
+        self.open_for_inspection(split_page(b"/Length 65537", first=b" " * 65536 + b"\n"))
+        expect(self.get("#pageTextStatus")).to_contain_text("exceeds a text extraction limit")
+        expect(self.get("#length")).to_have_text("65,539 bytes")
+
+    def test_blood_selects_pages_and_links_raw_sources(self):
+        self.page.click('[data-view="explore"]')
+        # pdf-lib loses the final LF here. The native reader resolves object 6.
+        raw = split_page(b"/Length 6 0 R", extra_pages=True)
+        self.open_for_inspection(raw)
+        expect(self.get("#filesize")).to_contain_text("Blood · Page 1 of 3 · 3 0 R")
+        expect(self.get("#contentTokens small")).to_have_text(["Operator [0, 2)", "Operator [3, 5)"])
+        first, second = raw.index(b"BT\n"), raw.index(b"ET\n")
+        expect(self.get("#pageSources button")).to_have_text([
+            f"4 0 R · Decoded [0, 3) → file [{first}, {first+3})",
+            f"5 0 R · Decoded [3, 5) → file [{second}, {second+2})",
+        ])
+        self.get("#pageSources button").last.click()
+        expect(self.get("#position")).to_have_text(f"Byte {second}")
+        expect(self.get("#glyph")).to_have_text("E")
+        self.page.select_option("#pageChoice", "2")
+        expect(self.get("#filesize")).to_contain_text("Blood · Page 2 of 3 · 8 0 R · No /Contents")
+        expect(self.get("#length")).to_have_text("0 bytes")
+        expect(self.get("#pageSources")).to_be_hidden()
+        expect(self.get("#spanHint")).to_contain_text("No tokens")
+        expect(self.get("#pageTextStatus")).to_have_text("No text on this page")
+        self.page.select_option("#pageChoice", "3")
+        expect(self.get("#filesize")).to_contain_text("Blood · Page 3 of 3 · 7 0 R")
+        expect(self.get("#spanTitle")).to_have_text("Page 3 tokens")
+        expect(self.get("#contentTokens small")).to_have_text(["Operator [0, 2)"])
+        self.page.click("#inspectPage")
+        expect(self.get("#position")).to_have_text(f"Byte {second}")
+        self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")
+        expect(self.get("#pagePicker")).to_be_hidden()
+        expect(self.get("#inspectPage")).to_have_text("Inspect page 1")
+
+    def test_blood_resolves_file_specifications_before_decoding(self):
+        self.page.click('[data-view="explore"]')
+        for field, target in [(b"null", b"3"), (b"6 0 R", b"null"), (b"99 0 R", b"3")]:
+            with self.subTest(field=field):
+                self.open_for_inspection(split_page(b"/Length 3 /F " + field, sixth=target))
+                expect(self.get("#filesize")).to_contain_text("Blood · Page 1 of 1")
+                expect(self.get("#contentTokens small")).to_have_text(["Operator [0, 2)", "Operator [3, 5)"])
+        self.open_for_inspection(split_page(b"/Length 3 /F 6 0 R", sixth=b"(elsewhere.pdf)"))
+        expect(self.get("#error")).to_contain_text("External streams")
+        expect(self.get("#pageSources")).to_be_hidden()
+
+    def test_blood_inspection_fails_closed_but_allows_another_page(self):
+        self.page.click('[data-view="explore"]')
+        raw = split_page(b"/Length 3 /F (elsewhere)", extra_pages=True)
+        self.open_for_inspection(raw)
+        expect(self.get("#error")).to_contain_text("Blood · Couldn’t decode page 1. External streams")
+        expect(self.get("#length")).to_have_text(f"{len(raw)} bytes")
+        self.page.select_option("#pageChoice", "3")
+        expect(self.get("#filesize")).to_contain_text("Page 3 of 3")
+        self.page.select_option("#pageChoice", "1")
+        expect(self.get("#error")).to_contain_text("External streams")
+        expect(self.get("#pageSources")).to_be_hidden()
+        expect(self.get("#contentLesson")).to_be_hidden()
+        for pdf, message in [
+            (split_page(b"/Length 3", refs=b"5 0 R " * 65), "64 streams"),
+            (split_page(b"/Length 3 /Filter /LZWDecode"), "stream or filter"),
+            (raw.replace(b"startxref", b"startxreF"), "classic PDF"),
+            (raw.replace(b"/Root 1 0 R >>", b"/Root 1 0 R /Encrypt 6 0 R >>"), "Encrypted files"),
+        ]:
+            with self.subTest(message=message):
+                self.open_for_inspection(pdf)
+                expect(self.get("#error")).to_contain_text(message)
+                expect(self.get("#length")).to_have_text(f"{len(pdf)} bytes")
+                expect(self.get("#glyph")).to_have_text("%")
 
     def test_inspect_page_outside_race_grammar(self):
         raw = (ROOT / "fixtures/synthetic/hello.pdf").read_bytes().replace(b"/F1 18", b"/F1 -1")
@@ -701,9 +876,15 @@ class PlaygroundTests(unittest.TestCase):
         self.inspect_stream(b"q " * 128)
         expect(self.get("#contentTokens button")).to_have_count(128)
         expect(self.get("#spanHint")).to_contain_text("next starts at byte 256")
+        self.page.set_viewport_size({"width": 360, "height": 800})
         self.inspect_stream(b" " * (1024 * 1024 - 2))
         expect(self.get("#length")).to_have_text("1,048,576 bytes")
         expect(self.get("#contentTokens small")).to_have_text("Operator [1048574, 1048576)")
+        links = self.get("#pageSources button")
+        expect(links).to_have_count(2)
+        self.assertTrue(links.evaluate_all(
+            "buttons => buttons.every(b => b.scrollHeight <= b.clientHeight && b.scrollWidth <= b.clientWidth)"
+        ))
         self.inspect_stream(b" " * (1024 * 1024 - 1))
         expect(self.get("#error")).to_contain_text("Couldn’t decode page 1")
         expect(self.get("#contentLesson")).to_be_hidden()
