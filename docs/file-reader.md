@@ -1,0 +1,77 @@
+# From PDF bytes to a decoded page
+
+[Blood API](../src/reader.blood) · ISO 32000-1:2008 §§7.3.7–10, 7.4.1, 7.5.2–6, 7.5.8, 7.7.2–3, 7.8.2
+
+Give `open` an owned `Vec<u8>` and keep the resulting reader for the lifetime of the file.
+For a borrowed slice, pass `input.to_vec()`. The reader performs no I/O.
+
+```blood
+let reader = visceral.reader.open(move file, .{})?
+let pages = reader.pages()
+for i in 0u64..pages.len() {
+    let page = reader.contents(i, .{})?
+    for source in page.sources {
+        let encoded = reader.bytes()[source.encoded.start..source.encoded.end]
+        let decoded = page.bytes[source.start..source.end]
+        // Both slices describe one occurrence of source.id.
+    }
+}
+```
+
+## Opening and selecting
+
+Opening builds one [current index](document.md) from classic tables or
+[PDF 1.5–1.7 cross-reference streams](document.md#cross-reference-streams), then walks the catalog with the
+[indexed object loader](indexed-objects.md). The read-only views `bytes()`, `document()`
+and `pages()` refer to the same revision. Pages follow `Kids` order and retain all
+[page descriptors](page-tree.md#descriptors-and-failures), including attribute owners,
+exact coordinates, rotation, indirect identities and `Contents`. A bad page tree or
+stream frame anywhere in the walk fails opening. The loader rejects encrypted files,
+hybrid or mixed histories, and type 2 rows. The [object stream reader](object-streams.md)
+accepts compressed members separately. There is no repair or external file access.
+
+`contents(index, limits)` uses a zero-based page index. It reloads each selected
+stream dictionary against the same index, checks for external data and applies the
+[filter chain](specification.md#filter-chains). It concatenates the results in array
+order without inserting or trimming bytes. Absent contents return two empty vectors.
+A single stream contributes one source. Empty streams and repeated array members
+each contribute a source, even when two decoded ranges start at the same offset.
+A failure discards all partial output. Subsequent calls have fresh budgets.
+
+Each source contains the terminal stream reference, the original encoded file span
+and its exclusive `next` after `endstream`, and the half-open decoded page span
+`[start, end)`. There is no shared cursor. A compressed stream has no implied
+one-to-one mapping between a decoded byte and a file byte. For example, in
+`hello-flate.pdf`, page 0 is object 3 and its stream is 5 0 R. File bytes
+`[400,452)` decode to `BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET`
+at `[0,44)`, with `next = 462`. The uncompressed fixture uses `[379,423)`.
+
+## Local limits and errors
+
+- `Limits.document`, `object` and `tree` default to the component limits. They bound
+  revisions, rows and cross-reference stream bytes, each object parse (including indirect lengths), and the full
+  traversal respectively. `lookups` permits 1,000,000 adapter requests across opening.
+  `hops` permits 32 per indirect field chain. Callers should cap the input before
+  allocating the file and lower the per-object window and other limits as needed.
+- Each `DecodeLimits` permits 4,096 stream occurrences and 64 MiB of encoded data in total.
+  Each occurrence uses one bounded stream load and, for indirect `/F`, one bounded
+  `follow` call with the same per-object limits and index. The filter defaults
+  permit eight stages per stream and 16 MiB per intermediate stage. The **final**
+  16 MiB output allowance is shared by all streams, including unfiltered bytes.
+  Repetition spends the same allowances again. Callers processing multiple pages
+  control their own total work and retained results.
+- `Document`, `Object` and `Pages` retain the respective typed failures. `Object`
+  includes the requested identity. `PageIndex`, `StreamLimit` and `EncodedLimit`
+  identify selection failures. `External(id)` rejects a non-null `/F` before decoding.
+  Direct null, indirectly null and undefined targets count as absent. A cycle or
+  loader failure while resolving `/F` returns `Object` with the requested reference.
+  `Decode(id, error)` preserves filter errors, including output exhaustion and
+  unresolved indirect filter metadata. Only the selected page's payloads are decoded.
+
+The [nested example](../tests/specification/reader_tests.blood) uses the original
+redistributable [page fragments](../tests/specification/page_tree.txt) in the same
+in-memory envelope as the [pypdf reference](../tests/differential/page_tree.py).
+The [two-page generator](../fixtures/synthetic/reader.blood), incremental update and
+browser variants are original synthetic exercises redistributable with Visceral.
+See the [finite check](../tests/verification/README.md#file-reader-refinement) and
+[generated binary cases](../tests/fuzz/reader_tests.blood) for their bounds.

@@ -1,0 +1,70 @@
+namespace visceral.proofs
+
+// Reuse the full stateless byte domain. The binding is fixed throughout.
+// Character and FontMap are checked independently on the same edge.
+pub struct WinReader {
+    font: visceral.winansi.Font,
+    value: Option<visceral.winansi.Character> = .None,
+    answer: Option<visceral.extraction.Mapping> = .None,
+    fold_space: bool = false,
+}
+
+impl verify.Sut<Ready, u8> for WinReader {
+    fn reset(mut sut: Self) { sut.value = .None; sut.answer = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, code: u8) fails { verify.Refused } {
+        sut.value = visceral.winansi.character(code)
+        let byte = if sut.fold_space && code == 160 { 32u8 } else { code }
+        sut.answer = .Some(visceral.extraction.FontMap.lookup(sut.font, 1, [byte]))
+    }
+}
+
+impl verify.Snapshot<Ready> for WinReader {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _saved: Ready) { sut.value = .None; sut.answer = .None }
+}
+
+priv fn matches_win(_s: Ready, code: u8, sut: WinReader) -> bool {
+    let .Some(.Done(_, value)) = verify.Model.step(WinAnsi {}, WinState.Ready, WinAction.Decode(code))
+        else { return false }
+    let .Some((glyph, text)) = value else {
+        return sut.value.is_none() && sut.answer is .Some(.Unmapped)
+    }
+    if sut.answer is .Some(.Mapped(scalars)) {
+        return sut.value == .Some(.{ glyph, text }) && scalars == [text]
+    }
+    false
+}
+
+@tag("verification")
+test "refinement WinAnsi" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<ByteDomain, Ready, u8>(ByteDomain {})
+        let walk = sp.try_explore(name: "winansi", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let font = visceral.winansi.bind(1, "TrueType", "WinAnsiEncoding",
+                                         .{ nonsymbolic: true, differences: false }, .None)?
+        let sut = WinReader { font }
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "winansi" },
+                                      { state: Ready => state }, matches_win)
+        witness("winansi", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 256
+            std.sys.Stdio.eprintln("REFINEMENT winansi states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        sut.fold_space = true
+        let bad = sp.try_refine_out(walk.space, mut sut, .{ name: "fold-nbsp" },
+                                    { state: Ready => state }, matches_win)
+        witness("fold-nbsp", bad)
+        verify.breaks("fold-nbsp", bad, op: .Some("classify"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("fold-nbsp")
+            assert steps == [160u8] && stutters.len() == 0
+        } else { assert false }
+    }
+}

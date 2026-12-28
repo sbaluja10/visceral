@@ -23,6 +23,12 @@ Visceral can [decode chains of ASCII85 and Flate filters](docs/specification.md#
 [reverse PNG prediction](docs/specification.md#png-prediction) and
 [map a character code to Unicode](docs/specification.md#tounicode-cmaps) using a decoded ToUnicode CMap.
 
+Use [`visceral.reader.open`](docs/file-reader.md) to list pages in a PDF with a classic table or cross-reference stream and
+decode a selected page's contents with stream identities and file ranges.
+Use [`visceral.page_text.extract`](docs/page-text.md) for Unicode in content order,
+including source ranges, unmapped codes and the selected simple fonts.
+The offline [page inspector](playground/README.md#inspect-bytes) runs this reader in Blood WebAssembly.
+
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.
 Given a parsed dictionary and decoded bytes, it can [read a cross-reference stream](docs/xref-streams.md)
 and [look up compressed objects](docs/object-streams.md) by type 2 row.
@@ -32,7 +38,9 @@ With a trailer’s `/Root` and a parsed object lookup, it can [list pages and th
 It also [reads a classic cross-reference section](docs/specification.md#classic-cross-reference-sections)
 and [loads files with classic tables or PDF 1.5–1.7 cross-reference streams](docs/document.md) into a current index and catalog reference.
 
-With code boundaries and font maps, it can [extract Unicode text in supplied order](docs/specification.md#unicode-extraction).
+Given the decoded `Tf` name and page resources, Visceral can [resolve fonts and embedded ToUnicode maps](docs/page-fonts.md).
+Given page-local simple font bindings, Visceral can [assemble text runs](docs/text-runs.md) from typed instructions.
+With a resolved [WinAnsi simple font](docs/winansi.md) or other font maps and code boundaries, it can [extract Unicode text in supplied order](docs/specification.md#unicode-extraction).
 
 ## Try two percent signs
 
@@ -101,11 +109,11 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 31 streams, a standalone dictionary, four indirect object fragments, three cross-reference stream fragments, four PDFs including cross-reference and object streams, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
-| `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. |
-| `make verify` | Checks 28 finite models and 28 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make reference` | Checks 35 streams, a standalone dictionary, four indirect object fragments, three cross-reference stream fragments, five PDFs including a mapped font, cross-reference streams and compressed objects, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi results match Annex D.2 and the glyph list. |
+| `make verify` | Checks 33 finite models and 33 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, ToUnicode lookup and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
+| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, ToUnicode lookup, text runs, WinAnsi and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.

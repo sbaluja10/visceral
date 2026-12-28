@@ -13,7 +13,8 @@ class DocumentWorkloads(unittest.TestCase):
     def test_page_order_geometry_and_all_operations(self):
         cases = workloads()
         self.assertEqual([c.name for c in cases], [
-            "hello", "hello-flate", "hello-xref", "ledger", "ledger-flate", "ledger-png",
+            "hello", "hello-flate", "hello-xref", "hello-blank-line",
+            "ledger", "ledger-flate", "ledger-png",
         ])
         for case in cases:
             reader = PdfReader(BytesIO(case.data), strict=True)

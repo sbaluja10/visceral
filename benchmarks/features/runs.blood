@@ -1,0 +1,25 @@
+namespace visceral.benchmarks
+
+// Input is predecoded. Count the four string bytes consumed by assembly.
+pub fn bench_text_runs(mut b: std.perf.Bencher) -> u64 {
+    let source = b"BT /F#31 10 Tf [(A\\041) -2.5 <> <00>] TJ /G 9 Tf (!) Tj ET"
+    let scratch = Vec.filled(3, 0u8)
+    let .Ok(ops) = visceral.pipeline.decoded(source, mut scratch) else { assert false; return 0 }
+    let fonts: Vec<visceral.runs.Binding> = [
+        .{ name: [70, 49], font: 7, encoding: .Simple }, .{ name: [71], font: 9, encoding: .Simple },
+    ]
+    let limit = visceral.runs.Limits { source: 58, bindings: 2, bytes: 4, pieces: 6 }
+    b.set_bytes_per_iter(4)
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.runs.assemble(42, source, ops[..ops.len().black_box()], fonts, limit)
+        let .Ok(batch) = result else { assert false; return 0 }
+        assert batch.objects == 1 && batch.runs == 2 && batch.pieces.len() == 6
+        assert std.bytes.eq(batch.bytes, b"A!\x00!")
+        assert batch.pieces[2].item == .Adjustment(.Real { coefficient: -25, exponent: -1 })
+        assert batch.pieces[3].item == .EmptyString
+        assert batch.pieces[4].font == 7 && batch.pieces[5].font == 9 && batch.pieces[5].run == 1
+        total = total.wrapping_add(batch.pieces[5].source.end + batch.bytes[1].to_u64())
+    }
+    total
+}

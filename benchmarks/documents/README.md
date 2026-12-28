@@ -43,10 +43,11 @@ workload oracles without the optional native dependencies.
 ## Inputs and output contracts
 
 The only inputs are original, redistributable synthetic PDF 1.7 documents.
-[Workloads](workloads.py) pins the six whole-file digests. The three [greetings](../../fixtures/synthetic/)
+[Workloads](workloads.py) pins the seven whole-file digests. The four [greetings](../../fixtures/synthetic/)
 each have one page with five operations showing one string. `hello` and `hello-flate` use
 classic tables and plain or Flate-compressed page content. `hello-xref` keeps the plain
 content and replaces the classic table with a Flate cross-reference stream.
+`hello-blank-line` inserts an LF at byte 570 before the uncompressed file’s trailer.
 
 Each generated ledger uses a classic table and has 24 pages
 with 120 operations and 24 text objects each (2,880 operations, 576 objects). Its two branches

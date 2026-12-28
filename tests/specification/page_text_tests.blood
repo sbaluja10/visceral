@@ -1,0 +1,112 @@
+namespace visceral.page_text_tests
+
+// §§9.3.1, 9.10.2–3. The inherited resource maps one byte to two scalars.
+test "page text follows escaped Tf to embedded fi" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/mapped.pdf")?
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract(reader, 0, .{})?
+        assert std.bytes.eq(page.decoded.bytes, b"BT /F#31 12 Tf <21> Tj ET")
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [33]
+        std.test.assert_eq("embedded fi", out.text.scalars, [102, 105])
+        assert out.text.records.len() == 1
+        let record = out.text.records[0]
+        assert record.outcome == .Mapped && record.scalars == .{ start: 0, end: 2 }
+        assert record.piece.page == 0 && record.piece.source == .{ start: 15, end: 19 }
+    }
+}
+
+test "page text switches out of name order and keeps embedded misses authoritative" {
+    let reader = visceral.reader.open(visceral.page_text_cases.mixed(), .{})?
+    let page = visceral.page_text.extract(reader, 0, .{ fonts: .{ fonts: 2 },
+        runs: .{ source: 80, bindings: 2, bytes: 6, pieces: 7 }, scalars: 6 })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [33, 34, 128, 128, 233, 33]
+    assert out.text.scalars == [102, 105, 8364, 233, 102, 105]
+    assert out.fonts.len() == 2 && out.fonts[0].mapping == .ToUnicode && out.fonts[1].mapping == .WinAnsi
+    assert out.fonts[0].info.identity.owner == out.fonts[1].info.identity.owner
+    assert out.fonts[0].info.identity.start != out.fonts[1].info.identity.start
+    let records = out.text.records
+    assert records.len() == 7 && records[1].outcome == .Unmapped && records[2].outcome == .OutsideCodespace
+    assert records[4].outcome == .Adjustment && records[4].piece.item == .Adjustment(.Integer(-12))
+    assert records[0].piece.font == 1 && records[3].piece.font == 2 && records[6].piece.font == 1
+    assert records[6].scalars == .{ start: 4, end: 6 }
+    let blank = visceral.page_text.extract(reader, 1, .{ scalars: 0 })?
+    assert blank.extraction is .Ok(empty) && empty.text.records.is_empty() && empty.fonts.is_empty()
+    assert (try visceral.page_text.extract(reader, 2, .{})) is .Err(.PageIndex)
+}
+
+priv fn one(fields: str) -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let bytes = visceral.page_text_cases.build("/F<</Type/Font/$fields>>", b"BT /F 12 Tf <80> Tj ET", b"bad map")
+    let reader = visceral.reader.open(move bytes, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{})?
+    move page.extraction
+}
+
+test "page text uses only evidenced simple font encodings" {
+    let base = "Subtype/Type1/BaseFont/Helvetica"
+    let bare = one(base)?
+    assert bare is .Ok(out) && out.text.scalars.is_empty() && out.text.records[0].outcome == .MissingMap
+    let explicit = one("$base/Encoding/WinAnsiEncoding")?
+    assert explicit is .Ok(text) && text.text.scalars == [8364u32]
+    assert one("$base/Encoding/MacRomanEncoding")? is .Err(.Encoding(1, .Encoding))
+    assert one("$base/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[]>>")? is .Err(.Encoding(1, .Differences))
+    assert one("$base/Encoding/WinAnsiEncoding/ToUnicode 6 0 R")? is .Err(.Font(1, .CMap(_)))
+    assert one("Subtype/Type0/BaseFont/Helvetica/Encoding/WinAnsiEncoding")? is .Err(.Composite(1))
+    for font in ["Symbol", "ZapfDingbats", "HelveticaNeue", "ABCDEF+Courier", "Unknown"] {
+        assert one("Subtype/Type1/BaseFont/$font/Encoding/WinAnsiEncoding")? is .Err(.Encoding(1, .Symbolic))
+    }
+    let tt = "Subtype/TrueType/BaseFont/Custom/Encoding<</BaseEncoding/WinAnsiEncoding>>"
+    assert one(tt)? is .Err(.Encoding(1, .Symbolic))
+    let desc = "$tt/FontDescriptor<</Type/FontDescriptor/FontName/Custom/Flags"
+    let custom = one("$desc 32>>")?
+    assert custom is .Ok(mapped) && mapped.text.scalars == [8364u32]
+    for flag in [0u64, 4, 36] {
+        assert one("$desc $flag>>")? is .Err(.Encoding(1, .Symbolic))
+    }
+    assert one("$desc -1>>")? is .Err(.Metadata(1))
+    assert one("$base/Encoding/WinAnsiEncoding/FontDescriptor<</Type/FontDescriptor/FontName/Helvetica/Flags 4>>")?
+        is .Err(.Encoding(1, .Symbolic))
+}
+
+test "page text enforces independent budgets and retains decoded bytes on text failure" {
+    let reader = visceral.reader.open(visceral.page_text_cases.mixed(), .{})?
+    let limits = visceral.page_text.Limits {}
+    limits.decode.filters.output = 1
+    assert (try visceral.page_text.extract(reader, 0, limits)) is .Err(.Decode(_, .OutputLimit))
+    limits = .{}
+    limits.runs.source = 5
+    let short = visceral.page_text.extract(reader, 0, limits)?
+    assert short.decoded.bytes.len() > 5 && short.extraction is .Err(.Runs(e)) && e.reason == .SourceLimit
+    limits = .{}
+    limits.runs.bindings = 1
+    assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Err(.Runs(b)) && b.reason == .BindingLimit
+    limits = .{}
+    limits.runs.bytes = 5
+    assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Err(.Runs(c)) && c.reason == .ByteLimit
+    limits = .{}
+    limits.runs.pieces = 6
+    assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Err(.Runs(p)) && p.reason == .PieceLimit
+    let small = visceral.page_text.extract(reader, 0, .{ scalars: 5 })?
+    assert small.extraction is .Err(.Extraction(s)) && s.reason == .ScalarLimit && s.at == 6
+    let few = visceral.page_text.extract(reader, 0, .{ fonts: .{ fonts: 1 } })?
+    assert few.extraction is .Err(.Font(_, .FontLimit))
+    let cap = visceral.page_text.extract(reader, 0, .{ fonts: .{ total_decoded: 0 } })?
+    assert cap.extraction is .Err(.Font(_, .Filter(.OutputLimit)))
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Ok(_)
+}
+
+test "page text resolves only selected resources and reports content errors" {
+    let file = visceral.page_text_cases.build("/Unused 90 0 R/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+        b"BT /F 9 Tf (!) Tj /#46 9 Tf (B) Tj ET", b"")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{ fonts: .{ fonts: 1 },
+        runs: .{ source: 64, bindings: 1, bytes: 2, pieces: 2 } })?
+    assert page.extraction is .Ok(out) && out.text.scalars == [33u32, 66] && out.fonts.len() == 1
+    let bad = visceral.page_text_cases.build("", b"BT /F 9 Tf (x) Tj ET", b"")
+    let missing = visceral.reader.open(move bad, .{})?
+    assert visceral.page_text.extract(missing, 0, .{})?.extraction is .Err(.Font(1, .MissingFont))
+    let invalid = visceral.reader.open(visceral.page_text_cases.build("", b"BT", b""), .{})?
+    assert visceral.page_text.extract(invalid, 0, .{})?.extraction is .Err(.Content(.Incomplete(2)))
+}

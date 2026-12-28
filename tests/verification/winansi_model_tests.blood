@@ -1,0 +1,78 @@
+namespace visceral.proofs
+
+// D.2 WIN column in byte order, with notes 1–3 applied. The remaining
+// assigned ranges have their Latin-1 text values. Notes 5–6 reuse glyphs.
+@derive(Copy, Eq, Hash, Show)
+pub enum WinAction { Decode(u8), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum WinState { Ready, Done(u8, Option<(u32, u32)>) }
+
+@derive(Copy)
+pub struct WinAnsi { keep_del: bool = false }
+
+priv fn win_answer(code: u8) -> Option<(u32, u32)> {
+    if code < 32 { return .None }
+    let text = code.to_u32()
+    if code >= 127 && code <= 159 {
+        let i = 127u8
+        for scalar in "•€•‚ƒ„…†‡ˆ‰Š‹Œ•Ž••‘’“”•–—˜™š›œ•žŸ".chars() {
+            if i == code { let n: u32 = scalar; return .Some((n, n)) }
+            i = i + 1
+        }
+        return .None
+    }
+    let glyph = match code { 160 => 32u32, 173 => 45u32, _ => text }
+    .Some((glyph, text))
+}
+
+impl verify.Model<WinState, WinAction> for WinAnsi {
+    fn init(_m: Self, mut out: Vec<WinState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: WinState, mut out: Vec<WinAction>) {
+        if s == .Ready {
+            for byte in 0u8..=255u8 { out.push(.Decode(byte)) }
+        } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: WinState, a: WinAction) -> Option<WinState> {
+        let .Decode(code) = a else { return .Some(s) }
+        let value: Option<(u32, u32)> = if m.keep_del && code == 127 { .Some((127u32, 127u32)) } else { win_answer(code) }
+        .Some(.Done(code, value))
+    }
+    fn check(_m: Self, s: WinState, mut broken: Vec<verify.FailureId>) {
+        let .Done(code, result) = s else { return }
+        obligation(result.is_none() == (code < 32), "undefined-controls", mut broken)
+        let .Some((glyph, text)) = result else { return }
+        let bullet = code is 127 | 129 | 141 | 143 | 144 | 149 | 157
+        obligation((text == 0x2022) == bullet, "pdf-bullet", mut broken)
+        let valid = if code == 160 { glyph == 32 && text == 160 }
+                    else if code == 173 { glyph == 45 && text == 173 }
+                    else { glyph == text }
+        obligation(valid, "duplicate-glyphs", mut broken)
+        if code < 127 || code >= 160 {
+            obligation(text == code.to_u32(), "latin-text", mut broken)
+        } else {
+            obligation(text > 255 && text < 0xd800, "printable-extension", mut broken)
+        }
+    }
+}
+
+impl verify.Temporal<WinState, WinAction, Goal, Law> for WinAnsi {
+    fn holds(_m: Self, _p: Goal, s: WinState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model WinAnsi" {
+    provide { std.sys.Host } {
+        verify_model<WinAnsi, WinState, WinAction>("winansi", WinAnsi {})
+        let sp = verify.spec<WinAnsi, WinState, WinAction>(WinAnsi { keep_del: true })
+        let bad = sp.try_explore(name: "win-del", deadlock: true, max_states: .Some(50000))
+        witness("win-del", bad.verdict)
+        verify.breaks("win-del", bad.verdict, op: .Some("pdf-bullet"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("win-del") && steps == [WinAction.Decode(127)]
+        } else { assert false }
+    }
+}

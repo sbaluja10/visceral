@@ -31,7 +31,7 @@ the decoded buffer. Absolute source positions do not affect traversal. Leave ref
 unresolved. Map absent, free and stale rows to `None` and propagate loader errors as
 page errors, including `Unsupported` for unsupported locations. The provider owns byte,
 node and decoding bounds within a call. A [synthetic index](../tests/integration/page_index.blood)
-exercises this contract while file-level integration is pending.
+exercises this contract. The [file reader](file-reader.md) supplies the production lookup.
 
 The catalog, its `/Pages` and every child reference must name the respective dictionary
 directly. A child’s `Parent` back-link must match the immediate parent including its

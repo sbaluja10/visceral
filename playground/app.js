@@ -193,7 +193,7 @@ function showContent(spans, preview = null) {
   const extended = sample === "extended";
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
   if (preview) {
-    $("spanTitle").textContent = "Page 1 tokens";
+    $("spanTitle").textContent = "Page " + inspectedFile.number + " tokens";
     $("spanHint").textContent = [
       spans.length ? "Select a token to find its first byte. Each range excludes the end offset. Operator names are unverified." : "No tokens on this page.",
       "Showing the first " + spans.length / 3 + " tokens. The next starts at byte " + preview.stop + ".",
@@ -365,7 +365,7 @@ function handleMessage({ data }) {
 function engineError(message) {
   ready = false;
   cancelPage();
-  $("inspectPage").disabled = $("inspectRace").disabled = true;
+  $("pageChoice").disabled = $("inspectPage").disabled = $("inspectRace").disabled = true;
   pauseTour();
   stopRace();
   for (const id of ["play", "nextStep", "previousStep", "start", "compare", "choose", "raceFile"]) $(id).disabled = true;
@@ -524,13 +524,59 @@ function showingPage() {
   return inspectedFile?.page?.bytes === bytes;
 }
 
-function showFile(page) {
-  const input = page ? inspectedFile.page.bytes : inspectedFile.raw;
-  $("filesize").textContent = input.length.toLocaleString() + (page
-    ? " bytes · Decoded page 1. Offsets start at the first decoded byte."
-    : " bytes · Original file, including headers and compressed data.");
-  $("inspectPage").textContent = page ? "Back to raw file" : "Inspect page 1";
-  classify(input, page ? 0 : inspectedFile.rawOffset);
+function showPageText(text) {
+  $("pageText").hidden = !text;
+  $("pageTextValue").textContent = "";
+  $("pageTextLinks").replaceChildren();
+  $("pageTextDetails").open = false;
+  $("pageTextDetails").hidden = true;
+  if (!text) return;
+  if (text.message) {
+    $("pageTextStatus").textContent = "Unicode unavailable · " + text.message;
+    return;
+  }
+  const { value, count, missed, links, groups } = text;
+  const missing = missed ? ` · ${missed} unmapped code${missed === 1 ? "" : "s"} omitted` : "";
+  $("pageTextStatus").textContent = count || missed
+    ? `Unicode in content order · ${count} scalar${count === 1 ? "" : "s"}${missing}`
+    : "No text on this page";
+  $("pageTextValue").textContent = value;
+  $("pageTextDetails").hidden = !groups;
+  $("pageTextSummary").textContent = "Text sources" + (groups > links.length ? ` · First ${links.length} of ${groups}` : "");
+  for (const { start, end, from, to, label } of links) {
+    const button = document.createElement("button");
+    button.className = "quiet";
+    button.textContent = `${label} · Decoded [${start}, ${end}) → scalars [${from}, ${to})`;
+    button.onclick = () => move(start, true);
+    $("pageTextLinks").append(button);
+  }
+}
+
+function showFile(decoded) {
+  const { raw, page, number } = inspectedFile;
+  const input = decoded ? page.bytes : raw;
+  const origin = decoded ? `Blood · Page ${number} of ${page.count} · ${page.object} ${page.generation} R` : "";
+  $("filesize").textContent = decoded
+    ? origin + (page.sources.length ? ` · ${input.length.toLocaleString()} decoded bytes` : " · No /Contents")
+    : input.length.toLocaleString() + " bytes · Original file · Blood reads PDFs locally.";
+  $("inspectPage").textContent = decoded ? "Back to raw file" : "Inspect page " + number;
+  showPageText(decoded ? page.text : null);
+  $("pageSources").replaceChildren();
+  $("pageSources").hidden = !decoded || !page.sources.length;
+  if (decoded) {
+    for (const { id, gen, from, to, start, end } of page.sources) {
+      const button = document.createElement("button");
+      button.className = "quiet";
+      button.textContent = `${id} ${gen} R · Decoded [${start}, ${end}) → file [${from}, ${to})`;
+      button.onclick = () => {
+        inspectedFile.rawOffset = from;
+        showFile(false);
+      };
+      $("pageSources").append(button);
+    }
+  }
+  classify(input, decoded ? 0 : inspectedFile.rawOffset);
+  if (decoded && !input.length) showContent(page.preview.spans, page.preview);
 }
 
 function cancelPage() {
@@ -538,45 +584,59 @@ function cancelPage() {
   clearTimeout(pageJob.timer);
   pageJob.worker.terminate();
   pageJob = null;
-  $("inspectPage").disabled = !ready;
-  $("inspectPage").textContent = "Inspect page 1";
+  $("pageChoice").disabled = $("inspectPage").disabled = !ready;
+  $("inspectPage").textContent = "Inspect page " + inspectedFile.number;
 }
 
 function inspectPage() {
   if (!ready || !inspectedFile || pageJob) return;
   if (showingPage()) return showFile(false);
-  if (inspectedFile.page) {
+  const { number } = inspectedFile;
+  if (inspectedFile.page?.number === number) {
     inspectedFile.rawOffset = at;
     return showFile(true);
   }
   error("");
   try {
-    const worker = spawnWorker($("pdf").textContent);
+    const worker = spawnWorker();
     const job = pageJob = { worker };
     function finish(data) {
       if (pageJob !== job) return;
       cancelPage();
-      if (!data.bytes) return error(data.note || data.error);
+      if (data.count > 1 && !$("pageChoice").length) {
+        for (let i = 1; i <= data.count; i++) $("pageChoice").add(new Option(i, i));
+        $("pagePicker").hidden = false;
+      }
+      if (!data.bytes) return error(`Blood · Couldn’t decode page ${number}. ${data.note || data.error}`);
       inspectedFile.rawOffset = at;
-      inspectedFile.page = data;
+      inspectedFile.page = { ...data, number };
       showFile(true);
     }
-    $("inspectPage").disabled = true;
+    $("pageChoice").disabled = $("inspectPage").disabled = true;
     $("inspectPage").textContent = "Reading page…";
     worker.onmessage = e => finish(e.data);
-    worker.onerror = () => finish({ error: "Couldn’t read page 1." });
-    job.timer = setTimeout(() => finish({ note: "Page 1 took too long to decode." }), 5000);
-    worker.postMessage({ action: "inspect", raw: inspectedFile.raw, wasm: decode(wasm) });
+    worker.onerror = () => finish({ error: "The page worker stopped." });
+    job.timer = setTimeout(() => finish({ note: "Reading took longer than five seconds." }), 5000);
+    worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm) });
   } catch {
     cancelPage();
-    error("Couldn’t start the page reader.");
+    error("Couldn’t start the Blood page reader.");
   }
 }
+
+$("pageChoice").onchange = () => {
+  if (!ready || !inspectedFile || pageJob) return;
+  inspectedFile.number = Number($("pageChoice").value);
+  if (showingPage()) showFile(false);
+  inspectPage();
+};
 
 function inspectFile(name, raw) {
   reading++;
   cancelPage();
-  inspectedFile = { name, raw, rawOffset: 0 };
+  inspectedFile = { name, raw, rawOffset: 0, number: 1 };
+  $("pagePicker").hidden = true;
+  $("pageChoice").replaceChildren();
   $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
   $("ascii85").hidden = true;
   $("file").hidden = false;
@@ -662,7 +722,7 @@ function boot() {
     engine.onmessage = handleMessage;
     engine.onerror = () => engineError();
     engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello),
-      codes: decode(samples.fontCodes), escapedFont: decode(samples.escapedFont), matrices: decode(samples.matrices),
+      fontStream: decode(samples.fontStream), escapedFont: decode(samples.escapedFont), matrices: decode(samples.matrices),
       file: decode(samples.file), flate: decode(samples.flate) });
   } catch (err) { engineError(err.message); }
 }

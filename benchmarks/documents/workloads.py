@@ -11,6 +11,7 @@ DIGESTS = {
     "hello": "2742569e9f7656c82f56fcbe676cddb5efa51ed5c9b911eda8071b3ea64ee2b7",
     "hello-xref": "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
     "hello-flate": "ce1ba8e79997be87b427fee2476945176fb5c74665c213cb1151b237e5f41489",
+    "hello-blank-line": "6495cd210d5f88a017622c45881f2da128fb8ccd2a30a1cc145ac8cdd084fd2a",
     "ledger": "5658da122316e519e0a1019c0fa2aaf38323f880be666d6e6e1c0a1d389778e4",
     "ledger-png": "619548f3e57d39df37417d2260fe54f48403b8bfa287d8ccbc3d3ab6ac4d277b",
     "ledger-flate": "0e85f7820de79cef6ec6bbeadcfb2605a937f09deed07d6fa58fc7e12f540e6c",
@@ -131,6 +132,8 @@ def workloads():
     hello = (Page(612, 792, (Line(18, 72, 720, b"Hello, Blood!"),)),)
     cases = [Workload(name, (FIXTURES / f"{name}.pdf").read_bytes(), hello)
              for name in ("hello", "hello-flate", "hello-xref")]
+    raw = cases[0].data
+    cases.append(Workload("hello-blank-line", raw[:570] + b"\n" + raw[570:], hello))
     cases.extend([ledger(False), ledger(True), ledger(True, png=True)])
     for case in cases:
         if sha256(case.data).hexdigest() != DIGESTS[case.name]:
