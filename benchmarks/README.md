@@ -20,7 +20,7 @@ Use only trusted local revisions. The first historical candidate is the original
 the same Git tree. Repeat this A/A comparison to check noise. The last command should
 **fail** even though the scalar build produces identical marks. Save
 `.benchmarks/wasm.json` before rerunning. CI uploads it and the native report as
-**performance-report** for 30 days, including on regression.
+**wasm-performance** and **native-performance**, respectively, for 30 days, including on regression.
 
 [The runner](wasm.py) builds both complete offline pages with their own release builders,
 the same Blood compiler and linker environment. It loads the embedded modules in one
@@ -245,7 +245,7 @@ The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decod
 
 The [comparison script](compare.py) needs Python 3.12 or later. It exports the base using `git archive`, leaves the checkout alone, uses one Blood worker and samples each native benchmark 30 times. The report in `.benchmarks/comparison.json` includes sample times and revision information. See [native comparisons](#native-comparisons) for the repeat and reporting policy.
 
-The required **Blood tests** job [checks release Wasm performance](#release-wasm-regression-check) and reports native changes. These synthetic workloads measure individual stages. They do not measure whole-document parsing, rendering or file I/O.
+Separate jobs [check release Wasm performance](#release-wasm-regression-check) and report native changes. The required **Blood tests** check waits for both. These synthetic workloads measure individual stages. They do not measure whole-document parsing, rendering or file I/O.
 
 The [plain token benchmark](features/plain.blood) scans the same 44-byte greeting into a preallocated output buffer.
 Each iteration starts between tokens, checks success and consumes the mark for the opening parenthesis.

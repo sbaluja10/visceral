@@ -5,6 +5,15 @@
 **A PDF parser written in [Blood](https://github.com/anomalyco/blood).**
 
 [![CI](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml/badge.svg)](https://github.com/sbaluja10/visceral/actions/workflows/ci.yml)
+[![Full PDF coverage](https://github.com/sbaluja10/visceral/actions/workflows/full-corpus.yml/badge.svg?branch=main)](https://github.com/sbaluja10/visceral/actions/workflows/full-corpus.yml)
+[![PDFs with text](https://raw.githubusercontent.com/sbaluja10/visceral/pdf-coverage/documents.svg)](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
+[![Pages with text](https://raw.githubusercontent.com/sbaluja10/visceral/pdf-coverage/pages.svg)](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
+[![PDF text agreement](https://raw.githubusercontent.com/sbaluja10/visceral/pdf-coverage/agreement.svg)](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
+
+The last successful [coverage run](https://github.com/sbaluja10/visceral/tree/pdf-coverage) shows how many of 11,597 public PDFs and 116,272 pages yielded text.
+Agreement is the share of PDFs with text that match both PyMuPDF and PDFium after removing only line breaks.
+See [what counts](tests/ci/README.md#follow-coverage-after-each-merge) and the [history](https://github.com/sbaluja10/visceral/commits/pdf-coverage).
+
 · [Compare your PDF](https://visceral-playground.vercel.app/#compare) · [Playground guide](playground/README.md)
 
 Visceral [scans decoded page content](src/boundaries.blood) and reads [numbers](docs/specification.md#numeric-objects),

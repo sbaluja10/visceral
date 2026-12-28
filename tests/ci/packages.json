@@ -1,0 +1,57 @@
+[
+  {
+    "Filename": "pool/universe/t/texlive-base/texlive-fonts-recommended-doc_2023.20240207-1_all.deb",
+    "SHA256": "629aa252341e31c118e8f09ebdd25fa2e51d96635b440e346d95fef96b7d4fdb",
+    "Size": "2833596"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-base/texlive-latex-base-doc_2023.20240207-1_all.deb",
+    "SHA256": "0794c998d2f1d160e8a95a667ffb1cb2378aefbeda55215efc20e783472728a4",
+    "Size": "94923956"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-base/texlive-latex-recommended-doc_2023.20240207-1_all.deb",
+    "SHA256": "6a2a398641b9274569d47decddb2a94dcb3dde7b0c16f8a5e3a35c134457bf33",
+    "Size": "51760792"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-base/texlive-metapost-doc_2023.20240207-1_all.deb",
+    "SHA256": "d15e1928570ebda490b7f55ba49c30c4a98ce977f6c06d2f0c04845bc8f07c8d",
+    "Size": "37554152"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-base/texlive-pictures-doc_2023.20240207-1_all.deb",
+    "SHA256": "c2f6f8c393281f51ef14615d0fbdbe713c1182732b7da1f602e09fab8454d748",
+    "Size": "243639700"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-extra/texlive-fonts-extra-doc_2023.20240207-1_all.deb",
+    "SHA256": "db1d389e9ab7f98f4b8c50f13d592fa5fb7f786fb654067e8ab5304f12f89aa5",
+    "Size": "187169064"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-extra/texlive-humanities-doc_2023.20240207-1_all.deb",
+    "SHA256": "c2a9aec7890e4414c7a0bc88119281fc92e3910e48cf7099fac37e20ab3eebdb",
+    "Size": "33056632"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-extra/texlive-latex-extra-doc_2023.20240207-1_all.deb",
+    "SHA256": "2f9620e9a832448c3cf7119ddae0a39b75dfce9167db1e7e7cd12fb124b30ad6",
+    "Size": "684349380"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-extra/texlive-pstricks-doc_2023.20240207-1_all.deb",
+    "SHA256": "f12721c325b56de0cbfc48bbbefb80a4ebce76ca699a586f24194d62085956e8",
+    "Size": "265532248"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-extra/texlive-publishers-doc_2023.20240207-1_all.deb",
+    "SHA256": "afbf55bb18049017e1611ca5a6fba1ac62232beab0d18bb1aea1daf9b37e8b56",
+    "Size": "225508996"
+  },
+  {
+    "Filename": "pool/universe/t/texlive-extra/texlive-science-doc_2023.20240207-1_all.deb",
+    "SHA256": "ab7f895a40e44601f417354de348e47ffe7489e54d6127097a3196eb54c86d0e",
+    "Size": "90106512"
+  }
+]
