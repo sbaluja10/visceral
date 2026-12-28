@@ -12,7 +12,8 @@
 
 The last successful [coverage run](https://github.com/sbaluja10/visceral/tree/pdf-coverage) shows how many of 11,597 public PDFs and 116,272 pages yielded text.
 Agreement is the share of PDFs with text that match both PyMuPDF and PDFium after removing only line breaks.
-See [what counts](tests/ci/README.md#follow-coverage-after-each-merge) and the [history](https://github.com/sbaluja10/visceral/commits/pdf-coverage).
+See [why PDFs failed](https://github.com/sbaluja10/visceral/tree/pdf-coverage#why-pdfs-failed),
+[what counts](tests/ci/README.md#follow-coverage-after-each-merge) and the [history](https://github.com/sbaluja10/visceral/commits/pdf-coverage).
 
 · [Compare your PDF](https://visceral-playground.vercel.app/#compare) · [Playground guide](playground/README.md)
 

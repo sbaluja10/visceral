@@ -71,6 +71,17 @@ For a manual retry select `main` and supply the full merged SHA or leave it blan
   including pages after a failure. Unopened files contribute no successful pages.
   Document agreement keeps page boundaries. PDFium Unicode errors keep their page
   in the denominator and cannot earn a match. The references can disagree.
+- **Why PDFs failed** gives each incomplete document one reason at its first
+  failed page. Each failed page also counts under its own reason. Unopened PDFs
+  contribute all their pages under the opening reason. An incomplete PDF can
+  still yield readable pages. The report counts these documents, their nonempty
+  pages, those after an error and the documents with just one failed page.
+  A drop in one error count may expose a later error.
+- The artifact keeps the stage in `status` and a fixed label in `reason`.
+  The summary keeps `first_errors` by stage and adds `failures.first` for
+  documents, `failures.pages` for physical pages and `failures.partial` for
+  partial progress. The first report after an older format shows no reason
+  deltas. The writer checks both failure totals before updating the badges.
 - A separate writer publishes only summary data and badges to `pdf-coverage`.
   A failed run keeps the earlier numbers. A retry of a published revision or an
   older commit cannot replace a newer report. The writer never commits to `main`.

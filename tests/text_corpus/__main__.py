@@ -11,7 +11,7 @@ import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
 
-from . import inputs
+from . import diagnostics, inputs
 from .controls import controls
 from .runner import FAILURES, ROOT, build, counts, evaluate
 
@@ -20,11 +20,15 @@ def make_report(rows, checks, base, head, old_tagged, tagged):
     pages = [p for row in rows for p in row["pages"]]
     failed = (any(r["change"] in FAILURES for r in rows + pages)
               or any(c["failed"] for c in checks))
+    reasons = {side: diagnostics.empty() for side in ("base", "head")}
+    for row in rows:
+        for side in reasons:
+            diagnostics.record(reasons[side], row[side], (page[side] for page in row["pages"]))
     return dict(base=base, head=head, base_profile="tagged + compact" if old_tagged else "standard",
                 head_profile="tagged + compact" if tagged else "standard",
                 totals={s: counts(rows, s) for s in ("base", "head")},
                 page_totals={s: counts(pages, s) for s in ("base", "head")},
-                controls=checks, files=rows, failed=failed)
+                failures=reasons, controls=checks, files=rows, failed=failed)
 
 
 def coverage_table(totals, *, pages=False):
@@ -72,7 +76,8 @@ def summary(report):
     for row, page in flagged[:20]:
         lines.append(f"- `{row['sha256'][:12]}` page {page['page']} · {page['change']} "
                      f"({page['base']['status']} → {page['head']['status']})")
-    lines.extend(["", "**Separate controls**", ""])
+    lines.extend(["", *diagnostics.table(report["failures"]["head"], report["failures"]["base"]),
+                  "", "**Separate controls**", ""])
     for case in report["controls"]:
         if case["failed"] or case.get("base") != case["head"] or case["name"] in ("dash", "colour", "form"):
             lines.append(f"- {case['name']} · {case.get('base', 'expected rejection')} → {case['head']}"

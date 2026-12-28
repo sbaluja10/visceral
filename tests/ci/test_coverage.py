@@ -11,14 +11,18 @@ from xml.etree import ElementTree
 
 from tests.ci import full_corpus, full_inputs, publish
 from tests.ci.publish import git
-from tests.text_corpus import runner
+from tests.text_corpus import diagnostics, runner
 
 
 def sample(revision):
     def totals(n):
-        return {"total": n, "nonempty": 10, "blank": 1, "failed": n - 11, "both_lines": 1, "both_compact": 2}
+        return {"total": n, "nonempty": 10, "blank": 1, "failed": n - 11, "unopened": 0,
+                "both_lines": 1, "both_compact": 2}
     return dict(revision=revision, run=1, membership=full_inputs.MEMBERSHIP,
                 documents=totals(11597), pages=totals(116272),
+                first_errors={"extract": 11586},
+                failures=dict(first={"font_metadata": 11586}, pages={"font_metadata": 116261},
+                              partial=diagnostics.empty()["partial"]),
                 invoice_controls=1000, references=full_corpus.VERSIONS)
 
 
@@ -31,6 +35,38 @@ class Coverage(unittest.TestCase):
         docs, pages = full_corpus.score(dict(self.row, head=runner.describe([{"status": "extract"}, "world"])))
         self.assertEqual((docs["failed"], docs["both_raw"]), (1, 0))
         self.assertEqual((pages["nonempty"], pages["both_raw"], pages["failed"]), (1, 1, 1))
+
+    def test_first_reason_page_reasons_and_partial_progress(self):
+        ref = runner.describe(["a", "", "c", "d"])
+        failures = diagnostics.empty()
+        first = {"status": "extract", "reason": "cmap_range"}
+        last = {"status": "mapping", "reason": "missing_map"}
+        for result in (runner.describe([first, "", "c", last]), runner.describe(["a", "", "c", last]),
+                       dict(status="open", reason="page_tree", pages=0, done=0)):
+            full_corpus.score(dict(self.row, head=result, mupdf=ref, pdfium=ref), failures)
+        self.assertEqual(failures["first"], dict(cmap_range=1, missing_map=1, page_tree=1))
+        self.assertEqual(failures["pages"], dict(cmap_range=1, missing_map=2, page_tree=4))
+        self.assertEqual(failures["partial"], dict(documents=2, nonempty_pages=3, after_error=1, one_failed_page=1))
+
+    def test_first_publication_after_a_legacy_report_and_reason_changes(self):
+        data = sample("a" * 40)
+        previous = sample("b" * 40)
+        previous.pop("failures")
+        with patch.dict(os.environ, GITHUB_REPOSITORY="test/demo"):
+            self.assertIn("font metadata | 11,586 | —", publish.report_md(data, previous))
+            previous = sample("b" * 40)
+            previous["failures"]["first"] = {"cmap_range": 11586}
+            previous["failures"]["pages"] = {"cmap_range": 116261}
+            self.assertIn("cmap range | 0 | -11,586 | 0 | -116,261", publish.report_md(data, previous))
+
+    def test_inconsistent_or_untrusted_diagnostics_cannot_publish(self):
+        for field, bad in (("first", {"private data": 11586}), ("pages", {"font_metadata": 1}),
+                           ("first", {"unmapped": 11586}), ("first", {"page_tree": 11586}),
+                           ("partial", dict(documents=1, nonempty_pages=1, after_error=2, one_failed_page=0))):
+            data = sample("a" * 40)
+            data["failures"][field] = bad
+            with self.assertRaises(ValueError):
+                publish.validate(data)
 
     def test_unopened_and_blank(self):
         docs, pages = full_corpus.score(dict(self.row, head={"status": "open", "pages": 0}))
