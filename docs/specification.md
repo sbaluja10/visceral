@@ -29,6 +29,7 @@
 | 7.5.4–6 [Classic cross-reference sections](#classic-cross-reference-sections) | [Tables, tails, revisions, limits and errors](../tests/specification/xref_tests.blood) | [One-row sections](../tests/verification/xref_model_tests.blood) | [360 supplied-offset reads](../tests/verification/xref_refinement_tests.blood) |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
+| 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, scope and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
@@ -173,7 +174,7 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [26 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [45 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
   Unsupported words such as `gs` and `Do` fail explicitly. There is no compatibility handling, text
@@ -415,19 +416,49 @@ Stop on the first error. A rejected step emits nothing and preserves all pending
 The caller maintains order across instructions. `Operands` covers a seventh operand and invalid
 signatures or constrained values. `TextScope`, `MissingFont`, `Underflow` and `StackLimit` report
 context and stack failures. At the end of all fragments require `complete(state)`. Empty input
-succeeds. Pending operands, open text or unmatched saves fail.
+succeeds. Pending operands, open text, unfinished paths or unmatched saves fail.
 
-Every other spelling returns `Unsupported`, including dash arrays (`d`), external graphics state
-(`gs`, which can change the font), path, colour, image, XObject, marked-content and compatibility
+Extended also accepts the [path operators](#path-instructions). Every other spelling returns `Unsupported`, including dash arrays (`d`), external graphics state
+(`gs`, which can change the font), colour, image, XObject, marked-content and compatibility
 operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
 Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
-operators, errors and `Three` through `Six` variants. Only `Three` and `Six` of those can be emitted.
+operators, errors and `Three` through `Six` variants. Only `Five` is never emitted.
 
 The assembler retains only state needed for validation. Consumers apply the emitted values, including
 matrix concatenation for `cm`, replacement for `Tm`, leading for `TD`, word then character spacing for
 `"`, and restoration of their own parameters at `Q`. Resource resolution, drawing and text extraction
 are outside this interface. [Generated cases](../tests/fuzz/graphics_tests.blood) vary number spellings,
 gaps, bad slots, font selection and clipping through the full stack limit.
+
+### Path instructions
+
+The Extended profile follows §8.2 Figure 9 and §8.5 Tables 59–61. Use the same
+[assembler](../src/instructions.blood) and validated number tokens as for `cm`.
+
+| Word | Numeric operands | Effect on [State.path](../src/paths.blood) |
+| --- | --- | --- |
+| `m`, `re` | 2, 4 respectively | Begin a path or another subpath. A rectangle is closed. |
+| `l`, `c`, `v`, `y`, `h` | 2, 6, 4, 4, 0 respectively | Continue a path. Closing a subpath leaves a current point. |
+| `W`, `W*` | 0 | Request nonzero or even-odd clipping on termination. |
+| `S`, `s`, `f`, `F`, `f*`, `B`, `B*`, `b`, `b*`, `n` | 0 | End the path and return to page level. Only `n` leaves it unpainted. |
+
+For `0 -.5 40 20 re W* n`, `Rectangle` at [12,14) retains four spans in x, y, width,
+height order at [0,1), [2,5), [6,8), [9,11). `ClipEvenOdd` at [15,17) leaves a pending
+clip. `EndPath` at [18,19) ends the path and the next byte is 19. Consumers apply
+the intersection after painting or at `n`, and save and restore their clipping region
+with `q` and `Q`. The assembler stores no coordinates or regions. It emits every word,
+including repeated moves or closes and the obsolete `F` spelling. Signed and zero
+dimensions are legal. There is no segment buffer or additional segment limit.
+
+After signature checks, path operators inside text fail with `TextScope`.
+`PathScope` rejects continuation, clipping or termination without a path, unrelated
+operators during construction and any operator other than termination after a clip.
+Unknown words still fail with `Unsupported`. Operand tokens buffer as usual until
+the word or the six-slot bound. Neither `Building`, `Nonzero` nor `EvenOdd` is
+complete at EOF. The text rendering flag `State.clipping` remains independent.
+[Generated checks](../tests/fuzz/path_tests.blood) vary the coordinate types and spans.
+The path fragments in [content.json](../tests/specification/content.json) are original
+synthetic inputs distributed with this repository.
 
 ## TJ arrays
 
@@ -714,7 +745,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 30 streams, including one decoded ToUnicode CMap. Twenty-eight agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 33 streams, including one decoded ToUnicode CMap. Thirty-one agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

@@ -74,6 +74,9 @@ function setupMatrices({ marks, offsets }) {
   const meanings = {
     q: "Save the graphics state.", Q: "Restore the saved graphics state.",
     cm: "Combine six numbers with the current transformation matrix.",
+    re: "Start a rectangular path at (0, 0) with width 40 and height 20.",
+    W: "Request clipping with the nonzero winding rule. The rectangle is still pending.",
+    n: "End the path without painting. The rectangle now limits what a viewer can draw until Q.",
     BT: "Begin a text object.", ET: "End the text object.",
     Tm: "Set the text and text line matrices from six numbers.",
     TL: "Set the distance between text lines.",

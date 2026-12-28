@@ -163,6 +163,12 @@ keyword bytes read by the assembler. Tokenization and operand validation happen 
 `q cm BT Tm TL ET Q` and checks EOF, operator order and a weighted checksum of the offsets.
 Throughput counts 12 keyword bytes per iteration. No tokenization or matrix arithmetic is timed.
 
+[`bench_paths`](features/paths.blood) assembles seven typed tokens from `0 -.5 40 20 re W* n`.
+It checks the three operators, path states, offsets and EOF. Throughput counts the five operator
+bytes. `bench_pipeline_paths` checks the same geometry inside a saved state with text and counts
+all 44 decoded bytes, including tokenization and owned operands. The whole-document operations
+recorder currently accepts only text instructions.
+
 [`bench_tounicode`](features/tounicode.blood) parses a 180-byte synthetic decoded CMap and checks
 three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no

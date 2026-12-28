@@ -1,0 +1,26 @@
+namespace visceral.instructions
+
+/// The current path is separate from the graphics stack and text rendering
+/// mode. Nonzero and EvenOdd defer clipping until the path is painted or ended.
+@derive(Copy, Eq, Hash, Show)
+pub enum Path { Empty, Building, Nonzero, EvenOdd }
+
+@inline(always)
+priv fn ends_path(op: Operator) -> bool {
+    op is .Stroke | .CloseStroke | .Fill | .FillCompat | .FillEvenOdd | .FillStroke |
+          .FillStrokeEvenOdd | .CloseFillStroke | .CloseFillStrokeEvenOdd | .EndPath
+}
+
+// ISO 32000-1 §8.2 Figure 9, §8.5 Tables 59–61. A current point exists
+// throughout construction, even after h or re. Consumers retain the geometry.
+@inline(always)
+priv fn continue_path(path: Path, op: Operator) -> Path fails { Error } {
+    if ends_path(op) { return .Empty }
+    if path != .Building { fail .PathScope }
+    match op {
+        .MoveTo | .Rectangle | .LineTo | .CurveTo | .CurveV | .CurveY | .ClosePath => .Building,
+        .Clip => .Nonzero,
+        .ClipEvenOdd => .EvenOdd,
+        _ => fail .PathScope,
+    }
+}
