@@ -230,16 +230,16 @@ function objectTree(bytes) {
   }
 }
 
-// Fixed lesson ABI. Five rows of six u32s followed by the decoded input.
+// Fixed lesson ABI. Five rows of seven u32s followed by the content stream.
 // Build a fresh view after extraction because allocating can grow memory.
-function extractSample(codes) {
-  const size = 120 + codes.length;
+function extractSample(stream) {
+  const size = 140 + stream.length;
   const p = api.blood_alloc(size, 16) >>> 0;
   if (!p) throw new Error("Couldn't allocate the extraction sample.");
   try {
-    new Uint8Array(api.memory.buffer, p + 120, codes.length).set(codes);
-    if (api.extract_sample(p + 120, codes.length, p, 30) !== 5) throw new Error("Incomplete extraction.");
-    return new Uint32Array(api.memory.buffer, p, 30).slice();
+    new Uint8Array(api.memory.buffer, p + 140, stream.length).set(stream);
+    if (api.extract_sample(p + 140, stream.length, p, 35) !== 5) throw new Error("Incomplete extraction.");
+    return new Uint32Array(api.memory.buffer, p, 35).slice();
   } finally {
     api.blood_free(p, size);
   }
@@ -300,7 +300,7 @@ self.onmessage = async ({ data }) => {
       const escaped = readName(data.escapedFont, 0);
       checkEqual(font.value, escaped.value);
       self.postMessage({ action, marks, offsets, classes: read(flate.decoded),
-        plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.codes) });
+        plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.fontStream) });
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });
     } else if (action === "hexString") {

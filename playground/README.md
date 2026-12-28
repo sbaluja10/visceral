@@ -100,12 +100,14 @@ Uploaded documents use the independent page helper for the race and first-page i
 
 ## One code, two fonts
 
-Select a piece below the walkthrough to highlight its half-open source byte range. The [builder](build.py)
-supplies decoded bytes from fixed positions in the synthetic `font-switch` fragment. The [Wasm example](bridge/extraction.blood)
-supplies code boundaries, a `TJ` adjustment and two synthetic font maps. The [Blood extractor](../src/extraction.blood)
-returns the Unicode scalars and ranges. The example bridge has room for five records of up to two scalars each.
-The offline browser test checks the highlighted bytes, explicit space, adjustment and both meanings of code
-`21`. Uploaded files do not use these demonstration fonts.
+Select a piece below the walkthrough to highlight its half-open byte range in the synthetic
+`font-switch` fragment. The [Wasm example](bridge/extraction.blood) reads both `Tf` names and
+the shown strings in Blood. It supplies the code boundaries and a small index over synthetic
+font dictionaries and embedded streams. The [provider](../docs/page-fonts.md) resolves each name
+and the [extractor](../src/extraction.blood) maps the codes. The lesson shows the resolved font
+and ToUnicode object numbers. The bridge holds five records with up to two scalars each.
+The offline test checks both meanings of `21`, the object references, explicit space,
+adjustment and highlighted bytes. Uploaded files do not use these demonstration fonts.
 
 ## Live race
 

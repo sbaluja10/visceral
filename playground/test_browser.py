@@ -460,6 +460,9 @@ class PlaygroundTests(unittest.TestCase):
             buttons.nth(i).click()
             expect(self.get("#fontStream mark")).to_have_text(source)
             expect(self.get("#fontDetail")).to_contain_text(detail)
+            if i != 1:
+                objects = "Font 2 0 R → ToUnicode 5 0 R" if i == 4 else "Font 1 0 R → ToUnicode 4 0 R"
+                expect(self.get("#fontDetail")).to_contain_text(objects)
             self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_guided_playback_on_small_screen(self):

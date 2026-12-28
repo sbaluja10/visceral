@@ -185,6 +185,14 @@ validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
 checks the counts and two destinations. Throughput counts decoded payload bytes.
 Dictionary parsing, decompression, revision merging and object lookup are excluded.
 
+The [page font benchmarks](features/page_fonts.blood) start with the same resident index and
+inherited resource descriptor. `bench_page_font` loads the owner, category, font and 78-byte
+Flate stream into a fresh provider and checks `21` → `fi`. Throughput counts 105 decoded CMap
+bytes. `bench_page_font_pipeline` includes that binding plus page content loading, tokenization,
+instruction validation and one-code extraction. It counts the 25 decoded content bytes.
+Neither measures document opening or page traversal. The native document harness's operations
+contract ends before Unicode mapping.
+
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.

@@ -654,7 +654,7 @@ function boot() {
     engine.onmessage = handleMessage;
     engine.onerror = () => engineError();
     engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello),
-      codes: decode(samples.fontCodes), escapedFont: decode(samples.escapedFont), matrices: decode(samples.matrices),
+      fontStream: decode(samples.fontStream), escapedFont: decode(samples.escapedFont), matrices: decode(samples.matrices),
       file: decode(samples.file), flate: decode(samples.flate) });
   } catch (err) { engineError(err.message); }
 }

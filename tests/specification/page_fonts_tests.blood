@@ -1,0 +1,225 @@
+namespace visceral.fonts
+
+test "page fonts extract mapped bytes through inherited resources" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/mapped.pdf")?
+        let doc = visceral.document.load(file, visceral.objects.Full {}, .{})?
+        let pages = fixture_pages(file, doc, [1u64, 2, 3, 5])?
+        assert pages.len() == 1 && pages[0].resources.owner.number == 2
+        let .Stream(id) = pages[0].contents else { assert false; return }
+        let body = visceral.resolver.load(file, doc.index, id.reference(), .{})?
+        let .Found { value, .. } = body else { assert false; return }
+        let .Some(span) = value.stream else { assert false; return }
+        assert span.start == 355 && span.end == 380
+        let scratch = [0u8, 0u8]
+        let ops = visceral.pipeline.decoded(file[span.start..span.end], mut scratch)
+        let .Ok(items) = ops else { assert false; return }
+        assert items.len() == 4 && items[1].operator == .Tf && items[2].operator == .Tj
+        let .Name(name) = items[1].group.operands[0].value else { assert false; return }
+        let shown = items[2].group.operands[0]
+        let .Bytes(code) = shown.value else { assert false; return }
+        assert std.bytes.eq(name, "F1") && code == [33]
+        assert shown.source == .{ start: 15, end: 19 }
+        let fonts = Fonts {}
+        let choice = try resolve(file, doc.index, pages[0].resources, name, mut fonts)
+        std.test.assert_eq("expected first font, got $choice", choice, .Ok(1))
+        let .Ok(font) = choice else { assert false; return }
+        let pieces: Vec<visceral.extraction.Piece> = [
+            .{ page: 3, object: 0, run: 0, font, source: .{ start: shown.source.start, end: shown.source.end },
+               item: .Code(.{ start: 0, end: code.len() }) },
+        ]
+        let text = visceral.extraction.extract(code, pieces, fonts, .{ pieces: 1, scalars: 2 })?
+        std.test.assert_eq("expected fi for 21, got ${text.scalars}", text.scalars, [102, 105])
+        assert text.records[0].outcome == .Mapped && text.records[0].scalars == .{ start: 0, end: 2 }
+    }
+}
+
+// Only the fixture's known page-tree objects enter the existing test lookup.
+priv fn fixture_pages(file: [u8], doc: visceral.document.Document, objects: [u64])
+        -> Vec<visceral.pages.Page> fails { visceral.resolver.LoadError, visceral.pages.Error } {
+    let source = visceral.page_tests.Index {}
+    for object in objects {
+        let id = visceral.resolver.Reference { object, generation: 0 }
+        let found = visceral.resolver.load(file, doc.index, id, .{})?
+        let .Found { value, .. } = move found else { fail visceral.pages.Error.Missing }
+        let stream = value.stream.is_some()
+        source.objects.insert(id, .{ id, stream, nodes: move value.nodes, bytes: move value.bytes })
+    }
+    let adapter = visceral.pages.Adapter { source }
+    visceral.pages.from_catalog(doc.root, mut adapter, .{})?
+}
+
+test "page fonts shared contents use each page's own F1" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/mapped.pdf")?
+        file.push_bytes(std.sys.Fs.read("tests/specification/font_pages.txt")?)
+        file.push_bytes(b"xref\n2 1\n0000001019 00000 n \n8 3\n0000001134 00000 n \n0000001214 00000 n \n0000001324 00000 n \n")
+        file.push_bytes(b"trailer\n<< /Size 11 /Root 1 0 R /Prev 796 >>\nstartxref\n1479\n%%EOF\n")
+        let doc = visceral.document.load(file, visceral.objects.Full {}, .{})?
+        let pages = fixture_pages(file, doc, [1u64, 2, 3, 5, 8, 9])?
+        assert pages.len() == 2 && pages[0].contents == pages[1].contents
+        assert pages[0].resources == .{ owner: .{ number: 2 }, value: .Inline }
+        assert pages[1].resources == .{ owner: .{ number: 8 }, value: .Dictionary(.{ number: 9 }) }
+        let scratch = [0u8, 0u8]
+        let .Ok(ops) = visceral.pipeline.decoded(file[355..380], mut scratch) else { assert false; return }
+        let .Name(name) = ops[1].group.operands[0].value else { assert false; return }
+        let .Bytes(code) = ops[2].group.operands[0].value else { assert false; return }
+        let fonts = Fonts {}
+        let pieces: Vec<visceral.extraction.Piece> = []
+        for page in pages {
+            let font = resolve(file, doc.index, page.resources, name, mut fonts)?
+            pieces.push(.{ page: page.id.number, object: 0, run: 0, font, source: .{ start: 15, end: 19 },
+                           item: .Code(.{ start: 0, end: code.len() }) })
+        }
+        let text = visceral.extraction.extract(code, pieces, fonts, .{ pieces: 2, scalars: 3 })?
+        assert pieces[0].font != pieces[1].font && text.scalars == [102, 105, 0x3bb]
+        assert text.records[1].scalars == .{ start: 2, end: 3 }
+    }
+}
+
+priv struct Objects {
+    file: str = "",
+    index: Map<u64, visceral.resolver.Entry> = Map.new<u64, visceral.resolver.Entry>(),
+}
+
+priv fn Objects.add(mut objects: Objects, object: u64, generation: u64, body: str) {
+    objects.index.insert(object, .{ id: .{ object, generation }, location: .InUse { offset: objects.file.len() } })
+    objects.file.push("$object $generation obj $body endobj\n")
+}
+
+priv fn stream_body(data: str, extra: str) -> str {
+    "<</Length ${data.len()} $extra>>stream\n$data\nendstream"
+}
+
+priv fn resource(number: u64) -> visceral.pages.Located<visceral.pages.Resource> {
+    .{ owner: .{ number: 42 }, value: .Dictionary(.{ number }) }
+}
+
+priv fn Objects.select(o: Objects, number: u64, name: [u8], mut fonts: Fonts) -> u64 fails { Error } {
+    resolve(o.file, o.index, resource(number), name, mut fonts)?
+}
+
+test "page fonts distinguish contexts, aliases, inline dictionaries and mapping outcomes" {
+    let o = Objects {}
+    o.add(1, 0, "<</F#6Fnt <</F#31 3 2 R /Other 4 0 R>>>>")
+    o.add(2, 0, "<</Font 5 0 R>>")
+    o.add(3, 2, "<</Type 8 0 R/Subtype 9 0 R/To#55nicode 6 0 R>>")
+    o.add(4, 0, "3 2 R")
+    o.add(5, 0, "<</F1 <</Type/Font/Subtype/Type1/ToUnicode 7 0 R>> /Bare <</Type/Font/Subtype/Type1>>>>")
+    o.add(6, 0, stream_body("begincmap 1 begincodespacerange <00><7f> endcodespacerange 1 beginbfchar <21><03BB> endbfchar endcmap", ""))
+    o.add(7, 0, stream_body("begincmap 1 begincodespacerange <00><7f> endcodespacerange 1 beginbfchar <21><d83ddeb2> endbfchar endcmap", ""))
+    o.add(8, 0, "/Font")
+    o.add(9, 0, "/TrueType")
+    let fonts = Fonts.new(.{ fonts: 3 })
+    let a = o.select(1, "F1", mut fonts)?
+    let b = o.select(2, "F1", mut fonts)?
+    let c = o.select(2, "Bare", mut fonts)?
+    assert a != b && b != c && a == o.select(1, "Other", mut fonts)?
+    assert fonts.info(0).is_none() && fonts.info(4).is_none()
+    let .Some(first) = fonts.info(a) else { assert false; return }
+    assert first.identity.owner == .{ object: 3, generation: 2 } && !first.composite
+    assert first.to_unicode == .Some(.{ object: 6, generation: 0 })
+    let .Some(second) = fonts.info(b) else { assert false; return }
+    let .Some(bare) = fonts.info(c) else { assert false; return }
+    assert second.identity.owner == bare.identity.owner && second.identity.start < bare.identity.start
+    assert bare.to_unicode.is_none()
+    let pieces: Vec<visceral.extraction.Piece> = []
+    for (font, at) in [(a, 0u64), (b, 0), (c, 0), (a, 1), (b, 2), (a, 0)] {
+        pieces.push(.{ page: font, object: 0, run: 0, font, source: .{ start: 0, end: 1 },
+                       item: .Code(.{ start: at, end: at + 1 }) })
+    }
+    let text = visceral.extraction.extract(b"!?\xff", pieces, fonts, .{ pieces: 6, scalars: 3 })?
+    assert text.scalars == [0x3bb, 0x1f6b2, 0x3bb]
+    assert text.records[2].outcome == .MissingMap && text.records[3].outcome == .Unmapped
+    assert text.records[4].outcome == .OutsideCodespace
+    assert visceral.extraction.FontMap.lookup(fonts, std.u64.MAX, "!") is .MissingMap
+}
+
+test "page fonts encoded, decoded, filter, object, alias and table budgets" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/mapped.pdf")?
+        let doc = visceral.document.load(file, visceral.objects.Full {}, .{})?
+        let r = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 2 }, value: .Inline }
+        let limits = Limits { encoded: 223, total_decoded: 331, fonts: 1 }
+        let fonts = Fonts.new(limits)
+        let font = resolve(file, doc.index, r, "F1", mut fonts)?
+        assert resolve(file, doc.index, r, "Alias", mut fonts)? == font
+        assert (try resolve(file, doc.index, r, "Bare", mut fonts)) == .Err(.FontLimit)
+        let short = Fonts.new(.{ encoded: 222 })
+        assert (try resolve(file, doc.index, r, "F1", mut short)) == .Err(.EncodedLimit)
+        let capped = Fonts.new(.{ decode: .{ filters: 1, intermediate: 0, output: 330 } })
+        assert (try resolve(file, doc.index, r, "F1", mut capped)) == .Err(.Filter(.OutputLimit))
+        let none = Fonts.new(.{ decode: .{ filters: 0, intermediate: 0, output: 331 } })
+        assert (try resolve(file, doc.index, r, "F1", mut none)) == .Err(.Filter(.FilterLimit))
+        let tiny = Fonts.new(.{ load: .{ nodes: 1 } })
+        assert (try resolve(file, doc.index, r, "F1", mut tiny)) == .Err(.Load(.Object(.NodesFull)))
+    }
+    let o = Objects {}
+    o.add(1, 0, "<</Font <</F 2 0 R>>>>")
+    o.add(2, 0, "3 0 R")
+    o.add(3, 0, "<</Type/Font/Subtype/Type3>>")
+    let short = Fonts.new(.{ load: .{ hops: 1 } })
+    assert (try o.select(1, "F", mut short)) == .Err(.Load(.HopLimit))
+    let exact = Fonts.new(.{ load: .{ hops: 2 } })
+    assert o.select(1, "F", mut exact)? == 1
+}
+
+test "page fonts reject malformed selections, unresolved references and cycles" {
+    let o = Objects {}
+    o.add(1, 0, "<</Font <</A 9 1 R /B 10 0 R /C 2 0 R /D 3 0 R /E 4 0 R /F 5 0 R /G 6 0 R /H 7 0 R /I 8 0 R /J 9 0 R>>>>")
+    o.add(2, 0, "2 0 R")
+    o.add(3, 0, "<</Type/Page/Subtype/Type1>>")
+    o.add(4, 0, "<</Type/Font/Subtype/Type1/ToUnicode 2 0 R>>")
+    o.add(5, 0, "<</Type/Font/Subtype/Type1/ToUnicode <<>>>>")
+    o.add(6, 0, "<</Type/Font/Subtype/Type1/ToUnicode 9 1 R>>")
+    o.add(7, 0, "<</Type/Font/Subtype/Type1/ToUnicode 8 0 R>>")
+    o.add(8, 0, "null")
+    o.add(9, 0, stream_body("abc", ""))
+    o.add(11, 0, "<</Font 12 0 R>>")
+    o.add(12, 0, "<</F 11 0 R>>")
+    o.add(13, 0, "<</Font 1>>")
+    o.add(14, 0, "<<>>")
+    let fonts = Fonts {}
+    for (name, reason) in [("A", Error.Undefined(.Stale)), ("B", .Undefined(.Absent)),
+                           ("C", .Load(.Cycle)), ("D", .Malformed), ("E", .Load(.Cycle)),
+                           ("F", .Malformed), ("G", .Undefined(.Stale)), ("I", .Malformed),
+                           ("J", .Malformed), ("K", .MissingFont)] {
+        let result = try o.select(1, name, mut fonts)
+        std.test.assert_eq("font $name got $result", result, .Err(reason))
+    }
+    assert (try o.select(11, "F", mut fonts)) == .Err(.Load(.Cycle))
+    assert (try o.select(13, "F", mut fonts)) == .Err(.Malformed)
+    assert (try o.select(14, "F", mut fonts)) == .Err(.MissingFont)
+    assert fonts.info(1).is_none()
+    let bare = o.select(1, "H", mut fonts)?
+    assert bare == 1 && visceral.extraction.FontMap.lookup(fonts, bare, "!") is .MissingMap
+}
+
+test "page fonts never substitute unsupported streams or guess composite code widths" {
+    let o = Objects {}
+    o.add(1, 0, "<</Font <</Simple <</Type/Font/Subtype/Type1/ToUnicode 2 0 R>> /Composite <</Type/Font/Subtype/Type0/ToUnicode 3 0 R>>>>>>")
+    let data = "begincmap 1 begincodespacerange <0000><00ff> endcodespacerange 1 beginbfchar <0021><03bb> endbfchar endcmap"
+    o.add(2, 0, stream_body(data, ""))
+    o.add(3, 0, "2 0 R")
+    let fonts = Fonts {}
+    assert (try o.select(1, "Simple", mut fonts)) == .Err(.SimpleCodespace)
+    let id = o.select(1, "Composite", mut fonts)?
+    assert visceral.extraction.FontMap.lookup(fonts, id, "!") is .OutsideCodespace
+    let hit = visceral.extraction.FontMap.lookup(fonts, id, b"\x00!")
+    let .Mapped(scalars) = hit else { assert false; return }
+    assert scalars == [0x3bb]
+    for (body, error) in [(stream_body(data, "/F (external)"), Error.Unsupported),
+                          (stream_body(data, "/UseCMap /Identity-H"), .Unsupported),
+                          (stream_body(data, "/Filter /LZWDecode"), .Filter(.UnsupportedFilter)),
+                          (stream_body(data, "/Filter 3 0 R"), .Filter(.Unresolved)),
+                          (stream_body("begincmap endcmap", ""), .CMap(.Missing)),
+                          ("<</Length 2 0 R>>stream\na\nendstream", .Load(.Cycle))] {
+        let broken = Objects {}
+        broken.add(1, 0, "<</Font <</F <</Type/Font/Subtype/Type0/ToUnicode 2 0 R>>>>>>")
+        broken.add(2, 0, body)
+        let fresh = Fonts {}
+        let result = try broken.select(1, "F", mut fresh)
+        std.test.assert_eq("map got $result", result, .Err(error))
+        assert fresh.info(1).is_none()
+    }
+}

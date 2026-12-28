@@ -90,6 +90,13 @@
     "expect": [["Tf", ["/F1", 18]]]
   },
   {
+    "id": "mapped",
+    "clause": "9.10.3",
+    "stream": "BT /F#31 12 Tf <21> Tj ET",
+    "pdfs": ["mapped.pdf"],
+    "expect": [["BT", []], ["Tf", ["/F1", 12]], ["Tj", [{"bytes": "21"}]], ["ET", []]]
+  },
+  {
     "id": "font-switch",
     "clause": "9.4.3",
     "stream": "BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET",
