@@ -10,12 +10,12 @@ pub struct Limits {
 @derive(Copy, Eq, Show)
 pub enum Error {
     MalformedFilter, MalformedParms, UnsupportedFilter, UnsupportedParms, Unresolved,
-    FilterLimit, IntermediateLimit, OutputLimit,
+    FilterLimit, IntermediateLimit, OutputLimit, MalformedPredictor,
     Ascii85(visceral.ascii85.Status), Flate(std.compress.deflate.Error),
 }
 
 @derive(Copy, Eq)
-priv enum Stage { Ascii85, Flate }
+priv enum Stage { Ascii85, Flate, Png(Png) }
 
 @derive(Copy)
 priv struct Items {
@@ -49,17 +49,20 @@ priv fn stage(node: visceral.objects.Node, bytes: [u8]) -> Stage fails { Error }
     fail .UnsupportedFilter
 }
 
-// Table 8. Only Predictor 1 (no differencing) is implemented. Distinguish
-// invalid values from valid TIFF/PNG requests. Ignore null-valued entries.
-priv fn parameters(nodes: [visceral.objects.Node], bytes: [u8], at: u64, kind: Stage) fails { Error } {
+// Table 8. Validate parameters before decoding, regardless of key order.
+// Omitted and null entries take the same defaults.
+priv fn parameters(nodes: [visceral.objects.Node], bytes: [u8], at: u64, kind: Stage) -> Stage fails { Error } {
     let end = nodes[at].next
     match nodes[at].value {
-        .Null => return,
+        .Null => return kind,
         .Reference { .. } => fail .Unresolved,
         .Dictionary => {},
         _ => fail .MalformedParms,
     }
     let predictor = 1i64
+    let colors = 1u64
+    let columns = 1u64
+    let bits = 8u64
     let geometry = false
     let key = at + 1
     while key < end {
@@ -79,15 +82,19 @@ priv fn parameters(nodes: [visceral.objects.Node], bytes: [u8], at: u64, kind: S
         } else if std.bytes.eq(name, "Colors") || std.bytes.eq(name, "Columns") {
             let .Number(.Integer(n)) = field.value else { fail .MalformedParms }
             if n < 1 { fail .MalformedParms }
+            if std.bytes.eq(name, "Colors") { colors = n.to_u64() } else { columns = n.to_u64() }
             geometry = true
         } else if std.bytes.eq(name, "BitsPerComponent") {
             let .Number(.Integer(n)) = field.value else { fail .MalformedParms }
             if n != 1 && n != 2 && n != 4 && n != 8 && n != 16 { fail .MalformedParms }
+            bits = n.to_u64()
             geometry = true
         } else { fail .UnsupportedParms }
     }
-    if predictor != 1 { fail .UnsupportedParms }
+    if predictor == 2 { fail .UnsupportedParms }
+    if predictor >= 10 { return .Png(png_geometry(colors, bits, columns)?) }
     if geometry { fail .MalformedParms }
+    kind
 }
 
 // Each name is a single node. Parameters can be nested, so advance
@@ -107,7 +114,7 @@ priv fn plan(nodes: [visceral.objects.Node], bytes: [u8], filter: Option<u64>,
         if nodes[i].next != i + 1 { fail .MalformedFilter }
         if present {
             if p == args.end || nodes[p].next <= p || nodes[p].next > args.end { fail .MalformedParms }
-            parameters(nodes, bytes, p, kind)?
+            kind = parameters(nodes, bytes, p, kind)?
             p = nodes[p].next
         }
         steps.push(kind)
@@ -131,12 +138,16 @@ priv fn apply_stage(input: [u8], kind: Stage, budget: u64, exceeded: Error,
                 other => fail .Ascii85(other),
             }
         },
-        .Flate => {
-            let _ = try { std.compress.deflate.inflate_zlib_into(input, .{ max_out: budget }, mut output)? }
+        .Flate | .Png(_) => {
+            // A PNG stage can emit at most floor(budget / width) complete
+            // rows. Only their selectors are extra decoder workspace.
+            let limit = if kind is .Png(png) { budget.saturating_add(budget / png.width) } else { budget }
+            let _ = try { std.compress.deflate.inflate_zlib_into(input, .{ max_out: limit }, mut output)? }
             catch {
                 std.compress.deflate.Error.OutputTooLarge => fail exceeded,
                 error => fail .Flate(error),
             }
+            if kind is .Png(png) { undo_png(png, mut output)? }
         },
     }
 }
@@ -145,7 +156,9 @@ priv fn apply_stage(input: [u8], kind: Stage, budget: u64, exceeded: Error,
 /// resolved /Filter and /DecodeParms indices in one successful object parse.
 /// Validate the complete chain before decoding. Each nonfinal stage gets
 /// limits.intermediate bytes. Identity and the last stage get limits.output.
-/// The caller retains the file cursor. No output escapes on failure.
+/// PNG selectors count only as bounded inflater workspace. Invalid selectors
+/// and incomplete rows fail with MalformedPredictor. The caller retains
+/// the file cursor. No output escapes on failure.
 pub fn decode(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
               filter: Option<u64>, parms: Option<u64>, limits: Limits) -> Vec<u8> fails { Error } {
     let steps = plan(nodes, bytes, filter, parms, limits.filters)?

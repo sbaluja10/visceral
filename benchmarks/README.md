@@ -76,7 +76,7 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on four in-memory synthetic PDFs.
+checks opening, page geometry and source operations on five in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
@@ -119,6 +119,11 @@ Fixture setup and dictionary resolution are outside the timed work. Run both wit
 from parsed dictionary values. Each iteration decodes 21 encoded bytes through a 15-byte zlib member
 and checks all seven output bytes. Throughput counts the 21 input bytes once. The measurement includes
 allocations and excludes dictionary parsing, lookup and stream framing.
+
+[`bench_filter_png_up`](features/png.blood) plans and decodes one Flate stream with 256
+seven-byte cross-reference rows. Each iteration allocates the result, reverses PNG Up and checks
+all 1,792 reconstructed bytes. Throughput counts those bytes once. Dictionary parsing, lookup,
+fixture compression and xref interpretation are outside the loop.
 
 The [TJ benchmark](features/tj.blood) reads the 20 bytes of `[(A) -120 <42> -.25]` into preallocated element and byte buffers. It includes outer scanning, both exact adjustments, copying two prevalidated one-byte strings and checking the output. It excludes string decoding and operator processing. Run `blood --frozen bench -k bench_tj_array`.
 

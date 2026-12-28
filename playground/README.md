@@ -198,6 +198,12 @@ The [Blood bridge](bridge/filter_chains.blood) limits each stage to 64 KiB. The 
 range, final byte count and up to 32 bytes. A failed stage produces a single rejection message.
 For example, `z~>` succeeds as ASCII85 but the four zero bytes fail Flate decoding.
 
+Choose **ASCII85Decode → FlateDecode with PNG Up** for two six-byte rows.
+Blood uses the same chain with `/Predictor 12 /Columns 6`. Each row begins with a selector.
+In this example both selectors are 2, so Blood adds the previous row and removes the selectors.
+Editing keeps the same dictionary. The preview reports the encoded range and reconstructed bytes.
+The race and uploaded page extraction still have their own filter restrictions.
+
 Choose **Dictionary and reference** in **Inspect bytes**. Blood reads the editable object and
 returns each node's type and half-open source range. Select a range to jump to its first byte.
 Try changing `9 2 R` to `9 2` to see two integers. This view appears for one complete dictionary

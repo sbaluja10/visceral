@@ -54,6 +54,7 @@ REQUIRED_CASES = {
     "font-switch": ("9.4.3", b"BT /East 11 Tf [<8140> -350 <21 7E>] TJ /West 9 Tf (!) Tj ET"),
     "mixed-text-array": ("7.3.6", b"[(A) -120 <42>] TJ"),
     "ascii85": ("7.4.3", b"q 2 3 m Q"),
+    "png-up": ("7.4.4.4", b"3 4 m 5 6 l "),
     "filter-chain": ("7.4.1", b"3 4 m S"),
     "dictionary-operand": ("7.3.7", b"/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC"),
     "pipeline-nul-font": ("7.2.2", b"/#4E1\x001 Tf"),
@@ -256,6 +257,25 @@ class ReferenceTests(unittest.TestCase):
             source = b"<</Length %d /Filter " % len(data) + filters + b">>\nstream\n" + data + b"\nendstream"
             stream = read_object(BytesIO(source), SimpleNamespace(strict=True))
             self.assertEqual(stream.get_data(), drawing)
+
+    def test_png_prediction(self):
+        case = next(c for c in CASES if c["id"] == "png-up")
+        encoded = case["encoded"].encode("ascii")
+        self.assertEqual(encoded, rb"Gar8!<\RCl<FB9F?t/oW!!!M7!^$~>")
+        self.assertEqual(zlib.decompress(base64.a85decode(encoded[:-2])),
+                         bytes.fromhex("02 33 20 34 20 6d 20 02 02 00 02 00 ff 00"))
+        for filters, data, expected in [
+            (b"[/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 12 /Columns 6>>]",
+             encoded, case["stream"].encode("ascii")),
+            (b"/FlateDecode /DecodeParms <</Predictor 12 /Columns 5>>",
+             bytes.fromhex("789c63626060f8ff9f8991418b91918981f13a0303001f5c030a"),
+             bytes.fromhex("00 0000 ffff 01 002a 0000 01 0101 0000")),
+            (b"/FlateDecode /DecodeParms <</Predictor 10 /Columns 3>>",
+             bytes.fromhex("789c6360646266fcffff3f1313330b332b1b3b0b072717002b9a0344"),
+             bytes.fromhex("010203 fffefd 010101 05090c 0d1620")),
+        ]:
+            source = b"<</Length %d /Filter " % len(data) + filters + b">>\nstream\n" + data + b"\nendstream"
+            self.assertEqual(read_object(BytesIO(source), SimpleNamespace(strict=True)).get_data(), expected)
 
     def test_ascii85(self):
         example = next(c for c in CASES if c["id"] == "ascii85")

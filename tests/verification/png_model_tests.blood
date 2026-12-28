@@ -1,0 +1,114 @@
+namespace visceral.proofs
+
+// §7.4.4.4. Two rows of two bytes. The first uses None and supplies
+// the upper neighbors. The second has the offered selector, delta and 1.
+@derive(Copy, Eq, Hash, Show)
+pub struct PngCall { pub tag: u8, pub corner: u8, pub up: u8, pub delta: u8, pub cap: u8 }
+
+@derive(Copy, Eq, Show)
+pub enum PngAction { Decode(PngCall), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum PngAnswer { Limit, Invalid, Bytes(u8, u8, u8, u8) }
+
+@derive(Copy, Eq, Hash)
+pub enum PngState { Ready, Done(PngCall, PngAnswer) }
+
+@derive(Copy)
+pub struct PngRows { pub ignore_up: bool = false }
+
+priv fn png_offers(mut out: Vec<PngAction>) {
+    let values = [0u8, 85u8, 170u8, 255u8]
+    for tag in 0u8..=5u8 {
+        for corner in values {
+            for up in values {
+                for delta in values {
+                    for cap in 3u8..=4u8 { out.push(.Decode(.{ tag, corner, up, delta, cap })) }
+                }
+            }
+        }
+    }
+}
+
+// Nearest to left + up - corner. A strictly smaller squared distance
+// preserves the PNG priority order on ties.
+priv fn nearest(left: i64, up: i64, corner: i64) -> i64 {
+    let target = left + up - corner
+    let best = left
+    for value in [up, corner] {
+        if (target - value) * (target - value) < (target - best) * (target - best) { best = value }
+    }
+    best
+}
+
+priv fn png_answer(m: PngRows, c: PngCall) -> PngAnswer {
+    if c.cap < 4 { return .Limit }
+    let corner = c.corner.to_i64()
+    let up = c.up.to_i64()
+    let first = match c.tag {
+        2 | 4 => corner,
+        3 => corner / 2,
+        _ => 0i64,
+    }
+    let left = (c.delta.to_i64() + first) % 256
+    let prediction = match c.tag {
+        0 => 0i64,
+        1 => left,
+        2 => if m.ignore_up { 0i64 } else { up },
+        3 => (left + up) / 2,
+        4 => nearest(left, up, corner),
+        _ => return .Invalid,
+    }
+    .Bytes(c.corner, c.up, left.to_u8(), ((prediction + 1) % 256).to_u8())
+}
+
+impl verify.Model<PngState, PngAction> for PngRows {
+    fn init(_m: Self, mut out: Vec<PngState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: PngState, mut out: Vec<PngAction>) {
+        if s == .Ready { png_offers(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: PngState, a: PngAction) -> Option<PngState> {
+        if a is .Decode(c) { return .Some(.Done(c, png_answer(m, c))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: PngState, mut broken: Vec<verify.FailureId>) {
+        let .Done(c, result) = s else { return }
+        obligation((result == .Limit) == (c.cap < 4), "png-cap", mut broken)
+        obligation((result == .Invalid) == (c.cap == 4 && c.tag > 4), "png-selector", mut broken)
+        let .Bytes(a, b, left, last) = result else { return }
+        obligation(a == c.corner && b == c.up, "png-first-row", mut broken)
+        let base = last.wrapping_sub(1)
+        let valid = match c.tag {
+            0 => base == 0 && left == c.delta,
+            1 => base == left && left == c.delta,
+            2 => base == b && left.wrapping_sub(a) == c.delta,
+            3 => base.to_u64() == (left.to_u64() + b.to_u64()) / 2 && left.wrapping_sub(a / 2) == c.delta,
+            4 => (base == left || base == b || base == a) && left.wrapping_sub(a) == c.delta,
+            _ => false,
+        }
+        obligation(valid, "png-neighbors", mut broken)
+    }
+}
+
+impl verify.Temporal<PngState, PngAction, Goal, Law> for PngRows {
+    fn holds(_m: Self, _p: Goal, s: PngState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model PNG prediction" {
+    provide { std.sys.Host } {
+        verify_model<PngRows, PngState, PngAction>("png", PngRows {})
+        let sp = verify.spec<PngRows, PngState, PngAction>(PngRows { ignore_up: true })
+        let bad = sp.try_explore(name: "ignore-above", deadlock: true, max_states: .Some(50000))
+        witness("ignore-above", bad.verdict)
+        verify.breaks("ignore-above", bad.verdict, op: .Some("png-neighbors"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-above")
+            assert steps == [PngAction.Decode(.{ tag: 2, corner: 0, up: 85, delta: 0, cap: 4 })]
+        } else { assert false }
+    }
+}

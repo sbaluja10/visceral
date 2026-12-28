@@ -1,8 +1,8 @@
 # Formal verification
 
-**25 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**26 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
-hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
+hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains, PNG prediction,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
 page traversal, ToUnicode lookup and Unicode extraction.
 
@@ -53,6 +53,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
 | [Filter chains](filter_chain_model_tests.blood) | 7.3.8, 7.4.1 and local budget policy | 271 | 540 | [Ordered decoding](#filter-chain-refinement) |
+| [PNG prediction](png_model_tests.blood) | 7.4.4.4 and local budget policy | 769 | 1,536 | [Two tagged rows](#png-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
@@ -64,9 +65,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,372** | **109,832** | |
+| **Model totals** | | **55,141** | **111,368** | |
 
-These are 25 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 26 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -188,7 +189,7 @@ It proves no property of DEFLATE internals, arbitrary lengths or Wasm. [Exhausti
 The [model](filter_chain_model_tests.blood) offers nine Table 5 declarations against three filter
 limits (0–2), five intermediate limits (0, 3, 4, 8, 9) and two final limits (0, 1).
 A call carries an opaque one-byte payload. The declarations cover absent and empty filters, single ASCII85
-or Flate, both two-stage orders, an unknown name, a short parameter array and an unsupported predictor.
+or Flate, both two-stage orders, an unknown name, a short parameter array and unsupported TIFF predictor 2.
 The intermediate size is the encoded length of the inner stage, nine bytes for Flate or four for ASCII85.
 Count rejection precedes declaration checks, then intermediate and final limits apply in order.
 These are local policies. Each call reaches a terminal state that only idles. No fairness is required.
@@ -199,6 +200,26 @@ payload or the specific error on all 270 offers. A call retains no cursor or scr
 and successor are Ready, with zero stutter. Results are replaced on each call.
 This assumes each call terminates and covers neither arbitrary metadata nor codec internals.
 [Longer chains and binary inputs](../../docs/specification.md#filter-chains) have separate differential tests.
+
+## PNG refinement
+
+The [model](png_model_tests.blood) offers two rows of two one-byte pixels. The first row uses None.
+Its bytes and the next row's first delta each range over 0, 85, 170 and 255. The last delta is 1.
+The second selector ranges from 0 through 5. At a local cap of three bytes, inflation fails before
+row checks. At four, selector 5 fails and the other five produce four bytes. The model checks the
+first row, neighbor relationships, rejection and limits. It chooses Paeth by minimizing squared
+distance in priority order. Each call terminates in an idle loop without fairness assumptions.
+
+The [adapter](png_refinement_tests.blood) compresses each offer, parses a `/Predictor 10`
+dictionary and calls the real filter chain. It compares every byte or the precise error for
+6 × 4³ × 2 = 768 offers. Each call replaces the observation and returns to the single Ready
+snapshot with zero stutter. The proof assumes calls return. It excludes arbitrary compressed
+streams, dimensions and component widths. [Differential tests](../../docs/specification.md#png-prediction)
+check those geometries separately.
+
+At cap 4, ignoring the upper neighbor breaks Up on rows `00 00 55 02 00 01`.
+Forcing the second selector to None in the adapter breaks Sub on `00 00 00 01 55 01`.
+Both controls require that exact first failing call.
 
 ## Object refinement
 
@@ -465,7 +486,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 20 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 21 models require no fairness assumption.
 
 ## Independent checks
 

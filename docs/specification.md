@@ -19,6 +19,7 @@
 | 7.3.4–10, 7.5.4 [Indexed objects](indexed-objects.md) | [Decoded trees, aliases and bounded streams](../tests/specification/loader_tests.blood) | [Length sources and markers](../tests/verification/loader_model_tests.blood) | [160 calls](../tests/verification/README.md#indexed-stream-refinement) |
 | 7.3.9–10, 7.5.4 [Indirect objects](#indirect-objects) | [Identity, spans, undefined references, cycles and limits](../tests/specification/resolver_tests.blood) | [Indexed lookup](../tests/verification/resolver_tests.blood) | [480 numeric lookups](../tests/verification/README.md#resolver-refinement) |
 | 7.3.8, 7.4.1 [Filter chains](#filter-chains) | [Order, parameters, errors and limits](../tests/specification/filter_chain_tests.blood) | [Nine declarations](../tests/verification/filter_chain_model_tests.blood) | [270 complete calls](../tests/verification/README.md#filter-chain-refinement) |
+| 7.4.4.4 [PNG prediction](#png-prediction) | [Xref rows, selectors, geometry and budgets](../tests/specification/png_tests.blood) | [Two rows, six selectors and two caps](../tests/verification/png_model_tests.blood) | [768 complete calls](../tests/verification/README.md#png-refinement) |
 | 7.4.3 [ASCII85Decode](#ascii85decode) | [Groups, budgets, markers, exhaustive pairs and composition](../tests/specification/ascii85_tests.blood) | [Single groups](../tests/verification/ascii85_tests.blood) | [2,425 bounded calls](../tests/verification/ascii85_refinement_tests.blood) |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | [Four short zlib members](../tests/verification/stream_refinement_tests.blood), no DEFLATE proof |
 | 7.5.2–6 [Classic documents](document.md) | [Headers, trailers, updates, identity and limits](../tests/specification/document_tests.blood) | [Newest rows across two revisions](../tests/verification/document_model_tests.blood) | [105 complete loads](../tests/verification/README.md#document-refinement) |
@@ -481,8 +482,8 @@ handles encryption. No framing bytes are consumed. The legacy single-filter APIs
 - Omit default parameters or supply a dictionary for one filter. A parameter array requires a filter
   array of equal length. Each entry is null or a dictionary. An empty dictionary works for either filter.
   As elsewhere, a dictionary entry whose value is null is absent.
-- Flate accepts no prediction (absent or integer `/Predictor 1`). Tables 8 and 10 reserve `Colors`,
-  `BitsPerComponent` and `Columns` for prediction. TIFF and PNG predictors are unsupported.
+- Flate defaults to no prediction (absent or integer `/Predictor 1`) and accepts [PNG prediction](#png-prediction).
+  Tables 8 and 10 reserve `Colors`, `BitsPerComponent` and `Columns` for prediction. TIFF predictor 2 is unsupported.
   Unknown filters and unsupported parameter dictionaries yield `UnsupportedFilter` and `UnsupportedParms`.
   Invalid types, counts and predictor values yield `MalformedFilter` or `MalformedParms`. Resolve
   `Unresolved` references before retrying.
@@ -498,6 +499,36 @@ The [independent reference](../tests/differential/reference.py) checks both orde
 [Python](../tests/differential/filter_chains.py) also encodes five payloads for each of the 63 orders
 of length zero through five with `base64.a85encode` and `zlib.compress`. Run `make fuzz` to replay
 [315 comparisons](../tests/fuzz/filter_chain_tests.blood), exact and short budgets, and byte mutations.
+
+### PNG prediction
+
+For `/FlateDecode` with `/Predictor` 10 through 15, [Blood](../src/png.blood) reads a selector
+at the start of **every** inflated row. The selector determines how to reconstruct the row, even
+when it differs from the encoding preference in the dictionary (§7.4.4.4, Tables 8–10).
+Selectors 0 through 4 mean None, Sub, Up, Average and Paeth respectively.
+[PNG §6](https://www.rfc-editor.org/rfc/rfc2083#section-6) uses reconstructed neighboring
+bytes, zeros outside the image and addition modulo 256.
+
+For example, with `/Predictor 12 /Columns 5`, the [three synthetic xref rows](../tests/specification/png_tests.blood)
+inflate to `02 000000ffff 02 01002a0101 02 0001d70000`. Up restores
+`00 0000 ffff 01 002a 0000 01 0101 0000`. The caller supplies the 26 encoded bytes
+and keeps the cursor. An output limit of 15 succeeds and 14 fails with `OutputLimit`.
+
+- `Colors` and `Columns` default to 1 and must be positive integers. PDF 1.3 and later
+  permit more than four components. `BitsPerComponent` defaults to 8 and accepts 1, 2, 4, 8 or 16.
+  Round pixel bits and total row bits up to bytes separately. The former gives the distance
+  to the left neighbor. Overflow of either unsigned 64-bit bit count yields `MalformedParms`.
+- For row width W and stage budget B, inflate at most B + floor(B / W) bytes, saturating at
+  the unsigned maximum. Compact in place, so no allocation depends on the declared row width
+  alone. The extra space covers one selector per complete row. A limit failure during inflation
+  takes precedence over row checks. Empty data means zero rows. Reject partial rows and unknown
+  selectors with `MalformedPredictor`, without returning a prefix.
+
+The xref rows, mixed selectors and [drawing](../tests/specification/content.json) are original
+redistributable examples checked with [pypdf](../tests/differential/reference.py).
+For packed pixels and wider color counts, [Python](../tests/differential/filter_chains.py) computes
+deltas from original bytes and feeds 450 more chains to Blood. These checks cover geometry
+outside the [two-row proof](../tests/verification/README.md#png-refinement).
 
 ## ASCII85Decode
 
@@ -702,7 +733,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 29 streams, including one decoded ToUnicode CMap. Twenty-seven agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 30 streams, including one decoded ToUnicode CMap. Twenty-eight agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

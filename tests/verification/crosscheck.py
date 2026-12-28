@@ -12,6 +12,7 @@ ACTIONS = {"lexical": (771, 3), "plain-tokens": (0, 5), "literal": (4500, 225), 
            "xref-streams": (0, 0),
            "indexed-streams": (0, 0),
            "filter-chains": (0, 0),
+           "png": (0, 0),
            "objects": (0, 0), "tounicode": (576, 0), "resolver": (480, 0), "page-tree": (0, 0),
            "page-objects": (0, 0),
            "xref": (0, 0), "document": (0, 0), "extraction": (0, 0)}

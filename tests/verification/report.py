@@ -17,6 +17,7 @@ REPORT = ROOT / ".reports" / "verification"
 GRAPHS = {
     "ascii85": (2634, 5058),
     "filter-chains": (271, 540),
+    "png": (769, 1536),
     "objects": (217, 432),
     "tounicode": (592, 1167),
     "page-objects": (145, 288),
@@ -44,6 +45,7 @@ GRAPHS = {
 REFINEMENTS = {
     "ascii85": (1, 2425),
     "filter-chains": (1, 270),
+    "png": (1, 768),
     "objects": (1, 216),
     "tounicode": (1, 576),
     "page-objects": (1, 144),
@@ -71,6 +73,7 @@ REFINEMENTS = {
 CONTROLS = {
     "ignore-group-cap", "short-count",
     "uncapped-intermediate", "reverse-filters",
+    "ignore-above", "ignore-selector",
     "forget-null-key", "split-reference",
     "erase-width", "strip-zero",
     "drop-array-origin", "swap-content-refs",

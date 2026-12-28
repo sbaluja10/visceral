@@ -123,6 +123,13 @@
     "expect": [["m", [3, 4]], ["S", []]]
   },
   {
+    "id": "png-up",
+    "clause": "7.4.4.4",
+    "encoded": "Gar8!<\\RCl<FB9F?t/oW!!!M7!^$~>",
+    "stream": "3 4 m 5 6 l ",
+    "expect": [["m", [3, 4]], ["l", [5, 6]]]
+  },
+  {
     "id": "dictionary-operand",
     "clause": "7.3.7",
     "stream": "/Tag<</M#61rk[3 -1.5 /A]>>BDC EMC",

@@ -67,6 +67,20 @@ class PlaygroundTests(unittest.TestCase):
         self.page.select_option("#examples", "ascii85")
         expect(output).to_contain_text("q 2 3 m Q")
 
+    def test_png_filter_chain_live_decode(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "png")
+        expect(self.get("#source")).to_have_value(r"Gar8!<\RCl<FB9F?t/oW!!!M7!^$~>")
+        expect(self.get("#pngHint")).to_contain_text("/Predictor 12 /Columns 6")
+        output = self.get("#decoded")
+        expect(output).to_have_text("Input [0, 30) → 12 bytes 33 20 34 20 6D 20 35 20 36 20 6C 20 3 4 m 5 6 l")
+        # A valid zlib stream with selector 5 on the second row.
+        self.page.fill("#source", r"Gar8!<\RCl<FBBI?t/oW!!!ML!^?~>")
+        expect(output).to_contain_text("Chain rejected")
+        self.page.select_option("#examples", "chain")
+        expect(self.get("#pngHint")).to_be_hidden()
+        expect(output).to_contain_text("3 4 m S")
+
     def test_ascii85_live_decode(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "ascii85")
