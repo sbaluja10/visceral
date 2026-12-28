@@ -1,5 +1,5 @@
 {
-  "revision": "8afe0d6cbb0942ba57da5ba730c1f8ed9e41452e",
+  "revision": "575e8d9f320837f5872c70b382631fdbacda2da2",
   "documents": {
     "total": 11597,
     "nonempty": 2736,
@@ -25,8 +25,8 @@
     "pdfium_compact": 19366,
     "both_compact": 19340,
     "mupdf_lines": 1346,
-    "pdfium_raw": 49,
     "pdfium_lines": 724,
+    "pdfium_raw": 49,
     "both_lines": 724
   },
   "first_errors": {
@@ -35,11 +35,85 @@
     "mapping": 1219,
     "decode": 644
   },
+  "failures": {
+    "first": {
+      "content_syntax": 518,
+      "symbolic_encoding": 492,
+      "path_scope": 505,
+      "malformed_index": 853,
+      "text_runs": 23,
+      "index_limit": 1,
+      "font_metadata": 1675,
+      "unsupported_operator": 98,
+      "cmap_malformed": 451,
+      "xref_stream": 4,
+      "unmapped": 112,
+      "form": 14,
+      "font_selection": 346,
+      "decode_limit": 1,
+      "actual_text": 247,
+      "cmap_range": 504,
+      "composite_font": 54,
+      "marked_content": 19,
+      "missing_map": 1087,
+      "font_encoding": 119,
+      "cmap": 78,
+      "flate": 643,
+      "document": 96,
+      "font_resolution": 60,
+      "cmap_utf16": 103,
+      "object_load": 45,
+      "differences": 92,
+      "simple_codespace": 26,
+      "hybrid_index": 7,
+      "outside_codespace": 20,
+      "instruction": 1
+    },
+    "pages": {
+      "content_syntax": 3414,
+      "text_runs": 175,
+      "decode_limit": 16,
+      "symbolic_encoding": 2634,
+      "path_scope": 8116,
+      "font_metadata": 18230,
+      "malformed_index": 22956,
+      "index_limit": 103,
+      "cmap_malformed": 8041,
+      "unsupported_operator": 530,
+      "xref_stream": 36,
+      "unmapped": 936,
+      "form": 27,
+      "font_selection": 349,
+      "missing_map": 13738,
+      "actual_text": 305,
+      "cmap_range": 511,
+      "composite_font": 813,
+      "font_encoding": 130,
+      "marked_content": 113,
+      "cmap": 297,
+      "font_resolution": 155,
+      "flate": 1060,
+      "document": 573,
+      "cmap_utf16": 129,
+      "object_load": 519,
+      "differences": 330,
+      "simple_codespace": 75,
+      "hybrid_index": 10,
+      "outside_codespace": 20,
+      "instruction": 1
+    },
+    "partial": {
+      "documents": 472,
+      "nonempty_pages": 15985,
+      "after_error": 11544,
+      "one_failed_page": 126
+    }
+  },
   "membership": "c04597ca8b8fd077251a748e57cdf5fabf36ce4e70571cf97c57ca293d0b4130",
   "references": {
     "PyMuPDF": "1.26.7",
     "pypdfium2": "5.16.1"
   },
   "invoice_controls": 1000,
-  "run": 52323431074
+  "run": 52326492732
 }
