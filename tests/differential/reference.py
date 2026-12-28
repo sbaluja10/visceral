@@ -62,6 +62,7 @@ REQUIRED_CASES = {
     "pipeline-extended": ("7.8.2", (
         b"q 0 1 -1 0 +12 .75 cm /F#31 9 Tf BT 1 0 0 1 8 4 Tm 4 Tr (A)' 2 .25 <42>\" [(C)-20<44>]TJ ET Q%end"
     )),
+    "line-dashes": ("8.4.3.6", b"q [3 0 .5] 1.25 d [] 0 d Q"),
     "saved-matrices": ("8.4.4", b"q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
     "quarter-turn": ("8.4.4", b"0 1 -1 0 +12 .75 cm"),
     "quote-lines": ("9.4.3", b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"),

@@ -434,6 +434,24 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("unsupported extended instructions")
         expect(self.get("#contentLesson")).to_be_hidden()
 
+    def test_pipeline_dash_groups(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "dashes")
+        expect(self.get("#spanHint")).to_contain_text("dash and gap lengths")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "0 operands [0, 1)", "2 operands [2, 17)", "2 operands [18, 24)", "0 operands [25, 26)",
+        ])
+        self.get("#contentTokens button").nth(2).click()
+        expect(self.get("#position")).to_have_text("Byte 18")
+        expect(self.get("#highlight mark")).to_have_text("[")
+        self.page.click('[data-index="11"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("[3 0 .5] 1.25 d")
+        self.page.select_option("#examples", "hello")
+        self.page.evaluate('samples.dashes = btoa("[0 0] 0 d")')
+        self.page.select_option("#examples", "dashes")
+        expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
         self.page.fill("#source", "é/😀")

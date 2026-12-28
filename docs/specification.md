@@ -10,6 +10,7 @@
 | 7.2–3, 7.8.2 [Content tokens](#content-tokens) | [Spans, values, errors and EOF](../tests/specification/content_tests.blood) | [Bounded token sequences](../tests/verification/content_model_tests.blood) | [Dispatch through reader handoff](../tests/verification/README.md#content-token-refinement) |
 | 7.8.2, 9.4 [Content pipeline](#content-pipeline) | [Groups and failures](../tests/specification/pipeline_tests.blood), [bounded streams to text instructions](../tests/specification/page_content_tests.blood) | [Numeric operand grouping](../tests/verification/pipeline_model_tests.blood) | [Grouping through EOF or rejection](../tests/verification/README.md#pipeline-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Decoded profiles](#content-pipeline) | [Mixed graphics and text, limits and errors](../tests/specification/extended_pipeline_tests.blood) | [Two profiles, three contexts and up to seven numbers](../tests/verification/profile_model_tests.blood) | [Complete numeric calls in both profiles](../tests/verification/README.md#pipeline-profiles) |
+| 8.4.3.6, 8.4.4 [Line dash patterns](#line-dash-patterns) | [Lengths, phases, resets, scope and bounds](../tests/specification/dash_tests.blood) | [Arrays up to three items, four phases and both profiles](../tests/verification/dash_model_tests.blood) | [2,040 complete calls](../tests/verification/README.md#dash-refinement) |
 | 7.3.3 Numbers | [All eleven ISO spellings, limits and failures](../tests/specification/number_tests.blood) | [Complete tokens up to five bytes over six symbols](../tests/verification/number_tests.blood) | [9,331 calls](../tests/verification/number_refinement_tests.blood) |
 | 7.3.4.2 Literal strings | [Nested, escaped, binary, CRLF, continued and octal](../tests/specification/literal_tests.blood) | [Literal strings](../tests/verification/README.md#literal-strings) | [Byte and EOF transitions at depths 1–3](../tests/verification/README.md#literal-refinement) |
 | 7.3.4.3 [Hexadecimal strings](#hexadecimal-strings) | [Odd digit, whitespace, binary data, offsets and errors](../tests/specification/hex_string_tests.blood) | [Bodies up to three bytes](../tests/verification/hex_string_tests.blood) | [11,312 calls](../tests/verification/hex_string_refinement_tests.blood) |
@@ -174,7 +175,7 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [26 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [27 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
   Unsupported words such as `gs` and `Do` fail explicitly. There is no compatibility handling, text
@@ -377,7 +378,7 @@ order, values, separators, byte mutations and output sizes.
 Start a logical content stream with `visceral.instructions.State {}`. Use one state and stable decoded
 byte buffer across a page's ordered Contents fragments. The caller owns the cursor, delimits the
 tokens in order and supplies validated types. Use `Number` for integer and real tokens, `Bytes` for
-literal or hex strings and `TextArray` only for validated `TJ` arrays. Keep the original half-open
+literal or hex strings and `TextArray` for flat arrays of strings and numbers. Keep the original half-open
 ranges in that buffer. Neither string contents nor font names are decoded here.
 
 [`identify(word)`](../src/instructions.blood) recognizes exact bytes without context. Pass each token,
@@ -392,6 +393,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `q` / `Q` | None | Outside text, save / restore |
 | `cm` | Six numbers | Outside text |
 | `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
+| `d` | [Dash array, numeric phase](#line-dash-patterns) | Either |
 | `ri` | Name | Either |
 | `BT` / `ET` | None | Outside / inside text |
 | `Tf` | Name, Number | Either, selects a font |
@@ -418,7 +420,7 @@ signatures or constrained values. `TextScope`, `MissingFont`, `Underflow` and `S
 context and stack failures. At the end of all fragments require `complete(state)`. Empty input
 succeeds. Pending operands, open text or unmatched saves fail.
 
-Every other spelling returns `Unsupported`, including dash arrays (`d`), external graphics state
+Every other spelling returns `Unsupported`, including external graphics state
 (`gs`, which can change the font), path, colour, image, XObject, marked-content and compatibility
 operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
 Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
@@ -429,6 +431,27 @@ matrix concatenation for `cm`, replacement for `Tm`, leading for `TD`, word then
 `"`, and restoration of their own parameters at `Q`. Resource resolution, drawing and text extraction
 are outside this interface. [Generated cases](../tests/fuzz/graphics_tests.blood) vary number spellings,
 gaps, bad slots, font selection and clipping through the full stack limit.
+
+## Line dash patterns
+
+Section 8.4.3.6 and Table 57 define `array phase d`. In the Extended profile the entire array
+occupies one operand slot. An empty array is valid. Every length in a nonempty array must be
+nonnegative and at least one must be positive. The sign restriction applies to lengths.
+The parser preserves the numeric phase, including fractional, signed and multi-cycle offsets.
+It leaves odd patterns intact and does no cycling, summing or drawing.
+
+The [array reader](#tj-arrays) accepts strings and numbers before the word is known.
+Both operators retain the existing `TextArray` representation. For `Dash`, each `Adjustment`
+holds a length in user space units. The assembler checks the array span again at `d`, so a string,
+negative length or all-zero pattern fails with `Operands` at the word. Malformed arrays and
+numeric overflows within them fail at the opening bracket. A malformed numeric phase fails
+at its own token. Numeric-only arrays need no string scratch. The same arrays may still contain
+negative or all-zero adjustments for `TJ`.
+
+In the original, redistributable [`line-dashes` fragment](../tests/specification/content.json)
+`q [3 0 .5] 1.25 d [] 0 d Q`, the first `Dash` at [16,17) uses the array [2,10) and phase [11,15).
+The second at [23,24) resets to a solid line. The final cursor after `Q` is 26.
+The [reference check](#reference-checks) compares both arrays and phases with pypdf.
 
 ## TJ arrays
 
@@ -715,7 +738,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 30 streams, including one decoded ToUnicode CMap. Twenty-eight agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 31 streams, including one decoded ToUnicode CMap. Twenty-nine agree with pypdf 6.21.4. Two deliberately record differences.
 
 In `unescaped-crlf`, the input contains X, an actual CRLF and Y inside parentheses. Section 7.3.4.2 requires `580a59`. pypdf produces `580d0a59`. Both byte sequences, the input, the clause and the library version are pinned. If either result changes, review the rule and update the test explicitly. The [model replay and Blood reader](../tests/specification/literal_tests.blood) check the ISO answer separately.
 

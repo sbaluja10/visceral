@@ -42,7 +42,7 @@ pub struct State {
 @derive(Copy, Eq, Show)
 pub enum Operator {
     BT, ET, Tf, Td, Tj, TJ,
-    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent,
+    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, Dash,
     Tc, Tw, Tz, TL, Tr, Ts, TD, Tm, NextLine, Quote, DoubleQuote,
 }
 
@@ -62,7 +62,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
     if word.len() == 1 {
         return match word[0] {
             'q' => .Save, 'Q' => .Restore, 'w' => .Width, 'J' => .Cap, 'j' => .Join,
-            'M' => .Miter, 'i' => .Flatness, 39 => .Quote, 34 => .DoubleQuote,
+            'M' => .Miter, 'i' => .Flatness, 'd' => .Dash, 39 => .Quote, 34 => .DoubleQuote,
             _ => fail .Unsupported,
         }
     }
@@ -92,6 +92,7 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
             _ => false,
         },
         .Two(a, b) => b.kind == .Number && ((op == .Tf && a.kind == .Name) ||
+                                           (op == .Dash && a.kind == .TextArray) ||
                                            ((op == .Td || op == .TD) && a.kind == .Number)),
         .Three(a, b, c) => op == .DoubleQuote && a.kind == .Number &&
                             b.kind == .Number && c.kind == .Bytes,
@@ -99,6 +100,31 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
             a.kind == .Number && b.kind == .Number && c.kind == .Number &&
             d.kind == .Number && e.kind == .Number && f.kind == .Number,
         _ => false,
+    }
+}
+
+// §8.4.3.6. The flat array grammar is shared with TJ. Validate the
+// narrower dash domain only at d, including for callers replaying spans.
+// Track signs instead of summing lengths or expanding odd patterns.
+priv fn check_dash(source: [u8], args: Operands) fails { Error } {
+    let .Two(array, _) = args else { fail .Operands }
+    if array.start >= array.end || array.end > source.len() { fail .InvalidSpan }
+    let input = source[array.start..array.end]
+    if input[0] != '[' { fail .Operands }
+    let at = 1u64
+    let empty = true
+    let positive = false
+    while true {
+        let .Some(t) = visceral.lexer.next_boundary(input, mut at) else { fail .Operands }
+        if input[t.start] == ']' {
+            if at != input.len() || (!empty && !positive) { fail .Operands }
+            return
+        }
+        let .Ok(n) = try visceral.numbers.read(input[t.start..at]) else { fail .Operands }
+        let length = match n { .Integer(i) => i, .Real { coefficient, .. } => coefficient }
+        if length < 0 { fail .Operands }
+        if length > 0 { positive = true }
+        empty = false
     }
 }
 
@@ -203,6 +229,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         },
         .Tr | .Cap | .Join | .Width | .Miter | .Flatness =>
             state.clipping = check_parameter(op, source, args, state)?,
+        .Dash => check_dash(source, args)?,
         .Tf => state.font = true,
         .BT => {
             if state.in_text { fail .TextScope }

@@ -231,6 +231,8 @@ Choose **Text moves · operand groups** or **Text shows · operand groups** for 
 that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
 mixed array. Both use the two-slot text profile. Choose **Extended graphics and text · operand groups**
 to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array between `q` and `Q`.
+**Line dash patterns · operand groups** also uses Extended. Select the odd-length pattern and
+fractional phase, then the `[] 0 d` solid-line reset. The example shows the parsed groups without rendering a stroke.
 This choice applies only to the example. The custom PDF page inspector still previews tokens.
 Select an instruction to find its first byte, or select any byte to find the instruction.
 Wasm checks the entire decoded source before exporting each operand count and half-open range.

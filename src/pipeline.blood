@@ -3,6 +3,8 @@ namespace visceral.pipeline
 @derive(Copy, Eq, Show)
 pub struct Span { pub start: u64, pub end: u64 }
 
+/// Numeric entries are adjustments for TJ and lengths for d. The operator
+/// follows the array, so preserve the same exact values and spans for both.
 @derive(Eq, Show)
 pub enum Item { String(Vec<u8>), Adjustment(visceral.numbers.Number) }
 
@@ -70,7 +72,7 @@ pub fn next_group(input: [u8], mut at: u64, mut scratch: [u8],
             },
             .ArrayOpen => {
                 let elements: Vec<Element> = []
-                let end = match text_array(input, start, mut scratch[..], mut elements) {
+                let end = match array_operand(input, start, mut scratch[..], mut elements) {
                     .Ok(end) => end,
                     .Err(e) => fail Error { at: start, reason: .Array(e) },
                 }
@@ -98,7 +100,7 @@ priv fn string_element(input: [u8], at: u64, mut output: [u8]) -> Result<viscera
     }
 }
 
-priv fn text_array(input: [u8], at: u64, mut scratch: [u8], mut out: Vec<Element>) -> Result<u64, visceral.tj.Error> {
+priv fn array_operand(input: [u8], at: u64, mut scratch: [u8], mut out: Vec<Element>) -> Result<u64, visceral.tj.Error> {
     // Grow on demand. A fixed allocation based on all remaining input for
     // every short array would be quadratic in the number of instructions.
     let blank = visceral.tj.Element { source: .{ start: 0, end: 0 }, value: .Adjustment(.Integer(0)) }

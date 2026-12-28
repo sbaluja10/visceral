@@ -1,8 +1,8 @@
 # Formal verification
 
-**27 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**28 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
-hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
+hexadecimal strings, `TJ` arrays, line dashes, text and graphics instructions, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
 page traversal and selection, ToUnicode lookup and Unicode extraction.
 
@@ -25,6 +25,8 @@ BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native 
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'boundary'
 # Check the TJ array model and implementation with prevalidated string events
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'TJ arrays'
+# Check dash arrays and phases through the decoded pipeline
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k 'dash patterns'
 # Check the number model and actual reader on the same short spellings
 BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --tag verification --engine native --show-output -k numbers
 # Check the section model and supplied-offset reader
@@ -44,6 +46,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Content tokens](content_model_tests.blood) | 7.2–3, 7.8.2 | 1,168 | 1,638 | [Dispatch through handoff](#content-token-refinement) |
 | [Operand grouping](pipeline_model_tests.blood) | 7.8.2 | 1,995 | 2,775 | [Ordered groups and EOF](#pipeline-refinement) |
 | [Pipeline profiles](profile_model_tests.blood) | 7.8.2, 8.4, 9.4 | 241 | 480 | [Decoded numeric instructions](#pipeline-profiles) |
+| [Dash patterns](dash_model_tests.blood) | 8.2, 8.4.3.6, 8.4.4 | 2,041 | 4,080 | [Both decoded profiles](#dash-refinement) |
 | [Numbers](number_tests.blood) | 7.3.3 | 9,447 | 18,777 | [Short tokens](#number-refinement) |
 | [Names](name_tests.blood) | 7.3.5 | 14,916 | 28,958 | [Short names](#name-refinement) |
 | [Literal strings](literal_tests.blood) | 7.3.4.2 | 4,730 | 9,005 | [Bounded step](#literal-refinement) |
@@ -66,9 +69,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,758** | **110,600** | |
+| **Model totals** | | **56,799** | **114,680** | |
 
-These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 28 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -175,6 +178,23 @@ and all ranges or the precise error and offset. Both graphs exhaust 241 states a
 (240 calls and 240 idle loops) with zero stutter. Calls are assumed to return. The proof excludes
 arbitrary syntax, nested saves, byte objects, arrays and rendering. [Mixed streams](../specification/extended_pipeline_tests.blood)
 and [generated cases](../fuzz/extended_pipeline_tests.blood) exercise the wider parser domain.
+
+## Dash refinement
+
+The [model](dash_model_tests.blood) offers every array of zero through three items over zero,
+one half, a negative integer and a string. Cross the 85 arrays with those four phases, bare,
+saved and text contexts, and both profiles. Each call reaches a terminal idle loop without
+fairness. Safety checks that only Extended accepts `d`, that the phase is numeric and that
+every nonempty accepted array contains a positive value and only nonnegative numbers.
+Allowing all-zero arrays fails `dash-values` on a single zero length with zero phase.
+
+The [adapter](dash_refinement_tests.blood) spells the values `+0`, `.5`, `-2`, `()` and calls
+`decoded_with_profile` with empty scratch. Snapshots retain readiness or the request and outcome.
+Every call compares the exact error and word span or every emitted instruction, value and range,
+including `q Q` and `BT ET` when present. Both graphs exhaust 2,041 states and 4,080 transitions
+with zero stutter. Changing a negative phase to positive fails the output check on `[]-2 d`.
+Calls are assumed to return. This excludes rendering, arbitrary numbers and larger arrays.
+[Generated calls](../fuzz/dash_tests.blood) also vary length, comments and truncation.
 
 ## Number refinement
 
@@ -502,7 +522,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 22 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 23 models require no fairness assumption.
 
 ## Independent checks
 

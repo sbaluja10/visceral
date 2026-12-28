@@ -168,13 +168,13 @@ function classify(input, index = 0) {
   if (ready) requestClasses();
 }
 
-const groupSamples = ["moves", "shows", "extended"];
+const groupProfiles = { moves: "text", shows: "text", extended: "extended", dashes: "extended" };
 
 function requestClasses() {
   const sample = $("examples").value;
   engine.postMessage({
     id: revision, action: "classify", bytes, decodedPage: showingPage(),
-    content: sample === "signed" || groupSamples.includes(sample) ? sample : null,
+    content: sample === "signed" ? sample : groupProfiles[sample] || null,
     ascii85: !$("ascii85").hidden,
     chain: !$("chainHint").hidden,
     objects: !$("editor").hidden,
@@ -188,8 +188,8 @@ function previewByte(b) {
 
 function showContent(spans, preview = null) {
   const sample = $("examples").value;
-  const groups = groupSamples.includes(sample);
-  const extended = sample === "extended";
+  const groups = Boolean(groupProfiles[sample]);
+  const extended = groupProfiles[sample] === "extended";
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
   if (preview) {
     $("spanTitle").textContent = "Page " + inspectedFile.number + " tokens";
@@ -198,6 +198,8 @@ function showContent(spans, preview = null) {
       "Showing the first " + spans.length / 3 + " tokens. The next starts at byte " + preview.stop + ".",
       "Blood stopped at byte " + preview.stop + " on unsupported or malformed syntax. You can still inspect every byte.",
     ][preview.status];
+  } else if (sample === "dashes") {
+    $("spanHint").textContent = "Each d takes two operands. The array gives alternating dash and gap lengths. The phase sets the starting offset. Select [] 0 d to find the solid-line reset.";
   } else if (extended) {
     $("spanHint").textContent = "This example uses the Extended profile. Between q and Q, cm and Tm each take six numbers. Select a group to see its first byte. The end offset is exclusive.";
   } else {

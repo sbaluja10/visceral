@@ -161,6 +161,12 @@
     ]
   },
   {
+    "id": "line-dashes",
+    "clause": "8.4.3.6",
+    "stream": "q [3 0 .5] 1.25 d [] 0 d Q",
+    "expect": [["q", []], ["d", [[3, 0, 0.5], 1.25]], ["d", [[], 0]], ["Q", []]]
+  },
+  {
     "id": "saved-matrices",
     "clause": "8.4.4",
     "stream": "q 2 0 0 3 17 9 cm BT 1 0 0 1 8 4 Tm 14 TL ET Q",
