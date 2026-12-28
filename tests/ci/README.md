@@ -23,22 +23,37 @@ current `main` and the reviewed head, in that order.
 
 | What the queue finds | What happens |
 | --- | --- |
-| Matching PR run with all nine jobs green | Recheck the run ID, attempt and jobs immediately before merge. Skip duplicate validation. |
-| New merge commit, no matching run, or a PR that edits `ci.yml` | Run the trusted eight jobs and their aggregate on the proposed merge. |
+| All nine jobs passed on one attempt and the signed receipt verifies | Recheck the receipt, run ID, attempt and jobs immediately before merge. Skip duplicate validation. |
+| New merge commit, no matching run, partial rerun, unverifiable receipt or a PR that edits `ci.yml` | Run the trusted eight jobs and their aggregate on the proposed merge. |
 | Matching run pending, failed, cancelled or missing a job | Stop. Finish or fix the PR checks before resubmitting. |
-| Reviewed head or preview changes during validation | Stop. Check the new revision and resubmit. |
+| Reviewed head, preview, reused run or proof changes during validation | Stop. Check the new revision and resubmit. |
 
-Actions indexes PR runs by head SHA. The CI run title also records the PR number,
-tested merge SHA and comparison base. The queue checks the workflow file against
-`main` and selects the newest matching run from this repository's PR workflow.
-GitHub must associate that run with exactly one PR matching the submitted number,
-`main` base ref and SHA, reviewed head SHA and repository IDs on both sides.
-Missing, ambiguous or inconsistent evidence requires fresh CI. The queue never
-falls back to an older green run. If `ci.yml` changed on `main` since dispatch, resubmit
-from current `main`. Keep `CI_JOBS` in [the controller](merge_queue.py) in sync with
-the workflow when renaming or adding jobs. **Blood tests** still requires all eight
-jobs to succeed. **Reference examples** and **Formal verification** remain separate
-required checks.
+Two PRs can share one head commit. GitHub can associate a run with either PR
+even when the other triggered it. The title and PR association narrow the search
+to the newest matching run. The queue never falls back to an older green run.
+If `ci.yml` changed on `main` since dispatch, resubmit from current `main`.
+
+For a same-repository PR targeting `main`, **Blood tests** first requires all
+eight jobs to pass. It then writes a short receipt with the repository ID, run ID,
+attempt, PR merge ref, merge SHA and both parent SHAs. The aggregate runs no PR
+code and has no checkout. Only this job in CI can request an identity token and
+write a [GitHub artifact attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations).
+The reusable caller must allow these permissions, but the eight jobs that check
+out code retain only read access. Signing skips queue runs and forks. For public
+repositories, Sigstore records the signing event in its public transparency log.
+The receipt contains no source, PDF data or credentials.
+
+The queue compares the CI definition with `main` and reconstructs the expected
+receipt locally. It uses `gh attestation verify` to require a GitHub-hosted runner,
+the exact PR merge ref, and the candidate SHA for both the source and signing
+workflow. It checks the certificate's repository ID, calling workflow path and
+revision, event, run ID and attempt. No PR artifact is executed. If signing or
+verification is unavailable, the queue runs fresh CI. If a previously verified
+receipt fails the final check, the queue stops before submitting a merge.
+
+Keep `CI_JOBS` in [the controller](merge_queue.py) in sync with the workflow when
+renaming or adding jobs. **Reference examples** and **Formal verification** remain
+separate required checks.
 
 The final job uses only the controller from `main`. It checks the PR, stack, base,
 parents and tree again, then asks GitHub to merge the exact reviewed head.

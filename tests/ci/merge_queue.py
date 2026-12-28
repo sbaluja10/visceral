@@ -1,9 +1,11 @@
 """Trusted controller for one maintainer-dispatched merge. Never check out PR code here."""
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 
 CI = ".github/workflows/ci.yml"
@@ -89,7 +91,7 @@ def snapshot(number, head):
 
 
 def associated_run(run, number, head, base):
-    """The title identifies the preview. GitHub must independently identify its PR."""
+    """Filter candidates. This association alone cannot identify the triggering PR."""
     pulls = run.get("pull_requests")
     if not isinstance(pulls, list) or len(pulls) != 1 or not isinstance(pulls[0], dict):
         return False
@@ -100,6 +102,46 @@ def associated_run(run, number, head, base):
     return (pr.get("number") == int(number) and target.get("ref") == "main"
             and target.get("sha") == base and source.get("sha") == head
             and all(isinstance(repo, dict) and repo.get("id") == repo_id for repo in repositories))
+
+
+def verified_merge(number, head, item, run):
+    """Verify a locally reconstructed receipt. Never download or execute a PR artifact."""
+    repo = os.environ["GITHUB_REPOSITORY"]
+    repo_id = os.environ["GITHUB_REPOSITORY_ID"]
+    run_id, attempt = run["id"], run["run_attempt"]
+    ref = f"refs/pull/{number}/merge"
+    sha = item["candidate"]
+    workflow = f"https://github.com/{repo}/{CI}@{ref}"
+    fields = ("visceral-ci-v1", repo_id, str(run_id), str(attempt), ref, sha, item["base"], head)
+    # gh checks the subject digest, signature and certificate against GitHub's
+    # issuer, signer workflow, hosted runner, source ref and both commit SHAs.
+    try:
+        with TemporaryDirectory() as directory:
+            receipt = Path(directory) / "visceral-ci.txt"
+            receipt.write_bytes(("\n".join(fields) + "\n").encode("ascii"))
+            result = subprocess.run([
+                "gh", "attestation", "verify", str(receipt), "--repo", repo,
+                "--cert-identity", workflow, "--signer-digest", sha,
+                "--source-ref", ref, "--source-digest", sha,
+                "--deny-self-hosted-runners", "--format", "json",
+            ], check=True, capture_output=True, timeout=30)
+        # Check GitHub-issued certificate fields, never a workflow-supplied predicate.
+        # Require the calling workflow too, even if a different caller reused ci.yml.
+        expected = {
+            "sourceRepositoryIdentifier": repo_id,
+            "buildConfigURI": workflow,
+            "buildConfigDigest": sha,
+            "buildTrigger": "pull_request",
+            "runInvocationURI": f"https://github.com/{repo}/actions/runs/{run_id}/attempts/{attempt}",
+        }
+        for verified in json.loads(result.stdout):
+            cert = verified["verificationResult"]["signature"]["certificate"]
+            if all(cert[key] == value for key, value in expected.items()):
+                return True
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        # A missing proof, verification error or unfamiliar response cannot authorize a skip.
+        pass
+    return False
 
 
 def tested_run(number, head, item):
@@ -114,8 +156,8 @@ def tested_run(number, head, item):
     if api(f"contents/{CI}?ref={candidate}")["sha"] != trusted:
         return "fresh"
 
-    # head_sha alone misses base changes. The trusted run-name records both
-    # github.sha (the merge ref) and the actual BASE used for comparisons.
+    # A different PR with the same head can appear in pull_requests. The title
+    # and association select a run to verify, never proof of what actually ran.
     title = f"PR #{number} merge {candidate} on {base}"
     runs = api(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=100")
     matching = (run for run in runs["workflow_runs"]
@@ -126,12 +168,21 @@ def tested_run(number, head, item):
         return "fresh"
     if run["status"] != "completed" or run["conclusion"] != "success":
         raise ValueError(f"CI run {run['id']} has not passed for this merge. Check it before resubmitting")
+    if any(type(run.get(key)) is not int or run[key] < 1 for key in ("id", "run_attempt")):
+        return "fresh"
     result = api(f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
     jobs = result["jobs"]
     if (result["total_count"] != len(jobs) or len(jobs) != len(CI_JOBS)
             or {job["name"] for job in jobs} != CI_JOBS
             or any(job["status"] != "completed" or job["conclusion"] != "success" for job in jobs)):
         raise ValueError(f"CI run {run['id']} has missing or unsuccessful jobs")
+    # filter=latest can combine jobs from different attempts after a partial rerun.
+    if any(job.get("run_id") != run["id"] or job.get("run_attempt") != run["run_attempt"]
+           or job.get("head_sha") != head for job in jobs):
+        return "fresh"
+    if not verified_merge(number, head, item, run):
+        print("No verified receipt for this PR merge and run attempt", flush=True)
+        return "fresh"
     return f"{run['id']}:{run['run_attempt']}"
 
 

@@ -33,7 +33,16 @@ class Queue(unittest.TestCase):
         self.runs = [self.run]
         workflow = (Path(__file__).resolve().parents[2] / queue.CI).read_text()
         names = [line.split(": ", 1)[1] for line in workflow.splitlines() if line.startswith("    name: ")]
-        self.jobs = [dict(name=name, status="completed", conclusion="success") for name in names]
+        self.jobs = [dict(name=name, status="completed", conclusion="success",
+                          run_id=10, run_attempt=1, head_sha=HEAD) for name in names]
+        self.cert = {
+            "sourceRepositoryIdentifier": "1",
+            "buildConfigURI": "https://github.com/demo/repo/.github/workflows/ci.yml@refs/pull/5/merge",
+            "buildConfigDigest": MERGE,
+            "buildTrigger": "pull_request",
+            "runInvocationURI": "https://github.com/demo/repo/actions/runs/10/attempts/1",
+        }
+        self.receipts = []
         self.workflows = {MERGE: TREE, BASE: TREE}
         self.responses = [PENDING, {"status": "merged", "details": {"sha": "e" * 40}}]
         self.reservation = None
@@ -42,11 +51,20 @@ class Queue(unittest.TestCase):
         self.writes = []
         self.merged = True
         self.actual = self.commit
-        env = dict(GITHUB_SHA=BASE, GITHUB_REPOSITORY_ID="1", GITHUB_RUN_ID="27", GITHUB_RUN_ATTEMPT="2")
+        env = dict(GITHUB_SHA=BASE, GITHUB_REPOSITORY="demo/repo", GITHUB_REPOSITORY_ID="1",
+                   GITHUB_RUN_ID="27", GITHUB_RUN_ATTEMPT="2")
         for fake in (patch.object(queue, "api", self.api), patch.dict(os.environ, env),
+                     patch.object(subprocess, "run", side_effect=self.verify),
                      patch.object(queue.time, "sleep")):
             fake.start()
             self.addCleanup(fake.stop)
+
+    def verify(self, args, *, check, capture_output, timeout):
+        self.assertEqual(args[:3], ["gh", "attestation", "verify"])
+        self.assertTrue(check and capture_output and 0 < timeout < 60)
+        self.receipts.append((Path(args[3]).read_bytes(), args[4:]))
+        result = {"verificationResult": {"signature": {"certificate": self.cert}}}
+        return subprocess.CompletedProcess(args, 0, json.dumps([result]).encode())
 
     def api(self, path, *, method="GET", data=None):
         if method != "GET":
@@ -152,6 +170,64 @@ class Queue(unittest.TestCase):
         self.assertEqual(run, "10:1")
         queue.merge("5", HEAD, self.tested, run)
         self.assertEqual(len(self.writes), 2)
+        receipt = f"visceral-ci-v1\n1\n10\n1\nrefs/pull/5/merge\n{MERGE}\n{BASE}\n{HEAD}\n".encode()
+        policy = ["--repo", "demo/repo", "--cert-identity", self.cert["buildConfigURI"],
+                  "--signer-digest", MERGE, "--source-ref", "refs/pull/5/merge", "--source-digest", MERGE,
+                  "--deny-self-hosted-runners", "--format", "json"]
+        self.assertEqual(self.receipts, [(receipt, policy), (receipt, policy)])
+
+    def test_same_head_title_jobs_and_association_cannot_prove_another_pr(self):
+        # The API can list #5 even though the run actually belongs to #6.
+        other = self.cert["buildConfigURI"].replace("pull/5/", "pull/6/")
+        with patch.dict(self.cert, buildConfigURI=other, buildConfigDigest=TREE):
+            self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
+        self.assertFalse(self.writes)
+
+    def test_require_the_exact_calling_workflow_repository_event_and_attempt(self):
+        workflow = self.cert["buildConfigURI"]
+        invocation = self.cert["runInvocationURI"]
+        for change in (dict(buildConfigDigest=HEAD), dict(buildConfigURI=workflow.replace("ci.yml", "other.yml")),
+                       dict(buildConfigURI=workflow.replace("/5/", "/6/")), dict(sourceRepositoryIdentifier="2"),
+                       dict(buildTrigger="workflow_dispatch"), dict(runInvocationURI=invocation[:-1] + "2"),
+                       dict(runInvocationURI=invocation.replace("runs/10", "runs/11"))):
+            with self.subTest(change=change), patch.dict(self.cert, change):
+                self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
+
+    def test_missing_unverified_or_malformed_attestations_require_fresh_validation(self):
+        for error in (FileNotFoundError(), subprocess.CalledProcessError(1, "gh"),
+                      subprocess.TimeoutExpired("gh", 30)):
+            with self.subTest(error=error), patch.object(subprocess, "run", side_effect=error):
+                self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
+        for payload in (b"", b"null", b"[]", b"[{}]", b'[{"verificationResult":null}]',
+                        json.dumps([{"statement": self.cert}]).encode()):
+            with self.subTest(payload=payload), patch.object(subprocess, "run",
+                    return_value=subprocess.CompletedProcess([], 0, payload)):
+                self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
+
+    def test_partial_rerun_or_job_from_another_run_cannot_reuse_ci(self):
+        for change in (dict(run_id=11), dict(run_attempt=2), dict(run_attempt=None), dict(head_sha=BASE)):
+            with self.subTest(change=change), patch.dict(self.jobs[0], change):
+                self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
+        with patch.dict(self.run, run_attempt=None):
+            self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
+        self.assertFalse(self.receipts)
+
+    def test_full_rerun_requires_its_own_receipt(self):
+        self.run["run_attempt"] = 2
+        for job in self.jobs:
+            job["run_attempt"] = 2
+        self.assertEqual(queue.tested_run("5", HEAD, self.tested), "fresh")
+        self.cert["runInvocationURI"] = "https://github.com/demo/repo/actions/runs/10/attempts/2"
+        self.assertEqual(queue.tested_run("5", HEAD, self.tested), "10:2")
+        self.assertIn(b"\n10\n2\n", self.receipts[-1][0])
+
+    def test_lost_proof_after_prepare_cannot_merge(self):
+        run = queue.tested_run("5", HEAD, self.tested)
+        self.assertEqual(run, "10:1")
+        with patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "gh")), \
+                self.assertRaisesRegex(ValueError, "successful PR run changed"):
+            queue.merge("5", HEAD, self.tested, run)
+        self.assertFalse(self.writes)
 
     def test_new_base_requires_its_own_preview_and_ci(self):
         new_base, new_preview = "f" * 40, "9" * 40
@@ -161,9 +237,11 @@ class Queue(unittest.TestCase):
         self.run["display_title"] = f"PR #5 merge {new_preview} on {new_base}"
         self.assertEqual(queue.tested_run("5", HEAD, item), "fresh")
         self.association["base"]["sha"] = new_base
+        self.assertEqual(queue.tested_run("5", HEAD, item), "fresh")
+        self.cert["buildConfigDigest"] = new_preview
         self.assertEqual(queue.tested_run("5", HEAD, item), "10:1")
 
-    def test_matching_title_needs_one_independent_pr_association(self):
+    def test_matching_title_needs_one_consistent_pr_association(self):
         pr = self.association
         for pulls in [None, [], [None], [pr, pr], [dict(pr, number=6)], [dict(pr, base=None)],
                       [dict(pr, base=dict(pr["base"], ref="other"))], [dict(pr, base=dict(pr["base"], sha=HEAD))],
