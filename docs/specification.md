@@ -42,7 +42,7 @@
 | 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood), [paths and colours](../tests/specification/marked_graphics_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
-The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. Composite font segmentation and rendering remain outside this suite.
+The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. Composite font segmentation is limited to explicitly bound Identity-H runs. Rendering remains outside this suite.
 
 ## Byte classification
 
@@ -446,8 +446,9 @@ gaps, bad slots, font selection and clipping through the full stack limit.
 ### Named graphics state
 
 ISO 32000-1 §§8.2 and 8.4.5, Tables 51, 57 and 58 allow `gs` inside or outside a text object.
-An unfinished path rejects it with `PathScope`. Extended emits `ExtGState` with one name. A consumer applying the instruction must look it up
-in the current resources' `/ExtGState` dictionary. An entry may set `/Font` to a font and size.
+An unfinished path rejects it with `PathScope`. Extended emits `ExtGState` with one name.
+A consumer applying the instruction must look it up in the current resources' `/ExtGState`
+dictionary. An entry may set `/Font` to a font and size.
 The assembler has no resource lookup, so it clears the current known-font flag even for a
 resource that only changes opacity. It leaves text scope, clipping and saved frames intact.
 All four text shows fail with `MissingFont` until `Tf` selects a font or `Q` restores a known one.
@@ -535,7 +536,7 @@ An error leaves the cursor and state unchanged. Discard scratch contents. Only s
 balanced scopes, text, paths and saved graphics state. Stop at the first error or retry with more storage.
 
 A mark can surround a complete path. During construction or after `W` or `W*`, a well-formed
-`BMC`, named or inline `BDC`, `EMC` or device colour fails with `Operator(PathScope)` at the word
+`BMC`, named or inline `BDC`, `EMC`, `gs` or device colour fails with `Operator(PathScope)` at the word
 (§8.2 Figure 9 and §14.6.1). This check precedes the depth and underflow checks. The reader reports
 events in source order. It does not determine clipping membership or enforce the restriction on
 `q` and `Q` in marked clipping sequences (§14.6.3).

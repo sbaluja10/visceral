@@ -5,7 +5,8 @@ test "marked graphics generated path interruptions and nested recovery" (seed: u
     let gap = if t.pick(2) == 0 { "% EMC\r" } else { "\x00" }
     let path = if t.pick(2) == 0 { "0 -2 m" } else { "1 .5 20 30 re" }
     let clip = ["", " W", " W*"][t.pick(3)]
-    let boundary = ["/P BMC", "/T/P1 BDC", "/T<<>>BDC", "EMC"][t.pick(4)]
+    let (boundary, width) = [("/P BMC", 3u64), ("/T/P1 BDC", 3), ("/T<<>>BDC", 3),
+                             ("EMC", 3), ("/G#31 gs", 2)][t.pick(5)]
     let paint = ["n", "S", "f*", "B"][t.pick(4)]
     let colour = ["0 g", "1 G", ".5 1 0 rg", "0 0 1 RG", "0 1 1 0 k", "0 0 0 1 K"][t.pick(6)]
     let prefix = ""
@@ -17,7 +18,7 @@ test "marked graphics generated path interruptions and nested recovery" (seed: u
     for interrupted in [true, false] {
         let input = prefix.clone()
         if interrupted { input.push(boundary) }
-        input.push("$gap$paint$gap$colour")
+        input.push("$gap$paint$gap$colour$gap/G#31 gs")
         for _ in 0u64..depth { input.push("${gap}EMC") }
         let at = 0u64
         let state = State {}
@@ -33,7 +34,7 @@ test "marked graphics generated path interruptions and nested recovery" (seed: u
                 .Err(e) => {
                     rejected = true
                     assert interrupted && state == before && at == start && state.depth == depth
-                    assert e == Error { at: prefix.len() + boundary.len() - 3, reason: .Operator(.PathScope) }
+                    assert e == Error { at: prefix.len() + boundary.len() - width, reason: .Operator(.PathScope) }
                     break
                 },
             }

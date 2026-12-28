@@ -470,11 +470,12 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#position")).to_have_text("Byte 10")
         self.page.click('[data-index="17"]')
         expect(group).to_have_attribute("aria-pressed", "true")
-        self.page.select_option("#examples", "moves")
-        self.page.evaluate('samples.extgstate = btoa("/A 9 Tf BT /a0 gs (x)Tj ET")')
-        self.page.select_option("#examples", "extgstate")
-        expect(self.get("#error")).to_contain_text("unsupported extended instructions")
-        expect(self.get("#contentLesson")).to_be_hidden()
+        for invalid in ["/A 9 Tf BT /a0 gs (x)Tj ET", "0 0 4 5 re W* /a0 gs n"]:
+            self.page.select_option("#examples", "moves")
+            self.page.evaluate("input => samples.extgstate = btoa(input)", invalid)
+            self.page.select_option("#examples", "extgstate")
+            expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+            expect(self.get("#contentLesson")).to_be_hidden()
 
     def test_editing_and_invalid_input(self):
         self.page.click('[data-view="explore"]')
@@ -572,6 +573,18 @@ class PlaygroundTests(unittest.TestCase):
         self.get("#runExample").select_option("simpleRuns")
         expect(self.get("#runText")).to_have_text("αfi ★")
         expect(buttons).to_have_count(6)
+
+    def test_runs_restore_identity_h_after_graphics_state(self):
+        self.get("#textRuns summary").click()
+        stream = "/f-1-1 9 Tf q 0 0 4 5 re W* n 1 0 0 rg /G gs BT /F1 8 Tf (A) Tj ET Q BT <0001> Tj ET"
+        self.page.evaluate("input => samples.identityRuns = btoa(input)", stream)
+        self.get("#runExample").select_option("identityRuns")
+        expect(self.get("#runText")).to_have_text("αﬁ")
+        for i, source, detail in [(0, "(A)", "Run 1 · Font 7 · Code 41 · Bytes [57, 60)"),
+                                  (1, "<0001>", "Run 2 · Font 11 · Code 0001 · Bytes [72, 78)")]:
+            self.get("#runPieces button").nth(i).click()
+            expect(self.get("#runSource mark")).to_have_text(source)
+            expect(self.get("#runDetail")).to_have_text(detail)
 
     def test_extraction_tracks_font_and_source(self):
         self.page.set_viewport_size({"width": 320, "height": 720})

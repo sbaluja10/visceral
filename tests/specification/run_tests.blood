@@ -207,6 +207,49 @@ priv fn horizontal(name: [u8]) -> Binding {
     .{ name: name.to_vec(), font: 11, encoding: .IdentityH }
 }
 
+// §§8.4.5, 9.7.5.2, 14.6. Ordinary instructions keep their original
+// spelling offsets even when the marked-content boundaries are omitted.
+test "text runs restore Identity-H after marked graphics and a simple show" {
+    let source = b"/H 9 Tf q /P BMC 0 0 4 5 re W* n 1 0 0 rg /G gs BT /S 8 Tf (A) Tj ET EMC Q BT <0001> Tj ET"
+    let scratch = Vec.filled(8, 0u8)
+    let nodes: Vec<visceral.objects.Node> = []
+    let state = visceral.marked.State {}
+    let at = 0u64
+    let ops: Vec<visceral.pipeline.Instruction> = []
+    while true {
+        let .Some(event) = visceral.marked.next(source, mut at, mut state, mut scratch, mut nodes, 1)? else { break }
+        match move event {
+            .Ordinary(i) => {
+                if i.operator == .ExtGState {
+                    assert state.depth == 1 && !state.instructions.font && at == 47
+                }
+                ops.push(move i)
+            },
+            _ => {},
+        }
+    }
+    assert at == 90 && ops.len() == 15 && ops[6].operator == .ExtGState
+    let fonts = [horizontal(b"H"), simple(b"S", 7)]
+    let batch = assemble(42, source, ops, fonts, caps())?
+    assert batch.objects == 2 && batch.runs == 2 && batch.bytes == [65u8, 0, 1]
+    assert batch.pieces.len() == 2
+    assert batch.pieces[0] == piece(7, 0, 59, 62, .Code(.{ start: 0, end: 1 }))
+    let second = piece(11, 1, 78, 84, .Code(.{ start: 1, end: 3 }))
+    second.object = 1
+    assert batch.pieces[1] == second
+}
+
+test "text runs reject stale bindings before decoding either code width" {
+    for source in ["/A 9 Tf /G gs 0 g BT (x) Tj ET", "/A 9 Tf /G gs q /A 9 Tf Q BT <0001> Tj ET"] {
+        let ops = typed(source)?
+        let at = ops.len() - 2
+        for font in [simple(b"A", 7), horizontal(b"A")] {
+            let result = try assemble(0, source, ops, [font.clone()], caps())
+            std.test.assert_eq(source, result, .Err(.{ at, reason: .Operator(.MissingFont) }))
+        }
+    }
+}
+
 // ISO 32000-1 §§9.4.3, 9.7.5.2. "identity-h-runs" in content.json.
 test "Identity-H groups each decoded showing string into pairs" {
     let source = b"BT /f-1-1 9 Tf <0001> Tj [<00 73 0068> -25 <>] TJ (\\000 ) ' 2 3 <8140> \" ET"

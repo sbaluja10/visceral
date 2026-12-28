@@ -275,8 +275,8 @@ zero stutter across **19 states and 91 transitions**. Dropping the first inline 
 cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
 
 The [combined tests](../specification/marked_graphics_tests.blood) separately check all 33 pairs
-of three unfinished path states and eleven interruptions (four boundary forms, `gs` and six colour words).
-They require the exact error offset and unchanged cursor and state. The graphs for marked content,
+of three unfinished path states and eleven interruptions (four boundary forms, `gs` and six colour
+words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
 paths and graphics remain separate. Their totals do not include this cross-check.
 
 ## Graphics refinement
@@ -551,6 +551,9 @@ and instruction index. The page call retains no state. Reset and restore clear i
 Each call must return, with zero stuttering. The domain excludes malformed syntax, arbitrary strings,
 more stack frames and other caps. [Generated tests](../fuzz/run_tests.blood) exercise depths 0–32,
 binary codes, arbitrary splits of up to 48 bytes, escaped names and short budgets separately.
+[Concrete tests](../specification/run_tests.blood) also check stale binding rejection for both
+encodings and restore Identity-H after a marked path, colour, `gs` and simple-font show.
+These interactions are outside the text run graph.
 
 ## WinAnsi refinement
 
@@ -812,6 +815,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Model turns adjustments into spaces | two adjustments, scalar budget 0 | `exact-order` |
 | Adapter loses the second font | adjustment then OtherFont, scalar budget 1 | `extract` / `conform.output` |
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |
+| Model retains the font across `gs` | name, number, `Tf`, name (invariant probes `gs`) | `external-font` |
+| Adapter drops the named graphics state | name, `gs` | `graphics-step` / `conform.output` |
 | Accept EOF with an open mark | `BMC` | `marked-eof` |
 | Drop an inline begin event | inline `BDC` | `marked-step` / `conform.output` |
 | Accept EOF with a pending even-odd clip | two numbers, `m W*` | `path-eof` |
