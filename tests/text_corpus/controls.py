@@ -4,15 +4,20 @@ from ..corpus.generate import Document
 from .runner import COMPLETE, FATAL, HERE, ROOT, describe, worker
 
 
-def two_pages(operators, *, last_content=""):
+def two_pages(operators, *, last_content="", wide=False):
     pdf = Document(1)
     catalog, pages, first, last = [pdf.add() for _ in range(4)]
-    font = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
-    fonts = f"/Font << /F {font} >>"
 
     def stream(content, fields=""):
         return pdf.add(f"<< {fields} /Length {len(content)} >>\nstream\n{content}\nendstream")
 
+    mapping = ""
+    if wide:
+        cmap = stream("begincmap 1 begincodespacerange <0000><FFFF> endcodespacerange "
+                      "3 beginbfchar <41><03B1> <20><0020> <42><03B2> endbfchar endcmap")
+        mapping = f" /ToUnicode {cmap}"
+    font = pdf.add(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding{mapping} >>")
+    fonts = f"/Font << /F {font} >>"
     form = stream("BT /F 9 Tf (inside) Tj ET",
                   f"/Type /XObject /Subtype /Form /BBox [0 0 72 72] /Resources << {fonts} >>")
     content = stream(f"BT /F 9 Tf (A ) Tj ET {operators} BT /F 9 Tf (B) Tj ET")
@@ -30,6 +35,7 @@ def cases():
         data = (ROOT / "fixtures/synthetic" / (name + ".pdf")).read_bytes()
         yield name, data, ["fi" if name == "mapped" else "Hello, Blood!"], True
     yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
+    yield "wide-simple", two_pages("", wide=True), ["α β", ""], True
     for name in ("hello-xref", "hello-objects", "hello-packed", "hello-compact"):
         yield name, (HERE / "fixtures" / (name + ".pdf")).read_bytes(), ["Hello, Blood!"], True
     yield "tagged", two_pages(

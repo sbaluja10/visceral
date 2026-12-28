@@ -10,7 +10,7 @@ priv fn extract(move file: Vec<u8>) -> str {
     let result = "["
     for i in 0u64..n {
         if i > 0 { result.push(",") }
-        let .Ok(page) = try visceral.page_text.@EXTRACT@(reader, i, .{}) else {
+        let .Ok(page) = try visceral.page_text.@EXTRACT@(reader, i, @PAGE_LIMITS@) else {
             result.push("\"decode\"")
             continue
         }

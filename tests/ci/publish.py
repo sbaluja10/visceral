@@ -18,6 +18,8 @@ def validate(report):
         raise ValueError("Wrong revision or dataset")
     if report["invoice_controls"] != INVOICES or report["references"] != VERSIONS:
         raise ValueError("Invalid controls or reference versions")
+    if type(report.get("wide_simple_codespace", False)) is not bool:
+        raise ValueError("Invalid reader profile")
     for name, target in (("documents", DOCUMENTS), ("pages", PAGES)):
         counts = report[name]
         if any(type(v) is not int or v < 0 for v in counts.values()):
@@ -59,7 +61,13 @@ def report_md(report, previous=None):
             change = f"{value - previous[unit].get(key, 0):+,}" if previous else "—"
             cells.extend((f"{value:,}", change))
         lines.append("| " + " | ".join([label, *cells]) + " |")
-    lines += ["", "The tagged reader uses compact cross-reference support. A complete PDF needs every page "
+    repair = report.get("wide_simple_codespace", False)
+    profile = "The tagged reader uses compact cross-reference support"
+    if repair:
+        profile += " and wide simple-font codespace repair"
+    if previous and previous.get("wide_simple_codespace", False) != repair:
+        profile += ". The reader profile changed since the previous run"
+    lines += ["", profile + ". A complete PDF needs every page "
               "to succeed with no missing character mappings. Pages count independently after errors. "
               "The percentages exclude blank output from the numerator. Agreement with PyMuPDF and PDFium "
               "measures text consistency. A single character can change the result for a whole PDF.",

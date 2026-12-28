@@ -60,6 +60,17 @@ class Coverage(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.validate(data)
 
+    def test_profile_changes_are_explicit_in_the_full_report(self):
+        old = sample("a" * 40)
+        new = dict(old, revision="b" * 40, wide_simple_codespace=True)
+        with patch.dict(os.environ, GITHUB_REPOSITORY="test/demo"):
+            self.assertNotIn("wide simple-font", publish.report_md(old))
+            self.assertIn("wide simple-font codespace repair", publish.report_md(new))
+            self.assertIn("profile changed", publish.report_md(new, old))
+            self.assertNotIn("profile changed", publish.report_md(new, new))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, wide_simple_codespace="false"))
+
     def test_distinguish_whole_corpus_from_extracted_outputs(self):
         self.assertEqual(publish.percent(0, 0), "n/a")
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "test/demo"}):

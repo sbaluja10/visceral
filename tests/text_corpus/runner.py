@@ -20,12 +20,14 @@ COMPLETE = {"nonempty", "blank"}
 FATAL = {"timeout", "crash", "protocol_error"}
 
 
-def build(source, directory, *, tagged, input_limit=inputs.MAX_PDF):
+def build(source, directory, *, tagged, wide=False, input_limit=inputs.MAX_PDF):
     shutil.copytree(source / "src", directory / "src")
     for name in ("package.blood", "package.lock"):
         shutil.copy(source / name, directory)
     code = (HERE / "adapter.blood.in").read_text()
     limits = ".{ document: .{ allow_compact_object_zero: true } }" if tagged else ".{}"
+    page_limits = ".{ fonts: .{ allow_wide_simple_codespace: true } }" if wide else ".{}"
+    code = code.replace("@PAGE_LIMITS@", page_limits)
     code = code.replace("@INPUT_LIMIT@", str(input_limit))
     code = code.replace("@LIMITS@", limits).replace("@EXTRACT@", "extract_tagged" if tagged else "extract")
     (directory / "adapter.blood").write_text(code)

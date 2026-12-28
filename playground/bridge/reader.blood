@@ -121,7 +121,7 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
         words[at + 2] = record.scalars.end.to_u32()
         words[at + 3] = match record.outcome {
             .Mapped if out.fonts[record.piece.font - 1].info.composite => 10,
-            .Mapped if out.fonts[record.piece.font - 1].info.repaired_codespace => 11,
+            .Mapped if out.fonts[record.piece.font - 1].info.repaired_codespace => 14,
             .Mapped => if out.fonts[record.piece.font - 1].mapping == .ToUnicode { 1 } else { 2 },
             .MissingMap => 3, .OutsideCodespace => 4, .Unmapped => 5,
             .Adjustment => 6, .EmptyString => 7, .Covered => 9,
