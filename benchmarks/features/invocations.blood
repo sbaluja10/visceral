@@ -1,0 +1,19 @@
+namespace visceral.benchmarks
+
+// The complete in-memory PDF, including the index, image lookup and
+// two invocations of each form. No per-iteration fixture construction.
+pub fn bench_form_text(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.invocations.nested()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65, 66, 67, 66, 67, 68]
+        assert page.contents == 1 && page.decoded.sources.len() == 5 && page.decoded.bytes.len() == 116
+        assert out.fonts.len() == 2 && out.text.records[5].piece.font == 1
+        total = total.wrapping_add(out.text.records[4].piece.source.start + out.text.scalars[5].to_u64())
+    }
+    total
+}

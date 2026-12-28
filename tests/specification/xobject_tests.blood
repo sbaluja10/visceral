@@ -1,0 +1,289 @@
+namespace visceral.xobjects
+
+test "named XObject shares and shadows Tile" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/xobjects.pdf")?
+        let doc = visceral.document.load(file, visceral.objects.Full {}, .{})?
+        let root = doc.root
+        let adapter = visceral.pages.Adapter { source: visceral.xobject_example.Source { file, doc } }
+        let pages = visceral.pages.from_catalog(root, mut adapter, .{})?
+        assert pages.len() == 3 && pages[0].resources == pages[2].resources
+        let source = adapter.source
+        let image = Descriptor {
+            id: .{ object: 8, generation: 0 }, dictionary: .{ start: 464, end: 562 },
+            stream: .{ start: 570, end: 572, next: 582 }, filter: .None,
+            kind: .Image(.{ width: 2, height: 1, bits: 8, color: .DeviceGray }),
+        }
+        let form = Descriptor {
+            id: .{ object: 9, generation: 0 }, dictionary: .{ start: 598, end: 655 },
+            stream: .{ start: 663, end: 666, next: 676 }, filter: .None,
+            kind: .Form(.{
+                bbox: .{ corners: [.Integer(-1), .Integer(0), .Integer(12), .Integer(20)] },
+                matrix: [.Integer(1), .Integer(0), .Integer(0), .Integer(1), .Integer(0), .Integer(0)],
+                resources: .Some(.Inline),
+            }),
+        }
+        for i in 0u64..3 {
+            let result = try resolve(source.file, source.doc.index, pages[i].resources, b"Tile", .{})
+            let expected = if i == 1 { form.clone() } else { image.clone() }
+            if result is .Err(e) { std.sys.Stdio.eprintln("Tile on page index $i failed with $e") }
+            if result is .Ok(actual) {
+                if actual != expected { std.sys.Stdio.eprintln("Tile on page index $i returned $actual") }
+            }
+            std.test.assert_eq("page-local Tile", result, .Ok(move expected))
+        }
+    }
+}
+
+// The published standard has encrypted payloads. Supply only the two
+// index entries needed for these clear dictionary fields and raw extent.
+@tag("assurance")
+test "named XObject published Im0" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read(".reports/standards/PDF32000_2008.pdf")?
+        let index = std.Map.new<u64, visceral.resolver.Entry>()
+        index.insert(1513, .{ id: .{ object: 1513, generation: 0 }, location: .InUse { offset: 1019537 } })
+        index.insert(64699, .{ id: .{ object: 64699, generation: 0 }, location: .InUse { offset: 8584005 } })
+        let result = resolve(file, index, .{ owner: .{ number: 1513 }, value: .Inline }, b"Im0", .{})?
+        assert result == Descriptor {
+            id: .{ object: 64699, generation: 0 }, dictionary: .{ start: 8584017, end: 8584181 },
+            stream: .{ start: 8584190, end: 8588302, next: 8588313 }, filter: .DCT,
+            kind: .Image(.{ width: 163, height: 124, bits: 8, color: .ICCBased(.{ object: 1177, generation: 0 }) }),
+        }
+    }
+}
+
+priv struct Sample {
+    file: str = "",
+    index: std.Map<u64, visceral.resolver.Entry> = std.Map.new<u64, visceral.resolver.Entry>(),
+}
+
+priv fn Sample.add(mut s: Sample, number: u64, generation: u64, value: str) {
+    s.index.insert(number, .{ id: .{ object: number, generation }, location: .InUse { offset: s.file.len() } })
+    s.file.push("$number $generation obj $value endobj\n")
+}
+
+priv fn inspect(fields: str) -> Descriptor fails { Error } {
+    let s = Sample {}
+    s.add(1, 0, "<</Type/Page/Resources<</XObject<</I 2 0 R>>>>>>")
+    s.add(2, 0, "<<$fields/Length 1>>stream\nx\nendstream")
+    resolve(s.file, s.index, .{ owner: .{ number: 1 }, value: .Inline }, b"I", .{})?
+}
+
+test "named XObject dictionary policy and mask defaults" {
+    for fields in ["", "/Subtype 1", "/Subtype/Image/Height 1/ImageMask true",
+            "/Subtype/Image/Width 1/Height 1", "/Subtype/Image/Width 1/Height 1/BitsPerComponent 8",
+            "/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray", "/Subtype/Form",
+            "/Subtype/Form/BBox[0 0 1]", "/Subtype/Form/BBox[0 0 1 2 3]",
+            "/Subtype/Form/BBox[0 0 [1] 2]", "/Subtype/Form/BBox[0 0 null 2]"] {
+        assert (try inspect(fields)) is .Err(.Malformed)
+    }
+    let form_keys = "/Subtype/Form/BBox[0 0 2 2]"
+    for tail in ["/Type/Page", "/FormType 2", "/FormType 1.0", "/Matrix[1 2]",
+                 "/Matrix[1 0 0 1 0 true]", "/Resources[]", "/Filter false"] {
+        assert (try inspect("$form_keys$tail")) is .Err(.Malformed)
+    }
+    for tail in ["/F(file)", "/#46(other)", "/Ref<<>>", "/Filter[/FlateDecode/ASCII85Decode]"] {
+        assert (try inspect("$form_keys$tail")) is .Err(.Unsupported)
+    }
+    assert (try inspect("/Subtype/PS")) is .Err(.Unsupported)
+    assert (try inspect("/Subtype/Image/Filter/JPXDecode")) is .Err(.Unsupported)
+    let mask = "/Subtype/Image/Width 1/Height 2/ImageMask true"
+    for tail in ["/BitsPerComponent 2", "/ColorSpace/DeviceRGB", "/Mask[]", "/Filter/DCTDecode"] {
+        assert (try inspect("$mask$tail")) is .Err(.Malformed)
+    }
+    assert inspect(mask)?.kind == .Image(.{ width: 1, height: 2, bits: 1, color: .Stencil })
+    let keys = "/Subtype/Image/Width 2/Height 3"
+    for tail in ["/ImageMask 1", "/BitsPerComponent 3/ColorSpace/DeviceRGB",
+                 "/BitsPerComponent 8/ColorSpace/Pattern", "/BitsPerComponent 8/ColorSpace[/ICCBased 4]",
+                 "/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/JBIG2Decode"] {
+        assert (try inspect("$keys$tail")) is .Err(.Malformed)
+    }
+    for n in ["0", "-1", "1.0", "true", "[1]", "null", "9 0 R"] {
+        assert (try inspect("/Subtype/Image/Width $n/Height 1/ImageMask true")) is .Err(.Malformed)
+        assert (try inspect("/Subtype/Image/Width 1/Height $n/ImageMask true")) is .Err(.Malformed)
+    }
+    let rgb = inspect("$keys/BitsPerComponent 16/ColorSpace/DeviceRGB/Filter[/FlateDecode]")?
+    assert rgb.filter == .Flate && rgb.kind == .Image(.{ width: 2, height: 3, bits: 16, color: .DeviceRGB })
+}
+
+test "named XObject alias identity, indirect metadata and exact work" {
+    let s = Sample {}
+    s.add(1, 3, "<</Type/Pages/Resources 2 0 R>>")
+    s.add(2, 0, "3 1 R")
+    s.add(3, 1, "<</XObject 4 0 R>>")
+    s.add(4, 0, "<</X#2FY 5 0 R/Other 12 0 R>>")
+    s.add(5, 0, "6 2 R")
+    s.add(6, 2, "<</Subtype 7 0 R/BBox 8 0 R/Matrix[1 0 0 1 .5 0]/Resources 10 0 R/Length 11 0 R>>stream\nq Q\nendstream")
+    s.add(7, 0, "/F#6Frm")
+    s.add(8, 0, "[9 0 R -2 0 10]")
+    s.add(9, 0, "3.5")
+    s.add(10, 0, "<</XObject<</Self 6 2 R>>>>")
+    s.add(11, 0, "3")
+    s.add(12, 0, "12 0 R")
+    let scope = visceral.pages.Located<visceral.pages.Resource> {
+        owner: .{ number: 1, generation: 3 }, value: .Dictionary(.{ number: 3, generation: 1 }),
+    }
+    let output = resolve(s.file, s.index, scope, b"X/Y", .{ lookups: 11, load: .{ hops: 3 } })?
+    assert output.id == .{ object: 6, generation: 2 }
+    assert std.bytes.eq(s.file[output.stream.start..output.stream.end], b"q Q")
+    let .Form(f) = output.kind else { assert false; return }
+    assert f.bbox.corners[0] == .Real { coefficient: 35, exponent: -1 }
+    assert f.bbox.via == .Some(.{ number: 8 }) && f.matrix[4] == .Real { coefficient: 5, exponent: -1 }
+    assert f.resources == .Some(.Dictionary(.{ number: 10 }))
+    for n in 0u64..11 {
+        assert (try resolve(s.file, s.index, scope, b"X/Y", .{ lookups: n })) is .Err(.LookupLimit)
+    }
+    assert (try resolve(s.file, s.index, scope, b"X/Y", .{ load: .{ hops: 2 } })) is .Err(.Load(.HopLimit))
+    assert (try resolve(s.file, s.index, scope, b"X/Y", .{ load: .{ nodes: 2 } })) is .Err(.Load(.Object(.NodesFull)))
+    assert (try resolve(s.file, s.index, scope, b"X/Y", .{ load: .{ bytes: 2 } })) is .Err(.Load(.Object(.OutputTooSmall)))
+    assert (try resolve(s.file, s.index, scope, b"X/Y", .{ load: .{ window: 1 } })) is .Err(.Load(.Resolve(.Limit)))
+    assert (try resolve(s.file, s.index, scope, b"X/Y", .{ name_bytes: 2 })) is .Err(.NameLimit)
+    assert (try resolve(s.file, s.index, scope, b"X\x00Y", .{})) is .Err(.Malformed)
+    assert (try resolve(s.file, s.index, scope, b"X#2FY", .{})) is .Err(.Missing)
+    assert (try resolve(s.file, s.index, scope, b"Other", .{})) is .Err(.Load(.Cycle))
+    scope.value = .Dictionary(.{ number: 3, generation: 2 })
+    assert (try resolve(s.file, s.index, scope, b"X/Y", .{})) is .Err(.WrongObject)
+    scope.value = .Inline
+    assert (try resolve(s.file, s.index, scope, b"X/Y", .{})) is .Err(.WrongObject)
+    scope.owner.generation = 0
+    assert (try resolve(s.file, s.index, scope, b"X/Y", .{})) is .Err(.Missing)
+}
+
+test "named XObject rejects non-stream targets, bad scopes and malformed wrappers" {
+    let scope = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 1 }, value: .Inline }
+    for field in ["", "/XObject null", "/XObject 7 0 R", "/XObject<</I null>>",
+                  "/XObject<</I 2 0 R>>", "/XObject<</I 2 1 R>>", "/XObject<<>>/Font<</I 2 1 R>>"] {
+        let s = Sample {}
+        s.add(1, 0, "<</Type/Page/Resources<<$field>>>>")
+        s.add(2, 1, "null")
+        assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Missing)
+    }
+    for field in ["/XObject[]", "/XObject<</I<<>>>>", "/XObject<</I true>>", "/XObject 2 0 R"] {
+        let s = Sample {}
+        s.add(1, 0, "<</Type/Page/Resources<<$field>>>>")
+        s.add(2, 0, "<</Length 1>>stream\nx\nendstream")
+        assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Malformed)
+    }
+    let s = Sample {}
+    s.add(1, 0, "<</Type/Page/Resources<</XObject<</I 2 0 R>>>>>>")
+    s.add(2, 0, "<</Subtype/Form/BBox[0 0 1 1]>>")
+    assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Malformed)
+    s.add(2, 0, "<</Subtype/Form/BBox[0 0 1 1]/Length 2>>stream\nx\nwrong")
+    assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Load(.Stream(.InvalidEnd)))
+    s.index.insert(2, .{ id: .{ object: 2, generation: 0 }, location: .InUse { offset: 0 } })
+    assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Load(.Resolve(.Identity)))
+    s.index.insert(2, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: 0 } })
+    assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Load(.Resolve(.InvalidEntry)))
+    s.index.insert(2, .{ id: .{ object: 2, generation: 0 }, location: .Free })
+    assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Missing)
+}
+
+test "bounded follow charges unsuccessful calls and length aliases" {
+    let s = Sample {}
+    s.add(1, 0, "2 0 R")
+    s.add(2, 0, "<</Length 3 0 R>>stream\nx\nendstream")
+    s.add(3, 0, "4 0 R")
+    s.add(4, 0, "1")
+    let id = visceral.resolver.Reference { object: 1, generation: 0 }
+    let left = 9u64
+    let .Found { id: key, .. } = visceral.resolver.follow_bounded(s.file, s.index, id, .{}, mut left)?
+        else { assert false; return }
+    assert left == 5 && key.object == 2
+    s.index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .Free })
+    assert (try visceral.resolver.follow_bounded(s.file, s.index, id, .{}, mut left)) is .Err(.MissingLength(.Free))
+    assert left == 1
+    assert (try visceral.resolver.follow_bounded(s.file, s.index, id, .{}, mut left)) is .Err(.HopLimit)
+    assert left == 0
+    assert (try visceral.resolver.follow_bounded(s.file, s.index, id, .{}, mut left)) is .Err(.HopLimit)
+}
+
+// ISO 32000-1 §8.6.3. A bare family name abbreviates a parameterless array.
+test "named XObject device colour space arrays" {
+    let fields = "/Subtype/Image/Width 1/Height 1/BitsPerComponent 8/ColorSpace"
+    for name in ["DeviceGray", "DeviceRGB", "DeviceCMYK"] {
+        let direct = inspect("$fields/$name")?
+        let array = try inspect("$fields[/$name]")
+        let .Ok(d) = array else { assert false; return }
+        std.test.assert_eq("one-element colour space", d.kind, direct.kind)
+        assert (try inspect("$fields[/$name 0]")) is .Err(.Malformed)
+    }
+    let s = Sample {}
+    s.add(1, 0, "<</Type/Page/Resources<</XObject<</I 2 0 R>>>>>>")
+    s.add(2, 0, "<<$fields 3 0 R/Length 1>>stream\nx\nendstream")
+    s.add(3, 0, "[4 0 R]")
+    s.add(4, 0, "/DeviceGr#61y")
+    let scope = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 1 }, value: .Inline }
+    let d = resolve(s.file, s.index, scope, b"I", .{ lookups: 4 })?
+    assert d.kind == .Image(.{ width: 1, height: 1, bits: 8, color: .DeviceGray })
+    assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 3 })) is .Err(.LookupLimit)
+}
+
+test "named XObject null stencil Mask references" {
+    let s = Sample {}
+    s.add(1, 0, "<</Type/Page/Resources<</XObject<</I 2 0 R>>>>>>")
+    s.add(2, 0, "<</Subtype/Image/Width 1/Height 1/ImageMask true/Mask 3 0 R/Length 1>>stream\nx\nendstream")
+    let scope = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 1 }, value: .Inline }
+    let expected = Kind.Image(.{ width: 1, height: 1, bits: 1, color: .Stencil })
+    for state in ["undefined", "stale", "free", "null"] {
+        if state == "stale" { s.add(3, 1, "[0 1]") }
+        if state == "free" { s.index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .Free }) }
+        if state == "null" { s.add(3, 0, "null") }
+        let result = try resolve(s.file, s.index, scope, b"I", .{ lookups: 3 })
+        let .Ok(d) = result else { assert false; return }
+        std.test.assert_eq("null Mask", d.kind, expected)
+        assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 2 })) is .Err(.LookupLimit)
+    }
+    s.add(3, 0, "[0 1]")
+    assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Malformed)
+}
+
+test "named XObject empty filter arrays" {
+    let form = "/Subtype/Form/BBox[0 0 1 1]"
+    let image = "/Subtype/Image/Width 1/Height 1/ImageMask true"
+    for keys in [form, image] {
+        let result = try inspect("$keys/Filter[]")
+        let .Ok(d) = result else { assert false; return }
+        assert d.filter == .None && d.kind == inspect(keys)?.kind
+    }
+}
+
+test "named XObject malformed filter chains" {
+    let form = "/Subtype/Form/BBox[0 0 1 1]"
+    for chain in ["[1 2]", "[/ASCII85Decode true]", "[/FlateDecode null]", "[[/FlateDecode]]"] {
+        assert (try inspect("$form/Filter$chain")) is .Err(.Malformed)
+    }
+}
+
+test "bounded follow detects repeated second and later identities before spending another lookup" {
+    let s = Sample {}
+    s.add(1, 0, "2 0 R")
+    s.add(2, 0, "3 0 R")
+    s.add(3, 0, "4 0 R")
+    let id = visceral.resolver.Reference { object: 1, generation: 0 }
+    for target_id in [1u64, 2, 3, 4] {
+        s.add(4, 0, "$target_id 0 R")
+        let remaining = 5u64
+        let result = try visceral.resolver.follow_bounded(s.file, s.index, id, .{ hops: 4 }, mut remaining)
+        assert result is .Err(.Cycle)
+        assert remaining == 1
+    }
+}
+
+test "named XObject null external entries" {
+    for field in ["#46", "Ref"] {
+        let s = Sample {}
+        s.add(1, 0, "<</Type/Page/Resources<</XObject<</I 2 0 R>>>>>>")
+        s.add(2, 0, "<</Subtype/Form/BBox[0 0 1 1]/$field 3 0 R/Length 3>>stream\nq Q\nendstream")
+        s.add(3, 0, "4 0 R")
+        let scope = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 1 }, value: .Inline }
+        assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 4 })) is .Ok(_)
+        s.add(4, 0, "null")
+        assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 4 })) is .Ok(_)
+        assert (try resolve(s.file, s.index, scope, b"I", .{ lookups: 3 })) is .Err(.LookupLimit)
+        s.add(4, 0, if field == "Ref" { "<</F(other)/Page 0>>" } else { "(other)" })
+        assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Unsupported)
+        s.add(4, 0, "3 0 R")
+        assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Load(.Cycle))
+    }
+}

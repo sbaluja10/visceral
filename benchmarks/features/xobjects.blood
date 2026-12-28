@@ -1,0 +1,83 @@
+namespace visceral.benchmarks
+
+// Blood benchmarks have no filesystem service. Keep the complete input
+// in memory and require a byte-for-byte match with the reference fixture.
+priv fn xobject_file() -> Vec<u8> {
+    let file = std.bytes.of_str("%PDF-1.7\n")
+    file.push_bytes(b"1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n")
+    file.push_bytes(b"2 0 obj\n<</Type/Pages/Kids[3 0 R 4 0 R 5 0 R]/Count 3/MediaBox[0 0 20 30]/Resources<</XObject<</T#69le 8 0 R>>>>>>\nendobj\n")
+    file.push_bytes(b"3 0 obj\n<</Type/Page/Parent 2 0 R/Contents 6 0 R>>\nendobj\n")
+    file.push_bytes(b"4 0 obj\n<</Type/Page/Parent 2 0 R/Contents 6 0 R/Resources 7 0 R>>\nendobj\n")
+    file.push_bytes(b"5 0 obj\n<</Type/Page/Parent 2 0 R/Contents 6 0 R>>\nendobj\n")
+    file.push_bytes(b"6 0 obj\n<</Length 8>>\nstream\n/Tile Do\nendstream\nendobj\n")
+    file.push_bytes(b"7 0 obj\n<</XObject 10 0 R>>\nendobj\n")
+    file.push_bytes(b"8 0 obj\n<</Type/XObject/Subtype/Image/Width 2/Height 1/ColorSpace/DeviceGray/BitsPerComponent 8/Length 2>>\nstream\nAB\nendstream\nendobj\n")
+    file.push_bytes(b"9 0 obj\n<</Subtype/Form/BBox[-1 0 12 20]/Resources<<>>/Length 3>>\nstream\nq Q\nendstream\nendobj\n")
+    file.push_bytes(b"10 0 obj\n<</Tile 9 0 R>>\nendobj\n")
+    file.push_bytes(b"xref\n0 11\n0000000000 65535 f \n0000000009 00000 n \n0000000054 00000 n ")
+    file.push_bytes(b"\n0000000176 00000 n \n0000000234 00000 n \n0000000308 00000 n ")
+    file.push_bytes(b"\n0000000366 00000 n \n0000000421 00000 n \n0000000456 00000 n ")
+    file.push_bytes(b"\n0000000590 00000 n \n0000000684 00000 n \ntrailer\n<<")
+    file.push_bytes(b"/Size 11/Root 1 0 R>>\nstartxref\n716\n%%EOF\n")
+    file
+}
+
+test "XObject benchmark matches the independent PDF" {
+    provide { std.sys.Host } {
+        assert xobject_file() == std.sys.Fs.read("fixtures/synthetic/xobjects.pdf")?
+    }
+}
+
+priv fn tiles(source: visceral.xobject_example.Source, pages: [visceral.pages.Page], count: u64)
+        -> u64 {
+    let sum = 0u64
+    for i in 0u64..count {
+        let result = try visceral.xobjects.resolve(source.file, source.doc.index, pages[i].resources, b"Tile",
+                                                   .{ lookups: 4u64.black_box() })
+        let .Ok(d) = result else { assert false; return 0 }
+        if i == 1 {
+            assert d.id == .{ object: 9, generation: 0 } && d.stream == .{ start: 663, end: 666, next: 676 }
+            let .Form(f) = d.kind else { assert false; return 0 }
+            assert f.bbox.corners == [.Integer(-1), .Integer(0), .Integer(12), .Integer(20)]
+            assert f.resources == .Some(.Inline)
+        } else {
+            assert d.id == .{ object: 8, generation: 0 } && d.stream == .{ start: 570, end: 572, next: 582 }
+            assert d.kind == .Image(.{ width: 2, height: 1, bits: 8, color: .DeviceGray })
+        }
+        sum = sum + d.id.object + d.stream.start
+    }
+    sum
+}
+
+// Two distinct scopes. Count the six indexed wrappers through endobj,
+// excluding the five skipped payload bytes and separating line feeds.
+pub fn bench_xobjects(mut b: std.perf.Bencher) -> u64 {
+    let file = xobject_file()
+    let .Ok(doc) = try visceral.document.load(file, visceral.objects.Full {}, .{}) else { assert false; return 0 }
+    let root = doc.root
+    let adapter = visceral.pages.Adapter { source: visceral.xobject_example.Source { file, doc } }
+    let .Ok(pages) = try visceral.pages.from_catalog(root, mut adapter, .{}) else { assert false; return 0 }
+    assert pages.len() == 3
+    b.set_bytes_per_iter(480)
+    let sum = 0u64
+    while b.step() { sum = sum.wrapping_add(tiles(adapter.source, pages, 2)) }
+    sum
+}
+
+// Whole file, including a fresh owned page source and index per iteration.
+pub fn bench_xobject_document(mut b: std.perf.Bencher) -> u64 {
+    let input = xobject_file()
+    b.set_bytes_per_iter(input.len())
+    let sum = 0u64
+    while b.step() {
+        let file = input.clone()
+        let result = try visceral.document.load(file, visceral.objects.Full {}, .{ entries: 11u64.black_box() })
+        let .Ok(doc) = result else { assert false; return 0 }
+        let root = doc.root
+        let adapter = visceral.pages.Adapter { source: visceral.xobject_example.Source { file, doc } }
+        let .Ok(pages) = try visceral.pages.from_catalog(root, mut adapter, .{}) else { assert false; return 0 }
+        assert pages.len() == 3
+        sum = sum.wrapping_add(tiles(adapter.source, pages, 3))
+    }
+    sum
+}

@@ -51,6 +51,8 @@ test "independent graph traversal" {
             { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
         export_graph<CatalogModel, CatalogState, CatalogAction>("page-objects", CatalogModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<InvocationModel, CallState, Call>("invocation", InvocationModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTextModel, PageTransaction, ReadText>("page-text", PageTextModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<FileModel, FileState, SelectAction>("file-reader", FileModel {},
@@ -96,6 +98,8 @@ test "independent graph traversal" {
         export_graph<PageFonts, FontState, FontAction>("page-fonts", PageFonts {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<IndexedStreams, LoadState, LoadAction>("indexed-streams", IndexedStreams {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<XScopes, XState, XAction>("xobjects", XScopes {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<ResolutionModel, LookupState, LookupAction>("resolver", ResolutionModel {},
             { s => s is .Done(_) },

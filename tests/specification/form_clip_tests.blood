@@ -1,0 +1,66 @@
+namespace visceral.invocation_tests
+
+// §§8.8–10, 9.3.6, 14.6.3. A Do is a visible object even when it emits
+// no text. Its presence excludes an otherwise sole clipping text object.
+priv fn marked_form(source: [u8], body: [u8]) -> visceral.page_text.Page fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(visceral.invocations.build(source, body, ""), .{})?
+    visceral.page_text.extract_tagged(reader, 0, .{})?
+}
+
+test "marked Do counts images and empty forms as visible objects" {
+    for target in ["I", "X"] {
+        let page = marked_form("/F 9 Tf /ReversedChars BMC 7 Tr BT(AB)Tj ET /$target Do EMC", "")?
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("AB before /$target Do", out.text.scalars, [65u32, 66])
+        let begin = "/F 9 Tf /Span<</ActualText(X)>>BDC"
+        let actual = marked_form("$begin 7 Tr BT(AB)Tj ET q /$target Do Q EMC", "")?
+        let .Ok(value) = actual.extraction else { assert false; return }
+        assert value.text.scalars == [65u32, 66, 88]
+        assert value.replacements[0].records == .{ start: 2, end: 2 }
+        let first = marked_form("$begin /$target Do 7 Tr BT(AB)Tj ET EMC", "")?
+        assert first.extraction is .Ok(v) && v.text.scalars == [88u32, 65, 66]
+    }
+}
+
+test "marked Do inherits and restores Tr and keeps later caller marks independent" {
+    let source = "/F 9 Tf 7 Tr /ReversedChars BMC /X Do BT(EF)Tj ET EMC /ReversedChars BMC BT(GH)Tj ET EMC"
+    let body = "BT(AB)Tj ET q 4 Tr BT(DC)Tj ET Q BT(IJ)Tj ET 3 Tr"
+    let page = marked_form(source, body)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("ABCDIJEFHG", out.text.scalars, [65u32, 66, 67, 68, 73, 74, 69, 70, 72, 71])
+    assert std.bytes.eq(out.codes, "ABDCIJEFGH")
+    let starts = [90u64, 109, 123, 40, 75]
+    for i in 0u64..5 {
+        assert out.text.records[2 * i].piece.source == .{ start: starts[i], end: starts[i] + 4 }
+    }
+    let nested = "/ReversedChars BMC BT(AB)Tj ET 7 Tr BT(CD)Tj ET EMC"
+    for mode in [3u64, 4, 5, 6, 7] {
+        let child = marked_form("/F 9 Tf $mode Tr /X Do", nested)?
+        let .Ok(result) = child.extraction else { assert false; return }
+        if mode == 3 || mode == 7 { assert result.text.scalars == [66u32, 65, 68, 67] }
+        else { assert result.text.scalars == [66u32, 65, 67, 68] }
+    }
+}
+
+test "marked Do keeps ActualText coverage in execution order across a return" {
+    let source = "/F 9 Tf /Span<</ActualText(X)>>BDC 7 Tr BT(AB)Tj ET 0 Tr /X Do BT(EF)Tj ET EMC"
+    let page = marked_form(source, "BT(CD)Tj ET")?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("ABX across a form return", out.text.scalars, [65u32, 66, 88])
+    assert out.replacements[0].records == .{ start: 2, end: 6 }
+    assert out.replacements[0].source == .{ start: 26, end: 29 }
+    assert out.text.records[2].piece.source == .{ start: 80, end: 84 }
+    assert out.text.records[4].piece.source == .{ start: 65, end: 69 }
+}
+
+test "marked clipping reports form errors at their original decoded offsets" {
+    let source = "/F 9 Tf /Span<</ActualText(X)>>BDC BT(AB)Tj ET /X Do BT(EF)Tj ET EMC"
+    let page = marked_form(source, "7 Tr BT(CD)Tj ET")?
+    assert page.extraction is .Err(.ActualText(26, .Disjoint))
+    assert page.decoded.sources.len() == 2 && page.decoded.sources[1].start == 68
+    let scope = "/P BMC q 0 0 m W n Q EMC"
+    let child = marked_form("/X Do", scope)?
+    assert child.extraction is .Err(.Marked(e)) && e.reason == .ClippingState && e.at == 24
+    let caller = marked_form("/X Do $scope", "0 0 m f")?
+    assert caller.extraction is .Err(.Marked(e)) && e.reason == .ClippingState && e.at == 25
+}

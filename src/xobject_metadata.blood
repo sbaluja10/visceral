@@ -1,0 +1,140 @@
+namespace visceral.xobjects
+
+// Single-stage declarations only. JPX would require the codestream for
+// essential image metadata. No filter is invoked by this reader.
+priv fn filter_name(name: [u8]) -> Filter fails { Error } {
+    if std.bytes.eq(name, "FlateDecode") { return .Flate }
+    if std.bytes.eq(name, "DCTDecode") { return .DCT }
+    if std.bytes.eq(name, "CCITTFaxDecode") { return .Fax }
+    if std.bytes.eq(name, "JBIG2Decode") { return .JBIG2 }
+    if std.bytes.eq(name, "ASCII85Decode") { return .ASCII85 }
+    if std.bytes.eq(name, "ASCIIHexDecode") { return .ASCIIHex }
+    if std.bytes.eq(name, "LZWDecode") { return .LZW }
+    if std.bytes.eq(name, "RunLengthDecode") { return .RunLength }
+    fail .Unsupported
+}
+
+priv fn encoding<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
+        mut budget: Limits) -> Filter fails { Error } {
+    let .Some(field) = entry(file, index, obj, 0, b"Filter", mut budget)? else { return .None }
+    let tree = body(field, obj)
+    let node = tree.nodes[field.at]
+    if node.value != .Array { return filter_name(name_of(tree, field.at)?)? }
+    let first = field.at + 1
+    if first == node.next { return .None }
+    if tree.nodes[first].next != node.next {
+        // A chain is unsupported only after checking its element types.
+        // Every accepted name or reference occupies exactly one node.
+        for i in first..node.next {
+            let .Some(stage) = field_at(file, index, tree, i, mut budget)? else { fail .Malformed }
+            if !(body(stage, tree).nodes[stage.at].value is .Bytes(.Name, _)) { fail .Malformed }
+        }
+        fail .Unsupported
+    }
+    let .Some(item) = field_at(file, index, tree, first, mut budget)? else { fail .Malformed }
+    filter_name(name_of(body(item, tree), item.at)?)?
+}
+
+priv fn positive(field: Field, owner: visceral.resolver.Loaded) -> u64 fails { Error } {
+    let .Number(.Integer(n)) = body(field, owner).nodes[field.at].value else { fail .Malformed }
+    if n <= 0 { fail .Malformed }
+    n.to_u64()
+}
+
+priv fn color_space<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
+        at: u64, mut budget: Limits) -> ColorSpace fails { Error } {
+    let node = obj.nodes[at]
+    // §8.6.3 permits a parameterless family name in either spelling.
+    if node.value != .Array { return device(name_of(obj, at)?)? }
+    if at + 1 == node.next { fail .Malformed }
+    let .Some(family) = field_at(file, index, obj, at + 1, mut budget)? else { fail .Malformed }
+    let kind = name_of(body(family, obj), family.at)?
+    if std.bytes.eq(kind, "ICCBased") {
+        if node.next != at + 3 { fail .Malformed }
+        return .ICCBased(target(obj.nodes[at + 2].value)?)
+    }
+    let space = device(kind)?
+    if node.next != at + 2 { fail .Malformed }
+    space
+}
+
+priv fn device(name: [u8]) -> ColorSpace fails { Error } {
+    if std.bytes.eq(name, "DeviceGray") { return .DeviceGray }
+    if std.bytes.eq(name, "DeviceRGB") { return .DeviceRGB }
+    if std.bytes.eq(name, "DeviceCMYK") { return .DeviceCMYK }
+    if std.bytes.eq(name, "Pattern") { fail .Malformed }
+    fail .Unsupported
+}
+
+// §8.9.5, Table 89. Even opaque images require positive dimensions.
+priv fn dimensions<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
+        mut budget: Limits) -> (u64, u64) fails { Error } {
+    let .Some(w) = entry(file, index, obj, 0, b"Width", mut budget)? else { fail .Malformed }
+    let width = positive(w, obj)?
+    let .Some(h) = entry(file, index, obj, 0, b"Height", mut budget)? else { fail .Malformed }
+    let height = positive(h, obj)?
+    (width, height)
+}
+
+// Check pixel metadata without allocating samples or following a profile.
+priv fn image<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
+        filter: Filter, mut budget: Limits) -> Image fails { Error } {
+    let (width, height) = dimensions(file, index, obj, mut budget)?
+    let stencil = false
+    if entry(file, index, obj, 0, b"ImageMask", mut budget)? is .Some(mask) {
+        let .Boolean(flag) = body(mask, obj).nodes[mask.at].value else { fail .Malformed }
+        stencil = flag
+    }
+    let bits = 1u64
+    if entry(file, index, obj, 0, b"BitsPerComponent", mut budget)? is .Some(depth) {
+        bits = positive(depth, obj)?
+        if bits != 1 && bits != 2 && bits != 4 && bits != 8 && bits != 16 { fail .Malformed }
+    } else if !stencil { fail .Malformed }
+    if (filter is .DCT | .RunLength) && bits != 8 { fail .Malformed }
+    if (filter is .Fax | .JBIG2) && bits != 1 { fail .Malformed }
+    let space = entry(file, index, obj, 0, b"ColorSpace", mut budget)?
+    if stencil {
+        if bits != 1 || space.is_some() ||
+           entry(file, index, obj, 0, b"Mask", mut budget)?.is_some() { fail .Malformed }
+        return .{ width, height, bits: 1, color: .Stencil }
+    }
+    let .Some(cs) = space else { fail .Malformed }
+    let color = color_space(file, index, body(cs, obj), cs.at, mut budget)?
+    .{ width, height, bits: bits.to_u8(), color }
+}
+
+priv fn numbers<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
+        at: u64, mut output: [visceral.numbers.Number], mut budget: Limits) fails { Error } {
+    let array = obj.nodes[at]
+    if array.value != .Array || array.next != at + 1 + output.len() { fail .Malformed }
+    for i in 0u64..output.len() {
+        let .Some(item) = field_at(file, index, obj, at + 1 + i, mut budget)? else { fail .Malformed }
+        let .Number(n) = body(item, obj).nodes[item.at].value else { fail .Malformed }
+        output[i] = n
+    }
+}
+
+// §8.10, Table 95. Retain corner order and exact decimals. Check the
+// optional resource dictionary itself without reading its bindings.
+priv fn form<I: visceral.resolver.Index>(file: [u8], index: I, obj: visceral.resolver.Loaded,
+        mut budget: Limits) -> Form fails { Error } {
+    if entry(file, index, obj, 0, b"Ref", mut budget)?.is_some() { fail .Unsupported }
+    if entry(file, index, obj, 0, b"FormType", mut budget)? is .Some(t) {
+        if positive(t, obj)? != 1 { fail .Malformed }
+    }
+    let .Some(box) = entry(file, index, obj, 0, b"BBox", mut budget)? else { fail .Malformed }
+    let corners: [visceral.numbers.Number; 4] = [.Integer(0), .Integer(0), .Integer(0), .Integer(0)]
+    numbers(file, index, body(box, obj), box.at, mut corners, mut budget)?
+    let matrix: [visceral.numbers.Number; 6] = [
+        .Integer(1), .Integer(0), .Integer(0), .Integer(1), .Integer(0), .Integer(0),
+    ]
+    if entry(file, index, obj, 0, b"Matrix", mut budget)? is .Some(m) {
+        numbers(file, index, body(m, obj), m.at, mut matrix, mut budget)?
+    }
+    let resources: Option<visceral.pages.Resource> = .None
+    if entry(file, index, obj, 0, b"Resources", mut budget)? is .Some(res) {
+        if body(res, obj).nodes[res.at].value != .Dictionary { fail .Malformed }
+        resources = .Some(resource(res))
+    }
+    .{ bbox: .{ corners, via: via(box) }, matrix, resources }
+}

@@ -1,0 +1,126 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct XDomain {}
+
+impl verify.Model<Ready, XAction> for XDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<XAction>) { x_cases(mut out) }
+    fn step(_m: Self, s: Ready, a: XAction) -> Option<Ready> {
+        if a is .Resolve(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<XAction> for XDomain {
+    fn action_name(_m: Self, _a: XAction) -> str { "resolve-xobject" }
+}
+
+pub struct XSut {
+    output: Option<Result<visceral.xobjects.Descriptor, visceral.xobjects.Error>> = .None,
+    wrong_end: bool = false,
+}
+
+impl verify.Sut<Ready, XAction> for XSut {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { Ready {} }
+    fn apply(mut sut: Self, a: XAction) fails { verify.Refused } {
+        let .Resolve(q) = a else { fail verify.Refused {} }
+        let key = if q.binding == .Absent { "Y" } else { "#58" }
+        let gen = if q.binding == .Stale { 1u64 } else { 0u64 }
+        let prefix = if q.local { "/Subtype/Form/BBox[0 0 1" } else { "/Subtype/Image/ImageMask true/Width 1/Height" }
+        let last = if q.binding == .InvalidGeometry { "false" } else { "1" }
+        let close = if q.local { "]" } else { "" }
+        let meta = match q.binding {
+            .Unknown => "/Subtype/PS",
+            .External => "/Subtype/Form/F(other)/BBox[0 0 1 1]",
+            _ => "$prefix $last$close",
+        }
+        // Stream first so success offsets depend only on its own dictionary.
+        let body = if q.binding == .Plain { "<<>>" } else { "<<$meta/Length 1>>stream\nx\nendstream" }
+        let file = "5 0 obj $body endobj\n"
+        let index = std.Map.new<u64, visceral.resolver.Entry>()
+        index.insert(5, .{ id: .{ object: 5, generation: 0 }, location: .InUse { offset: 0 } })
+        let map = "<</$key 5 $gen R>>"
+        let category = if q.linked { "4 0 R" } else { map.clone() }
+        let inherited = if q.local { "<</X 6 0 R>>" } else { category.clone() }
+        let objects = ["<</Type/Pages/Resources<</XObject $inherited>>>>",
+                       "<</Type/Page/Parent 1 0 R/Resources 3 0 R>>", "<</XObject $category>>", map]
+        for i in 0u64..4 {
+            let n = i + 1
+            index.insert(n, .{ id: .{ object: n, generation: 0 }, location: .InUse { offset: file.len() } })
+            file.push("$n 0 obj ${objects[i]} endobj\n")
+        }
+        index.insert(6, .{ id: .{ object: 6, generation: 0 }, location: .InUse { offset: file.len() } })
+        file.push("6 0 obj <</Subtype/Image/ImageMask true/Width 1/Height 1/Length 1>>stream\ny\nendstream endobj")
+        let scope: visceral.pages.Located<visceral.pages.Resource> = if q.local {
+            .{ owner: .{ number: 2 }, value: .Dictionary(.{ number: 3 }) }
+        } else { .{ owner: .{ number: 1 }, value: .Inline } }
+        let result = try visceral.xobjects.resolve(file, index, scope, b"X", .{ lookups: q.budget })
+        if sut.wrong_end && result is .Ok(d) {
+            let changed = d.clone()
+            changed.stream.end = changed.stream.next
+            sut.output = .Some(.Ok(move changed))
+        } else { sut.output = .Some(move result) }
+    }
+}
+
+impl verify.Snapshot<Ready> for XSut {
+    fn save(_sut: Self) -> Ready { Ready {} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn check_xobject(_s: Ready, a: XAction, sut: XSut) -> bool {
+    let .Some(.Done(_, answer)) = verify.Model.step(XScopes {}, XState.Ready, a) else { return false }
+    let .Some(result) = sut.output else { return false }
+    match answer {
+        .Limit => result is .Err(.LookupLimit),
+        .Missing => result is .Err(.Missing),
+        .Malformed => result is .Err(.Malformed),
+        .Unsupported => result is .Err(.Unsupported),
+        .Image | .Form => {
+            let .Ok(value) = result else { return false }
+            let end = if answer == .Image { 67u64 } else { 48u64 }
+            let kind: visceral.xobjects.Kind = if answer == .Image {
+                .Image(.{ width: 1, height: 1, bits: 1, color: .Stencil })
+            } else {
+                .Form(.{
+                    bbox: .{ corners: [.Integer(0), .Integer(0), .Integer(1), .Integer(1)] },
+                    matrix: [.Integer(1), .Integer(0), .Integer(0), .Integer(1), .Integer(0), .Integer(0)],
+                    resources: .None,
+                })
+            }
+            value == .{ id: .{ object: 5, generation: 0 }, dictionary: .{ start: 8, end },
+                        stream: .{ start: end + 7, end: end + 8, next: end + 18 }, filter: .None, kind }
+        },
+    }
+}
+
+@tag("verification")
+test "refinement named XObjects" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<XDomain, Ready, XAction>(XDomain {})
+        let walk = sp.try_explore(name: "xobjects", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = XSut {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "xobjects" },
+                                      { state: Ready => state }, check_xobject)
+        witness("xobjects", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 84
+            std.sys.Stdio.eprintln("REFINEMENT xobjects states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = XSut { wrong_end: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "include-endstream" },
+                                    { state: Ready => state }, check_xobject)
+        witness("include-endstream", bad)
+        verify.breaks("include-endstream", bad, op: .Some("resolve-xobject"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("include-endstream")
+            assert steps == [XAction.Resolve(.{})] && stutters.len() == 0
+        } else { assert false }
+    }
+}

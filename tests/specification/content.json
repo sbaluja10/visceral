@@ -1,5 +1,22 @@
 [
   {
+    "id": "invoke-form",
+    "clause": "8.10",
+    "stream": "BT/F 9 Tf(A)Tj ET /I Do /#58 Do /X Do BT(D)Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["Do", ["/I"]], ["Do", ["/X"]], ["Do", ["/X"]],
+      ["BT", []], ["Tj", [{"bytes": "44"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "named-xobject",
+    "clause": "8.8",
+    "stream": "/Tile Do",
+    "expect": [["Do", ["/Tile"]]],
+    "pdfs": ["xobjects.pdf"]
+  },
+  {
     "id": "whitespace",
     "clause": "7.2.2",
     "stream": "1\u00002\t3\n4\f5\r6 cm",
@@ -83,6 +100,14 @@
       ["BMC", ["/ReversedChars"]], ["BT", []], ["Tf", ["/F", 9]], ["Tr", [7]],
       ["Tj", [{"bytes": "4142"}]], ["ET", []], ["Tr", [0]], ["BT", []],
       ["Tf", ["/G", 9]], ["Tj", [{"bytes": "4344"}]], ["ET", []], ["EMC", []]
+    ]
+  },
+  {
+    "id": "form-empty-clip",
+    "clause": "9.3.6",
+    "stream": "7 Tr BT [() -12 <>] TJ ET",
+    "expect": [
+      ["Tr", [7]], ["BT", []], ["TJ", [[{"bytes": ""}, -12, {"bytes": ""}]]], ["ET", []]
     ]
   },
   {
