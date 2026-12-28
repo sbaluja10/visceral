@@ -320,9 +320,9 @@ zero stutter across **19 states and 91 transitions**. Dropping the first inline 
 `ConformOutput` after `Inline`. Calls are assumed to return. The proof excludes arbitrary spellings,
 cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
 
-The [combined tests](../specification/marked_graphics_tests.blood) separately check all 33 pairs
-of three unfinished path states and eleven interruptions (four boundary forms, `gs` and six colour
-words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
+The [combined tests](../specification/marked_graphics_tests.blood) separately check all 57 pairs
+of three unfinished path states and 19 interruptions (four boundary forms, `gs`, `d`, `Do`, six device
+words and six colour space words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
 paths and graphics remain separate. Their totals do not include this cross-check.
 
 ## Graphics refinement
@@ -342,19 +342,27 @@ one name in either scope and clears the current known-font flag. Together with `
 allows every combination of saved and current flags through two saves. The model fault that
 keeps the font violates `external-font` after Name, Number, Font, Name when checking the next
 `gs` transition. The adapter that drops its output fails on Name, External.
-Device colours require one, three or four numbers in either scope. Success clears only the pending operands.
+Device colours require one, three or four numbers in either scope. Success clears the pending
+operands and selects the indicated fill or stroke space.
 
 Each edge calls the default assembler or checks EOF, except terminal idle. A fixed token bank
 provides disjoint, ordered ranges within each instruction. A separate digit follows the sixth
 slot for overflow checks. Any `InvalidSpan` fails the output check, including on rejection. As in the original
 refinement the caller supplies a new token per step, without modelling inter-instruction offsets.
-Snapshots save the complete assembler and terminal status. Projection reads the scope, font,
-saved frames, operand shape and status. The separate output check compares exact pending and
-emitted tokens and rejects stray state bits. A model fault keeps the current font on restore.
+The adapter observes both colour channels after each step, then resets them to DeviceGray
+before saving the assembler and terminal status. No word in this alphabet consults a prior
+colour space to validate operands or emit tokens. The output check compares the selected
+channel against the action and requires all saved colour slots to remain at their defaults.
+The [colour space refinement](#colour-space-refinement) carries both channels through `q` and `Q`.
+The [combined tests](../specification/colour_space_pipeline_tests.blood) check persistence across
+device and generic words in 300 cases (25 starting pairs, six device words and both scopes).
+Projection reads the scope, font, saved frames, operand shape and status. The separate output
+check compares exact pending and emitted tokens and rejects stray state bits.
+A model fault keeps the current font on restore.
 One adapter fault exchanges the two translation operands of a six-number instruction.
 Another repeats the sixth digit span instead of offering the seventh. The first four numeric
 slots contain `1 0 1 0`. A model fault accepts `k` after three numbers. An adapter fault
-exchanges the yellow and black spans.
+exchanges the yellow and black spans. A further fault reports an RGB stroke for an RGB fill.
 
 The proof assumes returning calls. It excludes a third save, numeric value restrictions, clipping,
 other pending shapes, other words, error distinctions beyond `InvalidSpan`, resource resolution
@@ -1043,6 +1051,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Matrix translation spans reversed | six numbers, `cm` | `graphics-step` / `conform.output` |
 | Model accepts CMYK without black | three numbers (invariant probes `k`) | `colour-components` |
 | Adapter exchanges yellow and black | four numbers, `k` | `graphics-step` / `conform.output` |
+| Adapter selects stroke instead of fill | three numbers, `rg` | `graphics-step` / `conform.output` |
 | Inherited image leaks into the local scope | local resources, inline category, bound name, budget 4 | `xobject-scope` |
 | Adapter includes the closing marker | inherited resources, inline category, bound name, budget 4 | `resolve-xobject` / `conform.output` |
 | Second form invocation suppressed | nested form, twice, budget 4 | `invoke-each-occurrence` |

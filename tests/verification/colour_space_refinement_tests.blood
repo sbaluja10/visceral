@@ -118,7 +118,8 @@ impl verify.Snapshot<ColourSnapshot> for ColourReader {
 
 priv fn colour_matches(s: ColourState, a: ColourEvent, sut: ColourReader) -> bool {
     let state = sut.cursor.state
-    if state.depth > 1 || state.profile != .Extended || state.font || state.clipping || state.saved != 0 { return false }
+    if state.depth > 1 || state.profile != .Extended || state.font || state.clipping ||
+       state.path != .Empty || state.saved != 0 { return false }
     for pair in state.saved_spaces[state.depth.to_u64()..] {
         if pair != (visceral.instructions.ColourSpaces {}) { return false }
     }

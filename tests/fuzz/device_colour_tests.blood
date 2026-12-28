@@ -39,5 +39,8 @@ test "device colour checks the range of every slot" (seed: u64, mut t: std.Tape)
         _ => .Four(args[0], args[1], args[2], args[3]),
     }
     assert step(mut state, source, word)? == .Some(.{ operator: expected, word, operands })
-    assert state == initial
+    let space: ColourSpace = match count { 1 => .DeviceGray, 3 => .DeviceRGB, _ => .DeviceCMYK }
+    let spaces = if op == "g" || op == "rg" || op == "k" { ColourSpaces { fill: space } }
+                 else { ColourSpaces { stroke: space } }
+    assert state == State { spaces, ..initial }
 }

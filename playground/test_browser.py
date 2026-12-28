@@ -1299,6 +1299,45 @@ class PlaygroundTests(unittest.TestCase):
         sources.last.click()
         expect(self.get("#position")).to_have_text(f"Byte {raw.index(outer)}")
 
+    def test_tagged_forms_inherit_colours_across_dashed_paths(self):
+        source = (b"/F 9 Tf BT(A)Tj ET [3 1] 0 d /DeviceRGB cs 0 1 1 0 K /X Do "
+                  b"0 0 1 sc 0 0 0 1 SC BT(D)Tj ET")
+        outer = (b"1 0 0 sc 0 0 0 1 SC q .5 g 0 sc 1 G 1 SC Q 0 1 0 sc 0 0 1 0 SC "
+                 b"[] 0 d 1 2 m 3 4 l S /F 8 Tf BT(B)Tj ET /Y Do 0 g 0 G")
+        inner = b"0 1 0 scn 1 0 0 0 SCN /Span<</ActualText(C)>>BDC BT(X)Tj ET EMC"
+        form = b"/Subtype/Form/BBox[0 0 1 1]/Resources"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources"
+            b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+            b"/XObject<</X 5 0 R>>>>>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            payload(source),
+            payload(outer, form + b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica"
+                    b"/Encoding/WinAnsiEncoding>>>>/XObject<</Y 6 0 R>>>>"),
+            payload(inner, form + b"<<>>"),
+        ])
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("ABCD")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [10, 13) → scalars [0, 1)",
+            "WinAnsi · Decoded [183, 186) → scalars [1, 2)",
+            "ActualText · Decoded [245, 248) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [256, 259) → scalars [3, 3)",
+            "WinAnsi · Decoded [81, 84) → scalars [3, 4)",
+        ])
+        for index, offset in enumerate([10, 183, 245, 256, 81]):
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {offset}")
+        sources = self.get("#pageSources button")
+        expect(sources).to_have_count(3)
+        expect(sources.last).to_contain_text("Form 6 0 R · Decoded [205, 268)")
+        sources.last.click()
+        expect(self.get("#position")).to_have_text(f"Byte {raw.index(inner)}")
+
     def test_page_text_links_repeated_forms_without_joining_their_tokens(self):
         def stream(fields, data):
             return (b"<<" + fields + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream")

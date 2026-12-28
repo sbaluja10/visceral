@@ -136,7 +136,7 @@ CONTROLS = {
     "resurrect", "old-address", "trust-self", "drop-self", "implicit-compact", "ignore-compact",
     "open-mark", "drop-mark",
     "accept-pending-clip", "swap-dimensions",
-    "short-cmyk", "swap-inks", "leak-font", "swap-translation", "overlap-seventh",
+    "short-cmyk", "swap-inks", "swap-channel", "leak-font", "swap-translation", "overlap-seventh",
     "stale-gs-font", "omit-gs",
     "leak-space", "swap-space",
 }

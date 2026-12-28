@@ -9,9 +9,11 @@ priv struct GraphicSnapshot {
 priv struct GraphicReader {
     cursor: GraphicSnapshot = .{},
     output: Option<visceral.instructions.Instruction> = .None,
+    selected: visceral.instructions.ColourSpaces = .{},
     reverse: bool = false,
     overlap: bool = false,
     swap_inks: bool = false,
+    swap_channel: bool = false,
     omit_external: bool = false,
     invalid_span: bool = false,
 }
@@ -63,10 +65,11 @@ priv fn graphic_word(a: GraphicEvent) -> Option<(visceral.instructions.Operator,
 }
 
 impl verify.Sut<GraphicSnapshot, GraphicEvent> for GraphicReader {
-    fn reset(mut sut: Self) { sut.cursor = .{}; sut.output = .None; sut.invalid_span = false }
+    fn reset(mut sut: Self) { sut.cursor = .{}; sut.output = .None; sut.selected = .{}; sut.invalid_span = false }
     fn observe(sut: Self) -> GraphicSnapshot { sut.cursor.clone() }
     fn apply(mut sut: Self, a: GraphicEvent) fails { verify.Refused } {
         sut.output = .None
+        sut.selected = .{}
         sut.invalid_span = false
         // Seven disjoint numeric slots. The name and first string precede
         // the first digit, the second string fits between digits 2 and 3.
@@ -91,6 +94,14 @@ impl verify.Sut<GraphicSnapshot, GraphicEvent> for GraphicReader {
             },
         }
         let result = try visceral.instructions.step(mut sut.cursor.state, source, token)
+        // This alphabet never reads a prior colour to validate an instruction.
+        // Check selection on this edge. The colour-space graph carries both
+        // channels and their saved values across instructions.
+        sut.selected = sut.cursor.state.spaces
+        sut.cursor.state.spaces = .{}
+        if sut.swap_channel && a == .RGB && result is .Ok(.Some(_)) {
+            sut.selected = .{ stroke: .DeviceRGB }
+        }
         if result is .Ok(out) { sut.output = out }
         else {
             sut.invalid_span = result == .Err(.InvalidSpan)
@@ -108,7 +119,9 @@ impl verify.Sut<GraphicSnapshot, GraphicEvent> for GraphicReader {
 
 impl verify.Snapshot<GraphicSnapshot> for GraphicReader {
     fn save(sut: Self) -> GraphicSnapshot { sut.cursor.clone() }
-    fn restore(mut sut: Self, move saved: GraphicSnapshot) { sut.cursor = saved; sut.output = .None; sut.invalid_span = false }
+    fn restore(mut sut: Self, move saved: GraphicSnapshot) {
+        sut.cursor = saved; sut.output = .None; sut.selected = .{}; sut.invalid_span = false
+    }
 }
 
 priv fn exact_prefix(p: Prefix) -> visceral.instructions.Operands {
@@ -134,6 +147,18 @@ priv fn graphics_match(s: GraphicsState, a: GraphicEvent, sut: GraphicReader) ->
     let actual = sut.cursor.state
     if actual.operands != exact_prefix(t.args) || actual.path != .Empty || actual.clipping || actual.profile != .Extended ||
        actual.depth > 2 || (actual.saved & 10) != 0 || actual.saved >> (2 * actual.depth) != 0 { return false }
+    let expected = visceral.instructions.ColourSpaces {}
+    if t.status == .Reading {
+        match a {
+            .RGB => expected.fill = .DeviceRGB, .RGBStroke => expected.stroke = .DeviceRGB,
+            .CMYK => expected.fill = .DeviceCMYK, .CMYKStroke => expected.stroke = .DeviceCMYK,
+            _ => {},
+        }
+    }
+    if sut.selected != expected { return false }
+    for pair in actual.saved_spaces {
+        if pair != (visceral.instructions.ColourSpaces {}) { return false }
+    }
     if t.status != .Reading { return sut.output is .None }
     let .Some((op, start, end)) = graphic_word(a) else { return sut.output is .None }
     sut.output == .Some(.{ operator: op, word: graphic_token(.Word, start, end), operands: exact_prefix(s.args) })
@@ -167,18 +192,21 @@ test "refinement graphics" {
         } else { assert false }
         // Both a genuine seventh number and an overlapping seventh token
         // fail. The latter must never count as evidence of the slot bound.
-        for name in ["swap-translation", "overlap-seventh", "swap-inks"] {
+        for name in ["swap-translation", "overlap-seventh", "swap-inks", "swap-channel"] {
             let overlap = name == "overlap-seventh"
-            let mutant = GraphicReader { reverse: name == "swap-translation", overlap, swap_inks: name == "swap-inks" }
+            let mutant = GraphicReader { reverse: name == "swap-translation", overlap,
+                                         swap_inks: name == "swap-inks", swap_channel: name == "swap-channel" }
             let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: name.clone() },
                                         project_graphics, graphics_match)
             witness(name, bad)
             verify.breaks(name.clone(), bad, op: .Some("graphics-step"), kind: .Some(.ConformOutput)).assert_caught()
             if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
                 assert id.suite_name() == .Some(name.clone())
-                let trace: Vec<GraphicEvent> = [.Number, .Number, .Number, .Number]
-                if name == "swap-inks" { trace.push(.CMYK) }
+                let trace: Vec<GraphicEvent> = [.Number, .Number, .Number]
+                if name == "swap-channel" { trace.push(.RGB) }
+                else if name == "swap-inks" { trace.push(.Number); trace.push(.CMYK) }
                 else {
+                    trace.push(.Number)
                     trace.push(.Number)
                     trace.push(.Number)
                     trace.push(if overlap { .Number } else { .Concat })

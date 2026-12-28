@@ -1,5 +1,38 @@
 namespace visceral.pipeline
 
+// Table 74. Each device word replaces just one of the 25 current pairs,
+// even inside BT. Q must restore the original pair and clear its slot.
+test "device colours select one channel for generic colour operators" {
+    let families = [visceral.instructions.ColourSpace.DeviceGray, .DeviceRGB, .DeviceCMYK, .Pattern, .Resource]
+    let scratch = [0u8; 12]
+    for fill in families {
+        for stroke in families {
+            for (word, setter, space, is_stroke) in [
+                ("0 g", "0 sc", visceral.instructions.ColourSpace.DeviceGray, false),
+                ("1 G", "1 SCN", .DeviceGray, true),
+                ("0 1 0 rg", "0 1 1 scn", .DeviceRGB, false),
+                ("1 0 1 RG", "1 0 0 SC", .DeviceRGB, true),
+                ("1 0 0 1 k", "0 1 0 1 sc", .DeviceCMYK, false),
+                ("0 1 0 0 K", "1 1 0 0 SCN", .DeviceCMYK, true),
+            ] {
+                for text in [false, true] {
+                    let input = if text { "q BT $word $setter ET Q" } else { "q $word $setter Q" }
+                    let state = visceral.instructions.State { spaces: .{ fill, stroke } }
+                    let before = state
+                    let expected = before.spaces
+                    if is_stroke { expected.stroke = space } else { expected.fill = space }
+                    let cursor = 0u64
+                    while next_instruction(input, mut cursor, mut scratch, mut state)? is .Some(op) {
+                        if op.operator is .Save | .BT | .Restore { continue }
+                        assert state.spaces == expected && state.saved_spaces[0] == before.spaces
+                    }
+                    assert cursor == input.len() && state == before
+                }
+            }
+        }
+    }
+}
+
 // §8.6.8 Table 74. The original spelling, decoded name bytes and each
 // component belong to the emitted group, even after scratch is reused.
 test "colour spaces retain escaped names and text in Extended" {

@@ -12,7 +12,7 @@ test "device colour preserves RGB fill and CMYK stroke" {
     let fill = try step(mut state, source, rgb)
     std.test.assert_eq("rg => $fill", fill, .Ok(.Some(.{
         operator: .FillRGB, word: rgb, operands: .Three(r, g, b) })))
-    assert state == State {}
+    assert state == State { spaces: .{ fill: .DeviceRGB } }
 
     let c = at(.Number, 11, 12)
     let m = at(.Number, 13, 14)
@@ -23,7 +23,8 @@ test "device colour preserves RGB fill and CMYK stroke" {
     let stroke = try step(mut state, source, cmyk)
     std.test.assert_eq("K => $stroke", stroke, .Ok(.Some(.{
         operator: .StrokeCMYK, word: cmyk, operands: .Four(c, m, y, k) })))
-    assert cmyk.end == source.len() && state == State {} && complete(state)
+    assert cmyk.end == source.len() && complete(state)
+    assert state == State { spaces: .{ fill: .DeviceRGB, stroke: .DeviceCMYK } }
 }
 
 test "device colour allows both scopes and preserves text and stack state" {
@@ -31,6 +32,11 @@ test "device colour allows both scopes and preserves text and stack state" {
     let ops = [Operator.FillRGB, .StrokeCMYK, .FillGray, .StrokeGray, .BT, .StrokeRGB, .FillCMYK, .ET]
     let state = State { font: true, clipping: true, depth: 1, saved: 3 }
     let initial = state
+    let spaces = [
+        ColourSpaces { fill: .DeviceRGB }, .{ fill: .DeviceRGB, stroke: .DeviceCMYK },
+        .{ stroke: .DeviceCMYK }, .{}, .{}, .{ stroke: .DeviceRGB },
+        .{ fill: .DeviceCMYK, stroke: .DeviceRGB }, .{ fill: .DeviceCMYK, stroke: .DeviceRGB },
+    ]
     let cursor = 0u64
     let scratch = Vec.filled<u8>(source.len(), 0)
     for i in 0u64..ops.len() {
@@ -42,7 +48,7 @@ test "device colour allows both scopes and preserves text and stack state" {
         let pending = state.operands
         let word = at(.Word, group.word.start, group.word.end)
         assert step(mut state, source, word)? == .Some(.{ operator: ops[i], word, operands: pending })
-        assert state == State { in_text: i >= 4 && i < 7, ..initial }
+        assert state == State { in_text: i >= 4 && i < 7, spaces: spaces[i], ..initial }
     }
     assert cursor == source.len() && !complete(state)
 }
@@ -52,7 +58,7 @@ test "device colour permits black before font selection and subsequent text" {
     let state = State {}
     for token in [at(.Word, 0, 2), at(.Number, 3, 4), at(.Number, 5, 6), at(.Number, 7, 8),
                   at(.Word, 9, 11)] { let _ = step(mut state, source, token)? }
-    assert state == State { in_text: true }
+    assert state == State { in_text: true, spaces: .{ fill: .DeviceRGB } }
     for token in [at(.Name, 12, 14), at(.Number, 15, 16), at(.Word, 17, 19), at(.Bytes, 20, 24)] {
         let _ = step(mut state, source, token)?
     }
@@ -63,8 +69,11 @@ test "device colour permits black before font selection and subsequent text" {
 }
 
 test "device colour requires exact words, counts and typed components" {
-    for s in ["rG", "Rg", "rgg", "GG", "kk", "cs", "CS", "sc", "SC", "scn", "SCN"] {
+    for s in ["rG", "Rg", "rgg", "GG", "kk"] {
         rejected(State {}, s, at(.Word, 0, s.len()), .Unsupported)
+    }
+    for s in ["cs", "CS", "sc", "SC", "scn", "SCN"] {
+        rejected(State {}, s, at(.Word, 0, s.len()), .Operands)
     }
     for (op, count) in [("g", 1u64), ("G", 1), ("rg", 3), ("RG", 3), ("k", 4), ("K", 4)] {
         rejected(State { profile: .TextOnly }, op, at(.Word, 0, op.len()), .Unsupported)

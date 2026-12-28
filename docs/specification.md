@@ -196,7 +196,7 @@ returns the next word candidate and its typed operands before operator validatio
   to enable the [60 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
-  Unsupported words such as `d` and `BI` fail explicitly. There is no compatibility handling, text
+  Unsupported words such as `sh` and `BI` fail explicitly. There is no compatibility handling, text
   layout, character mapping, resource lookup, stream concatenation, object or page resolution here.
 
 In the original, redistributable [`pipeline-extended` example](../tests/specification/content.json),
@@ -542,6 +542,9 @@ operands. The original spellings survive, including signed zero. There is no cla
 
 For `0 .25 1 rg 1 0 .5 .75 K`, `rg` at [8,10) emits three spans [0,1), [2,5), [6,7).
 `K` at [22,23) emits four spans [11,12), [13,14), [15,17), [18,21). Resume at byte 23.
+The assembler remembers DeviceRGB for subsequent `sc` or `scn` and DeviceCMYK for `SC` or `SCN`.
+Each device operator changes only its own channel. The [combined tests](../tests/specification/colour_space_pipeline_tests.blood)
+check all six operators in both scopes from all 25 initial pairs, including restoration by `Q`.
 The caller applies the values and saves or restores them across `q` and `Q`. The assembler
 does not resolve default colour spaces, implement overprint or render the result.
 The original synthetic `device-colours` and `colour-pair` examples, [generated cases](../tests/fuzz/device_colour_tests.blood)
@@ -608,7 +611,7 @@ An error leaves the cursor and state unchanged. Discard scratch contents. Only s
 balanced scopes, text, paths and saved graphics state. Stop at the first error or retry with more storage.
 
 A mark can surround a complete path. During construction or after `W` or `W*`, a well-formed
-`BMC`, named or inline `BDC`, `EMC`, `gs` or device colour fails with `Operator(PathScope)` at the word
+`BMC`, named or inline `BDC`, `EMC`, `gs`, `d`, `Do` or colour instruction fails with `Operator(PathScope)` at the word
 (§8.2 Figure 9 and §14.6.1). This check precedes the depth and underflow checks. The reader reports
 events in source order. It does not determine clipping membership or enforce the restriction on
 `q` and `Q` in marked clipping sequences (§14.6.3). The [tagged page
