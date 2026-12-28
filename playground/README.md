@@ -46,7 +46,7 @@ Expand **Explore a saved graphics state and two matrices** to select each instru
 synthetic example. Blood checks both six-operand matrices and balanced scopes. The interface
 highlights the emitted spans and supplies the explanations. The [restricted scanner](../docs/specification.md#plain-tokens)
 cannot supply signed or decimal operands, `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
-The parser does not locate arbitrary page streams, resolve fonts or render pages.
+The [page inspector](#inspect-bytes) resolves supported simple fonts and shows extracted text. It does not render pages.
 
 To regenerate [the page preview](hello.png) from the original fixture, run from the repository root with pypdfium2 5.16.1 and Pillow installed.
 
@@ -63,7 +63,7 @@ In the walkthrough, expand **How a character code becomes Unicode**. This standa
 is separate from the greeting. Enter one to four hex bytes. Blood WebAssembly reads the sample and
 returns either a miss, an out-of-codespace result or the Unicode scalars and a highlighted byte span.
 Try `0022` and `22` to see why width matters. The UI uses the browser's fonts to display the scalars.
-It does not extract fonts or CMaps from uploaded files. The [offline check](test_browser.py) covers
+This lesson uses its own CMap. The page inspector reads embedded maps from supported PDFs. The [offline check](test_browser.py) covers
 a sequential interval, an explicit array, a surrogate pair and missing or invalid codes.
 
 ## Cross-reference stream rows
@@ -99,14 +99,31 @@ the ordered stream references without reading their payloads. The bridge encodes
 three descriptors, small references, quarter turns from −1 to 1 and up to two streams per page.
 For local files, the [inspector](#inspect-bytes) uses the Blood file reader. The race uses pdf-lib.
 
+## From instructions to characters
+
+Open **How do text instructions become characters?** and select a piece. The [Wasm lesson](bridge/runs.blood)
+reads the [58-byte example](../docs/text-runs.md#example) through the pipeline, run assembler and extractor.
+The first two codes highlight the same literal. The adjustment and empty string have their own source ranges.
+Only this lesson supplies the two synthetic simple fonts. Its fixed interface accepts at most 128 source bytes,
+six pieces and two scalars per piece. The browser displays run numbers starting at one.
+
+## Why does 7F print a bullet?
+
+Open the [WinAnsi example](../docs/winansi.md#price-example) and select a hex byte.
+The [Wasm bridge](bridge/winansi.blood) reads the fixed string and looks up each byte in a
+nonsymbolic Type 1 font with no ToUnicode map. Each row returns one scalar and the two source
+digits that produced it. This lesson uses only the built-in fragment and supplied font metadata.
+
 ## One code, two fonts
 
-Select a piece below the walkthrough to highlight its half-open source byte range. The [builder](build.py)
-supplies decoded bytes from fixed positions in the synthetic `font-switch` fragment. The [Wasm example](bridge/extraction.blood)
-supplies code boundaries, a `TJ` adjustment and two synthetic font maps. The [Blood extractor](../src/extraction.blood)
-returns the Unicode scalars and ranges. The example bridge has room for five records of up to two scalars each.
-The offline browser test checks the highlighted bytes, explicit space, adjustment and both meanings of code
-`21`. Uploaded files do not use these demonstration fonts.
+Select a piece below the walkthrough to highlight its half-open byte range in the synthetic
+`font-switch` fragment. The [Wasm example](bridge/extraction.blood) reads both `Tf` names and
+the shown strings in Blood. It supplies the code boundaries and a small index over synthetic
+font dictionaries and embedded streams. The [provider](../docs/page-fonts.md) resolves each name
+and the [extractor](../src/extraction.blood) maps the codes. The lesson shows the resolved font
+and ToUnicode object numbers. The bridge holds five records with up to two scalars each.
+The offline test checks both meanings of `21`, the object references, explicit space,
+adjustment and highlighted bytes. Uploaded files do not use these demonstration fonts.
 
 ## Live race
 
@@ -157,6 +174,15 @@ the selected page. Use **Page** to change pages in document order. The readout n
 Blood, the page and its object identity. Select a stream range to visit its encoded
 bytes in the original file. **Back to raw file** restores the previous raw position.
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
+
+**Unicode in content order** shows [Blood page text](../docs/page-text.md).
+**Text sources** links the first 128 groups of like outcomes within source strings
+to decoded bytes, with exclusive scalar ranges. Missing or unmapped codes are
+counted and omitted. Unsupported instructions, fonts and metadata leave the
+decoded bytes available. The text step allows 64 KiB of decoded instructions,
+64 font names and fonts, 1 MiB of aggregate decoded maps, 16,384 code bytes
+and pieces, and 32,768 scalars. The worker converts the validated scalar values
+to a browser string. It performs no PDF font decoding in JavaScript.
 
 Each selection has five seconds. Replacing the file, clearing it or leaving the explorer
 cancels pending work. The [Wasm bridge](bridge/reader.blood) caps opening at 32 revisions,
@@ -219,6 +245,7 @@ Unsupported syntax or larger inputs still get byte classification. The view neve
 
 Choose **hello.pdf · raw file** to see the latest [classic cross-reference section](../docs/specification.md#classic-cross-reference-sections).
 The Blood worker reports the entry count. Select **xref** or **Trailer dictionary** to inspect the keyword or the first `<` at its original byte position.
+Choose **Classic xref · blank line before trailer** for a one-row section with an extra LF at byte 38. The dictionary starts at byte 47. This fragment has no catalog or pages.
 The same controls appear on other inputs with a readable, nonempty classic section of up to 4,096 entries.
 When [document loading](../docs/document.md) also succeeds, the inspector shows the revision count,
 current index size and a **Root** button. Select it to visit the current catalog header, including

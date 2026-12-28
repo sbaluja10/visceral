@@ -1,0 +1,203 @@
+namespace visceral.page_text
+
+pub struct Limits {
+    pub decode: visceral.reader.DecodeLimits = .{},
+    pub fonts: visceral.fonts.Limits = .{},
+    pub runs: visceral.runs.Limits = .{ source: 1048576, bindings: 256, bytes: 262144, pieces: 262144 },
+    pub scalars: u64 = 1048576,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    Content(visceral.pipeline.Failure),
+    Font(u64, visceral.fonts.Error), Composite(u64), Metadata(u64), Encoding(u64, visceral.winansi.Unsupported),
+    Runs(visceral.runs.Error), Extraction(visceral.extraction.Error),
+}
+
+@derive(Copy, Eq, Show)
+pub enum Mapping { ToUnicode, WinAnsi, Missing }
+
+@derive(Copy, Eq, Show)
+pub struct Font { pub info: visceral.fonts.Info, pub mapping: Mapping }
+
+pub struct Output {
+    pub codes: Vec<u8>,
+    pub text: visceral.extraction.Text,
+    // IDs in the records are one-based, local to this selection.
+    pub fonts: Vec<Font>,
+}
+
+pub struct Page {
+    pub decoded: visceral.reader.Decoded,
+    pub extraction: Result<Output, Error>,
+}
+
+priv struct Maps {
+    embedded: visceral.fonts.Fonts,
+    fallback: Vec<Option<visceral.winansi.Font>> = [],
+}
+
+impl visceral.extraction.FontMap for Maps {
+    fn lookup(maps: Self, id: u64, code: [u8]) -> visceral.extraction.Mapping {
+        if id > 0 && id <= maps.fallback.len() && maps.fallback[id - 1] is .Some(font) {
+            return visceral.extraction.FontMap.lookup(font, id, code)
+        }
+        visceral.extraction.FontMap.lookup(maps.embedded, id, code)
+    }
+}
+
+// Reload the precise dictionary selected by fonts.resolve. For direct fonts
+// the owner may contain several fonts, each with its own opening offset.
+priv fn load(reader: visceral.reader.Reader, id: visceral.resolver.Reference, limits: visceral.resolver.LoadLimits,
+             at: u64) -> visceral.resolver.Loaded fails { Error } {
+    match try visceral.resolver.follow(reader.bytes(), reader.document().index, id, limits) {
+        .Err(e) => fail .Font(at, .Load(e)),
+        .Ok(.Null(e)) => fail .Font(at, .Undefined(e)),
+        .Ok(.Found { value, .. }) => {
+            if value.stream.is_some() { fail .Metadata(at) }
+            move value
+        },
+    }
+}
+
+priv fn entry(tree: visceral.resolver.Loaded, root: u64, key: [u8]) -> Option<u64> {
+    visceral.objects.lookup(tree.nodes, tree.bytes, root, key)
+}
+
+priv fn name(tree: visceral.resolver.Loaded, i: u64, at: u64) -> [u8] fails { Error } {
+    let .Bytes(.Name, span) = tree.nodes[i].value else { fail .Metadata(at) }
+    tree.bytes[span.start..span.end]
+}
+
+priv fn field(tree: visceral.resolver.Loaded, root: u64, key: [u8], at: u64) -> [u8] fails { Error } {
+    let .Some(i) = entry(tree, root, key) else { fail .Metadata(at) }
+    name(tree, i, at)?
+}
+
+// §9.6.2.2. Only the twelve Latin standard Type 1 fonts provide
+// nonsymbolic evidence without a descriptor. Require exact decoded names.
+priv fn latin_standard(base: [u8]) -> bool {
+    for known in ["Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique",
+                  "Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique",
+                  "Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic"] {
+        if std.bytes.eq(base, known) { return true }
+    }
+    false
+}
+
+priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u64) -> bool fails { Error } {
+    if field(tree, root, "Type", at)? != b"FontDescriptor" || field(tree, root, "FontName", at)? != base {
+        fail .Metadata(at)
+    }
+    let .Some(i) = entry(tree, root, "Flags") else { fail .Metadata(at) }
+    let .Number(.Integer(flags)) = tree.nodes[i].value else { fail .Metadata(at) }
+    if flags < 0 || flags > 4294967295 { fail .Metadata(at) }
+    // §9.8.2, Table 123. Nonsymbolic set and Symbolic clear.
+    (flags & 36) == 32
+}
+
+priv fn nonsymbolic(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                    limits: visceral.resolver.LoadLimits, subtype: [u8], at: u64) -> bool fails { Error } {
+    let base = field(tree, root, "BaseFont", at)?
+    if base.is_empty() || base == b"Symbol" || base == b"ZapfDingbats" { return false }
+    let standard = subtype == b"Type1" && latin_standard(base)
+    let .Some(i) = entry(tree, root, "FontDescriptor") else { return standard }
+    if tree.nodes[i].value is .Reference { object, generation } {
+        let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
+        if target.nodes[0].value == .Null { return standard }
+        return descriptor(target, 0, base, at)?
+    }
+    descriptor(tree, i, base, at)?
+}
+
+priv fn bind(tree: visceral.resolver.Loaded, i: u64, id: u64, subtype: [u8], latin: bool,
+             at: u64) -> visceral.winansi.Font fails { Error } {
+    let dict = tree.nodes[i].value == .Dictionary
+    // Table 114. Type is optional, but when present it identifies an encoding dictionary.
+    if dict && entry(tree, i, "Type") is .Some(kind) {
+        if name(tree, kind, at)? != b"Encoding" { fail .Metadata(at) }
+    }
+    let differences = dict && entry(tree, i, "Differences").is_some()
+    let base = if dict { field(tree, i, "BaseEncoding", at)? } else { name(tree, i, at)? }
+    match try visceral.winansi.bind(id, subtype, base, .{ nonsymbolic: latin, differences }, .None) {
+        .Err(e) => fail .Encoding(at, e),
+        .Ok(font) => move font,
+    }
+}
+
+priv fn fallback(reader: visceral.reader.Reader, key: visceral.fonts.Identity, limits: visceral.resolver.LoadLimits,
+                 id: u64, at: u64) -> Option<visceral.winansi.Font> fails { Error } {
+    let tree = load(reader, key.owner, limits, at)?
+    for root in 0u64..tree.nodes.len() {
+        if tree.nodes[root].source.start != key.start || tree.nodes[root].value != .Dictionary { continue }
+        let .Some(i) = entry(tree, root, "Encoding") else { return .None }
+        // §7.3.9. Resolve an indirect null before requiring any fallback metadata.
+        let indirect: Option<visceral.resolver.Loaded> = .None
+        if tree.nodes[i].value is .Reference { object, generation } {
+            let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
+            if target.nodes[0].value == .Null { return .None }
+            indirect = .Some(move target)
+        }
+        let subtype = field(tree, root, "Subtype", at)?
+        let latin = nonsymbolic(reader, tree, root, limits, subtype, at)?
+        if indirect is .Some(target) { return .Some(bind(target, 0, id, subtype, latin, at)?) }
+        return .Some(bind(tree, i, id, subtype, latin, at)?)
+    }
+    fail .Metadata(at)
+}
+
+priv fn read(reader: visceral.reader.Reader, index: u64, source: [u8], limits: Limits) -> Output fails { Error } {
+    if source.len() > limits.runs.source { fail .Runs(.{ at: 0, reason: .SourceLimit }) }
+    let scratch = Vec.filled(source.len(), 0u8)
+    let ops = match visceral.pipeline.decoded_with_profile(source, .Extended, mut scratch) {
+        .Err(e) => fail .Content(e),
+        .Ok(list) => move list,
+    }
+    let resources = reader.pages()[index].resources
+    let maps = Maps { embedded: visceral.fonts.Fonts.new(limits.fonts.clone()) }
+    let fonts: Vec<Font> = []
+    let names = Set.new<Vec<u8>>()
+    let bindings: Vec<visceral.runs.Binding> = []
+    for at in 0u64..ops.len() {
+        let op = ops[at]
+        if op.operator != .Tf { continue }
+        let .Name(key) = op.group.operands[0].value else { fail .Metadata(at) }
+        if names.contains(key) { continue }
+        if bindings.len() >= limits.runs.bindings { fail .Runs(.{ at, reason: .BindingLimit }) }
+        let id = match try visceral.fonts.resolve(reader.bytes(), reader.document().index, resources, key, mut maps.embedded) {
+            .Err(e) => fail .Font(at, e),
+            .Ok(value) => value,
+        }
+        if id > fonts.len() {
+            let .Some(info) = maps.embedded.info(id) else { fail .Metadata(at) }
+            if info.composite { fail .Composite(at) }
+            let win: Option<visceral.winansi.Font> = if info.to_unicode.is_some() { .None } else { fallback(reader, info.identity, limits.fonts.load, id, at)? }
+            let mapping = if info.to_unicode.is_some() { Mapping.ToUnicode }
+                          else if win.is_some() { Mapping.WinAnsi } else { Mapping.Missing }
+            fonts.push(.{ info, mapping })
+            maps.fallback.push(move win)
+        }
+        names.insert(key.clone())
+        bindings.push(.{ name: key.clone(), font: id, encoding: .Simple })
+    }
+    bindings.sort_by({ a, b => std.bytes.cmp(a.name, b.name) })
+    let run = match try visceral.runs.assemble(index, source, ops, bindings, limits.runs) {
+        .Err(e) => fail .Runs(e),
+        .Ok(value) => move value,
+    }
+    let text = match try visceral.extraction.extract(run.bytes, run.pieces, maps,
+                                          .{ pieces: limits.runs.pieces, scalars: limits.scalars }) {
+        .Err(e) => fail .Extraction(e),
+        .Ok(value) => move value,
+    }
+    Output { codes: move run.bytes, text, fonts }
+}
+
+/// Select one zero-based page from this reader's revision. Decode only once.
+/// Preserve the decoded page for inspection even when text is unsupported.
+/// A failed extraction never returns partial text.
+pub fn extract(reader: visceral.reader.Reader, index: u64, limits: Limits) -> Page fails { visceral.reader.Error } {
+    let decoded = reader.contents(index, limits.decode)?
+    let extraction = try read(reader, index, decoded.bytes, limits)
+    Page { decoded, extraction }
+}

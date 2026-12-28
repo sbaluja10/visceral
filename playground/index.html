@@ -130,10 +130,28 @@
         <ol id="treeResults"></ol>
         <pre id="treeSource" aria-live="polite"></pre>
       </details>
+      <details class="panel extraction" id="textRuns">
+        <summary>How do text instructions become characters?</summary>
+        <p>Blood reads two text runs from this stream. Select a piece to see the string or number it came from.
+          The same code, 21 in hex, maps to different characters in our two example fonts.</p>
+        <code id="runSource"></code>
+        <div id="runPieces" role="group" aria-label="Text run pieces"></div>
+        <p id="runDetail" aria-live="polite"></p>
+        <div class="fontResult">Extracted text <output id="runText"></output></div>
+      </details>
+      <details id="winansi" class="panel extraction">
+        <summary>Why does 7F print a bullet?</summary>
+        <p>Here /F1 is a Type 1 font with WinAnsiEncoding and no ToUnicode map.
+          PDF assigns spare codes such as 7F to the bullet. Select a byte to see its Unicode value.</p>
+        <code id="winSource"></code>
+        <div id="winCodes" role="group" aria-label="WinAnsi bytes"></div>
+        <p id="winDetail" aria-live="polite"></p>
+        <div class="fontResult">Extracted text <output id="winText"></output></div>
+      </details>
       <section class="panel extraction" aria-labelledby="fontTitle">
         <h2 id="fontTitle">One code, two fonts</h2>
         <p>In this separate example, both fonts use byte 21 (hex). Select a result to trace it back to the stream.
-          We supply the font maps and code boundaries. Blood extracts the Unicode text in order.</p>
+          Blood resolves each font name and reads its ToUnicode stream. This example supplies the code boundaries.</p>
         <code id="fontStream"></code>
         <div id="fontPieces" role="group" aria-label="Extracted pieces"></div>
         <p id="fontDetail" aria-live="polite"></p>
@@ -226,6 +244,7 @@
             <option value="all">All 256 bytes</option>
             <option value="file">hello.pdf · raw file</option>
             <option value="flate">hello-flate.pdf · raw file</option>
+            <option value="xrefGap">Classic xref · blank line before trailer</option>
             <option value="custom" disabled>Custom input</option>
           </select>
           <div id="formatSwitch" class="switch" aria-label="Input format" role="group">
@@ -243,6 +262,14 @@
         <div id="file" hidden>
           <strong id="filename"></strong>
           <p id="filesize" role="status"></p>
+          <div id="pageText" hidden>
+            <strong id="pageTextStatus" role="status"></strong>
+            <div id="pageTextValue" dir="auto"></div>
+            <details id="pageTextDetails" hidden>
+              <summary id="pageTextSummary">Text sources</summary>
+              <div id="pageTextLinks" class="tools"></div>
+            </details>
+          </div>
           <div id="pageSources" class="tools" hidden></div>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>
@@ -349,8 +376,10 @@
     <!--APP-->
     <!--TOUR-->
     <!--CMAP-->
+    <!--WINANSI-->
     <!--XREF_STREAMS-->
     <!--PAGE_TREE-->
+    <!--RUNS-->
     <!--RACE-->
     boot();
     window.onhashchange = () => show(location.hash === "#compare" ? "race" : "tour");

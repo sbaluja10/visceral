@@ -1,0 +1,120 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct PageTextDomain {}
+
+impl verify.Model<Ready, ReadText> for PageTextDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<ReadText>) { page_actions(mut out) }
+    fn step(_m: Self, s: Ready, a: ReadText) -> Option<Ready> {
+        if a == .Idle { .None } else { .Some(s) }
+    }
+}
+
+impl verify.Named<ReadText> for PageTextDomain {
+    fn action_name(_m: Self, _a: ReadText) -> str { "read-text" }
+}
+
+priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAnswer> {
+    let fields = match font {
+        .Embedded => "Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding/ToUnicode 6 0 R",
+        .Latin => "Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding",
+        .Bare => "Type1/BaseFont/Helvetica",
+        .Symbolic => "Type1/BaseFont/Symbol/Encoding/WinAnsiEncoding",
+        .Composite => "Type0/BaseFont/Composite/Encoding/Identity-H",
+        .Absent | .WrongType | .NullEncoding | .NullDescriptor => "",
+    }
+    let fonts = if font == .Absent { "" } else { "/F<</Type/Font/Subtype/$fields>>" }
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
+    bytes.push(code)
+    bytes.push_bytes(b")Tj ET")
+    let cmap = "begincmap 1 begincodespacerange <00><7F> endcodespacerange 1 beginbfchar <21><00660069> endbfchar endcmap"
+    let file = match font {
+        .WrongType => visceral.page_text_cases.metadata("Encoding 6 0 R", "<</Type/Page/BaseEncoding/WinAnsiEncoding>>", bytes),
+        .NullEncoding => visceral.page_text_cases.metadata("Encoding 6 0 R", "null", bytes),
+        .NullDescriptor => visceral.page_text_cases.metadata("Encoding/WinAnsiEncoding/FontDescriptor 6 0 R", "null", bytes),
+        _ => visceral.page_text_cases.build(fonts, bytes, cmap),
+    }
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
+    let .Ok(page) = try visceral.page_text.extract(reader, 0, .{ scalars: capacity }) else { return .None }
+    if page.decoded.bytes != bytes { return .None }
+    if page.extraction is .Err(e) {
+        return match e {
+            .Metadata(1) if font == .WrongType => .Some(.Rejected),
+            .Composite(1) if font == .Composite => .Some(.Rejected),
+            .Font(1, .MissingFont) if font == .Absent => .Some(.Rejected),
+            .Encoding(1, .Symbolic) if font == .Symbolic => .Some(.Rejected),
+            .Extraction(error) if error.at == 0 && error.reason == .ScalarLimit => .Some(.Limit),
+            _ => .None,
+        }
+    }
+    let .Ok(out) = page.extraction else { return .None }
+    if out.codes != [code] || out.text.records.len() != 1 || out.fonts.len() != 1 { return .None }
+    let record = out.text.records[0]
+    let scalars = out.text.scalars
+    if record.piece.font != 1 || record.piece.page != 0 || record.piece.source != .{ start: 9, end: 12 } ||
+       record.piece.item != .Code(.{ start: 0, end: 1 }) || record.scalars != .{ start: 0, end: scalars.len() } {
+        return .None
+    }
+    match record.outcome {
+        .Mapped if scalars == [102u32, 105] => .Some(.Pair),
+        .Mapped if scalars.len() == 1 => .Some(.Single(scalars[0])),
+        .Unmapped if scalars.is_empty() => .Some(.Gap),
+        .OutsideCodespace if scalars.is_empty() => .Some(.Outside),
+        .MissingMap if scalars.is_empty() => .Some(.Missing),
+        _ => .None,
+    }
+}
+
+@derive(Copy)
+pub struct PageTextReader { pub output: Option<PageAnswer> = .None, pub truncate: bool = false }
+
+impl verify.Sut<Ready, ReadText> for PageTextReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { .{} }
+    fn apply(mut sut: Self, action: ReadText) fails { verify.Refused } {
+        let .Read(font, code, capacity) = action else { fail verify.Refused {} }
+        sut.output = read_page_text(font, code, capacity)
+        if sut.truncate && sut.output == .Some(.Pair) { sut.output = .Some(.Single(102)) }
+    }
+}
+
+impl verify.Snapshot<Ready> for PageTextReader {
+    fn save(_sut: Self) -> Ready { .{} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> bool {
+    let .Read(font, code, capacity) = action else { return false }
+    sut.output == .Some(page_answer(font, code, capacity, false))
+}
+
+@tag("verification")
+test "refinement page text" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let spec = verify.spec<PageTextDomain, Ready, ReadText>(PageTextDomain {})
+        let graph = spec.try_explore(name: "page-text", deadlock: true)
+        graph.verdict.assert_proved()
+        assert graph.space.is_exhausted()
+        let sut = PageTextReader {}
+        let proof = spec.try_refine_out(graph.space, mut sut, .{ name: "page-text" },
+                                        { state: Ready => state }, matches_page_text)
+        witness("page-text", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 81
+            std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = PageTextReader { truncate: true }
+        let bad = spec.try_refine_out(graph.space, mut mutant, .{ name: "truncate-ligature" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("truncate-ligature", bad)
+        verify.breaks("truncate-ligature", bad, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("truncate-ligature")
+            assert steps == [ReadText.Read(.Embedded, 33, 2)] && stutters.len() == 0
+        } else { assert false }
+    }
+}

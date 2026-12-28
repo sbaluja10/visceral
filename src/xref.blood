@@ -160,7 +160,7 @@ pub fn read_at(input: [u8], offset: u64, max_entries: u64) -> Pending fails { Er
         if count > std.u64.MAX - first || count > (input.len() - at) / 20 { fail .Malformed }
         if count > max_entries - entries.len() { fail .Limit }
         // §7.5.8.4 example 2 has an empty hybrid section ("0 0").
-        if count == 0 && (first != 0 || entries.len() != 0 || !starts(input, at, b"trailer")) {
+        if count == 0 && (first != 0 || entries.len() != 0) {
             fail .Malformed
         }
         for object in first..first + count {
@@ -168,9 +168,13 @@ pub fn read_at(input: [u8], offset: u64, max_entries: u64) -> Pending fails { Er
             entries.push(entry(input[at..at + 20], at, object, offset)?)
             at = at + 20
         }
-        if starts(input, at, b"trailer") { break }
+        // Another subsection must start here, before any trailer separators.
+        if count == 0 || at == input.len() || input[at] < '0' || input[at] > '9' { break }
     }
-    at = at + 7
+    // A CRLF is one EOL. Splitting SP CR LF here would admit a 21-byte row.
+    if input[at - 1] == '\r' && at < input.len() && input[at] == '\n' { fail .Malformed }
+    let .Some(token) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
+    if token.end - token.start != 7 || !starts(input, token.start, b"trailer") { fail .Malformed }
     let dictionary = dictionary_at(input, mut at)?
     Pending { offset, dictionary, footer: .None, entries: .Some(entries) }
 }

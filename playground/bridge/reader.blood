@@ -7,7 +7,7 @@ namespace visceral.playground
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
-    if input.len() > 8388608 || info.len() < 389 || output.len() < 1048576 { return 1 }
+    if input.len() > 8388608 || info.len() < 389 + 3 + 32768 + 4 * 16384 || output.len() < 1048576 { return 1 }
     let opened = try visceral.reader.open(input.to_vec(), .{
         document: .{ revisions: 32, entries: 4096 },
         tree: .{ nodes: 4096, streams: 4096 },
@@ -25,8 +25,12 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) 
     info[0] = pages.len().to_u32()
     let i = index.to_u64()
     if i >= pages.len() { return 4 }
-    let decoded = try reader.contents(i, .{ streams: 64, encoded: 8388608,
-        filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } })
+    let decoded = try visceral.page_text.extract(reader, i, .{
+        decode: .{ streams: 64, encoded: 8388608, filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } },
+        fonts: .{ fonts: 64, load: .{ window: 8388608, nodes: 16384, hops: 32 },
+            encoded: 1048576, decode: .{ filters: 8, intermediate: 1048576, output: 1048576 }, total_decoded: 1048576 },
+        runs: .{ source: 65536, bindings: 64, bytes: 16384, pieces: 16384 }, scalars: 32768,
+    })
     if decoded is .Err(error) {
         return match error {
             .External(_) => 5,
@@ -35,7 +39,8 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) 
             _ => 8,
         }
     }
-    let .Ok(data) = decoded else { return 1 }
+    let .Ok(page) = decoded else { return 1 }
+    let data = page.decoded
     info[1] = pages[i].id.number.to_u32()
     info[2] = pages[i].id.generation.to_u32()
     info[3] = data.bytes.len().to_u32()
@@ -51,5 +56,42 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8]) 
         info[at + 5] = source.end.to_u32()
     }
     for j in 0u64..data.bytes.len() { output[j] = data.bytes[j] }
+    write_text(page.extraction, mut info[389..])
     0
+}
+
+// Independent text status, scalar and record counts. Each record carries
+// its decoded spelling, exclusive scalar end and the Blood mapping outcome.
+priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.Error>, mut words: [u32]) {
+    if result is .Err(e) {
+        words[0] = match e {
+            .Content(_) => 1,
+            .Composite(_) => 2,
+            .Metadata(_) | .Encoding(_, _) => 3,
+            .Font(_, .MissingFont) => 4,
+            .Font(_, .FontLimit) | .Font(_, .EncodedLimit) | .Font(_, .Filter(.OutputLimit)) => 5,
+            .Font(_, _) => 6,
+            .Runs(err) if err.reason is .SourceLimit | .ByteLimit | .BindingLimit | .PieceLimit => 5,
+            .Extraction(err) if err.reason == .ScalarLimit => 5,
+            _ => 7,
+        }
+        return
+    }
+    let .Ok(out) = result else { return }
+    words[0] = 0
+    words[1] = out.text.scalars.len().to_u32()
+    words[2] = out.text.records.len().to_u32()
+    for i in 0u64..out.text.scalars.len() { words[3 + i] = out.text.scalars[i] }
+    for i in 0u64..out.text.records.len() {
+        let record = out.text.records[i]
+        let at = 3 + out.text.scalars.len() + i * 4
+        words[at] = record.piece.source.start.to_u32()
+        words[at + 1] = record.piece.source.end.to_u32()
+        words[at + 2] = record.scalars.end.to_u32()
+        words[at + 3] = match record.outcome {
+            .Mapped => if out.fonts[record.piece.font - 1].mapping == .ToUnicode { 1 } else { 2 },
+            .MissingMap => 3, .OutsideCodespace => 4, .Unmapped => 5,
+            .Adjustment => 6, .EmptyString => 7,
+        }
+    }
 }

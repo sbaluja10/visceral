@@ -215,3 +215,9 @@ pub fn lookup(map: CMap, code: [u8]) -> Lookup {
     }
     if contains_code(map, value) { .Unmapped } else { .OutsideCodespace }
 }
+
+/// §9.10.3 requires one-byte codespaces for simple fonts.
+pub fn CMap.single_byte(map: CMap) -> bool {
+    for space in map.spaces { if width(space.low) != 1 { return false } }
+    true
+}

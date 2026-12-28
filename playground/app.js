@@ -522,6 +522,34 @@ function showingPage() {
   return inspectedFile?.page?.bytes === bytes;
 }
 
+function showPageText(text) {
+  $("pageText").hidden = !text;
+  $("pageTextValue").textContent = "";
+  $("pageTextLinks").replaceChildren();
+  $("pageTextDetails").open = false;
+  $("pageTextDetails").hidden = true;
+  if (!text) return;
+  if (text.message) {
+    $("pageTextStatus").textContent = "Unicode unavailable · " + text.message;
+    return;
+  }
+  const { value, count, missed, links, groups } = text;
+  const missing = missed ? ` · ${missed} unmapped code${missed === 1 ? "" : "s"} omitted` : "";
+  $("pageTextStatus").textContent = count || missed
+    ? `Unicode in content order · ${count} scalar${count === 1 ? "" : "s"}${missing}`
+    : "No text on this page";
+  $("pageTextValue").textContent = value;
+  $("pageTextDetails").hidden = !groups;
+  $("pageTextSummary").textContent = "Text sources" + (groups > links.length ? ` · First ${links.length} of ${groups}` : "");
+  for (const { start, end, from, to, label } of links) {
+    const button = document.createElement("button");
+    button.className = "quiet";
+    button.textContent = `${label} · Decoded [${start}, ${end}) → scalars [${from}, ${to})`;
+    button.onclick = () => move(start, true);
+    $("pageTextLinks").append(button);
+  }
+}
+
 function showFile(decoded) {
   const { raw, page, number } = inspectedFile;
   const input = decoded ? page.bytes : raw;
@@ -530,6 +558,7 @@ function showFile(decoded) {
     ? origin + (page.sources.length ? ` · ${input.length.toLocaleString()} decoded bytes` : " · No /Contents")
     : input.length.toLocaleString() + " bytes · Original file · Blood reads classic PDFs locally.";
   $("inspectPage").textContent = decoded ? "Back to raw file" : "Inspect page " + number;
+  showPageText(decoded ? page.text : null);
   $("pageSources").replaceChildren();
   $("pageSources").hidden = !decoded || !page.sources.length;
   if (decoded) {
@@ -691,7 +720,7 @@ function boot() {
     engine.onmessage = handleMessage;
     engine.onerror = () => engineError();
     engine.postMessage({ action: "init", wasm: decode(wasm), bytes: decode(samples.hello),
-      codes: decode(samples.fontCodes), escapedFont: decode(samples.escapedFont), matrices: decode(samples.matrices),
+      fontStream: decode(samples.fontStream), escapedFont: decode(samples.escapedFont), matrices: decode(samples.matrices),
       file: decode(samples.file), flate: decode(samples.flate) });
   } catch (err) { engineError(err.message); }
 }

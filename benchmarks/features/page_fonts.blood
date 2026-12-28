@@ -1,0 +1,81 @@
+namespace visceral.benchmarks
+
+priv struct PageSample {
+    file: std.bytes.Bytes = std.bytes.Bytes.new(),
+    index: Map<u64, visceral.resolver.Entry> = Map.new<u64, visceral.resolver.Entry>(),
+}
+
+priv fn PageSample.header(mut sample: PageSample, object: u64) {
+    sample.index.insert(object, .{ id: .{ object, generation: 0 }, location: .InUse { offset: sample.file.len() } })
+    sample.file.push_str("$object 0 obj ")
+}
+
+priv fn mapped_page() -> PageSample {
+    let sample = PageSample {}
+    sample.header(2)
+    sample.file.push_str("<</Resources<</Font 6 0 R>>>> endobj\n")
+    sample.header(4)
+    sample.file.push_str("<</Type/Font/Subtype/Type1/ToUnicode 7 0 R>> endobj\n")
+    sample.header(5)
+    sample.file.push_str("<</Length 25>>stream\nBT /F#31 12 Tf <21> Tj ET\nendstream endobj\n")
+    sample.header(6)
+    sample.file.push_str("<</F1 4 0 R>> endobj\n")
+    sample.header(7)
+    sample.file.push_str("<</Length 78 /Filter/FlateDecode>>stream\n")
+    sample.file.push_bytes(b"\x78\x9c\x4b\x4a\x4d\xcf\xcc\x4b\xce\x4d\x2c\x50\x30\x54\x48\x02\xb3\xf3\x53\x52\x8b\x0b")
+    sample.file.push_bytes(b"\x12\x93\x53\x8b\x12\xf3\xd2\x53\x15\x6c\x0c\x0c\xec\x6c\xcc\xd3\xec\x14\x52\xf3\x52\xd0")
+    sample.file.push_bytes(b"\xa4\xa0\x1a\x92\xd2\x92\x33\x12\x8b\x14\x6c\x8c\x0c\xed\x80\x8a\xcd\xcc\x80\xd8\x12\xac")
+    sample.file.push_bytes(b"\x1c\x2a\x01\xd2\x08\x34\x1f\x00\x8b\xcf\x23\x90")
+    sample.file.push_str("\nendstream endobj")
+    move sample
+}
+
+// Cold binding, including the inherited dictionary, font category, font
+// and Flate stream. Count only the 105 bytes of decoded CMap source.
+pub fn bench_page_font(mut b: std.perf.Bencher) -> u64 {
+    let sample = mapped_page()
+    let resources = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 2 }, value: .Inline }
+    b.set_bytes_per_iter(105)
+    let sum = 0u64
+    while b.step() {
+        let fonts = visceral.fonts.Fonts.new(.{})
+        let result = try visceral.fonts.resolve(sample.file, sample.index, resources, b"F1"[..2u64.black_box()], mut fonts)
+        let .Ok(id) = result else { assert false; return 0 }
+        let .Mapped(values) = visceral.extraction.FontMap.lookup(fonts, id, "!") else { assert false; return 0 }
+        assert values.len() == 2 && values[0] == 102 && values[1] == 105
+        sum = sum.wrapping_add(id + values[1].to_u64())
+    }
+    sum
+}
+
+// From a supplied page descriptor and resident index through extraction.
+// The fixture has one unfiltered page stream and a single one-byte code.
+pub fn bench_page_font_pipeline(mut b: std.perf.Bencher) -> u64 {
+    let sample = mapped_page()
+    let resources = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 2 }, value: .Inline }
+    let scratch = [0u8, 0u8]
+    b.set_bytes_per_iter(25)
+    let sum = 0u64
+    while b.step() {
+        let id = visceral.resolver.Reference { object: 5u64.black_box(), generation: 0 }
+        let result = try visceral.resolver.load(sample.file, sample.index, id, .{})
+        let .Ok(.Found { value, .. }) = result else { assert false; return 0 }
+        let .Some(span) = value.stream else { assert false; return 0 }
+        let .Ok(ops) = visceral.pipeline.decoded(sample.file.view_of()[span.start..span.end], mut scratch) else { assert false; return 0 }
+        assert ops.len() == 4 && ops[1].operator == .Tf && ops[2].operator == .Tj
+        let .Name(name) = ops[1].group.operands[0].value else { assert false; return 0 }
+        let shown = ops[2].group.operands[0]
+        let .Bytes(code) = shown.value else { assert false; return 0 }
+        let fonts = visceral.fonts.Fonts.new(.{})
+        let .Ok(font) = try visceral.fonts.resolve(sample.file, sample.index, resources, name, mut fonts) else { assert false; return 0 }
+        let pieces: Vec<visceral.extraction.Piece> = [
+            .{ page: 3, object: 0, run: 0, font, source: .{ start: shown.source.start, end: shown.source.end },
+               item: .Code(.{ start: 0, end: code.len() }) },
+        ]
+        let text = try visceral.extraction.extract(code, pieces, fonts, .{ pieces: 1, scalars: 2 })
+        let .Ok(out) = text else { assert false; return 0 }
+        assert out.records.len() == 1 && out.records[0].outcome == .Mapped && out.scalars == [102, 105]
+        sum = sum.wrapping_add(out.scalars[0].to_u64() + out.records[0].piece.source.end)
+    }
+    sum
+}

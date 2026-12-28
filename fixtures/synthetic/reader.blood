@@ -4,16 +4,18 @@ namespace visceral.reader_cases
 // Record physical offsets as we write, independently of the parser.
 pub struct File { pub bytes: Vec<u8>, pub first: u64, pub second: u64 }
 
-pub fn build(kids: str, contents: str, first: [u8], second: [u8], fields: str) -> File {
-    document(kids, contents, first, second, fields, .None)
+pub fn build(kids: str, contents: str, first: [u8], second: [u8], fields: str,
+             resources: str = "<<>>", target: Option<str> = .None) -> File {
+    document(kids, contents, first, second, fields, target, resources)
 }
 
 // Give /F a separate target instead of a second content stream.
 pub fn file_entry(kids: str, fields: str, target: str) -> File {
-    document(kids, "5 0 R", b"A", b"", fields, .Some(target.clone()))
+    document(kids, "5 0 R", b"A", b"", fields, .Some(target.clone()), "<<>>")
 }
 
-priv fn document(kids: str, contents: str, first: [u8], second: [u8], fields: str, target: Option<str>) -> File {
+priv fn document(kids: str, contents: str, first: [u8], second: [u8], fields: str, target: Option<str>,
+                 resources: str) -> File {
     let bytes = std.bytes.of_str("%PDF-1.7\n")
     let rows = "xref\n0 8\n0000000000 65535 f \n"
     let a = 0u64
@@ -25,7 +27,7 @@ priv fn document(kids: str, contents: str, first: [u8], second: [u8], fields: st
         bytes.push_bytes("$i 0 obj\n")
         match i {
             1 => bytes.push_bytes(b"<</Type/Catalog/Pages 2 0 R>>"),
-            2 => bytes.push_bytes("<</Type/Pages/Kids[$kids]/Count 2/MediaBox[0 0 99 99]/Resources<<>>>>"),
+            2 => bytes.push_bytes("<</Type/Pages/Kids[$kids]/Count 2/MediaBox[0 0 99 99]/Resources${resources}>>"),
             3 => bytes.push_bytes("<</Type/Page/Parent 2 0 R/Contents $contents>>"),
             4 => bytes.push_bytes(b"<</Type/Page/Parent 2 0 R>>"),
             5 => {

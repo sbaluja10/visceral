@@ -186,3 +186,40 @@ test "xref rejects inconsistent indirect and classic candidates" {
     assert visceral.xref.row_count(classic) == .Some(1)
     assert (try visceral.xref.finish(data, move classic, .XRefStream)) is .Err(.Malformed)
 }
+
+// §§7.2.2–3, 7.5.4–5. One free row at [18,38), then outer syntax.
+test "xref separates the trailer after complete rows" {
+    for gap in ["", "\n", "\r\n", "\r", "\x00\t\x0c ", "% hidden trailer<<>>\n"] {
+        let data = "%PDF-1.7\nxref\n0 1\n0000000000 65535 f \n${gap}trailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n"
+        let result = try visceral.xref.read_latest(data, 1)
+        std.test.assert_eq("Malformed before trailer at byte ${38 + gap.len()}", result is .Err(.Malformed), false)
+        let .Ok(section) = result else { assert false; return }
+        assert section.offset == 9 && section.dictionary == 46 + gap.len()
+        assert section.footer == .Some(60 + gap.len())
+        assert visceral.xref.row_count(section) == .Some(1)
+        let rows = visceral.xref.finish(data, move section,
+            .Trailer { end: 59 + gap.len(), has_xref_stm: false })?
+        assert rows.len() == 1 && rows[0] == visceral.xref.Entry {
+            source: 18, object: 0, generation: 65535, target: .Free { next: 0 },
+        }
+    }
+}
+
+test "xref trailer lookahead preserves strict rows and subsection starts" {
+    let prefix = "xref\n0 1\n0000000000 65535 f"
+    for tail in ["\n\n", " \r\n", " \r\n\n", " \n\x0b", " \n\ntrailerX<<>>\n",
+                 " \n% hidden ", " \n\n1 1\n0000000000 00001 f \n",
+                 " \n% gap\n1 1\n0000000000 00001 f \n", " \n\n1 bad\n"] {
+        assert (try visceral.xref.read_at("$prefix${tail}trailer<<>>", 0, 2)) is .Err(.Malformed)
+    }
+    let data = "$prefix\r\n1 1\n0000000000 00001 f\r\n\ntrailer<<>>"
+    assert (try visceral.xref.read_at(data, 0, 1)) is .Err(.Limit)
+    let section = visceral.xref.read_at(data, 0, 2)?
+    assert section.dictionary == 61 && visceral.xref.row_count(section) == .Some(2)
+    let hybrid = "xref\n0 0\n\ntrailer<< /XRefStm 85 >>"
+    let empty = visceral.xref.read_at(hybrid, 0, 0)?
+    assert visceral.xref.row_count(empty) == .Some(0)
+    assert (try visceral.xref.finish(hybrid, move empty,
+        .Trailer { end: hybrid.len(), has_xref_stm: true })) is .Err(.UnsupportedHybrid)
+    assert (try visceral.xref.read_at("xref\n0 0\n\n0 1\n0000000000 65535 f \ntrailer<<>>", 0, 1)) is .Err(.Malformed)
+}

@@ -89,6 +89,11 @@ textarea::selection { background: #ffe2bd }
 #pagePicker { font-size: 13px }
 #pageChoice { padding: 5px; border: 1px solid var(--line); border-radius: 5px }
 #pageSources { margin-bottom: 14px }
+#pageText { padding: 12px; margin-bottom: 14px; background: var(--paper); border-radius: 6px; font-size: 13px }
+#pageTextValue:not(:empty) { margin-top: 6px; white-space: pre-wrap; font: 16px/1.5 var(--mono); max-height: 12em; overflow: auto }
+#pageTextDetails { margin-top: 8px }
+#pageTextSummary { cursor: pointer; color: var(--muted) }
+#pageTextLinks { max-height: 12em; overflow: auto; margin-top: 8px }
 #file p { font-size: 13px; margin: 6px 0 14px }
 #length { font: 12px var(--mono) }
 #legend { gap: 14px; flex-wrap: wrap }
@@ -112,7 +117,7 @@ textarea::selection { background: #ffe2bd }
 #literalBytes { font: 14px/1.6 var(--mono) }
 #pages { border-top: 1px solid var(--line); justify-content: space-between; padding: 11px 16px; flex-wrap: wrap; font-size: 12px }
 #pages button, #file button { font-size: 12px; height: 30px; padding: 0 9px }
-#pageSources button { height: auto; min-height: 30px; white-space: normal; text-align: left; padding-block: 5px }
+#pageSources button, #pageTextLinks button { height: auto; min-height: 30px; white-space: normal; text-align: left; padding-block: 5px }
 #offset { width: 87px; border: 1px solid var(--line); border-radius: 5px; padding: 5px; font-family: var(--mono) }
 #loupe { position: relative; margin: 18px; display: grid; place-items: center; min-height: 188px; color: var(--color); border-radius: 10px;
   background-color: var(--tint); background-image: radial-gradient(color-mix(in srgb, var(--color) 18%, transparent) .8px, transparent 1px); background-size: 12px 12px }
@@ -235,13 +240,13 @@ footer { justify-content: space-between; padding: 20px 0 28px; flex-wrap: wrap }
 .s { --token: #0a705e; --wash: #d9f5ec }
 .extraction { grid-column: 1 / -1; padding: 22px; min-width: 0 }
 .extraction h2 { margin-bottom: 6px }
-#fontStream { display: block; font: 14px/1.7 var(--mono); overflow-wrap: anywhere; margin: 16px 0 }
-#fontStream mark { color: var(--red); background: #fce9e9 }
-#fontPieces, .fontResult { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
-#fontPieces button[aria-pressed=true] { border-color: var(--red); color: var(--red) }
-#fontDetail { margin: 10px 0 14px; font-size: 13px }
+#fontStream, #runSource, #winSource { display: block; font: 14px/1.7 var(--mono); overflow-wrap: anywhere; margin: 16px 0 }
+#fontStream mark, #runSource mark, #winSource mark { color: var(--red); background: #fce9e9 }
+#fontPieces, #runPieces, #winCodes, .fontResult { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.extraction button[aria-pressed=true] { border-color: var(--red); color: var(--red) }
+#fontDetail, #runDetail, #winDetail { margin: 10px 0 14px; font-size: 13px }
 .fontResult { padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted) }
-#fontText { margin-left: 6px; font: 600 21px var(--mono); color: var(--ink); white-space: pre }
+#fontText, #winText { margin-left: 6px; font: 600 21px var(--mono); color: var(--ink); white-space: pre }
 .lesson { display: flex; flex-direction: column; padding: 25px 0 14px; min-width: 0 }
 .lessonHead, .controlRow, #focus, .laneName, .raceMeta, .plotLabel { display: flex; align-items: center; gap: 12px }
 .lessonHead { font-size: 13px; font-weight: 600; color: var(--muted) }

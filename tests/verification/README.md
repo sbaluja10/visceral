@@ -1,10 +1,10 @@
 # Formal verification
 
-**27 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**31 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, text and graphics instructions, streams, ASCII85, filter chains,
 objects and indexed lookup, cross-reference tables and streams, revision loading, catalog dictionaries,
-page traversal and selection, ToUnicode lookup and Unicode extraction.
+page traversal and selection, font resolution, ToUnicode lookup, text run assembly, WinAnsi, Unicode extraction and page text.
 
 For changes to a model alone, follow the [model-only workflow](../../docs/feature-development.md#model-only-changes) and record coverage in the [specification tracker](../../docs/specification.md).
 
@@ -59,16 +59,20 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.5, 7.5.8 | 481 | 960 | [Typed rows](#cross-reference-stream-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.6, 9.10.2–3 and local scalar cap | 82 | 162 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
-| [Classic cross-reference sections](xref_model_tests.blood) | 7.5.4 | 361 | 720 | [One-row sections](#cross-reference-refinement) |
+| [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
+| [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6 and local piece policy | 81 | 160 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
 | [Classic documents](document_model_tests.blood) | 7.5.2–6 | 106 | 210 | [Two revisions](#document-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
-| **Model totals** | | **54,758** | **110,600** | |
+| [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
+| [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
+| **Model totals** | | **56,763** | **114,602** | |
 
-These are 27 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 31 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -281,6 +285,24 @@ and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries
 The independent traversal checks all 414 EOF requests. The original two-slot graph and witnesses
 remain separate.
 
+## Page text refinement
+
+The [model](page_text_model_tests.blood) crosses nine resource environments
+(embedded with WinAnsi, WinAnsi alone, bare, symbolic, composite, absent,
+a mistyped encoding dictionary, a null encoding and a null descriptor)
+with bytes 21, 22 and 80 in hex and scalar caps 0–2. Only 21 has a map entry.
+The map ends at 7F. Each read goes directly to an idle terminal state.
+Safety checks mapping priority, both kinds of miss, missing metadata, trusted
+encoding and atomic scalar exhaustion. Termination needs no fairness.
+
+The [adapter](page_text_refinement_tests.blood) builds and opens a fresh PDF,
+then runs a whole selection. It checks decoded input, code, page, font ID,
+source and scalar ranges, exact output or the specific error. The call retains
+no state. The snapshot and projection are Ready, with 81 edges and zero
+stutter. This assumes returning calls. Multiple strings and fonts, descriptor
+flags, compressed maps, other limits and the Wasm interface have concrete
+tests only.
+
 ## File reader refinement
 
 The [selection model](reader_model_tests.blood) varies the order of a blank and a
@@ -358,7 +380,7 @@ cover additional layouts.
 
 ## Cross-reference refinement
 
-The [adapter](xref_refinement_tests.blood) serializes each of the [360 row choices](#cross-reference-entries), calls the real `read_at` at byte 9 with a one-entry budget and supplies a known four-byte dictionary extent to `finish` on success. It checks the section offset, row position, dictionary handoff, absence of a final footer, object number, generation, typed field and rejection class. The graph has one `Ready` state and 360 edges. Each call overwrites the previous observation. The snapshot and successor carry no state, with no stuttering. The model's terminal idle loop needs no concrete call.
+The [adapter](xref_refinement_tests.blood) serializes each of the [1,800 row and trailer choices](#cross-reference-entries), calls the real `read_at` at byte 9 with a one-entry budget and supplies a known four-byte dictionary extent to `finish` on success. It checks the section offset, row count and position, dictionary handoff, absence of a final footer, object number, generation, typed field and rejection class. The graph has one `Ready` state and 1,800 edges. Each call overwrites the previous observation. The snapshot and successor carry no state, with no stuttering. The model's terminal idle loop needs no concrete call.
 
 This requires each call to return. It excludes footer discovery, dictionary interpretation, stream detection, longer tables and general arithmetic. [Concrete cases](../specification/xref_tests.blood) and [generated layouts](../fuzz/xref_tests.blood) exercise these reader boundaries separately.
 
@@ -457,6 +479,36 @@ location field, width, size and count or the precise error. Discard scratch on
 error. This assumes returning calls and excludes other field widths, invalid
 dictionaries, resolver conversion, object streams and revision handling.
 
+## Text run refinement
+
+The [model](run_model_tests.blood) enumerates two outer and two inner font choices, four forms of
+the first show and piece caps 0 through 4. Each page saves the outer choice, selects the inner,
+shows in one object, restores and shows a single code in another object. The first show is a
+two-byte `Tj`, a `TJ` with code, adjustment and empty string, or either quote with a single byte.
+Safety requires the selected and restored identities, total piece count or first short run.
+Each call terminates in success or rejection with an idle loop. No fairness assumption is needed.
+
+The [adapter](run_refinement_tests.blood) has **one state and 80 transitions**. It reads typed
+instructions through the Extended pipeline, calls [assemble](../../src/runs.blood) and compares both counts,
+the entire pool, every piece including its spelling span, or the exact limit error and instruction
+index. The page call retains no state. Reset and restore clear its observation. Idle is model-only.
+Each call must return, with zero stuttering. The domain excludes malformed inputs, arbitrary strings,
+more stack frames and other caps. [Generated tests](../fuzz/run_tests.blood) exercise depths 0–32,
+binary codes, escaped names and short budgets separately.
+
+## WinAnsi refinement
+
+The [model](winansi_model_tests.blood) offers one byte from 00–FF and then idles forever.
+It checks the undefined range, bullets, duplicate glyph meanings and printable scalar ranges.
+Every path terminates after one lookup without fairness. The D.2 extension is in byte order.
+The separate [reference check](../../docs/winansi.md#from-glyph-names-to-text) verifies the assignments.
+
+The [adapter](winansi_refinement_tests.blood) uses the stateless byte domain with one fixed
+TrueType binding, no Differences and no ToUnicode. Its **one state and 256 transitions** compare
+both character fields and the actual FontMap outcome and scalars with the model at zero stutter.
+Only the binding persists. Reset and restore clear the observation. Calls must return.
+Font selection, other widths, CMap priority and run budgets have concrete tests only.
+
 ## Extraction refinement
 
 The [model](extraction_model_tests.blood) enumerates ordered pairs of nine symbols at scalar budgets
@@ -491,6 +543,26 @@ Idle is model-only. There is no stuttering. This assumes returning calls and exc
 arbitrary chain lengths, byte decoding beyond this key, filter interpretation and
 xref construction. Concrete tests cover root aliases, longer inputs and shared targets.
 
+## Page font refinement
+
+The [model](font_model_tests.blood) selects `/F` in two resource contexts.
+The first maps `41` to Z. The second crosses inline or indirect resources,
+category and font, two total decoded-byte budgets, and nine cases before
+applying the budget (B, unmapped, outside, no map, cycle, stale reference,
+ordinary object, missing name and null font). The local budget covers either the first
+map alone or both. Invariants check resource isolation, errors and budget
+precedence. Each transaction reaches an absorbing terminal state without fairness.
+
+The [adapter](font_refinement_tests.blood) has **one state and 144 transitions**.
+Each action builds a fresh index and table, calls the [provider](../../src/page_fonts.blood)
+twice and checks the first mapping after the second selection, both IDs or
+rejection without a second entry, and the second lookup or error. Reset and
+restore clear the observation. No table survives a transaction. Idle is
+model-only, with zero stutter and returning calls assumed. The proof excludes
+arbitrary dictionaries, composite encodings, filtering, longer sequences and
+page traversal. [Concrete tests](../specification/page_fonts_tests.blood) cover
+a compressed stream and a shared page program separately.
+
 ## Proof rules
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
@@ -502,7 +574,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 22 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators and graphics we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 26 models require no fairness assumption.
 
 ## Independent checks
 
@@ -528,7 +600,7 @@ An atomic `Read` offers every string of zero through five bytes drawn from `0`, 
 
 ### Cross-reference entries
 
-One action offers a section at byte 9 with one row. The [model](xref_model_tests.blood) crosses object numbers 0 and 8, first fields 0, 1 and 9, generations 0, 13, 65534, 65535 and 65536, flags f, n and x, and the endings SP LF, SP CR, CR LF and LF LF. It checks the free-list head rule, live address bounds, generation retirement, line endings and the different meanings of the first field. Only field 1 can be a live address under the local non-linearized policy. The result and input remain visible in each terminal state. There is no release, fairness assumption or subsequent request.
+One action offers a section at byte 9 with one row. The [model](xref_model_tests.blood) crosses object numbers 0 and 8, first fields 0, 1 and 9, generations 0, 13, 65534, 65535 and 65536, flags f, n and x, and the endings SP LF, SP CR, CR LF and LF LF. Each row is paired with an adjacent trailer, LF, CRLF, a comment containing a decoy trailer or a false keyword before the real one. A leading LF after SP CR makes the row too long. A false keyword must fail even with a later valid trailer. It checks the free-list head rule, live address bounds, generation retirement, line endings and the different meanings of the first field. Only field 1 can be a live address under the local non-linearized policy. The result and input remain visible in each terminal state. There is no release, fairness assumption or subsequent request.
 
 ### Names
 
@@ -612,6 +684,12 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 
 | Fault | Reproducing input or execution | Expected violation |
 | --- | --- | --- |
+| Treat 7F as DEL | Decode(127) | `pdf-bullet` |
+| Adapter folds the nonbreaking space | byte 160 | `classify` / `conform.output` |
+| Cache `/F` by name alone | Hit, inline resources and category, indirect font, both maps fit | `font-context` |
+| Adapter uses the first ID twice | Same transaction, code `41` | `select` / `conform.output` |
+| Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |
+| Adapter drops the second scalar | Embedded, code 21 hex, capacity 2 | `read-text` / `conform.output` |
 | Search payload for closing word | Direct length 9, plain key, decoy, correct ending, three lookups | `declared-extent` |
 | Adapter discards encoded range | Direct length 9, plain key, ordinary bytes, correct ending, three lookups | `load` / `conform.output` |
 | Ignore the intermediate limit | ASCII85 then Flate, two filters allowed, both byte caps zero | `intermediate-budget` |
@@ -652,6 +730,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Document model revives deleted object 2 | Delete, root 1 0, size 3, backward link, exact budget | `deletion-wins` |
 | Loader adapter returns the old address of 2 | Replace, root 1 0, size 3, backward link, exact budget | `load-document` / `conform.output` |
 | Model permits reuse of a retired generation | object 8, field 1, generation 65535, n, SP LF | `in-use-address` |
+| Model splits a 21-byte row | object 0, field 0, generation 65535, f, SP CR then LF | `free-link` |
+| Adapter rejects the blank line | object 0, field 0, generation 65535, f, SP LF then LF | `read-xref` / `conform.output` |
 | Adapter drops a free link | object 0, field 1, generation 65535, f, SP LF | `read-xref` / `conform.output` |
 | Name model accepts NUL | `Read("q/#00", 4)` | `name-no-nul` |
 | Name adapter consumes a following slash | `Read("q//", 4)` | `read-name` / `conform.output` |
@@ -669,6 +749,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Escaped close ends a string | backslash, right parenthesis | `escaped-depth` |
 | Font operand leaks | name, number, `Tf` | `consume-all` |
 | Assembler adapter reverses emitted operands | name, number, `Tf` | `assemble` / `conform.output` |
+| Model keeps inner font | outer 1, inner 2, two-byte `Tj`, cap 3 | `restore-selection` |
+| Adapter merges runs | outer 1, inner 1, two-byte `Tj`, cap 3 | `assemble` / `conform.output` |
 | Model turns adjustments into spaces | two adjustments, scalar budget 0 | `exact-order` |
 | Adapter loses the second font | adjustment then OtherFont, scalar budget 1 | `extract` / `conform.output` |
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |

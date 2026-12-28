@@ -1,0 +1,56 @@
+namespace visceral.page_text_tests
+
+test "page text generated font changes preserve source and skip bare codes" (seed: u64, mut t: std.Tape) {
+    let fonts = "/B<</Type/Font/Subtype/Type1/BaseFont/Courier>>/A<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>"
+    let content = "BT"
+    let expected: Vec<u32> = []
+    let starts: Vec<u64> = []
+    let mapped: Vec<bool> = []
+    let codes: Vec<u8> = []
+    for _ in 0u64..1 + t.pick(6) {
+        let latin = t.pick(2) == 0
+        let key = if latin { if t.pick(2) == 0 { "A" } else { "#41" } } else { "B" }
+        content.push(" /$key 9 Tf ")
+        starts.push(content.len())
+        let code = 65 + t.pick(26)
+        codes.push(code.to_u8())
+        let digit = code / 8
+        content.push("(\\1${digit - 8}${code % 8}) Tj")
+        mapped.push(latin)
+        if latin { expected.push(code.to_u32()) }
+    }
+    content.push(" ET")
+    let file = visceral.page_text_cases.build(fonts, content, b"")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{ scalars: expected.len() })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == expected && out.codes == codes && out.text.records.len() == codes.len()
+    for i in 0u64..codes.len() {
+        let record = out.text.records[i]
+        assert record.piece.source == .{ start: starts[i], end: starts[i] + 6 } && record.piece.run == i
+        assert record.outcome == (if mapped[i] { visceral.extraction.Outcome.Mapped } else { .MissingMap })
+    }
+}
+
+test "page metadata checks decoded encoding names through direct and indirect dictionaries" (seed: u64, mut t: std.Tape) {
+    let tag = match t.pick(5) {
+        0 => "/Encoding",
+        1 => "/E#6Ecoding",
+        2 => "/Encoding#20",
+        3 => "/Other",
+        _ => "(Encoding)",
+    }
+    let valid = tag == "/Encoding" || tag == "/E#6Ecoding"
+    let dict = "<</Type $tag/BaseEncoding/WinAnsiEncoding>>"
+    let fields = if t.pick(2) == 0 { "Encoding 6 0 R" } else { "Encoding $dict" }
+    let code = 65 + t.pick(26)
+    let content = "BT /F 9 Tf (\\1${code / 8 - 8}${code % 8}) Tj ET"
+    let file = visceral.page_text_cases.metadata(fields, dict, content)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{})?
+    if valid {
+        assert page.extraction is .Ok(out) && out.text.scalars == [code.to_u32()]
+    } else {
+        assert page.extraction is .Err(.Metadata(1))
+    }
+}

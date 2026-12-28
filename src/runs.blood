@@ -1,0 +1,174 @@
+namespace visceral.runs
+
+@derive(Copy, Eq, Show)
+pub enum Encoding { Simple, Unsupported }
+
+/// One resource context, strictly increasing by decoded name bytes (no slash).
+pub struct Binding { pub name: Vec<u8>, pub font: u64, pub encoding: Encoding }
+
+@derive(Copy)
+pub struct Limits { pub source: u64, pub bindings: u64, pub bytes: u64, pub pieces: u64 }
+
+@derive(Eq, Show)
+pub struct Runs {
+    pub bytes: Vec<u8>,
+    pub pieces: Vec<visceral.extraction.Piece>,
+    pub objects: u64,
+    pub runs: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Reason {
+    SourceLimit, BindingLimit, InvalidBindings, InvalidSpan, Operator(visceral.instructions.Error),
+    WrongOperator, UnknownFont, UnsupportedEncoding, ByteLimit, PieceLimit, Incomplete,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Error { pub at: u64, pub reason: Reason }
+
+// A sorted page-local table bounds lookup even when many Tf names share
+// a long prefix. Unknown or composite segmentation is never inferred.
+priv fn select_font(name: [u8], bindings: [Binding], at: u64) -> u64 fails { Error } {
+    let lo = 0u64
+    let hi = bindings.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        match std.bytes.cmp(name, bindings[mid].name) {
+            .Less => hi = mid,
+            .Greater => lo = mid + 1,
+            .Equal => {
+                if bindings[mid].encoding != .Simple { fail Error { at, reason: .UnsupportedEncoding } }
+                return bindings[mid].font
+            },
+        }
+    }
+    fail Error { at, reason: .UnknownFont }
+}
+
+// Replay only typed boundaries through the Extended instruction validator.
+// It owns signatures, scope, constrained numbers and the 32-frame limit.
+// The caller owns lexical validation and the decoded operand values.
+priv fn validate(mut state: visceral.instructions.State, source: [u8], op: visceral.pipeline.Instruction,
+                 previous: u64, at: u64) fails { Error } {
+    let end = previous
+    for operand in op.group.operands {
+        let span = operand.source
+        if span.start < end || span.start >= span.end || span.end > source.len() {
+            fail Error { at, reason: .InvalidSpan }
+        }
+        let kind: visceral.instructions.Kind = match operand.value {
+            .Name(name) => {
+                if name.len() >= span.end - span.start { fail Error { at, reason: .InvalidSpan } }
+                .Name
+            },
+            .Number(_) => .Number,
+            .Bytes(_) => .Bytes,
+            .TextArray(_) => .TextArray,
+        }
+        let token = visceral.instructions.Token { kind, start: span.start, end: span.end }
+        let accepted = try visceral.instructions.step(mut state, source, token)
+        if accepted is .Err(e) {
+            fail Error { at, reason: .Operator(e) }
+        }
+        end = span.end
+    }
+    let word = op.group.word
+    if word.start < end { fail Error { at, reason: .InvalidSpan } }
+    let token = visceral.instructions.Token { kind: .Word, start: word.start, end: word.end }
+    let actual = try { visceral.instructions.step(mut state, source, token)? }
+                 catch { e => fail Error { at, reason: .Operator(e) } }
+    if !(actual is .Some(i) && i.operator == op.operator) { fail Error { at, reason: .WrongOperator } }
+}
+
+@derive(Copy)
+priv struct Showing { page: u64, font: u64, at: u64 }
+
+priv fn emit(mut out: Runs, show: Showing, span: visceral.pipeline.Span, item: visceral.extraction.Item,
+             limit: Limits) fails { Error } {
+    if out.pieces.len() == limit.pieces { fail Error { at: show.at, reason: .PieceLimit } }
+    out.pieces.push(.{ page: show.page, object: out.objects - 1, run: out.runs, font: show.font,
+                       source: .{ start: span.start, end: span.end }, item })
+}
+
+priv fn string(mut out: Runs, show: Showing, span: visceral.pipeline.Span, bytes: [u8], limit: Limits) fails { Error } {
+    // All codes share their containing string's spelling, including delimiters.
+    // The typed pipeline has already consumed escapes and hex whitespace.
+    let width = span.end - span.start
+    if width < 2 || bytes.len() > width - 2 { fail Error { at: show.at, reason: .InvalidSpan } }
+    if bytes.len() > limit.bytes - out.bytes.len() { fail Error { at: show.at, reason: .ByteLimit } }
+    if bytes.is_empty() { emit(mut out, show, span, .EmptyString, limit)? }
+    for byte in bytes {
+        let start = out.bytes.len()
+        emit(mut out, show, span, .Code(.{ start, end: start + 1 }), limit)?
+        out.bytes.push(byte)
+    }
+}
+
+priv fn display(mut out: Runs, show: Showing, operand: visceral.pipeline.Operand, limit: Limits) fails { Error } {
+    let span = operand.source
+    match operand.value {
+        .Bytes(bytes) => string(mut out, show, span, bytes, limit)?,
+        .TextArray(elements) => {
+            if span.end - span.start < 2 { fail Error { at: show.at, reason: .InvalidSpan } }
+            let next = span.start + 1
+            for element in elements {
+                let s = element.source
+                if s.start < next || s.start >= s.end || s.end >= span.end {
+                    fail Error { at: show.at, reason: .InvalidSpan }
+                }
+                match element.item {
+                    .String(bytes) => string(mut out, show, s, bytes, limit)?,
+                    .Adjustment(n) => emit(mut out, show, s, .Adjustment(n), limit)?,
+                }
+                next = s.end
+            }
+        },
+        _ => fail Error { at: show.at, reason: .Operator(.Operands) },
+    }
+}
+
+/// ISO 32000-1 §§8.4, 9.3–4, 9.6. Assemble one complete logical page.
+/// Object and showing-instruction IDs count from zero across the page.
+/// Fail atomically at an instruction index (len for incomplete input).
+pub fn assemble(page: u64, source: [u8], instructions: [visceral.pipeline.Instruction],
+                bindings: [Binding], limit: Limits) -> Runs fails { Error } {
+    if source.len() > limit.source { fail Error { at: 0, reason: .SourceLimit } }
+    if bindings.len() > limit.bindings { fail Error { at: 0, reason: .BindingLimit } }
+    for i in 0u64..bindings.len() {
+        let name = bindings[i].name
+        if name.len() > 127 || name.contains(0) || (i > 0 && std.bytes.cmp(bindings[i - 1].name, name) != .Less) {
+            fail Error { at: 0, reason: .InvalidBindings }
+        }
+    }
+    let state = visceral.instructions.State {}
+    let selected: Option<u64> = .None
+    let saved: Vec<Option<u64>> = []
+    let out = Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
+    let end = 0u64
+    for at in 0u64..instructions.len() {
+        let op = instructions[at]
+        validate(mut state, source, op, end, at)?
+        end = op.group.word.end
+        let args = op.group.operands
+        match op.operator {
+            .BT => out.objects = out.objects + 1,
+            .Tf => {
+                let .Name(name) = args[0].value else { fail Error { at, reason: .Operator(.Operands) } }
+                selected = .Some(select_font(name, bindings, at)?)
+            },
+            .Save => saved.push(selected),
+            .Restore => {
+                let .Ok(font) = try saved.pop() else { fail Error { at, reason: .Operator(.Underflow) } }
+                selected = font
+            },
+            .Tj | .TJ | .Quote | .DoubleQuote => {
+                let .Some(font) = selected else { fail Error { at, reason: .Operator(.MissingFont) } }
+                display(mut out, .{ page, font, at }, args[args.len() - 1], limit)?
+                out.runs = out.runs + 1
+            },
+            _ => {},
+        }
+    }
+    if !visceral.instructions.complete(state) { fail Error { at: instructions.len(), reason: .Incomplete } }
+    out
+}
