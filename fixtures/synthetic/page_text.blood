@@ -14,3 +14,11 @@ pub fn mixed() -> Vec<u8> {
     let cmap = "begincmap 1 begincodespacerange <00><7f> endcodespacerange 1 beginbfchar <21><00660069> endbfchar endcmap"
     build(fonts, content, cmap)
 }
+
+// Object 6 holds an indirect font value instead of a second stream.
+pub fn metadata(fields: str, target: str, content: [u8]) -> Vec<u8> {
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/${fields}>>/G<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, b"", "",
+        "<</Font<<${fonts}>>>>", .Some(target.clone()))
+    move pdf.bytes
+}

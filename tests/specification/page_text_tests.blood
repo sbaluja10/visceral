@@ -110,3 +110,45 @@ test "page text resolves only selected resources and reports content errors" {
     let invalid = visceral.reader.open(visceral.page_text_cases.build("", b"BT", b""), .{})?
     assert visceral.page_text.extract(invalid, 0, .{})?.extraction is .Err(.Content(.Incomplete(2)))
 }
+
+priv fn metadata(fields: str, target: str) -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let content = b"BT /G 9 Tf (A) Tj /F 9 Tf <80> Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, target, content), .{})?
+    let page = visceral.page_text.extract(reader, 0, .{})?
+    assert page.decoded.bytes == content
+    move page.extraction
+}
+
+// §9.6.6, Table 114. Type is optional, but the only allowed name is Encoding.
+test "page text metadata checks encoding dictionary type before emitting text" {
+    for value in ["/Page", "42", "(Encoding)", "/EncodingExtra", "7 0 R"] {
+        let dict = "<</Type $value/BaseEncoding/WinAnsiEncoding>>"
+        assert metadata("Encoding $dict", "null")? is .Err(.Metadata(3))
+        assert metadata("Encoding 6 0 R", dict)? is .Err(.Metadata(3))
+    }
+    for type_entry in ["", "/Type null", "/Type/Encoding", "/Type/Enc#6fding"] {
+        let dict = "<<${type_entry}/BaseEncoding/WinAnsiEncoding>>"
+        assert metadata("Encoding $dict", "null")? is .Ok(a) && a.text.scalars == [65u32, 8364]
+        assert metadata("Encoding 6 0 R", dict)? is .Ok(b) && b.text.scalars == [65u32, 8364]
+    }
+}
+
+test "page text metadata treats indirect null Encoding as absent before checking a descriptor" {
+    for absent in ["6 0 R", "null"] {
+        let result = metadata("Encoding $absent/FontDescriptor 90 0 R", "null")?
+        let .Ok(out) = result else { assert false; return }
+        assert out.text.scalars == [65u32] && out.text.records.len() == 2
+        assert out.text.records[0].outcome == .Mapped && out.text.records[1].outcome == .MissingMap
+        assert out.text.records[1].scalars == .{ start: 1, end: 1 }
+    }
+    assert metadata("Encoding 6 1 R", "null")? is .Err(.Font(3, .Undefined(.Stale)))
+    assert metadata("Encoding 6 0 R", "6 0 R")? is .Err(.Font(3, .Load(.Cycle)))
+}
+
+test "page text metadata treats indirect null FontDescriptor as absent" {
+    let enc = "Encoding/WinAnsiEncoding/FontDescriptor"
+    assert metadata("$enc 6 0 R", "null")? is .Ok(out) && out.text.scalars == [65u32, 8364]
+    assert metadata("$enc null", "null")? is .Ok(direct) && direct.text.scalars == [65u32, 8364]
+    assert metadata("$enc 6 1 R", "null")? is .Err(.Font(3, .Undefined(.Stale)))
+    assert metadata("$enc 6 0 R", "42")? is .Err(.Metadata(3))
+}

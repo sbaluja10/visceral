@@ -1,9 +1,9 @@
 namespace visceral.proofs
 
-// §§9.6, 9.10.2–3. A single code under one of six page resource
+// §§9.6, 9.10.2–3. A single code under one of nine page resource
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
-pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent }
+pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText { Read(PageFont, u8, u64), Idle }
@@ -18,7 +18,8 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 pub struct PageTextModel { pub fill_gaps: bool = false }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
-    for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent] {
+    for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent,
+                 .WrongType, .NullEncoding, .NullDescriptor] {
         for code in [33u8, 34, 128] {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
         }
@@ -27,14 +28,14 @@ priv fn page_actions(mut out: Vec<ReadText>) {
 
 priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> PageAnswer {
     match font {
-        .Absent | .Composite | .Symbolic => return .Rejected,
-        .Bare => return .Missing,
+        .Absent | .Composite | .Symbolic | .WrongType => return .Rejected,
+        .Bare | .NullEncoding => return .Missing,
         .Embedded => {
             if code > 127 { return .Outside }
             if code == 33 { return if capacity < 2 { .Limit } else { .Pair } }
             if !fill { return .Gap }
         },
-        .Latin => {},
+        .Latin | .NullDescriptor => {},
     }
     if capacity == 0 { return .Limit }
     .Single(if code == 128 { 8364 } else { code.to_u32() })
@@ -53,9 +54,11 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
         let .Done(.Read(font, code, capacity), result) = s else { return }
-        let supported = font == .Bare || font == .Embedded || font == .Latin
+        let missing = font == .Bare || font == .NullEncoding
+        let latin = font == .Latin || font == .NullDescriptor
+        let supported = missing || font == .Embedded || latin
         obligation((result != .Rejected) == supported, "trust-font", mut broken)
-        obligation((result == .Missing) == (font == .Bare), "missing-map", mut broken)
+        obligation((result == .Missing) == missing, "missing-map", mut broken)
         if font == .Embedded {
             if code == 34 { obligation(result == .Gap, "keep-map-gap", mut broken) }
             if code == 128 { obligation(result == .Outside, "respect-codespace", mut broken) }
@@ -63,7 +66,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 obligation(result == (if capacity == 2 { PageAnswer.Pair } else { .Limit }), "expand-or-stop", mut broken)
             }
         }
-        if font == .Latin {
+        if latin {
             let scalar = match code { 33 => 33u32, 34 => 34u32, _ => 8364u32 }
             obligation(result == (if capacity == 0 { PageAnswer.Limit } else { .Single(scalar) }), "latin-code", mut broken)
         }

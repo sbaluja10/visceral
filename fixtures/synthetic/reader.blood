@@ -5,8 +5,8 @@ namespace visceral.reader_cases
 pub struct File { pub bytes: Vec<u8>, pub first: u64, pub second: u64 }
 
 pub fn build(kids: str, contents: str, first: [u8], second: [u8], fields: str,
-             resources: str = "<<>>") -> File {
-    document(kids, contents, first, second, fields, .None, resources)
+             resources: str = "<<>>", target: Option<str> = .None) -> File {
+    document(kids, contents, first, second, fields, target, resources)
 }
 
 // Give /F a separate target instead of a second content stream.

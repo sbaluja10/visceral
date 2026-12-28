@@ -59,7 +59,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.5, 7.5.8 | 481 | 960 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local scalar cap | 55 | 108 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.6, 9.10.2–3 and local scalar cap | 82 | 162 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -70,7 +70,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.10.2–3 | 145 | 288 | [Two selections](#page-font-refinement) |
-| **Model totals** | | **56,736** | **114,548** | |
+| **Model totals** | | **56,763** | **114,602** | |
 
 These are 31 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -287,8 +287,9 @@ remain separate.
 
 ## Page text refinement
 
-The [model](page_text_model_tests.blood) crosses six resource environments
-(embedded with WinAnsi, WinAnsi alone, bare, symbolic, composite and absent)
+The [model](page_text_model_tests.blood) crosses nine resource environments
+(embedded with WinAnsi, WinAnsi alone, bare, symbolic, composite, absent,
+a mistyped encoding dictionary, a null encoding and a null descriptor)
 with bytes 21, 22 and 80 in hex and scalar caps 0–2. Only 21 has a map entry.
 The map ends at 7F. Each read goes directly to an idle terminal state.
 Safety checks mapping priority, both kinds of miss, missing metadata, trusted
@@ -297,7 +298,7 @@ encoding and atomic scalar exhaustion. Termination needs no fairness.
 The [adapter](page_text_refinement_tests.blood) builds and opens a fresh PDF,
 then runs a whole selection. It checks decoded input, code, page, font ID,
 source and scalar ranges, exact output or the specific error. The call retains
-no state. The snapshot and projection are Ready, with 54 edges and zero
+no state. The snapshot and projection are Ready, with 81 edges and zero
 stutter. This assumes returning calls. Multiple strings and fonts, descriptor
 flags, compressed maps, other limits and the Wasm interface have concrete
 tests only.

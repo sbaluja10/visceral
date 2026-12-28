@@ -12,14 +12,15 @@ from benchmark_classify import check_classification
 from build import OUTPUT, ROOT
 
 
-def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=b"4 0 R 5 0 R", sixth=b"3"):
+def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=b"4 0 R 5 0 R", sixth=b"3",
+               resources=b"<<>>"):
     """Original synthetic page for the browser tests, redistributable with Visceral."""
     # By default the LF is part of the first stream. A separate EOL before endstream
     # is optional. The two decoded streams must concatenate to BT LF ET.
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources <<>> /Contents [" + refs + b"] >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources " + resources + b" /Contents [" + refs + b"] >>",
         b"<< " + length + b" >>\nstream\n" + first + separator + b"endstream",
         b"<< /Length 2 >>\nstream\nET\nendstream",
         sixth,
@@ -702,6 +703,27 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#pageTextValue")).to_be_empty()
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
+
+    def test_page_text_encoding_type_and_indirect_null(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <80> Tj\n"
+
+        def inspect(fields, target):
+            resources = b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/" + fields + b">>>>>>"
+            self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first,
+                                                sixth=target, resources=resources))
+            expect(self.get("#length")).to_have_text(f"{len(first) + 2} bytes")
+
+        inspect(b"Encoding/WinAnsiEncoding/FontDescriptor 6 0 R", b"null")
+        expect(self.get("#pageTextValue")).to_have_text("€")
+        expect(self.get("#pageTextLinks button")).to_have_text("WinAnsi · Decoded [11, 15) → scalars [0, 1)")
+        inspect(b"Encoding 6 0 R", b"<</Type/Page/BaseEncoding/WinAnsiEncoding>>")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
+        expect(self.get("#pageTextLinks button")).to_have_count(0)
+        inspect(b"Encoding 6 0 R", b"null")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        expect(self.get("#pageTextLinks button")).to_contain_text("Missing map")
 
     def test_page_text_uses_each_pages_resources_for_a_shared_stream(self):
         # Same incremental update as the independent page font reference.
