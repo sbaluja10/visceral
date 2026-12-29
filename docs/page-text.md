@@ -387,6 +387,16 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   `circlecopyrt` and `negationslash` select combining U+20DD and U+0338
   [as in pdfTeX](specification.md#tex-and-unicode-glyph-names).
   Neither a font family nor a code position implies an assignment.
+- The [CMEX lookup](../src/latin_glyphs.blood) adds 94 exact whole-glyph
+  names from the American Mathematical Society's
+  [Computer Modern extension metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmex10.afm)
+  version 003.002 (SHA-256 `daa0daa9f898a2ad99e6fa1cfd9122e02c1439ccbc1c675f9ec996a3f5b16bf4`).
+  The 60 sized delimiters and radicals, 28 operators and six wide accents
+  agree with the [pypdf 6.21.4 glyph dictionary](https://github.com/py-pdf/pypdf/blob/6.21.4/pypdf/_codecs/adobe_glyphs.py).
+  Size and style have no general stripping rule. For example, `uniontext`
+  and `uniondisplay` select U+22C3 while `union` keeps U+222A.
+  The wide hat and tilde select U+02C6 and U+007E. Pieces such as
+  `parenlefttp`, `braceex` and `radicalbt` remain unmapped.
 - Adobe step 3 also specifies Unicode production names. Accept exactly
   four uppercase hexadecimal digits after `uni`, or four to six after `u`.
   For example, `uni2423` and `u1040C.alt` give U+2423 and U+1040C.

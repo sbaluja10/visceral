@@ -68,7 +68,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,036 | 2,070 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,084 | 2,166 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 353 | 704 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **68,287** | **180,200** | |
+| **Model totals** | | **68,335** | **180,296** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -520,16 +520,20 @@ array is the positive control. After a mode 7 pair, only a painted code
 prevents reversal of the pair. Between two visible strings, only a mode 7
 code splits the replacement. The model uses the same terminal policy.
 
-For Type 1 Differences, 96 further one-step reads cross both page entry
-points, capacities 0 and 1, and four codes (decimal 65, 66, 2 and 39)
-with six environments. The relation assigns afii10017.alt (U+0410), an unknown
-glyph and uniFB01 (U+FB01) to the first three codes. Only 39 inherits a base. It selects U+2019 for the
+For Type 1 Differences, 144 further one-step reads cross both page entry
+points, capacities 0 and 1 and six codes with six environments. The relation
+assigns afii10017.alt (U+0410), an unknown glyph and uniFB01 (U+FB01)
+to decimal 65, 66 and 2. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
-font program. A ToUnicode map replaces the relation with 65 → X and three
-gaps. Overlap and overflow reject selection. Concrete tests cover additional
-names, MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
+font program. CMEX uniontext.alt and parenrightbigg at 89 and 90 emit
+U+22C3 and U+0029. A ToUnicode map replaces the relation with 65 → X
+and five gaps. Overlap and overflow reject selection. The model catches
+binary union at 89. Refinement catches dropping the delimiter at 90.
+Both witnesses use the implicit base, ordinary extraction and capacity one.
+No fairness is required. Concrete tests cover the other CMEX names,
+MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
 
-For Type 3 Differences, 32 more reads cross the same four codes, both APIs
+For Type 3 Differences, 32 more reads cross codes 65, 66, 2 and 39, both APIs
 and both capacities, with or without a ToUnicode map. Without the map,
 65 selects B, 66 names an unknown `a66`, 2 selects zero and 39 has no
 mapping even with WinAnsi as the declared base. With the map, only 65
@@ -579,7 +583,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 1,035 edges and zero stutter.
+The snapshot and projection are Ready, with 1,083 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.

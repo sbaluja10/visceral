@@ -141,7 +141,7 @@ priv fn read_descriptor(kind: DescriptorCase, allow: bool, indirect: bool, code:
 priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let changes = match kind {
         .Type3 | .Type3Unicode => "65/B/a66 2/zero",
-        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01",
+        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01 89/uniontext.alt/parenrightbigg",
     }
     let base = if kind == .Win || kind == .Type3 { "/BaseEncoding/WinAnsiEncoding" } else { "" }
     let extra = match kind {
@@ -545,6 +545,7 @@ pub struct PageTextReader {
     pub fill_mac_hole: bool = false,
     pub inherit_type3: bool = false,
     pub ignore_changes: bool = false,
+    pub drop_delimiter: bool = false,
     pub cover_all: bool = false,
     pub drop_type3: bool = false,
     pub clip_empty: bool = false,
@@ -603,6 +604,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
             if sut.inherit_type3 && kind == .Type3 && cap == 1 && sut.output == .Some(.Missing) {
                 sut.output = .Some(.Single(code.to_u32()))
             }
+            if sut.drop_delimiter && sut.output == .Some(.Single(41)) { sut.output = .Some(.Gap) }
             if sut.ignore_changes && sut.output == .Some(.Single(0x410)) { sut.output = .Some(.Single(65)) }
             return
         }
@@ -672,7 +674,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1035
+            assert states == 1 && edges == 1083
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -737,6 +739,15 @@ test "refinement page text" {
         if split is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("clip-empty")
             assert steps == [ReadText.Probe(.Adjustment, 7, true)] && stutters.len() == 0
+        } else { assert false }
+        let broken = PageTextReader { drop_delimiter: true }
+        let dropped = spec.try_refine_out(graph.space, mut broken, .{ name: "drop-delimiter" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("drop-delimiter", dropped)
+        verify.breaks("drop-delimiter", dropped, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if dropped is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-delimiter")
+            assert steps == [ReadText.Changes(.Implicit, 90, false, 1)] && stutters.len() == 0
         } else { assert false }
         let original = PageTextReader { ignore_changes: true }
         let ignored = spec.try_refine_out(graph.space, mut original, .{ name: "ignore-differences" },

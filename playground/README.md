@@ -290,6 +290,10 @@ the [FontTools notice](../docs/fonttools.md) for the CFF tables.
 For example, `/visiblespace` and `/u1040C.alt` show ␣ and 𐐌 with one
 scalar per code, including the supplementary character.
 
+For [CMEX math names](../docs/specification.md#cmex-math-names), a Differences
+run starting at 87 with `/parenleftbigg /summationdisplay /uniontext.alt /parenrightbigg`
+shows `(∑⋃)` and links the four scalars back to `(WXYZ)`.
+
 **MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains
 links to the original string even when no scalar was emitted for a byte.

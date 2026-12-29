@@ -1750,6 +1750,19 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#pageTextSummary")
         expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
 
+    def test_type1_cmex_differences_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (WXYZ) Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[87/parenleftbigg/summationdisplay/uniontext.alt/parenrightbigg]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("(∑⋃)")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 4)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_macroman_currency_hole_and_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /M 12 Tf <80DBCAADDE> Tj\n"

@@ -110,6 +110,47 @@ priv fn tex_or_production(name: str) -> Option<u32> {
         "squiggleright" => 0x21dd, "star" => 0x22c6, "triangle" => 0x25b3, "triangleleft" => 0x25c1,
         "triangleright" => 0x25b7, "trianglerightsld" => 0x25b6, "turnstileleft" => 0x22a2,
         "unionsq" => 0x2294, "vector" => 0x20d7, "visiblespace" => 0x2423,
+        _ => return cmex_or_production(name),
+    }
+    .Some(scalar)
+}
+
+// Whole CMEX10 glyphs only (see docs/page-text.md). Size and style
+// are part of the exact name. Stripping them would conflate n-ary
+// operators with binary ones and admit arbitrary variants or pieces.
+priv fn cmex_or_production(name: str) -> Option<u32> {
+    let scalar: u32 = match name {
+        "parenleftbig" | "parenleftBig" | "parenleftbigg" | "parenleftBigg" => 0x0028,
+        "parenrightbig" | "parenrightBig" | "parenrightbigg" | "parenrightBigg" => 0x0029,
+        "bracketleftbig" | "bracketleftBig" | "bracketleftbigg" | "bracketleftBigg" => 0x005b,
+        "bracketrightbig" | "bracketrightBig" | "bracketrightbigg" | "bracketrightBigg" => 0x005d,
+        "braceleftbig" | "braceleftBig" | "braceleftbigg" | "braceleftBigg" => 0x007b,
+        "bracerightbig" | "bracerightBig" | "bracerightbigg" | "bracerightBigg" => 0x007d,
+        "angbracketleftbig" | "angbracketleftBig" | "angbracketleftbigg" | "angbracketleftBigg" => 0x27e8,
+        "angbracketrightbig" | "angbracketrightBig" | "angbracketrightbigg" | "angbracketrightBigg" => 0x27e9,
+        "floorleftbig" | "floorleftBig" | "floorleftbigg" | "floorleftBigg" => 0x230a,
+        "floorrightbig" | "floorrightBig" | "floorrightbigg" | "floorrightBigg" => 0x230b,
+        "ceilingleftbig" | "ceilingleftBig" | "ceilingleftbigg" | "ceilingleftBigg" => 0x2308,
+        "ceilingrightbig" | "ceilingrightBig" | "ceilingrightbigg" | "ceilingrightBigg" => 0x2309,
+        "slashbig" | "slashBig" | "slashbigg" | "slashBigg" => 0x002f,
+        "backslashbig" | "backslashBig" | "backslashbigg" | "backslashBigg" => 0x005c,
+        "radicalbig" | "radicalBig" | "radicalbigg" | "radicalBigg" => 0x221a,
+        "summationtext" | "summationdisplay" => 0x2211,
+        "producttext" | "productdisplay" => 0x220f,
+        "coproducttext" | "coproductdisplay" => 0x2210,
+        "integraltext" | "integraldisplay" => 0x222b,
+        "contintegraltext" | "contintegraldisplay" => 0x222e,
+        "uniontext" | "uniondisplay" => 0x22c3,
+        "intersectiontext" | "intersectiondisplay" => 0x22c2,
+        "unionmultitext" | "unionmultidisplay" => 0x2a04,
+        "unionsqtext" | "unionsqdisplay" => 0x2a06,
+        "logicalandtext" | "logicalanddisplay" => 0x22c0,
+        "logicalortext" | "logicalordisplay" => 0x22c1,
+        "circledottext" | "circledotdisplay" => 0x2a00,
+        "circleplustext" | "circleplusdisplay" => 0x2a01,
+        "circlemultiplytext" | "circlemultiplydisplay" => 0x2a02,
+        "hatwide" | "hatwider" | "hatwidest" => 0x02c6,
+        "tildewide" | "tildewider" | "tildewidest" => 0x007e,
         _ => return production_scalar(name),
     }
     .Some(scalar)

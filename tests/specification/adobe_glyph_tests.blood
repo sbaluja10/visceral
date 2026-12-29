@@ -52,3 +52,35 @@ test "Type 1 pdfTeX names agree with the single scalar table" {
     }
     assert i == names.len() && i == 49
 }
+
+// Build all 94 CMEX10 whole names independently from the style families.
+test "Type 1 CMEX lookup requires the full case-sensitive base name" {
+    let count = 0u64
+    for (stems, styles, text) in [
+        ("parenleft parenright bracketleft bracketright braceleft braceright angbracketleft angbracketright floorleft floorright ceilingleft ceilingright slash backslash radical",
+         "big Big bigg Bigg", "()[]{}⟨⟩⌊⌋⌈⌉/\\√"),
+        ("summation product coproduct integral contintegral union intersection unionmulti unionsq logicaland logicalor circledot circleplus circlemultiply",
+         "text display", "∑∏∐∫∮⋃⋂⨄⨆⋀⋁⨀⨁⨂"),
+        ("hat tilde", "wide wider widest", "ˆ~"),
+    ] {
+        let roots = stems.split(" ")
+        let i = 0u64
+        for scalar in text.chars() {
+            for style in styles.split(" ") {
+                let name = "${roots[i]}$style"
+                std.test.assert_eq(name, glyph_scalar(name), .Some(scalar))
+                std.test.assert_eq(name, glyph_scalar("$name.alt"), .Some(scalar))
+                assert glyph_scalar("${name}X").is_none()
+                count = count + 1
+            }
+            i = i + 1
+        }
+        assert i == roots.len()
+    }
+    assert count == 94
+    for miss in ["parenleftBIG", "parenlefttp", "braceex", "radicalbt", "vextendsingle",
+                 "summationDisplay", "unionbig", "Atext", "hatWide", "uniontext_uni0041"] {
+        assert glyph_scalar(miss).is_none()
+    }
+    assert glyph_scalar("union") == .Some(0x222a)
+}
