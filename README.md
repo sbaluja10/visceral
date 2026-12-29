@@ -175,4 +175,7 @@ The formal verification job rejects incomplete, sampled and unknown results. Eac
 Distributions that include the [Adobe Glyph List](src/adobe_glyph_list.blood)
 must retain its [copyright notice, conditions and disclaimer](docs/adobe-glyph-list.md).
 
+Distributions that include the [Adobe CMaps](src/adobe_cid_tables.blood)
+must retain the [Adobe mapping notices and conditions](docs/adobe-cmaps.md).
+
 Cover artwork rendered with [Bloodshot](https://github.com/anomalyco/bloodshot).

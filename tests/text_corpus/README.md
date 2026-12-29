@@ -106,7 +106,7 @@ also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)
 (LF, CRLF or CR) in page, Form and ToUnicode streams. These are explicit coverage settings.
 Reader defaults stay strict. Older bases use only the options they support.
-The report names both profiles. The candidate must support all nine options. The isolated worker has
+The report names both profiles. The candidate must support every listed option. The isolated worker has
 a five-second deadline per file and the existing corpus worker's 512 MiB
 Linux address-space limit. A failure on any page, missing map or unmapped
 code rejects the document. A rejected page never contributes partial text.
