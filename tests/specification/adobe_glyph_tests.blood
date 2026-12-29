@@ -30,3 +30,25 @@ test "Type 1 Adobe glyphs match all original list entries" {
     }
     assert count == 4281 && supported == 3976
 }
+
+// Ordered reference values of the selected pdfTeX 2.95 rows.
+test "Type 1 pdfTeX names agree with the single scalar table" {
+    let names = std.text.join([
+        "Ifractur Rfractur arrowbothv arrowleftbothalf arrowlefttophalf arrownortheast arrownorthwest",
+        "arrowrightbothalf arrowrighttophalf arrowsoutheast arrowsouthwest asteriskcentered bardbl",
+        "ceilingleft ceilingright check circlecopyrt circledot defines diamondmath epsilon1 floorleft",
+        "floorright follows greatermuch greaterorequalslant greaterorsimilar latticetop lessorsimilar",
+        "lscript negationslash notarrowright pi1 prime rho1 sharp slurbelow square squaresolid",
+        "squiggleright star triangle triangleleft triangleright trianglerightsld turnstileleft",
+        "unionsq vector visiblespace",
+    ], " ").split(" ")
+    let i = 0u64
+    for value in "ℑℜ↕↽↼↗↖⇁⇀↘↙∗∥⌈⌉✓⃝⊙≜⋄ϵ⌊⌋≻≫⩾≳⊤≲ℓ̸↛ϖ′ϱ♯⌣□■⇝⋆△◁▷▶⊢⊔⃗␣".chars() {
+        let name = names[i]
+        std.test.assert_eq(name, glyph_scalar(name), .Some(value))
+        std.test.assert_eq(name, glyph_scalar("$name.alt"), .Some(value))
+        assert glyph_scalar("${name}X").is_none()
+        i = i + 1
+    }
+    assert i == names.len() && i == 49
+}

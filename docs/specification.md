@@ -52,6 +52,7 @@
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Two additional environments](../tests/verification/page_text_model_tests.blood) | [18 additional reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 MacRoman](page-text.md#type-1-macroman) | [Names, bases, evidence, limits and sources](../tests/specification/macroman_tests.blood), [all 256 codes](../tests/specification/macroman.py) | [Six font environments and four bytes](../tests/verification/page_text_model_tests.blood) | [96 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 Differences](page-text.md#type-1-differences) | [Overrides, bases, source links, scope and limits](../tests/specification/differences_tests.blood) | [Six encoding cases and four code queries](../tests/verification/page_text_model_tests.blood) | [96 further selections across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6.2, 9.10.2 [TeX and Unicode glyph names](#tex-and-unicode-glyph-names) | [Program declarations](../tests/specification/type1_program_tests.blood) and [production names](../tests/specification/differences_tests.blood) | [Visible space, multi-scalar miss and uniFB01](../tests/verification/page_text_model_tests.blood) | [Page refinement](../tests/verification/README.md#page-text-refinement) and [49 TeX assignments](../tests/specification/adobe_glyph_tests.blood) |
 | 9.10.2 [Adobe glyph names](#adobe-glyph-names) | [Suffixes, exclusions and source spans](../tests/specification/differences_tests.blood) | [One suffixed assignment in the Differences relation](../tests/verification/page_text_model_tests.blood) | [Page refinement](../tests/verification/README.md#page-text-refinement) and [exhaustive table test](../tests/specification/adobe_glyph_tests.blood) |
 | 7.9.2.2, 9.7.5.2, 14.9.4, D.3 [Tagged page text](page-text.md#tagged-page-text) | [Identity-H, replacement scopes and source records](../tests/specification/tagged_page_text_tests.blood) | [Six marked cases with one or two shows](../tests/verification/page_text_model_tests.blood) | [36 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 7.8.3, 14.6.2, 14.9.4 [Named properties](page-text.md#tagged-page-text) | [Inherited, form-local, indirect and packed lists](../tests/specification/named_properties_tests.blood) | [Ordinary, replacing and absent bindings](../tests/verification/page_text_model_tests.blood) | [18 additional selections](../tests/verification/README.md#page-text-refinement) |
@@ -982,7 +983,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 67 streams, including three decoded ToUnicode CMaps. Sixty-five agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 68 streams, including three decoded ToUnicode CMaps. Sixty-six agree with pypdf 6.21.4. Two deliberately record differences.
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1059,6 +1060,28 @@ checks the production lookup for each name both bare and suffixed. It expects
 3,976 single-scalar assignments and excludes 81 sequences, 192 private-use
 assignments and 32 controls. [Generated cases](../tests/fuzz/differences_tests.blood)
 vary suffixes, escapes, unknown names, order, overlap and overflow.
+
+### TeX and Unicode glyph names
+
+The original, redistributable `type1-tex-glyphs` stream
+`BT /F 9 Tf (ABCDE) Tj ET` ends at byte 24. The string at [11,18) contains
+hex 41 42 43 44 45. The [embedded slots](../tests/specification/type1_program_tests.blood)
+name `visiblespace`, `prime.alt`, `circlecopyrt`, `negationslash` and `primeX`.
+Both APIs retain the five codes, emit U+2423 U+2032 U+20DD U+0338 and
+leave the last slot unmapped. An invalid declaration rejects the entire map.
+The [pypdf check](../tests/differential/reference.py) confirms the raw bytes,
+slots and first two base assignments. pypdf 6.21.4 uses U+00A9 and U+2044
+for the next two. We use the combining marks explicitly assigned by
+[pdfTeX](page-text.md#type-1-differences).
+
+The [page relation](../tests/verification/README.md#page-text-refinement)
+checks one TeX assignment, an excluded sequence and an Adobe production
+name. The lookup has no independent persistent state. The
+[table test](../tests/specification/adobe_glyph_tests.blood) checks all 49
+additional names bare, suffixed and with an extra letter.
+[Generated programs](../tests/fuzz/type1_program_tests.blood) vary dictionary
+sizes, matrix operands and valid and unsupported names. The proof assumes
+the indicated header shapes and does not cover arbitrary PostScript.
 
 ## Adding a concrete case
 

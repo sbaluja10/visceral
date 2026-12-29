@@ -206,6 +206,12 @@ does not report partial output. No program decode starts at zero allowance.
 The [reader](../src/type1_program.blood) recognizes a narrow, printable ASCII,
 LF-delimited Type 1 subset with a matching FontName, FontType 1, selected
 dictionary and FontInfo fields and an optional FontDirectory check.
+The outer dictionary declares 10, 11, 12 or 20 entries. A FontInfo dictionary
+declares 5–16 and may include numeric `em`, `ascent` and `descent` or
+`/FSType 0 def`. The outer dictionary may specify `/WMode 0 def`.
+A readonly FontMatrix has six literal numbers in brackets. A readonly
+FontBBox has four in matching brackets or braces. These fields cannot
+assign slots. Operators inside a numeric array invalidate the program.
 It requires a 256-slot array initialized to `.notdef`, one or more distinct
 `dup CODE /NAME put` lines, and the exact closing sequence through
 `currentfile eexec`. It never runs PostScript or interprets encrypted bytes.
@@ -277,8 +283,23 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
 - The [table search](../src/adobe_glyphs.blood) admits only one scalar per
   slot. It excludes C0, DEL, C1, surrogates, private-use values and U+FFFD.
   A multi-scalar entry, an unknown or empty base name (including `.notdef`),
-  a generated `uni` or `u` name or an underscore-separated sequence gives
-  `Unmapped` with no scalar. There is no retry against the base.
+  or an underscore-separated sequence gives `Unmapped` with no scalar.
+  There is no retry against the base.
+- For additional conventional TeX names, 49 exact single-scalar assignments
+  come from the [TeX Live pdfTeX archive](https://mirrors.ctan.org/systems/texlive/tlnet/archive/pdftex.tar.xz),
+  `texmf-dist/tex/generic/pdftex/glyphtounicode.tex` version 2.95
+  (SHA-256 `395e568c1f4db5e89013e6aa4aac22a668b543256a20b4349436070356870851`).
+  None overlaps an Adobe row. These names occurred in at least three
+  public TeX documents each. For example, `visiblespace` selects U+2423.
+  `circlecopyrt` and `negationslash` select combining U+20DD and U+0338
+  [as in pdfTeX](specification.md#tex-and-unicode-glyph-names).
+  Neither a font family nor a code position implies an assignment.
+- Adobe step 3 also specifies Unicode production names. Accept exactly
+  four uppercase hexadecimal digits after `uni`, or four to six after `u`.
+  For example, `uni2423` and `u1040C.alt` give U+2423 and U+1040C.
+  Reject noncharacters, out-of-range values and the same exclusions as the
+  Adobe table, including private use on planes 15 and 16. A lowercase hex
+  letter or a second group, as in `uni00410042`, leaves the override unmapped.
 - For untouched slots, an established Latin font can use explicit
   `WinAnsiEncoding` or `MacRomanEncoding` (D.2 including duplicate space and
   hyphen notes). An omitted base selects StandardEncoding only with that Latin

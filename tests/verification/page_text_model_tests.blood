@@ -39,7 +39,8 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 @derive(Copy)
 pub struct PageTextModel {
     pub force_descriptor: bool = false,
-    pub accept_duplicate: bool = false, pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
+    pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
+    pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
     pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
     pub pack_rows: bool = false,
     pub skip_named: bool = false,
@@ -119,7 +120,7 @@ priv fn roman_answer(kind: RomanCase, code: u8, cap: u64, euro: bool) -> PageAns
 }
 
 // §§9.6.6, 9.10.2. The finite relation replaces 65 by afii10017.alt, 66 by
-// an unknown name and 2 by fi. Only 39 consults the original encoding.
+// an unknown name and 2 by uniFB01. Only 39 consults the original encoding.
 priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageAnswer {
     if kind == .Overlap || kind == .Overflow { return .Rejected }
     let value: u32 = if kind == .Unicode {
@@ -195,7 +196,7 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
         .BuiltIn => {
             if code == 128 { return .Missing }
             if code == 34 { return .Gap }
-            return if capacity == 0 { .Limit } else { .Single(90) }
+            return if capacity == 0 { .Limit } else { .Single(0x2423) }
         },
         .Embedded => {
             if code > 127 { return .Outside }
@@ -233,6 +234,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, changed_answer(kind, code, cap, m.inherit_unknown)))
         }
         if a is .Read(font, code, capacity) {
+            if m.plain_space && font == .BuiltIn && code == 33 && capacity > 0 {
+                return .Some(.Done(a, .Single(32)))
+            }
             if m.accept_duplicate && font == .Duplicate && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(90)))
             }
@@ -339,7 +343,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         let .Done(.Read(font, code, capacity), result) = s else { return }
         if font == .BuiltIn {
             let expected: PageAnswer = match code {
-                33 => if capacity > 0 { .Single(90) } else { .Limit },
+                33 => if capacity > 0 { .Single(0x2423) } else { .Limit },
                 34 => .Gap, _ => .Missing,
             }
             obligation(result == expected, "program-slot", mut broken)
@@ -536,6 +540,20 @@ test "model page text rejects unconditional descriptor compatibility" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("force-descriptor")
             assert steps == [ReadText.Descriptor(.Omitted, false, false, 65, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects substituting a space for visiblespace" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { plain_space: true })
+        let bad = spec.try_explore(name: "plain-space", deadlock: true, max_states: .Some(50000))
+        witness("plain-space", bad.verdict)
+        verify.breaks("plain-space", bad.verdict, op: .Some("program-slot"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("plain-space")
+            assert steps == [ReadText.Read(.BuiltIn, 33, 1)]
         } else { assert false }
     }
 }

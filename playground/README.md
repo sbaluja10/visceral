@@ -272,6 +272,8 @@ character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 **Type 1 program** links show the original string span for codes resolved
 from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs).
+For example, `/visiblespace` and `/u1040C.alt` show ␣ and 𐐌 with one
+scalar per code, including the supplementary character.
 
 **MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains

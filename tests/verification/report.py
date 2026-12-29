@@ -109,7 +109,7 @@ CONTROLS = {
     "fill-map-gap", "truncate-ligature", "skip-named", "lose-named", "repeat-replacement", "discard-replacement",
     "reverse-whole-scope", "ignore-reversed", "include-all-clips", "cover-excluded-clip",
     "force-descriptor", "ignore-descriptor-option",
-    "inherit-unknown", "ignore-differences", "accept-duplicate-program", "skip-program",
+    "inherit-unknown", "ignore-differences", "accept-duplicate-program", "plain-space", "skip-program",
     "mac-euro", "mac-not-equal",
     "clip-type3", "drop-type3", "paint-empty", "clip-empty",
     "suppress-repeat", "leak-form-font", "paint-form-adjustment", "split-form-coverage",

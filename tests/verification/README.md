@@ -447,10 +447,11 @@ requires rejection of an omitted type in strict mode and permits recovery
 only for the otherwise valid case. These reads have no fairness assumption.
 
 Two additional Type 1 program environments add 18 reads at the same three
-codes and capacities. One program maps 21 to Z, explicitly names an unknown
-glyph at 22 and leaves 80 unassigned. The other repeats slot 21, so all
-three codes lack a map. The model catches accepting the first duplicate.
-The implementation check catches skipping the program. Both witnesses
+codes and capacities. One program has an eight-entry FontInfo declaration,
+maps 21 to visible space (U+2423) via `visiblespace.alt`, explicitly names
+an unsupported sequence (`uni00410042`) at 22 and leaves 80 unassigned. The other repeats slot 21, so all
+three codes lack a map. The model catches accepting the first duplicate or substituting U+0020.
+The implementation check catches skipping the program. All three witnesses
 use 21 with capacity one. Header syntax and stream lengths have separate
 parser tests outside this finite relation.
 
@@ -494,7 +495,7 @@ code splits the replacement. The model uses the same terminal policy.
 For Type 1 Differences, 96 further one-step reads cross both page entry
 points, capacities 0 and 1, and four codes (decimal 65, 66, 2 and 39)
 with six environments. The relation assigns afii10017.alt (U+0410), an unknown
-glyph and fi to the first three codes. Only 39 inherits a base. It selects U+2019 for the
+glyph and uniFB01 (U+FB01) to the first three codes. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
 font program. A ToUnicode map replaces the relation with 65 → X and three
 gaps. Overlap and overflow reject selection. Concrete tests cover additional
@@ -1100,6 +1101,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter loses the show after a mask | Width 9, two rows, four bytes, ordinary | `read-text` / `conform.output` |
 | Enable descriptor compatibility unconditionally | Omitted type, strict, direct, byte 65 decimal, capacity 0 | `descriptor-policy` |
 | Adapter ignores descriptor compatibility | Omitted type, enabled, direct, byte 65 decimal, capacity 0 | `read-text` / `conform.output` |
+| Substitute ordinary space for visible space | Built-in, code 21 hex, capacity 1 | `program-slot` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |
 | Adapter ignores an assigned glyph | Implicit base, byte 65 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |

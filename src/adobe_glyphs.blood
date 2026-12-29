@@ -35,3 +35,24 @@ priv fn lookup_adobe(name: [u8], rows: [u8]) -> Option<u32> {
     }
     .None
 }
+
+// Adobe Glyph List specification, step 3. The binding represents exactly
+// one scalar, so a second group of four digits cannot be truncated.
+priv fn production_scalar(name: str) -> Option<u32> {
+    let start = if name.len() == 7 && name.starts_with("uni") { 3u64 }
+                else if name.len() >= 5 && name.len() <= 7 && name.starts_with("u") { 1u64 }
+                else { return .None }
+    let value = 0u32
+    for i in start..name.len() {
+        let c = name.byte(i)
+        if c >= 'a' && c <= 'f' { return .None }
+        let .Some(digit) = std.enc.hex_nibble(c) else { return .None }
+        value = value * 16 + digit.to_u32()
+    }
+    // Apply the table exclusions across all planes, including both
+    // supplementary private-use areas. Noncharacters are not text.
+    if value < 32 || (value >= 127 && value < 160) || (value >= 0xd800 && value <= 0xf8ff) ||
+       (value >= 0xfdd0 && value <= 0xfdef) || value == 0xfffd || (value & 0xffff) >= 0xfffe ||
+       value >= 0xf0000 { return .None }
+    .Some(value)
+}

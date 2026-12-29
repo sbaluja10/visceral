@@ -61,6 +61,7 @@ REQUIRED_CASES = {
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
+    "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
@@ -355,6 +356,19 @@ class ReferenceTests(unittest.TestCase):
         mapping, codes = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual(codes, [65, 66])
         self.assertEqual("".join(mapping[chr(code)] for code in b"AB"), "Zε")
+
+    def test_type1_tex_glyphs(self):
+        # pypdf agrees on visible space and prime. For the two combining
+        # marks use pdfTeX glyphtounicode.tex 2.95, not pypdf's © and ⁄.
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-tex-glyphs"][1])[2][1][0]["bytes"])
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n20 dict begin\n/FontType 1 def\n"
+                 b"/FontInfo 16 dict dup begin\n/em 1000 def\n/descent 200 def\nend readonly def\n"
+                 b"/FontName /Sample def\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 65 /visiblespace put\ndup 66 /prime put\ndup 67 /circlecopyrt put\ndup 68 /negationslash put\n"
+                 b"readonly def\n/FontMatrix[0.001 0 0 0.001 0 0]readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual(slots, list(codes[:4]))
+        self.assertEqual("".join(mapping[chr(c)] for c in slots), "␣′©⁄")
 
     def test_type1_macroman(self):
         ops = instructions(REQUIRED_CASES["type1-macroman"][1])

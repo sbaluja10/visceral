@@ -1596,6 +1596,14 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+        tex = clear.replace(b"/Encoding", b"/FontInfo 8 dict dup begin\n/ascent 750 def\nend readonly def\n/Encoding")
+        tex = tex.replace(b"/Z put", b"/visiblespace put").replace(b"/epsilon put", b"/u1040C.alt put")
+        stream = payload(tex + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(tex))
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("␣𐐌")
+        self.page.click("#pageTextSummary")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
+
     def test_type1_macroman_currency_hole_and_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /M 12 Tf <80DBCAADDE> Tj\n"

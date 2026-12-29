@@ -30,7 +30,11 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
     bytes.push_bytes(b")Tj ET")
     let cmap = "begincmap 1 begincodespacerange <00><7F> endcodespacerange 1 beginbfchar <21><00660069> endbfchar endcmap"
     let file = match font {
-        .BuiltIn => visceral.type1_cases.file(visceral.type1_cases.header("dup 33 /Z put\ndup 34 /unknown put\n"), bytes),
+        .BuiltIn => {
+            let info = "/FontInfo 8 dict dup begin\n/ascent 750 def\nend readonly def\n"
+            let clear = visceral.type1_cases.header("dup 33 /visiblespace.alt put\ndup 34 /uni00410042 put\n")
+            visceral.type1_cases.file(clear.replace("/Encoding", "${info}/Encoding"), bytes)
+        },
         .Duplicate => visceral.type1_cases.file(visceral.type1_cases.header("dup 33 /Z put\ndup 33 /A put\n"), bytes),
         .WrongType => visceral.page_text_cases.metadata("Encoding 6 0 R", "<</Type/Page/BaseEncoding/WinAnsiEncoding>>", bytes),
         .NullEncoding => visceral.page_text_cases.metadata("Encoding 6 0 R", "null", bytes),
@@ -105,7 +109,7 @@ priv fn read_descriptor(kind: DescriptorCase, allow: bool, indirect: bool, code:
 
 priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let changes = match kind {
-        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/fi",
+        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01",
     }
     let base = if kind == .Win { "/BaseEncoding/WinAnsiEncoding" } else { "" }
     let extra = match kind {
@@ -488,7 +492,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         let .Read(font, code, capacity) = action else { fail verify.Refused {} }
         sut.output = read_page_text(font, code, capacity)
-        if sut.skip_program && font == .BuiltIn && sut.output == .Some(.Single(90)) { sut.output = .Some(.Missing) }
+        if sut.skip_program && font == .BuiltIn && sut.output == .Some(.Single(0x2423)) { sut.output = .Some(.Missing) }
         if sut.truncate && sut.output == .Some(.Pair) { sut.output = .Some(.Single(102)) }
     }
 }

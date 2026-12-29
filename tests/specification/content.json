@@ -88,6 +88,12 @@
                ["TL", [24]], ["Tj", [{"bytes": "4180"}]], ["ET", []], ["Q", []]]
   },
   {
+    "id": "type1-tex-glyphs",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf (ABCDE) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142434445"}]], ["ET", []]]
+  },
+  {
     "id": "type1-adobe-glyphs",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCDEF) Tj ET",
