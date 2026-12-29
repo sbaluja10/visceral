@@ -1653,6 +1653,36 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#inspectPage")
         expect(self.get("#pageTextStatus")).to_contain_text("Unsupported or unverified font encoding")
 
+    def test_tounicode_gaps_keep_individual_sources(self):
+        self.page.click('[data-view="explore"]')
+        cmap = (b"begincmap 1 begincodespacerange <41><43> endcodespacerange "
+                b"1 beginbfchar <41><00660069> endbfchar endcmap")
+        objects = identity_objects(b"BT /F 9 Tf <41424344> Tj ET", cmap)
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding"
+                      b"/Differences[65/X/asteriskmath]>>/ToUnicode 6 0 R>>")
+        raw = classic_pdf(objects)
+        self.open_for_inspection(raw)
+        option = self.get("#allowToUnicodeGaps")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fi∗C")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "ToUnicode · Decoded [11, 21) → scalars [0, 2)",
+            "ToUnicode gap · Type 1 Differences · Decoded [11, 21) → scalars [2, 3)",
+            "ToUnicode gap · WinAnsi · Decoded [11, 21) → scalars [3, 4)",
+            "Outside codespace · Decoded [11, 21) → scalars [4, 4)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+
     def test_wide_simple_codespace_is_scoped_and_preserves_byte_links(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')
@@ -1694,6 +1724,30 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#inspectPage")
         expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
         expect(links).to_have_count(0)
+
+    def test_padded_simple_sources_require_opt_in_and_link_the_original_show(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        for name, codes, expected in [("space", "412041", "fi fi"), ("ranges", "4142ff", "αβ🚀")]:
+            with self.subTest(name=name):
+                cmap = next(c["stream"] for c in cases if c["id"] == f"tounicode-padded-{name}")
+                objects = identity_objects(f"BT /F 9 Tf <{codes}> Tj ET".encode("ascii"), cmap.encode("ascii"))
+                objects[4] = b"<</Type/Font/Subtype/Type1/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>"
+                self.open_for_inspection(classic_pdf(objects))
+                option = self.get("#allowWideSimpleCodespace")
+                expect(option).not_to_be_checked()
+                expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+                option.check()
+                self.page.click("#inspectPage")
+                expect(self.get("#pageTextValue")).to_have_text(expected)
+                self.page.click("#pageTextSummary")
+                link = self.get("#pageTextLinks button")
+                expect(link).to_have_text(
+                    f"ToUnicode · repaired codespace · Decoded [11, 19) → scalars [0, {len(expected)})"
+                )
+                link.click()
+                expect(self.get("#position")).to_have_text("Byte 11")
+                expect(self.get("#glyph")).to_have_text("<")
 
     def test_counted_tounicode_eol_preserves_the_text_link(self):
         self.page.click('[data-view="explore"]')
@@ -1740,6 +1794,25 @@ class PlaygroundTests(unittest.TestCase):
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
 
+    def test_bookmaster_pointer_source(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <02> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/BookMaster"
+                     b"/Encoding<</Differences[2/SM590000]>>/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/BookMaster/Flags 6/FontFile3 6 0 R>>>>>>>>")
+        data = bytes.fromhex(
+            "01000401 000101010b 426f6f6b4d6173746572 000101010e f81c0c16 cc0f ca10 cf11 8bd712 "
+            "000201010913 534d353930303030 426f6f6b4d6173746572 0000 0000 000187 000201010203 0e0e"
+        )
+        stream = payload(zlib.compress(data), b"/Subtype/Type1C/Filter/FlateDecode")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("►")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 15) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1c_compressed_range_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (ABC) Tj\n"
@@ -1777,6 +1850,26 @@ class PlaygroundTests(unittest.TestCase):
         self.open_for_inspection(pdf)
         expect(option).not_to_be_checked()
 
+    def test_type1_dingbat_names_are_font_specific(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <212B49D5> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+Dingbats/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+Dingbats/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: Dingbats 001.005\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /ABCDEF+Dingbats def\n/FontInfo 5 dict dup begin\n"
+                 b"/FamilyName (Dingbats) readonly def\n/FullName (Dingbats ) readonly def\n"
+                 b"/Weight (Regular) readonly def\nend readonly def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 33 /a1 put\ndup 43 /a12 put\n"
+                 b"dup 73 /a36 put\ndup 213 /a161 put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n")
+        stream = payload(clear + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(clear))
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("✁☞✩→")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 21) → scalars [0, 4)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_embedded_program_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (AB) Tj\n"
@@ -1803,6 +1896,17 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#pageTextSummary")
         expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
 
+        commented = clear.replace(b"11 dict begin", "\n% Créateur\n13 dict dup begin".encode())
+        info = b"/FontInfo 10 dict dup begin\n% dup 65 /A put\n/FSType 8 def\nend readonly def\n"
+        commented = commented.replace(b"/Encoding", info + b"/Encoding")
+        stream = payload(commented + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(commented))
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("Zε")
+        self.page.click("#pageTextSummary")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_cmex_differences_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (WXYZ) Tj\n"
@@ -1810,6 +1914,19 @@ class PlaygroundTests(unittest.TestCase):
                      b"<</Differences[87/parenleftbigg/summationdisplay/uniontext.alt/parenrightbigg]>>>>>>>>")
         self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
         expect(self.get("#pageTextValue")).to_have_text("(∑⋃)")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 4)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
+    def test_type1_component_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (ABCD) Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[65/parenlefttp/parenleftex/parenleftbt/braceex]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("⎛⎜⎝⎪")
         self.page.click("#pageTextSummary")
         link = self.get("#pageTextLinks button")
         expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 4)")
@@ -1901,6 +2018,26 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
         expect(links).to_have_count(0)
+
+    def test_indirect_font_names_link_to_the_original_code(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <80> Tj "
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont 6 0 R/Encoding/WinAnsiEncoding"
+                     b"/FontDescriptor<</Type/FontDescriptor/FontName/Helvetica/Flags 32>>>>>>>>")
+        for name in (b"/Helvet#69ca", b"/ABCDEF+Helvetica"):
+            self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first,
+                                                sixth=name, resources=resources))
+            links = self.get("#pageTextLinks button")
+            if name == b"/Helvet#69ca":
+                expect(self.get("#pageTextValue")).to_have_text("€")
+                self.page.click("#pageTextSummary")
+                expect(links).to_have_text("WinAnsi · Decoded [11, 15) → scalars [0, 1)")
+                links.first.click()
+                expect(self.get("#position")).to_have_text("Byte 11")
+            else:
+                expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
+                expect(self.get("#pageTextValue")).to_be_empty()
+                expect(links).to_have_count(0)
 
     def test_page_text_encoding_type_and_indirect_null(self):
         self.page.click('[data-view="explore"]')

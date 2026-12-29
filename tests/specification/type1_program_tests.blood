@@ -188,3 +188,58 @@ test "Type 1 CMEX names select whole delimiters and large operators" {
         }
     }
 }
+
+// §§9.6.6.2, 9.9. These original clear-text declarations assign A and B
+// to Z and epsilon. Only complete, independent metadata lines may be inert.
+test "Type 1 program preserves slots across inert header lines" {
+    let original = visceral.type1_cases.header()
+    let info = "/FontInfo 10 dict dup begin\n/Notice (100% sample) readonly def\n% /Encoding StandardEncoding def\n%\n/FSType 8 def\nend readonly def\n"
+    let commented = original.replace("/Encoding", "${info}/Encoding")
+    let spaced = original.replace("11 dict begin", "\n% sample\n\n11 dict begin").replace("/Sample def", "/Sample  def")
+    let tex = original.replace("11 dict begin", "% Créateur\n13 dict dup begin")
+    let fields = "/FontInfo 10 dict dup begin\n/Version (2.0) readonly def\n/IsFixedPitch false def\nend readonly def\n/StrokeWidth 1 def\n"
+    let numeric = original.replace("11 dict begin", "9 dict begin").replace("/Encoding", "${fields}/Encoding")
+    for clear in [commented.clone(), spaced.clone(), tex.clone(), numeric.clone(), original.replace("11 dict", "13 dict")] {
+        let reader = visceral.reader.open(visceral.type1_cases.file(clear), .{})?
+        for tagged in [false, true] {
+            let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                       else { visceral.page_text.extract(reader, 0, .{})? }
+            let .Ok(out) = page.extraction else { assert false; return }
+            std.test.assert_eq("header metadata leaves Z and epsilon intact", out.text.scalars, [90, 0x3b5])
+            assert page.decoded.sources[0].end == 21 && out.codes == [65, 66]
+            assert out.fonts[0].mapping == .Type1Program
+            for record in out.text.records { assert record.piece.source == .{ start: 11, end: 15 } }
+        }
+    }
+    for bad in [commented.replace("% /Encoding", "/Encoding"), commented.replace("% /Encoding", "%\r/Encoding"),
+                commented.replace("100%", "100) pop %"), commented.replace("8 def", "8 exec def"),
+                commented.replace("dup 66", "dup 65"), commented.replace("dup 66", "% fake\ndup 66"),
+                spaced.replace("/Sample  def", "/Other  def"), spaced.replace("  def", " pop def"),
+                tex.replace("% Créateur", "/Créateur"), tex.replace("dup begin", "exec begin"),
+                numeric.replace("1 def\n/Encoding", "1 pop def\n/Encoding"), numeric.replace("false", "false pop"),
+                numeric.replace("(2.0)", "(2.0) exec ()")] {
+        let out = read(bad)?
+        assert out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+    }
+}
+
+// §§9.6.6.2 and 9.10.2. The synthetic program assigns its own slots.
+test "Type 1 CMEX components preserve each separate piece" {
+    let header = visceral.type1_cases.header("dup 65 /parenlefttp put\ndup 66 /parenleftex put\ndup 67 /parenleftbt put\ndup 68 /braceex put\n")
+    let file = visceral.type1_cases.file(header, b"BT /F 9 Tf (ABCD) Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 23
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("component scalars", out.text.scalars, [0x239b, 0x239c, 0x239d, 0x23aa])
+        assert out.codes == [65, 66, 67, 68] && out.text.records.len() == 4
+        for i in 0u64..4 {
+            let record = out.text.records[i]
+            assert record.piece.source == .{ start: 11, end: 17 }
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert record.outcome == .Mapped && record.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}

@@ -239,3 +239,111 @@ test "page text omitted descriptor type never implies an encoding" {
     assert descriptor_result("$font/Encoding/WinAnsiEncoding/ToUnicode 6 0 R")? is .Err(.Font(1, .CMap(_)))
     assert descriptor_result("$font/Encoding<</Type/Page/Differences[65/B]>>")? is .Err(.Metadata(1))
 }
+
+// §§9.10.2–3. A conflicts with the declared sequence, B has a PDF
+// override, C inherits the explicit base, and D is outside the codespace.
+test "page text fills only an evidenced ToUnicode gap" {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/X/asteriskmath]>>/ToUnicode 6 0 R>>"
+    let content = "BT /F 9 Tf <41424344> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <41><43> endcodespacerange 1 beginbfchar <41><00660069> endbfchar endcmap"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, content, cmap), .{})?
+    let strict = visceral.page_text.extract(reader, 0, .{})?
+    let .Ok(orig) = strict.extraction else { assert false; return }
+    assert orig.text.scalars == [102u32, 105] && orig.text.records[1].outcome == .Unmapped
+    for tagged in [false, true] {
+        let limits = visceral.page_text.Limits { allow_tounicode_gaps: true, scalars: 4 }
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                   else { visceral.page_text.extract(reader, 0, limits)? }
+        assert page.decoded.sources[0].end == 27
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("fi, math asterisk and C", out.text.scalars, [102, 105, 0x2217, 67])
+        assert out.codes == [65, 66, 67, 68] && out.fonts[0].mapping == .ToUnicode
+        let records = out.text.records
+        assert records.len() == 4 && records[0] == orig.text.records[0]
+        assert records[1].gap_source == .Some(.Differences) && records[1].scalars == .{ start: 2, end: 3 }
+        assert records[2].gap_source == .Some(.WinAnsi) && records[2].scalars == .{ start: 3, end: 4 }
+        assert records[3].outcome == .OutsideCodespace && records[3].gap_source.is_none()
+        for i in 0u64..4 {
+            assert records[i].piece.source == .{ start: 11, end: 21 }
+            assert records[i].piece.item == .Code(.{ start: i, end: i + 1 })
+        }
+    }
+}
+
+priv fn gap_page(fields: str, content: str, cmap: str, cap: u64 = 16)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let fonts = "/F<</Type/Font/Subtype/$fields/ToUnicode 6 0 R>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, content, cmap), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{
+        allow_tounicode_gaps: true, allow_standard_type1: true, allow_confirmed_winansi: true,
+        fonts: .{ allow_wide_simple_codespace: true }, scalars: cap,
+    })?
+    move page.extraction
+}
+
+test "ToUnicode gaps require a valid explicit binding and exact glyph" {
+    let cmap = "begincmap 1 begincodespacerange <41><42> endcodespacerange 1 beginbfchar <41><005A> endbfchar endcmap"
+    let show = "BT /F 9 Tf (AB) Tj ET"
+    for fields in [
+        "Type1/BaseFont/Helvetica", "Type1/BaseFont/Symbol/Encoding/WinAnsiEncoding",
+        "Type1/BaseFont/Helvetica/Encoding<</Differences[65/X]>>",
+        "Type1/BaseFont/Helvetica/Encoding<</Type/Page/BaseEncoding/WinAnsiEncoding>>",
+        "Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding/FontDescriptor 6 0 R",
+        "Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[66/X 66/Y]>>",
+        "Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/Unknown/Differences[66/X]>>",
+        "Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[66/unknown]>>",
+        "Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[66/X#2Ealt]>>",
+        "Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[66/f_i]>>",
+        "Type3/BaseFont/Helvetica/Encoding<</Differences[66/X]>>",
+    ] {
+        let .Ok(out) = gap_page(fields, show, cmap)? else { assert false; return }
+        assert out.text.scalars == [90u32] && out.fonts[0].mapping == .ToUnicode
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[1].gap_source.is_none()
+    }
+    let font = "Type1/BaseFont/Helvetica/Encoding/MacRomanEncoding"
+    let .Ok(mac) = gap_page(font, show, cmap.replace("<41><42>", "<0000><FFFF>"))? else { assert false; return }
+    assert mac.fonts[0].info.repaired_codespace && mac.text.scalars == [90u32, 66]
+    assert mac.text.records[0].gap_source.is_none() && mac.text.records[1].gap_source == .Some(.MacRoman)
+    assert gap_page(font, show, "bad")? is .Err(.Font(1, .CMap(_)))
+    let overlap = cmap.replace("endcmap", "1 beginbfrange <41><42><0061> endbfrange endcmap")
+    assert gap_page(font, show, overlap)? is .Err(.Font(1, .CMap(.Overlap)))
+    let wide = cmap.replace("<41><42>", "<0041><0042>").replace("<41><005A>", "<0041><005A>")
+    let pair = gap_page("Type0/Encoding/Identity-H", "BT /F 9 Tf <00410042> Tj ET", wide)?
+    assert pair is .Ok(out) && out.text.scalars == [90u32] && out.text.records[1].outcome == .Unmapped
+}
+
+test "ToUnicode gaps keep replacement order, sources and the shared scalar limit" {
+    let font = "Type1/BaseFont/Sample/Encoding<</Differences[66/summationdisplay/angbracketleft/u1D45B]>>"
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><005A> endbfchar endcmap"
+    let content = "BT /F 9 Tf /Span<</ActualText(K)>>BDC (BB) Tj EMC /ReversedChars BMC (ABCD) Tj EMC ET"
+    let .Ok(out) = gap_page(font, content, cmap, 5)? else { assert false; return }
+    assert out.text.scalars == [75u32, 0x1d45b, 0x27e8, 0x2211, 90]
+    assert out.replacements.len() == 1 && out.replacements[0].records == .{ start: 0, end: 2 }
+    let records = out.text.records
+    assert records[0].outcome == .Covered && records[0].gap_source.is_none()
+    assert records[2].piece.item == .Code(.{ start: 5, end: 6 }) && records[2].gap_source == .Some(.Differences)
+    assert records[5].gap_source.is_none() && records[5].scalars == .{ start: 4, end: 5 }
+    assert gap_page(font, content, cmap, 4)? is .Err(.Extraction(e)) && e.at == 5 && e.reason == .ScalarLimit
+}
+
+test "ToUnicode gaps never charge a font program before the next mandatory map" {
+    // Object 5 also looks like a Type1C stream. Attempting to decode it
+    // would spend part of the exact two-map budget even though it is invalid.
+    let descriptor = "<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile3 5 0 R>>"
+    let font = "/Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor$descriptor/ToUnicode 6 0 R"
+    let content = "BT /F 9 Tf (AB) Tj /G 9 Tf (A) Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><005A> endbfchar endcmap"
+    for encoding in ["", "/Encoding/WinAnsiEncoding", "/Encoding<</Differences[66/X]>>"] {
+        let resources = "<</Font<</F<<$font$encoding>>/G<<$font>>>>>>"
+        let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, cmap, "/Subtype/Type1C", resources)
+        let reader = visceral.reader.open(move pdf.bytes, .{})?
+        let limits = visceral.page_text.Limits { allow_tounicode_gaps: true, allow_confirmed_winansi: true,
+                                                fonts: .{ total_decoded: 2 * cmap.len() } }
+        let page = visceral.page_text.extract(reader, 0, limits)?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if encoding.ends_with(">>") { assert out.text.scalars == [90u32, 88, 90] }
+        else { assert out.text.scalars == [90u32, 90] && out.text.records[1].outcome == .Unmapped }
+        limits.fonts.total_decoded = limits.fonts.total_decoded - 1
+        assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Err(.Font(3, .Filter(.OutputLimit)))
+    }
+}

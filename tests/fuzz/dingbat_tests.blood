@@ -1,0 +1,18 @@
+namespace visceral.dingbat_tests
+
+test "Type 1 Dingbats generated slots require the exact code" (seed: u64, mut t: std.Tape) {
+    let (slot, glyph, scalar) = match t.pick(4) {
+        0 => (33u64, "a1", 0x2701u32), 1 => (35u64, "a202", 0x2703u32),
+        2 => (213u64, "a161", 0x2192u32), _ => (254u64, "a191", 0x27beu32),
+    }
+    let code = if t.pick(2) == 0 { slot } else { t.pick(256) }
+    let exact = t.pick(2) == 0
+    let face = if exact { "ABCDEF+Dingbats" } else { "ABCDEF+LINE10" }
+    let content = "BT /F 9 Tf (\\${code / 64}${(code / 8) % 8}${code % 8}) Tj ET"
+    let file = visceral.type1_cases.dingbats(content, "dup $code /$glyph put\n", face)
+    let page = visceral.page_text.extract_tagged(visceral.reader.open(move file, .{})?, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8()] && out.text.records[0].piece.source == .{ start: 11, end: 17 }
+    if exact && code == slot { assert out.text.scalars == [scalar] }
+    else { assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped }
+}

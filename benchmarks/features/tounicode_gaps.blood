@@ -1,0 +1,23 @@
+namespace visceral.benchmarks
+
+pub fn bench_tounicode_gaps(mut b: std.perf.Bencher) -> u64 {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/X/asteriskmath]>>/ToUnicode 6 0 R>>"
+    let content = "BT /F 9 Tf <41424344> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <41><43> endcodespacerange 1 beginbfchar <41><00660069> endbfchar endcmap"
+    let file = visceral.page_text_cases.build(font, content, cmap)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(content.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{
+            allow_tounicode_gaps: true,
+        }) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [102u32, 105, 0x2217, 67]
+        assert out.text.records[1].gap_source == .Some(.Differences)
+        assert out.text.records[2].gap_source == .Some(.WinAnsi)
+        assert out.text.records[3].outcome == .OutsideCodespace
+        total = total.wrapping_add(out.text.scalars[2].to_u64())
+    }
+    total
+}

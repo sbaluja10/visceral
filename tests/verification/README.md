@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,132 | 2,262 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,284 | 2,566 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -80,10 +80,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
-| [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 353 | 704 | [Two selections](#page-font-refinement) |
+| [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 373 | 744 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **68,516** | **181,763** | |
+| **Model totals** | | **68,688** | **182,107** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -461,11 +461,32 @@ The map ends at 7F. Each read goes directly to an idle terminal state.
 Safety checks mapping priority, both kinds of miss, missing metadata, trusted
 encoding and atomic scalar exhaustion. Termination needs no fairness.
 
+The [gap option](../../docs/page-text.md#tounicode-gaps) adds 18 calls.
+Cross explicit WinAnsi and Type 1 Differences with the same three codes
+and three capacities. The adapter checks the declared font source, the
+secondary source per record, the original bytes and spans, and the atomic
+scalar result. Overwriting the two-scalar hit with X violates
+`expand-or-stop` at `Read(GapName, 33, 1)`. Disabling recovery in the
+implementation adapter loses the scalar limit at `Read(GapWin, 34, 0)`.
+The default gap control remains independent.
+
+The Dingbats cases add 18 reads. Cross two subset identities with three
+codes and capacities 0–2. Only the matching face and slot 33 map a1 to
+U+2701. Slot 34 deliberately misplaces a1. Slot 128 has no assignment.
+
 The standard Latin Type 1 option adds 80 calls. Cross a bare standard name,
 an indirect null descriptor, a non-null descriptor, a subset name and an
 explicit encoding with both option settings, both APIs,
 byte 39 or 128 and a scalar budget of zero or one. Check the mapping choice,
 source and output or the first exhausted scalar.
+
+Eighteen font identity reads cross both page APIs with an indirect base
+name, descriptor name or shared name, a mismatched subset prefix, an empty
+name, a string, null, a stale generation or a cycle. A matching name with
+explicit WinAnsi and flags 32 maps byte `80` to U+20AC. The adapter checks
+the map, source and scalar spans or the specific selection error. Each
+transaction ends after one read without fairness. Longer aliases and
+embedded programs are [concrete tests](../specification/font_names_tests.blood).
 
 The local descriptor option adds 96 tagged reads. Cross typed, omitted,
 wrong type, mismatched name, missing flags and contradictory flags with the
@@ -494,6 +515,24 @@ three codes lack a map. The model catches accepting the first duplicate or subst
 The implementation check catches skipping the program. All three witnesses
 use 21 with capacity one. Header syntax and stream lengths have separate
 parser tests outside this finite relation.
+
+Another 18 reads compare a whole-line comment in FontInfo with the same
+assignment outside a comment. Only the commented case preserves the three
+slot outcomes above. The active assignment invalidates the entire map.
+The adapter includes a UTF-8 credit, a blank line, a duplicated dictionary
+operand, two spaces after the name and a literal FSType. One fault reads
+Z from the comment and the other discards the valid program. Each is
+caught at byte 21 hex with capacity one. This is a one-step model of
+metadata effects, with no fairness requirement or general PostScript grammar.
+
+For the BookMaster fallback, 32 one-step reads cross both APIs and
+capacities zero and one with two fonts. Codes 65–68 select SM590000,
+a suffixed name, a different GCGID and an absent slot. Only the first
+code with matching BookMaster evidence can emit U+25BA. The model
+catches mapping the foreign font. The adapter catches dropping the
+verified pointer. Both witnesses use code 65, ordinary extraction
+and capacity one. The same terminal policy needs no fairness.
+Concrete tests separately exercise malformed evidence and ToUnicode.
 
 For Type1C, 96 one-step reads cover a code range, a list with implicit
 Differences, a symbolic WinAnsi base with Differences, a duplicate code
@@ -552,16 +591,18 @@ reversal and leaves a replacement spanning the surrounding shows intact.
 The adapter checks record counts and run IDs to detect a spurious text run.
 These are one-step calls with the same terminal policy.
 
-For Type 1 Differences, 144 further one-step reads cross both page entry
-points, capacities 0 and 1 and six codes with six environments. The relation
+For Type 1 Differences, 192 further one-step reads cross both page entry
+points, capacities 0 and 1 and eight codes with six environments. The relation
 assigns afii10017.alt (U+0410), an unknown glyph and uniFB01 (U+FB01)
 to decimal 65, 66 and 2. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
-font program. CMEX uniontext.alt and parenrightbigg at 89 and 90 emit
+font program. CMEX parenlefttp and parenleftex at 87 and 88 select
+U+239B and U+239C. The names uniontext.alt and parenrightbigg at 89 and 90 emit
 U+22C3 and U+0029. A ToUnicode map replaces the relation with 65 → X
-and five gaps. Overlap and overflow reject selection. The model catches
-binary union at 89. Refinement catches dropping the delimiter at 90.
-Both witnesses use the implicit base, ordinary extraction and capacity one.
+and seven gaps. Overlap and overflow reject selection. The model catches
+a whole parenthesis at 87 and binary union at 89. Refinement catches
+dropping the extension at 88 or the delimiter at 90.
+All four witnesses use the implicit base, ordinary extraction and capacity one.
 No fairness is required. Concrete tests cover the other CMEX names,
 MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
 
@@ -615,7 +656,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 1,131 edges and zero stutter.
+The snapshot and projection are Ready, with 1,283 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -974,12 +1015,15 @@ category and font, two total decoded-byte budgets, and nine cases before
 applying the budget (B, unmapped, outside, no map, cycle, stale reference,
 ordinary object, missing name and null font). The local budget covers either the first
 map alone or both. Invariants check resource isolation, errors and budget
-precedence. Sixteen further actions use inline resources and category, an
+precedence. Thirty-six further actions use inline resources and category, an
 indirect font and enough budget. They cross simple or composite, strict or
-opted in, and four two-byte declarations. A full range has one-byte, two-byte
-or mixed sources. A partial range has a one-byte source. The only repair is a
-full range with one-byte sources on an opted-in simple font. A valid two-byte
-map remains usable on a composite font. Each transaction reaches an absorbing
+opted in, and nine source shapes. A partial declaration has a one-byte
+source. A full declaration has one-byte, two-byte or mixed sources, a
+final padded space, an incorrect space destination, a space collision,
+a zero-padded sequential range or a range in row 01. Only the opted-in
+simple font may recover one-byte sources, the trailing space or the
+zero-padded range. The adapter queries the space or the upper endpoint.
+Valid two-byte maps remain usable on a composite font. Each transaction reaches an absorbing
 terminal state without fairness.
 
 Another 192 actions give the second map one complete zlib member. Cross three
@@ -989,13 +1033,13 @@ both budgets. Exhaustion stops inflation first. Otherwise an exact member or
 one permitted separator immediately before `endstream` yields B. Any other
 suffix gives a malformed Flate error.
 
-The [adapter](font_refinement_tests.blood) has **one state and 352 transitions**.
+The [adapter](font_refinement_tests.blood) has **one state and 372 transitions**.
 Each action builds a fresh index and table, calls the [provider](../../src/page_fonts.blood)
 twice and checks the first mapping after the second selection, both IDs or
 rejection without a second entry, and the second lookup or error. Reset and
 restore clear the observation. No table survives a transaction. Idle is
 model-only, with zero stutter and returning calls assumed. The proof excludes
-arbitrary dictionaries, composite segmentation, other compressed payloads, filter chains, bfrange repair, longer
+arbitrary dictionaries, composite segmentation, other compressed payloads, filter chains, arbitrary range lists, longer
 sequences and page traversal. [Concrete tests](../specification/page_fonts_tests.blood) cover
 a compressed stream and a shared page program separately.
 
@@ -1172,6 +1216,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter uses the first ID twice | Same transaction, code `41` | `select` / `conform.output` |
 | Font model ignores the outside separator | LF inside and LF outside in LF/CRLF mode, both maps fit | `font-flate-boundary` |
 | Font adapter drops the opt-in | LF inside and no gap in LF/CRLF mode, both maps fit | `select` / `conform.output` |
+| Model merges a padded space with an existing source | Opted-in simple font, `20` and `0020` | `font-source-width` |
+| Adapter keeps the range prefix | Opted-in simple font, range `0040`–`0041`, query `0041` | `select` / `conform.output` |
 | Repair a composite map | Opted-in Type 0, full two-byte codespace, source `41` | `font-source-width` |
 | Adapter forces repair | Strict simple font, full two-byte codespace, source `41` | `select` / `conform.output` |
 | Repeat replacement for each show | Ligature, two shows, capacity 2 | `once-per-scope` |
@@ -1192,9 +1238,15 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter loses the show after a mask | Width 9, two rows, four bytes, ordinary | `read-text` / `conform.output` |
 | Always use the standard font option | Bare Latin, strict, ordinary, byte 39, capacity 0 | `standard-policy` |
 | Ignore the standard font option | Bare Latin, enabled, ordinary, byte 39, capacity 0 | `read-text` / `conform.output` |
+| Strip a subset tag from only the base name | Mismatched names, ordinary extraction | `font-identity` |
+| Adapter rejects indirect names | Indirect base name, ordinary extraction | `read-text` / `conform.output` |
 | Enable descriptor compatibility unconditionally | Omitted type, strict, direct, byte 65 decimal, capacity 0 | `descriptor-policy` |
 | Adapter ignores descriptor compatibility | Omitted type, enabled, direct, byte 65 decimal, capacity 0 | `read-text` / `conform.output` |
 | Substitute ordinary space for visible space | Built-in, code 21 hex, capacity 1 | `program-slot` |
+| Read Z from a Type 1 comment | Commented, code 21 hex, capacity 1 | `program-slot` |
+| Guess a Dingbats name in another face | OtherFace, code 21 hex, capacity 1 | `dingbat-identity` |
+| Adapter drops the Dingbats slot | Dingbats, code 21 hex, capacity 1 | `read-text` / `conform.output` |
+| Adapter drops the commented program | Commented, code 21 hex, capacity 1 | `read-text` / `conform.output` |
 | Guess the scalar from a Type 3 name | Type 3, byte 66 decimal, ordinary, capacity 1 | `numeric-name` |
 | Adapter inherits a Type 3 base | Type 3, byte 39 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |

@@ -4,7 +4,8 @@ from ..corpus.generate import Document
 from .runner import COMPLETE, FATAL, HERE, ROOT, describe, worker
 
 
-def two_pages(operators, *, last_content="", wide=False, empty_blocks=False, descriptor=None, standard=False):
+def two_pages(operators, *, last_content="", wide=False, empty_blocks=False, descriptor=None, standard=False,
+              cmap_source=None, encoding="/WinAnsiEncoding"):
     pdf = Document(1)
     catalog, pages, first, last = [pdf.add() for _ in range(4)]
 
@@ -19,7 +20,8 @@ def two_pages(operators, *, last_content="", wide=False, empty_blocks=False, des
         cmap = stream(f"begincmap 1 begincodespacerange {space} endcodespacerange "
                       f"{before}3 beginbfchar <41><03B1> <20><0020> <42><03B2> endbfchar {after}endcmap")
         mapping = f" /ToUnicode {cmap}"
-    encoding = "/WinAnsiEncoding"
+    if cmap_source is not None:
+        mapping = f" /ToUnicode {stream(cmap_source)}"
     if descriptor is not None:
         encoding = f"<< /Differences [32 /space 65 /B /A] >> /FontDescriptor {pdf.add(descriptor)}"
     field = "" if standard else f" /Encoding {encoding}"
@@ -45,6 +47,17 @@ def counted_greeting(separator):
     return data[:452].replace(b"/Length 52", b"/Length 53") + separator + data[453:]
 
 
+def gap_page(*, high="FF", name="summationdisplay"):
+    # The declared fi wins over /X. Space uses the base. B needs a named override.
+    # Map the space explicitly in negative controls so B is the first miss
+    # even with the optional gap policy disabled.
+    pairs = "1 beginbfchar" if high == "FF" and name == "summationdisplay" else "2 beginbfchar <20><0020>"
+    cmap = (f"begincmap 1 begincodespacerange <00><{high}> endcodespacerange "
+            f"{pairs} <41><00660069> endbfchar endcmap")
+    encoding = f"<</BaseEncoding/WinAnsiEncoding/Differences[65/X/{name}]>>"
+    return two_pages("", cmap_source=cmap, encoding=encoding)
+
+
 def cases():
     for name in ("hello", "hello-flate", "mapped"):
         data = (ROOT / "fixtures/synthetic" / (name + ".pdf")).read_bytes()
@@ -53,6 +66,11 @@ def cases():
     yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
     yield "omitted-type", two_pages("", descriptor="<</FontName/Helvetica/Flags 4>>"), ["B A", ""], True
     yield "standard-latin", two_pages("BT /F 9 Tf <2760AE> Tj ET", standard=True), ["A ’‘ﬁB", ""], True
+    yield "named-gap", gap_page(), ["fi ∑", ""], True
+    padded = ("begincmap /CIDSystemInfo << /Registry (A) def /Ordering (UCS) def /Supplement 0 def >> def "
+              "1 begincodespacerange <0000><FFFF> endcodespacerange "
+              "3 beginbfchar <41><03B1> <42><03B2> <0020><0020> endbfchar endcmap")
+    yield "padded-space", two_pages("", cmap_source=padded), ["α β", ""], True
     yield "wide-simple", two_pages("", wide=True), ["α β", ""], True
     yield "empty-cmap-blocks", two_pages("", empty_blocks=True), ["α β", ""], True
     for name in ("hello-xref", "hello-objects", "hello-packed", "hello-compact"):
@@ -94,6 +112,13 @@ def controls(before, after, *, tagged):
         ("bad-flags", "<</FontName/Helvetica/Flags 36>>"),
     ):
         result = worker(after, two_pages("", descriptor=descriptor))
+        results.append(dict(name=name, head=result["status"], failed=result != oracle))
+    for name, data, reason in (
+        ("outside-gap", gap_page(high="41"), "outside_codespace"),
+        ("unknown-gap", gap_page(name="UnknownOverride"), "unmapped"),
+    ):
+        result = worker(after, data)
+        oracle = describe([{"status": "mapping", "reason": reason}, ""])
         results.append(dict(name=name, head=result["status"], failed=result != oracle))
     invalid = worker(after, b"not a PDF")
     results.append(dict(name="malformed", head=invalid["status"], failed=invalid["status"] != "open"))

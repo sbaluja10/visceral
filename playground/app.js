@@ -36,7 +36,7 @@ function describe(b) {
 
 const PAGE = 48;
 const inspectionCheckboxes = [$("allowCompactObjectZero"), $("allowWideSimpleCodespace"), $("allowMissingDescriptorType"),
-  $("allowStandardType1"), $("allowConfirmedWinAnsi")];
+  $("allowStandardType1"), $("allowConfirmedWinAnsi"), $("allowToUnicodeGaps")];
 const inspectionOptions = [...inspectionCheckboxes, $("flateEol")];
 function resetInspectionOptions() {
   for (const option of inspectionCheckboxes) option.checked = false;
@@ -651,7 +651,8 @@ function inspectPage() {
       allowWideSimpleCodespace: $("allowWideSimpleCodespace").checked,
       flateEol: $("flateEol").value, allowMissingDescriptorType: $("allowMissingDescriptorType").checked,
       allowStandardType1: $("allowStandardType1").checked,
-      allowConfirmedWinAnsi: $("allowConfirmedWinAnsi").checked });
+      allowConfirmedWinAnsi: $("allowConfirmedWinAnsi").checked,
+      allowToUnicodeGaps: $("allowToUnicodeGaps").checked });
   } catch {
     cancelPage();
     error("Couldn’t start the Blood page reader.");

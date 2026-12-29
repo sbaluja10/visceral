@@ -40,8 +40,8 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 17)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 17)
+        self.assertEqual(len(samples), 19)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 19)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
@@ -62,9 +62,21 @@ class TextGate(unittest.TestCase):
             with patch("tests.text_corpus.controls.worker",
                        side_effect=lambda cmd, data: self.blocked if cmd == "base" else result):
                 rows = controls("base", "head", tagged=True)
-                for name in ("wide-simple", "empty-cmap-blocks"):
+                for name in ("wide-simple", "empty-cmap-blocks", "padded-space"):
                     check = next(r for r in rows if r["name"] == name)
                     self.assertEqual(check["failed"], result != expected, name)
+
+    def test_named_gap_controls_require_the_exact_page_or_rejection(self):
+        expected = {
+            "named-gap": describe(["fi ∑", ""]),
+            "outside-gap": describe([{"status": "mapping", "reason": "outside_codespace"}, ""]),
+            "unknown-gap": describe([{"status": "mapping", "reason": "unmapped"}, ""]),
+        }
+        for result in (*expected.values(), self.blocked, describe(["X B", ""])):
+            with patch("tests.text_corpus.controls.worker", return_value=result):
+                rows = {row["name"]: row for row in controls("base", "head", tagged=True)}
+                for name, oracle in expected.items():
+                    self.assertEqual(rows[name]["failed"], result != oracle, name)
 
     def test_tagged_options_follow_base_capabilities_independently(self):
         with TemporaryDirectory() as tmp:
@@ -73,11 +85,12 @@ class TextGate(unittest.TestCase):
             (source / "src/instructions.blood").touch()
             (source / "src/page_text.blood").touch()
             fonts = source / "src/page_fonts.blood"
-            for wide, empty, holes, legacy, counted, descriptor, standard, confirmed in product((False, True), repeat=8):
+            for wide, empty, holes, legacy, counted, descriptor, standard, confirmed, gaps in product((False, True), repeat=9):
                 (source / "src/page_text.blood").write_text(
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard
-                    + "pub allow_confirmed_winansi: bool = false," * confirmed)
+                    + "pub allow_confirmed_winansi: bool = false," * confirmed
+                    + "pub allow_tounicode_gaps: bool = false," * gaps)
                 (source / "src/reader.blood").write_text("flate_eol: visceral.filters.FlateEol" * counted)
                 fonts.write_text("pub allow_wide_simple_codespace: bool = false,\n" * wide
                                  + "pub allow_bmp_identity_holes: bool = false,\n" * holes
@@ -86,7 +99,8 @@ class TextGate(unittest.TestCase):
                 options = base_options(source, True)
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
-                    legacy_info=False, counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False))
+                    legacy_info=False, counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False,
+                    tounicode_gaps=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
@@ -96,6 +110,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual("allow_standard_type1: true" in code, standard)
                 self.assertEqual("allow_missing_descriptor_type: true" in code, descriptor)
                 self.assertEqual("allow_confirmed_winansi: true" in code, confirmed)
+                self.assertEqual("allow_tounicode_gaps: true" in code, gaps)
                 self.assertIn("allow_compact_object_zero: true", code)
                 self.assertIn("extract_tagged(", code)
                 self.assertNotIn("allow_empty_cmap_blocks", adapter_source(source, tagged=True))
@@ -104,7 +119,8 @@ class TextGate(unittest.TestCase):
                                        ("BMP identity holes", holes), ("legacy CIDSystemInfo", legacy),
                                        ("counted Flate LF/CRLF/CR", counted), ("omitted descriptor Type", descriptor),
                                        ("standard Latin Type 1", standard),
-                                       ("Type1C-confirmed WinAnsi", confirmed)):
+                                       ("Type1C-confirmed WinAnsi", confirmed),
+                                       ("explicit encoding for ToUnicode gaps", gaps)):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
 

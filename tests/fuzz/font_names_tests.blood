@@ -1,0 +1,20 @@
+namespace visceral.font_names_tests
+
+test "font names compare decoded bytes including the subset tag" (seed: u64, mut t: std.Tape) {
+    let id = t.pick(100000)
+    let prefix = if t.pick(2) == 0 { "ABCDEF+" } else { "" }
+    let other = if t.pick(2) == 0 { prefix } else { "" }
+    let suffix = if t.pick(2) == 0 { id } else { id + 1 }
+    let direct = "/${prefix}Sample$id"
+    let target = "/${other}Sa#6Dple$suffix"
+    let file = if t.pick(2) == 0 { visceral.page_text_cases.font_names("6 0 R", direct, target) }
+               else { visceral.page_text_cases.font_names(direct, "6 0 R", target) }
+    let reader = visceral.reader.open(move file, .{})?
+    let page = if t.pick(2) == 0 { visceral.page_text.extract(reader, 0, .{})? }
+               else { visceral.page_text.extract_tagged(reader, 0, .{})? }
+    if prefix == other && suffix == id {
+        assert page.extraction is .Ok(out) && out.text.scalars == [8364] && out.codes == [128]
+    } else {
+        assert page.extraction is .Err(.Metadata(1))
+    }
+}

@@ -1,5 +1,23 @@
 namespace visceral.cff_tests
 
+test "Type1C BookMaster pointer requires a named override" {
+    let data = visceral.cff_cases.bookmaster()
+    let file = visceral.cff_cases.file(data, "/Encoding<</Differences[2/SM590000]>>", b"BT /F 9 Tf <02> Tj ET", "BookMaster", 6)
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 21
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("IBM forward arrow indicator", out.text.scalars, [0x25ba])
+        let .Differences(_, mask) = out.fonts[0].mapping else { assert false; return }
+        assert mask.contains(2) && out.codes == [2] && out.text.records.len() == 1
+        let r = out.text.records[0]
+        assert r.piece.source == .{ start: 11, end: 15 } && r.outcome == .Mapped
+        assert r.piece.item == .Code(.{ start: 0, end: 1 }) && r.scalars == .{ start: 0, end: 1 }
+    }
+}
+
 test "Type1C range maps standard and custom SIDs" {
     let reader = visceral.reader.open(visceral.cff_cases.file(visceral.cff_cases.program()), .{})?
     for tagged in [false, true] {
@@ -262,4 +280,50 @@ test "Type1C confirmation preserves WinAnsi duplicate code text" {
     let file = visceral.cff_cases.file(data, enc, b"BT /F 9 Tf <a0ad43> Tj ET", "Sample", 5)
     let .Ok(out) = confirmed(move file)? else { assert false; return }
     assert out.codes == [160, 173, 67] && out.text.scalars == [160u32, 173, 67]
+}
+
+test "Type1C BookMaster requires matching metadata and charset membership" {
+    let data = visceral.cff_cases.bookmaster()
+    let source = b"BT /F 9 Tf <02> Tj ET"
+    let enc = "/Encoding<</Differences[2/SM590000]>>"
+    for base in ["ABCDEF+BookMaster", "Bookmaster", "Other"] {
+        let out = extract(visceral.cff_cases.file(data, enc, source, base))?
+        assert out.text.records[0].outcome == .Unmapped
+    }
+    // Name INDEX, BaseFontName SID, glyph spelling, BaseFontName string,
+    // charset SID (select Z instead) and empty CharString respectively.
+    for i in [9u64, 25, 50, 51, 67, 72] {
+        let bad = data.clone()
+        if i == 67 { bad[66] = 0; bad[i] = 59 } else { bad[i] = bad[i] + 1 }
+        let out = extract(visceral.cff_cases.file(bad, enc, source, "BookMaster"))?
+        assert out.text.records[0].outcome == .Unmapped
+    }
+    let short = extract(visceral.cff_cases.file(data, enc, source, "BookMaster"), data.len() - 1)?
+    assert short.text.records[0].outcome == .Unmapped
+    let implicit = extract(visceral.cff_cases.file(data, "", source, "BookMaster"))?
+    assert implicit.fonts[0].mapping == .Missing
+    let win = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[2/SM590000]>>"
+    assert extract(visceral.cff_cases.file(data, win, source, "BookMaster"))?.text.scalars.is_empty()
+    let mixed = "/Encoding<</Differences[0/SM590000/Z/SM590000.alt 255/SM5900#300]>>"
+    let out = extract(visceral.cff_cases.file(data, mixed, b"BT /F 9 Tf <000102ff> Tj ET", "BookMaster"))?
+    assert out.text.scalars == [0x25bau32, 90, 0x25ba] && out.text.records[2].outcome == .Unmapped
+}
+
+test "Type1C BookMaster never fills a ToUnicode gap or extends its codespace" {
+    let encoded = r#"!<<6'!!**$$UScMCJA5YFCfIm!<E32p`'\XbR_i-cOl)e&c_t6!=9E<9f4pb0JG1IDf9Dc@<6O%EW?(>!!!%T!!30%!WroB~>"#
+    let cmap = "begincmap 1 begincodespacerange <02><03> endcodespacerange 1 beginbfchar <02><0058> endbfchar endcmap"
+    let text = "BT /F 9 Tf <020301> Tj ET"
+    let objects: Vec<str> = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 7 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${text.len()}>>\nstream\n$text\nendstream",
+        "<</Length ${encoded.len()}/Filter/ASCII85Decode/Subtype/Type1C>>\nstream\n$encoded\nendstream",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/BookMaster/FontDescriptor 8 0 R/ToUnicode 6 0 R/Encoding<</Differences[1/SM590000/SM590000/SM590000]>>>>",
+        "<</Type/FontDescriptor/FontName/BookMaster/Flags 6/FontFile3 5 0 R>>",
+    ]
+    let out = extract(visceral.page_text_cases.eight_objects(objects))?
+    assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [88u32]
+    assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .OutsideCodespace
 }

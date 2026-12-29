@@ -105,3 +105,40 @@ test "page fonts counted ToUnicode suffixes and checksum" (seed: u64, mut t: std
         assert page.extraction is .Ok(out) && out.text.scalars == [66]
     } else { assert page.extraction is .Err(.Font(_, .Filter(.Flate(.Malformed)))) }
 }
+
+test "page fonts padded sources preserve one-byte lookups" (seed: u64, mut t: std.Tape) {
+    let low = t.pick(256)
+    let high = low + t.pick(256 - low)
+    let ranges = t.pick(2) == 0
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap 1 begincodespacerange <0000><ffff> endcodespacerange ")
+    if ranges {
+        data.push_str("1 beginbfrange <00")
+        data.push_hex(low, 2, .Lower)
+        data.push_str("><00")
+        data.push_hex(high, 2, .Lower)
+        data.push_str("><0400> endbfrange")
+    } else {
+        data.push_str("2 beginbfchar <")
+        data.push_hex(low, 2, .Lower)
+        data.push_str("><0400> <0020><0020> endbfchar")
+    }
+    data.push_str(" endcmap")
+    let o = width_objects(data.to_str()?)
+    let fonts = Fonts.new(.{ allow_wide_simple_codespace: true, total_decoded: data.len() })
+    let result = try resolve(o.file, o.index, resource(1), "F", mut fonts)
+    if !ranges && low == 32 {
+        assert result == .Err(.CMap(.Overlap)) && fonts.info(1).is_none()
+        return
+    }
+    assert result == .Ok(1)
+    for n in [low, high, 32u64, t.pick(256)] {
+        let hit = visceral.extraction.FontMap.lookup(fonts, 1, [n.to_u8()])
+        if n == low || (ranges && low <= n && n <= high) {
+            assert hit is .Mapped(s) && s == [(1024 + n - low).to_u32()]
+        } else if !ranges && n == 32 {
+            assert hit is .Mapped(s) && s == [32]
+        } else { assert hit is .Unmapped }
+        assert visceral.extraction.FontMap.lookup(fonts, 1, [0u8, n.to_u8()]) is .OutsideCodespace
+    }
+}
