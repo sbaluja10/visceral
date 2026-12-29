@@ -31,9 +31,9 @@ pub trait FontMap {
 @derive(Copy, Eq, Show)
 pub enum Outcome { MissingMap, OutsideCodespace, Unmapped, Mapped, Adjustment, EmptyString, Covered }
 
-/// Secondary PDF encoding that supplied a scalar after a ToUnicode miss.
+/// Secondary PDF encoding or embedded Type 1 program that supplied a scalar after a ToUnicode miss.
 @derive(Copy, Eq, Show)
-pub enum GapSource { WinAnsi, MacRoman, Differences }
+pub enum GapSource { WinAnsi, MacRoman, Differences, Type1Program }
 
 @derive(Eq, Show)
 pub struct Record {
@@ -77,6 +77,13 @@ priv fn append(mapping: Mapping, mut scalars: Vec<u32>, limit: u64, at: u64) -> 
 /// without inferring whitespace or reading order. Errors discard the batch
 /// and identify the zero-based piece. The caller bounds provider work.
 pub fn extract<M: FontMap>(bytes: [u8], pieces: [Piece], fonts: M, limit: Limits) -> Text fails { Error } {
+    extract_with(bytes, pieces, limit, { id, code => FontMap.lookup(fonts, id, code) })?
+}
+
+// The page reader can resolve deferred evidence during this same pass.
+// Both providers share validation, scalar accounting and record assembly.
+priv fn extract_with(bytes: [u8], pieces: [Piece], limit: Limits, lookup: (u64, [u8]) -> Mapping)
+        -> Text fails { Error } {
     if pieces.len() > limit.pieces { fail Error { at: limit.pieces, reason: .PieceLimit } }
     let scalars: Vec<u32> = []
     let records: Vec<Record> = []
@@ -95,7 +102,7 @@ pub fn extract<M: FontMap>(bytes: [u8], pieces: [Piece], fonts: M, limit: Limits
                 if span.end > bytes.len() || span.start >= span.end || span.end - span.start > 4 {
                     fail Error { at, reason: .InvalidCode }
                 }
-                let mapping = FontMap.lookup(fonts, piece.font, bytes[span.start..span.end])
+                let mapping = lookup(piece.font, bytes[span.start..span.end])
                 if mapping is .Recovered(_, source) { gap_source = .Some(source) }
                 append(mapping, mut scalars, limit.scalars, at)?
             },
@@ -103,4 +110,16 @@ pub fn extract<M: FontMap>(bytes: [u8], pieces: [Piece], fonts: M, limit: Limits
         records.push(.{ piece, outcome, gap_source, scalars: .{ start, end: scalars.len() } })
     }
     Text { scalars, records }
+}
+
+namespace visceral.page_text
+
+priv fn mapped(reader: visceral.reader.Reader, run: visceral.runs.Runs, mut maps: Maps, first: u64, end: u64, cap: u64)
+        -> visceral.extraction.Text fails { Error } {
+    let result = try visceral.extraction.extract_with(run.bytes, run.pieces[first..end],
+        .{ pieces: end - first, scalars: cap }, { id, code => lookup(reader, mut maps, id, code) })
+    match move result {
+        .Err(e) => fail .Extraction(.{ at: first + e.at, reason: e.reason }),
+        .Ok(value) => move value,
+    }
 }

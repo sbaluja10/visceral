@@ -45,6 +45,7 @@ def bmp_identity():
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "embedded-program-gap": ("9.10.2", b"BT /F 9 Tf <41424243> Tj ET"),
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
     "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
     "adobe-gb1": ("9.10.2", b"BT /F 9 Tf <0F06041A> Tj ET"),
@@ -752,6 +753,32 @@ class ReferenceTests(unittest.TestCase):
             font = read_object(BytesIO(source), SimpleNamespace(strict=True))
             encoding = _cmap._parse_encoding(font)
             self.assertEqual("".join(encoding[code] for code in codes), expected)
+
+    def test_embedded_program_gap_sources(self):
+        from fontTools.agl import toUnicode
+        from fontTools.cffLib import CFFFontSet
+
+        ops = instructions(REQUIRED_CASES["embedded-program-gap"][1])
+        codes = bytes.fromhex(ops[2][1][0]["bytes"])
+        self.assertEqual(codes, b"ABBC")
+        primary = DecodedStreamObject()
+        primary.set_data(b"begincmap\n1 begincodespacerange\n<41> <42>\nendcodespacerange\n"
+                         b"1 beginbfchar\n<41> <00660069>\nendbfchar\nendcmap")
+        mapping, _ = _cmap._parse_to_unicode(DictionaryObject({NameObject("/ToUnicode"): primary}))
+        self.assertEqual(mapping, {"A": "fi"})
+        # Decode the synthetic payload using independent readers. Program
+        # Z conflicts with the hit and C is assigned but outside the range.
+        fixture = (ROOT / "fixtures/synthetic/program_gaps.blood").read_bytes()
+        encoded, = re.findall(rb'r#"(.*?)"#', fixture)
+        data = base64.a85decode(encoded, adobe=True)
+        self.assertEqual(len(data), 66)
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(data), None)
+        self.assertEqual([toUnicode(fonts[0].Encoding[i]) for i in codes], ["Z", "ε", "ε", "C"])
+        clear = (b"/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 65 /Z put\ndup 66 /epsilon put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n")
+        names, _ = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual([names[chr(i)] for i in codes[:3]], ["Z", "ε", "ε"])
 
     def test_simple_map_gap_sources(self):
         # Check each source independently. The codespace gate and priority

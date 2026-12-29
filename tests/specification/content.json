@@ -1,5 +1,11 @@
 [
   {
+    "id": "embedded-program-gap",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <41424243> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424243"}]], ["ET", []]]
+  },
+  {
     "id": "simple-map-gap",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <41424344> Tj ET",

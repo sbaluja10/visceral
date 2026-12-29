@@ -145,6 +145,46 @@ priv fn read_cid(kind: CidCase, allow: bool, cap: u64) -> Option<PageAnswer> {
     .None
 }
 
+priv fn read_program_pair(compact: bool, tagged: bool, enabled: bool, spare: bool, code: u8) -> Option<PageAnswer> {
+    let letter = match code { 65 => "A", 66 => "B", _ => "C" }
+    let content = "BT /F 9 Tf ($letter) Tj /G 9 Tf (B) Tj ET"
+    let file = visceral.program_gap_cases.file(content, compact)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
+    let program = if compact { 66u64 } else { visceral.type1_cases.header().len() + 4 }
+    let budget = 2 * visceral.program_gap_cases.cmap().len() + (if spare { program } else { 0 })
+    let limits = visceral.page_text.Limits { allow_tounicode_gaps: enabled, fonts: .{ total_decoded: budget } }
+    let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, limits) }
+                 else { try visceral.page_text.extract(reader, 0, limits) }
+    let .Ok(page) = result else { return .None }
+    if page.decoded.bytes != std.bytes.of_str(content) { return .None }
+    let .Ok(out) = page.extraction else { return .None }
+    if out.fonts.len() != 2 || out.text.records.len() != 2 || out.codes != [code, 66] { return .None }
+    let first = ProgramResult.Gap
+    let second = false
+    let offset = 0u64
+    for i in 0u64..2 {
+        let r = out.text.records[i]
+        let start = 11 + 15 * i
+        if out.fonts[i].mapping != .ToUnicode || r.piece.font != i + 1 || r.piece.page != 0 ||
+           r.piece.source != .{ start, end: start + 3 } || r.piece.item != .Code(.{ start: i, end: i + 1 }) ||
+           r.scalars.start != offset || r.scalars.end > out.text.scalars.len() || r.scalars.end < offset { return .None }
+        let block = out.text.scalars[offset..r.scalars.end]
+        let answer: ProgramResult = match r.outcome {
+            .Mapped if r.gap_source == .Some(.Type1Program) && block.len() == 1 && block[0] == 949 => .Recovered,
+            .Mapped if r.gap_source.is_none() && block.len() == 2 && block[0] == 102 && block[1] == 105 => .Declared,
+            .Unmapped if r.gap_source.is_none() && block.is_empty() => .Gap,
+            .OutsideCodespace if r.gap_source.is_none() && block.is_empty() => .Outside,
+            _ => return .None,
+        }
+        if i == 0 { first = answer }
+        else if answer == .Recovered { second = true }
+        else if answer != .Gap { return .None }
+        offset = r.scalars.end
+    }
+    if offset != out.text.scalars.len() { return .None }
+    .Some(.ProgramPair(first, second))
+}
+
 priv fn read_standard(kind: StandardCase, allow: bool, tagged: bool, code: u8, cap: u64) -> Option<PageAnswer> {
     let name = match kind {
         .IndirectNull | .Descriptor => "Helvetica",
@@ -684,6 +724,7 @@ pub struct PageTextReader {
     pub reject_indirect_name: bool = false,
     pub ignore_descriptor_option: bool = false,
     pub ignore_gaps: bool = false,
+    pub ignore_program_gap: bool = false,
     pub drop_pointer: bool = false,
     pub drop_confirmed: bool = false,
     pub lose_custom: bool = false,
@@ -708,6 +749,10 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
     fn reset(mut sut: Self) { sut.output = .None }
     fn observe(_sut: Self) -> Ready { .{} }
     fn apply(mut sut: Self, action: ReadText) fails { verify.Refused } {
+        if action is .ProgramGap(compact, tagged, enabled, spare, code) {
+            sut.output = read_program_pair(compact, tagged, enabled && !sut.ignore_program_gap, spare, code)
+            return
+        }
         if action is .Mask(width, size, tagged) {
             sut.output = read_mask(width, size, tagged)
             if sut.omit_tail && sut.output == .Some(.Single(65)) { sut.output = .Some(.Suppressed) }
@@ -811,6 +856,9 @@ impl verify.Snapshot<Ready> for PageTextReader {
 }
 
 priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> bool {
+    if action is .ProgramGap(_, _, enabled, spare, code) {
+        return sut.output == .Some(program_pair(enabled, spare, code, false))
+    }
     if action is .Mask(width, size, _) { return sut.output == .Some(mask_answer(width, size, false)) }
     if action is .Cid(kind, allow, cap) { return sut.output == .Some(cid_answer(kind, allow, cap)) }
     if action is .Standard(kind, allow, _, code, cap) {
@@ -851,7 +899,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1543
+            assert states == 1 && edges == 1591
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -1078,6 +1126,15 @@ test "refinement page text" {
         if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("cff-string")
             assert steps == [ReadText.Cff(.Range, 66, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let disabled = PageTextReader { ignore_program_gap: true }
+        let missed_program = spec.try_refine_out(graph.space, mut disabled, .{ name: "ignore-program-gap" },
+                                                  { state: Ready => state }, matches_page_text)
+        witness("ignore-program-gap", missed_program)
+        verify.breaks("ignore-program-gap", missed_program, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if missed_program is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-program-gap")
+            assert steps == [ReadText.ProgramGap(false, false, true, true, 65)] && stutters.len() == 0
         } else { assert false }
         let gaps = PageTextReader { ignore_gaps: true }
         let missed = spec.try_refine_out(graph.space, mut gaps, .{ name: "ignore-gaps" },

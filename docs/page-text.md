@@ -170,7 +170,7 @@ remain errors. Unavailable optional program data leaves the map missing.
 ## ToUnicode gaps
 
 Set `visceral.page_text.Limits.allow_tounicode_gaps` to `true` for either page
-reader to try an explicit PDF encoding after `Unmapped`. This interprets
+reader to try explicit encoding evidence after `Unmapped`. This interprets
 §9.10.2's priority order per character code. Every declared match keeps its
 entire sequence. The option cannot repair a map, widen a range or change
 `OutsideCodespace`. The independent codespace option can establish a
@@ -184,11 +184,26 @@ shadows that base. The [exact glyph assignments](#type-1-differences)
 include Adobe production names and independently documented TeX and CMEX
 names. This local compatibility policy extends beyond the Latin and Symbol
 name sets in §9.10.2. Suffixed names are ineligible on this path.
-No implicit StandardEncoding or font program supplies a gap. Invalid or
-unavailable secondary evidence leaves the original miss intact.
+
+The reader can use [embedded program assignments](#embedded-type-1-programs)
+only when the font has a direct `/Subtype /Type1` and its PDF `Encoding`
+is absent or null. This opt-in policy draws on §§9.6.6.2 and 9.9. It accepts
+explicit Type 1 array slots and custom Type1C encoding slots with exact
+glyph names. No implicit StandardEncoding applies. A malformed encoding,
+an unsupported base or a Differences dictionary blocks this program path,
+including untouched slots. Invalid or unavailable evidence preserves
+the original miss.
+
+After all mandatory font selections, the first uncovered in-range miss
+reopens the same font dictionary under the original object limits. The
+reader checks its terminal owner and source offset and charges the existing
+shared font byte budget. It caches success or failure once per resolved
+font. Hits, outside codes and ActualText-covered bytes never trigger a read.
+See the [two-program example](specification.md#embedded-program-gaps).
 
 The font keeps `Mapping.ToUnicode`. A recovered code has outcome `Mapped`
-and `record.gap_source` identifies `WinAnsi`, `MacRoman` or `Differences`.
+and `record.gap_source` identifies `WinAnsi`, `MacRoman`, `Differences` or
+`Type1Program` (including Type1C).
 Other records keep `None`. The code and source spans, scalar limit,
 ActualText coverage and reversal rules apply as usual.
 See the [mixed-source example](specification.md#simple-font-tounicode-gaps).
@@ -261,9 +276,10 @@ dictionary and resolves the same two glyphs.
 ISO 32000-1 §§9.6.6.2 and 9.9 allow a Type 1 font to define its own code
 assignments. Recovering Unicode from these glyph names is a local extraction
 policy beyond the standard conversion conditions in §9.10.2. Both page
-readers use the program when
-`ToUnicode` and `Encoding` are absent or null. A Differences array can also
-use [Type1C evidence](#type1c) for untouched slots.
+readers use the program when `ToUnicode` and `Encoding` are absent or null.
+With a declared map and no PDF encoding, the [gap option](#tounicode-gaps)
+can use an explicit slot for an in-range miss. Without a map, a Differences
+array can also use [Type1C evidence](#type1c) for untouched slots.
 
 The PDF font and its direct or indirect descriptor must agree on the name.
 Exactly one of Symbolic and Nonsymbolic must be set. A descriptor may declare only one
@@ -352,7 +368,7 @@ requires the same code in the CFF encoding to resolve to the WinAnsi glyph
 scalar. Only then does it emit the PDF WinAnsi text value, including the
 duplicate-space and hyphen rules. A conflict or missing slot stays
 `MissingMap`. This corroboration is a local extraction policy. A trusted
-explicit base or ToUnicode needs no program lookup. The `Type1C` and
+explicit base or ToUnicode hit needs no program lookup. The `Type1C` and
 `ConfirmedWinAnsi` base masks mark inherited slots separately from the
 Differences mask. Overrides always win, including unknown names.
 

@@ -157,20 +157,20 @@ priv fn cff_charset(data: [u8], mut at: u64, glyphs: u64, strings: [u64]) -> Vec
     move sids
 }
 
-priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, sid: u64) fails { CffError } {
+priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, sid: u64, exact: bool) fails { CffError } {
     if slots.overrides.contains(code.to_u8()) { fail .Invalid }
-    if sid < 391 { assign_glyph(mut slots, code, cff_standard_string(sid)) }
-    else { assign_glyph(mut slots, code, data[strings[sid - 391]..strings[sid - 390]]) }
+    if sid < 391 { assign_glyph(mut slots, code, cff_standard_string(sid), .{ exact }) }
+    else { assign_glyph(mut slots, code, data[strings[sid - 391]..strings[sid - 390]], .{ exact }) }
 }
 
 // Custom encodings enumerate GIDs from one. Predefined encodings and
 // supplements use SIDs directly, but may only select an existing glyph.
-priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64]) -> Changes fails { CffError } {
+priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64], exact: bool) -> Changes fails { CffError } {
     let slots = Changes { base: .Unresolved }
     if at == 0 {
         for gid in 1u64..sids.len() {
             let sid = sids[gid]
-            if sid <= 149 { cff_assign(data, strings, mut slots, cff_standard_code(sid), sid)? }
+            if sid <= 149 { cff_assign(data, strings, mut slots, cff_standard_code(sid), sid, exact)? }
         }
         return move slots
     }
@@ -184,7 +184,7 @@ priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64]) -> Ch
         let count = 1 + cff_uint(data, mut at, format % 128)?
         if first + count > 256 || gid + count > sids.len() { fail .Invalid }
         for code in first..first + count {
-            cff_assign(data, strings, mut slots, code, sids[gid])?
+            cff_assign(data, strings, mut slots, code, sids[gid], exact)?
             gid = gid + 1
         }
     }
@@ -194,13 +194,13 @@ priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64]) -> Ch
             let code = cff_uint(data, mut at)?
             let sid = cff_uint(data, mut at, 2)?
             for encoded in sids[1..gid] { if encoded == sid { break } } else { fail .Invalid }
-            cff_assign(data, strings, mut slots, code, sid)?
+            cff_assign(data, strings, mut slots, code, sid, exact)?
         }
     }
     move slots
 }
 
-priv fn cff_slots(data: [u8], base: [u8]) -> Program fails { CffError } {
+priv fn cff_slots(data: [u8], base: [u8], gap: bool) -> Program fails { CffError } {
     if data.len() < 4 || data[0] != 1 || data[1] != 0 || data[2] < 4 || data[3] < 1 || data[3] > 4 { fail .Invalid }
     let at = data[2].to_u64()
     let names = cff_index(data, mut at, 1)?
@@ -208,6 +208,9 @@ priv fn cff_slots(data: [u8], base: [u8]) -> Program fails { CffError } {
     let dict = cff_index(data, mut at, 1)?
     if dict.len() != 2 { fail .Invalid }
     let top = cff_top(data[dict[0]..dict[1]])?
+    // A gap needs an explicit code assignment, never the predefined
+    // StandardEncoding inferred from an omitted or zero Encoding offset.
+    if gap && top.encoding == 0 { fail .Invalid }
     let strings = cff_index(data, mut at)?
     let _subrs = cff_index(data, mut at)?
     // The four sequential INDEXes and all referenced tables must be disjoint.
@@ -219,7 +222,7 @@ priv fn cff_slots(data: [u8], base: [u8]) -> Program fails { CffError } {
     let charset_end = top.charset
     let encoding_end = top.encoding
     let sids = cff_charset(data, mut charset_end, offsets.len() - 1, strings)?
-    let slots = cff_encoding(data, mut encoding_end, sids, strings)?
+    let slots = cff_encoding(data, mut encoding_end, sids, strings, gap)?
     let starts = [top.outlines, top.charset, top.encoding, top.private_start]
     let ends = [end, charset_end, encoding_end, top.private_start + top.private_size]
     for i in 0u64..4 {

@@ -210,17 +210,9 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
     }
 }
 
-priv fn mapped(run: visceral.runs.Runs, maps: Maps, first: u64, end: u64, cap: u64)
-        -> visceral.extraction.Text fails { Error } {
-    match try visceral.extraction.extract(run.bytes, run.pieces[first..end], maps, .{ pieces: end - first, scalars: cap }) {
-        .Err(e) => fail .Extraction(.{ at: first + e.at, reason: e.reason }),
-        .Ok(value) => move value,
-    }
-}
-
 // Runs and scopes are both in execution order. Map only the gaps so the
 // scalar budget counts emitted text, never replaced glyphs.
-priv fn substitute(run: visceral.runs.Runs, maps: Maps, marks: Membership, cap: u64, mut replacements: Vec<Replacement>)
+priv fn substitute(reader: visceral.reader.Reader, run: visceral.runs.Runs, mut maps: Maps, marks: Membership, cap: u64, mut replacements: Vec<Replacement>)
         -> visceral.extraction.Text fails { Error } {
     let scopes = marks.scopes.view_of()
     let text = visceral.extraction.Text { scalars: [], records: [] }
@@ -232,7 +224,7 @@ priv fn substitute(run: visceral.runs.Runs, maps: Maps, marks: Membership, cap: 
         }
         if i > first {
             let base = text.scalars.len()
-            let gap = mapped(run, maps, first, i, cap - base)?
+            let gap = mapped(reader, run, mut maps, first, i, cap - base)?
             for u in gap.scalars { text.scalars.push(u) }
             for record in move gap.records {
                 record.scalars = .{ start: base + record.scalars.start, end: base + record.scalars.end }

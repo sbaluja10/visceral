@@ -135,6 +135,7 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
             .Mapped if record.gap_source == .Some(.WinAnsi) => 19,
             .Mapped if record.gap_source == .Some(.MacRoman) => 20,
             .Mapped if record.gap_source == .Some(.Differences) => 21,
+            .Mapped if record.gap_source == .Some(.Type1Program) => 27,
             .Mapped if out.fonts[record.piece.font - 1].info.repaired_codespace => 14,
             .Mapped => mapped_source(out.fonts[record.piece.font - 1], record.piece.item, out.codes),
             .MissingMap => 3, .OutsideCodespace => 4, .Unmapped => 5,

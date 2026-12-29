@@ -41,9 +41,13 @@ pub enum Compact { Range, Overrides, Win, Duplicate, StrictWin, ExplicitWin, Boo
 pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum ProgramResult { Declared, Recovered, Gap, Outside }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
     Dot(DotCase, bool, bool, u64),
     Cid(CidCase, bool, u64),
+    ProgramGap(bool, bool, bool, bool, u8),
     Standard(StandardCase, bool, bool, u8, u64),
     FontNames(NameSource, bool),
     Descriptor(DescriptorCase, bool, bool, u8, u64),
@@ -55,6 +59,7 @@ pub enum ReadText {
 
 @derive(Copy, Eq, Hash, Show)
 pub enum PageAnswer {
+    ProgramPair(ProgramResult, bool),
     Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed, Order(u8, u8, u8), Members(bool, bool), Reverses(bool),
 }
 
@@ -63,6 +68,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 
 @derive(Copy)
 pub struct PageTextModel {
+    pub eager_program: bool = false,
     pub overwrite_hit: bool = false,
     pub trust_dot_name: bool = false,
     pub cid_as_unicode: bool = false,
@@ -179,6 +185,15 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
+    for compact in [false, true] {
+        for tagged in [false, true] {
+            for enabled in [false, true] {
+                for spare in [false, true] {
+                    for code in [65u8, 66, 67] { out.push(.ProgramGap(compact, tagged, enabled, spare, code)) }
+                }
+            }
+        }
+    }
     for kind in [RomanCase.Named, .Indirect, .Dictionary, .Program, .Symbolic, .Unicode] {
         for code in [0x80u8, 0xad, 0xca, 0xdb] {
             for tagged in [false, true] {
@@ -211,6 +226,18 @@ priv fn cid_answer(kind: CidCase, allow: bool, cap: u64) -> PageAnswer {
         .Unicode => .Single(88),
         _ => .Pair,
     }
+}
+
+// §§9.6.6.2, 9.9, 9.10.2–3 and local shared byte policy. Both maps
+// fit. At most one program can fit. The second font always shows B.
+priv fn program_pair(enabled: bool, spare: bool, code: u8, eager: bool) -> PageAnswer {
+    let available = enabled && spare
+    let first: ProgramResult = match code {
+        65 => .Declared, 67 => .Outside,
+        _ => if available { .Recovered } else { .Gap },
+    }
+    if first == .Recovered || eager { available = false }
+    .ProgramPair(first, available)
 }
 
 // §§8.4.5, 9.3.1. A state can preserve a selection but never establish
@@ -403,6 +430,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             if m.cid_as_unicode && kind == .GB && allow && cap > 0 { return .Some(.Done(a, .Single(1050))) }
             return .Some(.Done(a, answer))
         }
+        if a is .ProgramGap(_, _, enabled, spare, code) {
+            return .Some(.Done(a, program_pair(enabled, spare, code, m.eager_program)))
+        }
         if a is .Cff(kind, code, _, cap) {
             if m.global_pointer && kind == .Foreign && code == 65 && cap == 1 {
                 return .Some(.Done(a, .Single(9658)))
@@ -507,6 +537,15 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ => .Rejected,
             }
             obligation(answer == expected, "cid-collection", mut broken)
+        }
+        if s is .Done(.ProgramGap(_, _, enabled, spare, code), answer) {
+            let expected: PageAnswer = match code {
+                65 => .ProgramPair(.Declared, enabled && spare),
+                67 => .ProgramPair(.Outside, enabled && spare),
+                _ if enabled && spare => .ProgramPair(.Recovered, false),
+                _ => .ProgramPair(.Gap, false),
+            }
+            obligation(answer == expected, "first-program-miss", mut broken)
         }
         if s is .Done(.Mask(width, size, _), answer) {
             let exact = match width { 9 | 16 => size == 4, _ => size == 6 }
@@ -1102,6 +1141,20 @@ test "model page text rejects CID as Unicode" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("cid-as-unicode")
             assert steps == [ReadText.Cid(.GB, true, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text reserves the only program for a real miss" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { eager_program: true })
+        let bad = spec.try_explore(name: "eager-program", deadlock: true, max_states: .Some(50000))
+        witness("eager-program", bad.verdict)
+        verify.breaks("eager-program", bad.verdict, op: .Some("first-program-miss"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("eager-program")
+            assert steps == [ReadText.ProgramGap(false, false, true, true, 65)]
         } else { assert false }
     }
 }

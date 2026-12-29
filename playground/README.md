@@ -293,10 +293,14 @@ links and contribute to the omitted-code count.
 
 **Use explicit encoding for ToUnicode gaps** enables the
 [per-code option](../docs/page-text.md#tounicode-gaps). Inspect the page
-again to see links for WinAnsi, MacRoman or Type 1 Differences labelled
+again to see links for WinAnsi, MacRoman, Type 1 Differences or an embedded
+Type 1 program labelled
 **ToUnicode gap**. In the [mixed example](../docs/specification.md#simple-font-tounicode-gaps),
 the links select decoded bytes [11,21) and identify separate scalar ranges
 for the declared sequence, the override, the base and the outside code.
+The [program example](../docs/specification.md#embedded-program-gaps)
+shows `fiεε`. Its **Type 1 program** link covers scalars [2,4) and
+selects byte 11, the start of the original string.
 
 **Recognise the PSTricks Type 3 bullet** enables the
 [PSTricks alias](../docs/page-text.md#pstricks-bullet). A matching

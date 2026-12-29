@@ -83,6 +83,12 @@ remain independent.
 
 ## Workloads
 
+[`bench_embedded_program_gap` and `bench_embedded_program_hits`](features/program_gaps.blood)
+read 27 decoded content bytes from an open reader in tagged mode. Both
+enable gap recovery. The first checks a declared pair, two uses of one
+embedded Type1C slot and an outside code. The second checks four declared
+pairs without a program lookup. The document harness stops before text.
+
 [`bench_type1_dingbats`](features/dingbats.blood) opens the synthetic PDF,
 reads the embedded Type 1 array and checks four named symbols in tagged
 text. It counts the whole file once. Document operations stop before text.

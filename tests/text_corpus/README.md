@@ -104,7 +104,7 @@ also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide
 [wrapper capacities through 256](../../docs/specification.md#cmap-wrapper-capacity),
 [font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
 [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
-[explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
+[explicit PDF or embedded Type 1 encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
 [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
 [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),

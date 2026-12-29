@@ -14,7 +14,7 @@ pub struct Limits {
     pub allow_standard_type1: bool = false,
     /// Require matching Type1C slots for explicit WinAnsi on symbolic Type 1 fonts.
     pub allow_confirmed_winansi: bool = false,
-    /// Use explicit simple-font encoding evidence on an in-space ToUnicode miss.
+    /// Use explicit simple-font PDF or embedded program assignments on an in-space ToUnicode miss.
     pub allow_tounicode_gaps: bool = false,
     /// Accept the documented PSTricks Type 3 Bullet alias with matching glyph metrics.
     pub allow_pstricks_bullet: bool = false,
@@ -78,9 +78,15 @@ pub struct Page {
 
 priv enum Fallback { None, Adobe(CidMap), WinAnsi(visceral.winansi.Font), Type1Program(Changes), Slots(Changes), MacRoman, Standard }
 
+// Keep only the selected node and operator indices. The owner can be a
+// compressed member or a Form stream containing an inline font dictionary.
+@derive(Copy)
+priv struct DeferredProgram { root: u64, at: u64 }
+
 priv struct Binding {
     encoding: Fallback,
     secondary: bool = false,
+    pending: Option<DeferredProgram> = .None,
 }
 
 priv struct Maps {
@@ -98,6 +104,7 @@ priv struct Maps {
 // assignments. A failed lookup preserves the original in-space miss.
 priv fn recover(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Mapping {
     let source: visceral.extraction.GapSource = match bound {
+        .Type1Program(_) => .Type1Program,
         .WinAnsi(_) => .WinAnsi,
         .MacRoman => .MacRoman,
         .Slots(changes) => {
@@ -112,15 +119,19 @@ priv fn recover(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Map
     .Recovered(move values, source)
 }
 
-impl visceral.extraction.FontMap for Maps {
-    fn lookup(maps: Self, id: u64, code: [u8]) -> visceral.extraction.Mapping {
-        if id == 0 { return .MissingMap }
-        let .Some(binding) = maps.bindings.get_view(id - 1) else { return .MissingMap }
-        if !binding.secondary { return lookup_encoding(binding.encoding, id, code) }
-        let primary = visceral.extraction.FontMap.lookup(maps.embedded, id, code)
-        if !(primary is .Unmapped) || code.len() != 1 { return move primary }
-        recover(binding.encoding, id, code)
+// All mandatory selections have finished. Only a real, uncovered miss
+// can spend remaining program bytes. Cache failures as well as successes.
+priv fn lookup(reader: visceral.reader.Reader, mut maps: Maps, id: u64, code: [u8]) -> visceral.extraction.Mapping {
+    if id == 0 || id > maps.bindings.len() { return .MissingMap }
+    let index = id - 1
+    if !maps.bindings[index].secondary { return lookup_encoding(maps.bindings[index].encoding, id, code) }
+    let primary = visceral.extraction.FontMap.lookup(maps.embedded, id, code)
+    if !(primary is .Unmapped) || code.len() != 1 { return move primary }
+    if maps.bindings[index].pending is .Some(request) {
+        maps.bindings[index].pending = .None
+        maps.bindings[index].encoding = deferred_program(reader, id, request, mut maps.embedded)
     }
+    recover(maps.bindings[index].encoding, id, code)
 }
 
 priv fn lookup_encoding(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Mapping {
@@ -334,14 +345,21 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
     }
     if info.to_unicode.is_some() {
         let secondary: Fallback = .None
+        let pending: Option<DeferredProgram> = .None
         if maps.allow_tounicode_gaps && !info.composite && !info.type3 {
             // Invalid optional metadata must never reject a declared hit.
             if (try fallback(reader, tree, root, limits, id, at, false, maps, true)) is .Ok(value) {
+                // Only absence (including resolved null) can reach the
+                // program. An invalid or unsupported PDF encoding cannot.
+                if value is .None && entry(tree, root, "FontDescriptor").is_some() &&
+                   (try field(tree, root, "Subtype", at)) is .Ok(kind) && kind == b"Type1" {
+                    pending = .Some(.{ root, at })
+                }
                 secondary = move value
             }
         }
         fonts.push(.{ info, mapping: .ToUnicode, encoding })
-        maps.bindings.push(.{ encoding: move secondary, secondary: true })
+        maps.bindings.push(.{ encoding: move secondary, secondary: true, pending })
         return
     }
     if maps.allow_pstricks_bullet && info.type3 && bound is .Slots(d) && d.dot_candidate {
@@ -564,8 +582,8 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         catch { e => fail .Runs(e) }
     }
     let replacements: Vec<Replacement> = []
-    let text = if marks.scopes.is_empty() { mapped(run, table.maps, 0, run.pieces.len(), limits.scalars)? }
-               else { substitute(run, table.maps, marks, limits.scalars, mut replacements)? }
+    let text = if marks.scopes.is_empty() { mapped(reader, run, mut table.maps, 0, run.pieces.len(), limits.scalars)? }
+               else { substitute(reader, run, mut table.maps, marks, limits.scalars, mut replacements)? }
     if !marks.include_clip.is_empty() { order_strings(mut text, marks) }
     Output { codes: move run.bytes, text, fonts: move table.fonts, replacements,
              property_sources: move marks.properties.origins }

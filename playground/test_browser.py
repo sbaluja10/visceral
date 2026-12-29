@@ -1776,6 +1776,37 @@ class PlaygroundTests(unittest.TestCase):
         expect(option).not_to_be_checked()
         expect(self.get("#pageTextValue")).to_have_text("fi")
 
+    def test_tounicode_gap_uses_embedded_program_only_after_a_miss(self):
+        self.page.click('[data-view="explore"]')
+        cmap = (b"begincmap 1 begincodespacerange <41><42> endcodespacerange "
+                b"1 beginbfchar <41><00660069> endbfchar endcmap")
+        objects = identity_objects(b"BT /F 9 Tf <41424243> Tj ET", cmap)
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Sample/ToUnicode 6 0 R/FontDescriptor"
+                      b"<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile3 7 0 R>>>>")
+        data = bytes.fromhex(
+            "01000401 0001010107 53616d706c65 000101010a ba0fb610c1118bcd12 "
+            "0001010108 657073696c6f6e 0000 01014102 00003b01870024 "
+            "0004010102030405 0e0e0e0e"
+        )
+        objects.append(payload(zlib.compress(data), b"/Subtype/Type1C/Filter/FlateDecode"))
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowToUnicodeGaps")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fiεε")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "ToUnicode · Decoded [11, 21) → scalars [0, 2)",
+            "ToUnicode gap · Type 1 program · Decoded [11, 21) → scalars [2, 4)",
+            "Outside codespace · Decoded [11, 21) → scalars [4, 4)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_wide_simple_codespace_is_scoped_and_preserves_byte_links(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')

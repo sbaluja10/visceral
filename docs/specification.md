@@ -48,6 +48,7 @@
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 9.6.6, 9.10.2, D.2 [WinAnsi](winansi.md) | [Price, map priority and unsupported fonts](../tests/specification/winansi_tests.blood) | [One byte](../tests/verification/winansi_model_tests.blood) | [All 256 codes](../tests/verification/README.md#winansi-refinement) |
+| 9.6.6.2, 9.9, 9.10.2–3 [Embedded program gaps](#embedded-program-gaps) | [Type 1 and Type1C slots, source links and byte charges](../tests/specification/program_gap_tests.blood) | [Two fonts sharing a budget](../tests/verification/page_text_model_tests.blood) | [48 calls and two deliberate faults](../tests/verification/README.md#page-text-refinement) |
 | 9.10.2–3 [Simple-font ToUnicode gaps](#simple-font-tounicode-gaps) | [Declared sequences, explicit overrides, bounds and source links](../tests/specification/page_text_tests.blood) | [Priority and codespace invariants](../tests/verification/page_text_model_tests.blood) | [18 extra selections and a disabled-option fault](../tests/verification/README.md#page-text-refinement) |
 | 7.3.9, 7.8.3, 9.3–4, 9.6, 9.8, 9.10 [Page text](page-text.md) | [Inherited fonts, mixed encodings and budgets](../tests/specification/page_text_tests.blood) | [Nine resource environments](../tests/verification/page_text_model_tests.blood) | [81 full selections](../tests/verification/README.md#page-text-refinement) |
 | 9.6.2.2, 9.6.6.2, D.2 [Standard Latin Type 1](page-text.md#standard-latin-type-1-fonts) | [Exact names, null descriptors, quotes and exclusions](../tests/specification/standard_type1_tests.blood) | [Strict and enabled cases](../tests/verification/page_text_model_tests.blood) | [80 calls through both readers](../tests/verification/README.md#page-text-refinement) |
@@ -1140,7 +1141,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 95 streams, including ten decoded ToUnicode CMaps. Ninety-two agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 96 streams, including ten decoded ToUnicode CMaps. Ninety-three agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1253,6 +1254,23 @@ unmapped. Malformed primary maps still fail selection. [Generated
 cases](../tests/fuzz/page_text_tests.blood) vary the declared hits, gaps,
 overrides and option.
 
+### Embedded program gaps
+
+In the original redistributable [`embedded-program-gap` example](../fixtures/synthetic/program_gaps.blood),
+`BT /F 9 Tf <41424243> Tj ET` ends at byte 27. The string at [11,21)
+contains hex 41 42 42 43. Both Type 1 programs assign Z to 41 and
+epsilon to 42. The Type1C range also assigns C to 43.
+[FontTools and pypdf](../tests/differential/reference.py) check the two
+encodings and the primary map independently.
+
+The declared range is 41–42. Only 41 has a ToUnicode entry, U+0066
+U+0069. Strict extraction emits `fi` with two unmapped records. With
+[gap recovery](page-text.md#tounicode-gaps), both readers emit `fiεε`.
+Each 42 contributes one U+03B5. Code 43 stays outside. Missing or invalid
+program evidence leaves 42 unmapped. A malformed primary map still fails
+selection. [Generated cases](../tests/fuzz/page_text_tests.blood) vary
+the first code, aliases, PDF overrides, program assignments and budget.
+
 ### Type 1 math names
 
 Under §§9.6.6 and 9.10.2 the original, redistributable test stream
@@ -1308,7 +1326,7 @@ one scalar and one record per code. The [reference](../tests/differential/refere
 agrees on raw bytes and slots but returns Adobe private-use U+F8EB U+F8EC
 U+F8ED U+F8F4. The [component mapping](page-text.md#type-1-differences)
 uses the corresponding standard Unicode pieces. An unsupported name remains
-unmapped even over a known base. A ToUnicode gap stays a gap.
+unmapped even over a known base. A ToUnicode gap stays a gap by default.
 
 ### TeX slot pairs
 
