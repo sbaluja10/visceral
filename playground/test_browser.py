@@ -2420,6 +2420,30 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_marvosym_turns_and_letter_preserve_byte_spans(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <262742> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+MarVoSym/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+MarVoSym/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: MarVoSym Martin Vogel's Symbols\n11 dict begin\n"
+                 b"/FontName /ABCDEF+MarVoSym def\n/FontType 1 def\n/FontMatrix [0.001 0 0 0.001 0 0] def\n"
+                 b"/FontInfo 5 dict dup begin\n/version (TeX version of August 2011, "
+                 b"based on original Version 3.10 November 04, 2007) readonly def\n"
+                 b"/FamilyName (MarVoSym with TeX support) readonly def\n"
+                 b"/FullName (MarVoSym with TeX support) readonly def\n/Weight (Regular) readonly def\n"
+                 b"end readonly def\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 38 /LeftTorque put\ndup 39 /RightTorque put\ndup 66 /Letter put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        stream = (b"<</Length %d/Length1 %d/Length2 4/Length3 0>>\nstream\n"
+                  % (len(clear) + 4, len(clear))) + clear + b"xxxx\nendstream"
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("\u2939\u2938\U0001f582")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 19) → scalars [0, 3)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_picture_symbols_keep_supplementary_heads_and_source_bytes(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <1B362D3F0040> Tj\n"
