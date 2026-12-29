@@ -767,3 +767,5 @@ including the original string spans.
 [Fourier warning](features/fourier_warning.blood) uses the same page path.
 It checks a mapped warning, the same name in a different slot and an absent
 byte in a single string. Each iteration counts the entire file once.
+[OMS radical](features/oms_radical.blood) opens the synthetic Type 1 file
+and extracts a whole root and a wrong-slot miss. It counts the file once.

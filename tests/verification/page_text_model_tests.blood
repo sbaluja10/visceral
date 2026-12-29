@@ -120,7 +120,7 @@ pub struct PageTextModel {
     pub use_gid: bool = false,
     pub binary_union: bool = false,
     pub trust_extender: bool = false,
-    pub bare_head: bool = false, pub upright: bool = false,
+    pub bare_head: bool = false, pub upright: bool = false, pub partial_root: bool = false,
     pub whole_arrow: bool = false,
     pub plain_h: bool = false,
     pub whole_paren: bool = false,
@@ -259,7 +259,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
         }
     }
     for kind in [Change.Implicit, .Win, .Program, .Unicode, .Overlap, .Overflow, .Type3, .Type3Unicode] {
-        for code in [65u8, 66, 2, 39, 12, 14, 32, 49, 75, 87, 88, 89, 90, 27, 55, 97, 127, 120, 121, 124, 147, 149] {
+        for code in [65u8, 66, 2, 39, 12, 14, 32, 49, 75, 87, 88, 89, 90, 27, 55, 97, 127, 120, 121, 124, 147, 149, 112] {
             if (kind == .Type3 || kind == .Type3Unicode) && code != 65 && code != 66 && code != 2 && code != 39 { continue }
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Changes(kind, code, tagged, cap)) }
@@ -450,7 +450,7 @@ priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageA
             2 => 0xfb01,
             12 => 0x23d0, 14 => return .Gap, 32 => 0x337, 49 => 49,
             120 => 0x2191, 121 => 0x2193, 124 => 0x1d6a5,
-            147 => 0x211e, 149 => 0x2e18,
+            112 => 0x221a, 147 => 0x211e, 149 => 0x2e18,
             27 => 0x2245, 55 => return .Gap, 97 => 0x22a3, 127 => 0x361,
             75 => 0x210f, 87 => 0x239b, 88 => 0x239c, 89 => 0x22c3, 90 => 41,
             _ => match kind { .Program => return .Missing, .Win => 39, _ => 0x2019 },
@@ -714,6 +714,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             if m.trust_extender && code == 14 && answer == .Gap && cap == 1 {
                 return .Some(.Done(a, .Single(0x23d0)))
             }
+            if m.partial_root && answer == .Single(0x221a) { return .Some(.Done(a, .Single(0x23b7))) }
             if m.upright && answer == .Single(0x2e18) { return .Some(.Done(a, .Single(0x203d))) }
             if m.bare_head && answer == .Single(0x2191) { return .Some(.Done(a, .Single(0x2303))) }
             if m.whole_arrow && code == 55 && answer == .Gap && cap == 1 {
@@ -960,6 +961,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                                  else if code == 27 { 0x2245u32 } else if code == 97 { 0x22a3u32 }
                                  else if code == 120 { 8593u32 } else if code == 121 { 8595u32 }
                                  else if code == 124 { 120485u32 }
+                                 else if code == 112 { 8730u32 }
                                  else if code == 147 { 8478u32 } else if code == 149 { 11800u32 }
                                  else if code == 127 { 0x361u32 }
                                  else if code == 49 { 49u32 } else if code == 75 { 0x210fu32 }
@@ -1689,6 +1691,20 @@ test "model page text rejects an upright TS1 interrobang" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("upright-sign")
             assert steps == [ReadText.Changes(.Implicit, 149, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects a radical bottom for a whole root" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { partial_root: true })
+        let bad = spec.try_explore(name: "partial-root", deadlock: true, max_states: .Some(50000))
+        witness("partial-root", bad.verdict)
+        verify.breaks("partial-root", bad.verdict, op: .Some("named-glyph"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("partial-root")
+            assert steps == [ReadText.Changes(.Implicit, 112, false, 1)]
         } else { assert false }
     }
 }

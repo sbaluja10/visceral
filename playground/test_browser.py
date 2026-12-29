@@ -2645,6 +2645,19 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type1_oms_radical_source(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <70> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[112/radicallow]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("√")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 15) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_tex_slot_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <0C1120313F74> Tj\n"

@@ -51,3 +51,12 @@ test "Fourier warning generated private encodings" (seed: u64, mut tape: std.Tap
     if code == 66 && glyph == "beware" { assert out.text.scalars == [0x26a0u32] }
     else { assert out.text.scalars.is_empty() }
 }
+
+test "Generated OMS root code and spelling" (seed: u64, mut tape: std.Tape) {
+    let code = if tape.pick(2) == 0 { 112u64 } else { tape.pick(256) }
+    let name = if tape.pick(2) == 0 { "radicallow" } else { "radicallow.alt" }
+    let clear = visceral.type1_cases.header("dup $code /$name put\n")
+    let out = extract(visceral.type1_cases.file(clear, b"BT /F 9 Tf (p) Tj ET"))?
+    if code == 112 && name == "radicallow" { assert out.text.scalars == [0x221au32] }
+    else { assert out.text.scalars.is_empty() }
+}

@@ -245,6 +245,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "783f797e7fc47c"}]], ["ET", []]]
   },
   {
+    "id": "type1-oms-radical",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <707176> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "707176"}]], ["ET", []]]
+  },
+  {
     "id": "type1-ts1-signs",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <939495> Tj ET",

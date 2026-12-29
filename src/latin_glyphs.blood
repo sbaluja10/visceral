@@ -194,6 +194,8 @@ priv fn tex_slot(code: u64, name: [u8]) -> Option<u32> {
         // CM Super TS1, matched to the LaTeX Unicode declarations.
         147 if name == b"recipe" => .Some(0x211e),
         149 if name == b"gnaborretni" => .Some(0x2e18),
+        // OMS surd in Fourier and MathDesign, distinct from OMX pieces.
+        112 if name == b"radicallow" => .Some(0x221a),
         // OML jmath and OMX arrows with stems. Keep Type1C separate.
         124 if name == b"dotlessj" => .Some(0x1d6a5),
         120 if name == b"arrowtp" => .Some(0x2191),

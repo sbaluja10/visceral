@@ -1064,11 +1064,19 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
 
 ### TeX math slots
 
-Six more [Type 1 pairs](specification.md#tex-math-slots) use the same
+Seven more [Type 1 pairs](specification.md#tex-math-slots) use the same
 exact name and decimal code rule for Differences and clear-text program
 assignments, including eligible ToUnicode gaps. No Type1C charset or
 generic glyph assignment changes.
 
+- At 112, `radicallow` is the ordinary radical in
+  [Fourier](https://ctan.org/pkg/fourier) (`fourier-ms.afm`) and
+  [MathDesign](https://ctan.org/pkg/mathdesign) (`md-chr7y.pfb`).
+  Both Type 1 programs declare that exact name in the symbols encoding.
+  LaTeX’s `fontmath.ltx` assigns `\surd` and the small `\sqrtsign` to
+  hex 70. The [Unicode math table](https://ctan.org/pkg/unicode-math)
+  assigns U+221A to both commands’ root sign. The top and connecting
+  pieces of a larger radical do not qualify.
 - [CMEX10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmex10.afm)
   give `arrowtp` at 120, `arrowbt` at 121, `arrowdbltp` at 126 and
   `arrowdblbt` at 127 and 196. [LaTeX](https://mirrors.ctan.org/systems/texlive/tlnet/archive/latex.tar.xz)

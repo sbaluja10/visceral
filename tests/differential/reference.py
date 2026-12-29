@@ -148,6 +148,7 @@ REQUIRED_CASES = {
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-tex-relations": ("9.10.2", b"BT /F 9 Tf <611B7F0A17BE37> Tj ET"),
+    "type1-oms-radical": ("9.10.2", b"BT /F 9 Tf <707176> Tj ET"),
     "type1-ts1-signs": ("9.10.2", b"BT /F 9 Tf <939495> Tj ET"),
     "type1-math-slots": ("9.10.2", b"BT /F 9 Tf <783F797E7FC47C> Tj ET"),
     "type1-tex-slots": ("9.10.2", b"BT /F 9 Tf <0C1120313F74> Tj ET"),
@@ -874,6 +875,19 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(slots, list(codes))
         # The generic table uses private values for the stem and dotless j.
         self.assertEqual("".join(mapping[chr(c)] for c in slots), "↑\uf8e6↓⇑⇓⇓\uf6be")
+
+    def test_type1_oms_radical(self):
+        from fontTools.agl import toUnicode
+        from unicodedata import lookup
+
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-oms-radical"][1])[2][1][0]["bytes"])
+        self.assertEqual(list(codes), [112, 113, 118])
+        # The Fourier and MathDesign programs both declare radicallow at
+        # the LaTeX symbols slot for surd. Its name alone has no AGL value.
+        self.assertEqual(toUnicode("radicallow"), "")
+        oms = {(0x70, "radicallow"): lookup("SQUARE ROOT")}
+        names = ["radicallow", "radicallow", "radicaltp"]
+        self.assertEqual([oms.get(pair) for pair in zip(codes, names)], ["√", None, None])
 
     def test_type1_ts1_signs(self):
         from fontTools.agl import toUnicode
