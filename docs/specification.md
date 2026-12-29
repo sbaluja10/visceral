@@ -64,6 +64,7 @@
 | 9.6.6, 9.9, 9.10.2 [BookMaster pointer](#bookmaster-pointer) | [Named override, charset and precedence](../tests/specification/cff_tests.blood) | [Matching and foreign fonts](../tests/verification/page_text_model_tests.blood) | [32 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2, D.6 [Type1C symbols](#type1c-symbols) | [Identity, slots and supplements](../tests/specification/cff_tests.blood) | [Two faces and version mismatches](../tests/verification/page_text_model_tests.blood) | [48 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.9, 9.10.2 [Type1C](page-text.md#type1c) | [Encoding, charset, limits and precedence](../tests/specification/cff_tests.blood) | [Six compact font cases](../tests/verification/page_text_model_tests.blood) | [96 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6.2, 9.8.1–2, 9.9, 9.10.2 [TeX program identities](page-text.md#tex-manual-and-mathematical-symbols) | [manfnt, wasy10 and LASY](../tests/specification/tex_face_tests.blood) | [Four font environments](../tests/verification/page_text_model_tests.blood) | [36 page reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2, D.6 [Dingbats](page-text.md#dingbats) | [Exact face and slots](../tests/specification/dingbat_tests.blood) | [Two program identities](../tests/verification/page_text_model_tests.blood) | [18 program reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Four program environments](../tests/verification/page_text_model_tests.blood) | [36 program reads](../tests/verification/README.md#page-text-refinement) |
 | 7.3.10, 7.4.4, 9.6.6.2, 9.8.1, 9.9, 9.10.2, D.2 [Type 1 declarations and TeX symbols](#type-1-fontfile-declarations) | [Framing, names and disputed slots](../tests/specification/pfa_tests.blood) | [Nine additional environments](../tests/verification/page_text_model_tests.blood) | [81 page calls](../tests/verification/README.md#page-text-refinement) |
@@ -1601,6 +1602,18 @@ additional names bare, suffixed and with an extra letter.
 [Generated programs](../tests/fuzz/type1_program_tests.blood) vary dictionary
 sizes, matrix operands and valid and unsupported names. The proof assumes
 the indicated header shapes and does not cover arbitrary PostScript.
+
+### Private TeX program slots
+
+In `BT /F 9 Tf <7F7E80> Tj ET`, pypdf confirms bytes 7F 7E 80 at
+[11,19) and EOF is 25. The [manfnt program](page-text.md#tex-manual-and-mathematical-symbols)
+maps 7F to U+2621. Its reflected 7E remains Unmapped and absent 80 is
+MissingMap. With the same framing, wasy10 `<123680>` gives U+21AF,
+U+2720 and MissingMap. LASY10 `<323A80>` gives U+25A1, Unmapped and
+MissingMap. Both readers keep all three code records. The
+[reference check](../tests/differential/reference.py) compares the
+independently identified slots and confirms the default Adobe Glyph
+List supplies no Unicode for these private names.
 
 ## Adding a concrete case
 

@@ -414,6 +414,54 @@ never enable ordinary Latin glyph lookup. In particular, the old MarVoSym slot n
 The [examples and controls](../tests/specification/pfa_tests.blood) retain
 each code and its original string span, including unresolved assignments.
 
+### TeX manual and mathematical symbols
+
+The [additional faces](../src/tex_faces.blood) use the same clear Type 1
+array and flags 4. BaseFont, descriptor FontName and the program FontName
+must agree, including the six uppercase subset letters. A single FontInfo
+must give the exact face as FullName. The following identities were observed
+in embedded programs. Each row requires the AdobeFont 1.0 title with that
+face and release, plus the indicated dictionary size and fields.
+
+| Face | Title release | FontInfo size | version | FamilyName | Weight | UniqueID |
+| --- | --- | ---: | --- | --- | --- | --- |
+| manfnt | 1.0 | 14 | 1.0 | manfnt | Medium | absent |
+| wasy10 | 001.000 | 14 | 001.002 | wasy10 | Normal | absent |
+| wasy10 | 001.001 | 10 | 001.001 | wasy | Regular | absent |
+| LASY6 | 003.002 | 7 | 003.002 | LaTeX | Medium | 5011945 |
+| LASY10 | 003.002 | 7 | 003.002 | LaTeX | Medium | 5011949 |
+
+For LASY require a matching FontDirectory check or UniqueID definition.
+If both occur, both must agree. Reject duplicate definitions and any XUID
+for these faces. A recognized suffix with conflicting metadata yields
+unmapped assignments, even for ordinary names. The existing PDF encoding
+and ToUnicode selection rules still apply.
+
+- [Knuth's manfnt.mf](https://ctan.org/pkg/knuth-lib) lines 408–438 and
+  [manfnt.sty](https://ctan.org/pkg/manfnt) distinguish the dangerous bend
+  at 127 from the reflected sign at 126 and the inverse at 0.
+  [unicode-math](https://ctan.org/pkg/unicode-math) identifies the ordinary
+  sign as U+2621. The upright logo declarations at lines 592–594 and
+  641–652 assign METAFON both to the corresponding capital letters and
+  to 47–53 in order. Require the matching lowercase two-digit hexadecimal
+  name prefixed by `char`. Neither the variants nor the errata arrow qualifies.
+- In addition to the existing [WASY pairs](#additional-tex-pairs),
+  [wasysym.sty](https://ctan.org/pkg/wasysym) assigns lightning and kreuz
+  to 18 and 54. [TeX4ht](https://ctan.org/pkg/tex4ht) `unicode/misc/wasy.htf`
+  and [LaTeXML](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/wasysym.sty.ltxml)
+  agree on U+21AF and U+2720. Only these two named pairs are new for WASY.
+- [AMSFonts](https://ctan.org/pkg/amsfonts) `lasy6.afm` and `lasy10.afm`
+  provide the decimal `aN` names. Join the [latexsym.sty](https://ctan.org/pkg/latex-base)
+  declarations to [LaTeXML's math bindings](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Engine/math_common.pool.ltxml)
+  and TeX4ht `unicode/latex/lasy.htf`. Bytes 1–4 give U+22B2, U+22B4,
+  U+22B3 and U+22B5. Bytes 48, 50, 51, 60 and 61 give U+2127, U+25A1,
+  U+25C7, U+228F and U+2290. [lasy.mf](https://ctan.org/pkg/latex-fonts)
+  lines 259–278 describe 58 as a connecting piece. TeX4ht's U+223F is a
+  substitute. Leave it, the disputed join and the arrow unmapped.
+
+These are independently checked slot identities. The [synthetic examples](../fixtures/synthetic/type1_program.blood)
+are original and redistributable. They contain no copied font data or outlines.
+
 ## Type1C
 
 For a Type 1 font, the [CFF reader](../src/cff.blood) accepts an indirect

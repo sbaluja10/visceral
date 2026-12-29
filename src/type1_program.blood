@@ -195,7 +195,7 @@ priv fn type1_slots(clear: [u8], base: [u8], symbolic: bool, exact: bool) -> Opt
         if code > 255 || words[1] != "$code" || changes.overrides.contains(code.to_u8()) { return .None }
         let glyph = words[2][1..words[2].len()]
         if !ps_name(glyph) { return .None }
-        if face is .Bbding | .Marvo | .UnknownSymbols {
+        if face != .Other && face != .Dingbats {
             assign_symbol(mut changes, code, tex_symbol(face, code, glyph))
         } else {
             assign_glyph(mut changes, code, glyph, .{ type1: true, exact })

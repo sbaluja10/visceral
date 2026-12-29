@@ -27,6 +27,24 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
+    "id": "pfa-manfnt",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <7F7E80> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "7f7e80"}]], ["ET", []]]
+  },
+  {
+    "id": "pfa-wasy10",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <123680> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "123680"}]], ["ET", []]]
+  },
+  {
+    "id": "pfa-lasy10",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <323A80> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "323a80"}]], ["ET", []]]
+  },
+  {
     "id": "pfa-bbding",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf <0C1D21> Tj ET",

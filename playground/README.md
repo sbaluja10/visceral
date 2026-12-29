@@ -392,6 +392,10 @@ declaration uses the same program label. In the [TeX symbol example](../docs/pag
 enable the missing descriptor Type option and allow LF or CRLF. The bbding
 string `<0C1D21>` shows ✉✑✓ with a link to decoded bytes [11,19).
 
+With a verified [manfnt program](../docs/page-text.md#tex-manual-and-mathematical-symbols),
+`BT /F 9 Tf <7F> Tj ET` shows ☡. Its Type 1 program link selects decoded
+bytes [11,15). Reflected signs remain unmapped.
+
 **Type 1 program** links show the original string span for codes resolved
 from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs),
 including [Type1C](../docs/page-text.md#type1c). The offline build includes

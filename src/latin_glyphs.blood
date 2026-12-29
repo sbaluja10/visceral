@@ -247,7 +247,17 @@ priv fn tex_slot(code: u64, name: [u8]) -> Option<u32> {
         122 if name == b"Largerrbracket" => .Some(0x27e7),
         123 if name == b"LARGErrbracket" => .Some(0x27e7),
         124 if name == b"hugerrbracket" => .Some(0x27e7),
-        // WASY and the Symbol horizontal extender.
+        190 if name == b"arrowhorizex" => .Some(0x23af),
+        _ => {
+            if wasy_slot(code, name) is .Some(value) { return .Some(value) }
+            cmex_slot(code, name)
+        },
+    }
+}
+
+// Existing named WASY pairs also used by explicit Differences.
+priv fn wasy_slot(code: u64, name: [u8]) -> Option<u32> {
+    match code {
         11 if name == b"eigthnote" => .Some(0x1d160),
         17 if name == b"RHD" => .Some(0x25b6),
         31 if name == b"diameter" => .Some(0x2300),
@@ -259,8 +269,7 @@ priv fn tex_slot(code: u64, name: [u8]) -> Option<u32> {
         49 if name == b"Bowtie" => .Some(0x22c8),
         50 if name == b"Box" => .Some(0x25a1),
         51 if name == b"Diamond" => .Some(0x25c7),
-        190 if name == b"arrowhorizex" => .Some(0x23af),
-        _ => cmex_slot(code, name),
+        _ => .None,
     }
 }
 

@@ -4,7 +4,7 @@ namespace visceral.proofs
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
 pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace,
-    PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
+    Manfnt, Wasy, WrongFlags, Lasy, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum CidCase {
@@ -100,6 +100,7 @@ pub struct PageTextModel {
     pub strip_subset: bool = false,
     pub force_descriptor: bool = false,
     pub accept_second: bool = false,
+    pub guess_extension: bool = false,
     pub guess_dingbat: bool = false,
     pub trust_comment: bool = false,
     pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
@@ -176,6 +177,14 @@ priv fn page_actions(mut out: Vec<ReadText>) {
                 }
             }
         }
+    }
+    for capacity in 0u64..3 {
+        for code in [127u8, 126, 128] { out.push(.Read(.Manfnt, code, capacity)) }
+        for code in [54u8, 55, 128] {
+            out.push(.Read(.Wasy, code, capacity))
+            out.push(.Read(.WrongFlags, code, capacity))
+        }
+        for code in [50u8, 58, 128] { out.push(.Read(.Lasy, code, capacity)) }
     }
     for code in [84u8, 106, 128] {
         for capacity in 0u64..3 { out.push(.Read(.Marvo, code, capacity)) }
@@ -525,6 +534,16 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
             if code == 128 { return .Gap }
             return if capacity == 0 { .Limit } else { .Single(code.to_u32()) }
         },
+        .Manfnt | .Wasy | .WrongFlags | .Lasy => {
+            if code == 128 { return .Missing }
+            let value: u32 = match font {
+                .Manfnt if code == 127 => 0x2621,
+                .Wasy if code == 54 => 0x2720,
+                .Lasy if code == 50 => 0x25a1,
+                _ => return .Gap,
+            }
+            return if capacity == 0 { .Limit } else { .Single(value) }
+        },
         .Marvo => {
             if code == 128 { return .Missing }
             if capacity == 0 { return .Limit }
@@ -656,6 +675,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .Read(font, code, capacity) {
             if m.accept_second && font == .TwoEncodings && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(33)))
+            }
+            if m.guess_extension && font == .Lasy && code == 58 && capacity > 0 {
+                return .Some(.Done(a, .Single(0x223f)))
             }
             if m.guess_dingbat && font == .OtherFace && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(0x2701)))
@@ -904,6 +926,18 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             }
         }
         let .Done(.Read(font, code, capacity), result) = s else { return }
+        if font is .Manfnt | .Wasy | .WrongFlags | .Lasy {
+            let expected: PageAnswer = match (font, code) {
+                (_, 128) => .Missing,
+                (.WrongFlags, _) | (.Manfnt, 126) | (.Wasy, 55) | (.Lasy, 58) => .Gap,
+                _ if capacity == 0 => .Limit,
+                (.Manfnt, _) => .Single(9761),
+                (.Wasy, _) => .Single(10016),
+                _ => .Single(9633),
+            }
+            obligation(result == expected, "tex-face-slot", mut broken)
+            return
+        }
         if font is .PfaStandard | .BadXuid | .TwoEncodings | .BbCheck | .Marvo | .CountedPfa | .StrictPfa | .IndirectPfa | .UntypedPfa {
             let expected: PageAnswer = match (font, code) {
                 (.PfaStandard, 128) | (.BbCheck, 34) | (.CountedPfa, 34) | (.IndirectPfa, 34) => .Gap,
@@ -1217,6 +1251,20 @@ test "model page text rejects a second built-in encoding" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("second-encoding")
             assert steps == [ReadText.Read(.TwoEncodings, 33, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects substituting a sine wave for a LASY extension" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { guess_extension: true })
+        let bad = spec.try_explore(name: "guess-extension", deadlock: true, max_states: .Some(50000))
+        witness("guess-extension", bad.verdict)
+        verify.breaks("guess-extension", bad.verdict, op: .Some("tex-face-slot"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("guess-extension")
+            assert steps == [ReadText.Read(.Lasy, 58, 1)]
         } else { assert false }
     }
 }

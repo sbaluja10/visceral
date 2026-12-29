@@ -48,6 +48,9 @@ REQUIRED_CASES = {
     "embedded-program-gap": ("9.10.2", b"BT /F 9 Tf <41424243> Tj ET"),
     "standard-symbolic-type1": ("9.6.6.1", b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"),
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
+    "pfa-manfnt": ("9.6.6.2", b"BT /F 9 Tf <7F7E80> Tj ET"),
+    "pfa-wasy10": ("9.6.6.2", b"BT /F 9 Tf <123680> Tj ET"),
+    "pfa-lasy10": ("9.6.6.2", b"BT /F 9 Tf <323A80> Tj ET"),
     "pfa-bbding": ("9.6.6.2", b"BT /F 9 Tf <0C1D21> Tj ET"),
     "pfa-marvo": ("9.6.6.2", b"BT /F 9 Tf (Tbj) Tj ET"),
     "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
@@ -502,6 +505,30 @@ class ReferenceTests(unittest.TestCase):
         named = re.findall(r'(\d+) if glyph == "(\w+)" => \.Some\(0x([0-9a-f]+)\)', source)
         self.assertEqual([(int(c), chr(int(u, 16))) for c, u in numeric], list(bbding.items()))
         self.assertEqual([(int(c), (g, chr(int(u, 16)))) for c, g, u in named], list(marvo.items()))
+
+    def test_private_tex_program_slots(self):
+        from fontTools.agl import toUnicode
+
+        for name, codes in [("manfnt", "7f7e80"), ("wasy10", "123680"), ("lasy10", "323a80")]:
+            ops = instructions(REQUIRED_CASES["pfa-" + name][1])
+            self.assertEqual(ops[2][1][0]["bytes"], codes)
+        # No default AGL interpretation for these private names. Compare
+        # with the independent source assignments in docs/page-text.md.
+        self.assertEqual([toUnicode(n) for n in ("char7f", "a50", "kreuz", "lightning")], [""] * 4)
+        source = (ROOT / "src/tex_faces.blood").read_text()
+        man, rest = source.split("priv fn wasy_symbol")
+        wasy, lasy = rest.split("priv fn lasy_symbol")
+        named = re.compile(r'(\d+) if glyph == "(\w+)" => \.Some\(0x([0-9a-f]+)\)')
+        logo = dict(enumerate("METAFON", 47))
+        logo.update((ord(letter), letter) for letter in "METAFON")
+        logo[127] = "☡"
+        self.assertEqual([(int(c), g, chr(int(u, 16))) for c, g, u in named.findall(man)],
+                         [(c, f"char{c:02x}", v) for c, v in sorted(logo.items())])
+        self.assertEqual([(int(c), g, chr(int(u, 16))) for c, g, u in named.findall(wasy)],
+                         [(18, "lightning", "↯"), (54, "kreuz", "✠")])
+        rows = re.findall(r'(\d+) => \.Some\(0x([0-9a-f]+)\)', lasy)
+        self.assertEqual([(int(c), chr(int(u, 16))) for c, u in rows],
+                         list(zip([1, 2, 3, 4, 48, 50, 51, 60, 61], "⊲⊴⊳⊵℧□◇⊏⊐")))
 
     def test_dingbat_program_slots(self):
         from fontTools.agl import toUnicode

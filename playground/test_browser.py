@@ -2313,6 +2313,28 @@ class PlaygroundTests(unittest.TestCase):
         self.open_for_inspection(pdf)
         expect(option).not_to_be_checked()
 
+    def test_manfnt_bend_links_to_the_original_code(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <7F> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+manfnt/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+manfnt/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: manfnt 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /ABCDEF+manfnt def\n/FontInfo 14 dict dup begin\n/version (1.0) readonly def\n"
+                 b"/FamilyName (manfnt) readonly def\n/FullName (manfnt) readonly def\n"
+                 b"/Weight (Medium) readonly def\nend readonly def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 127 /char7f put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        stream = (b"<</Length %d/Length1 %d/Length2 4/Length3 0>>\nstream\n"
+                  % (len(clear) + 4, len(clear))) + clear + b"xxxx\nendstream"
+        pdf = split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources)
+        self.open_for_inspection(pdf)
+        expect(self.get("#pageTextValue")).to_have_text("☡")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_pfa_symbols_follow_the_fontfile_separator_and_descriptor_options(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <0C1D21> Tj\n"

@@ -106,6 +106,11 @@ three bbding symbols and the decoded string span. The second checks
 a Flate member with a counted LF and an explicit Z assignment.
 Throughput counts the full file once. Document operations stop before text.
 
+[`bench_pfa_manfnt`](features/manfnt.blood) opens a synthetic PDF and
+extracts a tagged page. It checks the dangerous bend, reflected-sign
+miss and absent slot along with their original string span. Throughput
+counts the full file once. Document operations stop before text.
+
 [`bench_type1_dingbats`](features/dingbats.blood) opens the synthetic PDF,
 reads the embedded Type 1 array and checks four named symbols in tagged
 text. It counts the whole file once. Document operations stop before text.

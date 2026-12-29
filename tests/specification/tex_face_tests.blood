@@ -1,0 +1,112 @@
+namespace visceral.tex_face_tests
+
+// ISO 32000-1 §§9.6.6.2, 9.8.1–2, 9.9 and 9.10.2.
+priv fn check_slots(name: str, content: [u8], entries: str, codes: [u8], expected: Vec<u32>)
+        needs { std.test.Asserts } fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(visceral.type1_cases.tex_file(content, name, entries), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert page.decoded.bytes == content && page.decoded.sources[0].end == 25
+        assert out.fonts[0].mapping == .Type1Program && out.codes == codes
+        std.test.assert_eq("exact $name symbols", out.text.scalars, expected)
+        assert out.text.records.len() == 3
+        for i in 0u64..3 {
+            let record = out.text.records[i]
+            assert record.piece.source == .{ start: 11, end: 19 }
+            if i < expected.len() { assert record.outcome == .Mapped }
+            else if i == 2 { assert record.outcome == .MissingMap }
+            else { assert record.outcome == .Unmapped }
+        }
+    }
+}
+
+test "TeX face slots manfnt dangerous bend" {
+    check_slots("manfnt", b"BT /F 9 Tf <7F7E80> Tj ET", "dup 127 /char7f put\ndup 126 /char7e put\n",
+                [127, 126, 128], [0x2621])?
+}
+
+test "TeX face slots wasy10 lightning and cross" {
+    check_slots("wasy10", b"BT /F 9 Tf <123680> Tj ET", "dup 18 /lightning put\ndup 54 /kreuz put\n",
+                [18, 54, 128], [0x21af, 0x2720])?
+}
+
+test "TeX face slots LASY10 square and extension" {
+    check_slots("LASY10", b"BT /F 9 Tf <323A80> Tj ET", "dup 50 /a50 put\ndup 58 /a58 put\n",
+                [50, 58, 128], [0x25a1])?
+}
+
+priv fn read(clear: str, face: str, content: [u8], flags: u64 = 4, extra: str = "")
+        -> visceral.page_text.Output fails { visceral.reader.Error, visceral.page_text.Error } {
+    let pdf = visceral.type1_cases.file(clear, content, extra, 4, flags, face)
+    let page = visceral.page_text.extract(visceral.reader.open(move pdf, .{})?, 0, .{})?
+    let out = match move page.extraction { .Ok(value) => move value, .Err(e) => fail e }
+    move out
+}
+
+test "TeX programs preserve both groups of upright logo letters" {
+    let slots = "dup 47 /char2f put\ndup 48 /char30 put\ndup 49 /char31 put\ndup 50 /char32 put\ndup 51 /char33 put\ndup 52 /char34 put\ndup 53 /char35 put\n"
+    let capitals = "dup 65 /char41 put\ndup 69 /char45 put\ndup 70 /char46 put\ndup 77 /char4d put\ndup 78 /char4e put\ndup 79 /char4f put\ndup 84 /char54 put\n"
+    let others = "dup 0 /char00 put\ndup 121 /char79 put\ndup 126 /char7f put\ndup 127 /char7f.alt put\n"
+    let clear = visceral.type1_cases.tex_header("manfnt", "$slots$capitals$others")
+    let out = read(clear, "ABCDEF+manfnt", b"BT /F 9 Tf (/0123451METAFONT) Tj <00797E7F> Tj ET")?
+    assert out.text.scalars == [77, 69, 84, 65, 70, 79, 78, 84, 77, 69, 84, 65, 70, 79, 78, 84]
+    for i in 16u64..20 { assert out.text.records[i].outcome == .Unmapped }
+}
+
+test "TeX programs verify LASY identity and reject ambiguous shapes" {
+    let slots = "dup 1 /a1 put\ndup 2 /a2 put\ndup 3 /a3 put\ndup 4 /a4 put\ndup 48 /a48 put\ndup 50 /a50 put\ndup 51 /a51 put\ndup 60 /a60 put\ndup 61 /a61 put\n"
+    let misses = "dup 40 /a40 put\ndup 49 /a49 put\ndup 58 /a58 put\ndup 59 /a59 put\ndup 62 /a60 put\n"
+    for name in ["LASY6", "LASY10"] {
+        let face = "ABCDEF+$name"
+        let clear = visceral.type1_cases.tex_header(name, "$slots$misses")
+        let out = read(clear, face, b"BT /F 9 Tf <010203043032333C3D28313A3B3E> Tj ET")?
+        assert out.text.scalars == [0x22b2, 0x22b4, 0x22b3, 0x22b5, 0x2127, 0x25a1, 0x25c7, 0x228f, 0x2290]
+        for i in 9u64..14 { assert out.text.records[i].outcome == .Unmapped }
+        let id = if name == "LASY6" { "5011945" } else { "5011949" }
+        let check = "FontDirectory/$name known{/$name findfont dup/UniqueID known{dup\n/UniqueID get $id eq exch/FontType get 1 eq and}{pop false}ifelse\n{save true}{false}ifelse}{false}ifelse\n"
+        let prologue = clear.replace("11 dict", "${check}11 dict")
+        let uid = "/UniqueID $id def\n"
+        let source = b"BT /F 9 Tf (2) Tj ET"
+        assert read(prologue, face, source)?.text.scalars == [0x25a1]
+        assert read(prologue.replace(uid, ""), face, source)?.text.scalars == [0x25a1]
+        for bad in [clear.replace(uid, ""), clear.replace(id, "5011944"), clear.replace(uid, "$uid$uid"),
+                    prologue.replace("get $id", "get 5011944"), prologue.replace("/$name ", "/Other "),
+                    clear.replace("/a50 ", "/a51 "), clear.replace("/a50 ", "/a050 ")] {
+            assert read(bad, face, source)?.text.records[0].outcome == .Unmapped
+        }
+        let explicit = read(clear, face, source, 4, "/Encoding<</Differences[50/Z]>>")?
+        assert explicit.text.scalars == [90]
+    }
+}
+
+test "TeX programs reject conflicting WASY profiles including known names" {
+    let entries = "dup 18 /lightning put\ndup 31 /diameter put\ndup 36 /leftmoon put\ndup 44 /smiley put\ndup 47 /frownie put\ndup 50 /Box put\ndup 51 /Diamond put\ndup 54 /kreuz put\ndup 65 /A put\n"
+    let clear = visceral.type1_cases.tex_header("wasy10", entries)
+    let face = "ABCDEF+wasy10"
+    let old = clear.replace("wasy10 001.001", "wasy10 001.000").replace("(001.001)", "(001.002)")
+        .replace("10 dict", "14 dict").replace("(wasy)", "(wasy10)").replace("(Regular)", "(Normal)")
+    let source = b"BT /F 9 Tf <121F242C2F32333641> Tj ET"
+    for program in [clear.clone(), old.clone()] {
+        let out = read(program, face, source)?
+        assert out.text.scalars == [0x21af, 0x2300, 0x263e, 0x263a, 0x2639, 0x25a1, 0x25c7, 0x2720]
+        assert out.text.records[8].outcome == .Unmapped
+        for flags in [6u64, 32] { assert read(program, face, source, flags)?.text.scalars.is_empty() }
+        for bad in ["wasy10", "ABCDE+wasy10", "ABCDEx+wasy10"] {
+            assert read(program.replace(face, bad), bad, source)?.text.scalars.is_empty()
+        }
+    }
+    for bad in [clear.replace("(wasy)", "(other)"), clear.replace("(wasy10)", "(other)"),
+                clear.replace("Regular", "Medium"), clear.replace("10 dict", "11 dict"),
+                clear.replace("wasy10 001.001", "wasy10 001.000"), old.replace("(001.002)", "(001.000)"),
+                clear.replace("/Weight", "/Weight (Regular) readonly def\n/Weight"),
+                clear.replace("/FontInfo", "/FontInfo 5 dict dup begin\nend readonly def\n/FontInfo"),
+                clear.replace("/Encoding", "/UniqueID 123 def\n/Encoding"),
+                clear.replace("/Encoding", "/XUID [1 2 3 4] def\n/Encoding")] {
+        let out = read(bad, face, source)?
+        assert out.text.scalars.is_empty() && out.text.records.len() == 9
+        for record in out.text.records { assert record.outcome == .Unmapped }
+    }
+    assert read(clear, "ABCDEF+manfnt", source)?.fonts[0].mapping == .Missing
+}
