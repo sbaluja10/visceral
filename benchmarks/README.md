@@ -275,6 +275,12 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
 
+[`bench_type1_tex_relations`](features/tex_relations.blood) opens a
+[Type 1 program example](../docs/specification.md#tex-relations-and-marks)
+and extracts tagged text. It checks the seven bytes, six scalars and the
+unmapped bar stub with its source span. Throughput counts the whole PDF.
+The document harness ends before text extraction.
+
 [`bench_type1_tex_slots`](features/components.blood) opens the entire
 [slot example](../docs/specification.md#tex-slot-pairs), checks all six
 codes, scalars and the shared source span and counts the PDF bytes.

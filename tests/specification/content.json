@@ -173,6 +173,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
   },
   {
+    "id": "type1-tex-relations",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <611B7F0A17BE37> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "611b7f0a17be37"}]], ["ET", []]]
+  },
+  {
     "id": "type1-tex-slots",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <0C1120313F74> Tj ET",

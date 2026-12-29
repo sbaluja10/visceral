@@ -368,6 +368,13 @@ the [FontTools notice](../docs/fonttools.md) for the CFF tables.
 For example, `/visiblespace` and `/u1040C.alt` show ␣ and 𐐌 with one
 scalar per code, including the supplementary character.
 
+To inspect the [TeX relations](../docs/specification.md#tex-relations-and-marks),
+open a Type 1 PDF with Differences
+`[97/turnstileright 27/simequal 127/tie 10/harpoonleftright 23/cwm 190/arrowhorizex]`
+and `BT /F 9 Tf <611B7F0A17BE> Tj ET`. Select the source link for [11,25).
+The six scalars include the combining tie and the invisible non-joiner.
+The first visible symbol is ⊣ and the harpoons have the right arrow on top.
+
 The [TeX slot example](../docs/specification.md#tex-slot-pairs) links
 six scalars, including a combining mark, to the hex string at [11,25).
 

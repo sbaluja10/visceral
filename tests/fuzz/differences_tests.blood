@@ -212,3 +212,28 @@ test "Type 1 generated vertical extension pairs" (seed: u64, mut t: std.Tape) {
         assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
     }
 }
+
+test "Type 1 generated TeX relations distinguish slots and incomplete pieces" (seed: u64, mut t: std.Tape) {
+    let choice = t.pick(9)
+    let (slot, name, scalar) = match choice {
+        0 => (97u64, "turnstileright", 0x22a3u32), 1 => (97u64, "turnstile#72ight", 0x22a3u32),
+        2 => (27u64, "simequal", 0x2245u32), 3 => (27u64, "tieaccentcapital", 0x361u32),
+        4 => (10u64, "harpoonleftright", 0x21ccu32), 5 => (55u64, "mapsto", 0u32),
+        6 => (44u64, "arrowhookleft", 0u32), 7 => (122u64, "bracehtipdownleft", 0u32),
+        _ => (97u64, "turnstileright#2Ealt", 0u32),
+    }
+    let code = if t.pick(2) == 0 { t.pick(256) } else { slot }
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[$code/$name]>>"
+    let bytes = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let file = visceral.page_text_cases.metadata(fields, "null", bytes)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = if t.pick(2) == 0 { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8()] && out.text.records.len() == 1
+    if scalar != 0 && code == slot {
+        assert out.text.scalars == [scalar] && out.text.records[0].outcome == .Mapped
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}

@@ -184,3 +184,59 @@ test "Type 1 TeX assignments require the original slot and complete name" {
     assert i == names.len() && i == slots.len()
     assert tex_slot(13, "vextenddouble").is_none() && tex_slot(128, "suppress").is_none()
 }
+
+// Slot order follows the source encodings in docs/page-text.md. Check the
+// complete byte alphabet, including the high aliases and shared positions.
+test "Type 1 TeX relations keep only documented name and code pairs" {
+    let names = std.text.join([
+        "turnstileright simequal colonequal tie tie cwm tieaccentlowercase tieaccentcapital",
+        "bigcircle ohm tildelow peso permyriad anglearc diameter",
+        "diamondsolid harpoonleftright harpoonrightleft diamondsolid harpoonleftright harpoonrightleft Digamma",
+        "shortleftarrow shortrightarrow shortuparrow shortdownarrow shortleftarrow shortrightarrow",
+        "boxast boxbar llbracket rrbracket largellbracket Largellbracket LARGEllbracket hugellbracket",
+        "largerrbracket Largerrbracket LARGErrbracket hugerrbracket",
+        "eigthnote RHD diameter leftmoon rightmoon smiley blacksmiley frownie Bowtie Box Diamond arrowhorizex",
+    ], " ").split(" ")
+    let codes = [97u64, 27, 66, 127, 196, 23, 26, 27, 79, 87, 126, 145, 152, 247, 248,
+                 7, 10, 11, 168, 173, 174, 122, 32, 33, 34, 35, 0, 1,
+                 24, 25, 74, 75, 113, 114, 115, 116, 121, 122, 123, 124,
+                 11, 17, 31, 36, 37, 44, 45, 47, 49, 50, 51, 190]
+    let values = [0x22a3u32, 0x2245, 0x2254, 0x361, 0x361, 0x200c, 0x361, 0x361,
+                  0x25ef, 0x2126, 0x2f7, 0x20b1, 0x2031, 0x2222, 0x2300,
+                  0x29eb, 0x21cc, 0x21cb, 0x29eb, 0x21cc, 0x21cb, 0x3dd,
+                  0x2190, 0x2192, 0x2191, 0x2193, 0x2190, 0x2192,
+                  0x29c6, 0x25eb, 0x27e6, 0x27e7, 0x27e6, 0x27e6, 0x27e6, 0x27e6,
+                  0x27e7, 0x27e7, 0x27e7, 0x27e7,
+                  0x1d160, 0x25b6, 0x2300, 0x263e, 0x263d, 0x263a, 0x263b, 0x2639, 0x22c8, 0x25a1, 0x25c7, 0x23af]
+    assert names.len() == 52 && codes.len() == names.len() && values.len() == names.len()
+    let changes = Changes { base: .WinAnsi }
+    for i in 0u64..names.len() {
+        let name = names[i]
+        let slot = codes[i]
+        assert cff_symbol(.Cmex, slot, name).is_none()
+        assign_glyph(mut changes, slot, name)
+        assert changes.values[slot] == .Unmapped
+        for exact in [false, true] {
+            let policy = GlyphPolicy { type1: true, exact }
+            assign_glyph(mut changes, slot, name, policy)
+            std.test.assert_eq(name, changes.values[slot], .Scalar(values[i]))
+            assign_glyph(mut changes, slot, "$name.alt", policy)
+            assert changes.values[slot] == .Unmapped
+        }
+        for code in 0u64..256 {
+            let expected: Option<u32> = .None
+            for j in 0u64..names.len() {
+                if code == codes[j] && name == names[j] { expected = .Some(values[j]) }
+            }
+            std.test.assert_eq(name, tex_slot(code, name), expected)
+        }
+    }
+    for miss in ["mapsto", "arrowhookleft", "arrowhookright", "bracehtipdownleft", "bracehtipdownright",
+                 "bracehtipupleft", "bracehtipupright", "vextenddouble", "turnstile", "Hugellbrackettop",
+                 "Hugerrbracketex", "Simequal", "tieaccentlowercase.new"] {
+        for code in 0u64..256 {
+            assign_glyph(mut changes, code, miss, .{ type1: true })
+            assert changes.values[code] == .Unmapped
+        }
+    }
+}

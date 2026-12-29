@@ -103,6 +103,7 @@ pub struct PageTextModel {
     pub use_gid: bool = false,
     pub binary_union: bool = false,
     pub trust_extender: bool = false,
+    pub whole_arrow: bool = false,
     pub plain_h: bool = false,
     pub whole_paren: bool = false,
 }
@@ -202,7 +203,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
         }
     }
     for kind in [Change.Implicit, .Win, .Program, .Unicode, .Overlap, .Overflow, .Type3, .Type3Unicode] {
-        for code in [65u8, 66, 2, 39, 12, 14, 32, 49, 75, 87, 88, 89, 90] {
+        for code in [65u8, 66, 2, 39, 12, 14, 32, 49, 75, 87, 88, 89, 90, 27, 55, 97, 127] {
             if (kind == .Type3 || kind == .Type3Unicode) && code != 65 && code != 66 && code != 2 && code != 39 { continue }
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Changes(kind, code, tagged, cap)) }
@@ -351,6 +352,7 @@ priv fn roman_answer(kind: RomanCase, code: u8, cap: u64, euro: bool) -> PageAns
 // §§9.6.6, 9.10.2. The finite relation replaces 65 by afii10017.alt, 66 by
 // an unknown name and 2 by uniFB01. 75 is the reduced Planck constant. CMEX upper hook, extension,
 // uniontext and parenrightbigg occupy 87–90.
+// TX congruence, the mapsto stub, reverse turnstile and OML tie occupy 27, 55, 97 and 127.
 // Only 12 of the two vertical line slots (12, 14) matches the metrics.
 // Slots 32 and 49 carry the short diagonal overlay and an oldstyle digit. Only 39 consults the original encoding.
 priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageAnswer {
@@ -372,6 +374,7 @@ priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageA
             66 => if inherit { 66 } else { return .Gap },
             2 => 0xfb01,
             12 => 0x23d0, 14 => return .Gap, 32 => 0x337, 49 => 49,
+            27 => 0x2245, 55 => return .Gap, 97 => 0x22a3, 127 => 0x361,
             75 => 0x210f, 87 => 0x239b, 88 => 0x239c, 89 => 0x22c3, 90 => 41,
             _ => match kind { .Program => return .Missing, .Win => 39, _ => 0x2019 },
         }
@@ -582,6 +585,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             if m.trust_extender && code == 14 && answer == .Gap && cap == 1 {
                 return .Some(.Done(a, .Single(0x23d0)))
             }
+            if m.whole_arrow && code == 55 && answer == .Gap && cap == 1 {
+                return .Some(.Done(a, .Single(0x21a6)))
+            }
             if m.plain_h && answer == .Single(0x210f) { return .Some(.Done(a, .Single(104))) }
             if m.whole_paren && answer == .Single(0x239b) { return .Some(.Done(a, .Single(40))) }
             if m.binary_union && answer == .Single(0x22c3) { return .Some(.Done(a, .Single(0x222a))) }
@@ -777,11 +783,14 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                     obligation(answer == expected, "type3-assignment", mut broken)
                 },
                 .Program | .Type3 if code == 39 => obligation(answer == .Missing, "unknown-base", mut broken),
+                _ if code == 55 => obligation(answer == .Gap, "bar-stub", mut broken),
                 _ if code == 14 => obligation(answer == .Gap, "require-slot", mut broken),
                 _ if code == 66 => obligation(answer == .Gap, "override-shadows", mut broken),
                 _ => {
                     let scalar = if mapped { 88u32 } else if code == 2 { 0xfb01u32 }
                                  else if code == 12 { 0x23d0u32 } else if code == 32 { 0x337u32 }
+                                 else if code == 27 { 0x2245u32 } else if code == 97 { 0x22a3u32 }
+                                 else if code == 127 { 0x361u32 }
                                  else if code == 49 { 49u32 } else if code == 75 { 0x210fu32 }
                                  else if code == 87 { 0x239bu32 } else if code == 88 { 0x239cu32 }
                                  else if code == 89 { 0x22c3u32 } else if code == 90 { 41u32 }
@@ -1297,6 +1306,20 @@ test "model page text distinguishes upper hook from whole parenthesis" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("whole-paren")
             assert steps == [ReadText.Changes(.Implicit, 87, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects expanding a mapsto stub" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { whole_arrow: true })
+        let bad = spec.try_explore(name: "whole-arrow", deadlock: true, max_states: .Some(50000))
+        witness("whole-arrow", bad.verdict)
+        verify.breaks("whole-arrow", bad.verdict, op: .Some("bar-stub"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("whole-arrow")
+            assert steps == [ReadText.Changes(.Implicit, 55, false, 1)]
         } else { assert false }
     }
 }
