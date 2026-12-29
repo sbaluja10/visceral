@@ -51,7 +51,13 @@ For simple fonts with one-byte mappings in a full two-byte range, opt in to
 [codespace repair](docs/page-fonts.md#wide-simple-font-codespace). For a declared
 encoding whose descriptor omits its required type,
 [allow a missing descriptor Type](docs/page-text.md#missing-descriptor-type).
-The PDF coverage runs enable these options, accept
+For the twelve Latin standard Type 1 fonts without a descriptor or encoding,
+[enable StandardEncoding](docs/page-text.md#standard-latin-type-1-fonts).
+For a symbolic Type 1 font with explicit WinAnsi, opt in to
+[per-code confirmation from Type1C](docs/page-text.md#type1c).
+The PDF coverage runs enable these options, leave
+[surrogate rows unmapped in complete BMP identity maps](docs/specification.md#complete-bmp-identity-maps),
+accept [two legacy CIDSystemInfo headers](docs/specification.md#legacy-cidsysteminfo-headers) and
 [empty mapping blocks in populated ToUnicode maps](docs/specification.md#empty-mapping-blocks)
 and allow [a counted Flate line ending](docs/file-reader.md#counted-flate-line-endings)
 in page, Form and ToUnicode streams. The library defaults stay strict.
@@ -143,9 +149,9 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 71 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make reference` | Checks 78 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi and Type 1 MacRoman results match Annex D.2 and the glyph list. |
-| `make verify` | Checks 40 finite models and 40 implementation refinements. Independent checks cover termination, 44,196 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks 40 finite models and 40 implementation refinements. Independent checks cover termination, 44,499 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
 | `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi, Type 1 MacRoman, Type 1 Differences, embedded Type 1 and Type1C encoding arrays and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
 

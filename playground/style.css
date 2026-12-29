@@ -428,7 +428,7 @@ details p { margin: 6px 0 }
 #cmapMode { display: block; max-width: 100%; margin: 5px 0 12px; padding: 7px; border: 1px solid var(--line); border-radius: 6px }
 #cmapCode { width: 10ch; font: 16px var(--mono); margin-left: 6px; padding: 7px; border: 1px solid var(--line); border-radius: 6px }
 #cmapResult { display: block; margin-top: 12px; font-weight: 600 }
-#cmapData { padding: 16px; border-radius: 8px; background: white; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
+#cmapData { max-height: 24rem; overflow: auto; padding: 16px; border-radius: 8px; background: white; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
 #cmapData mark { color: var(--ink); background: #ffe197 }
 
 #pageTree { grid-column: 1 / -1; min-width: 0; padding: 13px 20px; font-size: 15px }

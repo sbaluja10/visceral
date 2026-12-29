@@ -2,11 +2,12 @@ namespace visceral.proofs
 
 // ISO 32000-1 §§9.7.6.2 and 9.10.3. Both code spaces are present.
 // Each query names a mapping program and one already-delimited code.
-// The last six forms cover Visceral's optional empty-block policy.
+// Additional forms cover empty blocks, legacy headers and BMP identity maps.
 @derive(Copy, Eq, Hash, Show)
 pub enum Form {
     Single, Sequential, Explicit, Short, Carry, Surrogate, Reversed, Pair,
     EmptyBefore, EmptyAfter, StrictBefore, StrictAfter, Mismatched, OnlyEmpty,
+    Identity, StrictIdentity, AlteredIdentity, Bare, Inline, StrictBare, MissingField,
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -29,7 +30,8 @@ pub enum Request { Lookup(Query), Release, Idle }
 
 priv fn queries(mut out: Vec<Request>) {
     for form in [Form.Single, .Sequential, .Explicit, .Short, .Carry, .Surrogate, .Reversed, .Pair,
-                 .EmptyBefore, .EmptyAfter, .StrictBefore, .StrictAfter, .Mismatched, .OnlyEmpty] {
+                 .EmptyBefore, .EmptyAfter, .StrictBefore, .StrictAfter, .Mismatched, .OnlyEmpty,
+                 .Bare, .Inline, .StrictBare, .MissingField] {
         for wide in [false, true] {
             for first in 17u32..20 {
                 for query_wide in [false, true] {
@@ -38,24 +40,34 @@ priv fn queries(mut out: Vec<Request>) {
             }
         }
     }
+    for form in [Form.Identity, .StrictIdentity, .AlteredIdentity] {
+        for code in [946u32, 55295, 55296, 57343, 57344] {
+            out.push(.Lookup(.{ form, wide: true, first: 0, query_wide: true, code }))
+        }
+    }
 }
 
 priv fn answer(q: Query, model: CMaps) -> Answer {
     match q.form {
-        .Short | .StrictBefore | .StrictAfter => return .CountError,
+        .Short | .StrictBefore | .StrictAfter | .StrictBare => return .CountError,
+        .MissingField => if !model.allow_partial { return .CountError },
         .OnlyEmpty => return .Missing,
         .Mismatched => if !model.loose_end { return .CountError },
         .Carry => return .Overflow,
-        .Surrogate => return .InvalidText,
+        .Surrogate | .StrictIdentity | .AlteredIdentity => return .InvalidText,
+        .Identity => return if !model.keep_surrogates && q.code >= 0xd800 && q.code <= 0xdfff {
+            .Miss
+        } else { .Scalar(q.code) },
         .Reversed => return .BadRange,
         _ => {},
     }
     if !model.ignore_width && q.wide != q.query_wide { return .Miss }
-    let last = if q.form is .Single | .EmptyBefore | .EmptyAfter | .Mismatched { q.first } else { q.first + 2 }
+    let single = q.form is .Single | .EmptyBefore | .EmptyAfter | .Mismatched | .Bare | .Inline | .MissingField
+    let last = if single { q.first } else { q.first + 2 }
     if q.code < q.first || q.code > last { return .Miss }
+    if single { return .Scalar(0x05d0) }
     let offset = q.code - q.first
     match q.form {
-        .Single | .EmptyBefore | .EmptyAfter | .Mismatched => .Scalar(0x05d0),
         .Sequential => .Scalar(0x12fd + offset),
         .Pair => .Scalar(0x10000 + offset),
         _ => if offset == 0 { .Scalar(0x3042) } else if offset == 1 { .Sequence } else { .Scalar(0x09ac) },
@@ -63,7 +75,12 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
 }
 
 @derive(Copy)
-pub struct CMaps { pub ignore_width: bool = false, pub loose_end: bool = false }
+pub struct CMaps {
+    pub ignore_width: bool = false,
+    pub loose_end: bool = false,
+    pub keep_surrogates: bool = false,
+    pub allow_partial: bool = false,
+}
 
 impl verify.Model<CMapState, Request> for CMaps {
     fn init(_m: Self, mut out: Vec<CMapState>) { out.push(.Ready) }
@@ -85,7 +102,11 @@ impl verify.Model<CMapState, Request> for CMaps {
         let .Observed(q, actual) = s else { return }
         // Independently enumerate the denotation of the whole declaration.
         let entries: Vec<Answer> = match q.form {
-            .Single | .EmptyBefore | .EmptyAfter => [.Scalar(1488)],
+            .Single | .EmptyBefore | .EmptyAfter | .Bare | .Inline => [.Scalar(1488)],
+            .StrictBare | .MissingField => {
+                obligation(actual == .CountError, "complete-cid-info", mut broken)
+                return
+            },
             .StrictBefore | .StrictAfter | .Mismatched => {
                 obligation(actual == .CountError, "empty-block-policy", mut broken)
                 return
@@ -105,7 +126,17 @@ impl verify.Model<CMapState, Request> for CMaps {
                 obligation(actual == .Overflow, "no-carry", mut broken)
                 return
             },
-            .Surrogate => {
+            .Identity => {
+                let expected: Answer = match q.code {
+                    946 => Answer.Scalar(946),
+                    55295 => .Scalar(55295),
+                    57344 => .Scalar(57344),
+                    _ => .Miss,
+                }
+                obligation(actual == expected, "identity-holes", mut broken)
+                return
+            },
+            .Surrogate | .StrictIdentity | .AlteredIdentity => {
                 obligation(actual == .InvalidText, "well-formed", mut broken)
                 return
             },
@@ -142,6 +173,10 @@ test "model ToUnicode" {
         verify_releases<CMaps, CMapState, Request>("tounicode", CMaps {})
         assert_mutant<CMaps, CMapState, Request>("loose-empty-end", CMaps { loose_end: true },
             "empty-block-policy", [.Lookup(.{ form: .Mismatched, wide: false, first: 17, query_wide: false, code: 16 })])
+        assert_mutant<CMaps, CMapState, Request>("emit-surrogate", CMaps { keep_surrogates: true },
+            "identity-holes", [.Lookup(.{ form: .Identity, wide: true, first: 0, query_wide: true, code: 55296 })])
+        assert_mutant<CMaps, CMapState, Request>("partial-cid-info", CMaps { allow_partial: true },
+            "complete-cid-info", [.Lookup(.{ form: .MissingField, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("erase-width", CMaps { ignore_width: true },
             "width-and-value", [.Lookup(.{ form: .Single, wide: false, first: 17, query_wide: true, code: 17 })])
     }

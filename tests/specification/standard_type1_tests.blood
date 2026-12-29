@@ -1,0 +1,73 @@
+namespace visceral.page_text_tests
+
+// §9.6.2.2 and Annex D.2. The two quotes differ from ASCII. 80 is a hole.
+test "standard Latin Type 1 default maps the two quotes" {
+    let source = b"BT /F 9 Tf <2760AE80> Tj ET"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert strict.extraction is .Ok(raw) && raw.text.records[0].outcome == .MissingMap
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_standard_type1: true })?
+    assert page.decoded.bytes.len() == 27 && std.bytes.eq(page.decoded.bytes, source)
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("StandardEncoding quotes and fi", out.text.scalars, [0x2019u32, 0x2018, 0xfb01])
+    assert out.codes == [39, 96, 174, 128] && out.text.records.len() == 4
+    for i in 0u64..4 {
+        let record = out.text.records[i]
+        assert record.piece.source == .{ start: 11, end: 21 }
+        assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+        assert record.outcome == (if i == 3 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+    }
+}
+
+test "standard Latin Type 1 default needs an exact unembedded family" {
+    for name in ["Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique",
+                 "Helvet#69ca", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique",
+                 "Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic"] {
+        let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$name/Encoding null>>"
+        let reader = visceral.reader.open(visceral.page_text_cases.build(font, b"BT/F 9 Tf(A)Tj ET", b""), .{})?
+        let page = visceral.page_text.extract(reader, 0, .{ allow_standard_type1: true })?
+        assert page.extraction is .Ok(out) && out.fonts[0].mapping == .Standard && out.text.scalars == [65u32]
+    }
+    for fields in ["Type1/BaseFont/Symbol", "Type1/BaseFont/ZapfDingbats", "Type1/BaseFont/Times-RomanX",
+                   "Type1/BaseFont/ABCDEF+Courier", "TrueType/BaseFont/Helvetica", "MMType1/BaseFont/Courier",
+                   "Type1/BaseFont/Times-Roman/FontDescriptor 6 0 R", "Type1/BaseFont/Helvetica/FontDescriptor<<>>",
+                   "Type1/BaseFont/Helvetica/FontDescriptor<</FontFile 6 0 R>>", "Type1", "Type1/BaseFont(Helvetica)"] {
+        let font = "/F<</Type/Font/Subtype/$fields>>"
+        let reader = visceral.reader.open(visceral.page_text_cases.build(font, b"BT/F 9 Tf(A)Tj ET", b""), .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_standard_type1: true })?
+        assert page.extraction is .Ok(out) && out.text.records[0].outcome == .MissingMap && out.text.scalars.is_empty()
+    }
+}
+
+// §§7.3.9–10. Null is absent even when reached through an alias.
+test "standard Latin Type 1 default follows null descriptor aliases" {
+    let source = "BT /F 9 Tf <27> Tj ET"
+    for ref in ["null", "6 0 R", "7 0 R", "8 0 R", "6 1 R", "9 0 R"] {
+        for tail in ["null", "6 0 R", "<</Type/FontDescriptor/FontName/Helvetica/Flags 32>>"] {
+            let file = visceral.page_text_cases.eight_objects([
+                "<</Type/Catalog/Pages 2 0 R>>",
+                "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+                "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+                "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+                "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FontDescriptor $ref>>",
+                "7 0 R", tail.clone(), "42",
+            ])
+            let reader = visceral.reader.open(move file, .{})?
+            for tagged in [false, true] {
+                let limits = visceral.page_text.Limits { allow_standard_type1: true }
+                let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                           else { visceral.page_text.extract(reader, 0, limits)? }
+                let .Ok(out) = page.extraction else { assert false; return }
+                assert page.decoded.bytes.len() == 21 && out.codes == [39]
+                assert out.text.records[0].piece.source == .{ start: 11, end: 15 }
+                if ref == "null" || ((ref == "6 0 R" || ref == "7 0 R") && tail == "null") {
+                    std.test.assert_eq("null descriptor selects StandardEncoding", out.text.scalars, [0x2019u32])
+                    assert out.fonts[0].mapping == .Standard
+                } else {
+                    assert out.text.scalars.is_empty() && out.text.records[0].outcome == .MissingMap
+                }
+            }
+        }
+    }
+}

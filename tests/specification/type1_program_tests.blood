@@ -167,3 +167,24 @@ test "Type 1 compact metadata still requires complete bounded declarations" {
         assert read(bad)?.fonts[0].mapping == .Missing
     }
 }
+
+// §§9.6.6.2 and 9.10.2. The synthetic program assigns its own slots.
+test "Type 1 CMEX names select whole delimiters and large operators" {
+    let header = visceral.type1_cases.header("dup 87 /parenleftbigg put\ndup 88 /summationdisplay put\ndup 89 /uniontext put\ndup 90 /parenrightbigg put\n")
+    let file = visceral.type1_cases.file(header, b"BT /F 9 Tf (WXYZ) Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 23
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("CMEX slots", out.text.scalars, [40, 0x2211, 0x22c3, 41])
+        assert out.codes == [87, 88, 89, 90] && out.text.records.len() == 4
+        for i in 0u64..4 {
+            let record = out.text.records[i]
+            assert record.piece.source == .{ start: 11, end: 17 }
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert record.outcome == .Mapped && record.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}

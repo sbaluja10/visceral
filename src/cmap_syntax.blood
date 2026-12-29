@@ -140,3 +140,23 @@ priv fn hex_string(input: [u8], mut at: u64, open: Token, mut bytes: Vec<u8>, li
     }
     fail .Malformed
 }
+
+// Two producer spellings of the leading, inert CIDSystemInfo dictionary.
+// Require every field in order and the outer def. Never execute a word.
+priv fn legacy_info(input: [u8], mut at: u64) fails { Error } {
+    let name = token(input, mut at)?
+    let defs = is_word(name, input, "/CIDSystemInfo")
+    if !defs && !is_word(name, input, "CIDSystemInfo") { fail .Malformed }
+    expect(input, mut at, "<<")?
+    for field in ["/Registry", "/Ordering"] {
+        expect(input, mut at, field)?
+        let value = token(input, mut at)?
+        if input[value.start] != '(' { fail .Malformed }
+        if defs { expect(input, mut at, "def")? }
+    }
+    expect(input, mut at, "/Supplement")?
+    expect(input, mut at, "0")?
+    if defs { expect(input, mut at, "def")? }
+    expect(input, mut at, ">>")?
+    expect(input, mut at, "def")?
+}

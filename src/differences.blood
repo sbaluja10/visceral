@@ -65,6 +65,8 @@ priv fn base_name(tree: visceral.resolver.Loaded, i: u64, evidence: Evidence, at
                      else if value == b"MacExpertEncoding" { .Unresolved }
                      else { fail .Encoding(at, .Encoding) }
     if evidence.latin { return base }
+    // Inherited Differences slots use the existing compact-program rule.
+    // The symbolic_compact option applies only to standalone WinAnsi.
     if evidence.compact && base == .WinAnsi { return .ConfirmedWinAnsi(.{}) }
     .Unresolved
 }
@@ -123,7 +125,7 @@ priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Load
         if target.nodes[0].value == .Null { return .None }
         indirect = .Some(move target)
     }
-    if subtype != b"Type1" { fail .Encoding(at, .Differences) }
+    if subtype != b"Type1" && subtype != b"Type3" { fail .Encoding(at, .Differences) }
     let base = base_encoding(reader, tree, root, limits, evidence, at)?
     if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at)?) }
     .Some(parse_changes(tree, i, base, at)?)

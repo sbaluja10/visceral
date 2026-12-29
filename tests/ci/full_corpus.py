@@ -109,7 +109,11 @@ def main():
                    membership=full_inputs.MEMBERSHIP, references=versions, invoice_controls=INVOICES)
     summary["wide_simple_codespace"] = runner.TAGGED_OPTIONS["wide"]
     summary["empty_cmap_blocks"] = runner.TAGGED_OPTIONS["empty_blocks"]
+    summary["bmp_identity_holes"] = runner.TAGGED_OPTIONS["identity_holes"]
+    summary["legacy_cid_info"] = runner.TAGGED_OPTIONS["legacy_info"]
     summary["counted_flate_eol"] = runner.TAGGED_OPTIONS["counted_flate"]
+    summary["allow_standard_type1"] = runner.TAGGED_OPTIONS["standard_type1"]
+    summary["allow_confirmed_winansi"] = runner.TAGGED_OPTIONS["confirmed_winansi"]
     summary["allow_missing_descriptor_type"] = runner.TAGGED_OPTIONS["missing_type"]
     (REPORT / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary))

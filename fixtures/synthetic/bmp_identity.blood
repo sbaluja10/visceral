@@ -1,0 +1,20 @@
+namespace visceral.page_text_cases
+
+// Original, redistributable BMP identity map, including the eight rows
+// which cannot supply Unicode scalars. Split blocks as 96 + 96 + 64.
+pub fn bmp_identity() -> Vec<u8> {
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n")
+    for row in 0u64..256 {
+        if row % 96 == 0 { data.push_str(if row < 192 { "96 beginbfrange\n" } else { "64 beginbfrange\n" }) }
+        for i in 0u64..3 {
+            data.push_byte('<')
+            data.push_hex(row, 2, .Lower)
+            data.push_str(if i == 1 { "ff>" } else { "00>" })
+            data.push_byte(if i == 2 { '\n' } else { ' ' })
+        }
+        if row % 96 == 95 || row == 255 { data.push_str("endbfrange\n") }
+    }
+    data.push_str("endcmap\n")
+    std.bytes.Bytes.into_vec(move data)
+}

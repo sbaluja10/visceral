@@ -98,6 +98,10 @@
                 <option value="original">Original · strict</option>
                 <option value="strict">Empty blocks · strict</option>
                 <option value="allow">Empty blocks · compatibility</option>
+                <option value="bmpStrict">BMP identity · strict</option>
+                <option value="bmp">BMP identity · scalar rows</option>
+                <option value="inline">CIDSystemInfo · inline def</option>
+                <option value="bare">CIDSystemInfo · bare key</option>
               </select>
             </label>
             <label>Hex code <input id="cmapCode" value="0022" maxlength="8" spellcheck="false"></label>
@@ -339,9 +343,19 @@
             <small>Only for simple fonts with a single 0000–FFFF range and one-byte source codes. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
+            <input type="checkbox" id="allowStandardType1" autocomplete="off" disabled>
+            Use StandardEncoding for standard Latin Type 1 fonts
+            <small>Only for the twelve exact names without a descriptor or encoding. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
             <input type="checkbox" id="allowMissingDescriptorType" autocomplete="off" disabled>
             Allow a missing font descriptor Type
             <small>Requires a matching font name, valid flags and an explicit encoding. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowConfirmedWinAnsi" autocomplete="off" disabled>
+            Allow Type1C-confirmed WinAnsi
+            <small>For symbolic Type 1 fonts, use only codes where the embedded program agrees with explicit WinAnsi. Applies to this file.</small>
           </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>

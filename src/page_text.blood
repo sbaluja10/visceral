@@ -10,6 +10,10 @@ pub struct Limits {
     pub scalars: u64 = 1048576,
     /// Permit a missing FontDescriptor Type only for explicit encoding fallback.
     pub allow_missing_descriptor_type: bool = false,
+    /// Use StandardEncoding for the twelve unembedded Latin standard Type 1 fonts.
+    pub allow_standard_type1: bool = false,
+    /// Require matching Type1C slots for explicit WinAnsi on symbolic Type 1 fonts.
+    pub allow_confirmed_winansi: bool = false,
     pub marked_depth: u64 = 64,
     pub properties: PropertyLimits = .{},
     pub property_nodes: u64 = 256,
@@ -26,7 +30,7 @@ pub enum Error {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Mapping { ToUnicode, WinAnsi, Missing, Type1Program, Differences(Base, Overrides), MacRoman }
+pub enum Mapping { ToUnicode, WinAnsi, Missing, Type1Program, ConfirmedWinAnsi(Overrides), Differences(Base, Overrides), MacRoman, Standard }
 
 @derive(Copy, Eq, Show)
 pub struct Font { pub info: visceral.fonts.Info, pub mapping: Mapping }
@@ -59,11 +63,13 @@ pub struct Page {
     pub extraction: Result<Output, Error>,
 }
 
-priv enum Fallback { None, WinAnsi(visceral.winansi.Font), Type1Program(Changes), Differences(Changes), MacRoman }
+priv enum Fallback { None, WinAnsi(visceral.winansi.Font), Type1Program(Changes), Slots(Changes), MacRoman, Standard }
 
 priv struct Maps {
     embedded: visceral.fonts.Fonts,
     allow_missing_descriptor_type: bool,
+    allow_standard_type1: bool,
+    allow_confirmed_winansi: bool,
     fallback: Vec<Fallback> = [],
 }
 
@@ -73,7 +79,12 @@ impl visceral.extraction.FontMap for Maps {
             match maps.fallback[id - 1] {
                 .WinAnsi(font) => return visceral.extraction.FontMap.lookup(font, id, code),
                 .Type1Program(changes) => return decode_code(changes, code),
-                .Differences(changes) => return decode_code(changes, code),
+                .Slots(changes) => return decode_code(changes, code),
+                .Standard => {
+                    if code.len() != 1 { return .OutsideCodespace }
+                    let .Some(value) = standard(code[0]) else { return .Unmapped }
+                    return .Mapped([value])
+                },
                 .MacRoman => {
                     if code.len() != 1 { return .OutsideCodespace }
                     let .Some(scalar) = mac_roman(code[0]) else { return .Unmapped }
@@ -125,7 +136,7 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { latin: bool, implicit_standard: bool, compact: bool = false }
+priv struct Evidence { latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
 
 priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u64,
                    allow_missing_type: bool = false) -> Evidence fails { Error } {
@@ -146,7 +157,8 @@ priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u6
     let latin = class == 32 && base != b"Symbol" && base != b"ZapfDingbats"
     let compact = entry(tree, root, "FontFile3").is_some()
     let embedded = entry(tree, root, "FontFile").is_some() || entry(tree, root, "FontFile2").is_some() || compact
-    .{ latin, implicit_standard: latin && kind.is_some() && !embedded, compact: compact && kind.is_some() }
+    .{ latin, implicit_standard: latin && kind.is_some() && !embedded, compact: compact && kind.is_some(),
+       symbolic_compact: compact && kind.is_some() && class == 4 && (flags & 0x7006f) == flags }
 }
 
 priv fn font_evidence(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
@@ -173,7 +185,7 @@ priv fn bind(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, i: 
     }
     if dict && entry(tree, i, "Differences") is .Some(j) {
         let result = differences(reader, tree, i, j, limits, subtype, evidence, at)?
-        if result is .Some(changes) { return .Differences(move changes) }
+        if result is .Some(changes) { return .Slots(move changes) }
     }
     // Table 114. With no changes, the explicit base selects the whole
     // encoding. Keep other fallbacks' direct dictionary field requirement.
@@ -185,6 +197,10 @@ priv fn bind(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, i: 
     }
     let base = name(tree, index, at)?
     if subtype == b"Type1" && base == b"MacRomanEncoding" { return bind_macroman(evidence, at)? }
+    if evidence.symbolic_compact && subtype == b"Type1" && base == b"WinAnsiEncoding" {
+        // No PDF overrides. The program must still validate before binding.
+        return .Slots(.{ base: .ConfirmedWinAnsi(.{}) })
+    }
     match try visceral.winansi.bind(id, subtype, base, .{ nonsymbolic: evidence.latin, differences: false }, .None) {
         .Err(e) => fail .Encoding(at, e),
         .Ok(font) => .WinAnsi(move font),
@@ -197,7 +213,7 @@ priv fn bind_macroman(evidence: Evidence, at: u64) -> Fallback fails { Error } {
 }
 
 priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-                 limits: visceral.resolver.LoadLimits, id: u64, at: u64, allow_missing_type: bool) -> Fallback fails { Error } {
+                 limits: visceral.resolver.LoadLimits, id: u64, at: u64, type3: bool, maps: Maps) -> Fallback fails { Error } {
     let .Some(i) = entry(tree, root, "Encoding") else { return .None }
     // §7.3.9. Resolve an indirect null before requiring any fallback metadata.
     let indirect: Option<visceral.resolver.Loaded> = .None
@@ -206,8 +222,14 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
         if target.nodes[0].value == .Null { return .None }
         indirect = .Some(move target)
     }
-    let subtype = field(tree, root, "Subtype", at)?
-    let evidence = font_evidence(reader, tree, root, limits, subtype, at, allow_missing_type)?
+    // Table 112 and §9.6.6.3. The resolved Type 3 subtype needs no
+    // BaseFont or descriptor. Only explicit Differences can assign a code.
+    let type3_changes = type3 && (if indirect is .Some(target) { entry(target, 0, "Differences").is_some() }
+                                  else { entry(tree, i, "Differences").is_some() })
+    let subtype: [u8] = if type3_changes { b"Type3" } else { field(tree, root, "Subtype", at)? }
+    let evidence = if type3_changes { Evidence { latin: false, implicit_standard: false } }
+                   else { font_evidence(reader, tree, root, limits, subtype, at, maps.allow_missing_descriptor_type)? }
+    if !maps.allow_confirmed_winansi { evidence.symbolic_compact = false }
     if indirect is .Some(target) { return bind(reader, target, 0, limits, id, subtype, evidence, at)? }
     bind(reader, tree, i, limits, id, subtype, evidence, at)?
 }
@@ -223,24 +245,34 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         require_identity_h(reader, tree, root, limits, at)?
     }
     let bound: Fallback = if info.to_unicode.is_some() { .None } else {
-        fallback(reader, tree, root, limits, id, at, maps.allow_missing_descriptor_type)?
+        fallback(reader, tree, root, limits, id, at, info.type3, maps)?
     }
     if info.to_unicode.is_none() && bound is .None {
-        if program_encoding(reader, tree, root, at, mut maps.embedded) is .Some(changes) {
+        let program = program_encoding(reader, tree, root, at, mut maps.embedded)
+        if program.changes is .Some(changes) {
             bound = .Type1Program(move changes)
+        } else if maps.allow_standard_type1 && program.standard {
+            bound = .Standard
         }
     }
-    if bound is .Differences(d) && d.base is .Type1C(_) | .ConfirmedWinAnsi(_) {
+    if bound is .Slots(d) && d.base is .Type1C(_) | .ConfirmedWinAnsi(_) {
         let program = program_encoding(reader, tree, root, at, mut maps.embedded)
-        let .Differences(changes) = move bound else { fail .Metadata(at) }
-        bound = .Differences(inherit_compact(move changes, move program))
+        let .Slots(changes) = move bound else { fail .Metadata(at) }
+        if changes.overrides == .{} && program.changes.is_none() { fail .Encoding(at, .Symbolic) }
+        bound = .Slots(inherit_compact(move changes, move program.changes))
     }
     let mapping: Mapping = match bound {
         .Type1Program(_) => .Type1Program,
         .None => if info.to_unicode.is_some() { .ToUnicode } else { .Missing },
         .WinAnsi(_) => .WinAnsi,
         .MacRoman => .MacRoman,
-        .Differences(changes) => .Differences(changes.base, changes.overrides),
+        .Standard => .Standard,
+        .Slots(changes) => {
+            // A parsed Differences array always names at least one code.
+            if changes.overrides == .{} && changes.base is .ConfirmedWinAnsi(mask) {
+                .ConfirmedWinAnsi(mask)
+            } else { .Differences(changes.base, changes.overrides) }
+        },
     }
     fonts.push(.{ info, mapping })
     maps.fallback.push(move bound)
@@ -353,7 +385,9 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     let marks = Membership { properties: .{ budget: limits.properties.clone() } }
     let nodes = Vec.filled<visceral.objects.Node>(if tagged { std.num.min(limits.property_nodes, scratch.len()) } else { 0 }, .{})
     let table = Table { maps: .{ embedded: visceral.fonts.Fonts.new(limits.fonts.clone(), decode.flate_eol),
-        allow_missing_descriptor_type: limits.allow_missing_descriptor_type } }
+        allow_standard_type1: limits.allow_standard_type1,
+        allow_missing_descriptor_type: limits.allow_missing_descriptor_type,
+        allow_confirmed_winansi: limits.allow_confirmed_winansi } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
     let frame = Frame { runs: visceral.runs.Cursor.new(), resources: reader.pages()[index].resources, end: decoded.bytes.len() }
     let stack: Vec<Frame> = []

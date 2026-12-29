@@ -147,24 +147,40 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    applies only to a single full two-byte declaration with one-byte sources.
    The implementation never retries a miss with an encoding.
 2. Without a map or an encoding, the reader checks for an
-   [embedded Type 1 program](#embedded-type-1-programs). If that fails the
-   code yields `MissingMap`. The simple
+   [embedded Type 1 program](#embedded-type-1-programs). If that fails and the
+   [standard font option](#standard-latin-type-1-fonts) does not apply, the code yields `MissingMap`. The simple
    [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
    with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
    A nonsymbolic Type 1 font also supports [MacRoman](#type-1-macroman).
    A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
    rules below. A dictionary's optional direct `Type` must be the name `Encoding`.
-3. The page fallback requires direct subtype and nonempty base font names.
+3. [Type 3 Differences](#type-3-differences) use the resolved subtype alone.
+   Other encoding fallbacks require direct subtype and nonempty base font names.
    A descriptor must have type `FontDescriptor`, a matching `FontName` and integer
    `Flags` in the unsigned 32-bit range. These fields are direct. A Latin base
    requires Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
    only exact Latin standard Type 1 names qualify (§9.6.2.2). Symbol and
-   ZapfDingbats never qualify. A standard font name alone supplies no encoding.
+   ZapfDingbats never qualify. By default a standard font name alone supplies no encoding.
 
 The encoding and descriptor may be indirect. A direct null or a reference
 resolving to a null object counts as absent (§7.3.9). When an explicit
 encoding requires metadata, stale references, unresolved targets and cycles
 remain errors. Unavailable optional program data leaves the map missing.
+
+## Standard Latin Type 1 fonts
+
+Set `visceral.page_text.Limits.allow_standard_type1` to `true` to use the
+built-in StandardEncoding for the twelve Latin faces of Courier, Helvetica and
+Times (§§9.6.2.2, 9.6.6.2 and Annex D.2). Both page readers require a direct
+`/Type1` subtype, an exact direct base name and an absent descriptor.
+Direct null and indirect references ending in null count as absent.
+A stale, missing or cyclic target cannot establish absence.
+A subset prefix, alias, Symbol or ZapfDingbats cannot qualify. ToUnicode,
+an explicit encoding and embedded program evidence retain priority.
+
+The reader reports `Mapping.Standard`. Bytes 27, 60 and AE in hexadecimal
+map to U+2019, U+2018 and U+FB01. An undefined slot such as 80 remains
+`Unmapped` with its source range and fails whole-document coverage.
 
 ## Missing descriptor Type
 
@@ -238,7 +254,9 @@ For a Type 1 font, the [CFF reader](../src/cff.blood) accepts an indirect
 `FontFile3` stream with direct subtype `Type1C` (§9.9, Table 126). It shares the
 font byte budgets above. The PDF font name must agree with the CFF name,
 allowing a six-capital-letter subset tag followed by `+` on the PDF side
-(§9.6.4). No prefix is removed from a glyph name.
+(§9.6.4). No prefix is removed from a glyph name. Section 9.9 excludes
+`Length1`, `Length2` and `Length3` from CFF streams. The reader tolerates
+these redundant keys and uses the stream length and CFF table boundaries.
 
 [Adobe Technical Note 5176](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf)
 §§4–14 and appendices A–C define the following relations.
@@ -252,7 +270,9 @@ allowing a six-capital-letter subset tag followed by `+` on the PDF side
   zero. Only the resulting name can supply a scalar. GID zero is unencoded.
 - Local bounds are one font, CFF 1.0, at most 4,096 entries per String,
   Global Subr and CharStrings INDEX, 48 DICT operands and 127 bytes per
-  referenced glyph name. INDEX offsets must start at one, remain monotone
+  referenced glyph name. Custom glyph names must consist of ASCII letters,
+  digits, period, underscore, hyphen or plus. Any other character in a
+  referenced name prevents binding the program. INDEX offsets must start at one, remain monotone
   and stay in the stream. The referenced tables must be disjoint. The reader
   checks CharStrings boundaries and never executes outlines or subroutines.
   Expert encodings and charsets, CID and synthetic fonts, duplicate slots,
@@ -267,6 +287,18 @@ duplicate-space and hyphen rules. A conflict or missing slot stays
 explicit base or ToUnicode needs no program lookup. The `Type1C` and
 `ConfirmedWinAnsi` base masks mark inherited slots separately from the
 Differences mask. Overrides always win, including unknown names.
+
+Without Differences, a symbolic descriptor and explicit WinAnsi normally
+produce an encoding error. Set `visceral.page_text.Limits.allow_confirmed_winansi`
+to `true` to apply the same per-code check to a Type 1 font with a named
+WinAnsi encoding or a direct WinAnsi base in an encoding dictionary. This
+requires a typed descriptor with the Symbolic flag set, Nonsymbolic clear,
+no reserved bits and a valid embedded Type1C encoding. An invalid program
+or exhausted program budget still fails selection. The
+`Mapping.ConfirmedWinAnsi` mask records exactly the corroborated slots.
+Conflicting, unknown and absent slots retain their original bytes and a
+`MissingMap` record. ToUnicode owns even its misses. The option does not
+change how Differences are resolved.
 
 ## Type 1 MacRoman
 
@@ -298,6 +330,26 @@ sign at octal 333 (hex DB) under note 1. Python's `mac_roman` codec and pypdf
 ≠ at AD. `make iso-tables` checks these 49 differences and compares the
 [page records from both APIs](../tests/specification/macroman_table_tests.blood)
 against all 256 expected results.
+
+## Type 3 Differences
+
+Under §9.6.5 Table 112 and §9.6.6.3 the Differences array defines the
+entire Type 3 encoding. Neither a BaseFont nor a descriptor supplies a
+default. Both page readers accept a direct or indirect encoding dictionary
+and Differences array. They validate the same [runs and base names](#type-1-differences)
+as for Type 1 and always record `Mapping.Differences(.Unresolved, overrides)`.
+A declared ToUnicode map retains priority, including on misses (§9.10.2).
+
+The original, redistributable `type3-differences` stream
+`BT /F 9 Tf (AB) Tj ET` ends at byte 21. Its string at [11,15) contains
+hex 41 42. With `[65 /B /A]`, the [reference](../tests/differential/reference.py)
+and [page tests](../tests/specification/differences_tests.blood) yield U+0042
+U+0041. As for Type 1, applying the named glyph lookup outside the standard
+character sets is a local extraction policy. A name such as `/a66` or `/67`
+provides no Unicode value. It produces an `Unmapped` record. An unassigned
+code produces `MissingMap` even with a BaseEncoding. The extractor does
+not execute CharProcs. [Generated cases](../tests/fuzz/differences_tests.blood)
+vary the assigned byte, name, base declaration and dictionary location.
 
 ## Type 1 Differences
 
@@ -341,6 +393,16 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   `circlecopyrt` and `negationslash` select combining U+20DD and U+0338
   [as in pdfTeX](specification.md#tex-and-unicode-glyph-names).
   Neither a font family nor a code position implies an assignment.
+- The [CMEX lookup](../src/latin_glyphs.blood) adds 94 exact whole-glyph
+  names from the American Mathematical Society's
+  [Computer Modern extension metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmex10.afm)
+  version 003.002 (SHA-256 `daa0daa9f898a2ad99e6fa1cfd9122e02c1439ccbc1c675f9ec996a3f5b16bf4`).
+  The 60 sized delimiters and radicals, 28 operators and six wide accents
+  agree with the [pypdf 6.21.4 glyph dictionary](https://github.com/py-pdf/pypdf/blob/6.21.4/pypdf/_codecs/adobe_glyphs.py).
+  Size and style have no general stripping rule. For example, `uniontext`
+  and `uniondisplay` select U+22C3 while `union` keeps U+222A.
+  The wide hat and tilde select U+02C6 and U+007E. Pieces such as
+  `parenlefttp`, `braceex` and `radicalbt` remain unmapped.
 - Adobe step 3 also specifies Unicode production names. Accept exactly
   four uppercase hexadecimal digits after `uni`, or four to six after `u`.
   For example, `uni2423` and `u1040C.alt` give U+2423 and U+1040C.

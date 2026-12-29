@@ -113,3 +113,34 @@ test "ToUnicode zero mapping blocks are inert only by opt in" (seed: u64, mut t:
     empty_block_error(broken, .Malformed)
     rejected(broken, .Malformed)
 }
+
+test "ToUnicode generated legacy headers leave mapping values intact" (seed: u64, mut t: std.Tape) {
+    let code = t.pick(256)
+    let value = t.pick(0xd800)
+    let gap = if t.pick(2) == 0 { " " } else { "% def\r\n" }
+    let defs = t.pick(2) == 0
+    let key = if defs { "/CIDSystemInfo" } else { "CIDSystemInfo" }
+    let end = if defs { " def" } else { "" }
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap $key << /Registry (A)$end$gap/Ordering (B)$end$gap/Supplement 0$end >> def ")
+    data.push_str("1 begincodespacerange<00><ff>endcodespacerange 1 beginbfchar ")
+    hex_code(mut data, code, 1)
+    hex_code(mut data, value, 2)
+    data.push_str("endbfchar endcmap")
+    let map = visceral.tounicode.read(data, allow_legacy_cid_info: true)?
+    assert map.end == data.len()
+    hit(map, [code.to_u8()], [value.to_u32()])
+    rejected(data, if defs { .Unsupported } else { .Malformed })
+}
+
+test "ToUnicode generated surrogate row alone is invalid" (seed: u64, mut t: std.Tape) {
+    let base = (0xd8 + t.pick(8)) * 256
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap 1 begincodespacerange<0000><ffff>endcodespacerange 1 beginbfrange")
+    hex_code(mut data, base, 2)
+    hex_code(mut data, base + t.pick(256), 2)
+    hex_code(mut data, base, 2)
+    data.push_str("endbfrange endcmap")
+    let result = try visceral.tounicode.read(data, allow_bmp_identity_holes: true)
+    assert result is .Err(.Utf16)
+}

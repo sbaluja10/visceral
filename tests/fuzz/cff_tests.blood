@@ -33,3 +33,23 @@ test "Type1C mutated offsets and tables retain original codes" (seed: u64, mut t
         for record in out.text.records { assert record.outcome == .MissingMap }
     }
 }
+
+test "Type1C explicit WinAnsi never fills conflicts or holes" (seed: u64, mut t: std.Tape) {
+    // GID 1 names Z. Assign it either to Z or to an arbitrary byte.
+    let slot = if t.pick(2) == 0 { 90u64 } else { t.pick(256) }
+    let code = if t.pick(2) == 0 { slot } else { t.pick(256) }
+    let data = visceral.cff_cases.program([0u8, 1, slot.to_u8()])
+    let source = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let file = visceral.cff_cases.file(data, "/Encoding/WinAnsiEncoding", source)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_confirmed_winansi: true })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    let .ConfirmedWinAnsi(mask) = out.fonts[0].mapping else { assert false; return }
+    assert out.codes == [code.to_u8()] && out.text.records.len() == 1
+    assert mask.contains(code.to_u8()) == (slot == 90 && code == 90)
+    if slot == 90 && code == 90 {
+        assert out.text.scalars == [90u32] && out.text.records[0].outcome == .Mapped
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .MissingMap
+    }
+}

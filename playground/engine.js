@@ -139,14 +139,14 @@ function inspectedText(words, length) {
   }
   const labels = ["", "ToUnicode", "WinAnsi", "Missing map", "Outside codespace", "Unmapped", "Adjustment", "Empty string",
     "ActualText", "Covered by ActualText", "Identity-H · ToUnicode", "Type 1 Differences", "StandardEncoding", "MacRoman", "ToUnicode · repaired codespace", "Type 1 program",
-    "ActualText · property name"];
+    "ActualText · property name", "Type 3 Differences", "Type1C-confirmed WinAnsi"];
   const ordinary = [], marked = [];
   let missed = 0, replacements = 0, cursor = 0, groups = 0, last;
   for (let i = 0, at = 3 + count; i < records; i++, at += 4) {
     const [start, end, next, outcome] = words.subarray(at, at + 4);
     const label = labels[outcome];
     const replacement = outcome === 8 || outcome === 16;
-    const emits = outcome === 1 || outcome === 2 || replacement || (outcome >= 10 && outcome <= 15);
+    const emits = outcome === 1 || outcome === 2 || replacement || outcome === 17 || outcome === 18 || (outcome >= 10 && outcome <= 15);
     if (!label || start >= end || end > length || next < cursor || next > count || (!emits && next !== cursor))
       throw Error("Invalid page text range.");
     if (outcome >= 3 && outcome <= 5) missed++;
@@ -168,7 +168,8 @@ function inspectedText(words, length) {
   return { value, count, missed, replacements, links, groups };
 }
 
-function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCodespace, flateEol, allowMissingDescriptorType) {
+function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCodespace, flateEol,
+                          allowMissingDescriptorType, allowStandardType1, allowConfirmedWinAnsi) {
   const header = 6 + 6 * 64 + 1, words = header + 3 + 32768 + 4 * (16384 + 4096), capacity = 1024 * 1024;
   const size = words * 4 + capacity + raw.length;
   const p = api.blood_alloc(size, 16) >>> 0;
@@ -178,7 +179,9 @@ function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCod
     new Uint8Array(api.memory.buffer, input, raw.length).set(raw);
     const status = api.inspect_page(input, raw.length, index, p, words, output, capacity,
       allowCompactObjectZero === true ? 1 : 0, allowWideSimpleCodespace === true ? 1 : 0,
-      flateEol === "lines" ? 1 : flateEol === "all" ? 2 : 0, allowMissingDescriptorType === true ? 1 : 0);
+      flateEol === "lines" ? 1 : flateEol === "all" ? 2 : 0, allowMissingDescriptorType === true ? 1 : 0,
+      allowStandardType1 === true ? 1 : 0,
+      allowConfirmedWinAnsi === true ? 1 : 0);
     // Opening and decoding can grow memory. Read both views afterwards.
     const info = new Uint32Array(api.memory.buffer, p, words);
     const [count, object, generation, length, parts, zeroGeneration] = info;
@@ -412,7 +415,8 @@ self.onmessage = async ({ data }) => {
         plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.fontStream) });
     } else if (action === "inspect") {
       load(data.wasm);
-      const page = inspectPageBytes(data.raw, data.index, data.allowCompactObjectZero, data.allowWideSimpleCodespace, data.flateEol, data.allowMissingDescriptorType);
+      const page = inspectPageBytes(data.raw, data.index, data.allowCompactObjectZero, data.allowWideSimpleCodespace, data.flateEol,
+        data.allowMissingDescriptorType, data.allowStandardType1, data.allowConfirmedWinAnsi);
       self.postMessage(page, page.bytes ? [page.bytes.buffer, page.preview.spans.buffer] : []);
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });

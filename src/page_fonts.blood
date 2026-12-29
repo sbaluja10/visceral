@@ -10,6 +10,10 @@ pub struct Limits {
     pub allow_wide_simple_codespace: bool = false,
     /// Allow zero-count bfchar and bfrange blocks in otherwise usable ToUnicode maps.
     pub allow_empty_cmap_blocks: bool = false,
+    /// Treat surrogate rows in complete composite BMP identity maps as unmapped.
+    pub allow_bmp_identity_holes: bool = false,
+    /// Allow legacy CIDSystemInfo headers only in decoded ToUnicode streams.
+    pub allow_legacy_cid_info: bool = false,
 }
 
 @derive(Copy, Eq, Show)
@@ -307,19 +311,24 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
 // The public provider can still be reused across unrelated page contexts.
 namespace visceral.page_text
 
+// §§7.3.9–10 and 9.6.2.2. Only an absent or resolved null descriptor
+// permits a standard default. Failure to read a program is insufficient.
+priv struct Program { changes: Option<Changes> = .None, standard: bool = false }
+
 // §§9.6.6.2, 9.9. Only consult a program after PDF mapping selection.
 priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-        at: u64, mut fonts: visceral.fonts.Fonts) -> Option<Changes> {
-    let .Ok(subtype) = try field(tree, root, "Subtype", at) else { return .None }
-    if subtype != b"Type1" { return .None }
-    let .Ok(base) = try field(tree, root, "BaseFont", at) else { return .None }
-    let .Some(i) = entry(tree, root, "FontDescriptor") else { return .None }
+        at: u64, mut fonts: visceral.fonts.Fonts) -> Program {
+    let .Ok(subtype) = try field(tree, root, "Subtype", at) else { return .{} }
+    if subtype != b"Type1" { return .{} }
+    let .Ok(base) = try field(tree, root, "BaseFont", at) else { return .{} }
+    let .Some(i) = entry(tree, root, "FontDescriptor") else { return .{ standard: latin_standard(base) } }
     if tree.nodes[i].value is .Reference { object, generation } {
         let .Ok(target) = try load(reader, .{ object: object.to_u64(), generation: generation.to_u64() },
-                                  fonts.limits.load, at) else { return .None }
-        return program_descriptor(reader, target, 0, base, at, mut fonts)
+                                  fonts.limits.load, at) else { return .{} }
+        if target.nodes[0].value == .Null { return .{ standard: latin_standard(base) } }
+        return .{ changes: program_descriptor(reader, target, 0, base, at, mut fonts) }
     }
-    program_descriptor(reader, tree, i, base, at, mut fonts)
+    .{ changes: program_descriptor(reader, tree, i, base, at, mut fonts) }
 }
 
 priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,

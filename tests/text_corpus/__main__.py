@@ -20,19 +20,28 @@ def base_options(source, tagged):
     fonts = (source / "src/page_fonts.blood").read_text() if tagged else ""
     reader = (source / "src/reader.blood").read_text() if tagged else ""
     page = (source / "src/page_text.blood").read_text() if tagged else ""
-    return dict(missing_type="allow_missing_descriptor_type: bool" in page,
+    return dict(standard_type1="allow_standard_type1: bool" in page,
+                confirmed_winansi="allow_confirmed_winansi: bool" in page,
+                missing_type="allow_missing_descriptor_type: bool" in page,
                 counted_flate="flate_eol: visceral.filters.FlateEol" in reader,
+                legacy_info="allow_legacy_cid_info: bool" in fonts,
+                identity_holes="allow_bmp_identity_holes: bool" in fonts,
                 wide="allow_wide_simple_codespace: bool" in fonts,
                 empty_blocks="allow_empty_cmap_blocks: bool" in fonts)
 
 
-def profile(tagged, *, wide=False, empty_blocks=False, counted_flate=False, missing_type=False):
+def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False,
+            counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
             + (" + empty ToUnicode blocks" if empty_blocks else "")
+            + (" + BMP identity holes" if identity_holes else "")
+            + (" + legacy CIDSystemInfo" if legacy_info else "")
             + (" + counted Flate LF/CRLF/CR" if counted_flate else "")
-            + (" + omitted descriptor Type" if missing_type else ""))
+            + (" + omitted descriptor Type" if missing_type else "")
+            + (" + standard Latin Type 1" if standard_type1 else "")
+            + (" + Type1C-confirmed WinAnsi" if confirmed_winansi else ""))
 
 
 def make_report(rows, checks, base, head, old_tagged, tagged, *, old_options=None):

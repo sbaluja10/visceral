@@ -67,7 +67,10 @@ Try `0022` and `22` to see why width matters. The UI uses the browser's fonts to
 With `0022`, switch from **Empty blocks · strict** to **Empty blocks · compatibility**.
 The same bytes change from a rejection to U+05D3 with `<0022> <05D3>` highlighted at [104, 117).
 This selector affects only the lesson. The page inspector keeps strict parsing for uploaded files.
-The [offline check](test_browser.py) covers both modes, a sequential interval, an explicit array,
+Select **BMP identity · scalar rows** and enter `03B2` for β. Try `D800` for an unmapped
+surrogate or switch to **BMP identity · strict** to see the original rejection.
+With `0022`, both CIDSystemInfo variants yield `fi` at different source offsets.
+The [offline check](test_browser.py) covers these settings, a sequential interval, an explicit array,
 a surrogate pair and missing or invalid codes.
 
 ## Cross-reference stream rows
@@ -245,11 +248,20 @@ for this file. The only accepted mismatch is one 0000–FFFF range with
 exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string.
 
+**Use StandardEncoding for standard Latin Type 1 fonts** enables the
+[standard font option](../docs/page-text.md#standard-latin-type-1-fonts).
+Undefined positions still appear as unmapped codes.
+
 **Allow a missing font descriptor Type** enables the
 [descriptor exception](../docs/page-text.md#missing-descriptor-type)
 for declared encodings. A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
-result. Each new upload starts with all three unchecked.
+result. Each new upload starts with all five unchecked.
+
+**Allow Type1C-confirmed WinAnsi** enables the [per-code agreement
+check](../docs/page-text.md#type1c) for symbolic Type 1 fonts. A confirmed
+code links to its decoded string. Conflicts and holes have **Missing map**
+links and contribute to the omitted-code count.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
@@ -278,9 +290,17 @@ the [FontTools notice](../docs/fonttools.md) for the CFF tables.
 For example, `/visiblespace` and `/u1040C.alt` show ␣ and 𐐌 with one
 scalar per code, including the supplementary character.
 
+For [CMEX math names](../docs/specification.md#cmex-math-names), a Differences
+run starting at 87 with `/parenleftbigg /summationdisplay /uniontext.alt /parenrightbigg`
+shows `(∑⋃)` and links the four scalars back to `(WXYZ)`.
+
 **MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains
 links to the original string even when no scalar was emitted for a byte.
+[Type 3 Differences](../docs/page-text.md#type-3-differences) links identify
+explicit glyph names. For example, `[65/B/A]` maps `(AB)` to BA without a
+BaseFont. A ToUnicode map takes precedence and has its own source label.
+
 [Type 1 Differences](../docs/page-text.md#type-1-differences) links distinguish
 an explicit glyph override from a byte inherited from StandardEncoding,
 WinAnsi or MacRoman. Greek and math overrides such as `/epsilon` and

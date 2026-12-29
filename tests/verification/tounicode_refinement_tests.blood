@@ -17,13 +17,34 @@ impl verify.Named<Request> for CMapDomain {
     fn action_name(_m: Self, _a: Request) -> str { "read-cmap" }
 }
 
+priv fn identity_spelling(q: Query) -> str {
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap 1 begincodespacerange<0000><ffff>endcodespacerange ")
+    for block in 0u64..4 {
+        data.push_str("64 beginbfrange ")
+        for i in 0u64..64 {
+            let first = (64 * block + i) * 256
+            let dest = if q.form == .AlteredIdentity && first == 65280 { 0 } else { first }
+            for value in [first, first + 255, dest] {
+                data.push_byte('<')
+                data.push_hex(value, 4, .Upper)
+                data.push_byte('>')
+            }
+        }
+        data.push_str("endbfrange ")
+    }
+    data.push_str("endcmap")
+    data.to_str() ?? ""
+}
+
 priv fn spelling(q: Query) -> str {
     let prefix = if q.wide { "00" } else { "" }
     // Values 16..21 are 10..15 in hex.
-    let a = "<${prefix}1${q.first - 16}>"
-    let b = "<${prefix}1${q.first - 14}>"
+    let a = "<${prefix}1${q.first % 16}>"
+    let b = "<${prefix}1${q.first % 16 + 2}>"
     let body = match q.form {
-        .Single => "1 beginbfchar $a<05D0> endbfchar",
+        .Identity | .StrictIdentity | .AlteredIdentity => return identity_spelling(q),
+        .Single | .Bare | .Inline | .StrictBare | .MissingField => "1 beginbfchar $a<05D0> endbfchar",
         .EmptyBefore | .StrictBefore => "0 beginbfrange endbfrange 1 beginbfchar $a<05D0> endbfchar",
         .EmptyAfter | .StrictAfter => "1 beginbfchar $a<05D0> endbfchar 0 beginbfchar endbfchar",
         .Mismatched => "1 beginbfchar $a<05D0> endbfchar 0 beginbfchar endbfrange",
@@ -36,7 +57,13 @@ priv fn spelling(q: Query) -> str {
         .Surrogate => "1 beginbfchar $a<d800> endbfchar",
         .Reversed => "1 beginbfrange $b$a<12fd> endbfrange",
     }
-    "begincmap 2 begincodespacerange <10><15><0010><0015> endcodespacerange $body endcmap"
+    let header = match q.form {
+        .Bare | .StrictBare => "CIDSystemInfo <</Registry (R)/Ordering (S)/Supplement 0>> def",
+        .Inline => "/CIDSystemInfo <</Registry (R) def /Ordering (S) def /Supplement 0 def>> def",
+        .MissingField => "CIDSystemInfo <</Registry (R)/Supplement 0>> def",
+        _ => "",
+    }
+    "begincmap $header 2 begincodespacerange <10><15><0010><0015> endcodespacerange $body endcmap"
 }
 
 pub struct CMapReader {
@@ -44,19 +71,25 @@ pub struct CMapReader {
     pub complete: bool = false,
     pub drop_zero: bool = false,
     pub always_allow: bool = false,
+    pub ignore_identity: bool = false,
+    pub ignore_header: bool = false,
 }
 
 impl verify.Sut<Ready, Request> for CMapReader {
-    fn reset(mut sut: Self) { sut = .{ drop_zero: sut.drop_zero, always_allow: sut.always_allow } }
+    fn reset(mut sut: Self) { sut.complete = false; sut.result = .None }
     fn observe(_sut: Self) -> Ready { Ready {} }
     fn apply(mut sut: Self, a: Request) fails { verify.Refused } {
         let .Lookup(q) = a else { fail verify.Refused {} }
         let data = spelling(q)
         let code: Vec<u8> = []
-        if q.query_wide && !sut.drop_zero { code.push(0) }
-        code.push(q.code.to_u8())
+        if q.query_wide && !sut.drop_zero { code.push((q.code / 256).to_u8()) }
+        code.push((q.code % 256).to_u8())
         let opt = q.form is .EmptyBefore | .EmptyAfter | .Mismatched | .OnlyEmpty
-        let parsed = try visceral.tounicode.read(data, allow_empty_cmap_blocks: opt || sut.always_allow)
+        let identity = q.form is .Identity | .AlteredIdentity
+        let header = q.form is .Bare | .Inline | .MissingField
+        let parsed = try visceral.tounicode.read(data, allow_empty_cmap_blocks: opt || sut.always_allow,
+                                                allow_legacy_cid_info: header && !sut.ignore_header,
+                                                allow_bmp_identity_holes: identity && !sut.ignore_identity)
         sut.complete = true
         if parsed is .Ok(map) {
             sut.complete = map.end == data.len()
@@ -67,7 +100,7 @@ impl verify.Sut<Ready, Request> for CMapReader {
 
 impl verify.Snapshot<Ready> for CMapReader {
     fn save(_sut: Self) -> Ready { Ready {} }
-    fn restore(mut sut: Self, move _snap: Ready) { sut = .{ drop_zero: sut.drop_zero, always_allow: sut.always_allow } }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.complete = false; sut.result = .None }
 }
 
 priv fn matches_cmap(_s: Ready, a: Request, sut: CMapReader) -> bool {
@@ -101,8 +134,30 @@ test "refinement ToUnicode" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1008
+            assert states == 1 && edges == 1311
             std.sys.Stdio.eprintln("REFINEMENT tounicode states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let strict = CMapReader { ignore_identity: true }
+        let lost = sp.try_refine_out(walk.space, mut strict, .{ name: "ignore-identity" },
+                                     { state: Ready => state }, matches_cmap)
+        witness("ignore-identity", lost)
+        verify.breaks("ignore-identity", lost, op: .Some("read-cmap"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-identity")
+            assert steps == [Request.Lookup(.{ form: .Identity, wide: true, first: 0, query_wide: true, code: 946 })]
+            assert stutters.len() == 0
+        } else { assert false }
+
+        let old = CMapReader { ignore_header: true }
+        let rejected = sp.try_refine_out(walk.space, mut old, .{ name: "ignore-header" },
+                                     { state: Ready => state }, matches_cmap)
+        witness("ignore-header", rejected)
+        verify.breaks("ignore-header", rejected, op: .Some("read-cmap"), kind: .Some(.ConformOutput)).assert_caught()
+        if rejected is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-header")
+            assert steps == [Request.Lookup(.{ form: .Bare, wide: false, first: 17, query_wide: false, code: 16 })]
+            assert stutters.len() == 0
         } else { assert false }
 
         let permissive = CMapReader { always_allow: true }

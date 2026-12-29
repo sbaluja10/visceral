@@ -6,8 +6,13 @@
   const field = $("cmapCode"), result = $("cmapResult"), source = $("cmapData");
   let reader;
   function lookupCode() {
-    const input = decode(mode.value === "original" ? samples.tounicode : samples.emptyBlocks);
+    const [sample, policy] = {
+      original: ["tounicode", 0], strict: ["emptyBlocks", 0], allow: ["emptyBlocks", 1],
+      bmpStrict: ["bmp", 0], bmp: ["bmp", 2], inline: ["inline", 3], bare: ["bare", 3],
+    }[mode.value];
+    const input = decode(samples[sample]);
     source.textContent = decoder.decode(input);
+    source.scrollTop = 0;
     const hex = field.value.trim();
     if (!/^(?:[a-fA-F0-9]{2}){1,4}$/.test(hex)) {
       result.textContent = "Enter one to four bytes in hex.";
@@ -22,7 +27,7 @@
       const data = p + words * 4;
       new Uint8Array(reader.memory.buffer, data, input.length).set(input);
       new Uint8Array(reader.memory.buffer, data + input.length, code.length).set(code);
-      const n = reader.tounicode(data, input.length, data + input.length, code.length, p, words, Number(mode.value === "allow"));
+      const n = reader.tounicode(data, input.length, data + input.length, code.length, p, words, policy);
       if (n < 3) {
         result.textContent = ["CMap rejected", "Outside codespace", "Unmapped"][n];
         return;
@@ -33,6 +38,7 @@
       const mark = document.createElement("mark");
       mark.textContent = decoder.decode(input.subarray(start, end));
       source.replaceChildren(decoder.decode(input.subarray(0, start)), mark, decoder.decode(input.subarray(end)));
+      source.scrollTop = Math.max(0, mark.offsetTop - source.offsetTop - source.clientHeight / 2);
       const points = values.map(u => "U+" + u.toString(16).toUpperCase().padStart(4, "0"));
       result.textContent = String.fromCodePoint(...values) + " · " + points.join(" ") + " · bytes [" + start + ", " + end + ")";
     } finally {

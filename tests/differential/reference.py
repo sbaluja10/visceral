@@ -31,9 +31,32 @@ CASES = json.loads((ROOT / "tests/specification/content.json").read_text(encodin
 PDFS = ROOT / "fixtures/synthetic"
 HELLO = b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
 
+
+def bmp_identity():
+    data = b"begincmap\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n"
+    for start, count in ((0, 96), (96, 96), (192, 64)):
+        data += b"%d beginbfrange\n" % count
+        for row in range(start, start + count):
+            data += b"<%02x00> <%02xff> <%02x00>\n" % (row, row, row)
+        data += b"endbfrange\n"
+    return data + b"endcmap\n"
+
+
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "standard-latin-type1": ("9.6.2.2", b"BT /F 9 Tf <2760AE80> Tj ET"),
+    "tounicode-bmp": ("9.10.3", bmp_identity()),
+    "tounicode-inline": ("9.10.3", (
+        b"begincmap\n/CIDSystemInfo << /Registry (A) def /Ordering (UCS) def /Supplement 0 def >> def\n"
+        b"1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n"
+        b"<0022> <00660069>\nendbfchar\nendcmap\n"
+    )),
+    "tounicode-bare": ("9.10.3", (
+        b"begincmap\nCIDSystemInfo << /Registry (A) /Ordering (UCS) /Supplement 0 >> def\n"
+        b"1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n"
+        b"<0022> <00660069>\nendbfchar\nendcmap\n"
+    )),
     "inline-mask": ("8.9.7", (
         b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
     )),
@@ -62,8 +85,11 @@ REQUIRED_CASES = {
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
+    "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
+    "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
+    "type1c-winansi": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
     "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
@@ -352,6 +378,22 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(source.tell(), 49)
         self.assertEqual(source.read(), b"\nendobj%")
 
+    def test_standard_latin_type1(self):
+        from fontTools.agl import toUnicode
+        from fontTools.encodings.StandardEncoding import StandardEncoding
+
+        ops = instructions(REQUIRED_CASES["standard-latin-type1"][1])
+        codes = bytes.fromhex(ops[2][1][0]["bytes"])
+        names = [StandardEncoding[code] for code in codes]
+        self.assertEqual(names, ["quoteright", "quoteleft", "fi", ".notdef"])
+        self.assertEqual("".join(map(toUnicode, names)), "’‘ﬁ")
+
+        reader = PdfReader(PDFS / "hello.pdf", strict=True)
+        reader.cache_indirect_object(0, 107, read_object(BytesIO(b"null"), reader))
+        for value in (b"null", b"107 0 R"):
+            font = read_object(BytesIO(b"<</FontDescriptor " + value + b">>"), reader)
+            self.assertIsInstance(font["/FontDescriptor"], NullObject)
+
     def test_type1c_tables(self):
         from fontTools.cffLib import cffStandardStrings, cffISOAdobeStrings
         from fontTools.encodings.StandardEncoding import StandardEncoding
@@ -382,6 +424,13 @@ class ReferenceTests(unittest.TestCase):
         names = [fonts[0].Encoding[code] for code in b"ABC"]
         self.assertEqual("".join(adobe_glyphs["/" + name] for name in names), "ZεC")
 
+        # The symbolic Type1C example confirms only the WinAnsi C slot.
+        from pypdf._codecs import charset_encoding
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1c-winansi"][1])[2][1][0]["bytes"])
+        win = charset_encoding["/WinAnsiEncoding"]
+        self.assertEqual([fonts[0].Encoding[c] for c in codes], ["Z", "epsilon", "C", ".notdef"])
+        self.assertEqual([c for c in codes if adobe_glyphs.get("/" + fonts[0].Encoding[c]) == win[c]], [67])
+
         # TN 5176 §12 permits code zero. FontTools 4.69.1 skips it
         # in format 0, even though the GID and charset agree on minus.
         zero = data[:43] + bytes.fromhex("00020042 0000a6") + data[50:]
@@ -400,6 +449,19 @@ class ReferenceTests(unittest.TestCase):
         mapping, codes = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual(codes, [65, 66])
         self.assertEqual("".join(mapping[chr(code)] for code in b"AB"), "Zε")
+
+    def test_type1_cmex(self):
+        # Original assignments, independent of the positions in CMEX10.
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-cmex"][1])[2][1][0]["bytes"])
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 87 /parenleftbigg put\ndup 88 /summationdisplay put\n"
+                 b"dup 89 /uniontext put\ndup 90 /parenrightbigg put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual(slots, list(codes))
+        self.assertEqual("".join(mapping[chr(c)] for c in slots), "(∑⋃)")
 
     def test_type1_tex_glyphs(self):
         # pypdf agrees on visible space and prime. For the two combining
@@ -449,6 +511,13 @@ class ReferenceTests(unittest.TestCase):
         encoding = _cmap._parse_encoding(font)
         self.assertEqual("".join(encoding[code] for code in codes), "Bﬁ")
 
+    def test_type3_differences(self):
+        source = b"<</Type/Font/Subtype/Type3/Encoding<</Type/Encoding/Differences[65/B/A]>>>>"
+        font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type3-differences"][1])[2][1][0]["bytes"])
+        encoding = _cmap._parse_encoding(font)
+        self.assertEqual("".join(encoding[code] for code in codes), "BA")
+
     def test_type1_differences(self):
         for changes, codes, expected in [
             (b"65/asteriskmath/angbracketleft/epsilon/angbracketright/angleleft/angleright",
@@ -468,14 +537,23 @@ class ReferenceTests(unittest.TestCase):
         for case in CASES:
             with self.subTest(case=case["id"], clause=case["clause"]):
                 data = case["stream"].encode("latin-1")
-                if case["id"] in ("tounicode", "tounicode-empty-blocks", "wide-simple-codespace"):
+                if case["id"].startswith("tounicode") or case["id"] == "wide-simple-codespace":
                     # pypdf keys follow mapping source widths, even for a bad codespace.
                     encoding = "latin-1" if case["id"] == "wide-simple-codespace" else "utf-16-be"
                     stream = DecodedStreamObject()
                     stream.set_data(data)
                     font = DictionaryObject({NameObject("/ToUnicode"): stream})
                     mapping, _ = _cmap._parse_to_unicode(font)
-                    actual = {key.encode(encoding).hex(): value for key, value in mapping.items()}
+                    if case["id"] == "tounicode-bmp":
+                        # pypdf preserves lone UTF-16 units via surrogatepass.
+                        # Visceral exposes only scalar results. None means Unmapped.
+                        self.assertEqual(pypdf.__version__, "6.21.4")
+                        self.assertEqual(len(mapping), 65536)
+                        self.assertTrue(all(mapping[chr(i)] == chr(i) for i in range(65536)))
+                        probes = (0, 946, 55295, 55296, 57343, 57344, 65535)
+                        actual = {f"{i:04x}": None if 55296 <= i <= 57343 else mapping[chr(i)] for i in probes}
+                    else:
+                        actual = {key.encode(encoding).hex(): value for key, value in mapping.items()}
                     self.assertEqual(actual, case["expect"])
                     continue
                 actual = instructions(data)
@@ -1087,4 +1165,5 @@ if __name__ == "__main__":
     print(f"pypdf reference checks for {len(CASES)} streams and {len(list(PDFS.glob('*.pdf')))} PDFs")
     print("Expected unescaped-crlf disagreement (§7.3.4.2 requires 580a59, pypdf 6.21.4 returns 580d0a59).")
     print("Expected pipeline-nul-font disagreement (§7.2.2 separates the name and size at NUL).")
+    print("Expected BMP identity disagreement (§9.10.3 requires UTF-16BE, pypdf preserves lone surrogates).")
     unittest.main()

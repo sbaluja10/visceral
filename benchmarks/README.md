@@ -83,6 +83,12 @@ remain independent.
 
 ## Workloads
 
+[`bench_type3_differences`](features/type3_differences.blood) extracts a
+tagged page from an open reader, resolves an indirect encoding and checks
+one named override, one numeric name and one missing slot. Throughput
+counts the 22 decoded content bytes. The document harness has no page
+text stage.
+
 [`bench_inline_mask`](features/inline_image.blood) extracts tagged page text
 from an open reader. It checks both shows and the source range after two
 padded mask rows containing a false `EI`. Throughput counts the full decoded
@@ -161,6 +167,11 @@ checks all three codes, scalars and the decoded string span. Throughput
 counts the encoded file once. The document operations stage stops before
 font mapping.
 
+[`bench_type1c_confirmed_winansi`](features/confirmed_winansi.blood) opens and
+extracts a symbolic Type 1 page with explicit WinAnsi. It checks one confirmed
+code, two conflicts, one hole and the original source span. Throughput counts
+the encoded PDF once. The document operations stage stops before font mapping.
+
 [`bench_type1_program`](features/type1_program.blood) opens a synthetic PDF and
 extracts a tagged page through a clear-text font program. It checks the
 original codes, Z and epsilon scalars and the decoded source span. Each
@@ -181,6 +192,11 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
 
+[`bench_type1_cmex`](features/cmex.blood) opens an in-memory PDF and
+checks the four [CMEX slots](../docs/specification.md#cmex-math-names),
+tagged text `(∑⋃)` and the decoded string span. Throughput counts the
+encoded file once.
+
 [`bench_type1_tex_glyphs`](features/tex_glyphs.blood) opens an in-memory PDF
 and extracts tagged text through a Type 1 program with FontInfo metadata.
 It checks two TeX names, two Unicode production names, an unknown name,
@@ -190,6 +206,11 @@ raw codes and the source span. Throughput counts the encoded file once.
 the [six-code example](../docs/specification.md#adobe-glyph-names), binds
 the font and checks tagged text, raw codes, an unmapped slot and the source
 span. Throughput counts the encoded file once.
+
+[`bench_standard_type1`](features/standard_type1.blood) opens a synthetic Times-Roman
+PDF and extracts tagged text with the [standard font option](../docs/page-text.md#standard-latin-type-1-fonts).
+It checks the two quotes, fi, an undefined slot and the original codes. Bytes
+per iteration count the entire file.
 
 [`bench_omitted_descriptor_type`](features/descriptor.blood) opens a synthetic PDF
 and extracts tagged text through an indirect descriptor with the
@@ -353,6 +374,12 @@ The whole-document operations recorder supports only text instructions.
 three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
 font selection, filter decoding or whole-document traversal.
+
+[`bench_tounicode_bmp`](features/cmap_compat.blood) reads all 5,529 decoded bytes of
+a BMP identity table, then checks a mapped span and a surrogate miss.
+`bench_tounicode_legacy_page` counts the complete in-memory Identity-H file once,
+including copying, opening and tagged extraction with a leading inline-def header.
+Fixture generation is outside both timers.
 
 [`bench_empty_cmap_blocks`](features/empty_cmap.blood) enables empty mapping blocks and checks
 one lookup, its span and full consumption of the 160-byte decoded stream. `bench_empty_cmap_page`

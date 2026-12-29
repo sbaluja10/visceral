@@ -185,3 +185,89 @@ test "ToUnicode empty blocks preserve mapping spans" {
     assert visceral.tounicode.lookup(map, b"\x00\x23") == .Unmapped
     assert visceral.tounicode.lookup(map, b"\x22") == .OutsideCodespace
 }
+
+test "ToUnicode complete BMP identity excludes surrogate rows" {
+    let input = visceral.page_text_cases.bmp_identity()
+    rejected(input, .Utf16)
+    let parsed = try visceral.tounicode.read(input, allow_bmp_identity_holes: true)
+    if parsed is .Err(e) { std.test.assert_eq("expected BMP identity map, got $e", std.text.show(e), "success"); return }
+    let .Ok(map) = parsed else { assert false; return }
+    assert map.end == 5529
+    let result = visceral.tounicode.lookup(map, b"\x03\xb2")
+    std.test.assert_eq("03b2", result, .Mapped { scalars: [946], start: 143, end: 163 })
+    hit(map, b"\x00\x00", [0])
+    hit(map, b"\xd7\xff", [0xd7ff])
+    hit(map, b"\xe0\x00", [0xe000])
+    hit(map, b"\xff\xff", [0xffff])
+    assert visceral.tounicode.lookup(map, b"\xd8\x00") == .Unmapped
+    assert visceral.tounicode.lookup(map, b"\xdf\xff") == .Unmapped
+    assert visceral.tounicode.lookup(map, b"A") == .OutsideCodespace
+}
+
+test "ToUnicode legacy CIDSystemInfo headers preserve exact mapping bytes" {
+    let tail = "\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n<0022> <00660069>\nendbfchar\nendcmap\n"
+    let bare = "CIDSystemInfo << /Registry (A) /Ordering (UCS) /Supplement 0 >> def"
+    let inline = "/CIDSystemInfo << /Registry (A) def /Ordering (UCS) def /Supplement 0 def >> def"
+    for header in [inline.clone(), bare] {
+        let data = "begincmap\n$header$tail"
+        rejected(data, if header == inline { .Unsupported } else { .Malformed })
+        let parsed = try visceral.tounicode.read(data, allow_legacy_cid_info: true)
+        if parsed is .Err(e) { std.test.assert_eq("expected mapping, got $e", std.text.show(e), "success"); return }
+        let .Ok(map) = parsed else { assert false; return }
+        let start = if header == inline { 159u64 } else { 146 }
+        let result = visceral.tounicode.lookup(map, b"\x00\x22")
+        std.test.assert_eq("0022", result, .Mapped { scalars: [102, 105], start, end: start + 17 })
+        assert map.end == start + 36
+    }
+}
+
+test "ToUnicode identity holes require every aligned range and no other mappings" {
+    let bytes = visceral.page_text_cases.bmp_identity()
+    let data = std.text.from_utf8(bytes)?
+    for broken in [data.replace("<ff00> <ffff> <ff00>", "<ff00> <ffff> <fe00>"),
+                   data.replace("<0000> <00ff> <0000>", "<0000> <00ff> <00000000>"),
+                   data.replace("<df00> <dfff> <df00>", "<df00> <dfff> <e000>"),
+                   data.replace("<d800> <d8ff> <d800>", "<d800> <d8ff> <d900>"),
+                   data.replace("<d800> <d8ff>", "<d800> <d8fe>"),
+                   data.replace("64 beginbfrange\n<c000> <c0ff> <c000>", "63 beginbfrange"),
+                   "begincmap 1 begincodespacerange<0000><ffff>endcodespacerange 1 beginbfrange<d800><d8ff><d800>endbfrange endcmap",
+                   "begincmap 1 begincodespacerange<0000><ffff>endcodespacerange 1 beginbfchar<d800><d800>endbfchar endcmap"] {
+        let result = try visceral.tounicode.read(broken, allow_bmp_identity_holes: true)
+        assert result is .Err(.Utf16)
+    }
+    let duplicate = data.replace("endcmap", "1 beginbfchar<d800><0041>endbfchar endcmap")
+    let overlap = try visceral.tounicode.read(duplicate, allow_bmp_identity_holes: true)
+    assert overlap is .Err(.Overlap)
+}
+
+test "ToUnicode legacy headers do not excuse malformed fields or mappings" {
+    let prefix = "CIDSystemInfo << /Registry (A) /Ordering (B) /Supplement 0 >> def"
+    let tail = "1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><0041> endbfchar endcmap"
+    for bad in [prefix.replace("(A)", "exec"), prefix.replace("(B)", "/B"),
+                prefix.replace("0 >>", "0 def >>"), prefix.replace("/Ordering", "/UseCMap"),
+                prefix.replace(">> def", ">>"), prefix.replace(">>", "/Extra (x) >>"),
+                prefix.replace(">>", "/Registry (X) >>"), "$prefix $prefix", "/CMapType 2 def $prefix",
+                "/CIDSystemInfo << /Registry (A) def /Ordering (B) /Supplement 0 def >> def"] {
+        let result = try visceral.tounicode.read("begincmap $bad $tail", allow_legacy_cid_info: true)
+        assert result is .Err(_)
+    }
+    for bad in [tail.replace("0041", "d800"), tail.replace("0041", ""),
+                tail.replace("endcmap", "/Base usecmap endcmap"), tail.replace("endbfchar", "endbfrange"),
+                tail.replace("<41>", "<0041>"), tail.replace("1 beginbfchar", "101 beginbfchar")] {
+        let result = try visceral.tounicode.read("begincmap $prefix $bad", allow_legacy_cid_info: true)
+        assert result is .Err(_)
+    }
+}
+
+test "ToUnicode tagged extraction never emits surrogates or fills identity holes" {
+    let font = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let file = visceral.page_text_cases.build(font, b"BT /F 9 Tf <03b2d800dfff00ad> Tj ET", visceral.page_text_cases.bmp_identity())
+    let reader = visceral.reader.open(move file, .{})?
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Font(1, .CMap(.Utf16)))
+    let limits = visceral.page_text.Limits { fonts: .{ allow_bmp_identity_holes: true } }
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [946, 173] && out.text.records.len() == 4
+    assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+    assert out.text.records[0].piece.source == .{ start: 11, end: 29 }
+}

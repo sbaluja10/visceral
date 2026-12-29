@@ -64,11 +64,11 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [PNG prediction](png_model_tests.blood) | 7.4.4.4 and local budget policy | 769 | 1,536 | [Two tagged rows](#png-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
-| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 1,025 | 2,032 | [Read and look up](#tounicode-refinement) |
+| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 1,331 | 2,641 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 924 | 1,846 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,116 | 2,230 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 353 | 704 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **67,869** | **179,367** | |
+| **Model totals** | | **68,367** | **180,360** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -436,6 +436,12 @@ The map ends at 7F. Each read goes directly to an idle terminal state.
 Safety checks mapping priority, both kinds of miss, missing metadata, trusted
 encoding and atomic scalar exhaustion. Termination needs no fairness.
 
+The standard Latin Type 1 option adds 80 calls. Cross a bare standard name,
+an indirect null descriptor, a non-null descriptor, a subset name and an
+explicit encoding with both option settings, both APIs,
+byte 39 or 128 and a scalar budget of zero or one. Check the mapping choice,
+source and output or the first exhausted scalar.
+
 The local descriptor option adds 96 tagged reads. Cross typed, omitted,
 wrong type, mismatched name, missing flags and contradictory flags with the
 option off or on, a direct or indirect dictionary, bytes 65 and 67 decimal,
@@ -464,12 +470,17 @@ The implementation check catches skipping the program. All three witnesses
 use 21 with capacity one. Header syntax and stream lengths have separate
 parser tests outside this finite relation.
 
-For Type1C, 64 one-step reads cover a code range, a list with implicit
-Differences, a symbolic WinAnsi base with Differences and a duplicate code.
+For Type1C, 96 one-step reads cover a code range, a list with implicit
+Differences, a symbolic WinAnsi base with Differences, a duplicate code
+and explicit symbolic WinAnsi without Differences in strict and opt-in modes.
 Each crosses codes 65–68, capacities zero and one and both page APIs. The
 same terminal policy applies without fairness. The model catches emitting
 GID 1 at code 65 and the adapter catches dropping the custom epsilon at 66,
-both in the range case, untagged with capacity one. Refinement checks
+both in the range case, untagged with capacity one. Strict explicit WinAnsi
+rejects selection. The local option confirms only code 67. Its model fault
+accepts code 65 and its adapter fault loses code 67, both untagged with
+capacity one. The adapter checks mask membership against the record.
+Refinement checks
 the projected record, source, code and scalar outcome. Arbitrary DICT and
 INDEX layouts, offsets and termination inside a call remain outside the model.
 
@@ -510,14 +521,27 @@ array is the positive control. After a mode 7 pair, only a painted code
 prevents reversal of the pair. Between two visible strings, only a mode 7
 code splits the replacement. The model uses the same terminal policy.
 
-For Type 1 Differences, 96 further one-step reads cross both page entry
-points, capacities 0 and 1, and four codes (decimal 65, 66, 2 and 39)
-with six environments. The relation assigns afii10017.alt (U+0410), an unknown
-glyph and uniFB01 (U+FB01) to the first three codes. Only 39 inherits a base. It selects U+2019 for the
+For Type 1 Differences, 144 further one-step reads cross both page entry
+points, capacities 0 and 1 and six codes with six environments. The relation
+assigns afii10017.alt (U+0410), an unknown glyph and uniFB01 (U+FB01)
+to decimal 65, 66 and 2. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
-font program. A ToUnicode map replaces the relation with 65 → X and three
-gaps. Overlap and overflow reject selection. Concrete tests cover additional
-names, MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
+font program. CMEX uniontext.alt and parenrightbigg at 89 and 90 emit
+U+22C3 and U+0029. A ToUnicode map replaces the relation with 65 → X
+and five gaps. Overlap and overflow reject selection. The model catches
+binary union at 89. Refinement catches dropping the delimiter at 90.
+Both witnesses use the implicit base, ordinary extraction and capacity one.
+No fairness is required. Concrete tests cover the other CMEX names,
+MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
+
+For Type 3 Differences, 32 more reads cross codes 65, 66, 2 and 39, both APIs
+and both capacities, with or without a ToUnicode map. Without the map,
+65 selects B, 66 names an unknown `a66`, 2 selects zero and 39 has no
+mapping even with WinAnsi as the declared base. With the map, only 65
+maps to X. The adapter checks the resolved subtype, mapping source and,
+on the Differences path, all four override bits. Each action ends in one
+step with no fairness assumption. The model excludes CharProcs execution
+and arbitrary glyph names.
 
 For explicit Type 1 MacRoman, 96 more one-step reads cross both APIs,
 scalar limits 0–1 and bytes 80, AD, CA and DB (hex) with a direct name,
@@ -560,7 +584,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 923 edges and zero stutter.
+The snapshot and projection are Ready, with 1,115 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -722,25 +746,31 @@ whitespace and damaged framing. See the [concrete checks](../../docs/specificati
 
 The [model](tounicode_tests.blood) offers a complete map and a query. Both codespaces
 (`10`–`15` and `0010`–`0015`) are available. It crosses two source widths, three starts (17–19),
-two query widths, six query values (16–21) and fourteen forms. Eight cover a singleton, three consecutive
+two query widths, six query values (16–21) and eighteen forms. Eight cover a singleton, three consecutive
 BMP values, three supplementary values, a three-item array including a sequence, a short array, a
 last-byte overflow, an unpaired surrogate and reversed bounds. Four put an empty range before
-a singleton or an empty character block after it, in strict and compatibility modes. The last
-two check a mismatched terminator and a map with only empty blocks in compatibility mode.
+a singleton or an empty character block after it, in strict and compatibility modes. Two
+check a mismatched terminator and an empty map. Four cover two legacy CIDSystemInfo
+spellings, a missing field and a bare key in strict mode. Separately, 15 requests
+query 03B2, D7FF, D800, DFFF and E000 against the complete BMP identity map in both
+modes and a map with a changed final row in compatibility mode.
 An invariant enumerates expected values and checks exact rejection, width and membership
 independently of the model's offset arithmetic. After one observation, Release must retain the
-result. Each of the 16 terminal results idles. No fairness assumption is needed.
-The graph has 1 + 1,008 + 16 states and 1,008 + 1,008 + 16 edges.
+result. Each of the 19 terminal results idles. No fairness assumption is needed.
+The graph has 1 + 1,311 + 19 states and 1,311 + 1,311 + 19 edges.
 
 The [adapter](tounicode_refinement_tests.blood) serializes each request, calls the actual reader and,
-on success, looks up the original code bytes. A single Ready state has 1,008 self-loops. Snapshots
+on success, looks up the original code bytes. A single Ready state has 1,311 self-loops. Snapshots
 have no retained input or cursor. The output checks complete consumption, exact errors, misses and
 all scalar values. Release and Idle are model bookkeeping. No stutter is allowed. Two negative
 controls use code `11` queried as `0011`. The model forgets width and the adapter strips the
 leading zero. Two more use a one-byte query `10` against singleton `11`. The model accepts the
-wrong terminator and the adapter enables compatibility in strict mode. All four must fail on
-their exact first requests. These checks assume each call returns. They exclude mapping spans,
-arbitrary syntax and lengths, metadata, resource limits and Wasm.
+wrong terminator and the adapter enables compatibility in strict mode. Another model
+fault emits D800 while its adapter control disables identity handling at 03B2.
+The last pair accepts incomplete CIDSystemInfo or ignores the header option, both
+queried at code 10 against 11. All eight controls must fail on their exact first requests.
+These checks assume each call returns. They exclude mapping spans, arbitrary syntax and
+lengths, other metadata, resource limits and Wasm.
 
 ## Resolver refinement
 
@@ -1001,7 +1031,7 @@ For lexical boundaries, plain tokens, literals, operators, graphics, paths, colo
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 44,196 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 44,499 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
@@ -1129,9 +1159,13 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter drops a named replacement | Named list, one show, capacity 2 | `read-text` / `conform.output` |
 | Pack stencil bits across rows | Width 9, two rows, three bytes, ordinary | `mask-rows` |
 | Adapter loses the show after a mask | Width 9, two rows, four bytes, ordinary | `read-text` / `conform.output` |
+| Always use the standard font option | Bare Latin, strict, ordinary, byte 39, capacity 0 | `standard-policy` |
+| Ignore the standard font option | Bare Latin, enabled, ordinary, byte 39, capacity 0 | `read-text` / `conform.output` |
 | Enable descriptor compatibility unconditionally | Omitted type, strict, direct, byte 65 decimal, capacity 0 | `descriptor-policy` |
 | Adapter ignores descriptor compatibility | Omitted type, enabled, direct, byte 65 decimal, capacity 0 | `read-text` / `conform.output` |
 | Substitute ordinary space for visible space | Built-in, code 21 hex, capacity 1 | `program-slot` |
+| Guess the scalar from a Type 3 name | Type 3, byte 66 decimal, ordinary, capacity 1 | `numeric-name` |
+| Adapter inherits a Type 3 base | Type 3, byte 39 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |
 | Adapter ignores an assigned glyph | Implicit base, byte 65 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |

@@ -4,7 +4,7 @@ from ..corpus.generate import Document
 from .runner import COMPLETE, FATAL, HERE, ROOT, describe, worker
 
 
-def two_pages(operators, *, last_content="", wide=False, empty_blocks=False, descriptor=None):
+def two_pages(operators, *, last_content="", wide=False, empty_blocks=False, descriptor=None, standard=False):
     pdf = Document(1)
     catalog, pages, first, last = [pdf.add() for _ in range(4)]
 
@@ -22,7 +22,8 @@ def two_pages(operators, *, last_content="", wide=False, empty_blocks=False, des
     encoding = "/WinAnsiEncoding"
     if descriptor is not None:
         encoding = f"<< /Differences [32 /space 65 /B /A] >> /FontDescriptor {pdf.add(descriptor)}"
-    font = pdf.add(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding {encoding}{mapping} >>")
+    field = "" if standard else f" /Encoding {encoding}"
+    font = pdf.add(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica{field}{mapping} >>")
     fonts = f"/Font << /F {font} >>"
     form = stream("BT /F 9 Tf (inside) Tj ET",
                   f"/Type /XObject /Subtype /Form /BBox [0 0 72 72] /Resources << {fonts} >>")
@@ -51,6 +52,7 @@ def cases():
     yield "flate-counted-cr", counted_greeting(b"\r"), ["Hello, Blood!"], True
     yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
     yield "omitted-type", two_pages("", descriptor="<</FontName/Helvetica/Flags 4>>"), ["B A", ""], True
+    yield "standard-latin", two_pages("BT /F 9 Tf <2760AE> Tj ET", standard=True), ["A ’‘ﬁB", ""], True
     yield "wide-simple", two_pages("", wide=True), ["α β", ""], True
     yield "empty-cmap-blocks", two_pages("", empty_blocks=True), ["α β", ""], True
     for name in ("hello-xref", "hello-objects", "hello-packed", "hello-compact"):

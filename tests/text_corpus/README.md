@@ -36,11 +36,11 @@ must match its SHA-256. Missing, changed or oversized inputs fail the run.
 Changing the panel requires reviewing the new hashes and updating the
 membership test. Keep comparisons on identical inputs.
 
-The 22 separate controls use three existing synthetic PDFs, four original
+The 23 separate controls use three existing synthetic PDFs, four original
 redistributable greeting variants from the Visceral compressed-reader tests
 at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
 two in-memory variations of the Flate greeting, a malformed byte string and
-twelve original, redistributable two-page cases generated in memory.
+thirteen original, redistributable two-page cases generated in memory.
 The tagged candidate must recover `Hello, Blood!` with a counted CR.
 Both readers must reject a counted space as a Flate error. Every reader must return `A B` on page one and `second`
 on page two of the page-order control. The after-error control inserts an
@@ -51,6 +51,7 @@ ActualText and ReversedChars. The wide simple-font control requires the
 embedded map to turn `A B` into `α β` on page one with a blank second page.
 The empty-block control expects the same output with an empty `bfrange` before
 the mappings and an empty `bfchar` after them in a one-byte codespace.
+The bare Helvetica control maps the two quotes and fi to `A ’‘ﬁB` on the first page.
 The missing descriptor Type control uses a symbolic font with explicit
 Differences to map `A B` to `B A`. A wrong type, mismatched name or conflicting
 flags must each return `font_metadata` with the blank second page intact.
@@ -88,11 +89,15 @@ standard reader before tagged extraction exists, then opts into compact
 cross-reference offsets and tagged extraction on every page. Tagged candidates
 also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
+[StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
+[unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
+[two legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
 [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
+[Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)
 (LF, CRLF or CR) in page, Form and ToUnicode streams. These are explicit coverage settings.
 Reader defaults stay strict. Older bases use only the options they support.
-The report names both profiles. The candidate must support all four options. The isolated worker has
+The report names both profiles. The candidate must support all eight options. The isolated worker has
 a five-second deadline per file and the existing corpus worker's 512 MiB
 Linux address-space limit. A failure on any page, missing map or unmapped
 code rejects the document. A rejected page never contributes partial text.
