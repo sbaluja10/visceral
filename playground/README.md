@@ -294,6 +294,10 @@ Mode 7 preserves painted Type 3 text inside the mark. Only mode 3 makes it invis
 Empty strings and spacing adjustments keep their source links. A show with no
 character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
+The inspector accepts [embedded Type 1 headers](../docs/page-text.md#embedded-type-1-programs)
+with whole-line comments in FontInfo. A commented assignment leaves the
+declared slots and their source links intact.
+
 **Type 1 program** links show the original string span for codes resolved
 from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs),
 including [Type1C](../docs/page-text.md#type1c). The offline build includes

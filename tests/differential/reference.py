@@ -463,6 +463,24 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(codes, [65, 66])
         self.assertEqual("".join(mapping[chr(code)] for code in b"AB"), "Zε")
 
+    def test_type1_header_metadata(self):
+        raw = REQUIRED_CASES["type1-program"][1]
+        codes = bytes.fromhex(instructions(raw)[2][1][0]["bytes"])
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n\n% sample\n\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample  def\n/PaintType 0 def\n/FontInfo 10 dict dup begin\n"
+                 b"/Notice (100% sample) readonly def\n% /Encoding StandardEncoding def\n%\n"
+                 b"/FSType 8 def\nend readonly def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 65 /Z put\ndup 66 /epsilon put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        # pypdf splits at the commented /Encoding. Removing just the inert
+        # line lets it check both actual glyph assignments independently.
+        self.assertEqual((mapping, slots), ({}, []))
+        without_comment = clear.replace(b"% /Encoding StandardEncoding def\n", b"")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(without_comment + b"xxxx", {}, [])
+        self.assertEqual(slots, [65, 66])
+        self.assertEqual("".join(mapping[chr(code)] for code in codes), "Zε")
+
     def test_type1_cmex(self):
         # Original assignments, independent of the positions in CMEX10.
         codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-cmex"][1])[2][1][0]["bytes"])

@@ -1,9 +1,9 @@
 namespace visceral.proofs
 
-// §§9.6, 9.10.2–3. A single code under one of eleven page resource
+// §§9.6, 9.10.2–3. A single code under one of thirteen page resource
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
-pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate }
+pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum StandardCase { Latin, Subset, Explicit, IndirectNull, Descriptor }
@@ -53,6 +53,7 @@ pub struct PageTextModel {
     pub force_standard: bool = false,
     pub guess_numeric: bool = false,
     pub force_descriptor: bool = false,
+    pub trust_comment: bool = false,
     pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
     pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
     pub hide_shading: bool = false,
@@ -78,7 +79,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
         }
     }
     for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent,
-                 .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate] {
+                 .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate, .Commented, .Executable] {
         for code in [33u8, 34, 128] {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
         }
@@ -275,8 +276,8 @@ priv fn descriptor_answer(kind: DescriptorCase, allow: bool, code: u8, cap: u64)
 priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> PageAnswer {
     match font {
         .Absent | .Composite | .Symbolic | .WrongType => return .Rejected,
-        .Bare | .NullEncoding | .Duplicate => return .Missing,
-        .BuiltIn => {
+        .Bare | .NullEncoding | .Duplicate | .Executable => return .Missing,
+        .BuiltIn | .Commented => {
             if code == 128 { return .Missing }
             if code == 34 { return .Gap }
             return if capacity == 0 { .Limit } else { .Single(0x2423) }
@@ -335,6 +336,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, answer))
         }
         if a is .Read(font, code, capacity) {
+            if m.trust_comment && font == .Commented && code == 33 && capacity > 0 {
+                return .Some(.Done(a, .Single(90)))
+            }
             if m.plain_space && font == .BuiltIn && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(32)))
             }
@@ -478,7 +482,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             }
         }
         let .Done(.Read(font, code, capacity), result) = s else { return }
-        if font == .BuiltIn {
+        if font == .BuiltIn || font == .Commented {
             let expected: PageAnswer = match code {
                 33 => if capacity > 0 { .Single(0x2423) } else { .Limit },
                 34 => .Gap, _ => .Missing,
@@ -486,7 +490,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             obligation(result == expected, "program-slot", mut broken)
             return
         }
-        let missing = font == .Bare || font == .NullEncoding || font == .Duplicate
+        let missing = font == .Bare || font == .NullEncoding || font == .Duplicate || font == .Executable
         let latin = font == .Latin || font == .NullDescriptor
         let supported = missing || font == .Embedded || latin
         obligation((result != .Rejected) == supported, "trust-font", mut broken)
@@ -691,6 +695,20 @@ test "model page text rejects substituting a space for visiblespace" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("plain-space")
             assert steps == [ReadText.Read(.BuiltIn, 33, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects reading an assignment from a Type 1 comment" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { trust_comment: true })
+        let bad = spec.try_explore(name: "trust-comment", deadlock: true, max_states: .Some(50000))
+        witness("trust-comment", bad.verdict)
+        verify.breaks("trust-comment", bad.verdict, op: .Some("program-slot"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("trust-comment")
+            assert steps == [ReadText.Read(.Commented, 33, 1)]
         } else { assert false }
     }
 }

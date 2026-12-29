@@ -22,7 +22,7 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
         .Bare => "Type1/BaseFont/Helvetica",
         .Symbolic => "Type1/BaseFont/Symbol/Encoding/WinAnsiEncoding",
         .Composite => "Type0/BaseFont/Composite/Encoding/Identity-H",
-        .Absent | .WrongType | .NullEncoding | .NullDescriptor | .BuiltIn | .Duplicate => "",
+        .Absent | .WrongType | .NullEncoding | .NullDescriptor | .BuiltIn | .Duplicate | .Commented | .Executable => "",
     }
     let fonts = if font == .Absent { "" } else { "/F<</Type/Font/Subtype/$fields>>" }
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
@@ -34,6 +34,13 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
             let info = "/FontInfo 8 dict dup begin\n/ascent 750 def\nend readonly def\n"
             let clear = visceral.type1_cases.header("dup 33 /visiblespace.alt put\ndup 34 /uni00410042 put\n")
             visceral.type1_cases.file(clear.replace("/Encoding", "${info}/Encoding"), bytes)
+        },
+        .Commented | .Executable => {
+            let line = if font == .Commented { "% dup 33 /Z put" } else { "dup 33 /Z put" }
+            let info = "/FontInfo 10 dict dup begin\n$line\n/FSType 8 def\nend readonly def\n"
+            let clear = visceral.type1_cases.header("dup 33 /visiblespace.alt put\ndup 34 /uni00410042 put\n")
+            let header = clear.replace("11 dict begin", "\n% Créateur\n13 dict dup begin").replace("/Sample def", "/Sample  def")
+            visceral.type1_cases.file(header.replace("/Encoding", "${info}/Encoding"), bytes)
         },
         .Duplicate => visceral.type1_cases.file(visceral.type1_cases.header("dup 33 /Z put\ndup 33 /A put\n"), bytes),
         .WrongType => visceral.page_text_cases.metadata("Encoding 6 0 R", "<</Type/Page/BaseEncoding/WinAnsiEncoding>>", bytes),
@@ -548,6 +555,7 @@ pub struct PageTextReader {
     pub ignore_descriptor_option: bool = false,
     pub drop_confirmed: bool = false,
     pub lose_custom: bool = false,
+    pub skip_commented: bool = false,
     pub skip_program: bool = false,
     pub fill_mac_hole: bool = false,
     pub inherit_type3: bool = false,
@@ -635,6 +643,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         let .Read(font, code, capacity) = action else { fail verify.Refused {} }
         sut.output = read_page_text(font, code, capacity)
+        if sut.skip_commented && font == .Commented && sut.output == .Some(.Single(0x2423)) { sut.output = .Some(.Missing) }
         if sut.skip_program && font == .BuiltIn && sut.output == .Some(.Single(0x2423)) { sut.output = .Some(.Missing) }
         if sut.truncate && sut.output == .Some(.Pair) { sut.output = .Some(.Single(102)) }
     }
@@ -683,7 +692,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1131
+            assert states == 1 && edges == 1149
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -829,6 +838,15 @@ test "refinement page text" {
         if omitted is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("skip-program")
             assert steps == [ReadText.Read(.BuiltIn, 33, 1)] && stutters.len() == 0
+        } else { assert false }
+        let commented = PageTextReader { skip_commented: true }
+        let ignored_header = spec.try_refine_out(graph.space, mut commented, .{ name: "skip-commented" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("skip-commented", ignored_header)
+        verify.breaks("skip-commented", ignored_header, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if ignored_header is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("skip-commented")
+            assert steps == [ReadText.Read(.Commented, 33, 1)] && stutters.len() == 0
         } else { assert false }
         let custom = PageTextReader { lose_custom: true }
         let lost = spec.try_refine_out(graph.space, mut custom, .{ name: "cff-string" },

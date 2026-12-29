@@ -188,6 +188,11 @@ extracts a tagged page through a clear-text font program. It checks the
 original codes, Z and epsilon scalars and the decoded source span. Each
 iteration counts the encoded PDF bytes once.
 
+[`bench_type1_header`](features/type1_header.blood) opens a synthetic PDF with
+a UTF-8 comment and a commented assignment in FontInfo. It checks the
+original codes, Z and epsilon and the tagged string span. Throughput counts
+the encoded file once. The document operations stage stops before mapping.
+
 [`bench_type1_macroman`](features/macroman.blood) copies and opens a complete
 in-memory PDF and extracts tagged text with an explicit Type 1 MacRoman name.
 It checks the selected encoding, four scalars, one miss and the string span.

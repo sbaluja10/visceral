@@ -230,12 +230,19 @@ unsupported. Each intermediate stage is also capped at the remaining output
 allowance. A filter error consumes that full allowance because the decoder
 does not report partial output. No program decode starts at zero allowance.
 
-The [reader](../src/type1_program.blood) recognizes a narrow, printable ASCII,
-LF-delimited Type 1 subset with a matching FontName, FontType 1, selected
-dictionary and FontInfo fields and an optional FontDirectory check.
-The outer dictionary declares 10, 11, 12 or 20 entries. A FontInfo dictionary
-declares 5–16 and may include numeric `em`, `ascent` and `descent` or
-`/FSType 0 def`. The outer dictionary may specify `/WMode 0 def`.
+The [reader](../src/type1_program.blood) recognizes an LF-delimited Type 1
+subset with a matching FontName, FontType 1 and an optional FontDirectory
+check. Empty lines and whole lines starting with `%` may precede the prologue
+or separate dictionary fields. Only those comments may contain non-ASCII
+UTF-8. CR and other ASCII controls except LF invalidate the program.
+The slot array still requires exact lines.
+
+The outer dictionary uses `dict begin` with size 9–13 or 20, or the literal
+`13 dict dup begin`. One or two spaces can separate the font name from
+`def`. The reader accepts WMode 0 and StrokeWidth 0 or 1. FontInfo declares
+5–16 entries. Supported fields include numeric `em`, `ascent` and `descent`,
+literal FSType 0 or 8, strings under `version` or `Version` and booleans
+under `isFixedPitch` or `IsFixedPitch`.
 A readonly FontMatrix has six literal numbers in brackets. A readonly
 FontBBox has four in matching brackets or braces. These fields cannot
 assign slots. Operators inside a numeric array invalidate the program.

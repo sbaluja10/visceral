@@ -1827,6 +1827,17 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#pageTextSummary")
         expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
 
+        commented = clear.replace(b"11 dict begin", "\n% Créateur\n13 dict dup begin".encode())
+        info = b"/FontInfo 10 dict dup begin\n% dup 65 /A put\n/FSType 8 def\nend readonly def\n"
+        commented = commented.replace(b"/Encoding", info + b"/Encoding")
+        stream = payload(commented + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(commented))
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("Zε")
+        self.page.click("#pageTextSummary")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_cmex_differences_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (WXYZ) Tj\n"
