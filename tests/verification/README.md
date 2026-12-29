@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,404 | 2,806 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,460 | 2,918 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -83,7 +83,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 373 | 744 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **68,808** | **182,347** | |
+| **Model totals** | | **68,864** | **182,459** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -617,6 +617,17 @@ on the Differences path, all four override bits. Each action ends in one
 step with no fairness assumption. The model excludes CharProcs execution
 and arbitrary glyph names.
 
+For the [PSTricks bullet](../../docs/page-text.md#pstricks-bullet), 56
+one-step selections vary zero or legacy advance, another name, missing
+procedure, conflicting metrics, ToUnicode hit or ToUnicode gap. Each
+environment crosses both APIs, option settings and scalar caps 0 and 1.
+Only the two agreeing metric declarations can enable the alias. A map
+retains priority. The adapter checks code 98, the mapping source,
+override mask, input span and result. The model abstracts the decoded
+declaration and assumes the call returns. No fairness is required.
+Concrete tests cover stream budgets, numeric parsing and malformed
+references. The proof does not cover arbitrary glyph programs.
+
 For explicit Type 1 MacRoman, 96 more one-step reads cross both APIs,
 scalar limits 0–1 and bytes 80, AD, CA and DB (hex) with a direct name,
 an indirect name, a dictionary base, a nonsymbolic font with an embedded
@@ -658,7 +669,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 1,403 edges and zero stutter.
+The snapshot and projection are Ready, with 1,459 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1251,6 +1262,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter drops the commented program | Commented, code 21 hex, capacity 1 | `read-text` / `conform.output` |
 | Guess the scalar from a Type 3 name | Type 3, byte 66 decimal, ordinary, capacity 1 | `numeric-name` |
 | Adapter inherits a Type 3 base | Type 3, byte 39 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Trust a conflicting PSTricks declaration | Conflict, enabled, ordinary, capacity 0 | `dot-evidence` |
+| Adapter drops the PSTricks bullet | Zero advance, enabled, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |
 | Adapter ignores an assigned glyph | Implicit base, byte 65 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |

@@ -92,6 +92,13 @@ page from an open reader and checks the declared sequence, a Differences
 override, a WinAnsi slot and an outside code. Throughput counts 27 decoded
 content bytes. The document harness has no page text stage.
 
+[`bench_pstricks_bullet`](features/pstricks.blood) copies and opens the
+[synthetic file](../fixtures/synthetic/pstricks.blood), extracts tagged
+text with the [PSTricks option](../docs/page-text.md#pstricks-bullet)
+and checks the code, scalar and decoded source range. Throughput counts
+the entire file once. The document operations workload stops before font
+selection.
+
 [`bench_type3_differences`](features/type3_differences.blood) extracts a
 tagged page from an open reader, resolves an indirect encoding and checks
 one named override, one numeric name and one missing slot. Throughput

@@ -1459,6 +1459,38 @@ class PlaygroundTests(unittest.TestCase):
             link.click()
             expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type3_pstricks_bullet_option_and_source(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "type3-pstricks-bullet").encode("ascii")
+        cmap, _, _ = type3_font_data()
+        objects = identity_objects(stream, cmap)
+        glyph = (b"0 0 -1000 -1000 1000 1000 d1\n500 0 m 500 276 276 500 0 500 c "
+                 b"-276 500 -500 276 -500 0 c -500 -276 -276 -500 0 -500 c 276 -500 500 -276 500 0 c f")
+        objects.append(payload(zlib.compress(glyph), b"/Filter/FlateDecode"))
+        font = (b"<</Type/Font/Subtype/Type3/FontBBox[-1000 -1000 1000 1000]/FontMatrix[.001 0 0 .001 0 0]"
+                b"/FirstChar 98/LastChar 98/Widths[0]/CharProcs<</Bullet 7 0 R>>/Encoding<</Differences[98/Bullet]>>>>")
+        objects[4] = font
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowPstricksBullet")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("•")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 3 Differences · Decoded [11, 14) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        objects[4] = font[:-2] + b"/ToUnicode 6 0 R>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        expect(self.get("#pageTextValue")).to_be_empty()
+
     def test_type3_marked_rendering_uses_the_selected_font(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

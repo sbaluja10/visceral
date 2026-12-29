@@ -337,6 +337,89 @@ test "Type 3 Differences select named slots without BaseFont" {
     }
 }
 
+test "Type 3 PSTricks Bullet needs matching metrics and explicit opt-in" {
+    let reader = visceral.reader.open(visceral.page_text_cases.pstricks(), .{})?
+    for tagged in [false, true] {
+        for allow in [false, true] {
+            let limits = visceral.page_text.Limits { allow_pstricks_bullet: allow }
+            let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                       else { visceral.page_text.extract(reader, 0, limits)? }
+            assert page.decoded.bytes == b"BT /F 9 Tf (b) Tj ET" && page.decoded.sources[0].end == 20
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert out.codes == [98u8] && out.text.records.len() == 1 && out.fonts[0].info.type3
+            let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { assert false; return }
+            assert mask.contains(98) && !mask.contains(99)
+            let record = out.text.records[0]
+            assert record.piece.source == .{ start: 11, end: 14 } && record.piece.font == 1
+            assert record.piece.item == .Code(.{ start: 0, end: 1 })
+            let expected: Vec<u32> = if allow { [0x2022] } else { [] }
+            std.test.assert_eq("PSTricks Bullet allow=$allow expected=$expected got=${out.text.scalars}", out.text.scalars, expected)
+            assert record.scalars == .{ start: 0, end: expected.len() }
+            assert record.outcome == (if allow { visceral.extraction.Outcome.Mapped } else { .Unmapped })
+        }
+    }
+}
+
+test "Type 3 PSTricks checks the encoding, declared width and glyph cache bounds" {
+    let text = b"BT /F 9 Tf (b) Tj ET"
+    let metrics = "0 0 -1000 -1000 1000 1000 d1"
+    for font in [
+        visceral.page_text_cases.DotFont { changes: "98/a98" },
+        .{ changes: "98/Bullet.alt" }, .{ changes: "98/BULLET" },
+        .{ first: -1 }, .{ last: 256 }, .{ first: 99 }, .{ last: 97 },
+        .{ width: "0 0" }, .{ width: "1000" }, .{ width: "[0]" },
+        .{ metrics: "0 0 d0" }, .{ metrics: "0 0 -550 -550 550 550 d1" },
+        .{ metrics: "${metrics}X" }, .{ metrics: "q $metrics" },
+        .{ proc: "/Other 6 0 R" }, .{ proc: "/Bullet 6 1 R" }, .{ proc: "/Bullet 7 0 R" },
+        .{ matrix: ".001 1 0 .001 0 0" },
+    ] {
+        let reader = visceral.reader.open(visceral.page_text_cases.pstricks(text, font), .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_pstricks_bullet: true })?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [98u8] && out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+    let type1 = visceral.page_text_cases.metadata("Encoding<</Differences[98/Bullet]>>", "null", text)
+    let other = visceral.reader.open(move type1, .{})?
+    let strict = visceral.page_text.extract(other, 0, .{ allow_pstricks_bullet: true })?
+    let .Ok(unmapped) = strict.extraction else { assert false; return }
+    assert unmapped.text.records[0].outcome == .Unmapped && unmapped.text.scalars.is_empty()
+    let file = visceral.page_text_cases.pstricks(b"BT /F 9 Tf (abc) Tj ET",
+                                                .{ changes: "97/Bullet/Bu#6Clet", first: 97, width: "0 0" })
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{ allow_pstricks_bullet: true })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [97, 98, 99] && out.text.scalars == [0x2022u32]
+    assert out.text.records[0].outcome == .Unmapped && out.text.records[1].outcome == .Mapped
+    assert out.text.records[2].outcome == .MissingMap
+}
+
+test "Type 3 PSTricks respects font and scalar budgets" {
+    let reader = visceral.reader.open(visceral.page_text_cases.pstricks(), .{})?
+    for limits in [visceral.fonts.Limits { total_decoded: 0 }, .{ encoded: 1 },
+                   .{ decode: .{ filters: 8, intermediate: 1024, output: 1 } }] {
+        let page = visceral.page_text.extract(reader, 0, .{ fonts: limits.clone(), allow_pstricks_bullet: true })?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.records[0].outcome == .Unmapped && out.text.scalars.is_empty()
+    }
+    let page = visceral.page_text.extract(reader, 0, .{ scalars: 0, allow_pstricks_bullet: true })?
+    let .Err(.Extraction(err)) = page.extraction else { assert false; return }
+    assert err.at == 0 && err.reason == .ScalarLimit
+    // The unpadded glyph stream has 144 bytes. Cross the independent
+    // 1,024-byte optional-program limit while keeping the metrics valid.
+    let prefix = ""
+    for _ in 0..880 { prefix.push(" ") }
+    for fits in [true, false] {
+        let file = visceral.page_text_cases.pstricks(b"BT /F 9 Tf (b) Tj ET",
+            .{ metrics: "${prefix}0 0 -1000 -1000 1000 1000 d1" })
+        let padded = visceral.reader.open(move file, .{})?
+        let result = visceral.page_text.extract(padded, 0, .{ allow_pstricks_bullet: true })?
+        let .Ok(out) = result.extraction else { assert false; return }
+        assert out.codes == [98] && (out.text.records[0].outcome == .Mapped) == fits
+        assert out.text.scalars.len() == (if fits { 1 } else { 0 })
+        prefix.push(" ")
+    }
+}
+
 priv fn type3_read(encoding: str, target: str, subtype: str = "/Type3")
         -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
     let fonts = "<</Font<</F<</Type/Font/Subtype $subtype/Encoding $encoding>>>>>>"

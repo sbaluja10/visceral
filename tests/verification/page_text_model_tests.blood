@@ -24,6 +24,9 @@ pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode, Shading }
 pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow, Type3, Type3Unicode }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum DotCase { ZeroWidth, Legacy, OtherName, NoProc, Conflict, Unicode, MapGap }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum StateResource { Opacity, Font, Missing, WrongType }
 
 @derive(Copy, Eq, Hash, Show)
@@ -34,6 +37,7 @@ pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
+    Dot(DotCase, bool, bool, u64),
     Standard(StandardCase, bool, bool, u8, u64),
     FontNames(NameSource, bool),
     Descriptor(DescriptorCase, bool, bool, u8, u64),
@@ -54,6 +58,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 @derive(Copy)
 pub struct PageTextModel {
     pub overwrite_hit: bool = false,
+    pub trust_dot_name: bool = false,
     pub trust_state: bool = false,
     pub force_standard: bool = false,
     pub guess_numeric: bool = false,
@@ -77,6 +82,13 @@ pub struct PageTextModel {
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
+    for kind in [DotCase.ZeroWidth, .Legacy, .OtherName, .NoProc, .Conflict, .Unicode, .MapGap] {
+        for allow in [false, true] {
+            for tagged in [false, true] {
+                for cap in 0u64..2 { out.push(.Dot(kind, allow, tagged, cap)) }
+            }
+        }
+    }
     for width in [9u64, 16, 17] {
         for size in 3u64..8 {
             for tagged in [false, true] { out.push(.Mask(width, size, tagged)) }
@@ -161,6 +173,14 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
+}
+
+// §9.10.2 precedes the local PSTricks alias. A name without matching
+// metrics is inconclusive, even if the producer's slot number matches.
+priv fn dot_answer(kind: DotCase, allow: bool, cap: u64) -> PageAnswer {
+    if kind == .Unicode { return if cap == 0 { .Limit } else { .Single(88) } }
+    if !allow || (kind != .ZeroWidth && kind != .Legacy) { return .Gap }
+    if cap == 0 { .Limit } else { .Single(0x2022) }
 }
 
 // §§8.4.5, 9.3.1. A state can preserve a selection but never establish
@@ -344,6 +364,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s == .Ready { page_actions(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
+        if a is .Dot(kind, allow, _, cap) {
+            let evidence = if m.trust_dot_name && kind == .Conflict { DotCase.ZeroWidth } else { kind }
+            return .Some(.Done(a, dot_answer(evidence, allow, cap)))
+        }
         if a is .Cff(kind, code, _, cap) {
             if m.global_pointer && kind == .Foreign && code == 65 && cap == 1 {
                 return .Some(.Done(a, .Single(9658)))
@@ -426,6 +450,15 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Dot(kind, allow, _, cap), answer) {
+            let expected: PageAnswer = match (kind, allow, cap) {
+                (.Unicode, _, 0) | (.Legacy, true, 0) | (.ZeroWidth, true, 0) => .Limit,
+                (.Unicode, _, _) => .Single(88),
+                (.ZeroWidth, true, _) | (.Legacy, true, _) => .Single(8226),
+                _ => .Gap,
+            }
+            obligation(answer == expected, "dot-evidence", mut broken)
+        }
         if s is .Done(.Mask(width, size, _), answer) {
             let exact = match width { 9 | 16 => size == 4, _ => size == 6 }
             obligation(answer == (if exact { PageAnswer.Single(65) } else { .Rejected }), "mask-rows", mut broken)
@@ -866,6 +899,20 @@ test "model page text rejects unconditional StandardEncoding" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("force-standard")
             assert steps == [ReadText.Standard(.Latin, false, false, 39, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects conflicting PSTricks metrics" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { trust_dot_name: true })
+        let bad = spec.try_explore(name: "trust-dot-name", deadlock: true, max_states: .Some(50000))
+        witness("trust-dot-name", bad.verdict)
+        verify.breaks("trust-dot-name", bad.verdict, op: .Some("dot-evidence"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("trust-dot-name")
+            assert steps == [ReadText.Dot(.Conflict, true, false, 0)]
         } else { assert false }
     }
 }

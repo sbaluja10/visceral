@@ -56,6 +56,33 @@ test "Type 3 generated explicit and numeric slots" (seed: u64, mut t: std.Tape) 
     else { assert out.text.records[0].outcome == .Mapped && out.text.scalars == [66u32] }
 }
 
+test "Type 3 generated PSTricks encoding and glyph metrics" (seed: u64, mut t: std.Tape) {
+    let legacy = t.pick(2) == 0
+    let allow = t.pick(2) == 0
+    let variation = t.pick(9)
+    let width = if legacy { "1000" } else { "0" }
+    let edge = if legacy { 550u64 } else { 1000 }
+    let name = match variation { 0 => "a98", 1 => "Bullet.alt", 2 => "Bull#65t", _ => "Bullet" }
+    let right = if variation == 3 { edge + 1 + t.pick(500) } else { edge }
+    let advance = if variation == 4 { "1" } else { width }
+    let operator = if variation == 5 { "d0" } else { "d1" }
+    let proc = if variation == 6 { "/Bullet 6 1 R" } else { "/Bullet 6 0 R" }
+    let metrics = "% generated\n$advance 0 -$edge -$edge $right $edge $operator"
+    let file = visceral.page_text_cases.pstricks(b"BT/F 9 Tf(bb)Tj ET", .{ changes: "98/$name", width, metrics, proc })
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.page_text.Limits { allow_pstricks_bullet: allow }
+    let page = if t.pick(2) == 0 { visceral.page_text.extract(reader, 0, limits)? }
+               else { visceral.page_text.extract_tagged(reader, 0, limits)? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    let mapped = allow && (variation == 2 || variation >= 7)
+    let expected: Vec<u32> = if mapped { [0x2022, 0x2022] } else { [] }
+    assert out.codes == [98, 98] && out.text.scalars == expected && out.text.records.len() == 2
+    for r in out.text.records {
+        assert r.piece.source == .{ start: 9, end: 13 }
+        assert r.outcome == (if mapped { visceral.extraction.Outcome.Mapped } else { .Unmapped })
+    }
+}
+
 test "Type 1 generated CMEX overrides shadow the base even on a miss" (seed: u64, mut t: std.Tape) {
     let slot = 65 + t.pick(26)
     let choice = t.pick(6)

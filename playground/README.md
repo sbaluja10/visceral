@@ -293,6 +293,11 @@ again to see links for WinAnsi, MacRoman or Type 1 Differences labelled
 the links select decoded bytes [11,21) and identify separate scalar ranges
 for the declared sequence, the override, the base and the outside code.
 
+**Recognise the PSTricks Type 3 bullet** enables the
+[PSTricks alias](../docs/page-text.md#pstricks-bullet). A matching
+glyph produces • with a **Type 3 Differences** link to the decoded
+string. A ToUnicode gap still produces an unmapped code.
+
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
 one counted LF or CRLF, or choose the mode that also accepts CR. Inspect the

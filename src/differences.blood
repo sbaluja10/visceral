@@ -27,6 +27,7 @@ priv struct Changes {
     // Unresolved until a matching embedded charset confirms this GCGID.
     pointer_codes: Overrides = .{},
     values: Vec<Option<u32>> = Vec.filled<Option<u32>>(256, .None),
+    dot_candidate: bool = false,
 }
 
 priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], policy: GlyphPolicy = .{}) {
@@ -113,6 +114,9 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
                 let glyph = tree.bytes[span.start..span.end]
                 assign_glyph(mut changes, code, glyph, policy)
                 if base is .Type1C(_) && glyph == b"SM590000" { changes.pointer_codes.insert(code.to_u8()) }
+                // The PSTricks encoding must declare this exact pair. Defer
+                // the stream read until the complete array has validated.
+                if code == 98 && glyph == b"Bullet" { changes.dot_candidate = true }
                 code = code + 1
                 needs_name = false
             },

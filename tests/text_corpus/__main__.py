@@ -22,6 +22,7 @@ def base_options(source, tagged):
     page = (source / "src/page_text.blood").read_text() if tagged else ""
     return dict(standard_type1="allow_standard_type1: bool" in page,
                 tounicode_gaps="allow_tounicode_gaps: bool" in page,
+                pstricks_bullet="allow_pstricks_bullet: bool" in page,
                 confirmed_winansi="allow_confirmed_winansi: bool" in page,
                 missing_type="allow_missing_descriptor_type: bool" in page,
                 counted_flate="flate_eol: visceral.filters.FlateEol" in reader,
@@ -33,7 +34,7 @@ def base_options(source, tagged):
 
 def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False,
             counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False,
-            tounicode_gaps=False):
+            tounicode_gaps=False, pstricks_bullet=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
@@ -44,7 +45,8 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + omitted descriptor Type" if missing_type else "")
             + (" + standard Latin Type 1" if standard_type1 else "")
             + (" + Type1C-confirmed WinAnsi" if confirmed_winansi else "")
-            + (" + explicit encoding for ToUnicode gaps" if tounicode_gaps else ""))
+            + (" + explicit encoding for ToUnicode gaps" if tounicode_gaps else "")
+            + (" + PSTricks Type 3 bullet" if pstricks_bullet else ""))
 
 
 def make_report(rows, checks, base, head, old_tagged, tagged, *, old_options=None):

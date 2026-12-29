@@ -1,0 +1,18 @@
+namespace visceral.page_text_cases
+
+pub struct DotFont {
+    pub changes: str = "98/Bullet",
+    pub width: str = "0",
+    pub metrics: str = "0 0 -1000 -1000 1000 1000 d1",
+    pub proc: str = "/Bullet 6 0 R",
+    pub matrix: str = ".001 0 0 .001 0 0",
+    pub first: i64 = 98,
+    pub last: i64 = 98,
+}
+
+// Original redistributable Type 3 page. Object 6 holds the glyph program.
+pub fn pstricks(content: [u8] = b"BT /F 9 Tf (b) Tj ET", f: DotFont = .{}) -> Vec<u8> {
+    let font = "/F<</Type/Font/Subtype/Type3/FontBBox[-1000 -1000 1000 1000]/FontMatrix[${f.matrix}]/FirstChar ${f.first}/LastChar ${f.last}/Widths[${f.width}]/CharProcs<<${f.proc}>>/Encoding<</Type/Encoding/Differences[${f.changes}]>>>>"
+    let program = "${f.metrics}\n500 0 m 500 276 276 500 0 500 c -276 500 -500 276 -500 0 c -500 -276 -276 -500 0 -500 c 276 -500 500 -276 500 0 c f"
+    build(font, content, program)
+}

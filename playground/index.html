@@ -364,6 +364,11 @@
             Use explicit encoding for ToUnicode gaps
             <small>Only for unmapped codes inside a simple font’s declared range. Keeps every ToUnicode match. Applies to this file.</small>
           </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowPstricksBullet" autocomplete="off" disabled>
+            Recognise the PSTricks Type 3 bullet
+            <small>Read the Bullet glyph as • when its encoding and metrics match PSTricks. Applies to this file.</small>
+          </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>
             <button class="quiet" id="inspectPage" disabled>Inspect page 1</button>

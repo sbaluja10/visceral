@@ -101,6 +101,7 @@ also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide
 [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
 [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
+[the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)
 (LF, CRLF or CR) in page, Form and ToUnicode streams. These are explicit coverage settings.
 Reader defaults stay strict. Older bases use only the options they support.

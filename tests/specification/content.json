@@ -146,6 +146,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
+    "id": "type3-pstricks-bullet",
+    "clause": "9.6.6.3",
+    "stream": "BT /F 9 Tf (b) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "62"}]], ["ET", []]]
+  },
+  {
     "id": "type1-cmex",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (WXYZ) Tj ET",

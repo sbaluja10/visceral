@@ -444,6 +444,41 @@ code produces `MissingMap` even with a BaseEncoding. The extractor does
 not execute CharProcs. [Generated cases](../tests/fuzz/differences_tests.blood)
 vary the assigned byte, name, base declaration and dictionary location.
 
+### PSTricks bullet
+
+Set `visceral.page_text.Limits.allow_pstricks_bullet` to recognise one
+documented Type 3 alias. ISO 32000-1 §§9.6.5 and 9.6.6.3 identify the
+glyph through Differences and CharProcs. §9.10.2 gives ToUnicode priority,
+including gaps. The alias is a local extraction policy outside Annex D.
+
+In the [TeX Live PSTricks archive](https://mirrors.ctan.org/systems/texlive/tlnet/archive/pstricks.tar.xz),
+`dvips/pstricks/pst-dots97.pro` declares the Type 3 font and
+`tex/generic/pstricks/pstricks-dots.tex` assigns both `Bullet` and
+`bullet` to slot `<62>` of PSTricksDotFont. The latter file has SHA-256
+`ffa0cb6a9a190f20e190c1d33fd31e67d725405e3bf7314cee84b043f7603851`.
+The [reference](../tests/differential/reference.py) checks that pypdf
+6.21.4 returns the name `/Bullet` unchanged and that the Adobe glyph
+`/bullet` maps to U+2022. There is no general case folding.
+
+The [TeX Live 2020 prologue](https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2020/tlnet-final/archive/pstricks.tar.xz)
+`dvips/pstricks/pst-dots.pro` sets a zero advance and cache bounds
+`-1000 -1000 1000 1000` in `BuildGlyph`. The older `pst-dots97.pro`
+uses advance 1000 and bounds `-550 -550 550 550` for Bullet. Both
+define a filled dot and assign `/Bullet` explicitly. A matching stream
+must start with those integer metrics, a zero vertical advance and
+`d1`, with more content after the operator. The reader decodes at most
+1,024 bytes under the shared font budget and never executes drawing
+instructions. Only direct matrix, width and CharProcs declarations
+are supported. Stream filters use strict separators.
+
+The original, redistributable `type3-pstricks-bullet` stream
+`BT /F 9 Tf (b) Tj ET` ends at byte 20. The token at [11,14) contains
+hex 62. Both readers retain that code. The strict result is `Unmapped`.
+With the option, the exact assignment `98 /Bullet` needs the .001 diagonal
+font matrix, a matching width entry and a matching `d1` declaration in
+the named glyph stream. The result is one U+2022 at [0,1). Missing or
+conflicting evidence leaves the slot unmapped. No other name is inferred.
+
 ## Type 1 Differences
 
 Both page entry points apply §9.6.6, Table 114 and §9.10.2 on a selected

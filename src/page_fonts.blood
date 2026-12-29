@@ -125,12 +125,13 @@ priv fn field_name<I: visceral.resolver.Index>(file: [u8], index: I, font: Objec
     classify(font.tree, at)?
 }
 
-priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, program: bool = false) -> Vec<u8> fails { Error } {
+priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, program: bool = false,
+                       cap: u64 = std.u64.MAX) -> Vec<u8> fails { Error } {
     let .Some(span) = obj.tree.stream else { fail .Malformed }
     if obj.entry("F").is_some() || obj.entry("UseCMap").is_some() { fail .Unsupported }
     if span.length() > fonts.limits.encoded { fail .EncodedLimit }
     let budget = fonts.limits.decode
-    budget.output = std.num.min(budget.output, fonts.limits.total_decoded - fonts.decoded)
+    budget.output = std.num.min(cap, std.num.min(budget.output, fonts.limits.total_decoded - fonts.decoded))
     if program { budget.intermediate = std.num.min(budget.intermediate, budget.output) }
     let eol = if program { visceral.filters.FlateEol.Strict } else { fonts.flate_eol }
     let data = match try visceral.filters.decode_content(file, span, obj.tree.nodes, obj.tree.bytes, budget, eol) {
@@ -176,12 +177,12 @@ priv fn compact_data<I: visceral.resolver.Index>(file: [u8], index: I, id: visce
     program_data(file, obj, mut fonts)
 }
 
-priv fn program_data(file: [u8], obj: Object, mut fonts: Fonts) -> Option<Vec<u8>> {
+priv fn program_data(file: [u8], obj: Object, mut fonts: Fonts, cap: u64 = std.u64.MAX) -> Option<Vec<u8>> {
     // A failed optional filter can have produced its entire allowance.
     // Unlike ToUnicode, extraction continues and may select another font.
-    let allowance = std.num.min(fonts.limits.decode.output, fonts.limits.total_decoded - fonts.decoded)
+    let allowance = std.num.min(cap, std.num.min(fonts.limits.decode.output, fonts.limits.total_decoded - fonts.decoded))
     if allowance == 0 { return .None }
-    let result = try decoded_stream(file, obj, fonts, true)
+    let result = try decoded_stream(file, obj, fonts, true, allowance)
     if result is .Err(.Filter(_)) { fonts.decoded = fonts.decoded + allowance }
     let .Ok(data) = move result else { return .None }
     fonts.decoded = fonts.decoded + data.len()
@@ -310,6 +311,50 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
 // This private bridge keeps the borrowed dictionary inside one execution frame.
 // The public provider can still be reused across unrelated page contexts.
 namespace visceral.page_text
+
+// Table 112. PSTricksDotFont uses a diagonal 1/1000 matrix. Check the
+// complete direct Widths array before indexing the declared Bullet slot.
+priv fn dot_width(tree: visceral.resolver.Loaded, root: u64) -> Option<i64> {
+    let .Some(m) = entry(tree, root, "FontMatrix") else { return .None }
+    if tree.nodes[m].value != .Array || tree.nodes[m].next != m + 7 { return .None }
+    for i in 0u64..6 {
+        let n: visceral.numbers.Number = if i == 0 || i == 3 { .Real { coefficient: 1, exponent: -3 } }
+                                        else { .Integer(0) }
+        if tree.nodes[m + i + 1].value != .Number(n) { return .None }
+    }
+    let .Some(a) = entry(tree, root, "FirstChar") else { return .None }
+    let .Some(b) = entry(tree, root, "LastChar") else { return .None }
+    let .Number(.Integer(first)) = tree.nodes[a].value else { return .None }
+    let .Number(.Integer(last)) = tree.nodes[b].value else { return .None }
+    if first < 0 || first > 98 || last < 98 || last > 255 { return .None }
+    let .Some(w) = entry(tree, root, "Widths") else { return .None }
+    let end = tree.nodes[w].next
+    if tree.nodes[w].value != .Array || end != w + 2 + (last - first).to_u64() { return .None }
+    for i in w + 1..end { if !(tree.nodes[i].value is .Number(_)) { return .None } }
+    let .Number(.Integer(width)) = tree.nodes[w + 1 + (98 - first).to_u64()].value else { return .None }
+    if width == 0 || width == 1000 { .Some(width) } else { .None }
+}
+
+// §9.6.5. Only read the initial d1 declaration, never execute the glyph.
+// The zero-advance variant and pst-dots97 have distinct cache bounds.
+priv fn confirmed_dot(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                      mut fonts: visceral.fonts.Fonts) -> bool {
+    let .Some(width) = dot_width(tree, root) else { return false }
+    let .Some(p) = entry(tree, root, "CharProcs") else { return false }
+    let .Some(i) = entry(tree, p, "Bullet") else { return false }
+    let .Ok(id) = try visceral.fonts.reference(tree.nodes[i].value) else { return false }
+    let .Ok(obj) = try visceral.fonts.fetch(reader.bytes(), reader.document().index, id, fonts.limits) else { return false }
+    let .Some(data) = visceral.fonts.program_data(reader.bytes(), obj, mut fonts, 1024) else { return false }
+    let edge = if width == 0 { 1000i64 } else { 550 }
+    let at = 0u64
+    for value in [width, 0, -edge, -edge, edge, edge] {
+        let .Some(token) = visceral.lexer.next_boundary(data, mut at) else { return false }
+        let .Ok(.Integer(n)) = try visceral.numbers.read(data[token.start..at]) else { return false }
+        if n != value { return false }
+    }
+    let .Some(op) = visceral.lexer.next_boundary(data, mut at) else { return false }
+    data[op.start..at] == b"d1" && visceral.lexer.next_boundary(data, mut at).is_some()
+}
 
 // §§7.3.9–10 and 9.6.2.2. Only an absent or resolved null descriptor
 // permits a standard default. Failure to read a program is insufficient.

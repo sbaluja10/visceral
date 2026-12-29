@@ -16,6 +16,8 @@ pub struct Limits {
     pub allow_confirmed_winansi: bool = false,
     /// Use explicit simple-font encoding evidence on an in-space ToUnicode miss.
     pub allow_tounicode_gaps: bool = false,
+    /// Accept the documented PSTricks Type 3 Bullet alias with matching glyph metrics.
+    pub allow_pstricks_bullet: bool = false,
     pub marked_depth: u64 = 64,
     pub properties: PropertyLimits = .{},
     pub property_nodes: u64 = 256,
@@ -77,6 +79,7 @@ priv struct Maps {
     allow_missing_descriptor_type: bool,
     allow_standard_type1: bool,
     allow_confirmed_winansi: bool,
+    allow_pstricks_bullet: bool,
     allow_tounicode_gaps: bool,
     bindings: Vec<Binding> = [],
 }
@@ -324,6 +327,13 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         return
     }
     let bound = fallback(reader, tree, root, limits, id, at, info.type3, maps)?
+    if maps.allow_pstricks_bullet && info.type3 && bound is .Slots(d) && d.dot_candidate {
+        if confirmed_dot(reader, tree, root, mut maps.embedded) {
+            let .Slots(changes) = move bound else { fail .Metadata(at) }
+            changes.values[98] = glyph_scalar(b"bullet")
+            bound = .Slots(move changes)
+        }
+    }
     if bound is .None {
         let evidence = program_encoding(reader, tree, root, at, mut maps.embedded)
         if evidence.program is .Some(.Encoding(changes)) {
@@ -464,6 +474,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     let table = Table { maps: .{ embedded: visceral.fonts.Fonts.new(limits.fonts.clone(), decode.flate_eol),
         allow_standard_type1: limits.allow_standard_type1,
         allow_tounicode_gaps: limits.allow_tounicode_gaps,
+        allow_pstricks_bullet: limits.allow_pstricks_bullet,
         allow_missing_descriptor_type: limits.allow_missing_descriptor_type,
         allow_confirmed_winansi: limits.allow_confirmed_winansi } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
