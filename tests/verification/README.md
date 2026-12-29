@@ -554,6 +554,9 @@ four bytes at widths 9 and 16 and six at 17. Each adapter call checks the
 decoded bytes and either the following A and its string range or the
 `InlineImage` error at zero. Packing across rows incorrectly accepts
 `Mask(9, 3, false)`. Dropping the following show fails on `Mask(9, 4, false)`.
+Each of the 30 actions runs the reader with omitted, signed, real and
+zero-padded Decode values. All four results must agree, including the
+following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 

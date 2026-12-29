@@ -415,7 +415,15 @@ priv fn read_probe(form: ProbeShow, mode: u8, replace: bool) -> Option<PageAnswe
 }
 
 priv fn read_mask(width: u64, size: u64, tagged: bool) -> Option<PageAnswer> {
-    let source = std.bytes.of_str("BI /W $width /H 2 /IM true ID ")
+    let plain = read_mask_spelling(width, size, tagged, "")
+    for decode in ["/D[+0 +1]", "/Decode[1.0 -0.0]", "/D[00 001]"] {
+        if read_mask_spelling(width, size, tagged, decode) != plain { return .None }
+    }
+    plain
+}
+
+priv fn read_mask_spelling(width: u64, size: u64, tagged: bool, decode: str) -> Option<PageAnswer> {
+    let source = std.bytes.of_str("BI /W $width /H 2 /IM true$decode ID ")
     source.push_bytes(b" EI xyz"[..size])
     source.push_bytes(b" EI BT/F 9 Tf")
     let start = source.len()

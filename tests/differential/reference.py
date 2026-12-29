@@ -585,6 +585,14 @@ class ReferenceTests(unittest.TestCase):
                         pieces.append(item)
         self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
 
+    def test_mask_endpoints(self):
+        source = REQUIRED_CASES["inline-mask"][1]
+        reference = instructions(source)
+        for spelling, expected in [(b"+0 +1", [0, 1]), (b"00 001", [0, 1]), (b"1.0 0.0", [1, 0])]:
+            ops = instructions(source.replace(b" ID ", b"/D[" + spelling + b"] ID "))
+            self.assertEqual(ops[4][1]["settings"].pop("/D"), expected)
+            self.assertEqual(ops, reference)
+
     def test_named_properties(self):
         # §14.6.2 resolves the decoded operand in the effective property map.
         props = read_object(BytesIO(b"<</L<</Type/OCG/Name(Layer)>>/P1<</Actual#54ext<FEFF00660069>>>>>"), None)

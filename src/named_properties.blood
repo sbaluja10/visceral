@@ -73,11 +73,15 @@ priv fn resolve_property(reader: visceral.reader.Reader, scope: visceral.pages.L
             let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
             obj = property_object(reader, ref, mut budget)?
             if ancestors.contains(obj.owner) { fail .PropertyLoad(.Cycle) }
+            // §7.3.9. A null target is absent, just like a direct null.
+            if obj.tree.nodes[0].value == .Null {
+                if step == .ActualText { return .None }
+                fail .NamedProperties
+            }
             ancestors.push(obj.owner)
         } else { obj.root = i }
     }
     let node = obj.tree.nodes[obj.root]
-    if node.value == .Null { return .None }
     let .Bytes(format, span) = node.value else { fail .MalformedProperty }
     if format == .Name { fail .MalformedProperty }
     if span.end - span.start > budget.bytes { fail .PropertyLimit }
