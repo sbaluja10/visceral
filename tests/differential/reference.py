@@ -435,7 +435,7 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(list(map(toUnicode, glyphs)), ["ff", "fi", "ffi", "ﬁ", "f", "ffl"])
         self.assertEqual(toUnicode("longs_t"), "ſt")
 
-    def test_type1_tex_symbols(self):
+    def test_pfa_tex_symbols(self):
         # Independent transcriptions from TeX4ht bbding.htf and LaTeXML
         # ding.fontmap, plus marvosym.afm and LaTeXML marvosym.sty.
         # Disputed rows are deliberately absent. See docs/page-text.md.
