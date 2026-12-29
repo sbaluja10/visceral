@@ -1,0 +1,37 @@
+namespace visceral.page_text
+
+// Binary search in the original ASCII table. Both bounds stay on row
+// boundaries. Back up to the row containing the midpoint and discard at
+// least that row on either miss. No index or per-font copy is needed.
+priv fn lookup_adobe(name: [u8], rows: [u8]) -> Option<u32> {
+    let lo = 0u64
+    let hi = rows.len()
+    while lo < hi {
+        let start = (lo + hi) / 2
+        while start > lo && rows[start - 1] != '\n' { start = start - 1 }
+        let sep = start
+        while rows[sep] != ';' { sep = sep + 1 }
+        match std.bytes.cmp(name, rows[start..sep]) {
+            .Less => hi = start,
+            .Greater => {
+                lo = sep + 1
+                while rows[lo] != '\n' { lo = lo + 1 }
+                lo = lo + 1
+            },
+            .Equal => {
+                // This binding stores one scalar. Never truncate a sequence.
+                if rows[sep + 5] != '\n' { return .None }
+                let value = 0u32
+                for i in sep + 1..sep + 5 {
+                    let .Some(digit) = std.enc.hex_nibble(rows[i]) else { return .None }
+                    value = value * 16 + digit.to_u32()
+                }
+                // Exclude controls, surrogates, private use and replacement.
+                if value < 32 || (value >= 127 && value < 160) ||
+                   (value >= 0xd800 && value <= 0xf8ff) || value == 0xfffd { return .None }
+                return .Some(value)
+            },
+        }
+    }
+    .None
+}

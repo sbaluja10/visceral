@@ -145,6 +145,12 @@ extracts a tagged page through a clear-text font program. It checks the
 original codes, Z and epsilon scalars and the decoded source span. Each
 iteration counts the encoded PDF bytes once.
 
+[`bench_type1_macroman`](features/macroman.blood) copies and opens a complete
+in-memory PDF and extracts tagged text with an explicit Type 1 MacRoman name.
+It checks the selected encoding, four scalars, one miss and the string span.
+Throughput counts the encoded file once per iteration. The document harness
+stops before Unicode mapping.
+
 [`bench_type1_differences`](features/differences.blood) copies and opens an
 in-memory PDF, binds a Type 1 encoding dictionary with two overrides and no
 explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
@@ -153,6 +159,11 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 [`bench_type1_math_glyphs`](features/math_glyphs.blood) opens an in-memory
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
+
+[`bench_type1_adobe_glyphs`](features/adobe_glyphs.blood) copies and opens
+the [six-code example](../docs/specification.md#adobe-glyph-names), binds
+the font and checks tagged text, raw codes, an unmapped slot and the source
+span. Throughput counts the encoded file once.
 
 [`bench_wide_simple_codespace`](features/wide_simple_codespace.blood) opens an in-memory
 PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
@@ -163,6 +174,12 @@ code. Throughput counts each encoded file byte once.
 path with two WinAnsi fonts. One has an indirect encoding dictionary with
 an explicit type. It checks the two records and the scalars for `A€`, counting
 each file byte once.
+
+[`bench_counted_flate_eol`](features/flate_eol.blood) copies and opens a
+two-page file, reads the first page with `.CountedLfOrCrLf` and checks the
+tagged greeting, the 53-byte encoded extent and the cursor after `endstream`.
+Throughput counts the entire encoded file once. The whole-document adapter
+keeps strict mode.
 
 [`bench_file_reader`](features/reader.blood) counts all encoded file bytes once.
 It copies an in-memory two-page PDF, opens the classic index, checks both page IDs
@@ -299,6 +316,12 @@ The whole-document operations recorder supports only text instructions.
 three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
 font selection, filter decoding or whole-document traversal.
+
+[`bench_empty_cmap_blocks`](features/empty_cmap.blood) enables empty mapping blocks and checks
+one lookup, its span and full consumption of the 160-byte decoded stream. `bench_empty_cmap_page`
+builds a synthetic Identity-H PDF before timing, then copies and opens it on each iteration,
+resolves the font and checks tagged extraction, the scalar and its source span. Throughput counts
+the decoded stream or the complete in-memory PDF once per iteration, respectively.
 
 [`bench_resolver`](features/resolver.blood) resolves a numeric object by its sparse index entry,
 checks identity, value and both spans and adds the exclusive end to the checksum.

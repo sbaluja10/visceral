@@ -666,6 +666,25 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("16 KiB")
         expect(self.get(".cell")).to_have_count(0)
 
+    def test_tounicode_empty_blocks_opt_in(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        expect(result).to_contain_text("U+03B2")
+        self.page.select_option("#cmapMode", "strict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        unchanged = self.get("#cmapData").text_content()
+        self.page.select_option("#cmapMode", "allow")
+        expect(result).to_have_text("ד · U+05D3 · bytes [104, 117)")
+        expect(mark).to_have_text("<0022> <05D3>")
+        self.assertEqual(unchanged, self.get("#cmapData").text_content())
+        self.page.select_option("#cmapMode", "strict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_tounicode_wasm_lookups(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.page.click("#cmap summary")
@@ -994,6 +1013,43 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 16385 scalars · 1 replacement")
         expect(self.get("#pageTextValue")).to_have_text("x" * 16384 + "!")
         expect(self.get("#pageTextLinks button").last).to_contain_text("scalars [16384, 16385)")
+
+    def test_counted_flate_eol_is_scoped_to_page_inspection(self):
+        self.page.click('[data-view="explore"]')
+        option = self.get("#flateEol")
+        pdf = (ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes().replace(b"/Length 52", b"/Length 53")
+        for ending in (b"\n", b"\r"):
+            self.open_for_inspection(pdf[:452] + ending + pdf[453:])
+            expect(option).to_have_value("strict")
+            expect(self.get("#error")).to_contain_text("malformed stream or filter")
+            option.select_option("lines")
+            self.page.click("#inspectPage")
+            if ending == b"\r":
+                expect(self.get("#error")).to_contain_text("malformed stream or filter")
+                option.select_option("all")
+                self.page.click("#inspectPage")
+            expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+            expect(self.get("#pageTextLinks button")).to_have_text("WinAnsi · Decoded [23, 38) → scalars [0, 13)")
+            source = self.get("#pageSources button")
+            expect(source).to_have_text("5 0 R · Decoded [0, 44) → file [400, 453)")
+            source.click()
+            expect(self.get("#position")).to_have_text("Byte 400")
+            self.page.click("#inspectPage")
+            expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+            option.select_option("strict")
+            expect(self.get("#pageTextValue")).to_be_empty()
+            expect(source).to_have_count(0)
+            self.page.click("#inspectPage")
+            expect(self.get("#error")).to_contain_text("malformed stream or filter")
+            option.select_option("all")
+        member = pdf[400:453]
+        self.open_for_inspection(split_page(b"/Length 53 /Filter/FlateDecode", b"\r\n", member))
+        expect(option).to_have_value("strict")
+        expect(self.get("#error")).to_contain_text("malformed stream or filter")
+        option.select_option("all")
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed stream or filter")
+        expect(self.get("#pageText")).to_be_hidden()
 
     def test_tagged_then_compact_then_strict_in_one_session(self):
         self.page.click('[data-view="explore"]')
@@ -1466,6 +1522,39 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type1_macroman_currency_hole_and_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /M 12 Tf <80DBCAADDE> Tj\n"
+
+        def inspect(declaration, target=b"null"):
+            resources = (b"<</Font<</M<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                         + declaration + b">>>>>>")
+            self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first,
+                                                sixth=target, resources=resources))
+
+        for declaration, target in [(b"/MacRomanEncoding", b"null"), (b" 6 0 R", b"/Mac#52omanEncoding"),
+                                    (b"<</BaseEncoding 6 0 R>>", b"/MacRomanEncoding")]:
+            inspect(declaration, target)
+            expect(self.get("#pageTextStatus")).to_contain_text("4 scalars · 1 unmapped code omitted")
+            self.assertEqual(self.get("#pageTextValue").text_content(), "Ä¤\u00a0ﬁ")
+            self.page.click("#pageTextSummary")
+            links = self.get("#pageTextLinks button")
+            expect(links).to_have_text([
+                "MacRoman · Decoded [12, 24) → scalars [0, 3)",
+                "Unmapped · Decoded [12, 24) → scalars [3, 3)",
+                "MacRoman · Decoded [12, 24) → scalars [3, 4)",
+            ])
+            links.nth(1).click()
+            expect(self.get("#position")).to_have_text("Byte 12")
+            expect(self.get("#glyph")).to_have_text("<")
+        inspect(b" 6 0 R")
+        expect(self.get("#pageTextStatus")).to_contain_text("5 unmapped codes omitted")
+        expect(self.get("#pageTextLinks button")).to_contain_text("Missing map")
+        inspect(b" 6 0 R", b"(MacRomanEncoding)")
+        expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#pageTextLinks button")).to_have_count(0)
+
     def test_type1_differences_sources_misses_and_invalid_runs(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (AB) Tj <0203274380> Tj\n"
@@ -1504,6 +1593,12 @@ class PlaygroundTests(unittest.TestCase):
         expect(links.last).to_contain_text("Missing map")
         inspect(b"[65/angbracketleft/epsilon 2/angbracketright/asteriskmath]")
         expect(self.get("#pageTextValue")).to_have_text("⟨ε⟩∗’C")
+        self.page.click("#pageTextSummary")
+        expect(links.first).to_have_text("Type 1 Differences · Decoded [11, 15) → scalars [0, 2)")
+        links.first.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        inspect(b"[65/Aogonek/afii10017#2Ealt.2 2/ahiragana/Delta.alt]")
+        expect(self.get("#pageTextValue")).to_have_text("ĄАあ∆’C")
         self.page.click("#pageTextSummary")
         expect(links.first).to_have_text("Type 1 Differences · Decoded [11, 15) → scalars [0, 2)")
         links.first.click()

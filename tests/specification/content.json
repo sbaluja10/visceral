@@ -72,10 +72,22 @@
                ["TL", [24]], ["Tj", [{"bytes": "4180"}]], ["ET", []], ["Q", []]]
   },
   {
+    "id": "type1-adobe-glyphs",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf (ABCDEF) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243444546"}]], ["ET", []]]
+  },
+  {
     "id": "type1-program",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf (AB) Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
+  },
+  {
+    "id": "type1-macroman",
+    "clause": "9.10.2",
+    "stream": "BT /M 12 Tf <80DBCAADDE> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/M", 12]], ["Tj", [{"bytes": "80dbcaadde"}]], ["ET", []]]
   },
   {
     "id": "type1-differences",
@@ -444,6 +456,12 @@
     "clause": "9.10.3",
     "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n<80> <81> <03B1>\nendbfrange\nendcmap\n",
     "expect": {"20": "fi", "80": "α", "81": "β"}
+  },
+  {
+    "id": "tounicode-empty-blocks",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n0 beginbfrange\nendbfrange\n1 beginbfchar\n<0022> <05D3>\nendbfchar\n0 beginbfchar\nendbfchar\nendcmap\n",
+    "expect": {"0022": "ד"}
   },
   {
     "id": "tounicode",

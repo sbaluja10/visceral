@@ -89,6 +89,8 @@ textarea::selection { background: #ffe2bd }
 .inspectionOption { display: block; margin-bottom: 14px; font-size: 13px; cursor: pointer }
 .inspectionOption input { margin: 0 4px 0 0; vertical-align: middle }
 .inspectionOption small { display: block; margin: 4px 0 0 21px; color: var(--muted); font-size: 12px }
+#flateEol { display: block; margin: 4px 0; padding: 4px; border: 1px solid var(--line); border-radius: 6px }
+#flateEol + small { margin-left: 0 }
 #pagePicker { font-size: 13px }
 #pageChoice { padding: 5px; border: 1px solid var(--line); border-radius: 5px }
 #pageSources { margin-bottom: 14px }
@@ -423,6 +425,7 @@ details p { margin: 6px 0 }
 #cmap summary { cursor: pointer; font-weight: 600; color: var(--red) }
 .cmapExample { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; margin-top: 20px }
 .cmapExample p { margin: 12px 0; max-width: 48ch; color: var(--muted) }
+#cmapMode { display: block; max-width: 100%; margin: 5px 0 12px; padding: 7px; border: 1px solid var(--line); border-radius: 6px }
 #cmapCode { width: 10ch; font: 16px var(--mono); margin-left: 6px; padding: 7px; border: 1px solid var(--line); border-radius: 6px }
 #cmapResult { display: block; margin-top: 12px; font-weight: 600 }
 #cmapData { padding: 16px; border-radius: 8px; background: white; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }

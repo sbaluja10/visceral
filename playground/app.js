@@ -35,7 +35,12 @@ function describe(b) {
 }
 
 const PAGE = 48;
-const inspectionOptions = [$("allowCompactObjectZero"), $("allowWideSimpleCodespace")];
+const inspectionCheckboxes = [$("allowCompactObjectZero"), $("allowWideSimpleCodespace")];
+const inspectionOptions = [...inspectionCheckboxes, $("flateEol")];
+function resetInspectionOptions() {
+  for (const option of inspectionCheckboxes) option.checked = false;
+  $("flateEol").value = "strict";
+}
 const FILE_LIMIT = 8 * 1024 * 1024;
 const EDIT_LIMIT = 16 * 1024;
 let mode = "tour", format = "text", at = 0;
@@ -522,7 +527,7 @@ function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
   cancelPage();
   inspectedFile = null;
-  for (const option of inspectionOptions) option.checked = false;
+  resetInspectionOptions();
   const sample = decode(samples[id]);
   $("examples").value = id;
   const chain = id === "chain" || id === "png";
@@ -640,7 +645,8 @@ function inspectPage() {
     job.timer = setTimeout(() => finish({ note: "Reading took longer than five seconds." }), 5000);
     worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm),
       allowCompactObjectZero: $("allowCompactObjectZero").checked,
-      allowWideSimpleCodespace: $("allowWideSimpleCodespace").checked });
+      allowWideSimpleCodespace: $("allowWideSimpleCodespace").checked,
+      flateEol: $("flateEol").value });
   } catch {
     cancelPage();
     error("Couldn’t start the Blood page reader.");
@@ -672,7 +678,7 @@ for (const option of inspectionOptions) option.onchange = () => {
 function inspectFile(name, raw) {
   reading++;
   cancelPage();
-  for (const option of inspectionOptions) option.checked = false;
+  resetInspectionOptions();
   inspectedFile = { name, raw, rawOffset: 0 };
   $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
   $("ascii85").hidden = true;

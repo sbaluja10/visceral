@@ -1,0 +1,8 @@
+namespace visceral.page_text_cases
+
+// Original, redistributable PDF. The inherited Type 1 font explicitly
+// selects PDF MacRoman. DB is currency, CA is NBSP and AD is unassigned.
+pub fn macroman() -> Vec<u8> {
+    let font = "/M<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding/MacRomanEncoding>>"
+    build(font, b"BT /M 12 Tf <80DBCAADDE> Tj ET", b"")
+}

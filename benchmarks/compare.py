@@ -75,6 +75,7 @@ def workloads(root):
             (b"visceral.samples.", "fixtures/synthetic/streams.blood"),
             (b"visceral.type1_cases.", "fixtures/synthetic/type1_program.blood"),
             (b"visceral.type1_cases.", "fixtures/synthetic/reader.blood"),
+            (b"visceral.page_text_cases.macroman(", "fixtures/synthetic/macroman.blood"),
             (b"visceral.page_text_cases.differences(", "fixtures/synthetic/differences.blood"),
             (b"visceral.page_text_cases.reversed(", "fixtures/synthetic/reversed.blood"),
             (b"visceral.page_text_cases.many_fonts(", "fixtures/synthetic/font_resources.blood"),

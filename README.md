@@ -48,8 +48,11 @@ The offline [page inspector](playground/README.md#inspect-bytes) uses this call 
 The reader and inspector default to strict cross-reference checks. For affected TeX and PyMuPDF files,
 [allow compact object zero](docs/file-reader.md#compact-object-zero) per file.
 For simple fonts with one-byte mappings in a full two-byte range, opt in to
-[codespace repair](docs/page-fonts.md#wide-simple-font-codespace). The PDF
-coverage runs enable both options. The library defaults stay strict.
+[codespace repair](docs/page-fonts.md#wide-simple-font-codespace).
+The PDF coverage runs enable these options, accept
+[empty mapping blocks in populated ToUnicode maps](docs/specification.md#empty-mapping-blocks)
+and allow [a counted Flate line ending](docs/file-reader.md#counted-flate-line-endings)
+in page and Form streams. The library defaults stay strict.
 
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.
 Given a parsed dictionary and decoded bytes, it can [read a cross-reference stream](docs/xref-streams.md)
@@ -64,7 +67,8 @@ and [loads files with classic tables or PDF 1.5–1.7 cross-reference streams](d
 
 Given the decoded `Tf` name and page resources, Visceral can [resolve fonts and embedded ToUnicode maps](docs/page-fonts.md).
 Given page-local simple or Identity-H font bindings, Visceral can [assemble text runs](docs/text-runs.md) from typed instructions.
-Both page extractors support [embedded Type 1 encoding arrays](docs/page-text.md#embedded-type-1-programs)
+Both page extractors support [embedded Type 1 encoding arrays](docs/page-text.md#embedded-type-1-programs),
+[Type 1 MacRoman](docs/page-text.md#type-1-macroman)
 and [Type 1 Differences](docs/page-text.md#type-1-differences) with per-code misses and source links.
 With a resolved [WinAnsi simple font](docs/winansi.md) or other font maps and code boundaries, it can [extract Unicode text in supplied order](docs/specification.md#unicode-extraction).
 
@@ -137,11 +141,11 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 60 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
-| `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi results match Annex D.2 and the glyph list. |
-| `make verify` | Checks 40 finite models and 40 implementation refinements. Independent checks cover termination, 43,764 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make reference` | Checks 64 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi and Type 1 MacRoman results match Annex D.2 and the glyph list. |
+| `make verify` | Checks 40 finite models and 40 implementation refinements. Independent checks cover termination, 44,196 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
-| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi, Type 1 Differences, embedded Type 1 encoding arrays and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
+| `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi, Type 1 MacRoman, Type 1 Differences, embedded Type 1 encoding arrays and extraction. The [document harness](benchmarks/documents/README.md) tracks separate whole-file workloads. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.
 To run only the examples, use `make reference-examples PYTHON=.venv/bin/python`.
@@ -154,5 +158,8 @@ For offline use, place that PDF at `.reports/standards/PDF32000_2008.pdf`. The c
 - [Benchmarking](benchmarks/README.md) explains same-machine comparisons and the independent Python baseline.
 
 The formal verification job rejects incomplete, sampled and unknown results. Each successful run publishes state counts, transitions, runtimes and negative-control traces in the verification report.
+
+Distributions that include the [Adobe Glyph List](src/adobe_glyph_list.blood)
+must retain its [copyright notice, conditions and disclaimer](docs/adobe-glyph-list.md).
 
 Cover artwork rendered with [Bloodshot](https://github.com/anomalyco/bloodshot).

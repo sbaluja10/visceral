@@ -1,0 +1,161 @@
+namespace visceral.reader_tests
+
+// The existing file's LF at 452 is normally outside Length. Count it
+// without changing a single file offset or any byte of the zlib member.
+test "counted Flate EOL tagged greeting" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-flate.pdf")?
+        assert file[367] == '2' && file[452] == '\n'
+        file[367] = '3'
+        let reader = visceral.reader.open(move file, .{})?
+        assert (try visceral.page_text.extract_tagged(reader, 0, .{})) is .Err(.Decode(_, .Flate(.Malformed)))
+        let limits = visceral.page_text.Limits { decode: .{ flate_eol: .CountedLfOrCrLf, encoded: 53,
+            streams: 1, filters: .{ filters: 1, intermediate: 0, output: 44 } } }
+        let result = try visceral.page_text.extract_tagged(reader, 0, limits)
+        if result is .Err(e) { std.sys.Stdio.eprintln("Expected a tagged page, got $e") }
+        let .Ok(page) = result else { assert false; return }
+        assert page.contents == 1 && page.decoded.sources.len() == 1
+        assert page.decoded.sources[0] == .{ id: .{ number: 5 }, start: 0, end: 44,
+            encoded: .{ start: 400, end: 453, next: 462 } }
+        assert std.bytes.eq(page.decoded.bytes, visceral.samples.hello())
+        let .Ok(text) = page.extraction else { assert false; return }
+        assert std.bytes.eq(text.codes, b"Hello, Blood!")
+        assert text.text.scalars == [72u32, 101, 108, 108, 111, 44, 32, 66, 108, 111, 111, 100, 33]
+        assert text.text.records[0].piece.source == .{ start: 23, end: 38 }
+        assert (try reader.contents(0, .{})) is .Err(.Decode(_, .Flate(.Malformed)))
+    }
+}
+
+priv fn eol_reader(data: [u8], gap: str = "", fields: str = "/Filter/FlateDecode")
+        -> visceral.reader.Reader fails { visceral.reader.Error } {
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", data, b"", fields, "<<>>", .None, gap)
+    visceral.reader.open(move file.bytes, .{})?
+}
+
+test "counted Flate EOL requires exactly one adjacent line ending" {
+    let member = b"\x78\x9c\x8b\x00\x00\x00\x59\x00\x59"
+    for tail in ["", "\n", "\r\n", "\r", "\n\n", "\r\r", "\n\r", "\r\n\r\n", " ", "\t", "\x00", "\x0c", " \n", "\n ", "!"] {
+        let data: Vec<u8> = []
+        data.push_bytes(member)
+        data.push_bytes(tail)
+        let reader = eol_reader(data, "", "/Filter[/FlateDecode]/DecodeParms[null]")?
+        for flate_eol in [visceral.filters.FlateEol.Strict, .CountedLfOrCrLf, .CountedEol] {
+            let result = try reader.contents(0, .{ flate_eol })
+            let line = (tail == "\n" || tail == "\r\n") && flate_eol != .Strict
+            if tail == "" || line || (tail == "\r" && flate_eol == .CountedEol) {
+                let .Ok(page) = result else { assert false; return }
+                assert std.bytes.eq(page.bytes, b"X")
+                let span = page.sources[0].encoded
+                assert span.length() == data.len() && span.next == span.end + 9
+            } else { assert result is .Err(.Decode(_, .Flate(.Malformed))) }
+        }
+        if tail != "" {
+            assert (try visceral.streams.decode(data, .FlateDecode, 1)) is .Err(.Flate(.Malformed))
+        }
+    }
+    let all = visceral.reader.DecodeLimits { flate_eol: .CountedEol }
+    for gap in ["\n", "\r", "\r\n"] {
+        let exact = eol_reader(member, gap)?
+        assert std.bytes.eq(exact.contents(0, all)?.bytes, b"X")
+        for tail in ["\n", "\r", "\r\n"] {
+            let data: Vec<u8> = []
+            data.push_bytes(member)
+            data.push_bytes(tail)
+            let twice = eol_reader(data, gap)?
+            assert (try twice.contents(0, all)) is .Err(.Decode(_, .Flate(.Malformed)))
+        }
+    }
+}
+
+test "counted Flate EOL follows a complete verified member including whitespace checksum bytes" {
+    let all = visceral.reader.DecodeLimits { flate_eol: .CountedEol }
+    for byte in [9u8, 12, 31, 255] {
+        let data = std.compress.deflate.deflate_zlib([byte])
+        // The low byte of Adler-32 is respectively LF, CR, space or NUL.
+        assert data[data.len() - 1] == byte.wrapping_add(1)
+        let exact = eol_reader(data)?
+        assert exact.contents(0, .{})?.bytes == [byte] && exact.contents(0, all)?.bytes == [byte]
+        data.push('\n')
+        let counted = eol_reader(data)?
+        assert counted.contents(0, all)?.bytes == [byte]
+        data[data.len() - 2] = '!'
+        let corrupt = eol_reader(data)?
+        assert (try corrupt.contents(0, all)) is .Err(.Decode(_, .Flate(.ChecksumMismatch)))
+    }
+    let member = b"\x78\x9c\x8b\x00\x00\x00\x59\x00\x59"
+    let short = eol_reader(member[..8])?
+    assert (try short.contents(0, all)) is .Err(.Decode(_, .Flate(.Truncated)))
+    let broken = eol_reader(b"bad header\n")?
+    assert (try broken.contents(0, all)) is .Err(.Decode(_, .Flate(.Malformed)))
+    let joined: Vec<u8> = []
+    joined.push_bytes(member)
+    joined.push_bytes(member)
+    joined.push('\r')
+    let pair = eol_reader(joined)?
+    assert (try pair.contents(0, all)) is .Err(.Decode(_, .Flate(.Malformed)))
+    let plain = eol_reader(joined, "", "")?
+    assert plain.contents(0, all)?.bytes == joined
+}
+
+test "counted Flate EOL retains PNG validation and all limits" {
+    let fields = "/Filter[/FlateDecode]/DecodeParms[<</Predictor 12/Columns 3>>]"
+    let data = b"\x78\x9c\x63\x72\x0a\xe1\x02\x00\x01\x84\x00\xa3\r\n"
+    let reader = eol_reader(data, "", fields)?
+    let limits = visceral.reader.DecodeLimits { flate_eol: .CountedLfOrCrLf, streams: 1, encoded: 14,
+        filters: .{ filters: 1, intermediate: 0, output: 3 } }
+    assert std.bytes.eq(reader.contents(0, limits)?.bytes, b"BT\n")
+    assert (try reader.contents(0, .{})) is .Err(.Decode(_, .Flate(.Malformed)))
+    let bad = eol_reader(b"\x78\x9c\x63\x75\x0a\xe1\x02\x00\x01\x90\x00\xa6\n", "", fields)?
+    assert (try bad.contents(0, limits)) is .Err(.Decode(_, .MalformedPredictor))
+    limits.filters.output = 2
+    assert (try reader.contents(0, limits)) is .Err(.Decode(_, .OutputLimit))
+    limits.filters.filters = 0
+    assert (try reader.contents(0, limits)) is .Err(.Decode(_, .FilterLimit))
+    limits.encoded = 13
+    assert (try reader.contents(0, limits)) is .Err(.EncodedLimit)
+    limits.streams = 0
+    assert (try reader.contents(0, limits)) is .Err(.StreamLimit)
+}
+
+test "counted Flate EOL never applies inside a chain or to its first stage" {
+    // ASCII85 of the X member followed by LF.
+    let inner = eol_reader(b"GasZl!!$.%=UG~>", "", "/Filter[/ASCII85Decode/FlateDecode]")?
+    let limits = visceral.reader.DecodeLimits { flate_eol: .CountedEol,
+        filters: .{ filters: 2, intermediate: 10, output: 1 } }
+    assert (try inner.contents(0, limits)) is .Err(.Decode(_, .Flate(.Malformed)))
+    limits.filters.intermediate = 9
+    assert (try inner.contents(0, limits)) is .Err(.Decode(_, .IntermediateLimit))
+    let data = std.compress.deflate.deflate_zlib(b"!!~>")
+    data.push('\n')
+    let outer = eol_reader(data, "", "/Filter[/FlateDecode/ASCII85Decode]")?
+    assert (try outer.contents(0, limits)) is .Err(.Decode(_, .Flate(.Malformed)))
+}
+
+test "counted Flate EOL in repeated tagged Forms preserves source and encoded costs" {
+    let file = visceral.invocations.nested()
+    // Count the existing LF of object 7, leaving its two invocations intact.
+    let key = b"/Filter/FlateDecode/Length 18"
+    let found = false
+    for i in 0u64..file.len() - key.len() {
+        if std.bytes.eq(file[i..i + key.len()], key) {
+            file[i + key.len() - 1] = '9'
+            found = true
+            break
+        }
+    }
+    assert found
+    let reader = visceral.reader.open(move file, .{})?
+    let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert strict.extraction is .Err(.Form(_, .Decode(_, .Flate(.Malformed))))
+    let limits = visceral.page_text.Limits { decode: .{ flate_eol: .CountedLfOrCrLf, encoded: 134, streams: 5,
+        filters: .{ filters: 1, intermediate: 0, output: 116 } } }
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert page.extraction is .Ok(text) && std.bytes.eq(text.codes, b"ABCBCD")
+    assert page.contents == 1 && page.decoded.sources.len() == 5
+    let source = page.decoded.sources[2]
+    assert source.id.number == 7 && source.encoded.length() == 19 && source.start == 72 && source.end == 82
+    assert source.encoded == page.decoded.sources[4].encoded && page.decoded.sources[4].end == 116
+    assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Ok(_)
+    limits.decode.encoded = 133
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Form(_, .EncodedLimit))
+}

@@ -1,0 +1,18 @@
+namespace visceral.benchmarks
+
+pub fn bench_type1_adobe_glyphs(mut b: std.perf.Bencher) -> u64 {
+    let fields = "Encoding<</Differences[65/Aogonek/afii10017#2Ealt.2/ahiragana/Delta.alt/angbracketleft.foo/.notdef]>>"
+    let file = visceral.page_text_cases.metadata(fields, "null", b"BT /F 9 Tf (ABCDEF) Tj ET")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x104, 0x410, 0x3042, 0x2206, 0x27e8]
+        assert out.codes == [65, 66, 67, 68, 69, 70] && out.text.records[5].outcome == .Unmapped
+        assert out.text.records[1].piece.source == .{ start: 11, end: 19 }
+        total = total.wrapping_add(out.text.scalars[1].to_u64())
+    }
+    total
+}

@@ -37,6 +37,11 @@ REQUIRED_CASES = {
         b"1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n"
         b"<80> <81> <03B1>\nendbfrange\nendcmap\n"
     )),
+    "tounicode-empty-blocks": ("9.10.3", (
+        b"begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n"
+        b"0 beginbfrange\nendbfrange\n1 beginbfchar\n<0022> <05D3>\nendbfchar\n"
+        b"0 beginbfchar\nendbfchar\nendcmap\n"
+    )),
     "tounicode": ("9.10.3", (
         b"begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n"
         b"1 beginbfchar\n<0007> <D83DDE80>\nendbfchar\n2 beginbfrange\n"
@@ -51,7 +56,9 @@ REQUIRED_CASES = {
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
+    "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
+    "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
     "tagged-page-text": ("14.9.4", (
@@ -341,10 +348,36 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(codes, [65, 66])
         self.assertEqual("".join(mapping[chr(code)] for code in b"AB"), "Zε")
 
+    def test_type1_macroman(self):
+        ops = instructions(REQUIRED_CASES["type1-macroman"][1])
+        codes = bytes.fromhex(ops[2][1][0]["bytes"])
+        for declaration in [b"/MacRomanEncoding", b"<</BaseEncoding/MacRomanEncoding>>"]:
+            source = b"<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding" + declaration + b">>"
+            font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+            encoding = _cmap._parse_encoding(font)
+            # pypdf follows the newer system codec. ISO D.2 retains currency
+            # at octal 333 and has no assignment at octal 255 in MAC.
+            self.assertEqual("".join(encoding[c] for c in codes), "Ä€\u00a0≠ﬁ")
+            pdf = {**encoding, 0xDB: "¤", 0xAD: ""}
+            self.assertEqual("".join(pdf[c] for c in codes), "Ä¤\u00a0ﬁ")
+
+    def test_adobe_glyph_list(self):
+        # Pin the original glyphlist.txt data rows, including the excluded
+        # sequences and private values. Independently verify each assignment.
+        from pypdf._codecs import adobe_glyphs
+
+        source = (ROOT / "src/adobe_glyph_list.blood").read_bytes()
+        rows = source.split(b'r#"')[1].split(b'"#')[0]
+        self.assertEqual(sha256(rows).hexdigest(), "0d146227f9cca30bb3a388785a069ae23d111de8dbf6b479f32d1e866530133c")
+        for row in rows.decode("ascii").splitlines():
+            name, codes = row.split(";")
+            self.assertEqual(adobe_glyphs["/" + name], "".join(chr(int(c, 16)) for c in codes.split()), name)
+
     def test_type1_differences(self):
         for changes, codes, expected in [
             (b"65/asteriskmath/angbracketleft/epsilon/angbracketright/angleleft/angleright",
              b"ABCDEF", "∗⟨ε⟩〈〉"),
+            (b"65/Aogonek/afii10017/ahiragana/Delta/angbracketleft", b"ABCDE", "ĄАあ∆⟨"),
             (b"65/B/A", b"AB", "BA"),
             (b"2/fi/fl", bytes([2, 3]), "ﬁﬂ"),
             (b"128/Adieresis/Aring 39/quotesingle 96/grave", bytes([39, 96, 128, 129]), "'`ÄÅ"),
@@ -359,9 +392,9 @@ class ReferenceTests(unittest.TestCase):
         for case in CASES:
             with self.subTest(case=case["id"], clause=case["clause"]):
                 data = case["stream"].encode("latin-1")
-                if case["id"] in ("tounicode", "wide-simple-codespace"):
+                if case["id"] in ("tounicode", "tounicode-empty-blocks", "wide-simple-codespace"):
                     # pypdf keys follow mapping source widths, even for a bad codespace.
-                    encoding = "utf-16-be" if case["id"] == "tounicode" else "latin-1"
+                    encoding = "latin-1" if case["id"] == "wide-simple-codespace" else "utf-16-be"
                     stream = DecodedStreamObject()
                     stream.set_data(data)
                     font = DictionaryObject({NameObject("/ToUnicode"): stream})
@@ -882,6 +915,17 @@ class ReferenceTests(unittest.TestCase):
         plain_only = ["hello.pdf"]
         with self.assertRaisesRegex(AssertionError, "hello-flate.pdf"):
             self.check_pdf_inventory([{"id": "hello", "pdfs": plain_only}], plain_only)
+
+    def test_counted_flate_eol(self):
+        pdf = (PDFS / "hello-flate.pdf").read_bytes().replace(b"/Length 52", b"/Length 53")
+        self.assertEqual(pdf[452:462], b"\nendstream")
+        member = zlib.decompressobj()
+        self.assertEqual(member.decompress(pdf[400:453]), HELLO)
+        self.assertTrue(member.eof)
+        self.assertEqual(member.unused_data, b"\n")
+        stream = PdfReader(BytesIO(pdf), strict=True).pages[0]["/Contents"]
+        self.assertEqual(stream._data, pdf[400:453])
+        self.assertEqual(stream.get_data(), HELLO)
 
     def test_rejects_plain_pdf_as_flate(self):
         with self.assertRaisesRegex(AssertionError, "/Length and /Filter"):

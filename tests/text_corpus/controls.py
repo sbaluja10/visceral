@@ -4,7 +4,7 @@ from ..corpus.generate import Document
 from .runner import COMPLETE, FATAL, HERE, ROOT, describe, worker
 
 
-def two_pages(operators, *, last_content="", wide=False):
+def two_pages(operators, *, last_content="", wide=False, empty_blocks=False):
     pdf = Document(1)
     catalog, pages, first, last = [pdf.add() for _ in range(4)]
 
@@ -12,9 +12,12 @@ def two_pages(operators, *, last_content="", wide=False):
         return pdf.add(f"<< {fields} /Length {len(content)} >>\nstream\n{content}\nendstream")
 
     mapping = ""
-    if wide:
-        cmap = stream("begincmap 1 begincodespacerange <0000><FFFF> endcodespacerange "
-                      "3 beginbfchar <41><03B1> <20><0020> <42><03B2> endbfchar endcmap")
+    if wide or empty_blocks:
+        space = "<0000><FFFF>" if wide else "<00><FF>"
+        before = "0 beginbfrange endbfrange " if empty_blocks else ""
+        after = "0 beginbfchar endbfchar " if empty_blocks else ""
+        cmap = stream(f"begincmap 1 begincodespacerange {space} endcodespacerange "
+                      f"{before}3 beginbfchar <41><03B1> <20><0020> <42><03B2> endbfchar {after}endcmap")
         mapping = f" /ToUnicode {cmap}"
     font = pdf.add(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding{mapping} >>")
     fonts = f"/Font << /F {font} >>"
@@ -30,12 +33,22 @@ def two_pages(operators, *, last_content="", wide=False):
     return pdf.render(catalog, None)
 
 
+def counted_greeting(separator):
+    # A one-byte change of separator and length leaves every xref offset intact.
+    data = (ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()
+    if data[452:462] != b"\nendstream" or data.count(b"/Length 52") != 1:
+        raise ValueError("Changed Flate greeting")
+    return data[:452].replace(b"/Length 52", b"/Length 53") + separator + data[453:]
+
+
 def cases():
     for name in ("hello", "hello-flate", "mapped"):
         data = (ROOT / "fixtures/synthetic" / (name + ".pdf")).read_bytes()
         yield name, data, ["fi" if name == "mapped" else "Hello, Blood!"], True
+    yield "flate-counted-cr", counted_greeting(b"\r"), ["Hello, Blood!"], True
     yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
     yield "wide-simple", two_pages("", wide=True), ["α β", ""], True
+    yield "empty-cmap-blocks", two_pages("", empty_blocks=True), ["α β", ""], True
     for name in ("hello-xref", "hello-objects", "hello-packed", "hello-compact"):
         yield name, (HERE / "fixtures" / (name + ".pdf")).read_bytes(), ["Hello, Blood!"], True
     yield "tagged", two_pages(
@@ -61,6 +74,11 @@ def controls(before, after, *, tagged):
     oracle = describe([{"status": "extract", "reason": "unsupported_operator"}, "second"])
     old, new = worker(before, broken), worker(after, broken)
     results.append(dict(name="after-error", base=old["status"], head=new["status"],
+                        failed=old != oracle or new != oracle))
+    padded = counted_greeting(b" ")
+    old, new = worker(before, padded), worker(after, padded)
+    oracle = describe([{"status": "decode", "reason": "flate"}])
+    results.append(dict(name="flate-padding", base=old["status"], head=new["status"],
                         failed=old != oracle or new != oracle))
     invalid = worker(after, b"not a PDF")
     results.append(dict(name="malformed", head=invalid["status"], failed=invalid["status"] != "open"))

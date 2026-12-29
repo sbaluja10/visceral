@@ -71,3 +71,45 @@ test "ToUnicode equivalent declarations and arbitrary damage" (seed: u64, mut t:
         if parsed is .Ok(other) { assert other.end == damaged.len() }
     }
 }
+
+// Inserting correctly paired zero blocks preserves every mapped value.
+// Strict mode rejects the same input. Neither mode accepts a stray operand.
+test "ToUnicode zero mapping blocks are inert only by opt in" (seed: u64, mut t: std.Tape) {
+    let width = 1 + t.pick(4)
+    let value = t.pick(256)
+    for _ in 1u64..width { value = value * 256 + t.pick(256) }
+    let dest = t.pick(0xd800)
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap 1 begincodespacerange")
+    hex_code(mut data, value, width)
+    hex_code(mut data, value, width)
+    data.push_str("endcodespacerange ")
+    let count = 1 + t.pick(6)
+    let slot = t.pick(count + 1)
+    let damage = t.pick(count)
+    let at = 0u64
+    for i in 0u64..=count {
+        if i == slot {
+            data.push_str("1 beginbfchar")
+            hex_code(mut data, value, width)
+            hex_code(mut data, dest, 2)
+            data.push_str("endbfchar ")
+        }
+        if i == count { break }
+        let kind = if t.pick(2) == 0 { "bfchar" } else { "bfrange" }
+        let gap = if t.pick(2) == 0 { "\r" } else { "% endcmap\n" }
+        data.push_str("0 begin$kind$gap")
+        if i == damage { at = data.len() }
+        data.push_str(" end$kind ")
+    }
+    data.push_str("endcmap")
+    let map = visceral.tounicode.read(data, allow_empty_cmap_blocks: true)?
+    let code = std.bytes.Bytes.new()
+    code.push_u32_be(value.to_u32())
+    hit(map, code.view_of()[(4 - width)..4], [dest.to_u32()])
+    rejected(data, .Malformed)
+    let broken = std.bytes.Bytes.into_vec(move data)
+    broken[at] = '1'
+    empty_block_error(broken, .Malformed)
+    rejected(broken, .Malformed)
+}

@@ -46,6 +46,43 @@ one-to-one mapping between a decoded byte and a file byte. For example, in
 `[400,452)` decode to `BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET`
 at `[0,44)`, with `next = 462`. The uncompressed fixture uses `[379,423)`.
 
+## Counted Flate line endings
+
+ISO 32000-1 §§7.3.8.1–2 and Table 5 exclude the optional separator before
+`endstream` from `/Length`. Section 7.4.4 requires a complete zlib stream.
+The default rejects excess encoded bytes. For a file that counts the separator,
+set `visceral.reader.DecodeLimits.flate_eol` for one selection.
+
+| `visceral.filters.FlateEol` | Allowed bytes after the zlib member inside `/Length` |
+| --- | --- |
+| `.Strict` (default) | None |
+| `.CountedLfOrCrLf` | None, LF or CRLF |
+| `.CountedEol` | None, LF, CRLF or CR |
+
+```blood
+let page = reader.contents(0, .{ flate_eol: .CountedLfOrCrLf })?
+let tagged = visceral.page_text.extract_tagged(reader, 0, .{
+    decode: .{ flate_eol: .CountedEol },
+})?
+```
+
+This compatibility option applies to page contents and invoked Forms with
+`/Filter /FlateDecode` or `/Filter [/FlateDecode]`, including PNG predictors.
+The inflater verifies Adler-32 before reporting the consumed length. A counted
+separator must touch `endstream`. Any outside separator, including the LF of a
+split CRLF, rules out a counted one. Repeated separators, padding, junk and
+concatenated members fail. An exact member can still have an uncounted separator.
+Raw stream and filter APIs, chains of multiple filters, cross-reference streams,
+object streams and ToUnicode maps keep their existing strict rules.
+
+In the [counted greeting](../tests/specification/flate_eol_tests.blood) only
+`/Length 52` changes to `/Length 53`. The extra byte is LF at 452.
+Strict decoding gives `Decode(5 0 R, Flate(Malformed))`. Both opt-ins charge
+and report all 53 bytes at `[400,453)`, keep `next = 462` and return the same
+44 bytes, with the text operand at `[23,38)`. The independent
+[reference check](../tests/differential/reference.py) confirms that pypdf
+decodes the greeting and Python zlib leaves exactly one LF unused.
+
 ## Compact object zero
 
 By default, `open` returns `Document(Malformed)` for the nonstandard

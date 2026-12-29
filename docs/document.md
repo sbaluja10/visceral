@@ -80,7 +80,8 @@ initial free rows. Each effective list must end at zero and cover every
 free row, except that retired entries with generation 65,535 and next 0
 may stand alone (§7.5.4). A later repair cannot hide a broken revision.
 After a nonempty list, clearing the head requires removing all remaining
-reusable rows. Files that only use zero links keep the old policy.
+reusable rows. Until the first nonempty list, revisions with a zero head
+retain the previous unlinked policy.
 
 History storage is bounded by the charged row count. Each update that can
 change the list costs at most one walk of its effective free entries.

@@ -13,20 +13,26 @@ from tempfile import TemporaryDirectory
 
 from . import diagnostics, inputs
 from .controls import controls
-from .runner import FAILURES, ROOT, build, counts, evaluate
+from .runner import FAILURES, ROOT, TAGGED_OPTIONS, build, counts, evaluate
 
 
-def base_has_repair(source):
-    return "allow_wide_simple_codespace: bool" in (source / "src/page_fonts.blood").read_text()
+def base_options(source, tagged):
+    fonts = (source / "src/page_fonts.blood").read_text() if tagged else ""
+    reader = (source / "src/reader.blood").read_text() if tagged else ""
+    return dict(counted_flate="flate_eol: visceral.filters.FlateEol" in reader,
+                wide="allow_wide_simple_codespace: bool" in fonts,
+                empty_blocks="allow_empty_cmap_blocks: bool" in fonts)
 
 
-def profile(tagged, *, wide=True):
+def profile(tagged, *, wide=False, empty_blocks=False, counted_flate=False):
     if not tagged:
         return "standard"
-    return "tagged + compact" + (" + wide simple-font repair" if wide else "")
+    return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
+            + (" + empty ToUnicode blocks" if empty_blocks else "")
+            + (" + counted Flate LF/CRLF/CR" if counted_flate else ""))
 
 
-def make_report(rows, checks, base, head, old_tagged, tagged, *, old_wide=False):
+def make_report(rows, checks, base, head, old_tagged, tagged, *, old_options=None):
     pages = [p for row in rows for p in row["pages"]]
     failed = (any(r["change"] in FAILURES for r in rows + pages)
               or any(c["failed"] for c in checks))
@@ -34,8 +40,8 @@ def make_report(rows, checks, base, head, old_tagged, tagged, *, old_wide=False)
     for row in rows:
         for side in reasons:
             diagnostics.record(reasons[side], row[side], (page[side] for page in row["pages"]))
-    return dict(base=base, head=head, base_profile=profile(old_tagged, wide=old_wide),
-                head_profile=profile(tagged),
+    return dict(base=base, head=head, base_profile=profile(old_tagged, **(old_options or {})),
+                head_profile=profile(tagged, **TAGGED_OPTIONS),
                 totals={s: counts(rows, s) for s in ("base", "head")},
                 page_totals={s: counts(pages, s) for s in ("base", "head")},
                 failures=reasons, controls=checks, files=rows, failed=failed)
@@ -116,24 +122,24 @@ def main():
         tmp = Path(tmp)
         source = args.base_dir or tmp / "source"
         base = args.base if args.base_dir else export_base(args.base, source)
-        # A queue dispatch runs on main but checks out the proposed merge.
+        # Record the exact checkout tested by the workflow.
         head = (subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
                 if os.environ.get("GITHUB_ACTIONS") else "working tree")
         # Allow an initial landing on pre-tagged main, but never silently
         # fall back to the legacy API once tagged extraction is available.
         old_tagged = (source / "src/tagged_page_text.blood").is_file()
         tagged = old_tagged or (ROOT / "src/tagged_page_text.blood").is_file()
-        # An older base can lack the repair. Require it on the candidate so
-        # removing the option cannot silently downgrade the measured reader.
-        old_wide = old_tagged and base_has_repair(source)
+        # Use only supported options on the base. Require the full tagged
+        # profile on the candidate so a removed setting fails the build.
+        old_options = base_options(source, old_tagged)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            old = pool.submit(build, source, tmp / "old", tagged=old_tagged, wide=old_wide)
-            new = pool.submit(build, ROOT, tmp / "new", tagged=tagged, wide=tagged)
+            old = pool.submit(build, source, tmp / "old", tagged=old_tagged, **old_options)
+            new = pool.submit(build, ROOT, tmp / "new", tagged=tagged, **(TAGGED_OPTIONS if tagged else {}))
             inputs.prepare(args.inputs)
         before, after = old.result(), new.result()
         checks = controls(before, after, tagged=tagged)
         rows = evaluate(args.inputs, before, after)
-    report = make_report(rows, checks, base, head, old_tagged, tagged, old_wide=old_wide)
+    report = make_report(rows, checks, base, head, old_tagged, tagged, old_options=old_options)
     output = ROOT / ".reports/text-corpus.json"
     output.parent.mkdir(exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")

@@ -15,9 +15,12 @@ pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode }
 pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
     Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool),
-    Probe(ProbeShow, u8, bool), Changes(Change, u8, bool, u64), Idle,
+    Probe(ProbeShow, u8, bool), Changes(Change, u8, bool, u64), Roman(RomanCase, u8, bool, u64), Idle,
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -31,7 +34,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 @derive(Copy)
 pub struct PageTextModel {
     pub accept_duplicate: bool = false, pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
-    pub count_empty: bool = false, pub inherit_unknown: bool = false,
+    pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
@@ -71,9 +74,29 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
+    for kind in [RomanCase.Named, .Indirect, .Dictionary, .Program, .Symbolic, .Unicode] {
+        for code in [0x80u8, 0xad, 0xca, 0xdb] {
+            for tagged in [false, true] {
+                for cap in 0u64..2 { out.push(.Roman(kind, code, tagged, cap)) }
+            }
+        }
+    }
 }
 
-// §§9.6.6, 9.10.2. The finite relation replaces 65 by B, 66 by
+// D.2 MAC octal 200, 255, 312 and 333. The second code has
+// no assignment. Only the first code occurs in the optional CMap.
+priv fn roman_answer(kind: RomanCase, code: u8, cap: u64, euro: bool) -> PageAnswer {
+    if kind == .Symbolic { return .Rejected }
+    if code == 0xad || (kind == .Unicode && code != 0x80) { return .Gap }
+    if cap == 0 { return .Limit }
+    if kind == .Unicode { return .Single(88) }
+    match code {
+        0x80 => .Single(196), 0xca => .Single(160),
+        _ => .Single(if euro { 8364 } else { 164 }),
+    }
+}
+
+// §§9.6.6, 9.10.2. The finite relation replaces 65 by afii10017.alt, 66 by
 // an unknown name and 2 by fi. Only 39 consults the original encoding.
 priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageAnswer {
     if kind == .Overlap || kind == .Overflow { return .Rejected }
@@ -82,7 +105,7 @@ priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageA
         88
     } else {
         match code {
-            65 => 66,
+            65 => 0x410,
             66 => if inherit { 66 } else { return .Gap },
             2 => 0xfb01,
             _ => match kind { .Program => return .Missing, .Win => 39, _ => 0x2019 },
@@ -161,6 +184,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s == .Ready { page_actions(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
+        if a is .Roman(kind, code, _, cap) {
+            return .Some(.Done(a, roman_answer(kind, code, cap, m.euro)))
+        }
         if a is .Changes(kind, code, _, cap) {
             return .Some(.Done(a, changed_answer(kind, code, cap, m.inherit_unknown)))
         }
@@ -203,6 +229,19 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s is .Done(.Type3(left, right, _), answer) {
             obligation(answer == .Members(true, right != 7 || left == 3), "type3-paint", mut broken)
         }
+        if s is .Done(.Roman(kind, code, _, cap), answer) {
+            let expected: PageAnswer = match kind {
+                .Symbolic => .Rejected,
+                .Unicode if code != 128 => .Gap,
+                _ if code == 173 => .Gap,
+                _ if cap == 0 => .Limit,
+                .Unicode => .Single(0x58),
+                _ if code == 128 => .Single(0xc4),
+                _ if code == 202 => .Single(0xa0),
+                _ => .Single(0xa4),
+            }
+            obligation(answer == expected, "pdf-macroman", mut broken)
+        }
         if s is .Done(.Changes(kind, code, _, cap), answer) {
             let mapped = kind == .Unicode && code == 65
             match kind {
@@ -212,7 +251,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ if code == 66 => obligation(answer == .Gap, "override-shadows", mut broken),
                 _ => {
                     let scalar = if mapped { 88u32 } else if code == 2 { 0xfb01u32 }
-                                 else if code == 65 { 66u32 } else if kind == .Implicit { 0x2019u32 } else { 39u32 }
+                                 else if code == 65 { 0x410u32 } else if kind == .Implicit { 0x2019u32 } else { 39u32 }
                     obligation(answer == (if cap == 0 { PageAnswer.Limit } else { .Single(scalar) }), "named-glyph", mut broken)
                 },
             }
@@ -385,6 +424,20 @@ test "model page text rejects duplicate Type 1 program slots" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("accept-duplicate-program")
             assert steps == [ReadText.Read(.Duplicate, 33, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects modern Mac currency substitution" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { euro: true })
+        let bad = spec.try_explore(name: "mac-euro", deadlock: true, max_states: .Some(50000))
+        witness("mac-euro", bad.verdict)
+        verify.breaks("mac-euro", bad.verdict, op: .Some("pdf-macroman"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("mac-euro")
+            assert steps == [ReadText.Roman(.Named, 0xdb, false, 1)]
         } else { assert false }
     }
 }

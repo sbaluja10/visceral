@@ -5,7 +5,7 @@ namespace visceral.playground
 // Preserve the actual page count even if the selected payload cannot decode.
 @export("inspect_page")
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32,
-                    wide_simple_codespace: u32) -> u32 {
+                    wide_simple_codespace: u32, eol: u32) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
     let header = 6u64 + 6 * 64 + 1
@@ -27,8 +27,12 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
     info[0] = pages.len().to_u32()
     let i = index.to_u64()
     if i >= pages.len() { return 4 }
+    let flate_eol: visceral.filters.FlateEol = match eol {
+        1 => .CountedLfOrCrLf, 2 => .CountedEol, _ => .Strict,
+    }
     let decoded = try visceral.page_text.extract_tagged(reader, i, .{
-        decode: .{ streams: 64, encoded: 8388608, filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } },
+        decode: .{ flate_eol, streams: 64, encoded: 8388608,
+                   filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } },
         invocations: 1024, xobjects: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 } },
         fonts: .{ allow_wide_simple_codespace: wide_simple_codespace == 1,
             fonts: 64, load: .{ window: 8388608, nodes: 16384, hops: 32 },
@@ -134,6 +138,7 @@ priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.I
     match font.mapping {
         .ToUnicode => if font.info.composite { 10 } else { 1 },
         .WinAnsi => 2,
+        .MacRoman => 13,
         .Differences(base, mask) => {
             let .Code(span) = item else { return 0 }
             if mask.contains(codes[span.start]) { return 11 }

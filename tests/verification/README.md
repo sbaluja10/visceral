@@ -64,12 +64,12 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [PNG prediction](png_model_tests.blood) | 7.4.4.4 and local budget policy | 769 | 1,536 | [Two tagged rows](#png-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
-| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 592 | 1,167 | [Read and look up](#tounicode-refinement) |
+| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 1,025 | 2,032 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 588 | 1,174 | [Whole page calls](#page-text-refinement) |
-| [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 684 | 1,366 | [Whole page calls](#page-text-refinement) |
+| [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **66,716** | **177,062** | |
+| **Model totals** | | **67,437** | **178,503** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -474,12 +474,24 @@ code splits the replacement. The model uses the same terminal policy.
 
 For Type 1 Differences, 96 further one-step reads cross both page entry
 points, capacities 0 and 1, and four codes (decimal 65, 66, 2 and 39)
-with six environments. The relation assigns B, an unknown glyph and fi to
-the first three codes. Only 39 inherits a base. It selects U+2019 for the
+with six environments. The relation assigns afii10017.alt (U+0410), an unknown
+glyph and fi to the first three codes. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
 font program. A ToUnicode map replaces the relation with 65 → X and three
 gaps. Overlap and overflow reject selection. Concrete tests cover additional
 names, MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
+
+For explicit Type 1 MacRoman, 96 more one-step reads cross both APIs,
+scalar limits 0–1 and bytes 80, AD, CA and DB (hex) with a direct name,
+an indirect name, a dictionary base, a nonsymbolic font with an embedded
+program, a symbolic font and a ToUnicode map. In each of the first four
+environments, 80 maps to Ä, AD is unmapped, CA is a nonbreaking space
+and DB is the currency sign when capacity permits. The embedded program
+assigns Z to the selected byte, including AD. The explicit encoding must
+win on every byte. The symbolic font must be rejected.
+ToUnicode assigns X to 80 and leaves the rest unmapped. The adapter also
+checks the returned mapping policy. No fairness is needed. All 256 codes
+have an independent [concrete table check](../specification/macroman.py).
 
 The [adapter](page_text_refinement_tests.blood) builds and opens a fresh PDF,
 then runs a whole selection. It checks decoded input, code, page, font ID,
@@ -497,7 +509,7 @@ The [Type 3 form case](../specification/type3_form_tests.blood) checks inherited
 and shadowed fonts across saves, restores and repeated invocations.
 The five show variants check record counts and run IDs, pair order, full
 replacement coverage or the specific disjoint error at byte 19.
-The snapshot and projection are Ready, with 587 edges and zero stutter.
+The snapshot and projection are Ready, with 683 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -509,7 +521,15 @@ populated leaf, the index (0–2), the local output allowance (0–2) and eight 
 A and B each represent one byte. Four layouts use A, AB, BA or AA. The other four
 attach a file specification to A, either direct, indirect, indirectly null or undefined.
 The invariants check page selection, null semantics, rejection of external data, sequence
-and aggregate capacity. Each of 144 actions reaches a terminal state with an idle
+and aggregate capacity over 144 actions.
+
+Another 192 actions select A compressed in a single valid zlib member on page 0.
+They cross three [ending policies](../../docs/file-reader.md#counted-flate-line-endings),
+eight suffixes inside the declared length (empty, LF, CRLF, CR, LF twice,
+space, LF then space or exclamation mark), four outside separators (empty, LF,
+CRLF or CR) and capacities 0 and 1. Zero capacity fails before trailer validation.
+At capacity 1 the model checks that any counted ending is permitted and adjacent
+to the keyword. Each of the 336 actions reaches a terminal state with an idle
 self-loop. No fairness is required.
 
 The [implementation check](reader_refinement_tests.blood) opens a fresh classic
@@ -517,8 +537,10 @@ file for every action. It checks both page IDs, the selected result or typed err
 every output byte, stream ID, encoded extent, next offset and decoded span.
 The generator records source starts as it writes each stream. Each call
 overwrites the prior observation. Snapshot and projection are one Ready state
-with 144 edges and zero stutter. This assumes atomic termination and excludes
-other tree shapes, compression, repeated calls on one reader and the Wasm bridge.
+with 336 edges and zero stutter. This assumes atomic termination. The compressed
+cases use a fixed member and an indirect length. They exclude DEFLATE internals,
+other tree shapes, repeated calls on one reader and the Wasm bridge. Checksum
+damage, predictor stages and repeated Forms have [concrete tests](../specification/flate_eol_tests.blood).
 
 ## Catalog refinement
 
@@ -647,22 +669,27 @@ whitespace and damaged framing. See the [concrete checks](../../docs/specificati
 
 ## ToUnicode refinement
 
-The [model](tounicode_tests.blood) offers one whole declaration and a query. Both codespaces
+The [model](tounicode_tests.blood) offers a complete map and a query. Both codespaces
 (`10`–`15` and `0010`–`0015`) are available. It crosses two source widths, three starts (17–19),
-two query widths, six query values (16–21) and eight forms. The forms are a singleton, three consecutive
+two query widths, six query values (16–21) and fourteen forms. Eight cover a singleton, three consecutive
 BMP values, three supplementary values, a three-item array including a sequence, a short array, a
-last-byte overflow, an unpaired surrogate and reversed bounds. An invariant enumerates the expected
-values and checks exact rejection, width and membership independently of the model's offset arithmetic.
-After one observation, Release must retain the result. Each of the 15 terminal results idles.
-No fairness assumption is needed. The graph has 1 + 576 + 15 states and 576 + 576 + 15 edges.
+last-byte overflow, an unpaired surrogate and reversed bounds. Four put an empty range before
+a singleton or an empty character block after it, in strict and compatibility modes. The last
+two check a mismatched terminator and a map with only empty blocks in compatibility mode.
+An invariant enumerates expected values and checks exact rejection, width and membership
+independently of the model's offset arithmetic. After one observation, Release must retain the
+result. Each of the 16 terminal results idles. No fairness assumption is needed.
+The graph has 1 + 1,008 + 16 states and 1,008 + 1,008 + 16 edges.
 
 The [adapter](tounicode_refinement_tests.blood) serializes each request, calls the actual reader and,
-on success, looks up the original code bytes. A single Ready state has 576 self-loops. Snapshots
+on success, looks up the original code bytes. A single Ready state has 1,008 self-loops. Snapshots
 have no retained input or cursor. The output checks complete consumption, exact errors, misses and
-all scalar values. Release and Idle are model bookkeeping. No stutter is allowed. The two negative
-controls both use the first singleton, code `11` queried as `0011`. The model forgets width and the
-adapter strips the leading zero. Both must fail on that exact request. These checks assume each call
-returns. They exclude mapping spans, arbitrary syntax and lengths, metadata, resource limits and Wasm.
+all scalar values. Release and Idle are model bookkeeping. No stutter is allowed. Two negative
+controls use code `11` queried as `0011`. The model forgets width and the adapter strips the
+leading zero. Two more use a one-byte query `10` against singleton `11`. The model accepts the
+wrong terminator and the adapter enables compatibility in strict mode. All four must fail on
+their exact first requests. These checks assume each call returns. They exclude mapping spans,
+arbitrary syntax and lengths, metadata, resource limits and Wasm.
 
 ## Resolver refinement
 
@@ -916,7 +943,7 @@ For lexical boundaries, plain tokens, literals, operators, graphics, paths, colo
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 43,764 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 44,196 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
@@ -1036,6 +1063,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter drops covered Type 3 text | Modes 7 and 0 in ActualText | `read-text` / `conform.output` |
 | Reverse a whole scope | Split after code 1, two Tj, capacity 4 | `within-string` |
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
+| Substitute the modern euro | Named MacRoman, DB hex, ordinary, capacity 1 | `pdf-macroman` |
+| Adapter inserts ≠ in a PDF MAC hole | Named MacRoman, AD hex, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |
 | Adapter ignores an assigned glyph | Implicit base, byte 65 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |
@@ -1048,8 +1077,12 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
 | CMap model ignores source width | singleton 11, query 0011 | `width-and-value` |
 | CMap adapter drops a leading zero | singleton 11, query 0011 | `read-cmap` / `conform.output` |
+| CMap model accepts a mismatched empty block | singleton 11 then empty `bfchar` closed by `endbfrange`, query 10 | `empty-block-policy` |
+| CMap adapter overrides strict mode | empty `bfrange` before singleton 11, query 10 | `read-cmap` / `conform.output` |
 | File model rejects a null file specification | Indirect null on page 0, blank last, capacity 1 | `external-data` |
 | File adapter ignores an indirect file specification | External file on page 0, blank last, capacity 0 | `read-page` / `conform.output` |
+| File model ignores the separator outside the declared length | LF inside, LF outside, LF/CRLF mode, capacity 1 | `one-separator` |
+| File adapter also admits bare CR | CR inside, no outside separator, LF/CRLF mode, capacity 1 | `read-page` / `conform.output` |
 | File model resets the output budget | AB on page 0, blank last, capacity 1 | `page-budget` |
 | File adapter drops provenance | A on page 0, blank last, capacity 1 | `read-page` / `conform.output` |
 | Catalog model drops the array identity | Valid indirect array, original order and inherited fields | `array-origin` |

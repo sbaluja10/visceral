@@ -39,14 +39,14 @@ priv fn expect(input: [u8], mut at: u64, word: [u8]) fails { Error } {
     if !is_word(t, input, word) { fail .Malformed }
 }
 
-priv fn count(input: [u8], t: Token) -> u64 fails { Error } {
+priv fn count(input: [u8], t: Token, allow_zero: bool = false) -> u64 fails { Error } {
     let n = 0u64
     for c in input[t.start..t.end] {
         if c < '0' || c > '9' { fail .Malformed }
         n = n * 10 + (c - '0').to_u64()
         if n > 100 { fail .Limit }
     }
-    if n == 0 { fail .Malformed }
+    if n == 0 && !allow_zero { fail .Malformed }
     n
 }
 

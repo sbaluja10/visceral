@@ -174,8 +174,8 @@ pub fn inspect_object(input: [u8], mut output: [u8]) -> u32 {
 // Zero means failure. One and two distinguish an invalid code and a miss.
 // A hit returns two byte offsets followed by Unicode scalar values.
 @export("tounicode")
-pub fn tounicode(input: [u8], code: [u8], mut output: [u32]) -> u32 {
-    let .Ok(map) = try visceral.tounicode.read(input) else { return 0 }
+pub fn tounicode(input: [u8], code: [u8], mut output: [u32], allow_empty: u32) -> u32 {
+    let .Ok(map) = try visceral.tounicode.read(input, allow_empty_cmap_blocks: allow_empty == 1) else { return 0 }
     match visceral.tounicode.lookup(map, code) {
         .OutsideCodespace => 1,
         .Unmapped => 2,

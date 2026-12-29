@@ -69,6 +69,15 @@ The table retains parsed maps. Rebinding the same font rechecks the dictionary
 path and reuses its map. Different font dictionaries count separately even
 when they reference the same stream.
 
+The table rejects [empty mapping blocks](specification.md#empty-mapping-blocks) by default.
+To accept them, set `allow_empty_cmap_blocks: true` in `visceral.fonts.Limits`. For both
+`visceral.page_text.extract` and `visceral.page_text.extract_tagged`, pass
+`visceral.page_text.Limits { fonts: .{ allow_empty_cmap_blocks: true } }`.
+This option is independent of [wide codespace repair](#wide-simple-font-codespace).
+All font, width, UTF-16 and byte limits still apply. The option leaves Type 1 fallback rules
+unchanged. Check `page.extraction` for success. A page can retain decoded bytes after a font
+error without returning any extracted text.
+
 The provider requires `/Type /Font` and a Type0, Type1, MMType1, TrueType or
 Type3 subtype. It checks one-byte codespaces for simple fonts. It does not
 validate glyph programs, metrics, descendant fonts or compatibility with a

@@ -5,17 +5,17 @@ namespace visceral.reader_cases
 pub struct File { pub bytes: Vec<u8>, pub first: u64, pub second: u64 }
 
 pub fn build(kids: str, contents: str, first: [u8], second: [u8], fields: str,
-             resources: str = "<<>>", target: Option<str> = .None) -> File {
-    document(kids, contents, first, second, fields, target, resources)
+             resources: str = "<<>>", target: Option<str> = .None, separator: str = "\n") -> File {
+    document(kids, contents, first, second, fields, target, resources, separator)
 }
 
 // Give /F a separate target instead of a second content stream.
 pub fn file_entry(kids: str, fields: str, target: str) -> File {
-    document(kids, "5 0 R", b"A", b"", fields, .Some(target.clone()), "<<>>")
+    document(kids, "5 0 R", b"A", b"", fields, .Some(target.clone()), "<<>>", "\n")
 }
 
 priv fn document(kids: str, contents: str, first: [u8], second: [u8], fields: str, target: Option<str>,
-                 resources: str) -> File {
+                 resources: str, separator: str) -> File {
     let bytes = std.bytes.of_str("%PDF-1.7\n")
     let rows = "xref\n0 8\n0000000000 65535 f \n"
     let a = 0u64
@@ -34,7 +34,8 @@ priv fn document(kids: str, contents: str, first: [u8], second: [u8], fields: st
                 bytes.push_bytes("<</Length 7 0 R$fields>>\nstream\n")
                 a = bytes.len()
                 bytes.push_bytes(first)
-                bytes.push_bytes(b"\nendstream")
+                bytes.push_bytes(separator)
+                bytes.push_bytes(b"endstream")
             },
             6 if target.is_some() => bytes.push_bytes(target ?? ""),
             6 => {

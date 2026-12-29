@@ -1,0 +1,189 @@
+namespace visceral.macroman_tests
+
+// §§9.6.6, 9.10.2, Annex D.2 notes 1 and 6. Preserve one record per
+// input byte, including the unassigned code between NBSP and fi.
+test "Type 1 MacRoman selects PDF currency and omits AD" {
+    let reader = visceral.reader.open(visceral.page_text_cases.macroman(), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{ scalars: 4 })? }
+                   else { visceral.page_text.extract(reader, 0, .{ scalars: 4 })? }
+        assert std.bytes.eq(page.decoded.bytes, "BT /M 12 Tf <80DBCAADDE> Tj ET")
+        assert page.decoded.sources.len() == 1 && page.decoded.sources[0].end == 30
+        let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+        std.test.assert_eq("explicit Type 1 MacRoman: $error", error, .None)
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [0x80, 0xdb, 0xca, 0xad, 0xde] && out.text.records.len() == 5
+        std.test.assert_eq("PDF MacRoman scalars ${out.text.scalars}", out.text.scalars, [196, 164, 160, 0xfb01])
+        let ends = [0u64, 1, 2, 3, 3, 4]
+        for i in 0u64..5 {
+            let r = out.text.records[i]
+            assert r.piece.page == 0 && r.piece.font == 1 && r.piece.source == .{ start: 12, end: 24 }
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.scalars == .{ start: ends[i], end: ends[i + 1] }
+            assert r.outcome == (if i == 3 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+        }
+    }
+}
+
+priv fn select(fields: str, target: str = "null") -> Result<visceral.page_text.Output, visceral.page_text.Error>
+        fails { visceral.reader.Error } {
+    let source = b"BT /F 9 Tf <80DBCADE> Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, target, source), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert page.decoded.bytes == source
+    move page.extraction
+}
+
+test "Type 1 MacRoman accepts decoded names and explicit dictionary bases" {
+    for name in ["/MacRomanEncoding", "/Mac#52omanEncod#69ng"] {
+        let dict = "<</Type/Enc#6fding/BaseEncoding$name>>"
+        for fields in ["Encoding$name", "Encoding$dict", "Encoding 6 0 R",
+                       "Encoding<</BaseEncoding 6 0 R>>", "Encoding<</BaseEncoding$name/Differences null>>"] {
+            let .Ok(out) = select(fields, name)? else { assert false; return }
+            assert out.fonts[0].mapping == .MacRoman && out.text.scalars == [196u32, 164, 160, 0xfb01]
+        }
+        let indirect = select("Encoding 6 0 R", dict)?
+        assert indirect is .Ok(out) && out.fonts[0].mapping == .MacRoman && out.text.scalars[1] == 164
+    }
+    let base = "Encoding<</BaseEncoding/MacRomanEncoding/Differences"
+    assert select("$base 6 0 R>>")? is .Ok(absent) && absent.fonts[0].mapping == .MacRoman
+    let .Ok(changed) = select("$base 6 0 R>>", "[219/Euro 202/.notdef]")? else { assert false; return }
+    assert changed.fonts[0].mapping is .Differences(.MacRoman, mask) && mask.contains(219) && !mask.contains(128)
+    assert changed.text.scalars == [196u32, 8364, 0xfb01] && changed.text.records[2].outcome == .Unmapped
+    assert select("$base []>>")? is .Err(.Encoding(1, .Differences))
+}
+
+test "Type 1 MacRoman rejects malformed fields and preserves reference failures" {
+    for name in ["/MacRoman", "/macRomanEncoding", "/MacRomanEncodingX", "/MacRomanEncoding#20"] {
+        assert select("Encoding$name")? is .Err(.Encoding(1, .Encoding))
+    }
+    for target in ["(MacRomanEncoding)", "42", "[/MacRomanEncoding]", "<</Type/Page/BaseEncoding/MacRomanEncoding>>"] {
+        assert select("Encoding 6 0 R", target)? is .Err(.Metadata(1))
+    }
+    for value in ["6 0 R", "null"] {
+        let .Ok(out) = select("Encoding $value/FontDescriptor 90 0 R")? else { assert false; return }
+        assert out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+        for r in out.text.records { assert r.outcome == .MissingMap }
+        assert select("Encoding<</BaseEncoding $value>>")? is .Err(.Metadata(1))
+    }
+    for target in ["Encoding 6 0 R", "Encoding<</BaseEncoding 6 0 R>>"] {
+        assert select(target, "6 0 R")? is .Err(.Font(1, .Load(.Cycle)))
+        assert select(target, "90 0 R")? is .Err(.Font(1, .Undefined(_)))
+        assert select(target, "5 0 R")? is .Err(.Metadata(1))
+    }
+    assert select("Encoding 6 1 R", "/MacRomanEncoding")? is .Err(.Font(1, .Undefined(.Stale)))
+    assert select("Encoding<</BaseEncoding 6 1 R>>", "/MacRomanEncoding")? is .Err(.Font(1, .Undefined(.Stale)))
+    assert select("Encoding<</BaseEncoding 6 0 R>>", "/WinAnsiEncoding")? is .Err(.Metadata(1))
+    assert select("Encoding/MacRomanEncoding/FontDescriptor 6 0 R", "6 0 R")? is .Err(.Font(1, .Load(.Cycle)))
+    assert select("Encoding/MacRomanEncoding/FontDescriptor 6 0 R", "<</Type/FontDescriptor/FontName/Other/Flags 32>>")?
+        is .Err(.Metadata(1))
+}
+
+priv fn font_case(fields: str) -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let font = "/F<</Type/Font/Subtype/$fields/Encoding/MacRomanEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, b"BT/F 9 Tf<DB>Tj ET", b"program"), .{})?
+    let page = visceral.page_text.extract(reader, 0, .{})?
+    move page.extraction
+}
+
+test "Type 1 MacRoman requires nonsymbolic evidence regardless of embedding" {
+    let base = "Type1/BaseFont"
+    for face in ["Symbol", "ZapfDingbats", "Custom", "ABCDEF+Times-Roman", "HelveticaNeue"] {
+        assert font_case("$base/$face")? is .Err(.Encoding(1, .Symbolic))
+    }
+    let descriptor = "/BaseFont/Custom/FontDescriptor<</Type/FontDescriptor/FontName/Custom/Flags"
+    for extra in ["", "/FontFile 6 0 R", "/FontFile3 6 0 R"] {
+        let result = font_case("Type1$descriptor 262176$extra>>")?
+        assert result is .Ok(out) && out.fonts[0].mapping == .MacRoman && out.text.scalars == [164u32]
+    }
+    for flags in [0u64, 4, 36] {
+        assert font_case("Type1$descriptor $flags>>")? is .Err(.Encoding(1, .Symbolic))
+    }
+    assert font_case("TrueType$descriptor 32>>")? is .Err(.Encoding(1, .Encoding))
+    for kind in ["Type3", "MMType1"] { assert font_case("$kind$descriptor 32>>")? is .Err(.Encoding(1, .Subtype)) }
+    assert font_case("Type0/BaseFont/Helvetica")? is .Err(.Composite(1))
+    let fields = "Encoding/MacRomanEncoding/FontDescriptor 6 0 R"
+    let desc = "<</Type/FontDescriptor/FontName/Helvetica/Flags 34>>"
+    assert select(fields, desc)? is .Ok(out) && out.fonts[0].mapping == .MacRoman
+}
+
+test "Type 1 MacRoman overrides program slots without filling holes" {
+    let header = visceral.type1_cases.header("dup 219 /Z put\ndup 173 /A put\n")
+    let source = b"BT/F 9 Tf<DBAD>Tj ET"
+    for encoding in ["", "/Encoding null", "/Encoding/MacRomanEncoding"] {
+        let file = visceral.type1_cases.file(header, source, encoding, 4, 32)
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract(reader, 0, .{})?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if encoding == "/Encoding/MacRomanEncoding" {
+            assert out.fonts[0].mapping == .MacRoman && out.text.scalars == [164u32]
+            assert out.text.records[1].outcome == .Unmapped
+        } else {
+            assert out.fonts[0].mapping == .Type1Program && out.text.scalars == [90u32, 65]
+        }
+    }
+    let symbolic = visceral.type1_cases.file(header, source, "/Encoding/MacRomanEncoding")
+    let reader = visceral.reader.open(move symbolic, .{})?
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Encoding(1, .Symbolic))
+}
+
+test "Type 1 MacRoman preserves ToUnicode entries gaps and errors" {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/MacRomanEncoding/ToUnicode 6 0 R>>"
+    let source = b"BT/F 9 Tf<80CADB>Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <00><CA> endcodespacerange 1 beginbfchar <80><00660069> endbfchar endcmap"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, cmap), .{})?
+    let bad = visceral.reader.open(visceral.page_text_cases.build(font, source, b"broken"), .{})?
+    for tagged in [true, false] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [102u32, 105]
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .OutsideCodespace
+        let failed = if tagged { visceral.page_text.extract_tagged(bad, 0, .{})? }
+                     else { visceral.page_text.extract(bad, 0, .{})? }
+        assert failed.extraction is .Err(.Font(1, .CMap(_))) && failed.decoded.bytes == source
+    }
+}
+
+test "Type 1 MacRoman restores the inherited selection and reuses form fonts" {
+    let page = "BT/F 9 Tf<80>Tj ET /X Do /X Do BT<80>Tj ET"
+    let outer = "/F 8 Tf BT<80>Tj ET q /G 8 Tf BT<80>Tj ET Q /Y Do BT<80>Tj ET"
+    let inner = "BT<80>Tj ET"
+    let win = "<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+    let options = visceral.invocations.Options {
+        fields: "/Resources<</XObject<</Y 7 0 R>>/Font<</F 8 0 R/G$win>>>>",
+        extra: "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/MacRomanEncoding>>",
+    }
+    let reader = visceral.reader.open(visceral.invocations.build(page, outer, inner, options), .{})?
+    let limits = visceral.page_text.Limits { fonts: .{ fonts: 3 }, scalars: 10,
+        runs: .{ bindings: 3, source: 186, pieces: 10, bytes: 10 } }
+    for tagged in [false, true] {
+        let result = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                     else { visceral.page_text.extract(reader, 0, limits)? }
+        let .Ok(out) = result.extraction else { assert false; return }
+        let starts = [9u64, 52, 74, 105, 94, 124, 146, 177, 166, 33]
+        let ids = [1u64, 2, 3, 2, 2, 2, 3, 2, 2, 1]
+        assert out.fonts.len() == 3 && out.fonts[1].mapping == .MacRoman && out.fonts[1].info.identity.owner.object == 8
+        assert out.text.scalars == [8364u32, 196, 8364, 196, 196, 196, 8364, 196, 196, 8364]
+        for i in 0u64..10 {
+            let piece = out.text.records[i].piece
+            assert piece.font == ids[i] && piece.source == .{ start: starts[i], end: starts[i] + 4 }
+            assert piece.item == .Code(.{ start: i, end: i + 1 }) && out.codes[i] == 128
+        }
+    }
+    limits.fonts.fonts = 2
+    assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Err(.Font(_, .FontLimit))
+}
+
+test "Type 1 MacRoman misses consume records without charging scalar limits" {
+    let reader = visceral.reader.open(visceral.page_text_cases.macroman(), .{})?
+    let short = visceral.page_text.extract_tagged(reader, 0, .{ scalars: 3 })?
+    assert short.decoded.bytes.len() == 30
+    assert short.extraction is .Err(.Extraction(e)) && e.at == 4 && e.reason == .ScalarLimit
+    let file = visceral.page_text_cases.metadata("Encoding/MacRomanEncoding", "null", b"BT/F 9 Tf<007FADF0>Tj ET")
+    let holes = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(holes, 0, .{ scalars: 0 })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.records.len() == 4 && out.text.scalars.is_empty()
+    for r in out.text.records { assert r.outcome == .Unmapped && r.scalars == .{ start: 0, end: 0 } }
+}

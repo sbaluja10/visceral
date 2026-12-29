@@ -8,6 +8,8 @@ pub struct Limits {
     pub total_decoded: u64 = 16777216,
     /// Allow a sole <0000>..<FFFF> codespace with exclusively one-byte sources on a simple font.
     pub allow_wide_simple_codespace: bool = false,
+    /// Allow zero-count bfchar and bfrange blocks in otherwise usable ToUnicode maps.
+    pub allow_empty_cmap_blocks: bool = false,
 }
 
 @derive(Copy, Eq, Show)
@@ -132,7 +134,7 @@ priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, program: bool = fa
 priv fn read_map(file: [u8], obj: Object, fonts: Fonts, mut info: Info)
         -> visceral.tounicode.CMap fails { Error } {
     let data = decoded_stream(file, obj, fonts)?
-    parse_embedded(data, fonts.limits.allow_wide_simple_codespace, mut info)?
+    parse_embedded(data, fonts.limits, mut info)?
 }
 
 priv fn segment(obj: Object, key: [u8]) -> Option<u64> {

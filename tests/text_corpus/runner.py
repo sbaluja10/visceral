@@ -17,10 +17,11 @@ ROOT = HERE.parents[1]
 REFERENCES = ("mupdf", "pdfium")
 MODES = ("raw", "lines", "compact")
 COMPLETE = {"nonempty", "blank"}
+TAGGED_OPTIONS = dict(wide=True, empty_blocks=True, counted_flate=True)
 FATAL = {"timeout", "crash", "protocol_error"}
 
 
-def adapter_source(source, *, tagged, wide=False, input_limit=inputs.MAX_PDF):
+def adapter_source(source, *, tagged, wide=False, empty_blocks=False, counted_flate=False, input_limit=inputs.MAX_PDF):
     """Match only error variants available in the revision being measured."""
     code = (HERE / "adapter.blood.in").read_text()
     page = (source / "src/page_text.blood").read_text()
@@ -31,17 +32,26 @@ def adapter_source(source, *, tagged, wide=False, input_limit=inputs.MAX_PDF):
         section, after = rest.split("// @end\n", 1)
         code = before + (section if available else "") + after
     limits = ".{ document: .{ allow_compact_object_zero: true } }" if tagged else ".{}"
-    page_limits = ".{ fonts: .{ allow_wide_simple_codespace: true } }" if wide else ".{}"
+    options = []
+    if wide:
+        options.append("allow_wide_simple_codespace: true")
+    if empty_blocks:
+        options.append("allow_empty_cmap_blocks: true")
+    settings = ["fonts: .{ " + ", ".join(options) + " }"] if options else []
+    if counted_flate:
+        settings.append("decode: .{ flate_eol: .CountedEol }")
+    page_limits = ".{ " + ", ".join(settings) + " }" if settings else ".{}"
     code = code.replace("@PAGE_LIMITS@", page_limits)
     code = code.replace("@INPUT_LIMIT@", str(input_limit))
     return code.replace("@LIMITS@", limits).replace("@EXTRACT@", "extract_tagged" if tagged else "extract")
 
 
-def build(source, directory, *, tagged, wide=False, input_limit=inputs.MAX_PDF):
+def build(source, directory, *, tagged, wide=False, empty_blocks=False, counted_flate=False, input_limit=inputs.MAX_PDF):
     shutil.copytree(source / "src", directory / "src")
     for name in ("package.blood", "package.lock"):
         shutil.copy(source / name, directory)
-    code = adapter_source(source, tagged=tagged, wide=wide, input_limit=input_limit)
+    code = adapter_source(source, tagged=tagged, wide=wide, empty_blocks=empty_blocks, counted_flate=counted_flate,
+                          input_limit=input_limit)
     (directory / "adapter.blood").write_text(code)
     subprocess.run(["blood", "--frozen", "build", "visceral.text_corpus.main",
                     "--release", "-o", "worker"], cwd=directory, check=True,

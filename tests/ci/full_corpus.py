@@ -85,7 +85,8 @@ def main():
     failures = diagnostics.empty()
     with TemporaryDirectory() as temp:
         root = Path(temp)
-        worker = runner.build(runner.ROOT, root, tagged=True, wide=True, input_limit=full_inputs.MAX_PDF)
+        worker = runner.build(runner.ROOT, root, tagged=True, input_limit=full_inputs.MAX_PDF,
+                              **runner.TAGGED_OPTIONS)
         if any(c["failed"] for c in controls(worker, worker, tagged=True)):
             raise ValueError("Text extraction controls failed")
         verify_invoices(worker)
@@ -106,7 +107,9 @@ def main():
         raise ValueError("Incomplete corpus")
     summary = dict(revision=revision, documents=docs, pages=pages, first_errors=stops, failures=failures,
                    membership=full_inputs.MEMBERSHIP, references=versions, invoice_controls=INVOICES)
-    summary["wide_simple_codespace"] = True
+    summary["wide_simple_codespace"] = runner.TAGGED_OPTIONS["wide"]
+    summary["empty_cmap_blocks"] = runner.TAGGED_OPTIONS["empty_blocks"]
+    summary["counted_flate_eol"] = runner.TAGGED_OPTIONS["counted_flate"]
     (REPORT / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary))
 

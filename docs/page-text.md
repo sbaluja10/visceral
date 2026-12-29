@@ -115,6 +115,7 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    code yields `MissingMap`. The simple
    [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
    with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
+   A nonsymbolic Type 1 font also supports [MacRoman](#type-1-macroman).
    A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
    rules below. A dictionary's optional direct `Type` must be the name `Encoding`.
 3. The page fallback requires direct subtype and nonempty base font names.
@@ -156,9 +157,41 @@ It requires a 256-slot array initialized to `.notdef`, one or more distinct
 `dup CODE /NAME put` lines, and the exact closing sequence through
 `currentfile eexec`. It never runs PostScript or interprets encrypted bytes.
 Dynamic definitions, CFF, alternate layouts and invalid streams leave
-the map missing. An unsupported glyph name yields `Unmapped`. A slot with
+the map missing. The [same glyph lookup](#type-1-differences) applies after
+program validation. An unsupported glyph name yields `Unmapped`. A slot with
 no explicit assignment stays `MissingMap`. Original codes and decoded
 string spans are preserved. The inspector labels mapped records **Type 1 program**.
+
+## Type 1 MacRoman
+
+With no ToUnicode map, both page APIs accept an explicit
+`/Encoding /MacRomanEncoding` on a nonsymbolic Type 1 font. The same evidence
+rules apply with and without an embedded font program. The reader also accepts
+`/Encoding << /BaseEncoding /MacRomanEncoding >>` with absent or null
+`Differences` (§9.6.6, Table 114). The encoding name, dictionary and MacRoman
+base name can be indirect. Escapes are decoded before an exact name comparison.
+Without Differences, a missing or null dictionary base fails as `Metadata`.
+An absent or null `Encoding` on the font still allows the embedded Type 1
+program to supply code assignments. A non-null Differences array still
+goes through the [override rules](#type-1-differences).
+The WinAnsi provider and other font subtypes retain their prior requirements.
+
+`Mapping.MacRoman` identifies a whole-font selection in `out.fonts`. Each byte
+uses the [PDF MAC column](../src/latin_glyphs.blood) of Annex D.2. It has
+208 assigned codes and 48 holes. A hole produces an `Unmapped` record with
+an empty scalar range. The content stream in the [synthetic PDF](../fixtures/synthetic/macroman.blood)
+ends at byte 30. Its string `<80DBCAADDE>` occupies [12,24). The five code
+records retain that span and emit U+00C4, U+00A4, U+00A0, nothing, then U+FB01.
+
+The [independent check](../tests/specification/macroman.py) reads 207 primary
+assignments on printed pages 653–656 of the digest-pinned standard, looks up
+the names in the Adobe Glyph List and adds the duplicate space at octal 312
+(hex CA) with nonbreaking semantics under note 6. PDF retains the currency
+sign at octal 333 (hex DB) under note 1. Python's `mac_roman` codec and pypdf
+6.21.4 use the euro there and return characters for the 48 holes, including
+≠ at AD. `make iso-tables` checks these 49 differences and compares the
+[page records from both APIs](../tests/specification/macroman_table_tests.blood)
+against all 256 expected results.
 
 ## Type 1 Differences
 
@@ -178,14 +211,20 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   the optional base name can also be indirect. Resolution uses the font load
   limits, including object nodes, bytes and reference hops.
 - An assigned slot overrides any base, even for embedded or symbolic fonts.
-  The [name lookup](../src/latin_glyphs.blood) uses exact case-sensitive
-  names from Annex D.2, `ff`, `ffi`, `ffl` and a [tested set of Greek and
-  math names](../tests/specification/differences_tests.blood). Adobe Glyph List
-  names keep their individual scalar values. For example `/Delta` means U+2206
-  and `/Deltagreek` means U+0394. As a TeX extension, `/angbracketleft` and
+  After validating the complete decoded name, the [name lookup](../src/latin_glyphs.blood)
+  drops the first period and everything after it, following step 1 of the
+  [Adobe Glyph List specification](https://github.com/adobe-type-tools/agl-specification).
+  Thus `/afii10017#2Ealt.2` selects U+0410. Matching is case-sensitive.
+  Existing Annex D.2, ligature, Greek and math assignments take precedence
+  over the [Adobe Glyph List 2.0](../src/adobe_glyph_list.blood).
+  For example `/Delta` means U+2206 and `/Deltagreek` means U+0394.
+  As a TeX extension, `/angbracketleft` and
   `/angbracketright` map to U+27E8 and U+27E9. The Adobe names `/angleleft`
-  and `/angleright` keep U+2329 and U+232A. An unsupported
-  name, including `.notdef`, a suffixed name or a generated `uni` name, gives
+  and `/angleright` keep U+2329 and U+232A.
+- The [table search](../src/adobe_glyphs.blood) admits only one scalar per
+  slot. It excludes C0, DEL, C1, surrogates, private-use values and U+FFFD.
+  A multi-scalar entry, an unknown or empty base name (including `.notdef`),
+  a generated `uni` or `u` name or an underscore-separated sequence gives
   `Unmapped` with no scalar. There is no retry against the base.
 - For untouched slots, an established Latin font can use explicit
   `WinAnsiEncoding` or `MacRomanEncoding` (D.2 including duplicate space and
@@ -362,7 +401,7 @@ restores the caller's resources. Only bindings for the same resource owner
 and name are reused across invocations. The [nested example](../tests/specification/form_font_tests.blood)
 selects three different fonts named `/F` and a fourth named `/G` after the
 inner form returns. Repeating the outer call still uses four bindings.
-Each new font uses its validated dictionary for WinAnsi or Identity-H checks.
+Each new font uses its validated dictionary for encoding checks.
 Indirect fonts, encodings and descriptors still have their own bounded lookups. Tagged extraction defaults to
 64 nested marks, 256 nodes per inline dictionary and 4,096 replacements.
 Each call starts fresh.

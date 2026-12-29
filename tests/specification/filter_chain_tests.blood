@@ -109,6 +109,7 @@ test "stream filter chain rejects invalid declarations before processing bytes" 
 }
 
 test "stream filter chain rejects corruption without a partial result" {
+    chain_rejection("<</Filter /FlateDecode>>", b"\x78\x9c\x8b\x00\x00\x00\x59\x00\x59\n", .Flate(.Malformed))
     let af = b"<</Filter [/ASCII85Decode /FlateDecode]>>"
     chain_rejection(af, b"GapQj0N#nk#R184M?/M~>!", .Ascii85(.TrailingData))
     chain_rejection(af, b"GapQj0N#nk#R184M?/M~", .Ascii85(.BadEod))

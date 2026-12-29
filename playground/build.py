@@ -95,6 +95,7 @@ def samples():
         "chain": encode(next(c["encoded"] for c in cases if c["id"] == "filter-chain").encode("ascii")),
         "png": encode(next(c["encoded"] for c in cases if c["id"] == "png-up").encode("ascii")),
         "tounicode": encode(inputs["tounicode"]),
+        "emptyBlocks": encode(inputs["tounicode-empty-blocks"]),
         "matrices": encode(inputs["clipped-matrices"] + b" " + inputs["colour-pair"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "literal": encode(inputs["unescaped-crlf"]),
@@ -120,7 +121,8 @@ def main():
     for name, value in {
         "STYLE": (HERE / "style.css").read_text(encoding="utf-8"),
         "PREVIEW": encode((HERE / "hello.png").read_bytes()),
-        "ENGINE": (HERE / "engine.js").read_text(encoding="utf-8"),
+        "ENGINE": "/*\n" + (ROOT / "docs/adobe-glyph-list.md").read_text(encoding="utf-8")
+                  + "*/\n" + (HERE / "engine.js").read_text(encoding="utf-8"),
         "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),
         "WINANSI": (HERE / "winansi.js").read_text(encoding="utf-8"),

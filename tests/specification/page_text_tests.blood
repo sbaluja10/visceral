@@ -50,7 +50,8 @@ test "page text uses only evidenced simple font encodings" {
     assert bare is .Ok(out) && out.text.scalars.is_empty() && out.text.records[0].outcome == .MissingMap
     let explicit = one("$base/Encoding/WinAnsiEncoding")?
     assert explicit is .Ok(text) && text.text.scalars == [8364u32]
-    assert one("$base/Encoding/MacRomanEncoding")? is .Err(.Encoding(1, .Encoding))
+    assert one("$base/Encoding/MacRomanEncoding")? is .Ok(mac) && mac.text.scalars == [196u32]
+    assert one("$base/Encoding/MacExpertEncoding")? is .Err(.Encoding(1, .Encoding))
     assert one("$base/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[]>>")? is .Err(.Encoding(1, .Differences))
     assert one("$base/Encoding/WinAnsiEncoding/ToUnicode 6 0 R")? is .Err(.Font(1, .CMap(_)))
     assert one("Subtype/Type0/BaseFont/Helvetica/Encoding/WinAnsiEncoding")? is .Err(.Composite(1))

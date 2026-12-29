@@ -64,8 +64,11 @@ In the walkthrough, expand **How a character code becomes Unicode**. This standa
 is separate from the greeting. Enter one to four hex bytes. Blood WebAssembly reads the sample and
 returns either a miss, an out-of-codespace result or the Unicode scalars and a highlighted byte span.
 Try `0022` and `22` to see why width matters. The UI uses the browser's fonts to display the scalars.
-This lesson uses its own CMap. The page inspector reads embedded maps from supported PDFs. The [offline check](test_browser.py) covers
-a sequential interval, an explicit array, a surrogate pair and missing or invalid codes.
+With `0022`, switch from **Empty blocks · strict** to **Empty blocks · compatibility**.
+The same bytes change from a rejection to U+05D3 with `<0022> <05D3>` highlighted at [104, 117).
+This selector affects only the lesson. The page inspector keeps strict parsing for uploaded files.
+The [offline check](test_browser.py) covers both modes, a sequential interval, an explicit array,
+a surrogate pair and missing or invalid codes.
 
 ## Cross-reference stream rows
 
@@ -243,6 +246,14 @@ exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string. Changing either checkbox clears
 the current result. Each new upload starts with both unchecked.
 
+**Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
+The default is **Strict**. For a page or Form with a single Flate filter, allow
+one counted LF or CRLF, or choose the mode that also accepts CR. Inspect the
+page again to see the text and its original encoded range, including the counted
+ending. A second separator still fails. Changing modes clears the page cache
+and cancels any active read. A new file or sample resets the mode. Comparisons
+and raw decoding always use the original bytes and strict rules.
+
 **Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
 Blood applies inline `ActualText` once per span and reads explicitly encoded
 Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverses
@@ -254,10 +265,17 @@ character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 **Type 1 program** links show the original string span for codes resolved
 from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs).
+
+**MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
+The inspector shows PDF currency at DB, counts holes such as AD and retains
+links to the original string even when no scalar was emitted for a byte.
 [Type 1 Differences](../docs/page-text.md#type-1-differences) links distinguish
 an explicit glyph override from a byte inherited from StandardEncoding,
 WinAnsi or MacRoman. Greek and math overrides such as `/epsilon` and
-`/asteriskmath` link ε and ∗ to their original string token. An unsupported override shows **Unmapped**. An untouched
+`/asteriskmath` link ε and ∗ to their original string token. With
+`[65/Aogonek/afii10017#2Ealt.2]`, the same link for `(AB)` shows Ą and
+Cyrillic А. The offline HTML includes the [Adobe notice](../docs/adobe-glyph-list.md).
+An unsupported override shows **Unmapped**. An untouched
 code without a known base shows **Missing map**. Both count as omitted.
 Form XObjects run in invocation order. Each **Form** source links the decoded
 bytes of that call to its encoded stream, including repeated calls. The token
