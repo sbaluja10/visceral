@@ -1,9 +1,10 @@
 namespace visceral.proofs
 
-// §§9.6, 9.10.2–3. A single code under one of seventeen page resource
+// §§9.6, 9.10.2–3. A single code under one of the page resource
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
-pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace }
+pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace,
+    PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum CidCase {
@@ -87,6 +88,7 @@ pub struct PageTextModel {
     pub guess_numeric: bool = false,
     pub strip_subset: bool = false,
     pub force_descriptor: bool = false,
+    pub accept_second: bool = false,
     pub guess_dingbat: bool = false,
     pub trust_comment: bool = false,
     pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
@@ -126,7 +128,8 @@ priv fn page_actions(mut out: Vec<ReadText>) {
         }
     }
     for font in [PageFont.Embedded, .GapWin, .GapName, .Latin, .Bare, .Symbolic, .Composite, .Absent,
-                 .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate, .Commented, .Executable, .Dingbats, .OtherFace] {
+                 .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate, .Commented, .Executable, .Dingbats, .OtherFace,
+                 .PfaStandard, .BadXuid, .TwoEncodings, .BbCheck, .CountedPfa, .StrictPfa] {
         for code in [33u8, 34, 128] {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
         }
@@ -144,6 +147,14 @@ priv fn page_actions(mut out: Vec<ReadText>) {
                     for cap in 0u64..2 { out.push(.Symbolic(kind, allow, tagged, code, cap)) }
                 }
             }
+        }
+    }
+    for code in [84u8, 106, 128] {
+        for capacity in 0u64..3 { out.push(.Read(.Marvo, code, capacity)) }
+    }
+    for font in [PageFont.IndirectPfa, .UntypedPfa] {
+        for code in [33u8, 34, 35] {
+            for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
         }
     }
     for kind in [StandardCase.Latin, .Subset, .Explicit, .IndirectNull, .Descriptor] {
@@ -459,6 +470,22 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
     match font {
         .Absent | .Composite | .Symbolic | .WrongType => return .Rejected,
         .Bare | .NullEncoding | .Duplicate | .Executable => return .Missing,
+        .BadXuid | .TwoEncodings | .StrictPfa | .UntypedPfa => return .Missing,
+        .PfaStandard => {
+            if code == 128 { return .Gap }
+            return if capacity == 0 { .Limit } else { .Single(code.to_u32()) }
+        },
+        .Marvo => {
+            if code == 128 { return .Missing }
+            if capacity == 0 { return .Limit }
+            return if code == 84 { .Single(0x260e) } else { .Single(0x2622) }
+        },
+        .BbCheck | .CountedPfa | .IndirectPfa => {
+            if code == 34 { return .Gap }
+            if code != 33 { return .Missing }
+            if capacity == 0 { return .Limit }
+            return if font == .BbCheck { .Single(0x2713) } else { .Single(90) }
+        },
         .Dingbats | .OtherFace => {
             if code == 128 { return .Missing }
             if font == .OtherFace || code == 34 { return .Gap }
@@ -560,6 +587,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, answer))
         }
         if a is .Read(font, code, capacity) {
+            if m.accept_second && font == .TwoEncodings && code == 33 && capacity > 0 {
+                return .Some(.Done(a, .Single(33)))
+            }
             if m.guess_dingbat && font == .OtherFace && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(0x2701)))
             }
@@ -784,6 +814,19 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             }
         }
         let .Done(.Read(font, code, capacity), result) = s else { return }
+        if font is .PfaStandard | .BadXuid | .TwoEncodings | .BbCheck | .Marvo | .CountedPfa | .StrictPfa | .IndirectPfa | .UntypedPfa {
+            let expected: PageAnswer = match (font, code) {
+                (.PfaStandard, 128) | (.BbCheck, 34) | (.CountedPfa, 34) | (.IndirectPfa, 34) => .Gap,
+                (.PfaStandard, _) => if capacity > 0 { .Single(code.to_u32()) } else { .Limit },
+                (.Marvo, 84) => if capacity > 0 { .Single(9742) } else { .Limit },
+                (.Marvo, 106) => if capacity > 0 { .Single(9762) } else { .Limit },
+                (.BbCheck, 33) => if capacity > 0 { .Single(10003) } else { .Limit },
+                (.CountedPfa, 33) | (.IndirectPfa, 33) => if capacity > 0 { .Single(90) } else { .Limit },
+                _ => .Missing,
+            }
+            obligation(result == expected, "pfa-declaration", mut broken)
+            return
+        }
         if font == .Dingbats || font == .OtherFace {
             let expected: PageAnswer = match (font, code) {
                 (_, 128) => .Missing,
@@ -1056,6 +1099,20 @@ test "model page text rejects collapsing f_i to fi" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("collapse-pair")
             assert steps == [ReadText.Glyphs(.Differences, true, false, 65, 2)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects a second built-in encoding" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { accept_second: true })
+        let bad = spec.try_explore(name: "second-encoding", deadlock: true, max_states: .Some(50000))
+        witness("second-encoding", bad.verdict)
+        verify.breaks("second-encoding", bad.verdict, op: .Some("pfa-declaration"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("second-encoding")
+            assert steps == [ReadText.Read(.TwoEncodings, 33, 1)]
         } else { assert false }
     }
 }

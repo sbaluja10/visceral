@@ -61,6 +61,7 @@
 | 9.6.6, 9.9, 9.10.2 [Type1C](page-text.md#type1c) | [Encoding, charset, limits and precedence](../tests/specification/cff_tests.blood) | [Six compact font cases](../tests/verification/page_text_model_tests.blood) | [96 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2, D.6 [Dingbats](page-text.md#dingbats) | [Exact face and slots](../tests/specification/dingbat_tests.blood) | [Two program identities](../tests/verification/page_text_model_tests.blood) | [18 program reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Four program environments](../tests/verification/page_text_model_tests.blood) | [36 program reads](../tests/verification/README.md#page-text-refinement) |
+| 7.3.10, 7.4.4, 9.6.6.2, 9.8.1, 9.9, 9.10.2, D.2 [Type 1 declarations and TeX symbols](#type-1-fontfile-declarations) | [Framing, names and disputed slots](../tests/specification/pfa_tests.blood) | [Nine additional environments](../tests/verification/page_text_model_tests.blood) | [81 page calls](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 MacRoman](page-text.md#type-1-macroman) | [Names, bases, evidence, limits and sources](../tests/specification/macroman_tests.blood), [all 256 codes](../tests/specification/macroman.py) | [Six font environments and four bytes](../tests/verification/page_text_model_tests.blood) | [96 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.5, 9.6.6.3, 9.10.2 [Type 3 Differences](page-text.md#type-3-differences) | [Explicit names, numeric misses, indirect entries and errors](../tests/specification/differences_tests.blood) | [Named, unknown and absent codes with and without ToUnicode](../tests/verification/page_text_model_tests.blood) | [32 page reads across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.5, 9.6.6.3, 9.10.2 [PSTricks bullet](page-text.md#pstricks-bullet) | [Alias, conflicting metrics and limits](../tests/specification/differences_tests.blood) | [Seven font environments and both option settings](../tests/verification/page_text_model_tests.blood) | [56 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
@@ -1144,7 +1145,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 100 streams, including ten decoded ToUnicode CMaps. Ninety-seven agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 102 streams, including ten decoded ToUnicode CMaps. Ninety-nine agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1217,6 +1218,29 @@ PostScript comment through LF. It cannot replace the built-in array of
 no slots. The [reference check](../tests/differential/reference.py) pins
 that discrepancy and verifies both scalars after removing just the comment.
 An active second declaration invalidates the entire map.
+
+### Type 1 FontFile declarations
+
+The [original redistributable examples](../fixtures/synthetic/pfa.blood)
+use only invented clear declarations and four opaque placeholder bytes.
+Under §§9.6.6.2 and 9.9, validate the three segment lengths and the entire
+header before using the encoding. Either compatibility setting applies only
+when selected. In `BT /F 9 Tf (!) Tj ET` the string at [11,14) contains byte
+21 hex. An adjacent counted LF or a descriptor without Type gives
+`MissingMap` in strict mode. With the applicable option, the declared slot
+yields U+005A and the cursor ends at 20. The indirect example resolves
+all three lengths. A second declaration invalidates the entire map.
+
+The literal StandardEncoding declaration reuses `<2760AE80>` at [11,21)
+with EOF 27. Annex D.2 and FontTools give U+2019, U+2018, U+FB01 and
+an undefined slot. The [symbol policy](page-text.md#tex-symbol-fonts)
+uses additional face evidence beyond §9.10.2. In `pfa-bbding` the string
+`<0C1D21>` at [11,19) yields U+2709, U+2711, U+2713 and EOF 25.
+In `pfa-marvo`, `(Tbj)` at [11,16) contains hex 54 62 6A and yields
+U+260E, U+270D, U+2622 with EOF 22. The [reference runner](../tests/differential/reference.py)
+checks the raw operands with pypdf and all 24 symbol assignments against
+independent transcriptions. For `Letter`, TeX4ht reports U+2709 and
+LaTeXML U+1F582. Neither value is selected.
 
 ### BookMaster pointer
 

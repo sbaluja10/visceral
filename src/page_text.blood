@@ -8,7 +8,7 @@ pub struct Limits {
     pub fonts: visceral.fonts.Limits = .{},
     pub runs: visceral.runs.Limits = .{ source: 1048576, bindings: 256, bytes: 262144, pieces: 262144 },
     pub scalars: u64 = 1048576,
-    /// Permit a missing FontDescriptor Type only for explicit encoding fallback.
+    /// Permit a missing FontDescriptor Type for explicit encoding fallback or a Type 1 FontFile.
     pub allow_missing_descriptor_type: bool = false,
     /// Use StandardEncoding for the twelve unembedded Latin standard Type 1 fonts.
     pub allow_standard_type1: bool = false,
@@ -237,7 +237,7 @@ priv struct Evidence { exact_names: bool = false, latin: bool, implicit_standard
 
 priv fn descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
                    limits: visceral.resolver.LoadLimits, base: [u8], at: u64, allow_missing_type: bool = false) -> Evidence fails { Error } {
-    // Table 122 requires Type. Only the selected font's explicit encoding
+    // Table 122 requires Type. Only the selected font's declared encoding
     // path may opt in. A present type must still be the exact decoded name.
     let kind = entry(tree, root, "Type")
     if kind is .Some(i) {
@@ -383,7 +383,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         }
     }
     if bound is .None {
-        let evidence = program_encoding(reader, tree, root, at, mut maps.embedded)
+        let evidence = program_encoding(reader, tree, root, at, mut maps.embedded, false, maps.allow_missing_descriptor_type)
         if evidence.program is .Some(.Encoding(changes)) {
             bound = .Type1Program(move changes)
         } else if evidence.standard is .Some(face) {

@@ -27,6 +27,18 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
+    "id": "pfa-bbding",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <0C1D21> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0c1d21"}]], ["ET", []]]
+  },
+  {
+    "id": "pfa-marvo",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf (Tbj) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "54626a"}]], ["ET", []]]
+  },
+  {
     "id": "dingbat-slots",
     "clause": "D.6",
     "stream": "BT /F 9 Tf <212B49D5> Tj ET",

@@ -68,7 +68,8 @@ accept [two legacy CIDSystemInfo headers](docs/specification.md#legacy-cidsystem
 [font paths in CMapName](docs/specification.md#font-paths-in-cmapname) and
 [empty mapping blocks in populated ToUnicode maps](docs/specification.md#empty-mapping-blocks)
 and allow [a counted Flate line ending](docs/file-reader.md#counted-flate-line-endings)
-in page, Form and ToUnicode streams. The library defaults stay strict.
+in page, Form and ToUnicode streams. Type 1 FontFile also accepts counted LF
+or CRLF under the selected compatibility option. The library defaults stay strict.
 
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.
 Given a parsed dictionary and decoded bytes, it can [read a cross-reference stream](docs/xref-streams.md)
@@ -83,7 +84,7 @@ and [loads files with classic tables or PDF 1.5–1.7 cross-reference streams](d
 
 Given the decoded `Tf` name and page resources, Visceral can [resolve fonts and embedded ToUnicode maps](docs/page-fonts.md).
 Given simple, Identity-H/V or supported RKSJ font bindings, Visceral can [assemble text runs](docs/text-runs.md) from typed instructions.
-Both page extractors support [embedded Type 1 encoding arrays](docs/page-text.md#embedded-type-1-programs),
+Both page extractors support [embedded Type 1 encodings](docs/page-text.md#embedded-type-1-programs),
 [embedded Type1C](docs/page-text.md#type1c), [Type 1 MacRoman](docs/page-text.md#type-1-macroman)
 and [Type 1 Differences](docs/page-text.md#type-1-differences) with per-code misses and source links.
 An [Adobe glyph sequence option](docs/page-text.md#adobe-glyph-sequences)
@@ -159,7 +160,7 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 100 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make reference` | Checks 102 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi and Type 1 MacRoman results match Annex D.2 and the glyph list. |
 | `make verify` | Checks 41 finite models and 41 implementation refinements. Independent checks cover termination, 45,075 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |

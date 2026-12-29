@@ -287,7 +287,8 @@ A mismatched subset name leaves the text and links empty.
 
 **Allow a missing font descriptor Type** enables the
 [descriptor exception](../docs/page-text.md#missing-descriptor-type)
-for declared encodings. A conflicting type, mismatched name or invalid
+for declared PDF encodings and verified Type 1 FontFile programs.
+A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
 result. Each new upload starts with all checkboxes cleared.
 
@@ -330,7 +331,8 @@ on a new upload, and an embedded ToUnicode still takes priority.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
-one counted LF or CRLF, or choose the mode that also accepts CR. Inspect the
+one counted LF or CRLF, or choose the mode that also accepts CR. A Type 1
+FontFile permits only LF or CRLF in either non-strict mode. Inspect the
 page again to see the text. Page and Form ranges include any counted ending.
 For a ToUnicode map the text link still selects the original code in the
 decoded page content. A second separator still fails. Changing modes clears the page cache
@@ -350,7 +352,10 @@ character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 The inspector accepts [embedded Type 1 headers](../docs/page-text.md#embedded-type-1-programs)
 with whole-line comments in FontInfo. A commented assignment leaves the
-declared slots and their source links intact.
+declared slots and their source links intact. A literal StandardEncoding
+declaration uses the same program label. In the [TeX symbol example](../docs/page-text.md#tex-symbol-fonts),
+enable the missing descriptor Type option and allow LF or CRLF. The bbding
+string `<0C1D21>` shows ✉✑✓ with a link to decoded bytes [11,19).
 
 **Type 1 program** links show the original string span for codes resolved
 from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs),

@@ -146,6 +146,7 @@ class Coverage(unittest.TestCase):
                 publish.report_md(dict(new, wide_simple_codespace="false"))
             for option, label in (("bmp_identity_holes", "unmapped surrogate rows"),
                                   ("allow_pstricks_bullet", "PSTricks Type 3 bullet"),
+                                  ("allow_glyph_sequences", "Adobe glyph sequences"),
                                   ("allow_adobe_cid", "Adobe CID maps"),
                                   ("font_path_cmap_name", "font path CMapName headers"),
                                   ("large_cmap_dict", "CMap wrapper capacities through 256"),

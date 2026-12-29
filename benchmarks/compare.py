@@ -78,6 +78,8 @@ def workloads(root):
             (b"visceral.program_gap_cases.", "fixtures/synthetic/type1_program.blood"),
             (b"visceral.cff_cases.", "fixtures/synthetic/cff.blood"),
             (b"visceral.cff_cases.", "fixtures/synthetic/reader.blood"),
+            (b"visceral.type1_cases.symbols(", "fixtures/synthetic/pfa.blood"),
+            (b"visceral.type1_cases.counted(", "fixtures/synthetic/pfa.blood"),
             (b"visceral.type1_cases.", "fixtures/synthetic/type1_program.blood"),
             (b"visceral.type1_cases.", "fixtures/synthetic/reader.blood"),
             (b"visceral.page_text_cases.cid(", "fixtures/synthetic/adobe_cid.blood"),

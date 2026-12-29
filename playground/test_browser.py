@@ -2064,6 +2064,41 @@ class PlaygroundTests(unittest.TestCase):
         self.open_for_inspection(pdf)
         expect(option).not_to_be_checked()
 
+    def test_pfa_symbols_follow_the_fontfile_separator_and_descriptor_options(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <0C1D21> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+bbding/FontDescriptor"
+                     b"<</FontName/ABCDEF+bbding/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: bbding 001.000\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /ABCDEF+bbding def\n/XUID [1021 815 1457696305 14564588] def\n"
+                 b"/FontInfo 5 dict dup begin\n/version (001.000) readonly def\n"
+                 b"/FamilyName (bbding) readonly def\n/FullName (bbding) readonly def\n"
+                 b"/Weight (Medium) readonly def\nend readonly def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 12 /enc-12 put\n"
+                 b"dup 29 /enc-29 put\ndup 33 /enc-33 put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n")
+        data = zlib.compress(clear + b"xxxx") + b"\n"
+        stream = (b"<</Filter/FlateDecode/Length %d/Length1 %d/Length2 4/Length3 0>>\nstream\n"
+                  % (len(data), len(clear))) + data + b"endstream"
+        pdf = split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources)
+        self.open_for_inspection(pdf)
+        option = self.get("#allowMissingDescriptorType")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("3 unmapped codes omitted")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("3 unmapped codes omitted")
+        self.get("#flateEol").select_option("lines")
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("✉✑✓")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 19) → scalars [0, 3)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        self.open_for_inspection(pdf)
+        expect(option).not_to_be_checked()
+        expect(self.get("#flateEol")).to_have_value("strict")
+
     def test_type1_dingbat_names_are_font_specific(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <212B49D5> Tj\n"

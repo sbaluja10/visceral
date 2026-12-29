@@ -48,6 +48,8 @@ REQUIRED_CASES = {
     "embedded-program-gap": ("9.10.2", b"BT /F 9 Tf <41424243> Tj ET"),
     "standard-symbolic-type1": ("9.6.6.1", b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"),
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
+    "pfa-bbding": ("9.6.6.2", b"BT /F 9 Tf <0C1D21> Tj ET"),
+    "pfa-marvo": ("9.6.6.2", b"BT /F 9 Tf (Tbj) Tj ET"),
     "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
     "adobe-gb1": ("9.10.2", b"BT /F 9 Tf <0F06041A> Tj ET"),
     "adobe-rksj": ("9.7.6.2", b"BT /F 9 Tf <418141> Tj ET"),
@@ -432,6 +434,29 @@ class ReferenceTests(unittest.TestCase):
         # AGL drops unrecognised components. Visceral rejects that entire slot.
         self.assertEqual(list(map(toUnicode, glyphs)), ["ff", "fi", "ffi", "ﬁ", "f", "ffl"])
         self.assertEqual(toUnicode("longs_t"), "ſt")
+
+    def test_type1_tex_symbols(self):
+        # Independent transcriptions from TeX4ht bbding.htf and LaTeXML
+        # ding.fontmap, plus marvosym.afm and LaTeXML marvosym.sty.
+        # Disputed rows are deliberately absent. See docs/page-text.md.
+        bbding = {
+            1: "✂", 12: "✉", 29: "✑", 33: "✓", 34: "✔", 35: "✕", 37: "✗",
+            53: "✦", 56: "★", 88: "❉", 102: "□",
+        }
+        marvo = {
+            72: ("Mobilefone", "📱"), 84: ("Telefon", "☎"), 98: ("WritingHand", "✍"),
+            99: ("EurHv", "€"), 106: ("Radioactivity", "☢"), 107: ("EMail", "🖄"),
+            109: ("Mundus", "🌍"), 111: ("Football", "⚽"), 119: ("Wheelchair", "♿"),
+            123: ("Neutral", "⚬"), 164: ("EUR", "€"), 169: ("Smiley", "☺"),
+            205: ("ComputerMouse", "🖰"),
+        }
+        for name, codes in [("pfa-bbding", "0c1d21"), ("pfa-marvo", "54626a")]:
+            self.assertEqual(instructions(REQUIRED_CASES[name][1])[2][1][0]["bytes"], codes)
+        source = (ROOT / "src/tex_symbols.blood").read_text()
+        numeric = re.findall(r'(\d+) => \.Some\(0x([0-9a-f]+)\)', source)
+        named = re.findall(r'(\d+) if glyph == "(\w+)" => \.Some\(0x([0-9a-f]+)\)', source)
+        self.assertEqual([(int(c), chr(int(u, 16))) for c, u in numeric], list(bbding.items()))
+        self.assertEqual([(int(c), (g, chr(int(u, 16)))) for c, g, u in named], list(marvo.items()))
 
     def test_dingbat_program_slots(self):
         from fontTools.agl import toUnicode

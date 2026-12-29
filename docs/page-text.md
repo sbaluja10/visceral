@@ -283,7 +283,8 @@ page readers reject an untyped descriptor used for encoding fallback.
 Set `visceral.page_text.Limits.allow_missing_descriptor_type` to `true` to accept
 this nonconformant input. A direct null counts as absent under §7.3.9.
 This option applies only to the direct or indirect `FontDescriptor` dictionary
-of a selected font with a declared encoding. A present type must still be
+of a selected font with a declared PDF encoding or a verified Type 1
+`FontFile` declaration. A present type must still be
 the direct name `FontDescriptor`. The decoded `FontName` must equal the
 nonempty `BaseFont`. When the type is absent, `Flags` must be a direct unsigned
 32-bit integer with exactly one of Symbolic and Nonsymbolic and no reserved
@@ -293,7 +294,8 @@ It does not validate font metrics.
 A recovered descriptor supplies no implicit StandardEncoding. Explicit
 Differences still apply, and unassigned codes without a supported explicit
 base produce `MissingMap`. The option leaves ToUnicode precedence, WinAnsi
-eligibility and embedded Type 1 program checks unchanged.
+eligibility and Type1C checks unchanged. A `FontFile` must still meet all
+[program checks](#embedded-type-1-programs), including name agreement.
 
 The original redistributable [example](../tests/specification/page_text_tests.blood)
 declares `/Differences[65/B/fi]` and links Helvetica to
@@ -316,9 +318,14 @@ array can also use [Type1C evidence](#type1c) for untouched slots.
 
 The PDF font and its direct or indirect descriptor must agree on the name.
 Exactly one of Symbolic and Nonsymbolic must be set. A descriptor may declare only one
-program. For an indirect `FontFile`, direct integer `Length1`, `Length2` and `Length3`
-must account for the complete decoded stream. The second segment needs at
+program. For an indirect `FontFile`, integer `Length1`, `Length2` and `Length3`
+must account for the complete decoded stream. Each may be a direct integer or
+a reference resolved under the existing loader limits (§7.3.10, Table 127).
+An unresolved reference, cycle, non-integer or negative value invalidates the map. The second segment needs at
 least four bytes. Only the first segment is inspected, up to 16 KiB.
+Both non-strict [Flate modes](file-reader.md#counted-flate-line-endings)
+allow a single counted LF or CRLF next to `endstream` on a verified zlib
+member. A bare CR still fails. Type1C always requires exact framing.
 The existing encoded, filter and cumulative decoded font budgets apply.
 A decoded program consumes its actual length even if its layout proves
 unsupported. Each intermediate stage is also capped at the remaining output
@@ -335,15 +342,25 @@ The slot array still requires exact lines.
 The outer dictionary uses `dict begin` with size 9–13 or 20, or the literal
 `13 dict dup begin`. One or two spaces can separate the font name from
 `def`. The reader accepts WMode 0 and StrokeWidth 0 or 1. FontInfo declares
-5–16 entries. Supported fields include numeric `em`, `ascent` and `descent`,
+5–16 entries. Supported fields include numeric `em`, `ascent`, `descent`,
+`CapHeight`, `XHeight`, `Ascender` and `Descender`,
 literal FSType 0 or 8, strings under `version` or `Version` and booleans
 under `isFixedPitch` or `IsFixedPitch`.
-A readonly FontMatrix has six literal numbers in brackets. A readonly
-FontBBox has four in matching brackets or braces. These fields cannot
-assign slots. Operators inside a numeric array invalidate the program.
-It requires a 256-slot array initialized to `.notdef`, one or more distinct
-`dup CODE /NAME put` lines, and the exact closing sequence through
-`currentfile eexec`. It never runs PostScript or interprets encrypted bytes.
+A FontMatrix has six literal numbers in brackets, with optional `readonly`
+before `def`. A readonly FontBBox has four numbers in matching brackets
+or braces. The supported `/XUID [a b c d] def` form occurs at most once
+and uses four canonical decimal integers from 0 to 2147483647. This local
+subset excludes operators, signs and leading zeroes in XUID fields.
+
+Exactly one outer declaration supplies the encoding. A 256-slot array
+initialized to `.notdef` requires one or more distinct `dup CODE /NAME put`
+lines. Alternatively, the exact line `/Encoding StandardEncoding def` selects
+the Annex D.2 standard vector. Undefined positions yield `Unmapped`.
+This is evidence from the font program. It gives no special meaning to a PDF
+encoding named `StandardEncoding` (§9.6.6.1) and does not enable the
+[standard font option](#standard-latin-type-1-fonts). Both forms require
+the exact closing sequence through `currentfile eexec`. The reader never
+runs PostScript or interprets encrypted bytes.
 Dynamic definitions, alternate layouts and invalid streams leave
 the map missing. The [same glyph lookup](#type-1-differences) applies after
 program validation. An unsupported glyph name yields `Unmapped`. A slot with
@@ -364,6 +381,29 @@ in ZapfDingbats mode. The ordinary glyph list supplies space.
 In `BT /F 9 Tf <212B49D5> Tj ET` the hex string at [11, 21) yields
 U+2701, U+261E, U+2729 and U+2192 for a1, a12, a36 and a161. EOF is 27.
 An explicit PDF encoding still takes precedence.
+
+### TeX symbol fonts
+
+The [face-specific lookup](../src/tex_symbols.blood) requires flags 4,
+a six-capital subset prefix, a matching program title and a single FontInfo
+with exact family, full name, version and weight. A name and its assigned
+byte must agree. Recognized suffixes with conflicting identity metadata
+supply no symbol mappings. In particular, the old MarVoSym slot named
+`T` is insufficient evidence for either a letter or a telephone.
+
+- For bbding 001.000, require XUID `[1021 815 1457696305 14564588]`.
+  The 11 supported `enc-N` pairs agree between [TeX4ht](https://ctan.org/pkg/tex4ht)
+  (`unicode/public/bbding.htf`) and [LaTeXML's ding map](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/ding.fontmap.ltxml).
+  Slots 17, 18, 57 and 119 have conflicting scalars and stay unmapped.
+- For the August 2011 [MarVoSym](https://ctan.org/pkg/marvosym) TeX face,
+  the AFM and package definitions identify each of 13 code/name pairs.
+  [LaTeXML](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/marvosym.sty.ltxml)
+  supplies the single Unicode values. TeX4ht's `unicode/marvosym/fmvr8x.htf`
+  agrees where it assigns those slots. Torque directions, `Letter` and
+  `ClockLogo` have conflicting readings. They remain unmapped.
+
+The [examples and controls](../tests/specification/pfa_tests.blood) retain
+each code and its original string span, including unresolved assignments.
 
 ## Type1C
 

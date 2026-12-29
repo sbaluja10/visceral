@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,000 | 3,998 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,081 | 4,160 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -83,7 +83,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 373 | 744 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **69,981** | **184,692** | |
+| **Model totals** | | **70,062** | **184,854** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -513,6 +513,17 @@ fairness. The finite proof excludes other CIDs and font program contents.
 The [independent reference](../differential/reference.py) checks table
 assignments and [fuzzing](../fuzz/adobe_cid_tests.blood) varies code bytes.
 
+Nine [Type 1 FontFile environments](../../fixtures/synthetic/pfa.blood)
+add 81 ordinary page calls. Each crosses three byte values with scalar
+capacities 0–2. Bytes 33, 34 and 128 exercise StandardEncoding, a damaged
+XUID, a second encoding, bbding and a counted LF with and without the
+Flate option. MarVoSym uses 84, 106 and 128. The untyped descriptor with
+indirect lengths uses 33, 34 and 35 with and without compatibility.
+Check the program source, byte, span, scalar or precise miss, and capacity.
+The model assumes these header forms and one returning call per input,
+with terminal idle and no fairness condition. General syntax and the
+remaining glyphs have concrete checks.
+
 The standard Latin Type 1 option adds 80 calls. Cross a bare standard name,
 an indirect null descriptor, a non-null descriptor, a subset name and an
 explicit encoding with both option settings, both APIs,
@@ -729,7 +740,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 1,999 edges and zero stutter.
+The snapshot and projection are Ready, with 2,080 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1328,6 +1339,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Read Z from a Type 1 comment | Commented, code 21 hex, capacity 1 | `program-slot` |
 | Collapse `f_i` to U+FB01 | Type 1 Differences, enabled, ordinary API, code 65, cap 2 | `glyph-sequence` |
 | Adapter shortens `f_f_i` to `fi` | Type 1 Differences, enabled, ordinary API, code 66, cap 3 | `read-text` / `conform.output` |
+| Accept a second built-in encoding | TwoEncodings, code 21 hex, capacity 1 | `pfa-declaration` |
+| Adapter drops the bbding check | BbCheck, code 21 hex, capacity 1 | `read-text` / `conform.output` |
 | Guess a Dingbats name in another face | OtherFace, code 21 hex, capacity 1 | `dingbat-identity` |
 | Adapter drops the Dingbats slot | Dingbats, code 21 hex, capacity 1 | `read-text` / `conform.output` |
 | Adapter drops the commented program | Commented, code 21 hex, capacity 1 | `read-text` / `conform.output` |

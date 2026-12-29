@@ -100,6 +100,12 @@ reader with the sequence option enabled. It checks the ordered expansions,
 single-scalar fi, one unmapped override and byte and scalar spans. Throughput
 counts 31 decoded content bytes. The document harness stops before font lookup.
 
+[`bench_pfa_symbols` and `bench_pfa_counted`](features/pfa.blood) each
+copy and open a full PDF and extract a tagged page. The first checks
+three bbding symbols and the decoded string span. The second checks
+a Flate member with a counted LF and an explicit Z assignment.
+Throughput counts the full file once. Document operations stop before text.
+
 [`bench_type1_dingbats`](features/dingbats.blood) opens the synthetic PDF,
 reads the embedded Type 1 array and checks four named symbols in tagged
 text. It counts the whole file once. Document operations stop before text.

@@ -72,8 +72,9 @@ The inflater verifies Adler-32 before reporting the consumed length. A counted
 separator must touch `endstream`. Any outside separator, including the LF of a
 split CRLF, rules out a counted one. Repeated separators, padding, junk and
 concatenated members fail. An exact member can still have an uncounted separator.
-Raw stream and filter APIs, chains of multiple filters, cross-reference streams,
-object streams and embedded font programs keep their existing strict rules.
+For [Type 1 FontFile](page-text.md#embedded-type-1-programs), either non-strict
+mode allows LF or CRLF only. Raw stream and filter APIs, chains of multiple
+filters, cross-reference streams, object streams and Type1C keep strict framing.
 
 In the [counted greeting](../tests/specification/flate_eol_tests.blood) only
 `/Length 52` changes to `/Length 53`. The extra byte is LF at 452.

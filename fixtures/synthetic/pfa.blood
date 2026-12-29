@@ -1,0 +1,57 @@
+namespace visceral.type1_cases
+
+// Original redistributable FontFile examples. The built-in standard vector
+// has no user-defined slots. Keep the four opaque bytes outside Length1.
+pub fn standard() -> str {
+    "%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontName /Sample def\n/FontType 1 def\n/Encoding StandardEncoding def\ncurrentdict end\ncurrentfile eexec\n"
+}
+
+pub struct Descriptor {
+    pub kind: str = "",
+    pub flags: u64 = 4,
+    pub second: str = "4",
+    pub third: str = "0",
+}
+
+pub fn indirect(content: str, fields: Descriptor = .{}) -> Vec<u8> {
+    let clear = header("dup 33 /Z put\ndup 34 /unknown put\n")
+    let desc = "<<${fields.kind}/FontName/Sample/Flags ${fields.flags}/FontFile 5 0 R>>"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor$desc>>"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 99 99]/Resources<</Font<</F$font>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Length ${clear.len() + 4}/Length1 6 0 R/Length2 7 0 R/Length3 8 0 R>>\nstream\n${clear}xxxx\nendstream",
+        "${clear.len()}", fields.second.clone(), fields.third.clone(),
+    ])
+}
+
+pub fn counted(content: [u8], tail: str = "\n", separator: str = "") -> Vec<u8> {
+    let clear = header("dup 33 /Z put\ndup 34 /unknown put\n")
+    let fields = "/Filter[/FlateDecode]/Length1 ${clear.len()}/Length2 4/Length3 0"
+    let resources = "<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile 5 0 R>>>>>>>>"
+    let member = std.compress.deflate.deflate_zlib("${clear}xxxx")
+    member.push_bytes(tail)
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "6 0 R", member, content, fields, resources, .None, separator)
+    move pdf.bytes
+}
+
+pub fn symbols(content: [u8], entries: str, bb: bool, flags: u64 = 4, family: str = "",
+               prefix: str = "ABCDEF", extra: str = "") -> Vec<u8> {
+    let face = if bb { "bbding" } else { "MarVoSym" }
+    let title = if bb { "bbding 001.000" } else { "MarVoSym Martin Vogel's Symbols" }
+    let version = if bb { "001.000" } else { "TeX version of August 2011, based on original Version 3.10 November 04, 2007" }
+    let name = if bb { "bbding" } else { "MarVoSym with TeX support" }
+    let weight = if bb { "Medium" } else { "Regular" }
+    let family_name = if family.is_empty() { name } else { family }
+    let info = "/FontInfo 5 dict dup begin\n/version ($version) readonly def\n/FamilyName ($family_name) readonly def\n/FullName ($name) readonly def\n/Weight ($weight) readonly def\nend readonly def\n"
+    let meta = if bb { "/XUID [1021 815 1457696305 14564588] def\n" } else { "/FontMatrix [0.001 0 0 0.001 0 0] def\n" }
+    let base = "$prefix+$face"
+    let clear = header(entries).replace("Sample 1.0", title).replace("/Sample def", "/$base def")
+        .replace("/Encoding", "$meta${info}/Encoding")
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$base/FontDescriptor<</Type/FontDescriptor/FontName/$base/Flags $flags/FontFile 6 0 R>>$extra>>"
+    let target = "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream"
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, b"", "", "<</Font<<$font>>>>", .Some(move target))
+    move pdf.bytes
+}

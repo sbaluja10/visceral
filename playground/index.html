@@ -336,7 +336,7 @@
               <option value="lines">Allow LF or CRLF</option>
               <option value="all">Allow LF, CRLF or CR</option>
             </select>
-            <small>Only for a single Flate filter immediately before endstream in this file’s pages, forms and ToUnicode maps.</small>
+            <small>One Flate filter immediately before endstream in pages, forms and ToUnicode maps. Type 1 FontFile accepts LF or CRLF only.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowCompactObjectZero" autocomplete="off" disabled>
@@ -361,7 +361,7 @@
           <label class="inspectionOption">
             <input type="checkbox" id="allowMissingDescriptorType" autocomplete="off" disabled>
             Allow a missing font descriptor Type
-            <small>Requires a matching font name, valid flags and an explicit encoding. Applies to this file.</small>
+            <small>Requires a matching font name, valid flags and an explicit PDF encoding or a verified Type 1 FontFile. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowConfirmedWinAnsi" autocomplete="off" disabled>
