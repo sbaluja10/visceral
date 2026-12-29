@@ -172,9 +172,10 @@ function inspectedText(words, length) {
   return { value, count, missed, replacements, links, groups };
 }
 
-function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCodespace, flateEol,
-                          allowMissingDescriptorType, allowStandardType1, allowConfirmedWinAnsi, allowToUnicodeGaps, allowPstricksBullet, allowAdobeCid, allowStandardSymbolic, allowGlyphSequences,
-                          allowLinearized, allowLinearizedRowStart, allowTs1, allowEcTypewriter, allowPathRecovery, allowHybrid) {
+function inspectPageBytes({ raw, allowCompactObjectZero, allowWideSimpleCodespace, flateEol,
+    allowMissingDescriptorType, allowStandardType1, allowConfirmedWinAnsi, allowToUnicodeGaps,
+    allowPstricksBullet, allowAdobeCid, allowStandardSymbolic, allowGlyphSequences, allowLinearized,
+    allowLinearizedRowStart, allowTs1, allowEcTypewriter, allowPathRecovery, allowHybrid }, index, textOnly = false) {
   const header = 6 + 6 * 64 + 1, words = header + 3 + 32768 + 4 * (16384 + 4096), capacity = 1024 * 1024;
   const size = words * 4 + capacity + raw.length;
   const p = api.blood_alloc(size, 16) >>> 0;
@@ -220,8 +221,9 @@ function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCod
       cursor = end;
     }
     if (cursor !== length) throw Error("Incomplete stream ranges.");
-    const bytes = new Uint8Array(api.memory.buffer, output, length).slice();
     const text = inspectedText(info.subarray(header), length);
+    if (textOnly) return { count, note: text.message, value: text.value, missed: text.missed };
+    const bytes = new Uint8Array(api.memory.buffer, output, length).slice();
     // Each form has an independent EOF. Only /Contents is one token stream.
     const end = contents ? sources[contents - 1].end : 0;
     return { count, object, generation, zeroGeneration, sources, bytes, text, preview: tokenPreview(bytes.subarray(0, end)) };
@@ -402,6 +404,9 @@ function race(start, deadline) {
   }
 }
 
+// One document per disposable worker. Wait for the UI before reading the
+// next page so decoded pages cannot accumulate in the message queue.
+let documentInput;
 self.onmessage = async ({ data }) => {
   const { id, action, bytes } = data;
   try {
@@ -422,11 +427,15 @@ self.onmessage = async ({ data }) => {
       checkEqual(font.value, escaped.value);
       self.postMessage({ action, marks, offsets, classes: read(flate.decoded),
         plain, flate, greeting, matrices: read(data.matrices, true), fonts: [font, escaped], rows: extractSample(data.fontStream) });
+    } else if (action === "documentPage") {
+      if (data.index === 0) {
+        load(data.wasm);
+        documentInput = data;
+      }
+      self.postMessage(inspectPageBytes(documentInput, data.index, true));
     } else if (action === "inspect") {
       load(data.wasm);
-      const page = inspectPageBytes(data.raw, data.index, data.allowCompactObjectZero, data.allowWideSimpleCodespace, data.flateEol,
-        data.allowMissingDescriptorType, data.allowStandardType1, data.allowConfirmedWinAnsi, data.allowToUnicodeGaps, data.allowPstricksBullet, data.allowAdobeCid, data.allowStandardSymbolic, data.allowGlyphSequences,
-        data.allowLinearized, data.allowLinearizedRowStart, data.allowTs1, data.allowEcTypewriter, data.allowPathRecovery, data.allowHybrid);
+      const page = inspectPageBytes(data, data.index);
       self.postMessage(page, page.bytes ? [page.bytes.buffer, page.preview.spans.buffer] : []);
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });

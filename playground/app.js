@@ -288,6 +288,7 @@ function handleMessage({ data }) {
     } catch (err) { return engineError(err.message); }
     ready = true;
     for (const option of inspectionOptions) option.disabled = false;
+    $("extractAll").disabled = $("extractRace").disabled = false;
     $("inspectPage").disabled = $("inspectRace").disabled = false;
     $("reference").disabled = false;
     $("reference").onchange = resolveExample;
@@ -388,8 +389,10 @@ function handleMessage({ data }) {
 
 function engineError(message) {
   ready = false;
+  clearDocument();
   cancelPage();
   for (const option of inspectionOptions) option.disabled = true;
+  $("extractRace").disabled = true;
   $("pageChoice").disabled = $("inspectPage").disabled = $("inspectRace").disabled = true;
   pauseTour();
   stopRace();
@@ -405,6 +408,7 @@ function show(modeName) {
   if (mode === modeName) return;
   if (mode === "explore") {
     reading++;
+    clearDocument();
     cancelPage();
   }
   pauseTour();
@@ -530,6 +534,7 @@ function edit() {
 function loadSample(id, index = id === "hello" ? 3 : 0) {
   reading++;
   cancelPage();
+  clearDocument();
   inspectedFile = null;
   resetInspectionOptions();
   const sample = decode(samples[id]);
@@ -610,6 +615,116 @@ function showFile(decoded) {
   if (decoded && !input.length) showContent(page.preview.spans, page.preview);
 }
 
+function inspectionInput() {
+  const input = { raw: inspectedFile.raw, wasm: decode(wasm), flateEol: $("flateEol").value };
+  for (const option of inspectionCheckboxes) input[option.id] = option.checked;
+  return input;
+}
+
+let documentJob;
+function stopDocument(message) {
+  if (documentJob) {
+    clearTimeout(documentJob.timer);
+    documentJob.worker.terminate();
+    documentJob = null;
+  }
+  $("documentProgress").hidden = $("cancelExtraction").hidden = true;
+  $("extractAll").disabled = !ready;
+  $("documentStatus").textContent = message;
+}
+
+function clearDocument() {
+  stopDocument("");
+  const download = $("downloadText");
+  if (download.hasAttribute("href")) URL.revokeObjectURL(download.href);
+  download.removeAttribute("href");
+  download.hidden = true;
+  $("documentValue").textContent = "";
+  $("documentIssues").replaceChildren();
+  $("documentIssues").hidden = true;
+}
+
+function extractDocument() {
+  if (!ready || !inspectedFile || documentJob) return;
+  cancelPage();
+  clearDocument();
+  const progress = $("documentProgress");
+  const issues = $("documentIssues");
+  const parts = [];
+  let total = 0, done = 0, blank = 0, size = 0, preview = "";
+  const previewLimit = 128 * 1024;
+  function finish() {
+    const partial = issues.childElementCount > 0;
+    const download = $("downloadText");
+    const name = inspectedFile.name.replace(/\.pdf$/i, "") || "document";
+    download.download = name + (partial ? ".partial.txt" : ".txt");
+    download.textContent = partial ? "Download partial .txt" : "Download .txt";
+    download.href = URL.createObjectURL(new Blob(parts, { type: "text/plain;charset=utf-8" }));
+    download.hidden = false;
+    // Keep large files out of the layout engine. Never split a surrogate pair.
+    const clipped = preview.length > previewLimit;
+    $("documentValue").textContent = preview.slice(0, previewLimit).replace(/[\uD800-\uDBFF]$/, "");
+    stopDocument(`${done} of ${total} ${total === 1 ? "page" : "pages"} processed · ${blank} without text` +
+      (partial ? ` · ${issues.childElementCount} with errors or missing characters` : "") +
+      (clipped ? " · Preview shortened. Download for all pages." : ""));
+  }
+
+  try {
+    const worker = spawnWorker();
+    const job = documentJob = { worker };
+    $("extractAll").disabled = true;
+    progress.hidden = $("cancelExtraction").hidden = false;
+    progress.removeAttribute("value");
+    function next() {
+      $("documentStatus").textContent = total ? `Reading page ${done + 1} of ${total}…` : "Reading page 1…";
+      job.timer = setTimeout(() => {
+        if (documentJob === job) stopDocument(`Stopped on page ${done + 1}. Reading took longer than five seconds.`);
+      }, 5000);
+      worker.postMessage({ action: "documentPage", index: done, ...(done ? {} : inspectionInput()) });
+    }
+    worker.onerror = worker.onmessageerror = () => {
+      if (documentJob === job) stopDocument(`The reader stopped on page ${done + 1}.`);
+    };
+    worker.onmessage = ({ data }) => {
+      if (documentJob !== job) return;
+      clearTimeout(job.timer);
+      if (data.error || !data.count || (total && data.count !== total)) {
+        return stopDocument(`Stopped on page ${done + 1}. ` + (data.error || data.note || "Invalid page count."));
+      }
+      total = data.count;
+      const issue = data.note || (data.missed ? `${data.missed} unmapped character code${data.missed === 1 ? "" : "s"}` : "");
+      const value = data.value || "";
+      let section = done ? "\n\f\n" : "";
+      if (issue) {
+        const item = document.createElement("li");
+        item.textContent = `Page ${done + 1} · ${issue}`;
+        issues.append(item);
+        issues.hidden = false;
+        section += `[${item.textContent}]\n`;
+      } else if (!value) blank++;
+      section += value;
+      const encoded = encoder.encode(section);
+      size += encoded.length;
+      if (size > 32 * 1024 * 1024) return stopDocument(`Stopped on page ${done + 1}. Text exceeds 32 MiB.`);
+      parts.push(encoded);
+      if (preview.length <= previewLimit) preview += section;
+      progress.max = total;
+      progress.value = ++done;
+      if (done === total) finish();
+      else next();
+    };
+    next();
+  } catch {
+    stopDocument("Couldn’t start the Blood document reader.");
+  }
+}
+
+$("extractAll").onclick = extractDocument;
+$("cancelExtraction").onclick = () => {
+  clearDocument();
+  $("documentStatus").textContent = "Cancelled";
+};
+
 function cancelPage() {
   if (!pageJob) return;
   clearTimeout(pageJob.timer);
@@ -648,24 +763,7 @@ function inspectPage() {
     worker.onmessage = e => finish(e.data);
     worker.onerror = () => finish({ error: "The page worker stopped." });
     job.timer = setTimeout(() => finish({ note: "Reading took longer than five seconds." }), 5000);
-    worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm),
-      allowHybrid: $("allowHybrid").checked,
-      allowLinearized: $("allowLinearized").checked,
-      allowLinearizedRowStart: $("allowLinearizedRowStart").checked,
-      allowCompactObjectZero: $("allowCompactObjectZero").checked,
-      allowWideSimpleCodespace: $("allowWideSimpleCodespace").checked,
-      flateEol: $("flateEol").value, allowMissingDescriptorType: $("allowMissingDescriptorType").checked,
-      allowStandardType1: $("allowStandardType1").checked,
-      allowStandardSymbolic: $("allowStandardSymbolic").checked,
-      allowConfirmedWinAnsi: $("allowConfirmedWinAnsi").checked,
-      allowToUnicodeGaps: $("allowToUnicodeGaps").checked,
-      allowPstricksBullet: $("allowPstricksBullet").checked,
-      allowTs1: $("allowTs1").checked,
-      allowEcTypewriter: $("allowEcTypewriter").checked,
-      allowAdobeCid: $("allowAdobeCid").checked,
-      allowGlyphSequences: $("allowGlyphSequences").checked,
-      allowPathRecovery: $("allowPathRecovery").checked });
-
+    worker.postMessage({ action: "inspect", index: number - 1, ...inspectionInput() });
   } catch {
     cancelPage();
     error("Couldn’t start the Blood page reader.");
@@ -680,6 +778,7 @@ $("pageChoice").onchange = () => {
 };
 
 function resetPage() {
+  clearDocument();
   inspectedFile.page = null;
   inspectedFile.number = 1;
   $("pagePicker").hidden = true;
@@ -710,6 +809,7 @@ function inspectFile(name, raw) {
 async function openFile(file) {
   if (!file) return;
   show("explore");
+  if (documentJob) clearDocument();
   cancelPage();
   const token = ++reading;
   if (file.size > FILE_LIMIT || !file.size) return error("Choose a non-empty file up to 8 MiB. The current input is unchanged.");

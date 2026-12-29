@@ -216,6 +216,29 @@ It excludes file I/O, extraction, decompression, module loading, buffer setup an
 Results reflect repeated scans on this device and cannot predict full-document parsing or rendering speed.
 Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
 
+## Extract an entire PDF
+
+Open **Inspect bytes → Open PDF** or [choose a PDF in the race](https://visceral-playground.vercel.app/#compare).
+Select **Extract entire PDF**. The explorer shows progress and lets you cancel.
+It reads each page in document order with the same Blood reader and options
+as **Inspect page 1**. Use the explorer to change options before running again.
+The race shortcut opens the file with strict defaults.
+
+**Download .txt** saves UTF-8 in content order. A form feed between two
+line feeds separates pages, including pages without text. There is no OCR
+or layout reconstruction. If a page fails to decode, fails text extraction
+or has unmapped codes, the reader lists that page and continues. The
+**Download partial .txt** file marks the affected pages with bracketed
+diagnostics before any recovered text.
+
+The [page inspector limits](#inspect-bytes) apply, including 8 MiB per file.
+One offline worker reopens the PDF for each page and returns only text
+and status. The preview shows up to 131,072 UTF-16 code units. The download
+includes the remaining text. A document open failure, worker failure,
+five-second page timeout or output over 32 MiB stops the run without a
+download. Changing options, leaving the explorer or replacing the input
+cancels the run and clears the previous result.
+
 ## Inspect bytes
 
 The page inspector executes known instructions inside nested `BX` and `EX`

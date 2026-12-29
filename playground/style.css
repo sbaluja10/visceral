@@ -94,6 +94,16 @@ textarea::selection { background: #ffe2bd }
 #pagePicker { font-size: 13px }
 #pageChoice { padding: 5px; border: 1px solid var(--line); border-radius: 5px }
 #pageSources { margin-bottom: 14px }
+#documentText { margin-bottom: 16px; font-size: 13px }
+#downloadText { color: var(--red); font-weight: 600; text-underline-offset: 3px }
+#documentProgress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--red) }
+#documentStatus:not(:empty) { margin-top: 8px; line-height: 1.5 }
+#documentIssues { max-height: 7em; overflow: auto; padding-left: 18px; color: var(--red) }
+#documentValue:empty { display: none }
+#documentValue:not(:empty) {
+  margin-top: 10px; padding: 14px; max-height: 22em; overflow: auto; white-space: pre-wrap;
+  background: var(--paper); border-radius: 6px; font: 15px/1.55 var(--mono); unicode-bidi: plaintext;
+}
 #pageText { padding: 12px; margin-bottom: 14px; background: var(--paper); border-radius: 6px; font-size: 13px }
 #pageTextValue:not(:empty) { margin-top: 6px; white-space: pre-wrap; font: 16px/1.5 var(--mono); max-height: 12em; overflow: auto }
 #pageTextDetails { margin-top: 8px }

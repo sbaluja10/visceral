@@ -1051,6 +1051,103 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#contentLesson")).to_be_hidden()
             expect(self.get("#xref")).to_be_visible()
 
+    def document_pdf(self, *streams):
+        kids = b" ".join(b"%d 0 R" % (3 + 2 * i) for i in range(len(streams)))
+        objects = [
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/MediaBox[0 0 100 100]/Resources<</Font<</F<</Type/Font/Subtype/Type1"
+            b"/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>/Count %d/Kids[%s]>>" % (len(streams), kids),
+        ]
+        for stream in streams:
+            objects.extend([b"<</Type/Page/Parent 2 0 R/Contents %d 0 R>>" % (len(objects) + 2), stream])
+        return classic_pdf(objects)
+
+    def test_entire_pdf_download_from_race(self):
+        raw = self.document_pdf(payload(b"BT /F 9 Tf (First) Tj ET"), payload(b""),
+                                payload(b"BT /F 9 Tf <4180> Tj ET"))
+        self.page.set_input_files("#raceUpload", {"name": "Three.PDF", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractRace").click(timeout=5000)
+        expect(self.get("#documentStatus")).to_contain_text("3 of 3 pages")
+        expect(self.get("#documentStatus")).to_contain_text("1 without text")
+        expected = "First\n\f\n\n\f\nA€"
+        self.assertEqual(self.get("#documentValue").text_content(), expected)
+        with self.page.expect_download() as download:
+            self.get("#downloadText").click()
+        self.assertEqual(download.value.suggested_filename, "Three.txt")
+        self.assertEqual(download.value.path().read_bytes(), expected.encode())
+        self.page.check("#allowHybrid")
+        expect(self.get("#downloadText")).to_be_hidden()
+        self.assertEqual(self.get("#documentValue").text_content(), "")
+
+    def test_entire_pdf_partial_pages(self):
+        raw = self.document_pdf(payload(b"", b"/F (external)"), payload(b"BT /Absent 9 Tf (X) Tj ET"),
+                                payload(b"BT /F 9 Tf <4101> Tj ET"), payload(b"BT /F 9 Tf (Last) Tj ET"))
+        self.page.set_input_files("#upload", {"name": "mixed.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click(timeout=3000)
+        expect(self.get("#documentStatus")).to_contain_text("4 of 4 pages")
+        expect(self.get("#documentIssues li")).to_contain_text(["Page 1", "Page 2", "Page 3"])
+        self.assertIn("External streams", self.get("#documentIssues").text_content())
+        self.assertIn("unmapped", self.get("#documentIssues").text_content())
+        with self.page.expect_download() as download:
+            self.get("#downloadText").click()
+        self.assertEqual(download.value.suggested_filename, "mixed.partial.txt")
+        pages = download.value.path().read_text().split("\n\f\n")
+        self.assertEqual(len(pages), 4)
+        self.assertIn("Page 1", pages[0])
+        self.assertIn("Page 2", pages[1])
+        self.assertIn("unmapped", pages[2])
+        self.assertTrue(pages[2].endswith("A"))
+        self.assertEqual(pages[3], "Last")
+
+    def test_entire_pdf_short_preview_keeps_all_download_bytes(self):
+        text = b"x" * 15000
+        raw = self.document_pdf(*([payload(b"BT /F 9 Tf (" + text + b") Tj ET")] * 9))
+        self.page.set_input_files("#upload", {"name": "long.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#documentStatus")).to_contain_text("Preview shortened", timeout=15000)
+        self.assertEqual(len(self.get("#documentValue").text_content()), 128 * 1024)
+        with self.page.expect_download() as download:
+            self.get("#downloadText").click()
+        self.assertEqual(download.value.path().read_bytes(), b"\n\f\n".join([text] * 9))
+
+    def test_entire_pdf_options_and_view_change(self):
+        self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello-compact.pdf")
+        self.get("#extractAll").click()
+        expect(self.get("#documentStatus")).to_contain_text("malformed")
+        self.page.check("#allowCompactObjectZero")
+        self.get("#extractAll").click()
+        expect(self.get("#documentValue")).to_have_text("Hello, Blood!")
+        self.page.evaluate("""() => {
+          $("extractAll").click();
+          if (!documentJob) throw Error("Expected a document read");
+          show("tour");
+          show("explore");
+        }""")
+        self.assertTrue(self.page.evaluate("documentJob === null"))
+        self.assertIsNone(self.get("#downloadText").get_attribute("href"))
+        expect(self.get("#downloadText")).to_be_hidden()
+        expect(self.get("#extractAll")).to_be_enabled()
+
+    def test_entire_pdf_cancel_replace_and_invalid(self):
+        raw = self.document_pdf(payload(b"BT /F 9 Tf (Secret) Tj ET"))
+        self.page.set_input_files("#upload", {"name": "first.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(self.get("#extractAll")).to_be_enabled(timeout=2000)
+        self.page.evaluate("""() => {
+          document.getElementById('extractAll').click();
+          if (document.getElementById('documentProgress').hidden) throw Error('No progress');
+          document.getElementById('cancelExtraction').click();
+        }""")
+        expect(self.get("#documentStatus")).to_contain_text("Cancelled")
+        expect(self.get("#downloadText")).to_be_hidden()
+        self.get("#extractAll").click()
+        expect(self.get("#documentValue")).to_have_text("Secret")
+        self.page.set_input_files("#upload", {"name": "bad.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-bad"})
+        expect(self.get("#filename")).to_have_text("bad.pdf")
+        self.get("#extractAll").click()
+        expect(self.get("#documentStatus")).to_contain_text("malformed")
+        expect(self.get("#downloadText")).to_be_hidden()
+        self.assertEqual(self.get("#documentValue").text_content(), "")
+
     def open_for_inspection(self, raw):
         self.page.set_input_files("#upload", {"name": "custom.pdf", "mimeType": "application/pdf", "buffer": raw})
         expect(self.get("#length")).to_have_text(f"{len(raw):,} bytes")

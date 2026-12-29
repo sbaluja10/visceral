@@ -236,6 +236,7 @@
               <button id="pageTokens" aria-pressed="true">Page 1 tokens</button>
               <button id="whole" aria-pressed="false">Whole file</button>
             </div>
+            <button class="quiet" id="extractRace" hidden disabled>Extract entire PDF</button>
             <button id="inspectRace" hidden disabled>Inspect page 1</button>
             <button id="useSample" hidden>Use sample</button>
           </div>
@@ -269,7 +270,7 @@
     <div class="intro">
       <div>
         <h1 id="title">Byte explorer</h1>
-        <p id="subtitle">Open a PDF to explore its bytes. Inspect page 1, then choose a page to see its tokens.</p>
+        <p id="subtitle">Open a PDF to extract its text or inspect a single page. Your file stays on this device.</p>
       </div>
       <button class="primary" id="open">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
@@ -322,6 +323,17 @@
         <div id="file" hidden>
           <strong id="filename"></strong>
           <p id="filesize" role="status"></p>
+          <section id="documentText" aria-label="Full document text">
+            <div class="tools">
+              <button class="primary" id="extractAll" disabled>Extract entire PDF</button>
+              <button class="quiet" id="cancelExtraction" hidden>Cancel</button>
+              <a id="downloadText" hidden>Download .txt</a>
+            </div>
+            <progress id="documentProgress" aria-label="Pages processed" hidden></progress>
+            <div id="documentStatus" role="status"></div>
+            <ul id="documentIssues" hidden></ul>
+            <div id="documentValue" dir="auto" tabindex="0" aria-label="Combined text"></div>
+          </section>
           <div id="pageText" hidden>
             <strong id="pageTextStatus" role="status"></strong>
             <div id="pageTextValue" dir="auto"></div>
