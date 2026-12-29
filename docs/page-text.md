@@ -559,6 +559,78 @@ code produces `MissingMap` even with a BaseEncoding. The extractor does
 not execute CharProcs. [Generated cases](../tests/fuzz/differences_tests.blood)
 vary the assigned byte, name, base declaration and dictionary location.
 
+### pdfTeX TS1
+
+Set `visceral.page_text.Limits.allow_ts1` on either reader to recognise a
+small set of exact pdfTeX bitmap subsets. This local policy defaults off.
+ISO 32000-1 §9.6.5 Table 112 and §9.6.6.3 identify the glyph. They supply
+no Unicode assignment for a positional name. ActualText and ToUnicode
+take priority (§§14.9.4 and 9.10.2), including a miss in a declared map.
+A deliberately re-encoded identical drawing cannot be distinguished.
+
+The original [example](../tests/specification/content.json)
+`BT /F 9 Tf <88> Tj ET` ends at decoded byte 21. The string at [11,15)
+contains one byte, hex 88. With `[136 /a136]` alone the ordinary result is
+`Unmapped`. [pypdf 6.21.4](../tests/differential/reference.py) returns
+U+0088 for the bare encoding. The numeric label does not establish that
+control character. With the option enabled, the [synthetic page](../fixtures/synthetic/ts1.blood)
+gives U+2022. Its diagonal .01204 matrix, width 41.52, bounds [5 5 36 37]
+and entire 217-byte procedure agree with both 10 pt Roman and sans.
+The same slot in EC Roman has a different advance and program.
+
+[The reader](../src/ts1.blood) requires the pdfTeX `writet3.c` layout,
+including a numeric F resource label, PDF and ImageB ProcSet, exact
+matrix, first and last slots, bounding box union, indirect Widths,
+Encoding and CharProcs, and direct Differences without BaseEncoding.
+Each `/a` label must spell its decimal slot. Every gap begins with a
+reset to `/.notdef` and has zero widths. The next run starts with a reset.
+There can be at most six distinct procedures. For each, match slot,
+matrix, width and length, then compare every decoded byte, including
+d1, image placement, decode direction, row padding and trailer.
+Intersect matching faces across the subset. Any mismatch leaves the
+ordinary binding unchanged, including the override mask and gaps.
+[Stream reads](../src/page_fonts.blood) accept only raw bytes or one
+strict FlateDecode with direct length. Encoded and decoded caps are
+2,048 bytes each, subject to smaller caller limits. A failed decode
+charges the remaining per-call allowance against the page font budget.
+The independent PSTricks cap remains 1,024 bytes.
+
+The [catalogue](../src/ts1_data.blood) covers 600 dpi design sizes
+7, 8, 10 and 12 pt in Roman, sans and bold extended, and 8, 10 and
+12 pt in typewriter. These are the only six assignments.
+
+| Decimal code | TS1 command | Unicode |
+| --- | --- | --- |
+| 39 | textquotesingle | U+0027 |
+| 96 | textasciigrave | U+0060 |
+| 136 | textbullet | U+2022 |
+| 167 | textsection | U+00A7 |
+| 169 | textcopyright | U+00A9 |
+| 174 | textregistered | U+00AE |
+
+[LaTeX](https://mirrors.ctan.org/systems/texlive/tlnet/archive/latex.tar.xz)
+`ts1enc.def` assigns these slots. `ts1enc.dfu` confirms the last four.
+The [EC source](https://mirrors.ctan.org/fonts/ec/src/txsymbol.mf)
+identifies the straight quote and ASCII grave. The corresponding
+[Unicode declarations](https://mirrors.ctan.org/systems/texlive/tlnet/archive/pdftex.tar.xz)
+in `glyphtounicode.tex` are quotesingle, grave, bullet, section,
+copyright and registered. Slot 42 is excluded because the LaTeX input
+assignment and the glyph list disagree.
+
+With TeX Live 2023 and the [reference dependencies](../tests/requirements.txt),
+run [`python tests/differential/ts1.py`](../tests/differential/ts1.py)
+from the repository root to regenerate the 87 distinct programs. The
+generator builds fresh METAFONT ljfour bitmaps, converts them with
+gftopk and reads pdfTeX output. Its digest pins the independently
+checked set. No user or corpus document supplies catalogue data.
+The catalogue and test glyphs are generated output from EC fonts
+© 1990–2012 Norbert Schwarz and Jörg Knappen. They include no package
+files, font source code or modified font. See the
+[distribution notice](https://mirrors.ctan.org/fonts/ec/src/copyrite.txt)
+and [file list](https://mirrors.ctan.org/fonts/ec/src/00files.txt).
+Report problems with these generated data to Visceral. Do not
+redistribute them under names from the original package.
+
 ### PSTricks bullet
 
 Set `visceral.page_text.Limits.allow_pstricks_bullet` to recognise one

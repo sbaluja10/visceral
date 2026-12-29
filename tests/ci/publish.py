@@ -16,6 +16,7 @@ PROFILE_OPTIONS = {
     "allow_glyph_sequences": "Adobe glyph sequences",
     "allow_adobe_cid": "Adobe CID maps for GB1 and Japan1",
     "allow_confirmed_winansi": "Type1C-confirmed WinAnsi",
+    "allow_ts1": "pdfTeX TS1",
     "allow_pstricks_bullet": "PSTricks Type 3 bullet",
     "allow_linearized": "linearized tables and streams",
     "allow_linearized_row_start": "classic /T at row start",

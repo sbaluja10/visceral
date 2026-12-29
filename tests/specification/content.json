@@ -191,6 +191,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
+    "id": "type3-ts1-bullet",
+    "clause": "9.6.5",
+    "stream": "BT /F 9 Tf <88> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "88"}]], ["ET", []]]
+  },
+  {
     "id": "type3-pstricks-bullet",
     "clause": "9.6.6.3",
     "stream": "BT /F 9 Tf (b) Tj ET",

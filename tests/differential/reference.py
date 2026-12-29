@@ -124,6 +124,7 @@ REQUIRED_CASES = {
     "type1-tex-slots": ("9.10.2", b"BT /F 9 Tf <0C1120313F74> Tj ET"),
     "type1-tex-symbols": ("9.10.2", b"BT /F 9 Tf (KLMN) Tj ET"),
     "type1-components": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
+    "type3-ts1-bullet": ("9.6.5", b"BT /F 9 Tf <88> Tj ET"),
     "type3-pstricks-bullet": ("9.6.6.3", b"BT /F 9 Tf (b) Tj ET"),
     "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
@@ -443,7 +444,7 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(list(map(toUnicode, glyphs)), ["ff", "fi", "ffi", "ﬁ", "f", "ffl"])
         self.assertEqual(toUnicode("longs_t"), "ſt")
 
-    def test_type1_tex_symbols(self):
+    def test_type1_bbding_and_marvosym_slots(self):
         # Independent transcriptions from TeX4ht bbding.htf and LaTeXML
         # ding.fontmap, plus marvosym.afm and LaTeXML marvosym.sty.
         # Disputed rows are deliberately absent. See docs/page-text.md.
@@ -828,6 +829,20 @@ class ReferenceTests(unittest.TestCase):
         codes = bytes.fromhex(instructions(REQUIRED_CASES["type3-differences"][1])[2][1][0]["bytes"])
         encoding = _cmap._parse_encoding(font)
         self.assertEqual("".join(encoding[code] for code in codes), "BA")
+
+    def test_type3_ts1_bullet(self):
+        from pypdf._codecs import adobe_glyphs
+
+        data = REQUIRED_CASES["type3-ts1-bullet"][1]
+        self.assertEqual((len(data), data[11:15]), (21, b"<88>"))
+        code, = bytes.fromhex(instructions(data)[2][1][0]["bytes"])
+        source = (b"<</Type/Font/Subtype/Type3/FontMatrix[.01204 0 0 .01204 0 0]"
+                  b"/FirstChar 136/LastChar 136/Widths[41.52]/Encoding<</Differences[136/a136]>>>>")
+        font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+        self.assertEqual(font["/Encoding"]["/Differences"], [code, "/a136"])
+        # The label alone has no TS1 semantics. ts1enc.def declares textbullet.
+        self.assertEqual(_cmap._parse_encoding(font)[code], chr(0x88))
+        self.assertEqual(adobe_glyphs["/bullet"], "•")
 
     def test_type3_pstricks_bullet(self):
         from pypdf._codecs import adobe_glyphs

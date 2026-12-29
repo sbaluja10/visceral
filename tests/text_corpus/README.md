@@ -114,6 +114,7 @@ also opt in to [linearized tables and the exact first-row spelling](../../docs/d
 [explicit PDF or embedded Type 1 encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
 [Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
+[exact pdfTeX TS1 subsets](../../docs/page-text.md#pdftex-ts1),
 [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
 [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)

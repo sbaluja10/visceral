@@ -37,7 +37,7 @@ function describe(b) {
 const PAGE = 48;
 const inspectionCheckboxes = [$("allowLinearized"), $("allowLinearizedRowStart"),
   $("allowCompactObjectZero"), $("allowWideSimpleCodespace"), $("allowMissingDescriptorType"),
-  $("allowStandardType1"), $("allowStandardSymbolic"), $("allowConfirmedWinAnsi"), $("allowToUnicodeGaps"), $("allowPstricksBullet"), $("allowAdobeCid"), $("allowGlyphSequences")];
+  $("allowStandardType1"), $("allowStandardSymbolic"), $("allowConfirmedWinAnsi"), $("allowToUnicodeGaps"), $("allowPstricksBullet"), $("allowTs1"), $("allowAdobeCid"), $("allowGlyphSequences")];
 const inspectionOptions = [...inspectionCheckboxes, $("flateEol")];
 function resetInspectionOptions() {
   for (const option of inspectionCheckboxes) option.checked = false;
@@ -659,6 +659,7 @@ function inspectPage() {
       allowConfirmedWinAnsi: $("allowConfirmedWinAnsi").checked,
       allowToUnicodeGaps: $("allowToUnicodeGaps").checked,
       allowPstricksBullet: $("allowPstricksBullet").checked,
+      allowTs1: $("allowTs1").checked,
       allowAdobeCid: $("allowAdobeCid").checked,
       allowGlyphSequences: $("allowGlyphSequences").checked });
   } catch {

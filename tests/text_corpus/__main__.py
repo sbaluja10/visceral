@@ -29,6 +29,7 @@ def base_options(source, tagged):
                 glyph_sequences="allow_glyph_sequences: bool" in page,
                 tounicode_gaps="allow_tounicode_gaps: bool" in page,
                 pstricks_bullet="allow_pstricks_bullet: bool" in page,
+                ts1="allow_ts1: bool" in page,
                 adobe_cid="allow_adobe_cid: bool" in page,
                 confirmed_winansi="allow_confirmed_winansi: bool" in page,
                 missing_type="allow_missing_descriptor_type: bool" in page,
@@ -43,7 +44,7 @@ def base_options(source, tagged):
 
 def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False, font_path=False, large_dict=False,
             counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-            tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False):
+            tounicode_gaps=False, pstricks_bullet=False, ts1=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
@@ -59,6 +60,7 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + Type1C-confirmed WinAnsi" if confirmed_winansi else "")
             + (" + explicit encoding for ToUnicode gaps" if tounicode_gaps else "")
             + (" + PSTricks Type 3 bullet" if pstricks_bullet else "")
+            + (" + pdfTeX TS1" if ts1 else "")
             + (" + Adobe CID maps" if adobe_cid else "")
             + (" + Adobe glyph sequences" if glyph_sequences else "")
             + (" + linearized tables and streams" if linearized else "")

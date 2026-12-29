@@ -20,6 +20,8 @@ pub struct Limits {
     pub allow_tounicode_gaps: bool = false,
     /// Accept the documented PSTricks Type 3 Bullet alias with matching glyph metrics.
     pub allow_pstricks_bullet: bool = false,
+    /// Recognise exact pdfTeX TS1 bitmap subsets with no declared Unicode map.
+    pub allow_ts1: bool = false,
     /// Allow predefined Adobe GB1 and Japan1 maps in tagged extraction.
     pub allow_adobe_cid: bool = false,
     /// Expand underscore-separated Adobe glyph names in simple fonts without ToUnicode.
@@ -101,6 +103,7 @@ priv struct Maps {
     allow_standard_symbolic: bool,
     allow_confirmed_winansi: bool,
     allow_pstricks_bullet: bool,
+    allow_ts1: bool,
     allow_tounicode_gaps: bool,
     allow_glyph_sequences: bool,
     bindings: Vec<Binding> = [],
@@ -375,6 +378,13 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         maps.bindings.push(.{ encoding: move secondary, secondary: true, pending })
         return
     }
+    if maps.allow_ts1 && info.type3 && bound is .Slots(d) && d.base == .Unresolved {
+        if ts1_subset(reader, tree, root, d, mut maps.embedded) is .Some(slots) {
+            let .Slots(changes) = move bound else { fail .Metadata(at) }
+            for code in slots { changes.values[code] = ts1_glyph(code) }
+            bound = .Slots(move changes)
+        }
+    }
     if maps.allow_pstricks_bullet && info.type3 && bound is .Slots(d) && d.dot_candidate {
         if confirmed_dot(reader, tree, root, mut maps.embedded) {
             let .Slots(changes) = move bound else { fail .Metadata(at) }
@@ -528,6 +538,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         allow_standard_symbolic: limits.allow_standard_symbolic,
         allow_tounicode_gaps: limits.allow_tounicode_gaps,
         allow_pstricks_bullet: limits.allow_pstricks_bullet,
+        allow_ts1: limits.allow_ts1,
         allow_adobe_cid: limits.allow_adobe_cid,
         allow_glyph_sequences: limits.allow_glyph_sequences,
         allow_missing_descriptor_type: limits.allow_missing_descriptor_type,

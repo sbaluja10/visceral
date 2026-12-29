@@ -98,38 +98,41 @@ class TextGate(unittest.TestCase):
                     self.assertEqual(rows[name]["failed"], result != oracle, name)
 
     def test_tagged_options_follow_base_capabilities_independently(self):
-        with TemporaryDirectory() as tmp:
-            source = Path(tmp)
-            (source / "src").mkdir()
-            (source / "src/instructions.blood").touch()
-            (source / "src/page_text.blood").touch()
-            fonts = source / "src/page_fonts.blood"
-            for wide, empty, holes, legacy, path, capacity, counted, descriptor, standard, symbolic, confirmed, gaps, dot, cid, sequences, linear, row in product(
-                    (False, True), repeat=17):
-                (source / "src/document.blood").write_text(
+        # Exercise the real template across all 2**18 capability combinations
+        # without rewriting four source files for every combination.
+        source = Path("base")
+        template = Path(__file__).resolve().with_name("adapter.blood.in")
+        files = {template: template.read_text(), source / "src/instructions.blood": ""}
+        with patch.object(Path, "read_text", lambda path: files[path]):
+            for (wide, empty, holes, legacy, path, capacity, counted, descriptor, standard,
+                 symbolic, confirmed, gaps, dot, ts1, cid, sequences, linear, row) in product(
+                    (False, True), repeat=18):
+                files[source / "src/document.blood"] = (
                     "pub allow_linearized: bool = false," * linear
                     + "pub allow_linearized_row_start: bool = false," * row)
-                (source / "src/page_text.blood").write_text(
+                files[source / "src/page_text.blood"] = (
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard
                     + "pub allow_standard_symbolic: bool = false," * symbolic
                     + "pub allow_confirmed_winansi: bool = false," * confirmed
                     + "pub allow_tounicode_gaps: bool = false," * gaps
                     + "pub allow_pstricks_bullet: bool = false," * dot
+                    + "pub allow_ts1: bool = false," * ts1
                     + "pub allow_adobe_cid: bool = false," * cid
                     + "pub allow_glyph_sequences: bool = false," * sequences)
-                (source / "src/reader.blood").write_text("flate_eol: visceral.filters.FlateEol" * counted)
-                fonts.write_text("pub allow_wide_simple_codespace: bool = false,\n" * wide
-                                 + "pub allow_bmp_identity_holes: bool = false,\n" * holes
-                                 + "pub allow_legacy_cid_info: bool = false,\n" * legacy
-                                 + "pub allow_font_path_cmap_name: bool = false,\n" * path
-                                 + "pub allow_large_cmap_dict: bool = false,\n" * capacity
-                                 + "pub allow_empty_cmap_blocks: bool = false,\n" * empty)
+                files[source / "src/reader.blood"] = "flate_eol: visceral.filters.FlateEol" * counted
+                files[source / "src/page_fonts.blood"] = (
+                    "pub allow_wide_simple_codespace: bool = false,\n" * wide
+                    + "pub allow_bmp_identity_holes: bool = false,\n" * holes
+                    + "pub allow_legacy_cid_info: bool = false,\n" * legacy
+                    + "pub allow_font_path_cmap_name: bool = false,\n" * path
+                    + "pub allow_large_cmap_dict: bool = false,\n" * capacity
+                    + "pub allow_empty_cmap_blocks: bool = false,\n" * empty)
                 options = base_options(source, True)
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
                     legacy_info=False, font_path=False, large_dict=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-                    tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False))
+                    tounicode_gaps=False, pstricks_bullet=False, ts1=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
@@ -141,6 +144,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual("allow_standard_type1: true" in code, standard)
                 self.assertEqual("allow_standard_symbolic: true" in code, symbolic)
                 self.assertEqual("allow_missing_descriptor_type: true" in code, descriptor)
+                self.assertEqual("allow_ts1: true" in code, ts1)
                 self.assertEqual("allow_adobe_cid: true" in code, cid)
                 self.assertEqual("allow_confirmed_winansi: true" in code, confirmed)
                 self.assertEqual("allow_tounicode_gaps: true" in code, gaps)
@@ -161,7 +165,7 @@ class TextGate(unittest.TestCase):
                                        ("standard Symbol and ZapfDingbats", symbolic),
                                        ("Type1C-confirmed WinAnsi", confirmed),
                                        ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot),
-                                       ("Adobe CID maps", cid),
+                                       ("pdfTeX TS1", ts1), ("Adobe CID maps", cid),
                                        ("Adobe glyph sequences", sequences),
                                        ("linearized tables and streams", linear),
                                        ("classic /T at row start", linear and row)):

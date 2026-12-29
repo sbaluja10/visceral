@@ -115,6 +115,11 @@ page from an open reader and checks the declared sequence, a Differences
 override, a WinAnsi slot and an outside code. Throughput counts 27 decoded
 content bytes. The document harness has no page text stage.
 
+[`bench_ts1_bullet`](features/ts1.blood) measures the entire
+[synthetic PDF](../fixtures/synthetic/ts1.blood) in bytes, including copying,
+opening, tagged extraction and full TS1 glyph comparison. It checks the code,
+scalar and source span.
+
 [`bench_pstricks_bullet`](features/pstricks.blood) copies and opens the
 [synthetic file](../fixtures/synthetic/pstricks.blood), extracts tagged
 text with the [PSTricks option](../docs/page-text.md#pstricks-bullet)

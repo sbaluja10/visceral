@@ -328,6 +328,11 @@ The [program example](../docs/specification.md#embedded-program-gaps)
 shows `fiεε`. Its **Type 1 program** link covers scalars [2,4) and
 selects byte 11, the start of the original string.
 
+**Recognise pdfTeX TS1 symbols** enables the
+[exact subset check](../docs/page-text.md#pdftex-ts1). A matching
+`<88>` shows a bullet linked to the original four decoded bytes.
+Changing files clears the option.
+
 **Recognise the PSTricks Type 3 bullet** enables the
 [PSTricks alias](../docs/page-text.md#pstricks-bullet). A matching
 glyph produces • with a **Type 3 Differences** link to the decoded

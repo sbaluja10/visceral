@@ -122,6 +122,7 @@ def main():
     summary["allow_glyph_sequences"] = runner.TAGGED_OPTIONS["glyph_sequences"]
     summary["allow_adobe_cid"] = runner.TAGGED_OPTIONS["adobe_cid"]
     summary["allow_confirmed_winansi"] = runner.TAGGED_OPTIONS["confirmed_winansi"]
+    summary["allow_ts1"] = runner.TAGGED_OPTIONS["ts1"]
     summary["allow_pstricks_bullet"] = runner.TAGGED_OPTIONS["pstricks_bullet"]
     summary["allow_missing_descriptor_type"] = runner.TAGGED_OPTIONS["missing_type"]
     (REPORT / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
