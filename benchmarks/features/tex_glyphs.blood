@@ -1,0 +1,19 @@
+namespace visceral.benchmarks
+
+pub fn bench_type1_tex_glyphs(mut b: std.perf.Bencher) -> u64 {
+    let info = "/FontInfo 16 dict dup begin\n/em 1000 def\n/descent 200 def\nend readonly def\n"
+    let header = visceral.type1_cases.header("dup 65 /visiblespace put\ndup 66 /prime.alt put\ndup 67 /uni2423 put\ndup 68 /u1040C put\ndup 69 /primeX put\n")
+    let file = visceral.type1_cases.file(header.replace("/Encoding", "${info}/Encoding"), b"BT /F 9 Tf (ABCDE) Tj ET")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x2423, 0x2032, 0x2423, 0x1040c]
+        assert out.codes == [65, 66, 67, 68, 69] && out.text.records[4].outcome == .Unmapped
+        assert out.text.records[3].piece.source == .{ start: 11, end: 18 }
+        total = total.wrapping_add(out.text.scalars[3].to_u64())
+    }
+    total
+}

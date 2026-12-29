@@ -1,0 +1,21 @@
+namespace visceral.benchmarks
+
+// The first gs resolves an indirect opacity dictionary. The second uses
+// the same scoped binding, with its name written differently.
+pub fn bench_page_extgstate(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 9 Tf /a#30 gs (A) Tj /a0 gs (B) Tj ET"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, b"", "",
+        "<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>/ExtGState<</a0 6 0 R>>>>",
+        .Some("<</Type/ExtGState/ca .5>>"))
+    b.set_bytes_per_iter(file.bytes.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.bytes.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 66] && out.fonts.len() == 1 && out.text.records.len() == 2
+        assert out.text.records[1].piece.font == 1 && out.text.records[0].piece.source == .{ start: 20, end: 23 }
+        total = total.wrapping_add(out.text.records[1].piece.source.end + out.text.scalars[1].to_u64())
+    }
+    total
+}

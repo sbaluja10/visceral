@@ -84,7 +84,33 @@ priv fn glyph_scalar(name: [u8]) -> Option<u32> {
         "angbracketleft" => 0x27e8, "angbracketright" => 0x27e9,
         "minus" => 0x2212,
         "ff" => 0xfb00, "fi" => 0xfb01, "fl" => 0xfb02, "ffi" => 0xfb03, "ffl" => 0xfb04,
-        _ => return lookup_adobe(g, adobe_glyph_list()),
+        _ => {
+            if lookup_adobe(g, adobe_glyph_list()) is .Some(value) { return .Some(value) }
+            return tex_or_production(glyph)
+        },
+    }
+    .Some(scalar)
+}
+
+// Exact additional assignments from pdfTeX glyphtounicode.tex 2.95.
+// Disjoint from every AGL row, including private-use and sequence rows.
+priv fn tex_or_production(name: str) -> Option<u32> {
+    let scalar: u32 = match name {
+        "Ifractur" => 0x2111, "Rfractur" => 0x211c, "arrowbothv" => 0x2195, "arrowleftbothalf" => 0x21bd,
+        "arrowlefttophalf" => 0x21bc, "arrownortheast" => 0x2197, "arrownorthwest" => 0x2196,
+        "arrowrightbothalf" => 0x21c1, "arrowrighttophalf" => 0x21c0, "arrowsoutheast" => 0x2198,
+        "arrowsouthwest" => 0x2199, "asteriskcentered" => 0x2217, "bardbl" => 0x2225,
+        "ceilingleft" => 0x2308, "ceilingright" => 0x2309, "check" => 0x2713, "circlecopyrt" => 0x20dd,
+        "circledot" => 0x2299, "defines" => 0x225c, "diamondmath" => 0x22c4, "epsilon1" => 0x03f5,
+        "floorleft" => 0x230a, "floorright" => 0x230b, "follows" => 0x227b, "greatermuch" => 0x226b,
+        "greaterorequalslant" => 0x2a7e, "greaterorsimilar" => 0x2273, "latticetop" => 0x22a4,
+        "lessorsimilar" => 0x2272, "lscript" => 0x2113, "negationslash" => 0x0338,
+        "notarrowright" => 0x219b, "pi1" => 0x03d6, "prime" => 0x2032, "rho1" => 0x03f1,
+        "sharp" => 0x266f, "slurbelow" => 0x2323, "square" => 0x25a1, "squaresolid" => 0x25a0,
+        "squiggleright" => 0x21dd, "star" => 0x22c6, "triangle" => 0x25b3, "triangleleft" => 0x25c1,
+        "triangleright" => 0x25b7, "trianglerightsld" => 0x25b6, "turnstileleft" => 0x22a2,
+        "unionsq" => 0x2294, "vector" => 0x20d7, "visiblespace" => 0x2423,
+        _ => return production_scalar(name),
     }
     .Some(scalar)
 }

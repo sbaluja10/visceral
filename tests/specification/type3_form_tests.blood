@@ -7,13 +7,13 @@ priv fn painted_form(source: str, body: str) -> visceral.reader.Reader fails { v
     let glyph = "500 0 d0 0 0 450 700 re f"
     let objects = [
         "<</Type/Catalog/Pages 2 0 R>>",
-        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>/XObject<</X 8 0 R>>>>>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</ExtGState<</Opacity<</ca .5>>>>/Font<</F 5 0 R>>/XObject<</X 8 0 R>>>>>>",
         "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
         "<</Length ${source.len()}>>\nstream\n$source\nendstream",
         "<</Type/Font/Subtype 9 0 R/FontBBox[0 0 500 700]/FontMatrix[.001 0 0 .001 0 0]/FirstChar 65/LastChar 66/Widths[500 500]/Encoding<</Type/Encoding/Differences[65/A/B]>>/CharProcs<</A 7 0 R/B 7 0 R>>/Resources<<>>/ToUnicode 6 0 R>>",
         "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
         "<</Length ${glyph.len()}>>\nstream\n$glyph\nendstream",
-        "<</Subtype/Form/BBox[0 0 100 100]/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>/Length ${body.len()}>>\nstream\n$body\nendstream",
+        "<</Subtype/Form/BBox[0 0 100 100]/Resources<</ExtGState<</Opacity<</Font[5 0 R 8]>>/Local<</CA 1>>>>/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>/Length ${body.len()}>>\nstream\n$body\nendstream",
         "/Type#33",
     ]
     let pdf = "%PDF-1.7\n"
@@ -157,4 +157,17 @@ test "Type 3 Do rejects bad graphics at the form word under both page APIs" {
         assert tagged.extraction is .Err(.Marked(e)) && e.at == at && e.reason == .Operator(reason)
         assert tagged.decoded.sources.len() == 2 && std.bytes.eq(tagged.decoded.bytes[at..], word)
     }
+}
+
+test "resolved gs uses the form scope and preserves inherited Type 3 paint" {
+    let source = "/F 9 Tf 7 Tr /Opacity gs /X Do /X Do"
+    let body = "/Local gs BT(AB)Tj ET /F 8 Tf BT(CD)Tj ET"
+    let reader = painted_form(source, "/ReversedChars BMC $body EMC")?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert std.bytes.eq(out.codes, "ABCDABCD") && out.text.scalars == [66u32, 65, 67, 68, 66, 65, 67, 68]
+    // The page name is cached as safe, but the form shadows it with Font.
+    let shadow = painted_form(source, "/Opacity gs BT(AB)Tj ET")?
+    assert visceral.page_text.extract(shadow, 0, .{})?.extraction is .Err(.Content(.Operator(_, .MissingFont)))
+    assert visceral.page_text.extract_tagged(shadow, 0, .{})?.extraction is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
 }

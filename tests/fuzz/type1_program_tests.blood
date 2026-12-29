@@ -18,3 +18,25 @@ test "Type 1 program generated slots" (seed: u64, mut t: std.Tape) {
         assert out.text.scalars == [90u32] && out.fonts[0].mapping == .Type1Program
     }
 }
+
+test "Type 1 generated TeX metadata and production names" (seed: u64, mut t: std.Tape) {
+    let capacity = t.pick(19)
+    let bad = t.pick(2) == 0
+    let info = "/FontInfo $capacity dict dup begin\n/FSType 0 def\nend readonly def\n"
+    let factor = if bad { "0 add" } else { "0.0000" }
+    let matrix = "/FontMatrix [ 0.0010000 0 $factor 0.0010000 0 0 ] readonly def\n"
+    let slot = t.pick(5)
+    let name = match slot { 0 => "visiblespace", 1 => "uni2423", 2 => "u02423", 3 => "uni24230000", _ => "Visiblespace" }
+    let header = visceral.type1_cases.header("dup 65 /$name.alt put\ndup 66 /prime put\n")
+    let clear = header.replace("/Encoding", "${info}/Encoding").replace("currentdict", "${matrix}currentdict")
+    let reader = visceral.reader.open(visceral.type1_cases.file(clear), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    if capacity < 5 || capacity > 16 || bad {
+        assert out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+    } else {
+        let expected: Vec<u32> = if slot < 3 { [0x2423, 0x2032] } else { [0x2032] }
+        assert out.fonts[0].mapping == .Type1Program && out.text.scalars == expected
+        assert (out.text.records[0].outcome == .Unmapped) == (slot >= 3)
+    }
+}

@@ -68,7 +68,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 828 | 1,654 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 924 | 1,846 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -79,10 +79,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
-| [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
+| [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 353 | 704 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **67,581** | **178,791** | |
+| **Model totals** | | **67,869** | **179,367** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -446,18 +446,37 @@ span with an unresolved base. Only the named slot may map. The model
 requires rejection of an omitted type in strict mode and permits recovery
 only for the otherwise valid case. These reads have no fairness assumption.
 
+For §8.4.5, 32 reads cross both APIs, a prior selection or none, an optional
+`q/Q` around `gs`, and four resources (opacity, font setting, missing or
+mistyped). A single A requires an existing selection preserved by opacity
+or restored by `Q`. The model catches trusting the font-setting state.
+The adapter catches dropping the opacity selection. Both witnesses start
+with a selected font, no save and ordinary extraction. Real calls check the
+decoded input, code, font ID, string span and scalar or exact missing-font
+location. Indirection, load limits and form scope have separate concrete tests.
+
 Two additional Type 1 program environments add 18 reads at the same three
-codes and capacities. One program maps 21 to Z, explicitly names an unknown
-glyph at 22 and leaves 80 unassigned. The other repeats slot 21, so all
-three codes lack a map. The model catches accepting the first duplicate.
-The implementation check catches skipping the program. Both witnesses
+codes and capacities. One program has an eight-entry FontInfo declaration,
+maps 21 to visible space (U+2423) via `visiblespace.alt`, explicitly names
+an unsupported sequence (`uni00410042`) at 22 and leaves 80 unassigned. The other repeats slot 21, so all
+three codes lack a map. The model catches accepting the first duplicate or substituting U+0020.
+The implementation check catches skipping the program. All three witnesses
 use 21 with capacity one. Header syntax and stream lengths have separate
 parser tests outside this finite relation.
+
+For Type1C, 64 one-step reads cover a code range, a list with implicit
+Differences, a symbolic WinAnsi base with Differences and a duplicate code.
+Each crosses codes 65–68, capacities zero and one and both page APIs. The
+same terminal policy applies without fairness. The model catches emitting
+GID 1 at code 65 and the adapter catches dropping the custom epsilon at 66,
+both in the range case, untagged with capacity one. Refinement checks
+the projected record, source, code and scalar outcome. Arbitrary DICT and
+INDEX layouts, offsets and termination inside a call remain outside the model.
 
 Another 36 reads cross one or two shows of `0021` and caps 0–2 with six cases.
 A plain mark emits one A per show. A single replacement emits `fi` once or
 suppresses both shows with an empty string. A vertical encoding, a truncated
-code and an intervening `gs` must each fail even inside a replacement.
+code and an unresolved `gs` must each fail even inside a replacement.
 These reads use the same terminal state policy and require no fairness.
 
 Another 18 reads use the same shows and caps with three named bindings.
@@ -494,7 +513,7 @@ code splits the replacement. The model uses the same terminal policy.
 For Type 1 Differences, 96 further one-step reads cross both page entry
 points, capacities 0 and 1, and four codes (decimal 65, 66, 2 and 39)
 with six environments. The relation assigns afii10017.alt (U+0410), an unknown
-glyph and fi to the first three codes. Only 39 inherits a base. It selects U+2019 for the
+glyph and uniFB01 (U+FB01) to the first three codes. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
 font program. A ToUnicode map replaces the relation with 65 → X and three
 gaps. Overlap and overflow reject selection. Concrete tests cover additional
@@ -541,7 +560,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 827 edges and zero stutter.
+The snapshot and projection are Ready, with 923 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -902,13 +921,20 @@ full range with one-byte sources on an opted-in simple font. A valid two-byte
 map remains usable on a composite font. Each transaction reaches an absorbing
 terminal state without fairness.
 
-The [adapter](font_refinement_tests.blood) has **one state and 160 transitions**.
+Another 192 actions give the second map one complete zlib member. Cross three
+separator policies with eight counted suffixes (empty, LF, CRLF, CR, two LFs,
+space, LF plus space or `!`), four outside gaps (empty, LF, CRLF or CR) and
+both budgets. Exhaustion stops inflation first. Otherwise an exact member or
+one permitted separator immediately before `endstream` yields B. Any other
+suffix gives a malformed Flate error.
+
+The [adapter](font_refinement_tests.blood) has **one state and 352 transitions**.
 Each action builds a fresh index and table, calls the [provider](../../src/page_fonts.blood)
 twice and checks the first mapping after the second selection, both IDs or
 rejection without a second entry, and the second lookup or error. Reset and
 restore clear the observation. No table survives a transaction. Idle is
 model-only, with zero stutter and returning calls assumed. The proof excludes
-arbitrary dictionaries, composite segmentation, filtering, bfrange repair, longer
+arbitrary dictionaries, composite segmentation, other compressed payloads, filter chains, bfrange repair, longer
 sequences and page traversal. [Concrete tests](../specification/page_fonts_tests.blood) cover
 a compressed stream and a shared page program separately.
 
@@ -1083,6 +1109,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter folds the nonbreaking space | byte 160 | `classify` / `conform.output` |
 | Cache `/F` by name alone | Hit, inline resources and category, indirect font, both maps fit | `font-context` |
 | Adapter uses the first ID twice | Same transaction, code `41` | `select` / `conform.output` |
+| Font model ignores the outside separator | LF inside and LF outside in LF/CRLF mode, both maps fit | `font-flate-boundary` |
+| Font adapter drops the opt-in | LF inside and no gap in LF/CRLF mode, both maps fit | `select` / `conform.output` |
 | Repair a composite map | Opted-in Type 0, full two-byte codespace, source `41` | `font-source-width` |
 | Adapter forces repair | Strict simple font, full two-byte codespace, source `41` | `select` / `conform.output` |
 | Repeat replacement for each show | Ligature, two shows, capacity 2 | `once-per-scope` |
@@ -1103,6 +1131,7 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter loses the show after a mask | Width 9, two rows, four bytes, ordinary | `read-text` / `conform.output` |
 | Enable descriptor compatibility unconditionally | Omitted type, strict, direct, byte 65 decimal, capacity 0 | `descriptor-policy` |
 | Adapter ignores descriptor compatibility | Omitted type, enabled, direct, byte 65 decimal, capacity 0 | `read-text` / `conform.output` |
+| Substitute ordinary space for visible space | Built-in, code 21 hex, capacity 1 | `program-slot` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |
 | Adapter ignores an assigned glyph | Implicit base, byte 65 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |

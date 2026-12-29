@@ -65,7 +65,7 @@ test "Type 1 Differences leave only established base meanings for untouched code
 test "Type 1 Differences shadow base even on unsupported overrides and count every miss" {
     let invalid = read("Encoding<</Differences[65/#FF#FE]>>", "null")?
     assert invalid is .Ok(o) && o.text.scalars.is_empty() && o.text.records[0].outcome == .Unmapped
-    let diff = "/Differences[65/B/.notdef/uni0043/A_unknown.alt/nonexistent 70/fi]"
+    let diff = "/Differences[65/B/.notdef/uni0043FFFF/A_unknown.alt/nonexistent 70/fi]"
     for extra in ["", "/BaseEncoding/WinAnsiEncoding", "/BaseEncoding/MacExpertEncoding"] {
         let .Ok(out) = read("Encoding<<$extra$diff>>", "null", "41424344454647")? else { assert false; return }
         let unresolved = extra == "/BaseEncoding/MacExpertEncoding"
@@ -285,7 +285,7 @@ test "Type 1 Adobe glyphs resolve names and suffixes before extraction" {
 }
 
 test "Type 1 Adobe glyphs keep unsupported names unmapped and bound the complete name" {
-    let names = "[65/controlCR.alt/apple/dalethatafpatah/uni0041.alt/A_B/AFII10017/afii10017x/.A]"
+    let names = "[65/controlCR.alt/apple/dalethatafpatah/uni00410042.alt/A_B/AFII10017/afii10017x/.A]"
     let .Ok(out) = read("Encoding<</BaseEncoding/WinAnsiEncoding/Differences$names>>", "null", "4142434445464748")?
         else { assert false; return }
     assert out.text.records.len() == 8 && out.text.scalars.is_empty()
@@ -294,4 +294,19 @@ test "Type 1 Adobe glyphs keep unsupported names unmapped and bound the complete
     for _ in 0u64..125 { name.push("x") }
     assert read("Encoding<</Differences[65/$name]>>", "null")? is .Ok(v) && v.text.scalars == [65u32]
     assert read("Encoding<</Differences[65/${name}x]>>", "null")? is .Err(.Encoding(1, .Differences))
+}
+
+test "Type 1 TeX Unicode production names select only one valid scalar" {
+    let names = "[65/uni2423/u1040C.alt/uni20#41C/u0041/u010000/uni20ac/uni00410042]"
+    let .Ok(out) = read("Encoding<</BaseEncoding/WinAnsiEncoding/Differences$names>>", "null", "41424344454647")?
+        else { assert false; return }
+    std.test.assert_eq("Adobe production names", out.text.scalars, [0x2423, 0x1040c, 0x20ac, 65, 0x10000])
+    assert out.codes == [65, 66, 67, 68, 69, 70, 71] && out.text.records.len() == 7
+    assert out.text.records[5].outcome == .Unmapped && out.text.records[6].outcome == .Unmapped
+    for bad in ["uni", "u123", "u0000041", "uni00041", "Uni0041", "uni00G1", "u1f600", "u110000",
+                "uD800", "uniDFFF", "uni0000", "u007F", "u009F", "uniE000", "uF8FF", "uF0000",
+                "u10FFFD", "uniFFFD", "uniFFFF", "u1FFFE", "uniFDD0", "uni0041_B", "uni0041x"] {
+        let .Ok(miss) = read("Encoding<</Differences[65/$bad]>>", "null")? else { assert false; return }
+        assert miss.text.scalars.is_empty() && miss.text.records[0].outcome == .Unmapped
+    }
 }

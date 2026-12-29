@@ -1,7 +1,7 @@
 namespace visceral.page_text
 
 @derive(Copy, Eq, Show)
-pub enum Base { Standard, WinAnsi, MacRoman, Unresolved }
+pub enum Base { Standard, WinAnsi, MacRoman, Unresolved, Type1C(Overrides), ConfirmedWinAnsi(Overrides) }
 
 // Preserve code provenance after dropping the bound glyph tables. An
 // unsupported name still shadows the base, independently of scalar lookup.
@@ -40,6 +40,10 @@ priv fn decode_code(changes: Changes, bytes: [u8]) -> visceral.extraction.Mappin
     } else {
         match changes.base {
             .Unresolved => return .MissingMap,
+            .Type1C(mask) | .ConfirmedWinAnsi(mask) => {
+                if !mask.contains(code) { return .MissingMap }
+                changes.values[code.to_u64()]
+            },
             .Standard => standard(code),
             .MacRoman => mac_roman(code),
             .WinAnsi => {
@@ -53,17 +57,20 @@ priv fn decode_code(changes: Changes, bytes: [u8]) -> visceral.extraction.Mappin
 }
 
 // Table 114. An explicit base must be one of the three predefined
-// names. No built-in font program or MacExpert charset is interpreted.
+// names. A symbolic WinAnsi declaration alone cannot establish a slot.
 priv fn base_name(tree: visceral.resolver.Loaded, i: u64, evidence: Evidence, at: u64) -> Base fails { Error } {
     let value = name(tree, i, at)?
     let base: Base = if value == b"WinAnsiEncoding" { .WinAnsi }
                      else if value == b"MacRomanEncoding" { .MacRoman }
                      else if value == b"MacExpertEncoding" { .Unresolved }
                      else { fail .Encoding(at, .Encoding) }
-    if evidence.latin { base } else { .Unresolved }
+    if evidence.latin { return base }
+    if evidence.compact && base == .WinAnsi { return .ConfirmedWinAnsi(.{}) }
+    .Unresolved
 }
 
 priv fn implicit(evidence: Evidence) -> Base {
+    if evidence.compact { return .Type1C(.{}) }
     if evidence.implicit_standard { .Standard } else { .Unresolved }
 }
 
@@ -120,4 +127,27 @@ priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Load
     let base = base_encoding(reader, tree, root, limits, evidence, at)?
     if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at)?) }
     .Some(parse_changes(tree, i, base, at)?)
+}
+
+// Keep the PDF override mask exact, even when the named glyph has no
+// scalar. An explicit base can only contribute its own text value.
+priv fn inherit_compact(move changes: Changes, move program: Option<Changes>) -> Changes {
+    let win = changes.base is .ConfirmedWinAnsi(_)
+    changes.base = .Unresolved
+    let .Some(slots) = program else { return move changes }
+    let inherited = Overrides {}
+    for i in 0u64..256 {
+        let code = i.to_u8()
+        if changes.overrides.contains(code) || !slots.overrides.contains(code) { continue }
+        if win {
+            let .Some(ch) = visceral.winansi.character(code) else { continue }
+            if slots.values[i] != .Some(ch.glyph) { continue }
+            changes.values[i] = .Some(ch.text)
+        } else {
+            changes.values[i] = slots.values[i]
+        }
+        inherited.insert(code)
+    }
+    changes.base = if win { .ConfirmedWinAnsi(inherited) } else { .Type1C(inherited) }
+    move changes
 }

@@ -122,6 +122,7 @@ def main():
         "STYLE": (HERE / "style.css").read_text(encoding="utf-8"),
         "PREVIEW": encode((HERE / "hello.png").read_bytes()),
         "ENGINE": "/*\n" + (ROOT / "docs/adobe-glyph-list.md").read_text(encoding="utf-8")
+                  + (ROOT / "docs/fonttools.md").read_text(encoding="utf-8")
                   + "*/\n" + (HERE / "engine.js").read_text(encoding="utf-8"),
         "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),
         "APP": (HERE / "app.js").read_text(encoding="utf-8"),

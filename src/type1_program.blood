@@ -34,10 +34,10 @@ priv fn numeric(s: str) -> bool {
 // FontInfo strings must close on the same line. Delimiters inside a
 // literal (including escaped ones) must not introduce a second statement.
 priv fn info_line(line: str) -> bool {
-    if line == "/isFixedPitch true def" || line == "/isFixedPitch false def" { return true }
+    if line == "/FSType 0 def" || line == "/isFixedPitch true def" || line == "/isFixedPitch false def" { return true }
     let .Ok(space) = try line.find(" ") else { return false }
     let key = line[0..space]
-    if key == "/ascent" || key == "/ItalicAngle" || key == "/UnderlinePosition" || key == "/UnderlineThickness" {
+    if key == "/em" || key == "/descent" || key == "/ascent" || key == "/ItalicAngle" || key == "/UnderlinePosition" || key == "/UnderlineThickness" {
         return line.ends_with(" def") && line.len() > space + 5 && numeric(line[space + 1..line.len() - 4])
     }
     if key != "/version" && key != "/Notice" && key != "/FullName" && key != "/FamilyName" &&
@@ -59,14 +59,21 @@ priv fn info_line(line: str) -> bool {
     !escaped && depth == 0
 }
 
-priv fn bounding_box(line: str) -> bool {
-    let start = if line.starts_with("/FontBBox {") { 11u64 }
-                else if line.starts_with("/FontBBox{") { 10u64 } else { return false }
-    let suffix = if line.ends_with("}readonly def") { 13u64 }
-                 else if line.ends_with("} readonly def") { 14u64 } else { return false }
-    if line.len() <= start + suffix { return false }
-    let values = line[start..line.len() - suffix].trim().split(" ")
-    if values.len() != 4 { return false }
+// Accept only closed numeric literals, including the compact spelling
+// with no spaces next to the brackets. Matrix entries do not select slots.
+priv fn numeric_array(line: str) -> bool {
+    let matrix = line.starts_with("/FontMatrix")
+    let key = if matrix { "/FontMatrix" } else { "/FontBBox" }
+    if !line.starts_with(key) { return false }
+    let rest = line[key.len()..line.len()]
+    if rest.starts_with(" ") { rest = rest[1..rest.len()] }
+    let closing = if rest.starts_with("[") { "]" }
+                  else if !matrix && rest.starts_with("{") { "}" } else { return false }
+    let suffix = if rest.ends_with("${closing}readonly def") { 13u64 }
+                 else if rest.ends_with("$closing readonly def") { 14u64 } else { return false }
+    if rest.len() <= 1 + suffix { return false }
+    let values = rest[1..rest.len() - suffix].trim().split(" ")
+    if values.len() != (if matrix { 6 } else { 4 }) { return false }
     for value in values { if !numeric(value) { return false } }
     true
 }
@@ -91,7 +98,8 @@ priv fn type1_header(lines: [str], base: str, encoding: u64, after: u64) -> bool
            lines[i + 2] != "{save true}{false}ifelse}{false}ifelse" { return false }
         i = i + 3
     }
-    if i >= lines.len() || (lines[i] != "11 dict begin" && lines[i] != "10 dict begin") { return false }
+    if i >= lines.len() || (lines[i] != "10 dict begin" && lines[i] != "11 dict begin" &&
+       lines[i] != "12 dict begin" && lines[i] != "20 dict begin") { return false }
     i = i + 1
     if i > encoding { return false }
     let named = false
@@ -110,13 +118,16 @@ priv fn type1_header(lines: [str], base: str, encoding: u64, after: u64) -> bool
             else if !info_line(line) { return false }
         } else if line == "/FontName /$base def" && !named { named = true }
         else if line == "/FontType 1 def" && !typed { typed = true }
-        else if line == "/FontInfo 10 dict dup begin" || line == "/FontInfo 9 dict dup begin" ||
-                line == "/FontInfo 7 dict dup begin" || line == "/FontInfo 5 dict dup begin" { info = true }
-        else if line == "/StrokeWidth 0 def" || line == "/PaintType 0 def" || line == "/FontMatrix [0.001 0 0 0.001 0 0 ]readonly def" ||
-                line == "/FontMatrix [0.001 0 0 0.001 0 0] readonly def" { continue }
+        else if line.starts_with("/FontInfo ") && line.ends_with(" dict dup begin") {
+            let fields = line.split(" ")
+            if fields.len() != 5 { return false }
+            let .Some(size) = unsigned(fields[1]) else { return false }
+            if size < 5 || size > 16 || fields[1] != "$size" { return false }
+            info = true
+        } else if line == "/StrokeWidth 0 def" || line == "/PaintType 0 def" || line == "/WMode 0 def" { continue }
         else if line.starts_with("/UniqueID ") && line.ends_with(" def") && line.len() > 14 {
             if unsigned(line[10..line.len() - 4]).is_none() { return false }
-        } else if !bounding_box(line) { return false }
+        } else if !numeric_array(line) { return false }
     }
     named && typed && !info
 }

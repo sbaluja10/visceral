@@ -18,14 +18,21 @@ pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode }
 pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum StateResource { Opacity, Font, Missing, WrongType }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Compact { Range, Overrides, Win, Duplicate }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
     Descriptor(DescriptorCase, bool, bool, u8, u64),
+    ApplyState(StateResource, bool, bool, bool),
     Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool),
     Probe(ProbeShow, u8, bool), Changes(Change, u8, bool, u64), Roman(RomanCase, u8, bool, u64),
-    Mask(u64, u64, bool), Idle,
+    Cff(Compact, u8, bool, u64), Mask(u64, u64, bool), Idle,
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -38,17 +45,27 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 
 @derive(Copy)
 pub struct PageTextModel {
+    pub trust_state: bool = false,
     pub force_descriptor: bool = false,
-    pub accept_duplicate: bool = false, pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
+    pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
+    pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
     pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
     pub pack_rows: bool = false,
     pub skip_named: bool = false,
+    pub use_gid: bool = false,
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
     for width in [9u64, 16, 17] {
         for size in 3u64..8 {
             for tagged in [false, true] { out.push(.Mask(width, size, tagged)) }
+        }
+    }
+    for resource in [StateResource.Opacity, .Font, .Missing, .WrongType] {
+        for selected in [false, true] {
+            for saved in [false, true] {
+                for tagged in [false, true] { out.push(.ApplyState(resource, selected, saved, tagged)) }
+            }
         }
     }
     for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent,
@@ -96,6 +113,13 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
+    for kind in [Compact.Range, .Overrides, .Win, .Duplicate] {
+        for code in [65u8, 66, 67, 68] {
+            for tagged in [false, true] {
+                for cap in 0u64..2 { out.push(.Cff(kind, code, tagged, cap)) }
+            }
+        }
+    }
     for kind in [RomanCase.Named, .Indirect, .Dictionary, .Program, .Symbolic, .Unicode] {
         for code in [0x80u8, 0xad, 0xca, 0xdb] {
             for tagged in [false, true] {
@@ -103,6 +127,23 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
+}
+
+// §§8.4.5, 9.3.1. A state can preserve a selection but never establish
+// one in this subset. The optional save encloses only the gs instruction.
+priv fn state_answer(resource: StateResource, selected: bool, saved: bool) -> PageAnswer {
+    if selected && (saved || resource == .Opacity) { .Single(65) } else { .Rejected }
+}
+
+// TN 5176 §§11–13. The three slots point to Z, epsilon and C.
+// A repeated code invalidates the encoding. PDF Differences replace
+// epsilon with an unknown name. Symbolic WinAnsi agrees only at C.
+priv fn compact_answer(kind: Compact, code: u8, cap: u64, use_gid: bool) -> PageAnswer {
+    if kind == .Duplicate || code == 68 || (kind == .Win && code == 65) { return .Missing }
+    if code == 66 && kind != .Range { return .Gap }
+    if cap == 0 { return .Limit }
+    if use_gid { return .Single(code.to_u32() - 64) }
+    .Single(match code { 65 => 90, 66 => 949, _ => 67 })
 }
 
 // D.2 MAC octal 200, 255, 312 and 333. The second code has
@@ -119,7 +160,7 @@ priv fn roman_answer(kind: RomanCase, code: u8, cap: u64, euro: bool) -> PageAns
 }
 
 // §§9.6.6, 9.10.2. The finite relation replaces 65 by afii10017.alt, 66 by
-// an unknown name and 2 by fi. Only 39 consults the original encoding.
+// an unknown name and 2 by uniFB01. Only 39 consults the original encoding.
 priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageAnswer {
     if kind == .Overlap || kind == .Overflow { return .Rejected }
     let value: u32 = if kind == .Unicode {
@@ -195,7 +236,7 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
         .BuiltIn => {
             if code == 128 { return .Missing }
             if code == 34 { return .Gap }
-            return if capacity == 0 { .Limit } else { .Single(90) }
+            return if capacity == 0 { .Limit } else { .Single(0x2423) }
         },
         .Embedded => {
             if code > 127 { return .Outside }
@@ -220,6 +261,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s == .Ready { page_actions(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
+        if a is .Cff(kind, code, _, cap) {
+            return .Some(.Done(a, compact_answer(kind, code, cap, m.use_gid)))
+        }
         if a is .Roman(kind, code, _, cap) {
             return .Some(.Done(a, roman_answer(kind, code, cap, m.euro)))
         }
@@ -229,10 +273,17 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .Descriptor(kind, allow, _, code, cap) {
             return .Some(.Done(a, descriptor_answer(kind, allow || m.force_descriptor, code, cap)))
         }
+        if a is .ApplyState(resource, selected, saved, _) {
+            let active = if m.trust_state { StateResource.Opacity } else { resource }
+            return .Some(.Done(a, state_answer(active, selected, saved)))
+        }
         if a is .Changes(kind, code, _, cap) {
             return .Some(.Done(a, changed_answer(kind, code, cap, m.inherit_unknown)))
         }
         if a is .Read(font, code, capacity) {
+            if m.plain_space && font == .BuiltIn && code == 33 && capacity > 0 {
+                return .Some(.Done(a, .Single(32)))
+            }
             if m.accept_duplicate && font == .Duplicate && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(90)))
             }
@@ -271,6 +322,22 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ => .Rejected,
             }
             obligation(answer == expected, "descriptor-policy", mut broken)
+        }
+        if s is .Done(.ApplyState(resource, selected, saved, _), answer) {
+            let expected: PageAnswer = match (selected, saved, resource) {
+                (true, true, _) | (true, false, .Opacity) => .Single(65),
+                _ => .Rejected,
+            }
+            obligation(answer == expected, "state-font", mut broken)
+        }
+        if s is .Done(.Cff(kind, code, _, cap), result) {
+            let expected: PageAnswer = match (kind, code) {
+                (.Duplicate, _) | (_, 68) | (.Win, 65) => .Missing,
+                (.Overrides, 66) | (.Win, 66) => .Gap,
+                _ if cap == 0 => .Limit,
+                (_, 67) => .Single(0x43), (_, 66) => .Single(0x3b5), _ => .Single(0x5a),
+            }
+            obligation(result == expected, "resolve-charset", mut broken)
         }
         if s is .Done(.Probe(form, mode, replace), answer) {
             let expected: PageAnswer = match (form, mode, replace) {
@@ -339,7 +406,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         let .Done(.Read(font, code, capacity), result) = s else { return }
         if font == .BuiltIn {
             let expected: PageAnswer = match code {
-                33 => if capacity > 0 { .Single(90) } else { .Limit },
+                33 => if capacity > 0 { .Single(0x2423) } else { .Limit },
                 34 => .Gap, _ => .Missing,
             }
             obligation(result == expected, "program-slot", mut broken)
@@ -536,6 +603,48 @@ test "model page text rejects unconditional descriptor compatibility" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("force-descriptor")
             assert steps == [ReadText.Descriptor(.Omitted, false, false, 65, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects substituting a space for visiblespace" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { plain_space: true })
+        let bad = spec.try_explore(name: "plain-space", deadlock: true, max_states: .Some(50000))
+        witness("plain-space", bad.verdict)
+        verify.breaks("plain-space", bad.verdict, op: .Some("program-slot"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("plain-space")
+            assert steps == [ReadText.Read(.BuiltIn, 33, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects trusting every graphics state" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { trust_state: true })
+        let bad = spec.try_explore(name: "trust-state", deadlock: true, max_states: .Some(50000))
+        witness("trust-state", bad.verdict)
+        verify.breaks("trust-state", bad.verdict, op: .Some("state-font"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("trust-state")
+            assert steps == [ReadText.ApplyState(.Font, true, false, false)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects using a CFF glyph index as text" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { use_gid: true })
+        let bad = spec.try_explore(name: "cff-gid", deadlock: true, max_states: .Some(50000))
+        witness("cff-gid", bad.verdict)
+        verify.breaks("cff-gid", bad.verdict, op: .Some("resolve-charset"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("cff-gid")
+            assert steps == [ReadText.Cff(.Range, 65, false, 1)]
         } else { assert false }
     }
 }

@@ -1,0 +1,190 @@
+namespace visceral.cff_tests
+
+test "Type1C range maps standard and custom SIDs" {
+    let reader = visceral.reader.open(visceral.cff_cases.file(visceral.cff_cases.program()), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 22
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("Type1C Z epsilon C", out.text.scalars, [90, 0x3b5, 67])
+        assert out.codes == [65, 66, 67] && out.fonts[0].mapping == .Type1Program
+        for i in 0u64..3 {
+            let r = out.text.records[i]
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 }) && r.piece.source == .{ start: 11, end: 16 }
+            assert r.outcome == .Mapped && r.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}
+
+test "Type1C Differences preserve overrides and require declared base agreement" {
+    for base in ["", "/BaseEncoding/WinAnsiEncoding"] {
+        let data = visceral.cff_cases.program(b"\x00\x03ABC")
+        let file = visceral.cff_cases.file(data, "/Encoding<<$base/Differences[66/unknown]>>", b"BT /F 9 Tf (ABC) Tj ET", "ABCDEF+Sample")
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+        let .Ok(out) = page.extraction else { assert false; return }
+        let expected: Vec<u32> = if base.is_empty() { [90, 67] } else { [67] }
+        std.test.assert_eq("Type1C inherited slots", out.text.scalars, expected)
+        assert out.text.records[1].outcome == .Unmapped
+        if !base.is_empty() { assert out.text.records[0].outcome == .MissingMap }
+        let .Differences(_, mask) = out.fonts[0].mapping else { assert false; return }
+        assert !mask.contains(65) && mask.contains(66) && !mask.contains(67)
+    }
+}
+
+priv fn extract(move file: Vec<u8>, budget: u64 = 4096)
+        -> visceral.page_text.Output fails { visceral.reader.Error, visceral.page_text.Error } {
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{ fonts: .{ total_decoded: budget } })?
+    let out = match move page.extraction { .Ok(result) => move result, .Err(e) => fail e }
+    move out
+}
+
+priv fn missing(data: [u8]) -> bool fails { visceral.reader.Error, visceral.page_text.Error } {
+    let out = extract(visceral.cff_cases.file(data))?
+    out.fonts[0].mapping == .Missing && out.text.scalars.is_empty() && out.text.records[0].outcome == .MissingMap
+}
+
+test "Type1C validates all boundaries before binding" {
+    let data = visceral.cff_cases.program()
+    for n in 0u64..data.len() { assert missing(data[0..n])? }
+    // Header, INDEX, DICT, String INDEX, encoding, charset and CharStrings.
+    for i in [0u64, 1, 2, 3, 4, 6, 7, 8, 9, 16, 17, 18, 19, 20, 21, 22, 23,
+              24, 25, 26, 27, 28, 29, 31, 32, 33, 34, 41, 43, 44, 45, 46, 47,
+              48, 50, 52, 54, 55, 56, 57, 58, 59, 60, 61] {
+        let bad = data.clone()
+        bad[i] = 255
+        std.test.assert_eq("rejected byte $i", missing(bad)?, true)
+    }
+    for encoding in [b"\x00\x03ABA".to_vec(), b"\x01\x02A\x01B\x00".to_vec(), b"\x01\x01\xff\x01".to_vec(),
+                     b"\x00\x04ABCD".to_vec(), b"\x80\x01A\x01A\x00\x3b".to_vec(), b"\x80\x01A\x01B\x01\x87".to_vec()] {
+        assert missing(visceral.cff_cases.program(encoding))?
+    }
+    for charset in [b"\x00\x00\x00\x00\x01\x00\x02".to_vec(), b"\x01\x00\x22\x03".to_vec(),
+                    b"\x02\x00\x22\xff\xff".to_vec(), b"\x01\x00\x22\x01\x00\x23\x00".to_vec()] {
+        assert missing(visceral.cff_cases.program(b"\x01\x01A\x02", charset))?
+    }
+    let duplicate = data.clone()
+    duplicate[23] = 15
+    assert missing(duplicate)?
+    let overlap = data.clone()
+    overlap[27] = 139 + 47
+    overlap[26] = 140
+    assert missing(overlap)?
+    let cid = data.clone()
+    cid[21] = 12
+    cid[22] = 30
+    assert missing(cid)?
+}
+
+test "Type1C SID ranges supplements and predefined encoding require charset membership" {
+    let codes = b"\x81\x01A\x01\x01C\x00\x22"
+    for charset in [b"\x01\x00\x22\x02".to_vec(), b"\x02\x00\x22\x00\x02".to_vec()] {
+        let data = visceral.cff_cases.program(codes, charset)
+        let out = extract(visceral.cff_cases.file(data))?
+        assert out.text.scalars == [65u32, 66, 65]
+    }
+    let data = visceral.cff_cases.program()
+    data[22] = 139
+    let out = extract(visceral.cff_cases.file(data, "", b"BT /F 9 Tf (ZCA) Tj ET"))?
+    assert out.text.scalars == [90u32, 67] && out.text.records[2].outcome == .MissingMap
+    data[20] = 139
+    assert extract(visceral.cff_cases.file(data, "", b"BT /F 9 Tf ( !A) Tj ET"))?.text.scalars == [32u32, 33]
+    data[22] = 140
+    assert missing(data)?
+}
+
+test "Type1C validates descriptor and stream and charges the decoded size" {
+    let data = visceral.cff_cases.program()
+    for name in ["Other", "ABCDE+Sample", "abcdef+Sample", "ABCD12+Sample"] {
+        assert extract(visceral.cff_cases.file(data, "", b"BT /F 9 Tf (ABC) Tj ET", name))?.fonts[0].mapping == .Missing
+    }
+    for flags in [0u64, 36] {
+        assert extract(visceral.cff_cases.file(data, "", b"BT /F 9 Tf (ABC) Tj ET", "Sample", flags))?.fonts[0].mapping == .Missing
+    }
+    for fields in ["", "/Subtype/CIDFontType0C", "/Subtype/OpenType", "/Subtype/Type1C/F(other)"] {
+        assert extract(visceral.cff_cases.file(data, "", b"BT /F 9 Tf (ABC) Tj ET", "Sample", 4, fields))?.fonts[0].mapping == .Missing
+    }
+    for other in ["/FontFile 5 0 R", "/FontFile2 5 0 R"] {
+        assert extract(visceral.cff_cases.file(data, "", b"BT /F 9 Tf (ABC) Tj ET", "Sample", 4, "/Subtype/Type1C", other))?.fonts[0].mapping == .Missing
+    }
+    assert extract(visceral.cff_cases.file(data), data.len() - 1)?.fonts[0].mapping == .Missing
+    assert extract(visceral.cff_cases.file(data), data.len())?.fonts[0].mapping == .Type1Program
+}
+
+test "Type1C never replaces declared encodings or ToUnicode" {
+    let data = visceral.cff_cases.program()
+    for enc in ["WinAnsiEncoding", "MacRomanEncoding"] {
+        let named = visceral.cff_cases.file(data, "/Encoding/$enc", b"BT /F 9 Tf (ABC) Tj ET", "Sample", 32)
+        assert extract(move named, 0)?.text.scalars == [65u32, 66, 67]
+        let explicit = visceral.cff_cases.file(data, "/Encoding<</BaseEncoding/$enc/Differences[66/Z]>>", b"BT /F 9 Tf (ABC) Tj ET", "Sample", 32)
+        assert extract(move explicit)?.text.scalars == [65u32, 90, 67]
+    }
+    let expert = visceral.cff_cases.file(data, "/Encoding<</BaseEncoding/MacExpertEncoding/Differences[66/Z]>>")
+    assert extract(move expert)?.text.scalars == [90u32]
+    let bad = visceral.cff_cases.file(data, "/ToUnicode 5 0 R")
+    let reader = visceral.reader.open(move bad, .{})?
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Font(1, .CMap(_)))
+    // The same 66-byte program in ASCII85. Only A has a ToUnicode entry.
+    let encoded = r#"!<<6'!!**$#?,&JE,9(c!<E3.\du4\_%DUM&c_q5!=37UF(oH/D?'Y;!C6be!':4:!$hOI!<E6("9f8F%Lr~>"#
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><0058> endbfchar endcmap"
+    let text = "BT /F 9 Tf (ABC) Tj ET"
+    let file = visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 7 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${text.len()}>>\nstream\n$text\nendstream",
+        "<</Length ${encoded.len()}/Filter/ASCII85Decode/Subtype/Type1C>>\nstream\n$encoded\nendstream",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor 8 0 R/ToUnicode 6 0 R>>",
+        "<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile3 5 0 R>>",
+    ])
+    let out = extract(move file)?
+    assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [88u32]
+    assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+}
+
+test "Type1C reads padded INDEX offsets and long DICT integers" {
+    let original = visceral.cff_cases.program()
+    // Insert 2 bytes for each of three 16-bit absolute offsets. Widen
+    // the five CharStrings boundaries. Recompute the empty Private offset.
+    for width in 2u64..5 {
+        let data = original.slice(0, 19)
+        let end = 72 + 5 * (width - 1)
+        data.push_bytes([16u8, 28, 0, 53, 15, 28, 0, 49, 16, 28, 0, 60, 17, 139, (139 + end).to_u8(), 18])
+        data.push_bytes(original[29..56])
+        data.push(width.to_u8())
+        for offset in 1u64..6 {
+            for _ in 1u64..width { data.push(0) }
+            data.push(offset.to_u8())
+        }
+        data.push_bytes(original[62..66])
+        assert data.len() == end
+        assert extract(visceral.cff_cases.file(data))?.text.scalars == [90u32, 949, 67]
+        data[63] = 128
+        assert missing(data)?
+    }
+}
+
+test "Type1C invalid program retains only Differences and unknown names stay unmapped" {
+    let data = visceral.cff_cases.program()
+    data[34] = 'x'
+    let custom = extract(visceral.cff_cases.file(data))?
+    assert custom.text.scalars == [90u32, 67] && custom.text.records[1].outcome == .Unmapped
+    data[46] = 3
+    let out = extract(visceral.cff_cases.file(data, "/Encoding<</Differences[65/B]>>"))?
+    assert out.text.scalars == [66u32] && out.fonts[0].mapping is .Differences(.Unresolved, _)
+    assert out.text.records[1].outcome == .MissingMap && out.text.records[2].outcome == .MissingMap
+}
+
+test "Type1C format zero distinguishes code zero from glyph zero" {
+    let data = visceral.cff_cases.program(b"\x00\x02\x00B", b"\x00\x00\xa6\x01\x87\x00\x24")
+    let file = visceral.cff_cases.file(data, "", b"BT /F 9 Tf <0042> Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{})?
+    assert page.decoded.sources[0].end == 23
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [0, 66] && out.text.scalars == [0x2212u32, 949]
+    assert out.text.records[0].piece.source == .{ start: 11, end: 17 }
+}

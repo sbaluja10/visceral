@@ -1347,6 +1347,26 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(links).to_have_count(0)
 
+    def test_resolved_graphics_state_preserves_page_text_links(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "opacity-after-font").encode("ascii")
+        objects = identity_objects(stream, b"")
+        objects[2] = objects[2].replace(b"/Font<<", b"/ExtGState<</a0 6 0 R>>/Font<<")
+        objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+        objects[5] = b"<</Type/ExtGState/ca .5>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextValue")).to_have_text("A")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("WinAnsi · Decoded [20, 23) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 20")
+        objects[5] = b"<</Font[5 0 R 8]>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(link).to_have_count(0)
+
     def test_type3_marked_rendering_uses_the_selected_font(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
@@ -1558,6 +1578,27 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
         expect(links).to_have_count(0)
 
+    def test_counted_tounicode_eol_preserves_the_text_link(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/mapped.pdf").read_bytes()
+        self.open_for_inspection(raw[:520] + b"224" + raw[523:778] + b"\r" + raw[779:])
+        option = self.get("#flateEol")
+        expect(option).to_have_value("strict")
+        for mode in ("lines", "all"):
+            expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+            option.select_option(mode)
+            self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("ToUnicode · Decoded [15, 19) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 15")
+        option.select_option("strict")
+        expect(link).to_have_count(0)
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+
     def test_page_text_map_precedence_sources_and_missing_mapping(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')
@@ -1582,6 +1623,25 @@ class PlaygroundTests(unittest.TestCase):
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
 
+    def test_type1c_compressed_range_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (ABC) Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+Sample/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+Sample/Flags 4/FontFile3 6 0 R>>>>>>>>")
+        data = bytes.fromhex(
+            "01000401 0001010107 53616d706c65 000101010a ba0fb610c1118bcd12 "
+            "0001010108 657073696c6f6e 0000 01014102 00003b01870024 "
+            "0004010102030405 0e0e0e0e"
+        )
+        stream = payload(zlib.compress(data), b"/Subtype/Type1C/Filter/FlateDecode")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("ZεC")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 16) → scalars [0, 3)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_embedded_program_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (AB) Tj\n"
@@ -1599,6 +1659,14 @@ class PlaygroundTests(unittest.TestCase):
         expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
+
+        tex = clear.replace(b"/Encoding", b"/FontInfo 8 dict dup begin\n/ascent 750 def\nend readonly def\n/Encoding")
+        tex = tex.replace(b"/Z put", b"/visiblespace put").replace(b"/epsilon put", b"/u1040C.alt put")
+        stream = payload(tex + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(tex))
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("␣𐐌")
+        self.page.click("#pageTextSummary")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
 
     def test_type1_macroman_currency_hole_and_sources(self):
         self.page.click('[data-view="explore"]')

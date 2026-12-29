@@ -129,7 +129,16 @@ Under ISO 32000-1:2008 §§7.8.3, 9.3–4 and 9.6, each distinct decoded `Tf` na
 resolves in the current resource scope. Only referenced fonts are loaded.
 Aliases share a font ID. Repeated names in the same scope reuse their binding.
 Graphics saves and restores preserve the selected font and its code width.
-A named graphics state (`gs`) may change the font. Showing text then requires another `Tf` or a restore of a known selection.
+Under §8.4.5 Table 58, `gs` changes only the parameters in its dictionary.
+With a selected font, both page APIs resolve the decoded name in the current
+page or form's `/ExtGState`. A dictionary with no top-level `/Font` and an
+absent or correct `/Type /ExtGState` preserves the selection, code width and
+Type 3 rendering behavior. The extractor does not apply other graphics effects.
+A `/Font` key (even malformed or null), missing or invalid state, or exhausted
+lookup budget clears the selection. The next show then fails with `MissingFont`
+unless `Tf` or `Q` restores a known font. A state never establishes a font.
+The [standalone assembler](specification.md#named-graphics-state) has no resources.
+
 The ordinary `extract` entry point rejects composite fonts and marked boundaries.
 
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
@@ -190,13 +199,13 @@ dictionary and resolves the same two glyphs.
 ISO 32000-1 §§9.6.6.2 and 9.9 allow a Type 1 font to define its own code
 assignments. Recovering Unicode from these glyph names is a local extraction
 policy beyond the standard conversion conditions in §9.10.2. Both page
-readers use this fallback only when
-`ToUnicode` and `Encoding` are absent or null. An explicit Differences array
-keeps its own base policy even if the embedded program contains other names.
+readers use the program when
+`ToUnicode` and `Encoding` are absent or null. A Differences array can also
+use [Type1C evidence](#type1c) for untouched slots.
 
 The PDF font and its direct or indirect descriptor must agree on the name.
-Exactly one of Symbolic and Nonsymbolic must be set. Only a single indirect
-`FontFile` is eligible. Direct integer `Length1`, `Length2` and `Length3`
+Exactly one of Symbolic and Nonsymbolic must be set. A descriptor may declare only one
+program. For an indirect `FontFile`, direct integer `Length1`, `Length2` and `Length3`
 must account for the complete decoded stream. The second segment needs at
 least four bytes. Only the first segment is inspected, up to 16 KiB.
 The existing encoded, filter and cumulative decoded font budgets apply.
@@ -208,14 +217,56 @@ does not report partial output. No program decode starts at zero allowance.
 The [reader](../src/type1_program.blood) recognizes a narrow, printable ASCII,
 LF-delimited Type 1 subset with a matching FontName, FontType 1, selected
 dictionary and FontInfo fields and an optional FontDirectory check.
+The outer dictionary declares 10, 11, 12 or 20 entries. A FontInfo dictionary
+declares 5–16 and may include numeric `em`, `ascent` and `descent` or
+`/FSType 0 def`. The outer dictionary may specify `/WMode 0 def`.
+A readonly FontMatrix has six literal numbers in brackets. A readonly
+FontBBox has four in matching brackets or braces. These fields cannot
+assign slots. Operators inside a numeric array invalidate the program.
 It requires a 256-slot array initialized to `.notdef`, one or more distinct
 `dup CODE /NAME put` lines, and the exact closing sequence through
 `currentfile eexec`. It never runs PostScript or interprets encrypted bytes.
-Dynamic definitions, CFF, alternate layouts and invalid streams leave
+Dynamic definitions, alternate layouts and invalid streams leave
 the map missing. The [same glyph lookup](#type-1-differences) applies after
 program validation. An unsupported glyph name yields `Unmapped`. A slot with
 no explicit assignment stays `MissingMap`. Original codes and decoded
 string spans are preserved. The inspector labels mapped records **Type 1 program**.
+
+## Type1C
+
+For a Type 1 font, the [CFF reader](../src/cff.blood) accepts an indirect
+`FontFile3` stream with direct subtype `Type1C` (§9.9, Table 126). It shares the
+font byte budgets above. The PDF font name must agree with the CFF name,
+allowing a six-capital-letter subset tag followed by `+` on the PDF side
+(§9.6.4). No prefix is removed from a glyph name.
+
+[Adobe Technical Note 5176](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf)
+§§4–14 and appendices A–C define the following relations.
+
+- Custom Encoding formats 0 and 1 assign codes to consecutive glyph indices
+  from one. Supplements must refer to a previously encoded SID. The charset
+  maps indices to unique SIDs using ISOAdobe or formats 0, 1 and 2.
+  StandardEncoding selects only SIDs present in that charset.
+- SIDs 0–390 use the [standard strings](../src/cff_strings.blood)
+  ([FontTools notice](fonttools.md)). Others index the String INDEX from
+  zero. Only the resulting name can supply a scalar. GID zero is unencoded.
+- Local bounds are one font, CFF 1.0, at most 4,096 entries per String,
+  Global Subr and CharStrings INDEX, 48 DICT operands and 127 bytes per
+  referenced glyph name. INDEX offsets must start at one, remain monotone
+  and stay in the stream. The referenced tables must be disjoint. The reader
+  checks CharStrings boundaries and never executes outlines or subroutines.
+  Expert encodings and charsets, CID and synthetic fonts, duplicate slots,
+  invalid ranges and unavailable program data yield no program map.
+
+With Differences and no base, Table 114 makes the program the implicit base.
+With a symbolic font and an explicit WinAnsi base, this reader conservatively
+requires the same code in the CFF encoding to resolve to the WinAnsi glyph
+scalar. Only then does it emit the PDF WinAnsi text value, including the
+duplicate-space and hyphen rules. A conflict or missing slot stays
+`MissingMap`. This corroboration is a local extraction policy. A trusted
+explicit base or ToUnicode needs no program lookup. The `Type1C` and
+`ConfirmedWinAnsi` base masks mark inherited slots separately from the
+Differences mask. Overrides always win, including unknown names.
 
 ## Type 1 MacRoman
 
@@ -279,14 +330,29 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
 - The [table search](../src/adobe_glyphs.blood) admits only one scalar per
   slot. It excludes C0, DEL, C1, surrogates, private-use values and U+FFFD.
   A multi-scalar entry, an unknown or empty base name (including `.notdef`),
-  a generated `uni` or `u` name or an underscore-separated sequence gives
-  `Unmapped` with no scalar. There is no retry against the base.
+  or an underscore-separated sequence gives `Unmapped` with no scalar.
+  There is no retry against the base.
+- For additional conventional TeX names, 49 exact single-scalar assignments
+  come from the [TeX Live pdfTeX archive](https://mirrors.ctan.org/systems/texlive/tlnet/archive/pdftex.tar.xz),
+  `texmf-dist/tex/generic/pdftex/glyphtounicode.tex` version 2.95
+  (SHA-256 `395e568c1f4db5e89013e6aa4aac22a668b543256a20b4349436070356870851`).
+  None overlaps an Adobe row. These names occurred in at least three
+  public TeX documents each. For example, `visiblespace` selects U+2423.
+  `circlecopyrt` and `negationslash` select combining U+20DD and U+0338
+  [as in pdfTeX](specification.md#tex-and-unicode-glyph-names).
+  Neither a font family nor a code position implies an assignment.
+- Adobe step 3 also specifies Unicode production names. Accept exactly
+  four uppercase hexadecimal digits after `uni`, or four to six after `u`.
+  For example, `uni2423` and `u1040C.alt` give U+2423 and U+1040C.
+  Reject noncharacters, out-of-range values and the same exclusions as the
+  Adobe table, including private use on planes 15 and 16. A lowercase hex
+  letter or a second group, as in `uni00410042`, leaves the override unmapped.
 - For untouched slots, an established Latin font can use explicit
   `WinAnsiEncoding` or `MacRomanEncoding` (D.2 including duplicate space and
   hyphen notes). An omitted base selects StandardEncoding only with that Latin
   evidence and no font program declaration. For example code 39 then means
   U+2019. A non-null `FontFile`, `FontFile2` or `FontFile3` entry conservatively
-  counts as a program declaration. No program is opened. An unavailable
+  counts as a program declaration. Apart from [Type1C](#type1c), an unavailable
   built-in encoding, unconfirmed Latin status or `MacExpertEncoding` yields
   `MissingMap` for untouched codes. A hole in a known base yields `Unmapped`.
   Other explicit base names, including `StandardEncoding`, are invalid.
@@ -485,6 +551,10 @@ restores the caller's resources. Only bindings for the same resource owner
 and name are reused across invocations. The [nested example](../tests/specification/form_font_tests.blood)
 selects three different fonts named `/F` and a fourth named `/G` after the
 inner form returns. Repeating the outer call still uses four bindings.
+Graphics state checks use the same 127-byte decoded name bound and
+`limits.fonts.load` per indirect edge. A separate cache holds at most
+`limits.runs.bindings` scoped state names, including unsuccessful lookups.
+It consumes no font slots. A `gs` with no current selection skips lookup.
 Each new font uses its validated dictionary for encoding checks.
 Indirect fonts, encodings and descriptors still have their own bounded lookups. Tagged extraction defaults to
 64 nested marks, 256 nodes per inline or selected property dictionary and

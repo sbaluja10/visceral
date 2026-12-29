@@ -143,12 +143,23 @@ compressed child. It checks the six scalars, caller font restoration, five
 source occurrences and 116 decoded bytes. Throughput counts the encoded
 file once per iteration, including shared streams only once.
 
+[`bench_page_extgstate`](features/page_extgstate.blood) copies and opens an entire
+two-page file. Tagged extraction selects a font, applies the same indirect
+opacity state twice and checks both letters and source records. Throughput
+counts the encoded file once. The document operations stop before text extraction.
+
 [`bench_page_text`](features/page_text.blood) measures a complete in-memory file
 through selected-page Unicode. It copies and opens the two-page PDF, decodes
 the first page, resolves two inline fonts and switches back to the embedded
 map. It checks six scalars, seven records, an out-of-codespace result, the font
 count and one source stream. Throughput counts each encoded file byte once.
 The document harness's operations stage has a separate contract without mapping.
+
+[`bench_type1c`](features/cff.blood) copies and opens a synthetic PDF and
+extracts a tagged page through a Type1C range and two kinds of SID. It
+checks all three codes, scalars and the decoded string span. Throughput
+counts the encoded file once. The document operations stage stops before
+font mapping.
 
 [`bench_type1_program`](features/type1_program.blood) opens a synthetic PDF and
 extracts a tagged page through a clear-text font program. It checks the
@@ -169,6 +180,11 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 [`bench_type1_math_glyphs`](features/math_glyphs.blood) opens an in-memory
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
+
+[`bench_type1_tex_glyphs`](features/tex_glyphs.blood) opens an in-memory PDF
+and extracts tagged text through a Type 1 program with FontInfo metadata.
+It checks two TeX names, two Unicode production names, an unknown name,
+raw codes and the source span. Throughput counts the encoded file once.
 
 [`bench_type1_adobe_glyphs`](features/adobe_glyphs.blood) copies and opens
 the [six-code example](../docs/specification.md#adobe-glyph-names), binds
@@ -196,6 +212,11 @@ two-page file, reads the first page with `.CountedLfOrCrLf` and checks the
 tagged greeting, the 53-byte encoded extent and the cursor after `endstream`.
 Throughput counts the entire encoded file once. The whole-document adapter
 keeps strict mode.
+
+[`bench_counted_tounicode_eol`](features/tounicode_eol.blood) copies and opens
+a file with a counted CR in the selected ToUnicode map. It checks the original
+code, source range and both scalars of `fi`. Throughput counts the encoded file
+once. The whole-document operations stage stops before font selection.
 
 [`bench_file_reader`](features/reader.blood) counts all encoded file bytes once.
 It copies an in-memory two-page PDF, opens the classic index, checks both page IDs

@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 import struct
 import unittest
 import zlib
@@ -61,7 +62,10 @@ REQUIRED_CASES = {
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
+    "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
+    "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
+    "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
@@ -125,6 +129,7 @@ REQUIRED_CASES = {
     "colour-pair": ("8.6.8", b"0 1 0 rg 1 0 0 1 K"),
     "quarter-turn": ("8.4.4", b"0 1 -1 0 +12 .75 cm"),
     "quote-lines": ("9.4.3", b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"),
+    "opacity-after-font": ("8.4.5", b"BT /F 9 Tf /a#30 gs (A) Tj ET"),
     "named-graphics-state": ("8.4.5", b"/A 9 Tf q /a#30 gs Q BT(x)Tj ET"),
     "saved-parameters": ("9.3.1", b"q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q"),
     "hello": ("7.8.2", HELLO),
@@ -347,6 +352,46 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(source.tell(), 49)
         self.assertEqual(source.read(), b"\nendobj%")
 
+    def test_type1c_tables(self):
+        from fontTools.cffLib import cffStandardStrings, cffISOAdobeStrings
+        from fontTools.encodings.StandardEncoding import StandardEncoding
+
+        rows = (ROOT / "src/cff_strings.blood").read_text()
+        names = re.findall(r'(\d+) => "([\w.]+)"', rows)
+        self.assertEqual(names, [(str(i), s) for i, s in enumerate(cffStandardStrings)])
+        self.assertEqual(cffStandardStrings[:229], cffISOAdobeStrings)
+        high = rows.split("let high: [u8; 54] = [")[1].split("]")[0]
+        codes = [*range(32, 127), *map(int, re.findall(r"\d+", high))]
+        expected = [i for i, name in enumerate(StandardEncoding) if name != ".notdef"]
+        self.assertEqual(codes, expected)
+        self.assertEqual([StandardEncoding[i] for i in codes], cffStandardStrings[1:150])
+
+    def test_type1c_range(self):
+        from fontTools.cffLib import CFFFontSet
+        from pypdf._codecs import adobe_glyphs
+
+        data = bytes.fromhex(
+            "01000401 0001010107 53616d706c65 000101010a ba0fb610c1118bcd12 "
+            "0001010108 657073696c6f6e 0000 01014102 00003b01870024 "
+            "0004010102030405 0e0e0e0e"
+        )
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(data), None)
+        self.assertEqual(fonts.fontNames, ["Sample"])
+        self.assertEqual(fonts[0].charset, [".notdef", "Z", "epsilon", "C"])
+        names = [fonts[0].Encoding[code] for code in b"ABC"]
+        self.assertEqual("".join(adobe_glyphs["/" + name] for name in names), "ZεC")
+
+        # TN 5176 §12 permits code zero. FontTools 4.69.1 skips it
+        # in format 0, even though the GID and charset agree on minus.
+        zero = data[:43] + bytes.fromhex("00020042 0000a6") + data[50:]
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(zero), None)
+        self.assertEqual(fonts[0].charset[1], "minus")
+        self.assertEqual(fonts[0].Encoding[0], ".notdef")
+        self.assertEqual(fonts[0].Encoding[66], "epsilon")
+        self.assertEqual(adobe_glyphs["/minus"], "−")
+
     def test_type1_fontfile_encoding(self):
         clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
                  b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
@@ -355,6 +400,19 @@ class ReferenceTests(unittest.TestCase):
         mapping, codes = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual(codes, [65, 66])
         self.assertEqual("".join(mapping[chr(code)] for code in b"AB"), "Zε")
+
+    def test_type1_tex_glyphs(self):
+        # pypdf agrees on visible space and prime. For the two combining
+        # marks use pdfTeX glyphtounicode.tex 2.95, not pypdf's © and ⁄.
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-tex-glyphs"][1])[2][1][0]["bytes"])
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n20 dict begin\n/FontType 1 def\n"
+                 b"/FontInfo 16 dict dup begin\n/em 1000 def\n/descent 200 def\nend readonly def\n"
+                 b"/FontName /Sample def\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 65 /visiblespace put\ndup 66 /prime put\ndup 67 /circlecopyrt put\ndup 68 /negationslash put\n"
+                 b"readonly def\n/FontMatrix[0.001 0 0 0.001 0 0]readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual(slots, list(codes[:4]))
+        self.assertEqual("".join(mapping[chr(c)] for c in slots), "␣′©⁄")
 
     def test_type1_macroman(self):
         ops = instructions(REQUIRED_CASES["type1-macroman"][1])
@@ -503,6 +561,23 @@ class ReferenceTests(unittest.TestCase):
         self.assertIn(b"<21> <00660069>", data)
         self.assertEqual(page.extract_text(), "fi")
 
+    def test_counted_tounicode_separator(self):
+        original = (PDFS / "mapped.pdf").read_bytes()
+        self.assertEqual(original[520:523], b"223")
+        self.assertEqual(original[778:788], b"\nendstream")
+        for ending in (b"\r", b"\n"):
+            pdf = original[:520] + b"224" + original[523:778] + ending + original[779:]
+            page = PdfReader(BytesIO(pdf), strict=True).pages[0]
+            stream = page["/Resources"]["/Font"]["/F1"]["/ToUnicode"]
+            self.assertEqual(stream._data, pdf[555:779])
+            member = zlib.decompressobj()
+            data = member.decompress(stream._data)
+            self.assertTrue(member.eof)
+            self.assertEqual(member.unused_data, ending)
+            self.assertEqual(len(data), 331)
+            self.assertEqual(stream.get_data(), data)
+            self.assertEqual(page.extract_text(), "fi")
+
     def test_same_content_different_resources(self):
         pdf = ((PDFS / "mapped.pdf").read_bytes()
                + (ROOT / "tests/specification/font_pages.txt").read_bytes()
@@ -544,6 +619,21 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(span["/ActualText"].original_bytes.hex(), "feff00660069")
         self.assertEqual([args[0]["bytes"] for op, args in ops if op == "Tj"], ["41", "42"])
         self.assertEqual("A" + span["/ActualText"], "Afi")
+
+    def test_graphics_state_font(self):
+        # Table 58 only replaces parameters present in the selected state.
+        for state, expected in [(b"<</Type/ExtGState/ca .5>>", [("/F", b"A")]),
+                                (b"<</Font[4 0 R 8]>>", [(None, b"A")])]:
+            resources = read_object(BytesIO(b"<</ExtGState<</a0" + state + b">>>>"), SimpleNamespace(strict=True))
+            shows = []
+            for op, args in instructions(REQUIRED_CASES["opacity-after-font"][1]):
+                if op == "Tf":
+                    font = args[0]
+                elif op == "gs" and "/Font" in resources["/ExtGState"][args[0]]:
+                    font = None
+                elif op == "Tj":
+                    shows.append((font, bytes.fromhex(args[0]["bytes"])))
+            self.assertEqual(shows, expected)
 
     def test_type3_marked(self):
         # The two page programs differ only in F's resolved subtype. Both

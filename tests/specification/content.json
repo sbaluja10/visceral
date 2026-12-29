@@ -88,10 +88,28 @@
                ["TL", [24]], ["Tj", [{"bytes": "4180"}]], ["ET", []], ["Q", []]]
   },
   {
+    "id": "type1-tex-glyphs",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf (ABCDE) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142434445"}]], ["ET", []]]
+  },
+  {
     "id": "type1-adobe-glyphs",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCDEF) Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243444546"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-zero",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <0042> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0042"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-range",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf (ABC) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243"}]], ["ET", []]]
   },
   {
     "id": "type1-program",
@@ -447,6 +465,12 @@
     "stream": "BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET",
     "expect": [["BT", []], ["Tf", ["/S", 11]], ["TD", [0, -13.5]], ["T*", []],
                ["'", [{"bytes": "41"}]], ["\"", [2, 0.25, {"bytes": "42"}]], ["ET", []]]
+  },
+  {
+    "id": "opacity-after-font",
+    "clause": "8.4.5",
+    "stream": "BT /F 9 Tf /a#30 gs (A) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["gs", ["/a0"]], ["Tj", [{"bytes": "41"}]], ["ET", []]]
   },
   {
     "id": "named-graphics-state",

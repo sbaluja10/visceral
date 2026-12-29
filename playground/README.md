@@ -252,10 +252,11 @@ flags still prevent recovery. Changing any checkbox clears the current
 result. Each new upload starts with all three unchecked.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
-The default is **Strict**. For a page or Form with a single Flate filter, allow
+The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
 one counted LF or CRLF, or choose the mode that also accepts CR. Inspect the
-page again to see the text and its original encoded range, including the counted
-ending. A second separator still fails. Changing modes clears the page cache
+page again to see the text. Page and Form ranges include any counted ending.
+For a ToUnicode map the text link still selects the original code in the
+decoded page content. A second separator still fails. Changing modes clears the page cache
 and cancels any active read. A new file or sample resets the mode. Comparisons
 and raw decoding always use the original bytes and strict rules.
 
@@ -271,7 +272,11 @@ Empty strings and spacing adjustments keep their source links. A show with no
 character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 **Type 1 program** links show the original string span for codes resolved
-from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs).
+from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs),
+including [Type1C](../docs/page-text.md#type1c). The offline build includes
+the [FontTools notice](../docs/fonttools.md) for the CFF tables.
+For example, `/visiblespace` and `/u1040C.alt` show ␣ and 𐐌 with one
+scalar per code, including the supplementary character.
 
 **MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains
@@ -385,6 +390,9 @@ to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array
 Choose **Named graphics state · operand groups** to locate `/a#30 gs` at [10,18).
 The Extended profile leaves the resource unresolved. The following `Q` restores the saved
 font selection before `Tj`. The browser shows the original spelling of the name.
+In a complete PDF, the page inspector can resolve that name. The
+[opacity test](test_browser.py) links A to decoded [20,23) and checks that
+a `/Font` entry instead makes the Unicode result unavailable.
 **Line dash patterns · operand groups** also uses Extended. Select the odd-length pattern and
 fractional phase, then the `[] 0 d` solid-line reset. The example shows the parsed groups without rendering a stroke.
 **Colour spaces · operand groups** uses the same profile. Find the escaped G in

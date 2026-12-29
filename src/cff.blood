@@ -1,0 +1,229 @@
+namespace visceral.page_text
+
+// Adobe TN 5176 §§4–14. Only name-keyed, single-font CFF 1.0.
+// All offsets refer to the bounded decoded stream. Do not interpret
+// outlines, subroutines, or PostScript. Commit only a complete table.
+@derive(Copy)
+priv enum CffError { Invalid }
+
+priv fn cff_uint(data: [u8], mut at: u64, width: u64 = 1) -> u64 fails { CffError } {
+    if at > data.len() || width > data.len() - at { fail .Invalid }
+    let n = 0u64
+    for _ in 0u64..width {
+        n = n * 256 + data[at].to_u64()
+        at = at + 1
+    }
+    n
+}
+
+// Return absolute boundaries, including the exclusive end. Empty INDEXes
+// have no offSize. Cap each collection before allocating its offset array.
+priv fn cff_index(data: [u8], mut at: u64, limit: u64 = 4096) -> Vec<u64> fails { CffError } {
+    let count = cff_uint(data, mut at, 2)?
+    if count == 0 { return [at] }
+    if count > limit { fail .Invalid }
+    let width = cff_uint(data, mut at)?
+    if width == 0 || width > 4 { fail .Invalid }
+    let start = at + (count + 1) * width
+    if start > data.len() { fail .Invalid }
+    let offsets = Vec.with_capacity<u64>(count + 1)
+    let last = 1u64
+    for i in 0u64..count + 1 {
+        let offset = cff_uint(data, mut at, width)?
+        if (i == 0 && offset != 1) || offset < last || offset - 1 > data.len() - start { fail .Invalid }
+        offsets.push(start + offset - 1)
+        last = offset
+    }
+    at = offsets[count]
+    move offsets
+}
+
+// Negative integers and reals are valid metadata, never table offsets.
+priv fn cff_operand(data: [u8], mut at: u64, b: u64) -> Option<u64> fails { CffError } {
+    if b == 28 || b == 29 {
+        let n = cff_uint(data, mut at, if b == 28 { 2 } else { 4 })?
+        if n > (if b == 28 { 32767u64 } else { 2147483647 }) { return .None }
+        return .Some(n)
+    }
+    if b == 30 {
+        while at < data.len() {
+            let byte = cff_uint(data, mut at)?
+            if byte / 16 == 13 || byte % 16 == 13 || (byte / 16 == 15 && byte != 255) { fail .Invalid }
+            if byte % 16 == 15 { return .None }
+        }
+        fail .Invalid
+    }
+    if b < 32 || b == 255 { fail .Invalid }
+    if b < 139 { return .None }
+    if b <= 246 { return .Some(b - 139) }
+    let tail = cff_uint(data, mut at)?
+    if b > 250 { return .None }
+    .Some((b - 247) * 256 + tail + 108)
+}
+
+@derive(Copy)
+priv struct CffTop {
+    charset: u64 = 0, encoding: u64 = 0, outlines: u64 = 0,
+    private_start: u64 = 0, private_size: u64 = 0,
+}
+
+priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
+    let top = CffTop {}
+    let at = 0u64
+    let args = Vec.new<Option<u64>>()
+    let seen = Set.new<u64>()
+    while at < data.len() {
+        let op = cff_uint(data, mut at)?
+        if op > 21 {
+            if args.len() == 48 { fail .Invalid }
+            args.push(cff_operand(data, mut at, op)?)
+            continue
+        }
+        if op == 12 { op = 256 + cff_uint(data, mut at)? }
+        if args.is_empty() || !seen.insert(op) { fail .Invalid }
+        match op {
+            15 | 16 | 17 => {
+                if args.len() != 1 { fail .Invalid }
+                let n = args[0] ?? fail .Invalid
+                if op == 15 { top.charset = n }
+                if op == 16 { top.encoding = n }
+                if op == 17 { top.outlines = n }
+            },
+            18 => {
+                if args.len() != 2 { fail .Invalid }
+                top.private_size = args[0] ?? fail .Invalid
+                top.private_start = args[1] ?? fail .Invalid
+            },
+            262 => if args.len() != 1 || args[0] != .Some(2) { fail .Invalid },
+            5 => if args.len() != 4 { fail .Invalid },
+            263 => if args.len() != 6 { fail .Invalid },
+            14 => {},
+            0 | 1 | 2 | 3 | 4 | 13 | 256 | 257 | 258 | 259 | 260 | 261 | 264 =>
+                if args.len() != 1 { fail .Invalid },
+            // Includes ROS, SyntheticBase and embedded PostScript.
+            _ => fail .Invalid,
+        }
+        args.clear()
+    }
+    if !args.is_empty() || top.outlines == 0 { fail .Invalid }
+    top
+}
+
+priv fn cff_font_name(name: [u8], base: [u8]) -> bool {
+    if name.is_empty() || name.len() > 127 { return false }
+    for c in name {
+        if c < 33 || c > 126 || c == '/' || c == '%' || c == '[' || c == ']' ||
+           c == '(' || c == ')' || c == '{' || c == '}' || c == '<' || c == '>' { return false }
+    }
+    if std.bytes.eq(name, base) { return true }
+    // §9.6.4. The subset tag may be present only on the PDF side.
+    if base.len() != name.len() + 7 || base[6] != '+' { return false }
+    for i in 0u64..6 { if base[i] < 'A' || base[i] > 'Z' { return false } }
+    std.bytes.eq(name, base[7..base.len()])
+}
+
+priv fn cff_charset(data: [u8], mut at: u64, glyphs: u64, strings: [u64]) -> Vec<u64> fails { CffError } {
+    let sids: Vec<u64> = [0]
+    if at == 0 {
+        if glyphs > 229 { fail .Invalid }
+        for sid in 1u64..glyphs { sids.push(sid) }
+        return move sids
+    }
+    if at <= 2 { fail .Invalid }
+    let format = cff_uint(data, mut at)?
+    if format > 2 { fail .Invalid }
+    let seen = Set.new<u64>()
+    while sids.len() < glyphs {
+        let first = cff_uint(data, mut at, 2)?
+        let count = 1 + cff_uint(data, mut at, format)?
+        if first == 0 || first + count > 390 + strings.len() || count > glyphs - sids.len() { fail .Invalid }
+        for sid in first..first + count {
+            if !seen.insert(sid) { fail .Invalid }
+            if sid >= 391 {
+                let start = strings[sid - 391]
+                let end = strings[sid - 390]
+                if end == start || end - start > 127 { fail .Invalid }
+                let .Ok(glyph) = try std.text.from_utf8_slice(data[start..end]) else { fail .Invalid }
+                if !ps_name(glyph) || glyph == ".notdef" { fail .Invalid }
+            }
+            sids.push(sid)
+        }
+    }
+    move sids
+}
+
+priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, sid: u64) fails { CffError } {
+    if slots.overrides.contains(code.to_u8()) { fail .Invalid }
+    if sid < 391 { assign_glyph(mut slots, code, cff_standard_string(sid)) }
+    else { assign_glyph(mut slots, code, data[strings[sid - 391]..strings[sid - 390]]) }
+}
+
+// Custom encodings enumerate GIDs from one. Predefined encodings and
+// supplements use SIDs directly, but may only select an existing glyph.
+priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64]) -> Changes fails { CffError } {
+    let slots = Changes { base: .Unresolved }
+    if at == 0 {
+        for gid in 1u64..sids.len() {
+            let sid = sids[gid]
+            if sid <= 149 { cff_assign(data, strings, mut slots, cff_standard_code(sid), sid)? }
+        }
+        return move slots
+    }
+    if at == 1 { fail .Invalid }
+    let format = cff_uint(data, mut at)?
+    if format % 128 > 1 { fail .Invalid }
+    let n = cff_uint(data, mut at)?
+    let gid = 1u64
+    for _ in 0u64..n {
+        let first = cff_uint(data, mut at)?
+        let count = 1 + cff_uint(data, mut at, format % 128)?
+        if first + count > 256 || gid + count > sids.len() { fail .Invalid }
+        for code in first..first + count {
+            cff_assign(data, strings, mut slots, code, sids[gid])?
+            gid = gid + 1
+        }
+    }
+    if format >= 128 {
+        let extra = cff_uint(data, mut at)?
+        for _ in 0u64..extra {
+            let code = cff_uint(data, mut at)?
+            let sid = cff_uint(data, mut at, 2)?
+            for encoded in sids[1..gid] { if encoded == sid { break } } else { fail .Invalid }
+            cff_assign(data, strings, mut slots, code, sid)?
+        }
+    }
+    move slots
+}
+
+priv fn cff_slots(data: [u8], base: [u8]) -> Changes fails { CffError } {
+    if data.len() < 4 || data[0] != 1 || data[1] != 0 || data[2] < 4 || data[3] < 1 || data[3] > 4 { fail .Invalid }
+    let at = data[2].to_u64()
+    let names = cff_index(data, mut at, 1)?
+    if names.len() != 2 || !cff_font_name(data[names[0]..names[1]], base) { fail .Invalid }
+    let dict = cff_index(data, mut at, 1)?
+    if dict.len() != 2 { fail .Invalid }
+    let top = cff_top(data[dict[0]..dict[1]])?
+    let strings = cff_index(data, mut at)?
+    let _subrs = cff_index(data, mut at)?
+    // The four sequential INDEXes and all referenced tables must be disjoint.
+    let end = top.outlines
+    if end < at { fail .Invalid }
+    let offsets = cff_index(data, mut end)?
+    if offsets.len() < 2 { fail .Invalid }
+    for i in 1u64..offsets.len() { if offsets[i] == offsets[i - 1] { fail .Invalid } }
+    let charset_end = top.charset
+    let encoding_end = top.encoding
+    let sids = cff_charset(data, mut charset_end, offsets.len() - 1, strings)?
+    let slots = cff_encoding(data, mut encoding_end, sids, strings)?
+    let starts = [top.outlines, top.charset, top.encoding, top.private_start]
+    let ends = [end, charset_end, encoding_end, top.private_start + top.private_size]
+    for i in 0u64..4 {
+        if ends[i] > data.len() { fail .Invalid }
+        if starts[i] == ends[i] { continue }
+        if starts[i] < at { fail .Invalid }
+        for j in 0u64..i {
+            if starts[j] < ends[j] && starts[i] < ends[j] && starts[j] < ends[i] { fail .Invalid }
+        }
+    }
+    move slots
+}

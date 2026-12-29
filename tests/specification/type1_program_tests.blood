@@ -119,3 +119,51 @@ test "Type 1 program validates complete names before resolving Adobe suffixes" {
     assert out.text.records[1].outcome == .Unmapped
     assert read(header.replace("Aogonek.alt", "Aogonek.alt/extra"))?.fonts[0].mapping == .Missing
 }
+
+// ISO §§9.6.6.2, 9.9, 9.10.2. Original slot declarations, raw codes
+// 41–45 at [11,18), final decoded cursor 24. A near miss stays unmapped.
+test "Type 1 TeX names preserve each declared slot" {
+    let header = visceral.type1_cases.header("dup 65 /visiblespace put\ndup 66 /prime.alt put\ndup 67 /circlecopyrt put\ndup 68 /negationslash put\ndup 69 /primeX put\n")
+    let file = visceral.type1_cases.file(header, b"BT /F 9 Tf (ABCDE) Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 24
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("pdfTeX glyph scalars", out.text.scalars, [0x2423, 0x2032, 0x20dd, 0x338])
+        assert out.codes == [65, 66, 67, 68, 69] && out.text.records.len() == 5
+        for i in 0u64..5 {
+            let record = out.text.records[i]
+            assert record.piece.source == .{ start: 11, end: 18 }
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert record.outcome == (if i == 4 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+        }
+    }
+    assert read(header, "/Encoding<</Differences[65/Z/primeX]>>")?.text.scalars == [90u32]
+}
+
+test "Type 1 TeX metadata retains only literal assignments" {
+    let info = "/FontInfo 16 dict dup begin\n/em 1000 def\n/ascent 800 def\n/descent 200 def\nend readonly def\n"
+    let matrix = "/FontMatrix[0.001 0 0 0.001 0 0]readonly def\n"
+    let clear = visceral.type1_cases.header().replace("11 dict begin", "20 dict begin").replace("/Encoding", "${info}/Encoding").replace("currentdict end", "${matrix}currentdict end")
+    std.test.assert_eq("literal matrix and metadata", read(clear)?.text.scalars, [90, 0x3b5])
+    for bad in [clear.replace("1000", "1000 pop"), clear.replace("200 def", "2e2 def"),
+                clear.replace("16 dict", "16 add dict"), clear.replace("0 0]", "0 exec]"),
+                clear.replace("0 0]", "0]"), clear.replace("0 0]", "0 0 0]"),
+                clear.replace("]readonly", "}readonly"), clear.replace("]readonly", "] pop readonly"),
+                clear.replace("/em 1000 def", "/Encoding StandardEncoding def")] {
+        assert read(bad)?.fonts[0].mapping == .Missing
+    }
+}
+
+test "Type 1 compact metadata still requires complete bounded declarations" {
+    let meta = "/FontInfo 14 dict dup begin\n/FSType 0 def\nend readonly def\n/WMode 0 def\n/FontBBox [-12 -10 992 972 ]readonly def\n"
+    let clear = visceral.type1_cases.header().replace("11 dict begin", "12 dict begin").replace("/Encoding", "${meta}/Encoding")
+    assert read(clear)?.text.scalars == [90u32, 0x3b5]
+    for bad in [clear.replace("/WMode 0", "/WMode 1"), clear.replace("/FSType 0", "/FSType 0 pop"),
+                clear.replace("972 ]", "972 }"), clear.replace("14 dict", "014 dict"),
+                clear.replace("14 dict", "17 dict"), clear.replace("14 dict", "4 dict")] {
+        assert read(bad)?.fonts[0].mapping == .Missing
+    }
+}

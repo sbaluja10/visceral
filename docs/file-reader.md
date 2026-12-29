@@ -66,14 +66,14 @@ let tagged = visceral.page_text.extract_tagged(reader, 0, .{
 })?
 ```
 
-This compatibility option applies to page contents and invoked Forms with
+This compatibility option applies to page contents, invoked Forms and ToUnicode maps with
 `/Filter /FlateDecode` or `/Filter [/FlateDecode]`, including PNG predictors.
 The inflater verifies Adler-32 before reporting the consumed length. A counted
 separator must touch `endstream`. Any outside separator, including the LF of a
 split CRLF, rules out a counted one. Repeated separators, padding, junk and
 concatenated members fail. An exact member can still have an uncounted separator.
 Raw stream and filter APIs, chains of multiple filters, cross-reference streams,
-object streams and ToUnicode maps keep their existing strict rules.
+object streams and embedded font programs keep their existing strict rules.
 
 In the [counted greeting](../tests/specification/flate_eol_tests.blood) only
 `/Length 52` changes to `/Length 53`. The extra byte is LF at 452.
