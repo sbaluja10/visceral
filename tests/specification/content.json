@@ -263,6 +263,12 @@
     "expect": [["BT", []], ["Tf", ["/M", 12]], ["Tj", [{"bytes": "80dbcaadde"}]], ["ET", []]]
   },
   {
+    "id": "truetype-macroman",
+    "clause": "9.6.6.4",
+    "stream": "BT /F 12 Tf <80DBCAADDE> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 12]], ["Tj", [{"bytes": "80dbcaadde"}]], ["ET", []]]
+  },
+  {
     "id": "type1-differences",
     "clause": "9.6.6.1",
     "stream": "BT /F 12 Tf 20 100 Td (AB) Tj ET",

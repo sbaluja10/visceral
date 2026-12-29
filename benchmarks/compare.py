@@ -85,6 +85,7 @@ def workloads(root):
             (b"visceral.page_text_cases.cid(", "fixtures/synthetic/adobe_cid.blood"),
             (b"visceral.page_text_cases.bmp_identity(", "fixtures/synthetic/bmp_identity.blood"),
             (b"visceral.page_text_cases.font_names(", "fixtures/synthetic/font_names.blood"),
+            (b"visceral.page_text_cases.tt_roman(", "fixtures/synthetic/macroman.blood"),
             (b"visceral.page_text_cases.macroman(", "fixtures/synthetic/macroman.blood"),
             (b"visceral.page_text_cases.differences(", "fixtures/synthetic/differences.blood"),
             (b"visceral.page_text_cases.pstricks(", "fixtures/synthetic/pstricks.blood"),

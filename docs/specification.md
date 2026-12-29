@@ -62,6 +62,7 @@
 | 9.6.6.2, 9.10.2, D.6 [Dingbats](page-text.md#dingbats) | [Exact face and slots](../tests/specification/dingbat_tests.blood) | [Two program identities](../tests/verification/page_text_model_tests.blood) | [18 program reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Four program environments](../tests/verification/page_text_model_tests.blood) | [36 program reads](../tests/verification/README.md#page-text-refinement) |
 | 7.3.10, 7.4.4, 9.6.6.2, 9.8.1, 9.9, 9.10.2, D.2 [Type 1 declarations and TeX symbols](#type-1-fontfile-declarations) | [Framing, names and disputed slots](../tests/specification/pfa_tests.blood) | [Nine additional environments](../tests/verification/page_text_model_tests.blood) | [81 page calls](../tests/verification/README.md#page-text-refinement) |
+| 9.6.3, 9.6.6.4, 9.10.2, D.2 [TrueType MacRoman](page-text.md#truetype-macroman) | [Named encoding, indirect descriptor and 256 slots](../tests/specification/macroman_tests.blood) | [Four codes at two capacities](../tests/verification/page_text_model_tests.blood) | [16 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 MacRoman](page-text.md#type-1-macroman) | [Names, bases, evidence, limits and sources](../tests/specification/macroman_tests.blood), [all 256 codes](../tests/specification/macroman.py) | [Six font environments and four bytes](../tests/verification/page_text_model_tests.blood) | [96 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.5, 9.6.6.3, 9.10.2 [Type 3 Differences](page-text.md#type-3-differences) | [Explicit names, numeric misses, indirect entries and errors](../tests/specification/differences_tests.blood) | [Named, unknown and absent codes with and without ToUnicode](../tests/verification/page_text_model_tests.blood) | [32 page reads across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.5, 9.6.6.3, 9.10.2 [PSTricks bullet](page-text.md#pstricks-bullet) | [Alias, conflicting metrics and limits](../tests/specification/differences_tests.blood) | [Seven font environments and both option settings](../tests/verification/page_text_model_tests.blood) | [56 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
@@ -1145,7 +1146,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 102 streams, including ten decoded ToUnicode CMaps. Ninety-nine agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 103 streams, including ten decoded ToUnicode CMaps. 100 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

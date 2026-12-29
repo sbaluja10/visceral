@@ -471,13 +471,14 @@ priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<
     let fields = match kind {
         .Named | .Indirect => "/BaseFont/Helvetica$enc",
         .Dictionary => "/BaseFont/Helvetica/Encoding<</BaseEncoding/Mac#52omanEncoding>>",
-        .Program => "",
+        .Program | .TrueType => "",
         .Symbolic => "/BaseFont/Symbol$enc",
         .Unicode => "/BaseFont/Helvetica$enc/ToUnicode 6 0 R",
     }
     let fonts = "/F<</Type/Font/Subtype/Type1$fields>>"
     let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <80><0058> endbfchar endcmap"
     let file = match kind {
+        .TrueType => visceral.page_text_cases.tt_roman(bytes),
         .Indirect => visceral.page_text_cases.metadata("Encoding 6 0 R", "/MacRomanEncoding", bytes),
         .Program => visceral.type1_cases.file(visceral.type1_cases.header("dup $code /Z put\n"), bytes, enc, 4, 32),
         _ => visceral.page_text_cases.build(fonts, bytes, map),
@@ -862,7 +863,7 @@ pub struct PageTextReader {
     pub shorten_triple: bool = false,
     pub skip_commented: bool = false,
     pub skip_program: bool = false,
-    pub fill_mac_hole: bool = false,
+    pub drop_tt: bool = false, pub fill_mac_hole: bool = false,
     pub inherit_type3: bool = false,
     pub ignore_changes: bool = false,
     pub drop_delimiter: bool = false,
@@ -943,6 +944,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Roman(kind, code, tagged, cap) {
             sut.output = read_roman(kind, code, tagged, cap)
+            if sut.drop_tt && kind == .TrueType && sut.output == .Some(.Single(196)) { sut.output = .Some(.Gap) }
             if sut.fill_mac_hole && code == 0xad && cap == 1 && sut.output == .Some(.Gap) {
                 sut.output = .Some(.Single(0x2260))
             }
@@ -1047,7 +1049,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 2080
+            assert states == 1 && edges == 2096
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let short = PageTextReader { shorten_triple: true }
@@ -1355,6 +1357,15 @@ test "refinement page text" {
         if filled is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("mac-not-equal")
             assert steps == [ReadText.Roman(.Named, 0xad, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let tt = PageTextReader { drop_tt: true }
+        let tt_dropped = spec.try_refine_out(graph.space, mut tt, .{ name: "drop-tt-roman" },
+                                         { state: Ready => state }, matches_page_text)
+        witness("drop-tt-roman", tt_dropped)
+        verify.breaks("drop-tt-roman", tt_dropped, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if tt_dropped is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-tt-roman")
+            assert steps == [ReadText.Roman(.TrueType, 0x80, false, 1)] && stutters.len() == 0
         } else { assert false }
     }
 }

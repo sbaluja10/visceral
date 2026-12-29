@@ -377,7 +377,7 @@ shows `(∑⋃)` and links the four scalars back to `(WXYZ)`.
 The [component example](../docs/specification.md#cmex-delimiter-components)
 shows `⎛⎜⎝⎪` with four separate scalars linked to `(ABCD)`.
 
-**MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
+**MacRoman** links also identify [Type 1](../docs/page-text.md#type-1-macroman) and [TrueType MacRoman](../docs/page-text.md#truetype-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains
 links to the original string even when no scalar was emitted for a byte.
 [Type 3 Differences](../docs/page-text.md#type-3-differences) links identify

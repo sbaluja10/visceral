@@ -255,6 +255,11 @@ a UTF-8 comment and a commented assignment in FontInfo. It checks the
 original codes, Z and epsilon and the tagged string span. Throughput counts
 the encoded file once. The document operations stage stops before mapping.
 
+[`bench_truetype_macroman`](features/tt_roman.blood) checks the same four
+scalars, hole and source span as the Type 1 case below. Each tagged
+extraction opens the full file and resolves an indirect TrueType descriptor.
+Throughput counts the encoded file once.
+
 [`bench_type1_macroman`](features/macroman.blood) copies and opens a complete
 in-memory PDF and extracts tagged text with an explicit Type 1 MacRoman name.
 It checks the selected encoding, four scalars, one miss and the string span.

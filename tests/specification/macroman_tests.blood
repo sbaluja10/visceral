@@ -25,6 +25,29 @@ test "Type 1 MacRoman selects PDF currency and omits AD" {
     }
 }
 
+test "TrueType MacRoman selects PDF currency and omits AD" {
+    let reader = visceral.reader.open(visceral.page_text_cases.tt_roman(b"BT /F 12 Tf <80DBCAADDE> Tj ET"), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{ scalars: 4 })? }
+                   else { visceral.page_text.extract(reader, 0, .{ scalars: 4 })? }
+        assert std.bytes.eq(page.decoded.bytes, "BT /F 12 Tf <80DBCAADDE> Tj ET")
+        assert page.decoded.sources.len() == 1 && page.decoded.sources[0].end == 30
+        let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+        std.test.assert_eq("explicit TrueType MacRoman: $error", error, .None)
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [0x80, 0xdb, 0xca, 0xad, 0xde] && out.text.records.len() == 5
+        std.test.assert_eq("PDF MacRoman scalars ${out.text.scalars}", out.text.scalars, [196, 164, 160, 0xfb01])
+        let ends = [0u64, 1, 2, 3, 3, 4]
+        for i in 0u64..5 {
+            let r = out.text.records[i]
+            assert r.piece.page == 0 && r.piece.font == 1 && r.piece.source == .{ start: 12, end: 24 }
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.scalars == .{ start: ends[i], end: ends[i + 1] }
+            assert r.outcome == (if i == 3 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+        }
+    }
+}
+
 priv fn select(fields: str, target: str = "null") -> Result<visceral.page_text.Output, visceral.page_text.Error>
         fails { visceral.reader.Error } {
     let source = b"BT /F 9 Tf <80DBCADE> Tj ET"
@@ -186,4 +209,25 @@ test "Type 1 MacRoman misses consume records without charging scalar limits" {
     let .Ok(out) = page.extraction else { assert false; return }
     assert out.text.records.len() == 4 && out.text.scalars.is_empty()
     for r in out.text.records { assert r.outcome == .Unmapped && r.scalars == .{ start: 0, end: 0 } }
+}
+
+test "TrueType MacRoman requires a typed indirect nonsymbolic descriptor and named encoding" {
+    let text = b"BT /F 12 Tf <DB> Tj ET"
+    for flags in [0u64, 4, 32, 34, 36, 96] {
+        let reader = visceral.reader.open(visceral.page_text_cases.tt_roman(text, flags, "/Mac#52omanEncoding"), .{})?
+        let page = visceral.page_text.extract(reader, 0, .{})?
+        if flags == 32 || flags == 34 || flags == 96 {
+            assert page.extraction is .Ok(out) && out.fonts[0].mapping == .MacRoman && out.text.scalars == [164u32]
+        } else { assert page.extraction is .Err(.Encoding(1, .Symbolic)) }
+    }
+    for enc in ["/MacRomanEncodingX", "<</BaseEncoding/MacRomanEncoding>>"] {
+        let reader = visceral.reader.open(visceral.page_text_cases.tt_roman(text, 32, enc), .{})?
+        assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Encoding(1, .Encoding))
+    }
+    let font = "/F<</Type/Font/Subtype/TrueType/BaseFont/Sample/FontDescriptor 6 0 R/Encoding/MacRomanEncoding>>"
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", text, b"", "",
+        "<</Font<<${font}>>>>", .Some("<</FontName/Sample/Flags 32>>"))
+    let reader = visceral.reader.open(move pdf.bytes, .{})?
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Metadata(1))
+    assert visceral.page_text.extract(reader, 0, .{ allow_missing_descriptor_type: true })?.extraction is .Err(.Encoding(1, .Encoding))
 }

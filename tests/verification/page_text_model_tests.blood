@@ -45,7 +45,7 @@ pub enum StateResource { Opacity, Font, Missing, WrongType }
 pub enum Compact { Range, Overrides, Win, Duplicate, StrictWin, ExplicitWin, BookMaster, Foreign, Cmex, BadCmex, Symbols, BadSymbols }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
+pub enum RomanCase { TrueType, Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ProgramResult { Declared, Recovered, Gap, Outside }
@@ -94,7 +94,7 @@ pub struct PageTextModel {
     pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
     pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
     pub hide_shading: bool = false,
-    pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
+    pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false, pub reject_tt: bool = false,
     pub pack_rows: bool = false,
     pub skip_named: bool = false,
     pub trust_face: bool = false,
@@ -233,7 +233,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
-    for kind in [RomanCase.Named, .Indirect, .Dictionary, .Program, .Symbolic, .Unicode] {
+    for kind in [RomanCase.Named, .Indirect, .Dictionary, .Program, .Symbolic, .Unicode, .TrueType] {
         for code in [0x80u8, 0xad, 0xca, 0xdb] {
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Roman(kind, code, tagged, cap)) }
@@ -550,6 +550,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, compact_answer(kind, code, cap, m.use_gid)))
         }
         if a is .Roman(kind, code, _, cap) {
+            if kind == .TrueType && m.reject_tt { return .Some(.Done(a, .Rejected)) }
             return .Some(.Done(a, roman_answer(kind, code, cap, m.euro)))
         }
         if a is .Mask(width, size, _) {
@@ -1001,6 +1002,20 @@ test "model page text rejects modern Mac currency substitution" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("mac-euro")
             assert steps == [ReadText.Roman(.Named, 0xdb, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text catches rejected TrueType MacRoman" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { reject_tt: true })
+        let bad = spec.try_explore(name: "reject-tt-roman", deadlock: true, max_states: .Some(50000))
+        witness("reject-tt-roman", bad.verdict)
+        verify.breaks("reject-tt-roman", bad.verdict, op: .Some("pdf-macroman"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("reject-tt-roman")
+            assert steps == [ReadText.Roman(.TrueType, 0x80, false, 0)]
         } else { assert false }
     }
 }

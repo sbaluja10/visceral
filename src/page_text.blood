@@ -233,7 +233,7 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
+priv struct Evidence { tt_roman: bool = false, exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
 
 priv fn descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
                    limits: visceral.resolver.LoadLimits, base: [u8], at: u64, allow_missing_type: bool = false) -> Evidence fails { Error } {
@@ -270,7 +270,11 @@ priv fn font_evidence(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
     if tree.nodes[i].value is .Reference { object, generation } {
         let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
         if target.nodes[0].value == .Null { return standard }
-        return descriptor(reader, target, 0, limits, base, at, allow_missing_type)?
+        let result = descriptor(reader, target, 0, limits, base, at, allow_missing_type)?
+        // §§9.6.3, 9.6.6.4 and Table 111. Require the indirect descriptor
+        // and its explicit type even in missing-Type compatibility mode.
+        result.tt_roman = subtype == b"TrueType" && entry(target, 0, "Type").is_some()
+        return result
     }
     descriptor(reader, tree, i, limits, base, at, allow_missing_type)?
 }
@@ -294,7 +298,9 @@ priv fn bind(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, i: 
         return bind_macroman(evidence, at)?
     }
     let base = name(tree, index, at)?
-    if subtype == b"Type1" && base == b"MacRomanEncoding" { return bind_macroman(evidence, at)? }
+    if base == b"MacRomanEncoding" && (subtype == b"Type1" || (!dict && evidence.tt_roman)) {
+        return bind_macroman(evidence, at)?
+    }
     if evidence.symbolic_compact && subtype == b"Type1" && base == b"WinAnsiEncoding" {
         // No PDF overrides. The program must still validate before binding.
         return .Slots(.{ base: .ConfirmedWinAnsi(.{}) })

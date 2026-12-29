@@ -152,7 +152,7 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    standard font option, the code yields `MissingMap`. The simple
    [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
    with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
-   A nonsymbolic Type 1 font also supports [MacRoman](#type-1-macroman).
+   Nonsymbolic [Type 1](#type-1-macroman) and [TrueType](#truetype-macroman) fonts also support MacRoman.
    A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
    rules below. A dictionary's optional direct `Type` must be the name `Encoding`.
 3. [Type 3 Differences](#type-3-differences) use the resolved subtype alone.
@@ -179,7 +179,7 @@ entire sequence. The option cannot repair a map, widen a range or change
 
 For a non-Type 3 simple font, the reader validates a secondary encoding once
 per selected font using the same metadata and resolver limits. It accepts
-explicit nonsymbolic WinAnsi, Type 1 MacRoman and Type 1 Differences.
+explicit nonsymbolic WinAnsi, Type 1 or TrueType MacRoman and Type 1 Differences.
 An untouched slot needs an explicit supported base. An unknown override
 shadows that base. The [exact glyph assignments](#type-1-differences)
 include Adobe production names and independently documented TeX and CMEX
@@ -534,6 +534,19 @@ sign at octal 333 (hex DB) under note 1. Python's `mac_roman` codec and pypdf
 ≠ at AD. `make iso-tables` checks these 49 differences and compares the
 [page records from both APIs](../tests/specification/macroman_table_tests.blood)
 against all 256 expected results.
+
+## TrueType MacRoman
+
+For TrueType, §§9.6.3, 9.6.6.4 and 9.10.2 permit a named
+`/MacRomanEncoding`. Both APIs require an indirect FontDescriptor
+(Table 111), an explicit descriptor type, matching decoded names and
+unambiguous nonsymbolic flags. A dictionary base alone is insufficient.
+The reader uses the same Annex D.2 assignments and source ranges as
+[Type 1](#type-1-macroman), without interpreting TrueType outlines.
+The example `BT /F 12 Tf <80DBCAADDE> Tj ET` ends at byte 30. The
+string at [12,24) emits Ä, currency, nonbreaking space, one unmapped
+record and ﬁ. ToUnicode retains precedence. Only the existing gap
+option can consult this encoding after an in-range miss.
 
 ## Type 3 Differences
 

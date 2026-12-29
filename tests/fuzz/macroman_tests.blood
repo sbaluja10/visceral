@@ -25,7 +25,9 @@ test "generated PDF MacRoman byte runs" (seed: u64, mut t: std.Tape) {
         ends.push(scalars.len())
     }
     source.push(")Tj ET")
-    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, target, source), .{})?
+    let file = if t.pick(2) == 0 { visceral.page_text_cases.metadata(fields, target, source) }
+               else { visceral.page_text_cases.tt_roman(source, 32, name) }
+    let reader = visceral.reader.open(move file, .{})?
     let limit = visceral.page_text.Limits { scalars: scalars.len() }
     let page = if t.pick(2) == 0 { visceral.page_text.extract(reader, 0, limit)? }
                else { visceral.page_text.extract_tagged(reader, 0, limit)? }

@@ -136,6 +136,7 @@ REQUIRED_CASES = {
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
+    "truetype-macroman": ("9.6.6.4", b"BT /F 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
     "named-properties": ("14.6.2", b"/OC /L BDC BT /F 9 Tf (A) Tj /Span /P#31 BDC (B) Tj EMC ET EMC"),
@@ -711,6 +712,20 @@ class ReferenceTests(unittest.TestCase):
         mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual(slots, list(codes[:4]))
         self.assertEqual("".join(mapping[chr(c)] for c in slots), "␣′©⁄")
+
+    def test_truetype_macroman(self):
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["truetype-macroman"][1])[2][1][0]["bytes"])
+        pdf = pypdf.PdfWriter()
+        descriptor = pdf._add_object(read_object(BytesIO(b"<</Type/FontDescriptor/FontName/Sample/Flags 32>>"), pdf))
+        src = (b"<</Type/Font/Subtype/TrueType/BaseFont/Sample/FontDescriptor "
+               + f"{descriptor.idnum} 0 R/Encoding/MacRomanEncoding>>".encode())
+        font = read_object(BytesIO(src), pdf)
+        self.assertEqual(font["/FontDescriptor"]["/Flags"], 32)
+        encoding = _cmap._parse_encoding(font)
+        self.assertEqual("".join(encoding[c] for c in codes), "Ä€\u00a0≠ﬁ")
+        # Annex D.2 uses currency at DB and leaves AD unassigned.
+        roman = {**encoding, 0xDB: "¤", 0xAD: ""}
+        self.assertEqual("".join(roman[c] for c in codes), "Ä¤\u00a0ﬁ")
 
     def test_type1_macroman(self):
         ops = instructions(REQUIRED_CASES["type1-macroman"][1])
