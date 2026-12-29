@@ -582,6 +582,11 @@ and checks tagged text and the source of the shown string after copying and
 opening it. Both construct the input before timing and enable only the legacy
 wrapper option.
 
+[`bench_empty_cmap_pair`](features/empty_cmap_pair.blood) reads the 118-byte
+one-byte map and checks a miss and the final cursor. `bench_empty_cmap_pair_page`
+counts the whole synthetic PDF once per tagged extraction, including the copy
+and open. It checks two recovered Type 1 slots and one remaining gap.
+
 [`bench_empty_cmap_blocks`](features/empty_cmap.blood) enables empty mapping blocks and checks
 one lookup, its span and full consumption of the 160-byte decoded stream. `bench_empty_cmap_page`
 builds a synthetic Identity-H PDF before timing, then copies and opens it on each iteration,

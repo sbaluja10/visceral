@@ -6,6 +6,7 @@ namespace visceral.proofs
 // A recognised resource name has no effect on the mapping relation.
 @derive(Copy, Eq, Hash, Show)
 pub enum Form {
+    EmptyPair, StrictPair, ReversePair, NarrowPair,
     Single, Sequential, Explicit, Short, Carry, Surrogate, Reversed, Pair,
     TrailCarry, StrictTrail, PastTrail, BmpCarry,
     EmptyBefore, EmptyAfter, StrictBefore, StrictAfter, Mismatched, OnlyEmpty,
@@ -48,6 +49,11 @@ priv fn queries(mut out: Vec<Request>) {
             }
         }
     }
+    for form in [Form.EmptyPair, .StrictPair, .ReversePair, .NarrowPair] {
+        for code in [0u32, 127, 255] {
+            out.push(.Lookup(.{ form, wide: false, first: 0, query_wide: false, code }))
+        }
+    }
     for form in [Form.Identity, .StrictIdentity, .AlteredIdentity] {
         for code in [946u32, 55295, 55296, 57343, 57344] {
             out.push(.Lookup(.{ form, wide: true, first: 0, query_wide: true, code }))
@@ -64,7 +70,9 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
         .SplitPath => if !model.join_path { return .CountError },
         .StrictDict | .ExcessDict => return .Limit,
         .ExcessBlock => if !model.widen_block { return .Limit },
-        .OnlyEmpty => return .Missing,
+        .EmptyPair => return .Miss,
+        .ReversePair => return if model.reverse_pair { .Miss } else { .Missing },
+        .StrictPair | .NarrowPair | .OnlyEmpty => return .Missing,
         .Mismatched => if !model.loose_end { return .CountError },
         .Carry | .StrictTrail | .BmpCarry => return .Overflow,
         .PastTrail => if !model.cross_trail { return .Overflow },
@@ -94,6 +102,7 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
 
 @derive(Copy)
 pub struct CMaps {
+    pub reverse_pair: bool = false,
     pub cross_trail: bool = false,
     pub ignore_width: bool = false,
     pub loose_end: bool = false,
@@ -144,6 +153,14 @@ impl verify.Model<CMapState, Request> for CMaps {
             },
             .StrictBefore | .StrictAfter | .Mismatched => {
                 obligation(actual == .CountError, "empty-block-policy", mut broken)
+                return
+            },
+            .EmptyPair => {
+                obligation(actual == .Miss, "no-invented-entry", mut broken)
+                return
+            },
+            .StrictPair | .ReversePair | .NarrowPair => {
+                obligation(actual == .Missing, "empty-pair-shape", mut broken)
                 return
             },
             .OnlyEmpty => {
@@ -211,6 +228,8 @@ impl verify.Temporal<CMapState, Request, Goal, Law> for CMaps {
 test "model ToUnicode" {
     provide { std.sys.Host } {
         verify_releases<CMaps, CMapState, Request>("tounicode", CMaps {})
+        assert_mutant<CMaps, CMapState, Request>("reverse-empty-pair", CMaps { reverse_pair: true },
+            "empty-pair-shape", [.Lookup(.{ form: .ReversePair, wide: false, first: 0, query_wide: false, code: 0 })])
         assert_mutant<CMaps, CMapState, Request>("loose-empty-end", CMaps { loose_end: true },
             "empty-block-policy", [.Lookup(.{ form: .Mismatched, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("emit-surrogate", CMaps { keep_surrogates: true },

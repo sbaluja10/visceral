@@ -266,6 +266,8 @@ pub struct Options {
     /// Compatibility only. Permit an empty bfchar or bfrange block within
     /// a nonempty map, after the codespace declarations.
     pub allow_empty_cmap_blocks: bool = false,
+    /// With empty blocks enabled, allow a full one-byte space with only an empty range and character block.
+    pub allow_empty_cmap_pair: bool = false,
     /// Only for complete BMP identity ranges. Surrogate codes remain unmapped.
     pub allow_bmp_identity_holes: bool = false,
     /// Allow a sequential supplementary scalar to carry within its trailing surrogate.
@@ -284,6 +286,15 @@ pub struct Options {
 /// Errors discard the entire map. The caller supplies font and stream context.
 pub fn read(input: [u8], options: Options = .{}) -> CMap fails { Error } {
     parse(input, options, false)?
+}
+
+// Recheck only a completely empty mapping section after normal validation.
+// Never turn a missing section, a lone block or a partial map into a hit.
+priv fn empty_pair(input: [u8], start: u64) fails { Error } {
+    let at = start
+    for word in ["0", "beginbfrange", "endbfrange", "0", "beginbfchar", "endbfchar", "endcmap"] {
+        expect(input, mut at, word)?
+    }
 }
 
 priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
@@ -307,6 +318,7 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
     let map = CMap { end: input.len() }
     let bytes: Vec<u8> = []
     let mappings_started = false
+    let empty_start = input.len()
     let padding = if allow_padding { Padding.Initial } else { Padding.Disabled }
     while true {
         let t = token(input, mut at)?
@@ -314,12 +326,18 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
         if input[t.start] == '/' { metadata(input, mut at, t)? }
         else {
             let n = count(input, t, options.allow_empty_cmap_blocks)?
+            if n == 0 && !mappings_started { empty_start = t.start }
             block(input, mut at, mut map, mut bytes, n, mut mappings_started,
                   allow_wide_simple_codespace, mut padding, options)?
         }
     }
     epilogue(input, mut at, wrapped, options.allow_legacy_cmap_wrapper)?
-    if map.entries.len() == 0 { fail .Missing }
+    if map.entries.is_empty() {
+        if options.allow_empty_cmap_pair && map.spaces.len() == 1 &&
+           map.spaces[0].low == 0x100 && map.spaces[0].high == 0x1ff &&
+           (try empty_pair(input, empty_start)) is .Ok(_) { return map }
+        fail .Missing
+    }
     map.entries.sort_unstable_by({ a, b => std.num.by_key(a, b, { e => e.low }) })
     for i in 1u64..map.entries.len() {
         if map.entries[i - 1].high >= map.entries[i].low { fail .Overlap }
@@ -351,7 +369,7 @@ pub fn lookup(map: CMap, code: [u8]) -> Lookup {
     if contains_code(map, value) { .Unmapped } else { .OutsideCodespace }
 }
 
-// Only after complete validation. Entries are nonempty, sorted and disjoint,
+// Only after complete validation. A two-space map has nonempty, sorted, disjoint entries,
 // so the final high key bounds every source, including expanded arrays.
 // The width sentinel puts even 0000 above EF. Keep the first space verbatim.
 priv fn discard_unused_wide_space(mut map: CMap) {
@@ -380,6 +398,7 @@ priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
         allow_legacy_cmap_wrapper: limits.allow_legacy_cmap_wrapper,
         allow_font_path_cmap_name: limits.allow_font_path_cmap_name,
         allow_empty_cmap_blocks: limits.allow_empty_cmap_blocks,
+        allow_empty_cmap_pair: !info.composite && !info.type3 && limits.allow_empty_cmap_pair,
         allow_supplementary_carry: limits.allow_supplementary_carry,
         allow_bmp_identity_holes: info.composite && limits.allow_bmp_identity_holes,
     }

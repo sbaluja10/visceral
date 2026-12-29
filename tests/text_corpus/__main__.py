@@ -45,10 +45,11 @@ def base_options(source, tagged):
                 legacy_wrapper="allow_legacy_cmap_wrapper: bool" in fonts,
                 identity_holes="allow_bmp_identity_holes: bool" in fonts,
                 wide="allow_wide_simple_codespace: bool" in fonts,
+                empty_pair="allow_empty_cmap_pair: bool" in fonts,
                 empty_blocks="allow_empty_cmap_blocks: bool" in fonts)
 
 
-def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False,
+def profile(tagged, *, wide=False, empty_blocks=False, empty_pair=False, identity_holes=False, legacy_info=False,
             font_path=False, large_dict=False, legacy_wrapper=False, supplementary_carry=False,
             counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
             tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False):
@@ -56,6 +57,7 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
             + (" + empty ToUnicode blocks" if empty_blocks else "")
+            + (" + empty one-byte CMap pair" if empty_pair else "")
             + (" + BMP identity holes" if identity_holes else "")
             + (" + legacy CIDSystemInfo" if legacy_info else "")
             + (" + font path CMapName" if font_path else "")

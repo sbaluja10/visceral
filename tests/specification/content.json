@@ -829,6 +829,12 @@
     "expect": {"41": "𝛾", "42": "𝛿", "43": "𝜀"}
   },
   {
+    "id": "tounicode-empty-pair",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n0 beginbfrange\nendbfrange\n0 beginbfchar\nendbfchar\nendcmap\n",
+    "expect": {}
+  },
+  {
     "id": "tounicode-empty-blocks",
     "clause": "9.10.3",
     "stream": "begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n0 beginbfrange\nendbfrange\n1 beginbfchar\n<0022> <05D3>\nendbfchar\n0 beginbfchar\nendbfchar\nendcmap\n",

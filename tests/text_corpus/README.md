@@ -108,6 +108,7 @@ also opt in to [linearized tables and the exact first-row spelling](../../docs/d
 [hybrid indexes](../../docs/document.md#hybrid-indexes),
 [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
+[empty one-byte CMap pairs](../../docs/specification.md#empty-one-byte-mapping-pair),
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
 [built-in Symbol and ZapfDingbats encodings](../../docs/page-text.md#standard-symbolic-type-1-fonts),
 [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),

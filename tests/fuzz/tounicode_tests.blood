@@ -246,3 +246,17 @@ test "ToUnicode supplementary carry validates every generated endpoint" (seed: u
         assert result is .Mapped { scalars, .. } && scalars == [(65536 + lead * 1024 + trail + i).to_u32()]
     }
 }
+
+test "ToUnicode empty pair admits only gaps and rejects damaged endings" (seed: u64, mut t: std.Tape) {
+    let code = t.pick(256).to_u8()
+    let sep = if t.pick(2) == 0 { "% 1 beginbfchar\r\n" } else { "\x00" }
+    let data = "begincmap 1 begincodespacerange<00><FF>endcodespacerange 0 beginbfrange${sep}endbfrange 0 beginbfchar${sep}endbfchar endcmap"
+    let options = visceral.tounicode.Options { allow_empty_cmap_blocks: true, allow_empty_cmap_pair: true }
+    let map = visceral.tounicode.read(data, options)?
+    assert map.end == data.len()
+    assert visceral.tounicode.lookup(map, [code]) == .Unmapped
+    assert visceral.tounicode.lookup(map, [0u8, code]) == .OutsideCodespace
+    let broken = if t.pick(2) == 0 { data.replace("endbfrange", "endbfchar") } else { data.replace("endbfchar", "endbfrange") }
+    assert (try visceral.tounicode.read(broken, options)) is .Err(.Malformed)
+    assert (try visceral.tounicode.read(data[0..t.pick(data.len())], options)) is .Err(_)
+}

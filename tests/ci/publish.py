@@ -27,6 +27,7 @@ PROFILE_OPTIONS = {
     "allow_missing_descriptor_type": "support for omitted descriptor Type",
     "wide_simple_codespace": "wide simple-font codespace repair",
     "empty_cmap_blocks": "empty mapping blocks in populated ToUnicode maps",
+    "empty_cmap_pair": "empty one-byte CMap pair",
     "bmp_identity_holes": "unmapped surrogate rows in BMP identity maps",
     "legacy_cid_info": "legacy CIDSystemInfo headers",
     "font_path_cmap_name": "font path CMapName headers",

@@ -342,6 +342,7 @@ class Coverage(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, wide_simple_codespace="false"))
             for option, label in (("bmp_identity_holes", "unmapped surrogate rows"),
+                                  ("empty_cmap_pair", "empty one-byte CMap pair"),
                                   ("allow_ec_typewriter", "EC Typewriter"),
                                   ("allow_ts1", "pdfTeX TS1"),
                                   ("allow_pstricks_bullet", "PSTricks bullet"),

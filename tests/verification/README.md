@@ -65,7 +65,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [PNG prediction](png_model_tests.blood) | 7.4.4.4 and local budget policy | 769 | 1,536 | [Two tagged rows](#png-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
-| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 2,703 | 5,381 | [Read and look up](#tounicode-refinement) |
+| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 2,715 | 5,405 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
@@ -84,7 +84,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **73,928** | **215,680** | |
+| **Model totals** | | **73,940** | **215,704** | |
 
 These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -1062,16 +1062,19 @@ Seven cover [legacy resource wrappers](../../docs/specification.md#legacy-cmap-w
 Three use a flattened font path, a directory with a space or a horizontal
 identifier. One splits the registration operator. The remaining three
 check strict rejection and doubled spaces in a name or registration.
+Twelve further requests query 00, 7F and FF against empty range and character
+blocks over 00–FF. The enabled pair has no assignments. Disabling the pair
+option, reversing the blocks or ending the codespace at FE rejects the map.
 Separately, 15 requests
 query 03B2, D7FF, D800, DFFF and E000 against the complete BMP identity map in both
 modes and a map with a changed final row in compatibility mode.
 An invariant enumerates expected values and checks exact rejection, width and membership
 independently of the model's offset arithmetic. After one observation, Release must retain the
 result. Each of the 23 terminal results idles. No fairness assumption is needed.
-The graph has 1 + 2,679 + 23 states and 2,679 + 2,679 + 23 edges.
+The graph has 1 + 2,691 + 23 states and 2,691 + 2,691 + 23 edges.
 
 The [adapter](tounicode_refinement_tests.blood) serializes each request, calls the actual reader and,
-on success, looks up the original code bytes. A single Ready state has 2,679 self-loops. Snapshots
+on success, looks up the original code bytes. A single Ready state has 2,691 self-loops. Snapshots
 have no retained input or cursor. The output checks complete consumption, exact errors, misses and
 all scalar values. Release and Idle are model bookkeeping. No stutter is allowed. Two negative
 controls use code `11` queried as `0011`. The model forgets width and the adapter strips the
@@ -1085,7 +1088,9 @@ in strict mode, also querying 10 against 11. Another pair accepts a double
 space in `define  resource` or disables the legacy wrapper option for a
 flattened path. The carry controls query 10 against 11–13. The model permits
 D800 DFFE to advance beyond DFFF and the adapter ignores the option for D800 DCFE.
-Both must fail even when the query misses the range. All sixteen controls
+Both must fail even when the query misses the range. The empty-pair controls query
+00. The model accepts reversed blocks and the adapter disables the option
+on an eligible map. All eighteen controls
 must fail on their exact first requests.
 These checks assume each call returns. They exclude mapping spans, arbitrary syntax and
 lengths, other metadata, other resource limits and Wasm.
@@ -1361,7 +1366,7 @@ For lexical boundaries, plain tokens, literals, operators, graphics, paths, colo
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 45,867 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 45,879 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
@@ -1548,6 +1553,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Reverse filter declarations | Same two-stage request | `decode-chain` / `conform.output` |
 | Ignore the ASCII85 output cap | `Decode("z", 0)` | `group-budget` |
 | Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
+| Accept reversed empty blocks | ReversePair, query 00 | `empty-pair-shape` |
+| Adapter ignores empty pair | EmptyPair, query 00 | `read-cmap` / `conform.output` |
 | Carry past the trailing surrogate | PastTrail, 11–13, query 10 | `trail-bound` |
 | Adapter ignores supplementary carry | TrailCarry, 11–13, query 10 | `read-cmap` / `conform.output` |
 | CMap model accepts two spaces in registration | BrokenResource, singleton 11, query 10 | `exact-wrapper` |

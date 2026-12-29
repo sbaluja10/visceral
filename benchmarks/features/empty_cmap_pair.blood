@@ -1,0 +1,36 @@
+namespace visceral.benchmarks
+
+priv fn pair_map() -> str {
+    "begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n0 beginbfrange\nendbfrange\n0 beginbfchar\nendbfchar\nendcmap\n"
+}
+
+pub fn bench_empty_cmap_pair(mut b: std.perf.Bencher) -> u64 {
+    let data = pair_map()
+    b.set_bytes_per_iter(data.len())
+    let total = 0u64
+    while b.step() {
+        let read = try visceral.tounicode.read(data[0u64.black_box()..data.len()],
+                                               allow_empty_cmap_blocks: true, allow_empty_cmap_pair: true)
+        let .Ok(map) = read else { assert false; return 0 }
+        assert map.end == 118 && visceral.tounicode.lookup(map, b"B") == .Unmapped
+        total = total.wrapping_add(map.end)
+    }
+    total
+}
+
+pub fn bench_empty_cmap_pair_page(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.program_gap_cases.file("BT /F 9 Tf <414243> Tj ET", false, .{ map: pair_map() })
+    let limits = visceral.page_text.Limits { allow_tounicode_gaps: true,
+        fonts: .{ allow_empty_cmap_blocks: true, allow_empty_cmap_pair: true } }
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [90, 949] && out.text.records.len() == 3
+        assert out.text.records[1].gap_source == .Some(.Type1Program) && out.text.records[2].outcome == .Unmapped
+        total = total.wrapping_add(out.text.scalars[1].to_u64())
+    }
+    total
+}

@@ -132,6 +132,7 @@ def main():
     summary["allow_linearized_row_start"] = runner.TAGGED_OPTIONS["row_start"]
     summary["wide_simple_codespace"] = runner.TAGGED_OPTIONS["wide"]
     summary["empty_cmap_blocks"] = runner.TAGGED_OPTIONS["empty_blocks"]
+    summary["empty_cmap_pair"] = runner.TAGGED_OPTIONS["empty_pair"]
     summary["bmp_identity_holes"] = runner.TAGGED_OPTIONS["identity_holes"]
     summary["legacy_cid_info"] = runner.TAGGED_OPTIONS["legacy_info"]
     summary["font_path_cmap_name"] = runner.TAGGED_OPTIONS["font_path"]

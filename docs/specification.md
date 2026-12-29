@@ -47,7 +47,7 @@
 | 8.2, 8.5, 8.6.8 [Paths](#path-instructions) | [Construction and painting](../tests/specification/path_tests.blood), [opt-in recovery](../tests/specification/marked_clip_tests.blood) | [Placement, device colours and both recovery settings](../tests/verification/path_model_tests.blood) | [State, spans, output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
-| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 40 forms](../tests/verification/tounicode_tests.blood) | [2,679 complete calls](../tests/verification/README.md#tounicode-refinement) |
+| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 44 forms](../tests/verification/tounicode_tests.blood) | [2,691 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.3.8, 7.4.4, 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood), [counted Flate separators](../tests/specification/flate_eol_tests.blood) | [Contexts, widths and Flate boundaries](../tests/verification/font_model_tests.blood) | [384 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
@@ -973,6 +973,30 @@ the two empty blocks surround `<0022> <05D3>` at [104, 117). With the option ena
 maps to U+05D3 and the reader consumes all 160 bytes. See the [extraction tests](../tests/specification/empty_cmap_tests.blood)
 and [page font option](page-fonts.md#bounds-and-errors).
 
+### Empty one-byte mapping pair
+
+Some pdfTeX Type 1 fonts declare the full one-byte codespace and then
+write only `0 beginbfrange endbfrange 0 beginbfchar endbfchar`. The original,
+redistributable case `tounicode-empty-pair` ends at byte 118. pypdf 6.21.4
+independently reports an empty mapping. ISO 32000-1 §§9.10.2–3 give no Unicode
+value for these codes. Accepting this spelling is a local compatibility policy.
+
+Enable both `allow_empty_cmap_blocks` and `allow_empty_cmap_pair` to return
+a map with no entries. Each byte from 00 to FF is `Unmapped`. Other widths
+are `OutsideCodespace`. Require the two literal zero counts in that order,
+the matching end tokens and then `endcmap`. The reader validates the complete
+wrapper first. Missing blocks, additional blocks with no mappings, a partial
+codespace or two-byte bounds still give `Missing`. A populated map follows the
+usual validation and lookup rules, including overlap checks.
+
+The [page provider](page-fonts.md#bounds-and-errors) excludes composite and
+Type 3 fonts. With the separate [gap option](page-text.md#tounicode-gaps),
+the [test](../tests/specification/empty_cmap_tests.blood) shows bytes 41 42 43
+in `BT /F 9 Tf <414243> Tj ET` at [11,19), EOF 25. Two explicit Type 1 slots
+supply Z and ε. Byte 43 stays unmapped. The full stream and optional program
+consume the ordinary shared budget. The [finite proof](../tests/verification/README.md#tounicode-refinement)
+covers recognition and lookup. Concrete page tests check provenance and budgets.
+
 ### Supplementary range carry
 
 ISO 32000-1 §9.10.3 leaves the result of incrementing the final destination
@@ -1262,7 +1286,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 127 streams, including twelve decoded ToUnicode CMaps. 124 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 128 streams, including thirteen decoded ToUnicode CMaps. 125 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
