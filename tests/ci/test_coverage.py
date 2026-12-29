@@ -120,6 +120,12 @@ class Coverage(unittest.TestCase):
             self.assertIn("profile changed", publish.report_md(standard, new))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, allow_standard_type1=1))
+            symbolic = dict(new, allow_standard_symbolic=True)
+            self.assertIn("bare Symbol and ZapfDingbats", publish.report_md(symbolic))
+            self.assertIn("profile changed", publish.report_md(symbolic, standard))
+            self.assertNotIn("ZapfDingbats", publish.report_md(standard))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, allow_standard_symbolic=1))
             gaps = dict(new, allow_tounicode_gaps=True)
             self.assertIn("explicit encoding for ToUnicode gaps", publish.report_md(gaps))
             self.assertIn("profile changed", publish.report_md(gaps, new))
@@ -139,6 +145,11 @@ class Coverage(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, wide_simple_codespace="false"))
             for option, label in (("bmp_identity_holes", "unmapped surrogate rows"),
+                                  ("allow_pstricks_bullet", "PSTricks Type 3 bullet"),
+                                  ("allow_glyph_sequences", "Adobe glyph sequences"),
+                                  ("allow_adobe_cid", "Adobe CID maps"),
+                                  ("font_path_cmap_name", "font path CMapName headers"),
+                                  ("large_cmap_dict", "CMap wrapper capacities through 256"),
                                   ("legacy_cid_info", "legacy CIDSystemInfo headers")):
                 enabled = dict(new, **{option: True})
                 self.assertIn(label, publish.report_md(enabled, new))

@@ -1,0 +1,22 @@
+namespace visceral.benchmarks
+
+pub fn bench_adobe_glyph_sequences(mut b: std.perf.Bencher) -> u64 {
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/f_f/f#5Fi/f_f_i#2Eliga/fi/f_unknown/f_f_l]>>"
+    let content = b"BT /F 9 Tf <414243444546> Tj ET"
+    let file = visceral.page_text_cases.metadata(fields, "null", content)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(content.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{
+            allow_glyph_sequences: true,
+        }) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [102u32, 102, 102, 105, 102, 102, 105, 0xfb01, 102, 102, 108]
+        assert out.codes == [65, 66, 67, 68, 69, 70] && out.text.records.len() == 6
+        assert out.text.records[4].outcome == .Unmapped && out.text.records[5].scalars == .{ start: 8, end: 11 }
+        assert out.text.records[5].piece.source == .{ start: 11, end: 25 }
+        total = total.wrapping_add(out.text.scalars[10].to_u64())
+    }
+    total
+}

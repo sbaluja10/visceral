@@ -36,11 +36,11 @@ must match its SHA-256. Missing, changed or oversized inputs fail the run.
 Changing the panel requires reviewing the new hashes and updating the
 membership test. Keep comparisons on identical inputs.
 
-The 27 separate controls use three existing synthetic PDFs, four original
+The 30 separate controls use three existing synthetic PDFs, four original
 redistributable greeting variants from the Visceral compressed-reader tests
 at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
 two in-memory variations of the Flate greeting, a malformed byte string and
-seventeen original, redistributable two-page cases generated in memory.
+twenty original, redistributable two-page cases generated in memory.
 The tagged candidate must recover `Hello, Blood!` with a counted CR.
 Both readers must reject a counted space as a Flate error. Every reader must return `A B` on page one and `second`
 on page two of the page-order control. The after-error control inserts an
@@ -57,6 +57,13 @@ The declared sequence wins over `/X`, WinAnsi supplies space and the explicit
 `/summationdisplay` override supplies the operator. Restricting the codespace
 to 00–41 must leave B outside. An unknown override must remain unmapped.
 Neither rejection may leak partial text or lose the blank second page.
+The mixed-font control requires `ℏA、•⏐` on the first page and `、` on the
+second. It switches between Type 1 assignments, a Microsoft RKSJ font
+and a Type 3 bullet, then reselects the first font.
+The wrapped-gap control combines a path name and a 256-entry CMap wrapper.
+The declared π takes precedence and WinAnsi supplies the space and B.
+The glyph-sequence control requires `ffi fl` and `flffi` on successive pages,
+preserving all five scalars on the second page.
 The bare Helvetica control maps the two quotes and fi to `A ’‘ﬁB` on the first page.
 The missing descriptor Type control uses a symbolic font with explicit
 Differences to map `A B` to `B A`. A wrong type, mismatched name or conflicting
@@ -96,15 +103,21 @@ cross-reference offsets and tagged extraction on every page. Tagged candidates
 also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
+[built-in Symbol and ZapfDingbats encodings](../../docs/page-text.md#standard-symbolic-type-1-fonts),
 [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
 [two legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
+[wrapper capacities through 256](../../docs/specification.md#cmap-wrapper-capacity),
+[font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
 [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
-[explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
+[explicit PDF or embedded Type 1 encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
+[Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
+[the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
+[Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)
 (LF, CRLF or CR) in page, Form and ToUnicode streams. These are explicit coverage settings.
 Reader defaults stay strict. Older bases use only the options they support.
-The report names both profiles. The candidate must support all nine options. The isolated worker has
+The report names both profiles. The candidate must support every listed option. The isolated worker has
 a five-second deadline per file and the existing corpus worker's 512 MiB
 Linux address-space limit. A failure on any page, missing map or unmapped
 code rejects the document. A rejected page never contributes partial text.

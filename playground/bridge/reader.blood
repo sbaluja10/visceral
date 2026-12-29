@@ -6,7 +6,7 @@ namespace visceral.playground
 @export("inspect_page")
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32,
                     wide_simple_codespace: u32, eol: u32, missing_descriptor_type: u32, standard_type1: u32,
-                    confirmed_winansi: u32, tounicode_gaps: u32) -> u32 {
+                    confirmed_winansi: u32, tounicode_gaps: u32, pstricks_bullet: u32, adobe_cid: u32, standard_symbolic: u32, glyph_sequences: u32) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
     let header = 6u64 + 6 * 64 + 1
@@ -37,8 +37,12 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
         properties: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 }, lookups: 1024, bytes: 131072 },
         invocations: 1024, xobjects: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 } },
         allow_standard_type1: standard_type1 == 1,
+        allow_standard_symbolic: standard_symbolic == 1,
         allow_tounicode_gaps: tounicode_gaps == 1,
+        allow_adobe_cid: adobe_cid == 1,
+        allow_glyph_sequences: glyph_sequences == 1,
         allow_confirmed_winansi: confirmed_winansi == 1,
+        allow_pstricks_bullet: pstricks_bullet == 1,
         allow_missing_descriptor_type: missing_descriptor_type == 1,
         fonts: .{ allow_wide_simple_codespace: wide_simple_codespace == 1,
             fonts: 64, load: .{ window: 8388608, nodes: 16384, hops: 32 },
@@ -133,6 +137,7 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
             .Mapped if record.gap_source == .Some(.WinAnsi) => 19,
             .Mapped if record.gap_source == .Some(.MacRoman) => 20,
             .Mapped if record.gap_source == .Some(.Differences) => 21,
+            .Mapped if record.gap_source == .Some(.Type1Program) => 27,
             .Mapped if out.fonts[record.piece.font - 1].info.repaired_codespace => 14,
             .Mapped => mapped_source(out.fonts[record.piece.font - 1], record.piece.item, out.codes),
             .MissingMap => 3, .OutsideCodespace => 4, .Unmapped => 5,
@@ -145,10 +150,16 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
 // span even after ReversedChars has changed the order of the records.
 priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.Item, codes: [u8]) -> u32 {
     match font.mapping {
-        .ToUnicode => if font.info.composite { 10 } else { 1 },
+        .ToUnicode => match font.encoding {
+            .Simple => 1, .IdentityH => 10, .IdentityV => 24, .RksjMs => 25, .RksjPv => 26, .Unsupported => 0,
+        },
+        .AdobeGB1 => 22,
+        .AdobeJapan1 => 23,
         .WinAnsi => 2,
         .MacRoman => 13,
         .Standard => 12,
+        .Symbol => 28,
+        .ZapfDingbats => 29,
         .Differences(base, mask) => {
             let .Code(span) = item else { return 0 }
             if mask.contains(codes[span.start]) { return if font.info.type3 { 17 } else { 11 } }

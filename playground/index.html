@@ -102,6 +102,10 @@
                 <option value="bmp">BMP identity · scalar rows</option>
                 <option value="inline">CIDSystemInfo · inline def</option>
                 <option value="bare">CIDSystemInfo · bare key</option>
+                <option value="capacityStrict">256 dict · strict</option>
+                <option value="capacity">256 dict · compatibility</option>
+                <option value="pathStrict">Font path · strict</option>
+                <option value="path">Font path · compatibility</option>
               </select>
             </label>
             <label>Hex code <input id="cmapCode" value="0022" maxlength="8" spellcheck="false"></label>
@@ -332,7 +336,7 @@
               <option value="lines">Allow LF or CRLF</option>
               <option value="all">Allow LF, CRLF or CR</option>
             </select>
-            <small>Only for a single Flate filter immediately before endstream in this file’s pages, forms and ToUnicode maps.</small>
+            <small>One Flate filter immediately before endstream in pages, forms and ToUnicode maps. Type 1 FontFile accepts LF or CRLF only.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowCompactObjectZero" autocomplete="off" disabled>
@@ -342,7 +346,7 @@
           <label class="inspectionOption">
             <input type="checkbox" id="allowWideSimpleCodespace" autocomplete="off" disabled>
             Allow a wide ToUnicode codespace
-            <small>Only for simple fonts with a single 0000–FFFF range and one-byte source codes. Applies to this file.</small>
+            <small>For simple fonts with one 0000–FFFF range and one-byte codes. Type 1, MMType1 and TrueType may also pad a final space or all sequential ranges with a leading zero. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowStandardType1" autocomplete="off" disabled>
@@ -350,9 +354,14 @@
             <small>Only for the twelve exact names without a descriptor or encoding. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
+            <input type="checkbox" id="allowStandardSymbolic" autocomplete="off" disabled>
+            Use built-in Symbol and ZapfDingbats encodings
+            <small>Only for these exact Type 1 names without a descriptor or encoding. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
             <input type="checkbox" id="allowMissingDescriptorType" autocomplete="off" disabled>
             Allow a missing font descriptor Type
-            <small>Requires a matching font name, valid flags and an explicit encoding. Applies to this file.</small>
+            <small>Requires a matching font name, valid flags and an explicit PDF encoding or a verified Type 1 FontFile. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowConfirmedWinAnsi" autocomplete="off" disabled>
@@ -362,7 +371,22 @@
           <label class="inspectionOption">
             <input type="checkbox" id="allowToUnicodeGaps" autocomplete="off" disabled>
             Use explicit encoding for ToUnicode gaps
-            <small>Only for unmapped codes inside a simple font’s declared range. Keeps every ToUnicode match. Applies to this file.</small>
+            <small>Use the PDF encoding or, if absent, explicit embedded Type 1 assignments. Only for unmapped codes inside the declared range. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowPstricksBullet" autocomplete="off" disabled>
+            Recognise the PSTricks Type 3 bullet
+            <small>Read the Bullet glyph as • when its encoding and metrics match PSTricks. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowAdobeCid" autocomplete="off" disabled>
+            Use Adobe GB1 and Japan1 maps
+            <small>Read Identity-H/V and Japanese 90ms/90pv-RKSJ-H. Use a declared collection only when ToUnicode is absent. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowGlyphSequences" autocomplete="off" disabled>
+            Expand Adobe glyph sequences
+            <small>Read names such as f_f_i as three letters in simple fonts without ToUnicode. Applies to this file.</small>
           </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>

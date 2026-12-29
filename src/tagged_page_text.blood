@@ -6,22 +6,10 @@ pub enum ReplacementError {
     WrongTag, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit, Disjoint,
 }
 
-/// Opt in to marked content and explicitly encoded Identity-H fonts.
+/// Opt in to marked content and explicitly encoded composite fonts.
 /// A failure leaves the original decoded page available, without partial text.
 pub fn extract_tagged(reader: visceral.reader.Reader, index: u64, limits: Limits) -> Page fails { visceral.reader.Error } {
     extract_page(reader, index, limits, true)?
-}
-
-// Font selection has already established /Type /Font and /Subtype /Type0.
-// Require the encoding on that exact dictionary, never infer it from a CMap.
-priv fn require_identity_h(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-                           limits: visceral.resolver.LoadLimits, at: u64) fails { Error } {
-    let .Some(i) = entry(tree, root, "Encoding") else { fail .Composite(at) }
-    if tree.nodes[i].value is .Reference { object, generation } {
-        let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
-        if name(target, 0, at)? == b"Identity-H" { return }
-    } else if name(tree, i, at)? == b"Identity-H" { return }
-    fail .Composite(at)
 }
 
 priv enum TextValue { Inline(Vec<u8>), Named(u64) }
@@ -222,17 +210,9 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
     }
 }
 
-priv fn mapped(run: visceral.runs.Runs, maps: Maps, first: u64, end: u64, cap: u64)
-        -> visceral.extraction.Text fails { Error } {
-    match try visceral.extraction.extract(run.bytes, run.pieces[first..end], maps, .{ pieces: end - first, scalars: cap }) {
-        .Err(e) => fail .Extraction(.{ at: first + e.at, reason: e.reason }),
-        .Ok(value) => move value,
-    }
-}
-
 // Runs and scopes are both in execution order. Map only the gaps so the
 // scalar budget counts emitted text, never replaced glyphs.
-priv fn substitute(run: visceral.runs.Runs, maps: Maps, marks: Membership, cap: u64, mut replacements: Vec<Replacement>)
+priv fn substitute(reader: visceral.reader.Reader, run: visceral.runs.Runs, mut maps: Maps, marks: Membership, cap: u64, mut replacements: Vec<Replacement>)
         -> visceral.extraction.Text fails { Error } {
     let scopes = marks.scopes.view_of()
     let text = visceral.extraction.Text { scalars: [], records: [] }
@@ -244,7 +224,7 @@ priv fn substitute(run: visceral.runs.Runs, maps: Maps, marks: Membership, cap: 
         }
         if i > first {
             let base = text.scalars.len()
-            let gap = mapped(run, maps, first, i, cap - base)?
+            let gap = mapped(reader, run, mut maps, first, i, cap - base)?
             for u in gap.scalars { text.scalars.push(u) }
             for record in move gap.records {
                 record.scalars = .{ start: base + record.scalars.start, end: base + record.scalars.end }

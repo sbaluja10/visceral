@@ -1,0 +1,12 @@
+namespace visceral.page_text_cases
+
+// Original redistributable two-page cases. Object 6 is a nonempty
+// FontFile2 stream stub. Only its framing is relevant to text extraction.
+pub fn cid(encoding: str, ordering: str, source: [u8], supplement: str = "5",
+           registry: str = "(Adobe)", program: str = "/FontFile2 6 0 R") -> Vec<u8> {
+    let info = "<</Registry$registry/Ordering($ordering)/Supplement $supplement>>"
+    let descriptor = "<</Type/FontDescriptor/FontName/Example/Flags 4$program>>"
+    let child = "<</Type/Font/Subtype/CIDFontType2/BaseFont/Example/CIDSystemInfo$info/FontDescriptor$descriptor>>"
+    let fonts = "/F<</Type/Font/Subtype/Type0/BaseFont/Example/Encoding/$encoding/DescendantFonts[$child]>>"
+    build(fonts, source, b"font")
+}

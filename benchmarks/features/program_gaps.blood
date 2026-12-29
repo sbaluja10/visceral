@@ -1,0 +1,30 @@
+namespace visceral.benchmarks
+
+// One hit, two identical misses sharing a custom Type1C encoding and
+// an outside code. The other workload never needs the program.
+priv fn program_page(mut b: std.perf.Bencher, gaps: bool) -> u64 {
+    let content = if gaps { "BT /F 9 Tf <41424243> Tj ET" } else { "BT /F 9 Tf <41414141> Tj ET" }
+    let expected: Vec<u32> = if gaps { [102, 105, 949, 949] } else { [102, 105, 102, 105, 102, 105, 102, 105] }
+    let file = visceral.program_gap_cases.file(content, true)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(content.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{
+            allow_tounicode_gaps: true,
+        }) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == expected && out.text.records.len() == 4
+        assert out.text.records[0].gap_source.is_none()
+        if gaps {
+            assert out.text.records[1].gap_source == .Some(.Type1Program)
+            assert out.text.records[2].gap_source == .Some(.Type1Program)
+            assert out.text.records[3].outcome == .OutsideCodespace
+        } else { assert out.text.records[3].gap_source.is_none() }
+        total = total.wrapping_add(out.text.scalars[2].to_u64())
+    }
+    total
+}
+
+pub fn bench_embedded_program_gap(mut b: std.perf.Bencher) -> u64 { program_page(mut b, true) }
+pub fn bench_embedded_program_hits(mut b: std.perf.Bencher) -> u64 { program_page(mut b, false) }

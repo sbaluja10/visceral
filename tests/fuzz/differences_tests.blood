@@ -1,5 +1,37 @@
 namespace visceral.differences_tests
 
+test "Adobe glyph sequences generated names and budgets" (seed: u64, mut t: std.Tape) {
+    let code = t.pick(256)
+    let allow = t.pick(2) == 0
+    let cap = t.pick(4)
+    let choice = t.pick(10)
+    let name = match choice {
+        0 => "f_f", 1 => "f#5Fi", 2 => "f_f_l", 3 => "T_h", 4 => "longs_t",
+        5 => "f__i", 6 => "f_f_i_unknown", 7 => "_i", 8 => "f_i_", _ => "f_apple",
+    }
+    let suffix = match t.pick(3) { 0 => "", 1 => ".liga", _ => "#2Ealt.2_i" }
+    let array = "[$code/$name$suffix]"
+    let value = if t.pick(2) == 0 { array } else { " 6 0 R" }
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences$value>>"
+    let content = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, array, content), .{})?
+    let limits = visceral.page_text.Limits { allow_glyph_sequences: allow, scalars: cap }
+    let page = if t.pick(2) == 0 { visceral.page_text.extract_tagged(reader, 0, limits)? }
+               else { visceral.page_text.extract(reader, 0, limits)? }
+    let expected: Vec<u32> = if !allow { [] } else { match choice {
+        0 => [102, 102], 1 => [102, 105], 2 => [102, 102, 108], 3 => [84, 104], 4 => [0x17f, 116], _ => [],
+    } }
+    if expected.len() > cap {
+        assert page.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit && e.at == 0
+        return
+    }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8()] && out.text.scalars == expected && out.text.records.len() == 1
+    let r = out.text.records[0]
+    assert r.piece.source == .{ start: 9, end: 15 } && r.scalars == .{ start: 0, end: expected.len() }
+    assert r.outcome == (if expected.is_empty() { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+}
+
 // Vary run ordering, overlap, the top of the code space and unknown
 // names independently. Observe both assigned slots through the page API.
 test "Type 1 generated Differences runs" (seed: u64, mut t: std.Tape) {
@@ -56,6 +88,33 @@ test "Type 3 generated explicit and numeric slots" (seed: u64, mut t: std.Tape) 
     else { assert out.text.records[0].outcome == .Mapped && out.text.scalars == [66u32] }
 }
 
+test "Type 3 generated PSTricks encoding and glyph metrics" (seed: u64, mut t: std.Tape) {
+    let legacy = t.pick(2) == 0
+    let allow = t.pick(2) == 0
+    let variation = t.pick(9)
+    let width = if legacy { "1000" } else { "0" }
+    let edge = if legacy { 550u64 } else { 1000 }
+    let name = match variation { 0 => "a98", 1 => "Bullet.alt", 2 => "Bull#65t", _ => "Bullet" }
+    let right = if variation == 3 { edge + 1 + t.pick(500) } else { edge }
+    let advance = if variation == 4 { "1" } else { width }
+    let operator = if variation == 5 { "d0" } else { "d1" }
+    let proc = if variation == 6 { "/Bullet 6 1 R" } else { "/Bullet 6 0 R" }
+    let metrics = "% generated\n$advance 0 -$edge -$edge $right $edge $operator"
+    let file = visceral.page_text_cases.pstricks(b"BT/F 9 Tf(bb)Tj ET", .{ changes: "98/$name", width, metrics, proc })
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.page_text.Limits { allow_pstricks_bullet: allow }
+    let page = if t.pick(2) == 0 { visceral.page_text.extract(reader, 0, limits)? }
+               else { visceral.page_text.extract_tagged(reader, 0, limits)? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    let mapped = allow && (variation == 2 || variation >= 7)
+    let expected: Vec<u32> = if mapped { [0x2022, 0x2022] } else { [] }
+    assert out.codes == [98, 98] && out.text.scalars == expected && out.text.records.len() == 2
+    for r in out.text.records {
+        assert r.piece.source == .{ start: 9, end: 13 }
+        assert r.outcome == (if mapped { visceral.extraction.Outcome.Mapped } else { .Unmapped })
+    }
+}
+
 test "Type 1 generated CMEX overrides shadow the base even on a miss" (seed: u64, mut t: std.Tape) {
     let slot = 65 + t.pick(26)
     let choice = t.pick(6)
@@ -76,6 +135,31 @@ test "Type 1 generated CMEX overrides shadow the base even on a miss" (seed: u64
     assert mask.contains(slot.to_u8()) && out.codes == [slot.to_u8()]
     if choice < 3 {
         assert out.text.scalars == [0x22c3u32] && out.text.records[0].outcome == .Mapped
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}
+
+test "Type 1 generated TeX symbol overrides shadow the base even on a miss" (seed: u64, mut t: std.Tape) {
+    let slot = 65 + t.pick(26)
+    let choice = t.pick(6)
+    let name = match choice {
+        0 => "planckover2pi1", 1 => "planckover2pi", 2 => "planckover2pi#31",
+        3 => "Planckover2pi1", 4 => "planckover2pi1X", _ => "planckover2pi1_A",
+    }
+    let suffix = match t.pick(3) { 0 => "", 1 => ".alt", _ => "#2Ealt.2" }
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[$slot/$name$suffix]>>"
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
+    bytes.push(slot.to_u8())
+    bytes.push_bytes(b")Tj ET")
+    let file = visceral.page_text_cases.metadata(fields, "null", bytes)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    let .Differences(.WinAnsi, mask) = out.fonts[0].mapping else { assert false; return }
+    assert mask.contains(slot.to_u8()) && out.codes == [slot.to_u8()]
+    if choice < 3 {
+        assert out.text.scalars == [0x210fu32] && out.text.records[0].outcome == .Mapped
     } else {
         assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
     }
@@ -102,6 +186,28 @@ test "Type 1 component overrides require exact names and the right subtype" (see
     assert out.codes == [code.to_u8()] && out.text.records.len() == 1
     if type1 && choice < 2 {
         assert out.text.scalars == [0x23acu32] && out.text.records[0].outcome == .Mapped
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}
+
+test "Type 1 generated vertical extension pairs" (seed: u64, mut t: std.Tape) {
+    let slot = match t.pick(4) { 0 => 12u64, 1 => 175, _ => t.pick(256) }
+    let choice = t.pick(5)
+    let name = match choice {
+        0 => "vextendsingle", 1 => "vextend#73ingle", 2 => "vextendSingle",
+        3 => "vextendsingle.alt", _ => "vextenddouble",
+    }
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[$slot/$name]>>"
+    let bytes = "BT/F 9 Tf(\\${slot / 64}${(slot / 8) % 8}${slot % 8})Tj ET"
+    let file = visceral.page_text_cases.metadata(fields, "null", bytes)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = if t.pick(2) == 0 { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [slot.to_u8()] && out.text.records.len() == 1
+    if (slot == 12 || slot == 175) && choice < 2 {
+        assert out.text.scalars == [0x23d0u32] && out.text.records[0].outcome == .Mapped
     } else {
         assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
     }

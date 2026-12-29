@@ -1,0 +1,176 @@
+namespace visceral.pfa_tests
+
+// ISO 32000-1 §§7.3.10, 9.6.6.2, 9.8.1, 9.9, 9.10.2 and Annex D.2.
+priv fn extract(file: Vec<u8>, limits: visceral.page_text.Limits = .{}, tagged: bool = true)
+        -> visceral.page_text.Output fails { visceral.reader.Error, visceral.page_text.Error } {
+    let reader = visceral.reader.open(file.clone(), .{})?
+    let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+               else { visceral.page_text.extract(reader, 0, limits)? }
+    let out = match move page.extraction { .Ok(value) => move value, .Err(e) => fail e }
+    move out
+}
+
+test "PFA recovery counted separator needs the selected Flate policy" {
+    let file = visceral.type1_cases.counted(b"BT /F 9 Tf (!) Tj ET")
+    let enabled = visceral.page_text.Limits { decode: .{ flate_eol: .CountedEol } }
+    for tagged in [false, true] {
+        assert extract(file, .{}, tagged)?.fonts[0].mapping == .Missing
+        let out = extract(file, enabled, tagged)?
+        std.test.assert_eq("verified zlib member plus LF", out.text.scalars, [90u32])
+        assert out.codes == [33] && out.fonts[0].mapping == .Type1Program
+        assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+    }
+}
+
+test "PFA recovery resolves three bounded lengths under the descriptor policy" {
+    let file = visceral.type1_cases.indirect("BT /F 9 Tf (!) Tj ET")
+    for tagged in [false, true] {
+        assert extract(file, .{}, tagged)?.fonts[0].mapping == .Missing
+        let out = extract(file, .{ allow_missing_descriptor_type: true }, tagged)?
+        std.test.assert_eq("indirect segment lengths", out.text.scalars, [90u32])
+        assert out.codes == [33] && out.fonts[0].mapping == .Type1Program
+        assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+    }
+}
+
+test "PFA recovery selects only the declared StandardEncoding" {
+    let clear = visceral.type1_cases.standard()
+    let file = visceral.type1_cases.file(clear, b"BT /F 9 Tf <2760AE80> Tj ET")
+    for tagged in [false, true] {
+        let out = extract(file, .{}, tagged)?
+        std.test.assert_eq("declared standard vector", out.text.scalars, [0x2019u32, 0x2018, 0xfb01])
+        assert out.codes == [39, 96, 174, 128] && out.fonts[0].mapping == .Type1Program
+        assert out.text.records.len() == 4 && out.text.records[3].outcome == .Unmapped
+        for record in out.text.records { assert record.piece.source == .{ start: 11, end: 21 } }
+    }
+}
+
+test "PFA recovery checks four XUID operands and a six number matrix" {
+    let original = visceral.type1_cases.header()
+    let meta = "/FontMatrix [0.001 0 0 .001 0 0] def\n/XUID [1021 815 1457696305 14564588] def\n"
+    let clear = original.replace("/Encoding", "${meta}/Encoding")
+    std.test.assert_eq("metadata does not replace a slot", extract(visceral.type1_cases.file(clear))?.text.scalars, [90u32, 0x3b5])
+}
+
+test "PFA recovery bbding checks the named face and byte" {
+    let slots = "dup 12 /enc-12 put\ndup 29 /enc-29 put\ndup 33 /enc-33 put\n"
+    let file = visceral.type1_cases.symbols(b"BT /F 9 Tf <0C1D21> Tj ET", slots, true)
+    for tagged in [false, true] {
+        let reader = visceral.reader.open(file.clone(), .{})?
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("bbding envelope, nib and check", out.text.scalars, [0x2709u32, 0x2711, 0x2713])
+        assert page.decoded.sources[0].end == 25 && out.codes == [12, 29, 33]
+        assert out.fonts[0].mapping == .Type1Program && out.text.records.len() == 3
+        for record in out.text.records { assert record.piece.source == .{ start: 11, end: 19 } }
+    }
+}
+
+test "PFA recovery MarVoSym checks the named face and byte" {
+    let slots = "dup 84 /Telefon put\ndup 98 /WritingHand put\ndup 106 /Radioactivity put\n"
+    let file = visceral.type1_cases.symbols(b"BT /F 9 Tf (Tbj) Tj ET", slots, false)
+    for tagged in [false, true] {
+        let out = extract(file, .{}, tagged)?
+        std.test.assert_eq("MarVoSym telephone, hand and radioactivity", out.text.scalars, [0x260eu32, 0x270d, 0x2622])
+        assert out.codes == [84, 98, 106] && out.fonts[0].mapping == .Type1Program
+        for record in out.text.records { assert record.piece.source == .{ start: 11, end: 16 } }
+    }
+}
+
+test "PFA boundaries reject extra declarations, expressions and damaged metadata" {
+    let standard = visceral.type1_cases.standard()
+    let array = visceral.type1_cases.header()
+    let marker = "/Encoding StandardEncoding def"
+    let xuid = "/XUID [0 1 2 2147483647] def"
+    let good = array.replace("currentdict", "$xuid\ncurrentdict")
+    assert extract(visceral.type1_cases.file(good))?.text.scalars == [90u32, 0x3b5]
+    for invalid in ["0 1 2", "0 1 2 3 4", "0 01 2 3", "0 1 2 2147483648", "0 1 2 3.0",
+                    "0 1 2 -3", "0 1 2 3 add", "0 1 2 3] def\ndup 65 /B put\n["] {
+        let clear = good.replace("0 1 2 2147483647", invalid)
+        assert extract(visceral.type1_cases.file(clear))?.fonts[0].mapping == .Missing
+    }
+    for invalid in [standard.replace(marker, "$marker\n$marker"), standard.replace(marker, "% $marker"),
+                    standard.replace(marker, "$marker pop"), standard.replace(marker, "/Encoding /StandardEncoding def"),
+                    standard.replace(marker, "/Encoding StandardEncoding 256 array copy def"),
+                    standard.replace(marker, "/FontInfo 5 dict dup begin\n$marker\nend readonly def"),
+                    array.replace("/Encoding", "$marker\n/Encoding"), array.replace("currentdict", "$marker\ncurrentdict"),
+                    good.replace(xuid, "$xuid\n$xuid"), good.replace(xuid, "/FontMatrix [1 0 0 dup 0 0] def"),
+                    good.replace(xuid, "/FontMatrix [1 0 0 1 0] def"), good.replace(xuid, "/FontBBox [0 1 2 3] def")] {
+        let out = extract(visceral.type1_cases.file(invalid))?
+        assert out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+        assert out.codes == [65, 66] && out.text.records.len() == 2
+    }
+    let override = visceral.type1_cases.file(standard, b"BT /F 9 Tf (AB) Tj ET", "/Encoding<</Differences[65/Z]>>")
+    let out = extract(override)?
+    assert out.text.scalars == [90u32] && out.text.records[1].outcome == .MissingMap
+}
+
+test "PFA boundaries require a complete stream and valid indirect integers" {
+    let source = "BT /F 9 Tf (!) Tj ET"
+    let limits = visceral.page_text.Limits { allow_missing_descriptor_type: true }
+    let typed = visceral.type1_cases.indirect(source, .{ kind: "/Type/FontDescriptor" })
+    assert extract(typed)?.text.scalars == [90u32]
+    for bad in ["3", "5", "-1", "4.0", "(4)", "null", "7 0 R", "7 1 R", "6 0 R", "5 0 R", "99 0 R"] {
+        assert extract(visceral.type1_cases.indirect(source, .{ second: bad.clone() }), limits)?.fonts[0].mapping == .Missing
+    }
+    for file in [visceral.type1_cases.indirect(source, .{ kind: "/Type/Font" }),
+                 visceral.type1_cases.indirect(source, .{ third: "1" }),
+                 visceral.type1_cases.indirect(source, .{ flags: 36 }),
+                 visceral.type1_cases.indirect(source, .{ flags: 132 })] {
+        assert extract(file, limits)?.fonts[0].mapping == .Missing
+    }
+    limits.decode.flate_eol = .CountedLfOrCrLf
+    for tail in ["\n", "\r\n"] {
+        let file = visceral.type1_cases.counted(source, tail)
+        assert extract(file, limits)?.text.scalars == [90u32]
+        assert extract(visceral.type1_cases.counted(source, tail, "\n"), limits)?.fonts[0].mapping == .Missing
+    }
+    for tail in ["\r", " ", "\n\n", "\r\n\n", "\n!", "\x00"] {
+        assert extract(visceral.type1_cases.counted(source, tail), limits)?.fonts[0].mapping == .Missing
+    }
+    let file = visceral.type1_cases.counted(source)
+    limits.fonts.total_decoded = visceral.type1_cases.header("dup 33 /Z put\ndup 34 /unknown put\n").len() + 3
+    assert extract(file, limits)?.fonts[0].mapping == .Missing
+    limits.fonts.total_decoded = limits.fonts.total_decoded + 1
+    assert extract(file, limits)?.text.scalars == [90u32]
+}
+
+test "PFA boundaries preserve disputed, mismatched and absent symbol slots" {
+    for bb in [false, true] {
+        let slots = if bb { "dup 33 /enc-33 put\ndup 34 /enc-33 put\ndup 17 /enc-17 put\n" }
+                    else { "dup 84 /Telefon put\ndup 85 /Telefon put\ndup 66 /Letter put\n" }
+        let source = if bb { "BT /F 9 Tf <21221180> Tj ET" } else { "BT /F 9 Tf <54554280> Tj ET" }
+        let out = extract(visceral.type1_cases.symbols(source, slots, bb))?
+        assert out.text.records.len() == 4 && out.codes.len() == 4 && out.text.scalars.len() == 1
+        assert out.text.records[0].outcome == .Mapped && out.text.records[1].outcome == .Unmapped
+        assert out.text.records[2].outcome == .Unmapped && out.text.records[3].outcome == .MissingMap
+        for file in [visceral.type1_cases.symbols(source, slots, bb, 32),
+                     visceral.type1_cases.symbols(source, slots, bb, 4, "Other"),
+                     visceral.type1_cases.symbols(source, slots, bb, 4, "", "ABCDeF")] {
+            let other = extract(file)?
+            assert other.text.scalars.is_empty() && other.text.records.len() == 4
+            assert other.text.records[0].outcome == .Unmapped && other.text.records[3].outcome == .MissingMap
+        }
+    }
+    let symbols = "dup 84 /T put\ndup 98 /WritingHand.alt put\n"
+    let unknown = extract(visceral.type1_cases.symbols(b"BT /F 9 Tf (Tb) Tj ET", symbols, false))?
+    assert unknown.text.scalars.is_empty() && unknown.text.records.len() == 2
+    let pdf = visceral.type1_cases.symbols(b"BT /F 9 Tf (!) Tj ET", "dup 33 /enc-33 put\n", true, 4,
+        "", "ABCDEF", "/Encoding<</Differences[33/B]>>")
+    assert extract(pdf)?.text.scalars == [66]
+}
+
+test "font review ambiguous symbol T stays unmapped across flags and gaps" {
+    for flags in [6u64, 32, 4] {
+        for gap in [false, true] {
+            for bb in [false, true] {
+                let file = visceral.type1_cases.symbols(b"BT /F 9 Tf (T) Tj ET", "dup 84 /T put\n",
+                                                       bb, flags, "", "ABCDEF", "", gap)
+                let out = extract(file, .{ allow_tounicode_gaps: true })?
+                std.test.assert_eq("flags $flags gap $gap bbding $bb scalars ${out.text.scalars}", out.text.scalars.len(), 0)
+                assert out.text.records[0].outcome == .Unmapped && out.text.records[0].gap_source.is_none()
+            }
+        }
+    }
+}

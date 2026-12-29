@@ -7,7 +7,7 @@ limits. It decodes the selected page once, in stream order, and reads its entire
 dash patterns and colour instructions without painting. Named colour spaces receive
 [operand checks](specification.md#colour-spaces) without resolving their definitions.
 For [marked content](specification.md#marked-content)
-and Identity-H, use [`extract_tagged`](#tagged-page-text) with the same arguments.
+and composite fonts, use [`extract_tagged`](#tagged-page-text) with the same arguments.
 
 ```blood
 let reader = visceral.reader.open(move file, .{})?
@@ -147,8 +147,9 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    requires one full two-byte declaration and one-byte sources or one of two supported zero-padding patterns.
    The separate [gap option](#tounicode-gaps) applies only to an in-range miss.
 2. Without a map or an encoding, the reader checks for an
-   [embedded Type 1 program](#embedded-type-1-programs). If that fails and the
-   [standard font option](#standard-latin-type-1-fonts) does not apply, the code yields `MissingMap`. The simple
+   [embedded Type 1 program](#embedded-type-1-programs). Without a program or an applicable
+   [Latin](#standard-latin-type-1-fonts) or [symbolic](#standard-symbolic-type-1-fonts)
+   standard font option, the code yields `MissingMap`. The simple
    [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
    with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
    A nonsymbolic Type 1 font also supports [MacRoman](#type-1-macroman).
@@ -160,7 +161,7 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    and direct integer `Flags` in the unsigned 32-bit range. A Latin base
    requires Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
    only exact Latin standard Type 1 names qualify (§9.6.2.2). Symbol and
-   ZapfDingbats never qualify. By default a standard font name alone supplies no encoding.
+   ZapfDingbats never qualify for a Latin base. By default a standard font name alone supplies no encoding.
 
 The encoding and descriptor may be indirect. A direct null or a reference
 resolving to a null object counts as absent (§7.3.9). When an explicit
@@ -170,7 +171,7 @@ remain errors. Unavailable optional program data leaves the map missing.
 ## ToUnicode gaps
 
 Set `visceral.page_text.Limits.allow_tounicode_gaps` to `true` for either page
-reader to try an explicit PDF encoding after `Unmapped`. This interprets
+reader to try explicit encoding evidence after `Unmapped`. This interprets
 §9.10.2's priority order per character code. Every declared match keeps its
 entire sequence. The option cannot repair a map, widen a range or change
 `OutsideCodespace`. The independent codespace option can establish a
@@ -183,12 +184,27 @@ An untouched slot needs an explicit supported base. An unknown override
 shadows that base. The [exact glyph assignments](#type-1-differences)
 include Adobe production names and independently documented TeX and CMEX
 names. This local compatibility policy extends beyond the Latin and Symbol
-name sets in §9.10.2. Suffixed names are ineligible on this path.
-No implicit StandardEncoding or font program supplies a gap. Invalid or
-unavailable secondary evidence leaves the original miss intact.
+name sets in §9.10.2. Suffixed names and [glyph sequences](#adobe-glyph-sequences) are ineligible on this path.
+
+The reader can use [embedded program assignments](#embedded-type-1-programs)
+only when the font has a direct `/Subtype /Type1` and its PDF `Encoding`
+is absent or null. This opt-in policy draws on §§9.6.6.2 and 9.9. It accepts
+explicit Type 1 array slots and custom Type1C encoding slots with exact
+glyph names. No implicit StandardEncoding applies. A malformed encoding,
+an unsupported base or a Differences dictionary blocks this program path,
+including untouched slots. Invalid or unavailable evidence preserves
+the original miss.
+
+After all mandatory font selections, the first uncovered in-range miss
+reopens the same font dictionary under the original object limits. The
+reader checks its terminal owner and source offset and charges the existing
+shared font byte budget. It caches success or failure once per resolved
+font. Hits, outside codes and ActualText-covered bytes never trigger a read.
+See the [two-program example](specification.md#embedded-program-gaps).
 
 The font keeps `Mapping.ToUnicode`. A recovered code has outcome `Mapped`
-and `record.gap_source` identifies `WinAnsi`, `MacRoman` or `Differences`.
+and `record.gap_source` identifies `WinAnsi`, `MacRoman`, `Differences` or
+`Type1Program` (including Type1C).
 Other records keep `None`. The code and source spans, scalar limit,
 ActualText coverage and reversal rules apply as usual.
 See the [mixed-source example](specification.md#simple-font-tounicode-gaps).
@@ -207,6 +223,38 @@ an explicit encoding and embedded program evidence retain priority.
 The reader reports `Mapping.Standard`. Bytes 27, 60 and AE in hexadecimal
 map to U+2019, U+2018 and U+FB01. An undefined slot such as 80 remains
 `Unmapped` with its source range and fails whole-document coverage.
+
+## Standard symbolic Type 1 fonts
+
+Set `visceral.page_text.Limits.allow_standard_symbolic` to `true` to enable
+the two symbolic faces of §9.6.2.2 separately from `allow_standard_type1`.
+Both readers require a direct `/Type1` subtype and an exact decoded
+`/BaseFont` name, either `/Symbol` or `/ZapfDingbats`. A subset or alias
+does not qualify. As for Latin faces, `FontDescriptor` and `Encoding` must
+be absent or null, including resolved nulls. Unresolved references cannot
+establish absence. A declared ToUnicode map retains priority, including
+its gaps and codespace failures. Explicit encodings, Differences and
+embedded programs retain their existing rules.
+
+ISO 32000-1 Table 111 and §§9.6.6.1–2 identify the built-in encoding.
+The Unicode conversion is a local extension of §9.10.2's name lookup
+to these exact standard faces. Each input byte retains its record and
+source span. A missing slot produces `Unmapped`, contributes no scalar
+and prevents whole-document completion. A mapped slot costs one scalar.
+
+- `Mapping.Symbol` uses [D.5](../src/symbol.blood) and the Adobe Glyph
+  List. Of 189 names, 160 map directly and 19 have documented
+  [delimiter component values](specification.md#cmex-delimiter-components).
+  Ten remaining private-use names stay unmapped at hex 60, BD–BE,
+  D2–D4, E2–E4 and F4. For example `mu` maps to U+00B5 and `fraction`
+  to U+2044.
+- `Mapping.ZapfDingbats` uses all 188 [D.6 slots](../src/dingbats.blood)
+  including space, with FontTools' ZapfDingbats name mapping. The separate
+  [embedded program](#dingbats) path still requires each name to match
+  its assigned position.
+
+See the [two-font example](specification.md#standard-symbolic-type-1-fonts)
+and the [check against the published tables](../tests/specification/symbolic.py).
 
 ## Indirect font names
 
@@ -235,17 +283,22 @@ page readers reject an untyped descriptor used for encoding fallback.
 Set `visceral.page_text.Limits.allow_missing_descriptor_type` to `true` to accept
 this nonconformant input. A direct null counts as absent under §7.3.9.
 This option applies only to the direct or indirect `FontDescriptor` dictionary
-of a selected font with a declared encoding. A present type must still be
+of a selected font with a declared PDF encoding or a verified Type 1
+`FontFile` declaration. A present type must still be
 the direct name `FontDescriptor`. The decoded `FontName` must equal the
 nonempty `BaseFont`. When the type is absent, `Flags` must be a direct unsigned
 32-bit integer with exactly one of Symbolic and Nonsymbolic and no reserved
 bits set (§9.8.2 Table 123). This check concerns extraction metadata only.
 It does not validate font metrics.
 
+Deferred FontFile recovery for a ToUnicode gap still requires an explicit
+`/Type /FontDescriptor`, even when this option is enabled.
+
 A recovered descriptor supplies no implicit StandardEncoding. Explicit
 Differences still apply, and unassigned codes without a supported explicit
 base produce `MissingMap`. The option leaves ToUnicode precedence, WinAnsi
-eligibility and embedded Type 1 program checks unchanged.
+eligibility and Type1C checks unchanged. A `FontFile` must still meet all
+[program checks](#embedded-type-1-programs), including name agreement.
 
 The original redistributable [example](../tests/specification/page_text_tests.blood)
 declares `/Differences[65/B/fi]` and links Helvetica to
@@ -261,15 +314,21 @@ dictionary and resolves the same two glyphs.
 ISO 32000-1 §§9.6.6.2 and 9.9 allow a Type 1 font to define its own code
 assignments. Recovering Unicode from these glyph names is a local extraction
 policy beyond the standard conversion conditions in §9.10.2. Both page
-readers use the program when
-`ToUnicode` and `Encoding` are absent or null. A Differences array can also
-use [Type1C evidence](#type1c) for untouched slots.
+readers use the program when `ToUnicode` and `Encoding` are absent or null.
+With a declared map and no PDF encoding, the [gap option](#tounicode-gaps)
+can use an explicit slot for an in-range miss. Without a map, a Differences
+array can also use [Type1C evidence](#type1c) for untouched slots.
 
 The PDF font and its direct or indirect descriptor must agree on the name.
 Exactly one of Symbolic and Nonsymbolic must be set. A descriptor may declare only one
-program. For an indirect `FontFile`, direct integer `Length1`, `Length2` and `Length3`
-must account for the complete decoded stream. The second segment needs at
+program. For an indirect `FontFile`, integer `Length1`, `Length2` and `Length3`
+must account for the complete decoded stream. Each may be a direct integer or
+a reference resolved under the existing loader limits (§7.3.10, Table 127).
+An unresolved reference, cycle, non-integer or negative value invalidates the map. The second segment needs at
 least four bytes. Only the first segment is inspected, up to 16 KiB.
+Both non-strict [Flate modes](file-reader.md#counted-flate-line-endings)
+allow a single counted LF or CRLF next to `endstream` on a verified zlib
+member. A bare CR still fails. Type1C always requires exact framing.
 The existing encoded, filter and cumulative decoded font budgets apply.
 A decoded program consumes its actual length even if its layout proves
 unsupported. Each intermediate stage is also capped at the remaining output
@@ -286,15 +345,25 @@ The slot array still requires exact lines.
 The outer dictionary uses `dict begin` with size 9–13 or 20, or the literal
 `13 dict dup begin`. One or two spaces can separate the font name from
 `def`. The reader accepts WMode 0 and StrokeWidth 0 or 1. FontInfo declares
-5–16 entries. Supported fields include numeric `em`, `ascent` and `descent`,
+5–16 entries. Supported fields include numeric `em`, `ascent`, `descent`,
+`CapHeight`, `XHeight`, `Ascender` and `Descender`,
 literal FSType 0 or 8, strings under `version` or `Version` and booleans
 under `isFixedPitch` or `IsFixedPitch`.
-A readonly FontMatrix has six literal numbers in brackets. A readonly
-FontBBox has four in matching brackets or braces. These fields cannot
-assign slots. Operators inside a numeric array invalidate the program.
-It requires a 256-slot array initialized to `.notdef`, one or more distinct
-`dup CODE /NAME put` lines, and the exact closing sequence through
-`currentfile eexec`. It never runs PostScript or interprets encrypted bytes.
+A FontMatrix has six literal numbers in brackets, with optional `readonly`
+before `def`. A readonly FontBBox has four numbers in matching brackets
+or braces. The supported `/XUID [a b c d] def` form occurs at most once
+and uses four canonical decimal integers from 0 to 2147483647. This local
+subset excludes operators, signs and leading zeroes in XUID fields.
+
+Exactly one outer declaration supplies the encoding. A 256-slot array
+initialized to `.notdef` requires one or more distinct `dup CODE /NAME put`
+lines. Alternatively, the exact line `/Encoding StandardEncoding def` selects
+the Annex D.2 standard vector. Undefined positions yield `Unmapped`.
+This is evidence from the font program. It gives no special meaning to a PDF
+encoding named `StandardEncoding` (§9.6.6.1) and does not enable the
+[standard font option](#standard-latin-type-1-fonts). Both forms require
+the exact closing sequence through `currentfile eexec`. The reader never
+runs PostScript or interprets encrypted bytes.
 Dynamic definitions, alternate layouts and invalid streams leave
 the map missing. The [same glyph lookup](#type-1-differences) applies after
 program validation. An unsupported glyph name yields `Unmapped`. A slot with
@@ -303,7 +372,7 @@ string spans are preserved. The inspector labels mapped records **Type 1 program
 
 ### Dingbats
 
-A symbolic Type 1 program can use the numeric glyph names in ISO 32000-1
+A clear-text symbolic Type 1 program can use the numeric glyph names in ISO 32000-1
 Annex D.6. The [lookup](../src/dingbats.blood) requires flags 4, a six-capital
 subset prefix followed by `+Dingbats`, the AdobeFont 1.0 header for Dingbats
 001.005 and one FontInfo dictionary with the exact family, full name
@@ -315,6 +384,30 @@ in ZapfDingbats mode. The ordinary glyph list supplies space.
 In `BT /F 9 Tf <212B49D5> Tj ET` the hex string at [11, 21) yields
 U+2701, U+261E, U+2729 and U+2192 for a1, a12, a36 and a161. EOF is 27.
 An explicit PDF encoding still takes precedence.
+
+### TeX symbol fonts
+
+The [face-specific lookup](../src/tex_symbols.blood) requires flags 4,
+a six-capital subset prefix, a matching program title and a single FontInfo
+with exact family, full name, version and weight. A name and its assigned
+byte must agree. Recognized suffixes with conflicting identity metadata
+supply no symbol mappings. For bbding and MarVoSym, conflicting flags
+never enable ordinary Latin glyph lookup. In particular, the old MarVoSym slot named
+`T` is insufficient evidence for either a letter or a telephone.
+
+- For bbding 001.000, require XUID `[1021 815 1457696305 14564588]`.
+  The 11 supported `enc-N` pairs agree between [TeX4ht](https://ctan.org/pkg/tex4ht)
+  (`unicode/public/bbding.htf`) and [LaTeXML's ding map](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/ding.fontmap.ltxml).
+  Slots 17, 18, 57 and 119 have conflicting scalars and stay unmapped.
+- For the August 2011 [MarVoSym](https://ctan.org/pkg/marvosym) TeX face,
+  the AFM and package definitions identify each of 13 code/name pairs.
+  [LaTeXML](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/marvosym.sty.ltxml)
+  supplies the single Unicode values. TeX4ht's `unicode/marvosym/fmvr8x.htf`
+  agrees where it assigns those slots. Torque directions, `Letter` and
+  `ClockLogo` have conflicting readings. They remain unmapped.
+
+The [examples and controls](../tests/specification/pfa_tests.blood) retain
+each code and its original string span, including unresolved assignments.
 
 ## Type1C
 
@@ -352,7 +445,7 @@ requires the same code in the CFF encoding to resolve to the WinAnsi glyph
 scalar. Only then does it emit the PDF WinAnsi text value, including the
 duplicate-space and hyphen rules. A conflict or missing slot stays
 `MissingMap`. This corroboration is a local extraction policy. A trusted
-explicit base or ToUnicode needs no program lookup. The `Type1C` and
+explicit base or ToUnicode hit needs no program lookup. The `Type1C` and
 `ConfirmedWinAnsi` base masks mark inherited slots separately from the
 Differences mask. Overrides always win, including unknown names.
 
@@ -367,6 +460,28 @@ or exhausted program budget still fails selection. The
 Conflicting, unknown and absent slots retain their original bytes and a
 `MissingMap` record. A declared ToUnicode map precludes program confirmation,
 even on misses. The option does not change how Differences are resolved.
+
+### Type1C symbols
+
+Two [compact font examples](specification.md#type1c-symbols) use
+additional evidence under §§9.6.6.2, 9.9 and 9.10.2. This local rule
+requires descriptor flags exactly 6 (Serif and Symbolic), the same
+six-capital subset tag and face in BaseFont, FontName and the CFF Name
+INDEX, and these Top DICT strings (TN 5176 Table 9).
+
+| Face | version | FullName | FamilyName | Weight |
+| --- | --- | --- | --- | --- |
+| CMEX10 | 003.002 | `CMEX10` | `Computer Modern` | Medium |
+| Dingbats | 001.005 | `Dingbats ` (one trailing space) | `Dingbats` | Regular |
+
+Only an otherwise unresolved encoded glyph qualifies. CMEX10 requires
+the exact [component names](specification.md#cmex-delimiter-components)
+at AFM slots 48–62 and 64–67, or [TeX pairs](specification.md#tex-slot-pairs)
+for `vextendsingle` (12 or 175), `arrowvertex` (63) and `radicalbt` (116).
+Dingbats uses the same [Annex D.6 pairs](#dingbats) as the clear program.
+Each assignment, including a supplement, must independently match the
+code and complete name. Missing or conflicting metadata leaves the
+generic lookup intact. PDF overrides and program limits still apply.
 
 ### BookMaster pointer
 
@@ -444,6 +559,69 @@ code produces `MissingMap` even with a BaseEncoding. The extractor does
 not execute CharProcs. [Generated cases](../tests/fuzz/differences_tests.blood)
 vary the assigned byte, name, base declaration and dictionary location.
 
+### PSTricks bullet
+
+Set `visceral.page_text.Limits.allow_pstricks_bullet` to recognise one
+documented Type 3 alias. ISO 32000-1 §§9.6.5 and 9.6.6.3 identify the
+glyph through Differences and CharProcs. §9.10.2 gives ToUnicode priority,
+including gaps. The alias is a local extraction policy outside Annex D.
+
+In the [TeX Live PSTricks archive](https://mirrors.ctan.org/systems/texlive/tlnet/archive/pstricks.tar.xz),
+`dvips/pstricks/pst-dots97.pro` declares the Type 3 font and
+`tex/generic/pstricks/pstricks-dots.tex` assigns both `Bullet` and
+`bullet` to slot `<62>` of PSTricksDotFont. The latter file has SHA-256
+`ffa0cb6a9a190f20e190c1d33fd31e67d725405e3bf7314cee84b043f7603851`.
+The [reference](../tests/differential/reference.py) checks that pypdf
+6.21.4 returns the name `/Bullet` unchanged and that the Adobe glyph
+`/bullet` maps to U+2022. There is no general case folding.
+
+The [TeX Live 2020 prologue](https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2020/tlnet-final/archive/pstricks.tar.xz)
+`dvips/pstricks/pst-dots.pro` sets a zero advance and cache bounds
+`-1000 -1000 1000 1000` in `BuildGlyph`. The older `pst-dots97.pro`
+uses advance 1000 and bounds `-550 -550 550 550` for Bullet. Both
+define a filled dot and assign `/Bullet` explicitly. A matching stream
+must start with those exact metrics, a zero vertical advance and
+`d1`, with more content after the operator. The reader decodes at most
+1,024 bytes under the shared font budget and never executes drawing
+instructions. Numerically equal integer and real tokens agree in the matrix,
+widths and glyph metrics (§7.3.3). FirstChar and LastChar require integers.
+Only direct matrix, width and CharProcs declarations
+are supported. Stream filters use strict separators.
+
+The original, redistributable `type3-pstricks-bullet` stream
+`BT /F 9 Tf (b) Tj ET` ends at byte 20. The token at [11,14) contains
+hex 62. Both readers retain that code. The strict result is `Unmapped`.
+With the option, the exact assignment `98 /Bullet` needs the .001 diagonal
+font matrix, a matching width entry and a matching `d1` declaration in
+the named glyph stream. The result is one U+2022 at [0,1). Missing or
+conflicting evidence leaves the slot unmapped. No other name is inferred.
+
+## Adobe glyph sequences
+
+Both page APIs accept `visceral.page_text.Limits.allow_glyph_sequences`.
+With this option enabled, a simple font without ToUnicode can expand a
+code assigned by Type 1 or Type 3 Differences or a validated Type 1 or
+Type1C program. This extends the glyph-name step of §9.10.2 to these
+explicit names. As in [Adobe Glyph List 2.9 §2](https://github.com/adobe-type-tools/agl-specification#2-the-mapping),
+the first decoded period removes the suffix before splitting on underscores.
+For example, `f_f_i.liga` gives U+0066 U+0066 U+0069. The name `ffi` keeps
+its distinct U+FB03 assignment.
+
+Visceral supports two or three components, each an exact, case-sensitive
+[Adobe table](../src/adobe_glyphs.blood) name with one accepted scalar.
+An empty or unknown component, excluded scalar, longer sequence, production
+name or TeX extension within the sequence leaves the whole code unmapped.
+For example, Adobe's empty-string rule would reduce `f_unknown` to `f`.
+Visceral preserves the miss so the text checker cannot count a partial
+mapping as complete. Explicit overrides still shadow the base. A sequence
+cannot confirm a WinAnsi slot or fill a [ToUnicode gap](#tounicode-gaps).
+
+The [binding](../src/differences.blood) stores components inline in the
+256-slot table. One input byte produces one record with its original source
+span. The scalar limit applies to the entire sequence. Reversing a string
+keeps each expansion in order and ActualText still replaces covered codes.
+See the [six-code example](specification.md#adobe-glyph-sequences).
+
 ## Type 1 Differences
 
 Both page entry points apply §9.6.6, Table 114 and §9.10.2 on a selected
@@ -473,16 +651,18 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   `/angbracketright` map to U+27E8 and U+27E9. The Adobe names `/angleleft`
   and `/angleright` keep U+2329 and U+232A.
 - The [table search](../src/adobe_glyphs.blood) admits only one scalar per
-  slot. It excludes C0, DEL, C1, surrogates, private-use values and U+FFFD.
+  component. It excludes C0, DEL, C1, surrogates, private-use values and U+FFFD.
   A multi-scalar entry, an unknown or empty base name (including `.notdef`),
-  or an underscore-separated sequence gives `Unmapped` with no scalar.
+  or an underscore-separated sequence gives `Unmapped` by default.
+  The [sequence option](#adobe-glyph-sequences) enables the last case.
   There is no retry against the base.
-- For additional conventional TeX names, 49 exact single-scalar assignments
+- For additional conventional TeX names, 204 exact single-scalar assignments
   come from the [TeX Live pdfTeX archive](https://mirrors.ctan.org/systems/texlive/tlnet/archive/pdftex.tar.xz),
   `texmf-dist/tex/generic/pdftex/glyphtounicode.tex` version 2.95
   (SHA-256 `395e568c1f4db5e89013e6aa4aac22a668b543256a20b4349436070356870851`).
-  None overlaps an Adobe row. These names occurred in at least three
-  public TeX documents each. For example, `visiblespace` selects U+2423.
+  None overlaps an Adobe row. The 155 additional rows beyond the original
+  49 agree with pypdf 6.21.4, including both spellings of the reduced
+  Planck constant, `planckover2pi` and `planckover2pi1`. For example, `visiblespace` selects U+2423.
   `circlecopyrt` and `negationslash` select combining U+20DD and U+0338
   [as in pdfTeX](specification.md#tex-and-unicode-glyph-names).
   Neither a font family nor a code position implies an assignment.
@@ -495,7 +675,7 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   Size and style have no general stripping rule. For example, `uniontext`
   and `uniondisplay` select U+22C3 while `union` keeps U+222A.
   The wide hat and tilde select U+02C6 and U+007E.
-- For Type 1 Differences and explicit Type 1 program assignments only,
+- For Type 1 Differences, explicit Type 1 program assignments and the opt-in Symbol table,
   19 [delimiter component names](specification.md#cmex-delimiter-components)
   select U+239B–U+23AD. The CMEX10 metrics above give the names at hex
   30–3E and 40–43. The same slots in `tex/latex/mmap/omx.cmap`
@@ -509,8 +689,29 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   family nor the PDF code determines a value. For example, `parenlefttp`
   emits U+239B and `braceex` emits U+23AA even when reassigned. The reader
   preserves each piece separately without assembling delimiters. Suffixed
-  pieces, `radicalbt`, `integralex` and other unsupported fragments remain
-  unmapped. Type 3 and CFF program names retain the generic lookup.
+  pieces and `integralex` remain unmapped. Type 3 retains the generic lookup.
+  [Type1C symbols](#type1c-symbols) require additional face and slot evidence.
+- A further [17 Type 1 assignments](specification.md#tex-slot-pairs)
+  require **both** the decoded name and the decimal code. A different
+  code, a suffix or a similar name is insufficient. Only Differences and
+  Type 1 program entries qualify. The generic glyph table stays strict.
+  The [Computer Modern source](https://mirrors.ctan.org/systems/texlive/tlnet/archive/cm.tar.xz)
+  in `bigdel.mf` identifies octal 014 and 077 as vertical extension
+  modules. The CMEX10 metrics give `vextendsingle` at 12 and 175 and
+  `arrowvertex` at 63. Each yields one U+23D0 VERTICAL LINE EXTENSION.
+  pypdf confirms the first name and Apple Symbol confirms the second.
+  TeX-MEX-0 instead uses combining U+20D2 and integral extension U+23AE.
+  We preserve the standalone vertical pieces drawn by the source.
+  For `radicalbt` at 116, the metrics and TeX-MEX-0 give the radical
+  bottom U+23B7. The reader never assembles a complete root.
+- The [CMR10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmr10.afm)
+  and TeX-OT1-0 1.002 (`ot1.cmap` in mmap) give U+0237 at 17 and 180
+  for `dotlessj`, and U+0337 at 32 for `suppress`. The latter is the
+  short diagonal used to cross a Polish l or L in `accent.mf` (octal 040).
+  Keep the combining mark in source order. Do not compose or reposition it.
+  The [CMMI10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmmi10.afm)
+  and `oml.cmap` map `zerooldstyle` through `nineoldstyle` at 48–57 to
+  U+0030–U+0039. pdfTeX agrees on those ten digits and dotless j.
 - Adobe step 3 also specifies Unicode production names. Accept exactly
   four uppercase hexadecimal digits after `uni`, or four to six after `u`.
   For example, `uni2423` and `u1040C.alt` give U+2423 and U+1040C.
@@ -540,11 +741,12 @@ ordinary instruction to the same [run assembler](text-runs.md). A mark cannot in
 a path or cross a text object boundary. All font, string and graphics checks still
 apply inside replacement text.
 
-For a Type 0 font this call requires an embedded ToUnicode map and an explicit
+By default, a Type 0 font requires an embedded ToUnicode map and an explicit
 `/Encoding /Identity-H` on the resolved dictionary. The name may be indirect.
 Each decoded showing string must contain complete two-byte codes (§9.7.5.2).
 Pairs cannot cross strings in a `TJ` array. Unicode comes from ToUnicode, including
-its usual unmapped and out-of-codespace outcomes. Other composite encodings fail.
+its usual unmapped and out-of-codespace outcomes. An explicit option enables
+[additional composite mappings](#adobe-cid-maps).
 
 Membership follows §14.6.3 independently at each nesting level. A sequence
 containing a clipping object and no visible object includes its clips and
@@ -749,3 +951,55 @@ reference checks the fragment's operators and raw codes. Blood checks the
 handwritten scalar sequence, two embedded misses and adjustment separately.
 See [finite coverage](../tests/verification/README.md#page-text-refinement)
 and [generated font switches](../tests/fuzz/page_text_tests.blood).
+
+## Adobe CID maps
+
+Set `page_text.Limits.allow_adobe_cid` for `extract_tagged` only. The
+[implementation](../src/adobe_cid.blood) reads the selected Type 0
+dictionary's exact decoded Encoding name, including an indirect name.
+A supplied ToUnicode map takes priority for every code. Gaps, codespace
+misses and errors in that map never trigger fallback. The ordinary
+`extract` call continues to reject composite fonts.
+
+ISO 32000-1 §§9.7.5.2 and 9.7.6.2, Tables 118–121, specify the encoding
+and code boundaries. Start each decoded showing string afresh, including
+each member of a `TJ` array. Preserve the original code bytes, string span
+and scalar range in the output. The font's `encoding` follows selections
+through cached fonts, saved graphics state and forms.
+
+| Encoding | Code bytes | CID source |
+| --- | --- | --- |
+| Identity-H or Identity-V | Two, high byte first | The unsigned pair |
+| 90ms-RKSJ-H | One for 00–80 and A0–DF. Two for 81–9F or E0–FC followed by 40–FC | Adobe's Microsoft CMap |
+| 90pv-RKSJ-H | The same plus single bytes FD–FF | Adobe's Macintosh CMap |
+
+Without ToUnicode, §9.10.2 maps each CID through the Adobe registry and
+ordering named by the one CIDFont descendant. This subset accepts only
+`CIDFontType0` or `CIDFontType2`, the registry string `Adobe`, and ordering
+`GB1` or `Japan1`. Both RKSJ names require Japan1. The array, descendant,
+CIDSystemInfo and descriptor can be indirect. The names inside the
+descendant, registry and ordering strings, and nonnegative integer supplement
+must be direct. Font names never supply a mapping. Identity also requires
+a matching descriptor and a framed, nonempty embedded FontFile2 or
+FontFile3 stream of the appropriate kind under the font load and encoded
+limits. This establishes embedding evidence only. No outlines are decoded.
+
+The [pinned Adobe tables](adobe-cmaps.md) cover cumulative
+[GB1](https://github.com/adobe-type-tools/Adobe-GB1) and
+[Japan1](https://github.com/adobe-type-tools/Adobe-Japan1) supplements.
+Restrict each lookup to the declared supplement, at most GB1-5 or Japan1-6
+for this PDF 1.7 profile. Later supplements retain the older assignments
+(§9.7.3). Missing assignments, CID zero, private-use and replacement values
+stay `Unmapped`. A mapped sequence, including any variation selector, counts
+against the scalar budget in full. Invalid boundaries fail the page, even
+under ActualText. Missing evidence fails selection.
+
+The [original synthetic examples](../tests/specification/adobe_cid_tests.blood)
+start at decoded byte zero. In `BT /F 9 Tf <0F06041A> Tj ET`, Identity-H and
+GB1 give CIDs 3846 and 1050, producing 西北, with both records linked to
+[11, 21) and EOF at 27. In `BT /F 9 Tf <418141> Tj ET`, 90ms-RKSJ-H
+produces CIDs 264 and 634, yielding A、 with source [11, 19) and EOF at 25.
+The [reference checks](../tests/differential/reference.py) use pypdf for
+both strings and the Microsoft codec. GB1 meanings come from Adobe's
+published CID table. The checks compare the expanded assignments and
+holes with independent digests of all four resources.

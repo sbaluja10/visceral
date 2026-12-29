@@ -100,6 +100,8 @@ def samples():
         "bmp": encode(inputs["tounicode-bmp"]),
         "inline": encode(inputs["tounicode-inline"]),
         "bare": encode(inputs["tounicode-bare"]),
+        "capacity": encode(inputs["tounicode-capacity"]),
+        "fontPath": encode(inputs["tounicode-font-path"]),
         "emptyBlocks": encode(inputs["tounicode-empty-blocks"]),
         "matrices": encode(inputs["clipped-matrices"] + b" " + inputs["colour-pair"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
@@ -127,6 +129,7 @@ def main():
         "STYLE": (HERE / "style.css").read_text(encoding="utf-8"),
         "PREVIEW": encode((HERE / "hello.png").read_bytes()),
         "ENGINE": "/*\n" + (ROOT / "docs/adobe-glyph-list.md").read_text(encoding="utf-8")
+                  + (ROOT / "docs/adobe-cmaps.md").read_text(encoding="utf-8")
                   + (ROOT / "docs/fonttools.md").read_text(encoding="utf-8")
                   + "*/\n" + (HERE / "engine.js").read_text(encoding="utf-8"),
         "PDF": pdf_library() + "\n" + (HERE / "page.js").read_text(encoding="utf-8"),

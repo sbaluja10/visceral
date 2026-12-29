@@ -3,11 +3,14 @@ namespace visceral.proofs
 // ISO 32000-1 §§9.7.6.2 and 9.10.3. Both code spaces are present.
 // Each query names a mapping program and one already-delimited code.
 // Additional forms cover empty blocks, legacy headers and BMP identity maps.
+// A recognised resource name has no effect on the mapping relation.
 @derive(Copy, Eq, Hash, Show)
 pub enum Form {
     Single, Sequential, Explicit, Short, Carry, Surrogate, Reversed, Pair,
     EmptyBefore, EmptyAfter, StrictBefore, StrictAfter, Mismatched, OnlyEmpty,
     Identity, StrictIdentity, AlteredIdentity, Bare, Inline, StrictBare, MissingField,
+    RootPath, DrivePath, StrictPath, SplitPath,
+    LargeDict, StrictDict, ExcessDict, ExcessBlock,
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -20,7 +23,7 @@ pub struct Query {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Answer { CountError, Missing, BadRange, Overflow, InvalidText, Miss, Scalar(u32), Sequence }
+pub enum Answer { Limit, CountError, Missing, BadRange, Overflow, InvalidText, Miss, Scalar(u32), Sequence }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum CMapState { Ready, Observed(Query, Answer), Done(Answer) }
@@ -31,7 +34,8 @@ pub enum Request { Lookup(Query), Release, Idle }
 priv fn queries(mut out: Vec<Request>) {
     for form in [Form.Single, .Sequential, .Explicit, .Short, .Carry, .Surrogate, .Reversed, .Pair,
                  .EmptyBefore, .EmptyAfter, .StrictBefore, .StrictAfter, .Mismatched, .OnlyEmpty,
-                 .Bare, .Inline, .StrictBare, .MissingField] {
+                 .Bare, .Inline, .StrictBare, .MissingField, .RootPath, .DrivePath, .StrictPath, .SplitPath,
+                 .LargeDict, .StrictDict, .ExcessDict, .ExcessBlock] {
         for wide in [false, true] {
             for first in 17u32..20 {
                 for query_wide in [false, true] {
@@ -51,6 +55,10 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
     match q.form {
         .Short | .StrictBefore | .StrictAfter | .StrictBare => return .CountError,
         .MissingField => if !model.allow_partial { return .CountError },
+        .StrictPath => return .CountError,
+        .SplitPath => if !model.join_path { return .CountError },
+        .StrictDict | .ExcessDict => return .Limit,
+        .ExcessBlock => if !model.widen_block { return .Limit },
         .OnlyEmpty => return .Missing,
         .Mismatched => if !model.loose_end { return .CountError },
         .Carry => return .Overflow,
@@ -62,7 +70,8 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
         _ => {},
     }
     if !model.ignore_width && q.wide != q.query_wide { return .Miss }
-    let single = q.form is .Single | .EmptyBefore | .EmptyAfter | .Mismatched | .Bare | .Inline | .MissingField
+    let single = q.form is .Single | .EmptyBefore | .EmptyAfter | .Mismatched | .Bare | .Inline | .MissingField |
+                          .RootPath | .DrivePath | .SplitPath | .LargeDict | .ExcessBlock
     let last = if single { q.first } else { q.first + 2 }
     if q.code < q.first || q.code > last { return .Miss }
     if single { return .Scalar(0x05d0) }
@@ -80,6 +89,8 @@ pub struct CMaps {
     pub loose_end: bool = false,
     pub keep_surrogates: bool = false,
     pub allow_partial: bool = false,
+    pub widen_block: bool = false,
+    pub join_path: bool = false,
 }
 
 impl verify.Model<CMapState, Request> for CMaps {
@@ -102,7 +113,16 @@ impl verify.Model<CMapState, Request> for CMaps {
         let .Observed(q, actual) = s else { return }
         // Independently enumerate the denotation of the whole declaration.
         let entries: Vec<Answer> = match q.form {
-            .Single | .EmptyBefore | .EmptyAfter | .Bare | .Inline => [.Scalar(1488)],
+            .Single | .EmptyBefore | .EmptyAfter | .Bare | .Inline | .RootPath | .DrivePath |
+            .LargeDict => [.Scalar(1488)],
+            .StrictDict | .ExcessDict | .ExcessBlock => {
+                obligation(actual == .Limit, "capacity-is-not-count", mut broken)
+                return
+            },
+            .StrictPath | .SplitPath => {
+                obligation(actual == .CountError, "one-font-path", mut broken)
+                return
+            },
             .StrictBare | .MissingField => {
                 obligation(actual == .CountError, "complete-cid-info", mut broken)
                 return
@@ -177,6 +197,10 @@ test "model ToUnicode" {
             "identity-holes", [.Lookup(.{ form: .Identity, wide: true, first: 0, query_wide: true, code: 55296 })])
         assert_mutant<CMaps, CMapState, Request>("partial-cid-info", CMaps { allow_partial: true },
             "complete-cid-info", [.Lookup(.{ form: .MissingField, wide: false, first: 17, query_wide: false, code: 16 })])
+        assert_mutant<CMaps, CMapState, Request>("join-font-path", CMaps { join_path: true },
+            "one-font-path", [.Lookup(.{ form: .SplitPath, wide: false, first: 17, query_wide: false, code: 16 })])
+        assert_mutant<CMaps, CMapState, Request>("large-block", CMaps { widen_block: true },
+            "capacity-is-not-count", [.Lookup(.{ form: .ExcessBlock, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("erase-width", CMaps { ignore_width: true },
             "width-and-value", [.Lookup(.{ form: .Single, wide: false, first: 17, query_wide: true, code: 17 })])
     }

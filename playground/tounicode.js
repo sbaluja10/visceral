@@ -9,6 +9,8 @@
     const [sample, policy] = {
       original: ["tounicode", 0], strict: ["emptyBlocks", 0], allow: ["emptyBlocks", 1],
       bmpStrict: ["bmp", 0], bmp: ["bmp", 2], inline: ["inline", 3], bare: ["bare", 3],
+      capacityStrict: ["capacity", 0], capacity: ["capacity", 5],
+      pathStrict: ["fontPath", 0], path: ["fontPath", 4],
     }[mode.value];
     const input = decode(samples[sample]);
     source.textContent = decoder.decode(input);

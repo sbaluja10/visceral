@@ -1,0 +1,32 @@
+namespace visceral.benchmarks
+
+pub fn bench_pfa_symbols(mut b: std.perf.Bencher) -> u64 {
+    let slots = "dup 12 /enc-12 put\ndup 29 /enc-29 put\ndup 33 /enc-33 put\n"
+    let file = visceral.type1_cases.symbols(b"BT /F 9 Tf <0C1D21> Tj ET", slots, true)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x2709, 0x2711, 0x2713] && out.codes == [12, 29, 33]
+        assert out.text.records[2].piece.source == .{ start: 11, end: 19 }
+        total = total.wrapping_add(out.text.scalars[2].to_u64())
+    }
+    total
+}
+
+pub fn bench_pfa_counted(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.type1_cases.counted(b"BT /F 9 Tf (!) Tj ET")
+    let limits = visceral.page_text.Limits { decode: .{ flate_eol: .CountedEol } }
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.fonts[0].mapping == .Type1Program && out.text.scalars == [90]
+        total = total.wrapping_add(out.text.scalars[0].to_u64())
+    }
+    total
+}

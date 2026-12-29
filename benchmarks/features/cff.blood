@@ -30,3 +30,18 @@ pub fn bench_type1c_bookmaster(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+pub fn bench_type1c_face(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.cff_cases.file(visceral.cff_cases.cmex(), "", b"BT /F 9 Tf <0c320e> Tj ET", "ABCDEF+CMEX10", 6)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.codes == [12, 50, 14] && out.text.scalars == [0x23d0, 0x23a1]
+        assert out.text.records[2].outcome == .Unmapped && out.text.records[2].piece.source == .{ start: 11, end: 19 }
+        total = total.wrapping_add(out.text.scalars[1].to_u64())
+    }
+    total
+}

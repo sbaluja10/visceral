@@ -722,6 +722,40 @@ class PlaygroundTests(unittest.TestCase):
         expect(mark).to_have_text("<e000> <e0ff> <e000>")
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_tounicode_wrapper_capacity(self):
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        self.page.select_option("#cmapMode", "capacityStrict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        stream = self.get("#cmapData").text_content()
+        self.assertIn("256 dict begin", stream)
+        self.page.select_option("#cmapMode", "capacity")
+        expect(result).to_have_text("π · U+03C0 · bytes [242, 255)")
+        expect(mark).to_have_text("<0022> <03C0>")
+        self.assertEqual(stream, self.get("#cmapData").text_content())
+        self.page.fill("#cmapCode", "0023")
+        expect(result).to_have_text("Unmapped")
+        expect(mark).to_have_count(0)
+
+    def test_tounicode_font_path_name(self):
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        self.page.select_option("#cmapMode", "pathStrict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        stream = self.get("#cmapData").text_content()
+        self.assertIn("/CMapName //fonts/demo.otf,000-UTF16 def", stream)
+        self.page.select_option("#cmapMode", "path")
+        expect(result).to_have_text("Ω · U+03A9 · bytes [259, 272)")
+        expect(mark).to_have_text("<0022> <03A9>")
+        self.assertEqual(stream, self.get("#cmapData").text_content())
+        self.page.fill("#cmapCode", "0023")
+        expect(result).to_have_text("Unmapped")
+        expect(mark).to_have_count(0)
+
     def test_tounicode_wasm_lookups(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.page.click("#cmap summary")
@@ -1459,6 +1493,38 @@ class PlaygroundTests(unittest.TestCase):
             link.click()
             expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type3_pstricks_bullet_option_and_source(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "type3-pstricks-bullet").encode("ascii")
+        cmap, _, _ = type3_font_data()
+        objects = identity_objects(stream, cmap)
+        glyph = (b"0 0 -1000 -1000 1000 1000 d1\n500 0 m 500 276 276 500 0 500 c "
+                 b"-276 500 -500 276 -500 0 c -500 -276 -276 -500 0 -500 c 276 -500 500 -276 500 0 c f")
+        objects.append(payload(zlib.compress(glyph), b"/Filter/FlateDecode"))
+        font = (b"<</Type/Font/Subtype/Type3/FontBBox[-1000 -1000 1000 1000]/FontMatrix[.001 0 0 .001 0 0]"
+                b"/FirstChar 98/LastChar 98/Widths[0]/CharProcs<</Bullet 7 0 R>>/Encoding<</Differences[98/Bullet]>>>>")
+        objects[4] = font
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowPstricksBullet")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("•")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 3 Differences · Decoded [11, 14) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        objects[4] = font[:-2] + b"/ToUnicode 6 0 R>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        expect(self.get("#pageTextValue")).to_be_empty()
+
     def test_type3_marked_rendering_uses_the_selected_font(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
@@ -1597,6 +1663,62 @@ class PlaygroundTests(unittest.TestCase):
         links.nth(4).click()
         expect(self.get("#position")).to_have_text("Byte 62")
 
+    def test_adobe_cid_collections_and_code_spans(self):
+        self.page.click('[data-view="explore"]')
+        option = self.get("#allowAdobeCid")
+        for stream, encoding, order, text, end in (
+            (b"BT /F 9 Tf <0F06041A> Tj ET", b"Identity-H", b"GB1", "西北", 21),
+            (b"BT /F 9 Tf <418141> Tj ET", b"90ms-RKSJ-H", b"Japan1", "A、", 19),
+        ):
+            objects = identity_objects(stream, b"font")
+            objects[4] = (b"<</Type/Font/Subtype/Type0/BaseFont/Example/Encoding/" + encoding
+                          + b"/DescendantFonts[7 0 R]>>")
+            objects.extend([
+                b"<</Type/Font/Subtype/CIDFontType2/BaseFont/Example/CIDSystemInfo 8 0 R/FontDescriptor"
+                b"<</Type/FontDescriptor/FontName/Example/Flags 4/FontFile2 6 0 R>>>>",
+                b"<</Registry(Adobe)/Ordering(" + order + b")/Supplement 5>>",
+            ])
+            self.open_for_inspection(classic_pdf(objects))
+            expect(option).not_to_be_checked()
+            expect(self.get("#pageTextStatus")).to_contain_text("Unsupported Type 0")
+            option.check()
+            self.page.click("#inspectPage")
+            expect(self.get("#pageTextValue")).to_have_text(text)
+            self.page.click("#pageTextSummary")
+            link = self.get("#pageTextLinks button")
+            expect(link).to_have_text(f"Adobe-{order.decode()} · Decoded [11, {end}) → scalars [0, 2)")
+            link.click()
+            expect(self.get("#position")).to_have_text("Byte 11")
+
+    def test_standard_symbolic_faces_have_separate_byte_links(self):
+        self.page.click('[data-view="explore"]')
+        source = b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"
+        objects = identity_objects(source, b"")
+        objects[2] = objects[2].replace(b"/F 5 0 R", b"/S 5 0 R/Z 6 0 R")
+        objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Symbol>>"
+        objects[5] = b"<</Type/Font/Subtype/Type1/BaseFont/ZapfDingbats>>"
+        data = classic_pdf(objects)
+        self.open_for_inspection(data)
+        option = self.get("#allowStandardSymbolic")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_be_empty()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Αα•✡✓→")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Symbol · Decoded [11, 21) → scalars [0, 3)",
+            "Unmapped · Decoded [11, 21) → scalars [3, 3)",
+            "ZapfDingbats · Decoded [33, 43) → scalars [3, 6)",
+            "Unmapped · Decoded [33, 43) → scalars [6, 6)",
+        ])
+        links.nth(2).click()
+        expect(self.get("#position")).to_have_text("Byte 33")
+        self.open_for_inspection(data)
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_be_empty()
+
     def test_standard_type1_is_scoped_to_one_file(self):
         self.page.click('[data-view="explore"]')
         objects = identity_objects(b"BT /F 9 Tf <2760AE> Tj ET", b"")[:5]
@@ -1653,6 +1775,35 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#inspectPage")
         expect(self.get("#pageTextStatus")).to_contain_text("Unsupported or unverified font encoding")
 
+    def test_adobe_glyph_sequences_keep_source_bytes_and_reset_on_upload(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "adobe-glyph-sequences").encode("ascii")
+        objects = identity_objects(stream, b"")[:5]
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding"
+                      b"/Differences[65/f_f/f#5Fi/f_f_i#2Eliga/fi/f_unknown/f_f_l]>>>>")
+        raw = classic_pdf(objects)
+        self.open_for_inspection(raw)
+        option = self.get("#allowGlyphSequences")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("ﬁ")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fffiffiﬁffl")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Type 1 Differences · Decoded [11, 25) → scalars [0, 8)",
+            "Unmapped · Decoded [11, 25) → scalars [8, 8)",
+            "Type 1 Differences · Decoded [11, 25) → scalars [8, 11)",
+        ])
+        links.nth(2).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("ﬁ")
+
     def test_tounicode_gaps_keep_individual_sources(self):
         self.page.click('[data-view="explore"]')
         cmap = (b"begincmap 1 begincodespacerange <41><43> endcodespacerange "
@@ -1682,6 +1833,37 @@ class PlaygroundTests(unittest.TestCase):
         self.open_for_inspection(raw)
         expect(option).not_to_be_checked()
         expect(self.get("#pageTextValue")).to_have_text("fi")
+
+    def test_tounicode_gap_uses_embedded_program_only_after_a_miss(self):
+        self.page.click('[data-view="explore"]')
+        cmap = (b"begincmap 1 begincodespacerange <41><42> endcodespacerange "
+                b"1 beginbfchar <41><00660069> endbfchar endcmap")
+        objects = identity_objects(b"BT /F 9 Tf <41424243> Tj ET", cmap)
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Sample/ToUnicode 6 0 R/FontDescriptor"
+                      b"<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile3 7 0 R>>>>")
+        data = bytes.fromhex(
+            "01000401 0001010107 53616d706c65 000101010a ba0fb610c1118bcd12 "
+            "0001010108 657073696c6f6e 0000 01014102 00003b01870024 "
+            "0004010102030405 0e0e0e0e"
+        )
+        objects.append(payload(zlib.compress(data), b"/Subtype/Type1C/Filter/FlateDecode"))
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowToUnicodeGaps")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fiεε")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "ToUnicode · Decoded [11, 21) → scalars [0, 2)",
+            "ToUnicode gap · Type 1 program · Decoded [11, 21) → scalars [2, 4)",
+            "Outside codespace · Decoded [11, 21) → scalars [4, 4)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
 
     def test_wide_simple_codespace_is_scoped_and_preserves_byte_links(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
@@ -1813,6 +1995,38 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type1c_exact_symbol_sources(self):
+        self.page.click('[data-view="explore"]')
+        for name, codes, value, font in [
+            (b"CMEX10", b"0c320e", "⏐⎡",
+             "01000401 000101010e 4142434445462b434d45583130 "
+             "000101011e f81b00 f81c02 f81d03 f81704 1c00810f 1c007910 1c008611 8b1c009012 "
+             "00050101080e1d2a37 3030332e303032 434d45583130 436f6d7075746572204d6f6465726e "
+             "76657874656e6473696e676c65 627261636b65746c6566747470 0000 80020c32010e018a "
+             "00018a018b 000301010203040e0e0e"),
+            (b"Dingbats", b"2b332c", "☞✓",
+             "01000401 0001010110 4142434445462b44696e6762617473 "
+             "000101011e f81b00 f81c02 f81d03 f81804 1c006b0f 1c006310 1c007011 8b1c007a12 "
+             "000501010811191c1f 3030312e303035 44696e676261747320 44696e6762617473 613132 613139 "
+             "0000 80022b33012c018a 00018a018b 000301010203040e0e0e"),
+        ]:
+            first = b"BT /F 9 Tf <%s> Tj\n" % codes
+            resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+%s/FontDescriptor"
+                         b"<</Type/FontDescriptor/FontName/ABCDEF+%s/Flags 6/FontFile3 6 0 R>>>>>>>>" % (name, name))
+            stream = payload(zlib.compress(bytes.fromhex(font)), b"/Subtype/Type1C/Filter/FlateDecode")
+            self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+            expect(self.get("#pageTextValue")).to_have_text(value)
+            expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+            self.page.click("#pageTextSummary")
+            links = self.get("#pageTextLinks button")
+            expect(links).to_have_text([
+                "Type 1 program · Decoded [11, 19) → scalars [0, 2)",
+                "Unmapped · Decoded [11, 19) → scalars [2, 2)",
+            ])
+            links.first.click()
+            expect(self.get("#position")).to_have_text("Byte 11")
+            expect(self.get("#glyph")).to_have_text("<")
+
     def test_type1c_compressed_range_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (ABC) Tj\n"
@@ -1849,6 +2063,41 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#position")).to_have_text("Byte 11")
         self.open_for_inspection(pdf)
         expect(option).not_to_be_checked()
+
+    def test_pfa_symbols_follow_the_fontfile_separator_and_descriptor_options(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <0C1D21> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+bbding/FontDescriptor"
+                     b"<</FontName/ABCDEF+bbding/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: bbding 001.000\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /ABCDEF+bbding def\n/XUID [1021 815 1457696305 14564588] def\n"
+                 b"/FontInfo 5 dict dup begin\n/version (001.000) readonly def\n"
+                 b"/FamilyName (bbding) readonly def\n/FullName (bbding) readonly def\n"
+                 b"/Weight (Medium) readonly def\nend readonly def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 12 /enc-12 put\n"
+                 b"dup 29 /enc-29 put\ndup 33 /enc-33 put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n")
+        data = zlib.compress(clear + b"xxxx") + b"\n"
+        stream = (b"<</Filter/FlateDecode/Length %d/Length1 %d/Length2 4/Length3 0>>\nstream\n"
+                  % (len(data), len(clear))) + data + b"endstream"
+        pdf = split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources)
+        self.open_for_inspection(pdf)
+        option = self.get("#allowMissingDescriptorType")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("3 unmapped codes omitted")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("3 unmapped codes omitted")
+        self.get("#flateEol").select_option("lines")
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("✉✑✓")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 19) → scalars [0, 3)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        self.open_for_inspection(pdf)
+        expect(option).not_to_be_checked()
+        expect(self.get("#flateEol")).to_have_value("strict")
 
     def test_type1_dingbat_names_are_font_specific(self):
         self.page.click('[data-view="explore"]')
@@ -1914,6 +2163,32 @@ class PlaygroundTests(unittest.TestCase):
                      b"<</Differences[87/parenleftbigg/summationdisplay/uniontext.alt/parenrightbigg]>>>>>>>>")
         self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
         expect(self.get("#pageTextValue")).to_have_text("(∑⋃)")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 4)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
+    def test_type1_tex_slot_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <0C1120313F74> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[12/vextendsingle 17/dotlessj 32/suppress 49/oneoldstyle 63/arrowvertex 116/radicalbt]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("⏐ȷ̷1⏐⎷")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 25) → scalars [0, 6)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
+    def test_type1_tex_symbol_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (KLMN) Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[75/planckover2pi1/lessmuch/similarequal/circleminus]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("ℏ≪≃⊖")
         self.page.click("#pageTextSummary")
         link = self.get("#pageTextLinks button")
         expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 4)")

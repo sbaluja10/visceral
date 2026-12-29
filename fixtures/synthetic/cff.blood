@@ -37,3 +37,24 @@ pub fn file(data: [u8], extra: str = "", content: [u8] = b"BT /F 9 Tf (ABC) Tj E
     let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "6 0 R", data, b"", fields, "<</Font<<$font>>>>", .Some(move body))
     move pdf.bytes
 }
+
+// Original CFFs with three empty outlines. The Top DICT names SIDs
+// 391–393 and a standard weight. Both programs assign GIDs 1 and 2,
+// then repeat SID 394 at a different code via a supplement.
+pub fn cmex() -> Vec<u8> {
+    let data = std.bytes.of_str("\x01\x00\x04\x01\x00\x01\x01\x01\x0eABCDEF+CMEX10")
+    data.push_bytes(b"\x00\x01\x01\x01\x1e\xf8\x1b\x00\xf8\x1c\x02\xf8\x1d\x03\xf8\x17\x04")
+    data.push_bytes(b"\x1c\x00\x81\x0f\x1c\x00\x79\x10\x1c\x00\x86\x11\x8b\x1c\x00\x90\x12")
+    data.push_bytes(b"\x00\x05\x01\x01\x08\x0e\x1d\x2a\x37003.002CMEX10Computer Modernvextendsinglebracketlefttp\x00\x00")
+    data.push_bytes(b"\x80\x02\x0c\x32\x01\x0e\x01\x8a\x00\x01\x8a\x01\x8b\x00\x03\x01\x01\x02\x03\x04\x0e\x0e\x0e")
+    move data
+}
+
+pub fn dingbats() -> Vec<u8> {
+    let data = std.bytes.of_str("\x01\x00\x04\x01\x00\x01\x01\x01\x10ABCDEF+Dingbats")
+    data.push_bytes(b"\x00\x01\x01\x01\x1e\xf8\x1b\x00\xf8\x1c\x02\xf8\x1d\x03\xf8\x18\x04")
+    data.push_bytes(b"\x1c\x00\x6b\x0f\x1c\x00\x63\x10\x1c\x00\x70\x11\x8b\x1c\x00\x7a\x12")
+    data.push_bytes(b"\x00\x05\x01\x01\x08\x11\x19\x1c\x1f001.005Dingbats Dingbatsa12a19\x00\x00")
+    data.push_bytes(b"\x80\x02\x2b\x33\x01\x2c\x01\x8a\x00\x01\x8a\x01\x8b\x00\x03\x01\x01\x02\x03\x04\x0e\x0e\x0e")
+    move data
+}
