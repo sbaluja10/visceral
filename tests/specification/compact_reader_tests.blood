@@ -130,3 +130,111 @@ test "compact reader charges filtered and historical rows before selection" {
         assert std.bytes.eq(reader.contents(0, .{})?.bytes, visceral.samples.hello())
     }
 }
+
+// Keep the packed greeting's offsets. The new rows link 0 -> 9 -> 8 -> 0.
+priv fn linked_greeting(file: [u8]) -> Vec<u8> {
+    let out = file[..437].to_vec()
+    out.push_bytes(b"7 0 obj\n<</Type/XRef/Size 10/Root 1 0 R/W[1 4 1]/Length 60>>\nstream\n")
+    out.push_bytes(b"\x00\x00\x00\x00\x09\xff")
+    out.push_bytes(file[510..552])
+    out.push_bytes(b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x08\x00")
+    out.push_bytes(file[552..])
+    out
+}
+
+test "linked compact head opens the packed greeting only by request" {
+    provide { std.sys.Host } {
+        let file = linked_greeting(std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?)
+        assert file.len() == 603 && std.bytes.eq(file[505..511], b"\x00\x00\x00\x00\x09\xff")
+        assert (try visceral.reader.open(file.clone(), .{})) is .Err(.Document(.Malformed))
+        let result = try visceral.reader.open(move file, .{ document: .{
+            allow_compact_object_zero: true, entries: 10, encoded: 60, decoded: 60, revisions: 1,
+        } })
+        if result is .Err(e) { std.sys.Stdio.eprintln("Expected page 3 through 0 -> 9 -> 8 -> 0, got $e") }
+        let .Ok(reader) = result else { assert false; return }
+        let doc = reader.document()
+        assert doc.trailer_end == 497 && doc.index.len() == 10
+        for (object, generation) in [(0u64, 255u64), (8, 1), (9, 0)] {
+            assert doc.index.get(object)? == .{ id: .{ object, generation }, location: .Free }
+        }
+        assert reader.pages()[0].id == .{ number: 3 }
+        let page = visceral.page_text.extract(reader, 0, .{})?
+        assert page.decoded.sources[0].encoded == .{ start: 144, end: 188, next: 198 }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars == [72u32,101,108,108,111,44,32,66,108,111,111,100,33]
+    }
+}
+
+priv fn append_links(mut file: Vec<u8>, prev: u64, number: u64, pairs: str, changes: [u8]) -> u64 {
+    let at = file.len()
+    file.push_bytes("$number 0 obj\n<</Type/XRef/Size ${number + 1}/Root 1 0 R/W[1 2 1]")
+    file.push_bytes("/Index[$pairs $number 1]/Prev $prev/Length ${changes.len() + 4}>>\nstream\n")
+    file.push_bytes(changes)
+    file.push_bytes([1u8, (at >> 8).to_u8(), (at & 255).to_u8(), 0])
+    file.push_bytes("\nendstream\nendobj\nstartxref\n$at\n%%EOF\n")
+    at
+}
+
+test "linked compact head replays sparse revisions before discarding free links" {
+    provide { std.sys.Host } {
+        let file = linked_greeting(std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?)
+        let limits = visceral.document.Limits { allow_compact_object_zero: true }
+        // Re-emit the head alone. Both targets come from the old section.
+        let prev = append_links(mut file, 437, 10, "0 1", [0, 0, 9, 255])
+        let valid = file.clone()
+        // Relink 0 -> 8 -> 9 -> 0. Keep the original generations.
+        append_links(mut valid, prev, 11, "0 1 8 2", [0, 0, 8, 255, 0, 0, 9, 1, 0, 0, 0, 0])
+        let exact = limits
+        exact.revisions = 3
+        exact.entries = 16
+        exact.encoded = 84
+        exact.decoded = 84
+        let reader = visceral.reader.open(valid.clone(), .{ document: exact })?
+        assert reader.document().revisions == 3 && reader.document().index.get(8)?.id.generation == 1
+        assert std.bytes.eq(reader.contents(0, .{})?.bytes, visceral.samples.hello())
+        exact.entries = 15
+        assert (try visceral.document.load(valid, visceral.objects.Full {}, exact)) is .Err(.Limit)
+        // A later repair cannot hide a cycle, live target or detached reusable row.
+        for next in [0u8, 1, 5, 9] {
+            let broken = file.clone()
+            let bad = append_links(mut broken, prev, 11, "9 1", [0, 0, next, 0])
+            append_links(mut broken, bad, 12, "9 1", [0, 0, 8, 0])
+            assert (try visceral.document.load(broken, visceral.objects.Full {}, limits)) is .Err(.Malformed)
+        }
+        let detached = file.clone()
+        append_links(mut detached, prev, 11, "0 1", [0, 0, 0, 255])
+        assert (try visceral.document.load(detached, visceral.objects.Full {}, limits)) is .Err(.Malformed)
+        append_links(mut file, prev, 11, "9 1", [0, 0, 8, 1])
+        assert (try visceral.document.load(file, visceral.objects.Full {}, limits)) is .Err(.Identity)
+    }
+}
+
+test "linked compact head follows ordinary reuse and retired entries" {
+    provide { std.sys.Host } {
+        let file = linked_greeting(std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?)
+        let limits = visceral.document.Limits { allow_compact_object_zero: true }
+        // Object 9 becomes live at byte 603. A stale inherited head is invalid.
+        let reused = file.clone()
+        reused.push_bytes(b"9 0 obj\nnull\nendobj\n")
+        let stale = reused.clone()
+        append_links(mut stale, 437, 10, "9 1", [1, 2, 91, 0])
+        assert (try visceral.document.load(stale, visceral.objects.Full {}, limits)) is .Err(.Malformed)
+        append_links(mut reused, 437, 10, "0 1 9 1", [0, 0, 8, 255, 1, 2, 91, 0])
+        let doc = visceral.document.load(reused, visceral.objects.Full {}, limits)?
+        assert doc.index.get(9)?.reused && doc.index.get(9)?.location == .InUse { offset: 603 }
+
+        // A wider update can add a retired row without rewriting the head.
+        // Only retired rows pointing back to zero may stay off-list.
+        for next in [0u8, 8] {
+            let retired = file.clone()
+            retired.push_bytes(b"11 0 obj\n<</Type/XRef/Size 12/Root 1 0 R/W[1 2 2]/Index[10 2]/Prev 437/Length 10>>\nstream\n")
+            retired.push_bytes([0u8, 0, next, 255, 255, 1, 2, 91, 0, 0])
+            retired.push_bytes(b"\nendstream\nendobj\nstartxref\n603\n%%EOF\n")
+            let result = try visceral.document.load(retired, visceral.objects.Full {}, limits)
+            if next == 0 {
+                let .Ok(indexed) = result else { assert false; return }
+                assert indexed.index.get(10)? == .{ id: .{ object: 10, generation: 65535 }, location: .Free }
+            } else { assert result is .Err(.Malformed) }
+        }
+    }
+}

@@ -51,7 +51,7 @@ Expected time is linear in examined syntax and rows with fixed reader and header
 
 **Scope.** Each update’s in-use addresses must point into its appended body. An earlier percent
 on the same line as an indexed header is conservatively rejected. Linearized layouts, repair,
-full free-list auditing, payload boundaries and catalog semantics are outside this check.
+free-list auditing outside the linked compact exception, payload boundaries and catalog semantics are outside this check.
 A matching header embedded in stream data can require body parsing to disambiguate.
 The loader does not scan every payload for binary bytes or verify the binary comment convention.
 A non-null `/Encrypt` fails with `UnsupportedEncrypted`, a non-null `/XRefStm` with
@@ -72,6 +72,19 @@ Object zero normally requires generation 65,535 (§7.5.4). To accept the
 [nested option on open](file-reader.md#compact-object-zero). This selects
 `read_with_compact_object_zero` after bounded decoding in every stream revision.
 An invalid head returns `Malformed`. The loader never retries a failed strict read.
+
+For a linked compact head, the initial section must contain the complete
+chain. The loader saves free links and possible reuses from updates during
+the backward merge. It replays these changes in file order against the
+initial free rows. Each effective list must end at zero and cover every
+free row, except that retired entries with generation 65,535 and next 0
+may stand alone (§7.5.4). A later repair cannot hide a broken revision.
+After a nonempty list, clearing the head requires removing all remaining
+reusable rows. Files that only use zero links keep the old policy.
+
+History storage is bounded by the charged row count. Each update that can
+change the list costs at most one walk of its effective free entries.
+Generation, root, packed object and address checks still apply separately.
 
 Ordinary objects can precede or follow the stream (§7.5.8.1). For the latter,
 walk from the closing `endobj` to the footer in physical order. Each object must

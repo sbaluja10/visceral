@@ -75,3 +75,29 @@ test "xref streams compact head byte mutations" (seed: u64, mut t: std.Tape) {
         assert actual == .Err(.Entry)
     }
 }
+
+test "linked compact head generated lists and mutations" (seed: u64, mut t: std.Tape) {
+    let field = 2 + t.pick(3)
+    let width = field + 2
+    let size = 2 + t.pick(31)
+    let source = "<</Type/XRef/Size $size/W[1 $field 1]>>"
+    let data = Vec.filled<u8>(size * width, 0)
+    data[width - 1] = 255
+    // One descending permutation, optionally changing one edge. With
+    // every positive object free, any changed edge breaks this permutation.
+    let changed = t.pick(size)
+    let target = if t.pick(2) == 0 { t.pick(size + 1) } else { (changed + size - 1) % size }
+    for i in 0u64..size {
+        let next = if i == changed { target } else { (i + size - 1) % size }
+        data[(i + 1) * width - 2] = next.to_u8()
+    }
+    let rows = Vec.filled<Row>(size, .{})
+    assert section(source, data, mut rows)? == .Err(.Entry)
+    let result = section_mode(source, data, true, mut rows)?
+    if target == (changed + size - 1) % size || (changed == 0 && target == 0) {
+        assert result == .Ok(.{ size, count: size, width })
+        assert rows[0].location == .Free { next: data[width - 2].to_u64(), generation: 255 }
+    } else {
+        assert result == .Err(.Entry)
+    }
+}

@@ -93,10 +93,19 @@ free list. It gives no shorter equivalent for the generation required by
 §7.5.4. Strict `read` rejects this input with `Entry`.
 
 For this compatibility exception, call `read_with_compact_object_zero` with
-the same arguments. Object 0 must be free with next 0 and generation 255.
-Only the three layouts below qualify. The stored generation stays 255 and
-`resolver_entry` returns `None`. All other validation and error handling
-remain unchanged.
+the same arguments. Object 0 must be free with generation 255.
+Only the three layouts below qualify. The stored generation stays 255,
+the row retains the actual next object and `resolver_entry` returns `None`.
+
+A zero link retains its previous behaviour. For a nonzero link, follow
+the free rows until the tail returns to zero (§7.5.4). The number visited
+must equal the number of positive free rows. A repeated number cannot lead
+back to zero, so that count also bounds the walk. Reject a missing, live,
+compressed or null target, cycle or disconnected free row with `Entry`.
+Dense rows use direct indexing. Sparse rows use binary search by object
+number. An update with `/Prev` can inherit an omitted target. In that case
+the section check stops at the gap and [document loading](document.md#cross-reference-streams)
+checks the effective chain at each revision.
 
 TeX Live documentation includes two- and three-byte offsets. In each original,
 redistributable example, use `<</Type/XRef/Size 12/W[1 n 1]/Index[0 3]/Length L>>`
@@ -108,6 +117,11 @@ locations. The cursor at success is exactly `L` bytes into the decoded payload.
 | 2 | 12 | 00 0000 ff | 01 0010 00 | 02 0005 01 |
 | 3 | 15 | 00 000000 ff | 01 000010 00 | 02 000005 01 |
 | 4 | 18 | 00 00000000 ff | 01 00000010 00 | 02 00000005 01 |
+
+For a linked example use `<</Type/XRef/Size 70000/W[1 3 1]/Index[0 1 7 1 65536 1]>>`
+with `00 010000 ff 00 000000 01 00 000007 00`. The three rows at decoded
+offsets 0, 5 and 10 form the chain 0 → 65536 → 7 → 0. Success consumes
+15 bytes. Changing the last link to 0 strands object 7 and fails.
 
 Discard the output on any error. For original file bytes use the
 [file reader option](file-reader.md#compact-object-zero) or the
