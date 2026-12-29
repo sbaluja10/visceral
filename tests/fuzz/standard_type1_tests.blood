@@ -17,7 +17,12 @@ test "standard Latin Type 1 generated quoting retains original slots" (seed: u64
     }
     content.push(")Tj ET")
     let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$base>>"
-    let reader = visceral.reader.open(visceral.page_text_cases.build(font, content, b""), .{})?
+    let file = match t.pick(3) {
+        0 if exact => visceral.page_text_cases.metadata("FontDescriptor null", "42", content),
+        1 if exact => visceral.page_text_cases.metadata("FontDescriptor 6 0 R", "null", content),
+        _ => visceral.page_text_cases.build(font, content, b""),
+    }
+    let reader = visceral.reader.open(move file, .{})?
     let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_standard_type1: allow })?
     let .Ok(out) = page.extraction else { assert false; return }
     assert out.text.scalars == expected && out.codes == codes && out.text.records.len() == codes.len()

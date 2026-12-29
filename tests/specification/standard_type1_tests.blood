@@ -39,3 +39,35 @@ test "standard Latin Type 1 default needs an exact unembedded family" {
         assert page.extraction is .Ok(out) && out.text.records[0].outcome == .MissingMap && out.text.scalars.is_empty()
     }
 }
+
+// §§7.3.9–10. Null is absent even when reached through an alias.
+test "standard Latin Type 1 default follows null descriptor aliases" {
+    let source = "BT /F 9 Tf <27> Tj ET"
+    for ref in ["null", "6 0 R", "7 0 R", "8 0 R", "6 1 R", "9 0 R"] {
+        for tail in ["null", "6 0 R", "<</Type/FontDescriptor/FontName/Helvetica/Flags 32>>"] {
+            let file = visceral.page_text_cases.eight_objects([
+                "<</Type/Catalog/Pages 2 0 R>>",
+                "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+                "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+                "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+                "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FontDescriptor $ref>>",
+                "7 0 R", tail.clone(), "42",
+            ])
+            let reader = visceral.reader.open(move file, .{})?
+            for tagged in [false, true] {
+                let limits = visceral.page_text.Limits { allow_standard_type1: true }
+                let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                           else { visceral.page_text.extract(reader, 0, limits)? }
+                let .Ok(out) = page.extraction else { assert false; return }
+                assert page.decoded.bytes.len() == 21 && out.codes == [39]
+                assert out.text.records[0].piece.source == .{ start: 11, end: 15 }
+                if ref == "null" || ((ref == "6 0 R" || ref == "7 0 R") && tail == "null") {
+                    std.test.assert_eq("null descriptor selects StandardEncoding", out.text.scalars, [0x2019u32])
+                    assert out.fonts[0].mapping == .Standard
+                } else {
+                    assert out.text.scalars.is_empty() && out.text.records[0].outcome == .MissingMap
+                }
+            }
+        }
+    }
+}
