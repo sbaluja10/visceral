@@ -1852,15 +1852,15 @@ class PlaygroundTests(unittest.TestCase):
 
     def test_type1_dingbat_names_are_font_specific(self):
         self.page.click('[data-view="explore"]')
-        first = b"BT /F 9 Tf <212B49D5> Tj\\n"
+        first = b"BT /F 9 Tf <212B49D5> Tj\n"
         resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+Dingbats/FontDescriptor"
                      b"<</Type/FontDescriptor/FontName/ABCDEF+Dingbats/Flags 4/FontFile 6 0 R>>>>>>>>")
-        clear = (b"%!PS-AdobeFont-1.0: Dingbats 001.005\\n11 dict begin\\n/FontType 1 def\\n"
-                 b"/FontName /ABCDEF+Dingbats def\\n/FontInfo 5 dict dup begin\\n"
-                 b"/FamilyName (Dingbats) readonly def\\n/FullName (Dingbats ) readonly def\\n"
-                 b"/Weight (Regular) readonly def\\nend readonly def\\n/Encoding 256 array\\n"
-                 b"0 1 255 {1 index exch /.notdef put} for\\ndup 33 /a1 put\\ndup 43 /a12 put\\n"
-                 b"dup 73 /a36 put\\ndup 213 /a161 put\\nreadonly def\\ncurrentdict end\\ncurrentfile eexec\\n")
+        clear = (b"%!PS-AdobeFont-1.0: Dingbats 001.005\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /ABCDEF+Dingbats def\n/FontInfo 5 dict dup begin\n"
+                 b"/FamilyName (Dingbats) readonly def\n/FullName (Dingbats ) readonly def\n"
+                 b"/Weight (Regular) readonly def\nend readonly def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 33 /a1 put\ndup 43 /a12 put\n"
+                 b"dup 73 /a36 put\ndup 213 /a161 put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n")
         stream = payload(clear + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(clear))
         self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
         expect(self.get("#pageTextValue")).to_have_text("✁☞✩→")

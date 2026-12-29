@@ -96,14 +96,15 @@ test "Type 1 component names are exact and leave the generic AGL lookup strict" 
     let i = 0u64
     for scalar in "⎛⎞⎡⎤⎣⎦⎢⎥⎧⎫⎩⎭⎨⎬⎪⎝⎠⎜⎟".chars() {
         let name = names[i]
-        std.test.assert_eq(name, glyph_scalar(name, true), .Some(scalar))
-        assert glyph_scalar(name).is_none() && glyph_scalar("$name.alt", true).is_none()
-        assert glyph_scalar("${name}X", true).is_none()
+        std.test.assert_eq(name, glyph_scalar(name, .{ type1: true }), .Some(scalar))
+        assert glyph_scalar(name, .{ exact: true }).is_none()
+        assert glyph_scalar(name).is_none() && glyph_scalar("$name.alt", .{ type1: true }).is_none()
+        assert glyph_scalar("${name}X", .{ type1: true }).is_none()
         i = i + 1
     }
     assert i == names.len() && i == 19
     for miss in ["Parenlefttp", "parenleftTP", "braceleftex", "bracketdoublelefttp",
                  "radicalbt", "vextendsingle", "integralex", "uniF8EB", "braceex_A"] {
-        assert glyph_scalar(miss, true).is_none()
+        assert glyph_scalar(miss, .{ type1: true }).is_none()
     }
 }

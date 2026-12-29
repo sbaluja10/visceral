@@ -29,9 +29,9 @@ priv struct Changes {
     values: Vec<Option<u32>> = Vec.filled<Option<u32>>(256, .None),
 }
 
-priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], exact: bool = false, type1: bool = false) {
+priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], policy: GlyphPolicy = .{}) {
     changes.overrides.insert(code.to_u8())
-    changes.values[code] = glyph_scalar(glyph, exact, type1)
+    changes.values[code] = glyph_scalar(glyph, policy)
 }
 
 priv fn decode_code(changes: Changes, bytes: [u8]) -> visceral.extraction.Mapping {
@@ -91,7 +91,7 @@ priv fn base_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
 
 // §9.6.6. Each run starts with a code and has at least one name.
 // No more than 256 names and 256 resets can occur without overlap.
-priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at: u64, exact: bool, type1: bool) -> Changes fails { Error } {
+priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at: u64, policy: GlyphPolicy) -> Changes fails { Error } {
     let bad = Error.Encoding(at, .Differences)
     let array = tree.nodes[root]
     if array.value != .Array || array.next > root + 513 { fail bad }
@@ -108,7 +108,7 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
             .Bytes(.Name, span) => {
                 if code >= 256 || changes.overrides.contains(code.to_u8()) || span.end - span.start > 127 { fail bad }
                 let glyph = tree.bytes[span.start..span.end]
-                assign_glyph(mut changes, code, glyph, exact, type1)
+                assign_glyph(mut changes, code, glyph, policy)
                 if base is .Type1C(_) && glyph == b"SM590000" { changes.pointer_codes.insert(code.to_u8()) }
                 code = code + 1
                 needs_name = false
@@ -131,8 +131,9 @@ priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Load
     }
     if subtype != b"Type1" && subtype != b"Type3" { fail .Encoding(at, .Differences) }
     let base = base_encoding(reader, tree, root, limits, evidence, at)?
-    if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at, evidence.exact_names, subtype == b"Type1")?) }
-    .Some(parse_changes(tree, i, base, at, evidence.exact_names, subtype == b"Type1")?)
+    let policy = GlyphPolicy { exact: evidence.exact_names, type1: subtype == b"Type1" }
+    if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at, policy)?) }
+    .Some(parse_changes(tree, i, base, at, policy)?)
 }
 
 // BookMaster supplies evidence for a PDF name only, never an implicit
