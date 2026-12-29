@@ -166,6 +166,12 @@ priv fn main_keys(nodes: [visceral.objects.Node], bytes: [u8], root: visceral.re
     let i = 1u64
     while i < nodes[0].next {
         let .Bytes(.Name, span) = nodes[i].value else { fail .Trailer }
+        // §7.3.9. The dictionary reader has already charged and checked
+        // the physical entry. A direct null adds no trailer authority.
+        if nodes[i + 1].value == .Null {
+            i = nodes[i + 1].next
+            continue
+        }
         let key = bytes[span.start..span.end]
         if std.bytes.eq(key, b"Root") {
             if nodes[i + 1].value != (.Reference { object: root.object.to_i64(), generation: 0 }) { fail .Root }

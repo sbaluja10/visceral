@@ -29,3 +29,16 @@ test "hybrid overlay mutation preserves both authorities" (seed: u64, mut tape: 
         }
     }
 }
+
+test "hybrid metadata agreement after null removal" (seed: u64, mut tape: std.Tape) {
+    let fields = ["", "/Info null", "/I#6efo null", "/Info 2 0 R", "/Info 4 0 R"]
+    let a = tape.pick(fields.len())
+    let b = tape.pick(fields.len())
+    let c = tape.pick(fields.len())
+    let file = visceral.hybrid_cases.file(fields[a], fields[b], fields[c])
+    let result = try visceral.document.load(file, visceral.objects.Full {}, .{ allow_hybrid: true })
+    if (a < 3 && b < 3 && c < 3) || (a == b && b == c) {
+        let .Ok(doc) = result else { assert false; return }
+        assert doc.index.len() == 9 && doc.trailer_end == file.len() - 21
+    } else { assert result is .Err(.Trailer) }
+}

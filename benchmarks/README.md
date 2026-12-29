@@ -671,6 +671,9 @@ the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
 [`bench_hybrid`](features/hybrid.blood) loads the 964-byte hybrid greeting,
 checks the nine-entry index, trailer end and hidden member location, and
 counts the entire file once. Fixture construction is outside the timed loop.
+[`bench_hybrid_null_info`](features/hybrid.blood) checks the corresponding
+974-byte greeting with an explicit null in the supplemental stream. It
+requires the same member in slot zero and trailer end 953.
 
 [`bench_linearized`](features/linearized.blood) loads both classic tables and
 checks the two bodies of a 538-byte Annex F exercise. Each iteration counts

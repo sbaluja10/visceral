@@ -1242,6 +1242,17 @@ class PlaygroundTests(unittest.TestCase):
         expect(option).not_to_be_checked()
         expect(self.get("#error")).to_contain_text("hybrid file")
 
+    def test_hybrid_null_info_keeps_the_original_greeting(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-hybrid.pdf").read_bytes()
+        raw = raw.replace(b"/Length 40>>", b"/Length 40/Info null>>")
+        self.open_for_inspection(raw.replace(b"643", b"653").replace(b"883", b"893"))
+        expect(self.get("#error")).to_contain_text("hybrid file")
+        self.get("#allowHybrid").check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [379, 423)")
+
     def test_linearized_tables_need_opt_in_and_link_the_original_stream(self):
         self.page.click('[data-view="explore"]')
         raw = (ROOT / "fixtures/synthetic/hello-linearized.pdf").read_bytes()

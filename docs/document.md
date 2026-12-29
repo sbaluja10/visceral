@@ -94,6 +94,13 @@ addresses and supplies 6 and 7 over retired rows. The main table at
 643 and empty update at 883 produce nine rows and two revisions. The
 newest dictionary ends at 943. Page content is unchanged at [379, 423).
 
+Adding `/Info null` after the supplemental `/Length 40` is equivalent to
+omission under §7.3.9. The two tables then start at 653 and 893, the newest
+dictionary ends at 953 and the 974-byte file still resolves object 7 to 42.
+This rule also applies to optional entries in a linearized main stream.
+The dictionary reader checks duplicates and charges storage before this
+comparison. Required entries must still have valid values.
+
 ## Linearized classic tables
 
 For a PDF 1.1–1.7 file with one revision, set `allow_linearized: true` in
