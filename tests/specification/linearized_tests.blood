@@ -137,6 +137,14 @@ test "linearized streams reject conflicting authorities, stale addresses and inv
             for i in 0u64..key.len() { encrypted[start + i] = key[i] }
             assert (try visceral.document.load(encrypted, reader, both)) is .Err(.UnsupportedEncrypted)
         }
+        // The second authority may omit each of these keys (§7.3.9).
+        let absent = file.clone()
+        for i in 1166u64..1240 { absent[i] = ' ' }
+        let fields = b"/Info null/Root null/Prev null/XRefStm null/Encrypt null/ID null"
+        for i in 0u64..fields.len() { absent[1166 + i] = fields[i] }
+        let doc = visceral.document.load(absent, reader, both)?
+        assert doc.root.object == 4 && doc.index.len() == 11
+        assert doc.index.get(10)?.location == .Compressed { stream: 8, index: 1 }
         for field in ["/Prev 216", "/Root 5 0 R", "/Info 8 0 R", "/XRefStm 216"] {
             let conflict = file.clone()
             for i in 1166u64..1240 { conflict[i] = ' ' }

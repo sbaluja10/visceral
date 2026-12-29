@@ -63,3 +63,37 @@ test "hybrid overlays require exact budgets, trailers and physical identities" {
     let doc = visceral.document.load(wrong, reader, .{ allow_hybrid: true })?
     assert (try visceral.resolver.load(wrong, doc.index, .{ object: 7, generation: 0 }, .{})) is .Err(_)
 }
+// §7.3.9 applies before comparing the three sources of optional metadata.
+test "hybrid null metadata has the same meaning as omission" {
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_hybrid: true, revisions: 2, entries: 17, encoded: 40, decoded: 40 }
+    let file = visceral.hybrid_cases.file("/Info null")
+    assert file.len() == 974 && std.bytes.eq(file[953..], b"\nstartxref\n893\n%%EOF\n")
+    let result = try visceral.document.load(file, reader, limits)
+    provide { std.sys.Host } {
+        if result is .Err(e) { std.sys.Stdio.eprintln("Expected absent Info and packed 42, got $e") }
+    }
+    let .Ok(doc) = result else { assert false; return }
+    assert doc.trailer_end == 953 && doc.index.len() == 9 && doc.revisions == 2
+    let .Found { value, .. } = visceral.resolver.load(file, doc.index, .{ object: 7, generation: 0 }, .{})? else {
+        assert false
+        return
+    }
+    assert value.nodes[0].value == .Number(.Integer(42))
+    let absent = "/Info null/ID null/Encrypt null"
+    let reference = "/Info 4 0 R"
+    for valid in [visceral.hybrid_cases.file("", absent), visceral.hybrid_cases.file("", "", absent),
+                  visceral.hybrid_cases.file("$absent/Prev null/XRefStm null", absent, absent),
+                  visceral.hybrid_cases.file(reference, reference, reference)] {
+        assert (try visceral.document.load(valid, reader, limits)) is .Ok(_)
+    }
+    for invalid in [visceral.hybrid_cases.file(reference), visceral.hybrid_cases.file("", reference),
+                    visceral.hybrid_cases.file("", "", reference), visceral.hybrid_cases.file(absent, reference, reference),
+                    visceral.hybrid_cases.file("/Info 2 0 R", reference, reference),
+                    visceral.hybrid_cases.file("/Info null/Info null"), visceral.hybrid_cases.file("/Prev 9"),
+                    visceral.hybrid_cases.file("/Root null"), visceral.hybrid_cases.file("/Size null")] {
+        assert (try visceral.document.load(invalid, reader, limits)) is .Err(_)
+    }
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.UnsupportedHybrid)
+    assert (try visceral.document.load(file, reader, .{ allow_hybrid: true, nodes: 11 })) is .Err(.Limit)
+}

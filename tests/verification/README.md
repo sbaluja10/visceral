@@ -77,14 +77,14 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,874 | 3,746 | [Classic updates and stream sections](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,937 | 3,872 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **73,832** | **215,488** | |
+| **Model totals** | | **73,895** | **215,614** | |
 
 These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -935,8 +935,12 @@ member to reusable, disagree on a visible address, change the owner or slot,
 or leave all intact. With the option enabled, charge both sections before
 comparing identities. Shorten the row, encoded or decoded allowance by one
 or supply the exact limits. The same terminal and fairness rules apply.
-Physical framing, trailer agreement and actual member values have separate
-concrete tests.
+Another 63 requests vary the three Info entries independently among omission,
+direct null and two references. The all-omitted case already occurs above.
+Only three effective absences or three identical references agree. Both the
+model and implementation faults reject a null in the supplemental stream
+when the other two dictionaries omit Info. Physical framing, other metadata
+and member values have separate concrete tests.
 
 Forty-eight Annex F classic requests cross the two opt-ins independently,
 six or five rows of budget and six cases. Four high and two low rows
@@ -980,11 +984,11 @@ free entry, the second returns to zero and the update preserves that order.
 Retired entries, reuse and longer chains are outside this finite domain.
 
 The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
-adapters serialize 105 classic updates, 40 hybrid files, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files and
+adapters serialize 105 classic updates, 103 hybrid files, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files and
 72 two-revision histories. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-1,873 edges, zero stutter and no concrete idle call. The check assumes calls return.
+1,936 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.

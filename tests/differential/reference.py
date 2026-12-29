@@ -1524,6 +1524,19 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(reader.get_object(7), 42)
         self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
 
+    def test_hybrid_null_info(self):
+        original = (PDFS / "hello-hybrid.pdf").read_bytes()
+        data = original.replace(b"/Length 40>>", b"/Length 40/Info null>>")
+        data = data.replace(b"643", b"653").replace(b"883", b"893")
+        self.assertEqual(len(data), 974)
+        self.assertEqual(data[953:], b"\nstartxref\n893\n%%EOF\n")
+        reader = PdfReader(BytesIO(data), strict=True)
+        self.assertEqual(reader._startxref, 893)
+        self.assertEqual(reader.trailer["/Prev"], 653)
+        self.assertEqual(reader.trailer["/XRefStm"], 518)
+        self.assertEqual(reader.get_object(7), 42)
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+
     def test_linearized_streams(self):
         pdf = (PDFS / "hello-linearized-stream.pdf").read_bytes()
         reader = PdfReader(BytesIO(pdf), strict=True)

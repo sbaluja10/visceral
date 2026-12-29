@@ -2,7 +2,9 @@ namespace visceral.hybrid_cases
 
 // Original, redistributable greeting with one hidden owner and one
 // member. Keep the VM exercise byte-identical to hello-hybrid.pdf.
-pub fn file() -> Vec<u8> {
+pub fn file(supplement: str = "", original: str = "", update: str = "") -> Vec<u8> {
+    let main = 643 + supplement.len()
+    let latest = 883 + supplement.len() + original.len()
     let file = std.bytes.Bytes.new()
     file.push_str("%PDF-1.7\n%")
     file.push_bytes([226u8, 227, 207, 211])
@@ -37,7 +39,7 @@ pub fn file() -> Vec<u8> {
     file.push_str("endstream\n")
     file.push_str("endobj\n")
     file.push_str("8 0 obj\n")
-    file.push_str("<</Type/XRef/Size 8/Root 1 0 R/W[1 2 2]/Length 40>>\n")
+    file.push_str("<</Type/XRef/Size 8/Root 1 0 R/W[1 2 2]/Length 40$supplement>>\n")
     file.push_str("stream\n")
     file.push_bytes([0u8, 0, 0, 255, 255])
     for offset in [15u16, 64, 121, 250, 347, 441] {
@@ -61,16 +63,16 @@ pub fn file() -> Vec<u8> {
     file.push_str("0000000000 65535 f \n")
     file.push_str("0000000518 00000 n \n")
     file.push_str("trailer\n")
-    file.push_str("<</Size 9/Root 1 0 R>>\n")
+    file.push_str("<</Size 9/Root 1 0 R$original>>\n")
     file.push_str("startxref\n")
-    file.push_str("643\n")
+    file.push_str("$main\n")
     file.push_str("%%EOF\n")
     file.push_str("xref\n")
     file.push_str("0 0\n")
     file.push_str("trailer\n")
-    file.push_str("<</Size 9/Root 1 0 R/Prev 643/XRefStm 518>>\n")
+    file.push_str("<</Size 9/Root 1 0 R/Prev $main/XRefStm 518$update>>\n")
     file.push_str("startxref\n")
-    file.push_str("883\n")
+    file.push_str("$latest\n")
     file.push_str("%%EOF\n")
     std.bytes.Bytes.into_vec(move file)
 }
