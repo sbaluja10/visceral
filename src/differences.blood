@@ -35,6 +35,12 @@ priv struct Changes {
     dot_candidate: bool = false,
 }
 
+// A font-specific symbol encoding owns the slot even on a miss.
+priv fn assign_symbol(mut changes: Changes, code: u64, scalar: Option<u32>) {
+    changes.overrides.insert(code.to_u8())
+    changes.values[code] = if scalar is .Some(value) { .Scalar(value) } else { .Unmapped }
+}
+
 priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], policy: GlyphPolicy = .{}) {
     changes.overrides.insert(code.to_u8())
     if glyph_scalar(glyph, policy) is .Some(value) { changes.values[code] = .Scalar(value) }

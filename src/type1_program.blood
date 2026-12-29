@@ -196,8 +196,7 @@ priv fn type1_slots(clear: [u8], base: [u8], symbolic: bool, exact: bool) -> Opt
         let glyph = words[2][1..words[2].len()]
         if !ps_name(glyph) { return .None }
         if face is .Bbding | .Marvo | .UnknownSymbols {
-            changes.overrides.insert(code.to_u8())
-            if tex_symbol(face, code, glyph) is .Some(value) { changes.values[code] = .Scalar(value) }
+            assign_symbol(mut changes, code, tex_symbol(face, code, glyph))
         } else {
             assign_glyph(mut changes, code, glyph, .{ type1: true, exact })
             if face == .Dingbats && changes.values[code] == .Unmapped {
