@@ -35,7 +35,8 @@ function describe(b) {
 }
 
 const PAGE = 48;
-const inspectionCheckboxes = [$("allowLinearized"), $("allowCompactObjectZero"), $("allowWideSimpleCodespace"), $("allowMissingDescriptorType"),
+const inspectionCheckboxes = [$("allowLinearized"), $("allowLinearizedRowStart"),
+  $("allowCompactObjectZero"), $("allowWideSimpleCodespace"), $("allowMissingDescriptorType"),
   $("allowStandardType1"), $("allowStandardSymbolic"), $("allowConfirmedWinAnsi"), $("allowToUnicodeGaps"), $("allowPstricksBullet"), $("allowAdobeCid"), $("allowGlyphSequences")];
 const inspectionOptions = [...inspectionCheckboxes, $("flateEol")];
 function resetInspectionOptions() {
@@ -587,7 +588,8 @@ function showFile(decoded) {
   $("filesize").textContent = decoded
     ? origin + (page.sources.length ? ` · ${input.length.toLocaleString()} decoded bytes` : " · No /Contents")
     : input.length.toLocaleString() + " bytes · Original file · Blood reads PDFs locally.";
-  if (decoded && page.zeroGeneration === 255) $("filesize").textContent += " · Object 0 free, generation 255";
+  if (decoded && page.zeroGeneration !== 65535)
+    $("filesize").textContent += ` · Object 0 free, generation ${page.zeroGeneration}`;
   $("inspectPage").textContent = decoded ? "Back to raw file" : "Inspect page " + number;
   showPageText(decoded ? page.text : null);
   $("pageSources").replaceChildren();
@@ -648,6 +650,7 @@ function inspectPage() {
     job.timer = setTimeout(() => finish({ note: "Reading took longer than five seconds." }), 5000);
     worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm),
       allowLinearized: $("allowLinearized").checked,
+      allowLinearizedRowStart: $("allowLinearizedRowStart").checked,
       allowCompactObjectZero: $("allowCompactObjectZero").checked,
       allowWideSimpleCodespace: $("allowWideSimpleCodespace").checked,
       flateEol: $("flateEol").value, allowMissingDescriptorType: $("allowMissingDescriptorType").checked,

@@ -19,3 +19,31 @@ pub fn file() -> Vec<u8> {
     data.push_str("trailer\n<</Size 2>>\nstartxref\n78\n%%EOF\n")
     std.bytes.Bytes.into_vec(move data)
 }
+
+// Original two-stream index exercise. The complete 7-row files differ
+// only in field widths, free generation and the offsets these imply.
+pub fn streams(standard: bool) -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    let total = if standard { 403u64 } else { 395 }
+    let main = if standard { 300u64 } else { 295 }
+    let first = if standard { 208u64 } else { 203 }
+    let last = if standard { 2u64 } else { 1 }
+    let width = 3 + last
+    file.push_str("%PDF-1.7\n2 0 obj\n<</Linearized 1/L $total/H[${first + 20} 52]/O 5/E $main/N 1/T $main>>\nendobj\n")
+    file.push_str("3 0 obj\n<</Type/XRef/Size 7/Root 4 0 R/Prev $main/Index[2 5]/W[1 2 $last]/Length ${5 * width}>>\nstream\n")
+    for at in [9u64, 78, first, first + 72, first + 20] {
+        file.push_byte(1)
+        file.push_u16_be(at.to_u16())
+        for _ in 0u64..last { file.push_byte(0) }
+    }
+    file.push_str("\nendstream\nendobj\n4 0 obj\n<<>>\nendobj\n")
+    file.push_str("6 0 obj\n<</Length 1/S 0>>\nstream\nX\nendstream\nendobj\n5 0 obj\n<<>>\nendobj\n")
+    file.push_str("1 0 obj\n<</Type/XRef/Size 2/W[1 2 $last]/Length ${2 * width}>>\nstream\n")
+    file.push_bytes([0u8, 0, 0])
+    if standard { file.push_u16_be(65535) } else { file.push_byte(0) }
+    file.push_byte(1)
+    file.push_u16_be(main.to_u16())
+    for _ in 0u64..last { file.push_byte(0) }
+    file.push_str("\nendstream\nendobj\nstartxref\n78\n%%EOF\n")
+    std.bytes.Bytes.into_vec(move file)
+}

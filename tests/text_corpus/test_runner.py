@@ -104,8 +104,11 @@ class TextGate(unittest.TestCase):
             (source / "src/instructions.blood").touch()
             (source / "src/page_text.blood").touch()
             fonts = source / "src/page_fonts.blood"
-            for wide, empty, holes, legacy, path, capacity, counted, descriptor, standard, symbolic, confirmed, gaps, dot, cid, sequences, linear in product((False, True), repeat=16):
-                (source / "src/document.blood").write_text("pub allow_linearized: bool = false," * linear)
+            for wide, empty, holes, legacy, path, capacity, counted, descriptor, standard, symbolic, confirmed, gaps, dot, cid, sequences, linear, row in product(
+                    (False, True), repeat=17):
+                (source / "src/document.blood").write_text(
+                    "pub allow_linearized: bool = false," * linear
+                    + "pub allow_linearized_row_start: bool = false," * row)
                 (source / "src/page_text.blood").write_text(
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard
@@ -126,7 +129,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
                     legacy_info=False, font_path=False, large_dict=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-                    tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, linearized=False))
+                    tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
@@ -144,6 +147,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual("allow_pstricks_bullet: true" in code, dot)
                 self.assertEqual("allow_glyph_sequences: true" in code, sequences)
                 self.assertEqual("allow_linearized: true" in code, linear)
+                self.assertEqual("allow_linearized_row_start: true" in code, linear and row)
                 self.assertIn("allow_compact_object_zero: true", code)
                 self.assertIn("extract_tagged(", code)
                 self.assertNotIn("allow_empty_cmap_blocks", adapter_source(source, tagged=True))
@@ -159,7 +163,8 @@ class TextGate(unittest.TestCase):
                                        ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot),
                                        ("Adobe CID maps", cid),
                                        ("Adobe glyph sequences", sequences),
-                                       ("linearized classic tables", linear)):
+                                       ("linearized tables and streams", linear),
+                                       ("classic /T at row start", linear and row)):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
 

@@ -61,12 +61,13 @@ A non-null `/Encrypt` fails with `UnsupportedEncrypted`, a non-null `/XRefStm` w
 
 For a PDF 1.1–1.7 file with one revision, set `allow_linearized: true` in
 `document.Limits` or `reader.Limits.document`. The [loader](../src/document_linearized.blood)
-accepts a subset of ISO 32000-1 Annex F.3.3–4 and F.3.11. It uses the same final
+accepts a subset of ISO 32000-1 Annex F.3.1, F.3.3–4, F.3.6 and F.3.11. It uses the same final
 `startxref` address as the strict reader. It never scans for replacement tables.
 
 * The first indirect object is a direct-valued parameter dictionary within the
   first 1,024 bytes. Require integer version 1, exact file length, one primary
-  hint stream and page number zero. Check the hint stream’s framing and extent.
+  hint stream and page number zero. Check the hint stream’s framing, extent,
+  direct dictionary values and nonnegative shared table offset `/S`.
   The reader never interprets the binary hint tables or uses them for extraction.
 * The first-page table contains one contiguous run of live rows. Its trailer
   supplies the catalog, combined size and forward `/Prev`. Require a dummy
@@ -79,7 +80,7 @@ accepts a subset of ISO 32000-1 Annex F.3.3–4 and F.3.11. It uses the same fin
 * The reader walks both bodies in physical order, split at `/E` after an EOL.
   Every object must match a row and parse under the existing per-object scratch
   limits for objects following an index. Indirect lengths, extra bodies, overflow
-  hints, incremental updates to this layout and linearized streams are unsupported.
+  hints and incremental updates to this layout are unsupported.
   Opening the page tree also checks `/N` and the first page identity `/O`.
 
 [hello-linearized.pdf](../fixtures/synthetic/hello-linearized.pdf) is the project's
@@ -88,9 +89,55 @@ The first table starts at 216 and the front dictionary ends at 481. The main tab
 at 1046 supplies objects 0 and 1. Strict pypdf agrees on all seven live offsets,
 catalog 3 and page 5. Object 7 contains the unchanged greeting at [926, 970).
 This writer repeats the file ID and numbers the primary hint stream 4.
+Table F.1 puts `/T` at byte 1054, the whitespace before row zero. Some
+writers give the first digit of that row. Set `allow_linearized_row_start: true`
+alongside `allow_linearized` to accept this nonstandard spelling. The
+[compatibility case](../tests/specification/linearized_tests.blood) changes
+only byte 86 from `4` to `5`. Strict pypdf agrees on the same live offsets.
+The reader obtains byte 1055 from the table at `/Prev`, checks the complete
+free row and compares its exact address with `/T`. Values 1053 and 1056
+fail with `Malformed`. Neither option uses `/T` to locate a table.
+
 Both the [smaller index exercise](../fixtures/synthetic/linearized.blood)
 and its mutations are original and redistributable. Its hint byte exercises
 framing only.
+
+## Linearized streams
+
+For PDF 1.5–1.7, `allow_linearized` also accepts two cross-reference streams.
+Sections F.3.4 and F.3.11 permit the stream form of the same split. The final
+`startxref` names the front object. Its forward `/Prev` names the main object.
+Both streams must index their own headers. The front dummy footer may be
+absent. Require one contiguous range per section, no ignored rows, exact
+combined size and one shared budget for rows, encoded bytes and decoded
+bytes. The [parameter and body checks](#linearized-classic-tables) still apply.
+
+The parameter object, catalog and page dictionaries must be uncompressed
+(F.3.1). Packed entries occupy the highest numbers of each range, allowing
+a final primary hint as specified in F.3.6. Each object stream must be in
+the same section as its members and declare exactly their count. Slots must
+be unique and cover zero through `/N - 1`. The indexed loader checks member
+numbers and values when resolving each request. Opening the page tree checks
+all page locations, the first page and the total page count.
+
+Table F.1 specifies `/T` at the main stream object. The opt-in also accepts
+the immediately preceding EOL byte used by qpdf. The independently checked
+`/Prev` remains the only source of the address. The main dictionary may
+repeat an identical `/ID` array or the same `/Root` or `/Info` reference.
+Conflicting values, another `/Prev`, mixed layouts and encryption fail.
+An [all-zero free head](xref-streams.md#linearized-main-stream) additionally
+requires `allow_compact_object_zero`.
+
+[hello-linearized-stream.pdf](../fixtures/synthetic/hello-linearized-stream.pdf)
+is the same redistributable greeting rewritten by qpdf 11.9.0 with
+`--linearize --deterministic-id --object-streams=generate --stream-data=preserve`.
+In 1,319 bytes, object 3 at 216 indexes the high range and its dictionary
+ends at 404. Object 1 at 1112 indexes rows 0 and 1 with `/T 1111`. The two
+payloads total 44 bytes. [Strict pypdf](../tests/differential/reference.py)
+agrees on catalog 4, page 6, all eight live addresses and objects 9 and 10
+in slots 0 and 1 of object stream 8. Content object 7 still gives
+`Hello, Blood!` from [836, 880). The [smaller stream exercises](../fixtures/synthetic/linearized.blood)
+are original redistributable index examples with opaque hint bytes.
 
 ## Cross-reference streams
 

@@ -43,14 +43,17 @@ workload oracles without the optional native dependencies.
 ## Inputs and output contracts
 
 The only inputs are original, redistributable synthetic PDF 1.7 documents.
-[Workloads](workloads.py) pins the ten whole-file digests. The seven [greetings](../../fixtures/synthetic/)
+[Workloads](workloads.py) pins the twelve whole-file digests. The nine [greetings](../../fixtures/synthetic/)
 each have one page with five operations showing one string. `hello` and `hello-flate` use
 classic tables and plain or Flate-compressed page content. `hello-xref` keeps the plain
 content and replaces the classic table with a Flate cross-reference stream.
 `hello-packed` locates the catalog, page tree and page in one Flate object stream.
 `hello-reuse` replaces two live objects and reuses a free number for the object's stream length.
-`hello-linearized` splits the index between the first and last tables. The
-Visceral benchmark enables classic linearization at all three supported stages.
+`hello-linearized` splits the index between the first and last tables.
+`hello-linearized-row` sets `/T` to the first digit of the main free row.
+`hello-linearized-stream` uses two cross-reference streams with packed
+objects and an all-zero free head. The Visceral benchmark enables
+linearization, the first-row spelling and compact heads at all three stages.
 `hello-blank-line` inserts an LF at byte 570 before the uncompressed file’s trailer.
 
 Each generated ledger uses a classic table and has 24 pages

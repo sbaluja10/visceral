@@ -69,28 +69,67 @@ priv fn identifier(nodes: [visceral.objects.Node], bytes: [u8]) -> Option<viscer
     .Some(nodes[i].source)
 }
 
-// Both tables describe one physical revision. Walk the indexed bodies
-// once in file order. Unlisted objects, gaps containing tokens and rows
-// pointing into streams cannot be mistaken for a second section.
-priv fn body(input: [u8], start: u64, rows: [visceral.xref.Entry], limits: Limits,
-             hint: Option<visceral.objects.Span>, mut doc: Document) fails { Error } {
+@derive(Copy, Eq, Hash)
+priv struct Slot { stream: u64, index: u64 }
+
+// Both sections describe one physical revision. Every physical object
+// except the separately framed xref stream must occur in this body.
+// Member values and object numbers are checked by the resolver on use.
+priv fn body(file: [u8], start: u64, stop: u64, rows: [visceral.xref.Entry], limits: Limits,
+             hint: Option<visceral.objects.Span>, own: Option<u64>, mut doc: Document) fails { Error } {
+    let input = file[..stop]
+    let .Some(page) = doc.linearized else { fail .Identity }
     let pending = Map.new<u64, visceral.resolver.Reference>()
+    let owners = Map.new<u64, u64>()
+    let slots = Set.new<Slot>()
+    let found = false
     for row in rows {
-        let .InUse { offset } = row.target else { fail .Malformed }
-        if offset >= input.len() || row.generation != 0 || pending.contains(offset) { fail .Identity }
+        if row.generation != 0 { fail .Identity }
         let id = visceral.resolver.Reference { object: row.object, generation: 0 }
-        check_address(input, start, id, offset, limits.header_bytes)?
-        pending.insert(offset, id)
-        doc.index.insert(row.object, .{ id, location: .InUse { offset } })
+        let special = id == doc.root || id.object == page.first
+        match row.target {
+            .Free { .. } => fail .Malformed,
+            .Compressed { stream, index } => {
+                if special || !slots.insert(.{ stream, index }) { fail .Identity }
+                owners.insert(stream, (owners.lookup(stream) ?? 0) + 1)
+                doc.index.insert(row.object, .{ id, location: .Compressed { stream, index } })
+            },
+            .InUse { offset } => {
+                // F.3.1 reserves the highest range for packed entries.
+                // F.3.6 also permits the primary hint as the last row.
+                if slots.len() != 0 {
+                    let .Some(span) = hint else { fail .Malformed }
+                    if offset != span.start || row.object != doc.size - 1 { fail .Malformed }
+                }
+                if own == .Some(offset) {
+                    if special || found { fail .Identity }
+                    check_address(file, 0, id, offset, limits.header_bytes)?
+                    found = true
+                } else {
+                    if offset >= stop || pending.contains(offset) { fail .Identity }
+                    check_address(input, start, id, offset, limits.header_bytes)?
+                    pending.insert(offset, id)
+                }
+                doc.index.insert(row.object, .{ id, location: .InUse { offset } })
+            },
+        }
+    }
+    if found != own.is_some() { fail .Identity }
+    // Unique slots below the actual count give exactly 0..N for each
+    // owner. No allocations are sized by a declared member count.
+    for row in rows {
+        if row.target is .Compressed { stream, index } && index >= (owners.lookup(stream) ?? 0) {
+            fail .Identity
+        }
     }
     if hint is .Some(span) {
         let .Some(id) = pending.lookup(span.start) else { fail .Identity }
         if id == doc.root { fail .Root }
-        let .Some(page) = doc.linearized else { fail .Identity }
-        if id.object == page.first { fail .Identity }
-    } else if start < input.len() && !pending.contains(start) { fail .Identity }
+        if id.object == page.first || owners.contains(id.object) { fail .Identity }
+    } else if start < stop && !pending.contains(start) { fail .Identity }
     let at = start
-    following_objects(input, mut at, mut pending, limits, hint)?
+    following_objects(input, mut at, mut pending, limits, hint, mut owners)?
+    if owners.len() != 0 { fail .Identity }
     if visceral.lexer.next_boundary(input, mut at).is_some() { fail .Malformed }
 }
 
@@ -102,60 +141,125 @@ priv fn linearized<R: visceral.objects.Reader>(input: [u8], reader: R, limits: L
     }
     let nodes = Vec.filled<visceral.objects.Node>(std.num.min(input.len(), limits.nodes), .{})
     let bytes = Vec.filled<u8>(std.num.min(input.len(), limits.bytes), 0)
-    let params = parameters(input, front, reader, limits, mut nodes, mut bytes)?
     let end = front.dictionary
+    read_dictionary(input[..front.footer], mut end, reader, mut nodes, mut bytes)?
+    let remaining = limits
+    remaining.entries = limits.entries - front.rows.len()
+    join_sections(input, front, end, .None, reader, remaining, mut nodes, mut bytes)?
+}
+
+priv fn linearized_stream<R: visceral.objects.Reader>(
+    input: [u8], latest: visceral.xref.Pending, footer: u64, end: u64, reader: R, limits: Limits,
+    mut nodes: [visceral.objects.Node], mut bytes: [u8],
+) -> Document fails { Error } {
+    let at = end
+    let remaining = limits
+    let rows = decode_rows(input[..footer], mut at, nodes, bytes, mut remaining, .FirstPage)?
+    let front = visceral.xref.FirstPage { offset: latest.offset, footer, dictionary: latest.dictionary, rows }
+    join_sections(input, front, end, .Some(at), reader, remaining, mut nodes, mut bytes)?
+}
+
+// F.3.11 allows no second trailer authority. In addition to stream
+// framing keys, allow only exact copies of the first trailer's metadata.
+priv fn main_keys(nodes: [visceral.objects.Node], bytes: [u8], root: visceral.resolver.Reference,
+                  info: visceral.objects.Value) fails { Error } {
+    let i = 1u64
+    while i < nodes[0].next {
+        let .Bytes(.Name, span) = nodes[i].value else { fail .Trailer }
+        let key = bytes[span.start..span.end]
+        if std.bytes.eq(key, b"Root") {
+            if nodes[i + 1].value != (.Reference { object: root.object.to_i64(), generation: 0 }) { fail .Root }
+        } else if std.bytes.eq(key, b"Info") {
+            if !(info is .Reference { .. }) || nodes[i + 1].value != info { fail .Trailer }
+        } else if !std.bytes.eq(key, b"Type") && !std.bytes.eq(key, b"Size") &&
+                  !std.bytes.eq(key, b"Length") && !std.bytes.eq(key, b"W") &&
+                  !std.bytes.eq(key, b"Index") && !std.bytes.eq(key, b"Filter") &&
+                  !std.bytes.eq(key, b"DecodeParms") && !std.bytes.eq(key, b"ID") { fail .Trailer }
+        i = nodes[i + 1].next
+    }
+}
+
+priv fn join_sections<R: visceral.objects.Reader>(
+    input: [u8], front: visceral.xref.FirstPage, end: u64, stream_end: Option<u64>, reader: R,
+    limits: Limits, mut nodes: [visceral.objects.Node], mut bytes: [u8],
+) -> Document fails { Error } {
     let prefix = input[..front.footer]
-    read_dictionary(prefix, mut end, reader, mut nodes, mut bytes)?
     if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
     if value(nodes, bytes, b"XRefStm") != .Null { fail .UnsupportedHybrid }
     let size = positive(value(nodes, bytes, b"Size"))?
     let main = positive(value(nodes, bytes, b"Prev"))?
     let serial = identifier(nodes, bytes)?
+    let info = value(nodes, bytes, b"Info")
     let .Reference { object, generation } = value(nodes, bytes, b"Root") else { fail .Root }
     let .Ok(root) = try visceral.resolver.reference(object, generation.to_i64()) else { fail .Root }
     let base = front.rows[0].object
-    if size < base || size - base != front.rows.len() { fail .Size }
+    if base == 0 || size < base || size - base != front.rows.len() { fail .Size }
+    let params = parameters(input, front, reader, limits, mut nodes, mut bytes)?
     if root.object <= base || root.object >= size || root.generation != 0 ||
        params.page.first <= base || params.page.first >= size || params.page.first == root.object { fail .Root }
-    // F.3.4 permits a dummy footer. Require the zero form in this subset.
-    let start = footer_end(prefix, end, 0)?
+
+    // F.3.4 allows an omitted dummy footer. Never search for the next object.
+    let start = stream_end ?? end
+    let look = start
+    if stream_end.is_none() || (visceral.lexer.next_boundary(prefix, mut look) is .Some(word) &&
+       std.bytes.eq(prefix[word.start..look], b"startxref")) {
+        start = footer_end(prefix, start, 0)?
+    } else { start = after_line(prefix, start)? }
     if start >= params.split || params.split > main || main >= front.footer { fail .Prev }
-    // Never cut an object, token or comment at an artificial input end.
     if !eol(input[params.split - 1]) { fail .Malformed }
 
-    // F.3.11. The main trailer cannot redirect the reader. Use the
-    // verified final footer as the hard upper bound for its dictionary.
-    let section = match try visceral.xref.read_at(prefix, main, limits.entries - front.rows.len()) {
+    let section = match try visceral.xref.read_at(prefix, main, limits.entries) {
         .Ok(section) => section,
         .Err(e) => fail xref_error(e),
     }
-    if visceral.xref.row_count(section).is_none() { fail .Malformed }
-    section.footer = .Some(front.footer)
+    if visceral.xref.row_count(section).is_some() == stream_end.is_some() { fail .UnsupportedHybrid }
     let stop = section.dictionary
     read_dictionary(prefix, mut stop, reader, mut nodes, mut bytes)?
+    if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
+    if value(nodes, bytes, b"XRefStm") != .Null { fail .UnsupportedHybrid }
     if positive(value(nodes, bytes, b"Size"))? != base { fail .Size }
     let repeated = identifier(nodes, bytes)?
     if repeated is .Some(b) {
         let .Some(a) = serial else { fail .Trailer }
         if !std.bytes.eq(input[a.start..a.end], input[b.start..b.end]) { fail .Trailer }
     }
-    if nodes[0].next != (if repeated.is_some() { 7u64 } else { 3u64 }) { fail .Trailer }
-    let parsed = visceral.xref.Dictionary.Trailer { end: stop, has_xref_stm: false }
-    let rows = match try visceral.xref.finish(input, move section, parsed) {
-        .Ok(rows) => rows,
-        .Err(e) => fail xref_error(e),
+    let rows = if stream_end.is_some() {
+        // Table F.1 specifies the header itself. qpdf also writes the
+        // preceding EOL. Only /Prev locates the verified stream.
+        if params.zero != main && !(params.zero == main - 1 && eol(input[main - 1])) { fail .Prev }
+        main_keys(nodes, bytes, root, info)?
+        let remaining = limits
+        let entries = decode_rows(prefix, mut stop, nodes, bytes, mut remaining, .Main)?
+        if visceral.lexer.next_boundary(prefix, mut stop).is_some() { fail .Malformed }
+        move entries
+    } else {
+        if nodes[0].next != (if repeated.is_some() { 7u64 } else { 3u64 }) { fail .Trailer }
+        section.footer = .Some(front.footer)
+        let parsed = visceral.xref.Dictionary.Trailer { end: stop, has_xref_stm: false }
+        match try visceral.xref.finish(input, move section, parsed) {
+            .Ok(entries) => entries,
+            .Err(e) => fail xref_error(e),
+        }
     }
-    if rows.len() != base || rows[0].object != 0 ||
-       rows[base - 1].source - rows[0].source != 20 * (base - 1) { fail .Size }
-    if rows[0].target != (.Free { next: 0 }) || params.zero != rows[0].source - 1 { fail .Malformed }
+    if rows.len() != base || rows[0].object != 0 { fail .Size }
+    if stream_end.is_none() {
+        if rows[base - 1].source - rows[0].source != 20 * (base - 1) { fail .Size }
+        // /Prev has already identified the table. Never use /T to
+        // locate it or probe adjacent bytes for a replacement.
+        let row_start = limits.allow_linearized_row_start && params.zero == rows[0].source
+        if !row_start && params.zero != rows[0].source - 1 { fail .Malformed }
+    }
+    if rows[0].target != (.Free { next: 0 }) { fail .Malformed }
     let doc = Document {
         header_minor: input[7] - '0', root, size, revisions: 1, trailer_end: end,
         linearized: .Some(params.page), index: Map.new<u64, visceral.resolver.Entry>(),
     }
-    doc.index.insert(0, .{ id: .{ object: 0, generation: 65535 }, location: .Free })
+    doc.index.insert(0, .{ id: .{ object: 0, generation: rows[0].generation }, location: .Free })
     let .InUse { offset } = front.rows[0].target else { fail .Identity }
     doc.index.insert(base, .{ id: .{ object: base, generation: 0 }, location: .InUse { offset } })
-    body(input[..params.split], start, front.rows[1..], limits, .Some(params.hint), mut doc)?
-    body(input[..main], params.split, rows[1..], limits, .None, mut doc)?
+    let first_self: Option<u64> = if stream_end.is_some() { .Some(front.offset) } else { .None }
+    let main_self: Option<u64> = if stream_end.is_some() { .Some(main) } else { .None }
+    body(input, start, params.split, front.rows[1..], limits, .Some(params.hint), first_self, mut doc)?
+    body(input, params.split, main, rows[1..], limits, .None, main_self, mut doc)?
     doc
 }

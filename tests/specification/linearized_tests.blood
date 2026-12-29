@@ -56,3 +56,117 @@ test "linearized page identity and count agree with the catalog" {
         assert (try visceral.reader.open(move file, .{ document: .{ allow_linearized: true } })) is .Err(.Document(.Identity))
     }
 }
+
+test "linearized xref streams preserve both self rows and packed slots" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-linearized-stream.pdf")?
+        let reader = visceral.objects.Full {}
+        let limits = visceral.document.Limits {
+            revisions: 1, entries: 11, encoded: 44, decoded: 44,
+            allow_linearized: true, allow_compact_object_zero: true,
+        }
+        let result = try visceral.document.load(file, reader, limits)
+        if result is .Err(e) { std.sys.Stdio.eprintln("Expected both xref streams, got $e") }
+        let .Ok(doc) = result else { assert false; return }
+        assert doc.revisions == 1 && doc.size == 11 && doc.index.len() == 11 && doc.trailer_end == 404
+        assert doc.root == .{ object: 4, generation: 0 }
+        assert doc.index.get(0)?.location == .Free && doc.index.get(0)?.id.generation == 0
+        let offsets = [0u64, 1112, 15, 216, 506, 555, 675, 804, 897]
+        for number in 1u64..9 {
+            let entry = doc.index.get(number)?
+            assert entry.id == .{ object: number, generation: 0 }
+            assert entry.location == .InUse { offset: offsets[number] }
+        }
+        for number in 9u64..11 {
+            assert doc.index.get(number)?.location == .Compressed { stream: 8, index: number - 9 }
+        }
+        let opened = visceral.reader.open(move file, .{ document: limits })?
+        let page = opened.contents(0, .{})?
+        assert std.bytes.eq(page.bytes, b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET")
+        assert page.sources[0].encoded.start == 836 && page.sources[0].encoded.end == 880
+    }
+}
+
+test "linearized stream options and aggregate limits are independent" {
+    let reader = visceral.objects.Bare {}
+    let standard = visceral.linear_cases.streams(true)
+    let compact = visceral.linear_cases.streams(false)
+    assert (try visceral.document.load(standard, reader, .{})) is .Err(_)
+    assert (try visceral.document.load(standard, reader, .{ allow_linearized: true })) is .Ok(_)
+    for limits in [visceral.document.Limits {}, .{ allow_linearized: true }, .{ allow_compact_object_zero: true }] {
+        assert (try visceral.document.load(compact, reader, limits)) is .Err(_)
+    }
+    let both = visceral.document.Limits { allow_linearized: true, allow_compact_object_zero: true }
+    assert (try visceral.document.load(compact, reader, both)) is .Ok(_)
+    for limits in [
+        visceral.document.Limits { allow_linearized: true, entries: 6 },
+        .{ allow_linearized: true, encoded: 34 }, .{ allow_linearized: true, decoded: 34 },
+        .{ allow_linearized: true, nodes: 7 }, .{ allow_linearized: true, header_bytes: 5 },
+    ] {
+        assert (try visceral.document.load(standard, reader, limits)) is .Err(.Limit)
+    }
+    // An ordinary compact stream never acquires the paired-head exception.
+    provide { std.sys.Host } {
+        let ordinary = std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?
+        ordinary[509] = 0
+        assert (try visceral.document.load(ordinary, visceral.objects.Full {}, both)) is .Err(.Malformed)
+    }
+}
+
+test "linearized streams reject conflicting authorities, stale addresses and invalid packed owners" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-linearized-stream.pdf")?
+        let reader = visceral.objects.Full {}
+        let both = visceral.document.Limits { allow_linearized: true, allow_compact_object_zero: true }
+        // /L, /H, /O, /E, /T, Index, Root, Prev, both self rows, generation,
+        // owner, duplicate or missing slot, /N, lower Size, repeated ID,
+        // nonempty head, junk before startxref and a stale final address.
+        for (at, byte) in [(46u64, 48u8), (55, '4'), (66, '9'), (74, '1'), (87, '0'),
+                (272, '3'), (284, '3'), (308, '3'), (418, 215), (423, 1), (446, 7),
+                (447, 0), (447, 2), (937, '3'), (1164, '3'), (1173, 'a'), (1253, 1),
+                (1254, 1), (1257, 87), (1278, 'x'), (1311, '7')] {
+            let bad = file.clone()
+            assert bad[at] != byte
+            bad[at] = byte
+            assert (try visceral.document.load(bad, reader, both)) is .Err(_)
+        }
+        for start in [310u64, 1166] {
+            let encrypted = file.clone()
+            if start == 1166 { for i in start..1240 { encrypted[i] = ' ' } }
+            let key = b"/Encr#79pt 8 0 R"
+            for i in 0u64..key.len() { encrypted[start + i] = key[i] }
+            assert (try visceral.document.load(encrypted, reader, both)) is .Err(.UnsupportedEncrypted)
+        }
+        for field in ["/Prev 216", "/Root 5 0 R", "/Info 8 0 R", "/XRefStm 216"] {
+            let conflict = file.clone()
+            for i in 1166u64..1240 { conflict[i] = ' ' }
+            for i in 0u64..field.len() { conflict[1166 + i] = field.byte(i) }
+            assert (try visceral.document.load(conflict, reader, both)) is .Err(_)
+        }
+    }
+}
+
+test "linearized classic row start must match the parsed free head exactly" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-linearized.pdf")?
+        assert std.bytes.eq(file[83..87], b"1054")
+        file[86] = '5'
+        let reader = visceral.objects.Full {}
+        assert (try visceral.document.load(file, reader, .{ allow_linearized: true })) is .Err(.Malformed)
+        assert (try visceral.document.load(file, reader, .{ allow_linearized_row_start: true })) is .Err(.Malformed)
+        let limits = visceral.document.Limits { allow_linearized: true, allow_linearized_row_start: true }
+        let result = try visceral.document.load(file, reader, limits)
+        if result is .Err(e) { std.sys.Stdio.eprintln("Expected row at byte 1055, got $e") }
+        let .Ok(doc) = result else { assert false; return }
+        assert doc.size == 8 && doc.index.len() == 8 && doc.trailer_end == 481 && doc.revisions == 1
+        assert doc.index.get(0)? == .{ id: .{ object: 0, generation: 65535 }, location: .Free }
+        assert doc.index.get(1)?.location == .InUse { offset: 987 }
+        for byte in [51u8, 54] {
+            file[86] = byte
+            assert (try visceral.document.load(file, reader, limits)) is .Err(.Malformed)
+        }
+        file[86] = '5'
+        file[1064] = '1'
+        assert (try visceral.document.load(file, reader, limits)) is .Err(.Malformed)
+    }
+}

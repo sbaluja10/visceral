@@ -340,13 +340,18 @@
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowLinearized" autocomplete="off" disabled>
-            Allow linearized classic tables
-            <small>Check both tables, every object and the first page against this file’s page tree.</small>
+            Allow linearized indexes
+            <small>Check both tables or streams, their indexed objects and the first page for this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowLinearizedRowStart" autocomplete="off" disabled>
+            Allow /T at the first row
+            <small>With linearized indexes enabled, accept a classic /T pointing to the free row’s first digit.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowCompactObjectZero" autocomplete="off" disabled>
             Allow compact object zero
-            <small>Only for /W [1 n 1] with n = 2, 3 or 4, generation 255 and a zero or validated free link. Applies to this file.</small>
+            <small>Allow generation 255 with a validated link. With linearized indexes enabled, also allow an all-zero free head in a paired stream.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowWideSimpleCodespace" autocomplete="off" disabled>

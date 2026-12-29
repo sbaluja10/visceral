@@ -15,10 +15,13 @@ pub struct Limits {
     pub header_bytes: u64 = 1024,
     pub encoded: u64 = 33554432,
     pub decoded: u64 = 33554432,
-    /// Accept a free head with /W [1 n 1] (n = 2, 3 or 4) and generation 255.
+    /// Accept generation 255 with /W [1 n 1] (n = 2, 3 or 4). In paired
+    /// streams also allow an all-zero head with /W [1 2|3 0|1].
     pub allow_compact_object_zero: bool = false,
-    /// Accept a single classic linearized index split across two tables (Annex F).
+    /// Accept one linearized revision with paired tables or paired streams (Annex F).
     pub allow_linearized: bool = false,
+    /// With allow_linearized, accept a classic /T naming the first row itself.
+    pub allow_linearized_row_start: bool = false,
 }
 
 pub struct Document {
@@ -67,14 +70,12 @@ priv fn read_dictionary<R: visceral.objects.Reader>(
     }
 }
 
-priv fn revision<R: visceral.objects.Reader>(
-    input: [u8], move section: visceral.xref.Pending, reader: R,
-    mut nodes: [visceral.objects.Node], mut bytes: [u8], mut remaining: Limits,
+priv fn revision(
+    input: [u8], move section: visceral.xref.Pending, end: u64,
+    nodes: [visceral.objects.Node], bytes: [u8], mut remaining: Limits,
 ) -> Revision fails { Error } {
     let offset = section.offset
-    let end = section.dictionary
     let stop = section.footer ?? input.len()
-    read_dictionary(input[..stop], mut end, reader, mut nodes, mut bytes)?
     let stream_end: Option<u64> = .None
     let rows = if visceral.xref.row_count(section).is_some() {
         let parsed = visceral.xref.Dictionary.Trailer { end, has_xref_stm: value(nodes, bytes, b"XRefStm") != .Null }
@@ -259,7 +260,14 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
     let nodes = Vec.filled<visceral.objects.Node>(std.num.min(input.len(), limits.nodes), .{})
     let bytes = Vec.filled<u8>(std.num.min(input.len(), limits.bytes), 0)
     let remaining = limits
-    let section = revision(input, move latest, reader, mut nodes, mut bytes, mut remaining)?
+    let end = latest.dictionary
+    let .Some(footer) = latest.footer else { fail .Malformed }
+    read_dictionary(input[..footer], mut end, reader, mut nodes, mut bytes)?
+    if limits.allow_linearized && visceral.xref.row_count(latest).is_none() &&
+       value(nodes, bytes, b"Prev") is .Number(.Integer(prev)) && prev > 0 && prev.to_u64() > latest.offset {
+        return linearized_stream(input, latest, footer, end, reader, limits, mut nodes, mut bytes)?
+    }
+    let section = revision(input, move latest, end, nodes, bytes, mut remaining)?
     let doc = Document {
         header_minor: input[7] - '0', root: section.root, size: section.size, revisions: 1,
         trailer_end: section.end, index: std.Map.new<u64, visceral.resolver.Entry>(),
@@ -277,7 +285,9 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
             .Err(e) => fail xref_error(e),
         }
         // An indirect dictionary alone is not evidence of a mixed history.
-        let older = revision(prefix, move pending, reader, mut nodes, mut bytes, mut remaining)?
+        let stop = pending.dictionary
+        read_dictionary(prefix, mut stop, reader, mut nodes, mut bytes)?
+        let older = revision(prefix, move pending, stop, nodes, bytes, mut remaining)?
         if older.stream_end.is_some() != section.stream_end.is_some() { fail .UnsupportedHybrid }
         let start = historical_end(prefix, older)?
         merge_rows(input, section, start, older.size, limits.header_bytes, mut history, mut doc.index)?

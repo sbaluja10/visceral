@@ -258,9 +258,14 @@ an active read, clears cached page data and returns to the original bytes.
 Uncheck it, replace the file or return to the sample to restore strict mode.
 
 Open the [linearized greeting](../fixtures/synthetic/hello-linearized.pdf).
-Check **Allow linearized classic tables** and inspect page 1 to see
-`Hello, Blood!` linked to object 7 at [926, 970). Uploading the file again
-restores strict mode. See the [supported subset](../docs/document.md#linearized-classic-tables).
+Check **Allow linearized indexes** and inspect page 1 to see
+`Hello, Blood!` linked to object 7 at [926, 970). The variant with
+`/T 1055` requires **Allow /T at the first row** too. The
+[paired stream greeting](../fixtures/synthetic/hello-linearized-stream.pdf)
+needs **Allow linearized indexes** and **Allow compact object zero**.
+Blood reports **Object 0 free, generation 0** and links to [836, 880).
+Uploading the file again restores strict mode.
+See the [supported subset](../docs/document.md#linearized-classic-tables).
 
 **Allow a wide ToUnicode codespace** separately enables
 [simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)

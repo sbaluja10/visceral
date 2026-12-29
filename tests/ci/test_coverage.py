@@ -137,10 +137,15 @@ class Coverage(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, allow_confirmed_winansi=1))
             linear = dict(new, allow_linearized=True)
-            self.assertIn("linearized classic tables", publish.report_md(linear))
+            self.assertIn("linearized tables and streams", publish.report_md(linear))
             self.assertIn("profile changed", publish.report_md(linear, new))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, allow_linearized=1))
+            row_start = dict(linear, allow_linearized_row_start=True)
+            self.assertIn("classic /T at row start", publish.report_md(row_start))
+            self.assertIn("profile changed", publish.report_md(row_start, linear))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(linear, allow_linearized_row_start=1))
             descriptor = dict(new, allow_missing_descriptor_type=True)
             self.assertIn("omitted descriptor Type", publish.report_md(descriptor))
             self.assertIn("profile changed", publish.report_md(descriptor, new))

@@ -21,7 +21,9 @@ def base_options(source, tagged):
     reader = (source / "src/reader.blood").read_text() if tagged else ""
     page = (source / "src/page_text.blood").read_text() if tagged else ""
     document = (source / "src/document.blood").read_text() if tagged else ""
-    return dict(linearized="allow_linearized: bool" in document,
+    linearized = "allow_linearized: bool" in document
+    return dict(linearized=linearized,
+                row_start=linearized and "allow_linearized_row_start: bool" in document,
                 standard_type1="allow_standard_type1: bool" in page,
                 standard_symbolic="allow_standard_symbolic: bool" in page,
                 glyph_sequences="allow_glyph_sequences: bool" in page,
@@ -41,7 +43,7 @@ def base_options(source, tagged):
 
 def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False, font_path=False, large_dict=False,
             counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-            tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, linearized=False):
+            tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
@@ -59,7 +61,8 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + PSTricks Type 3 bullet" if pstricks_bullet else "")
             + (" + Adobe CID maps" if adobe_cid else "")
             + (" + Adobe glyph sequences" if glyph_sequences else "")
-            + (" + linearized classic tables" if linearized else ""))
+            + (" + linearized tables and streams" if linearized else "")
+            + (" + classic /T at row start" if linearized and row_start else ""))
 
 
 def make_report(rows, checks, base, head, old_tagged, tagged, *, old_options=None):
