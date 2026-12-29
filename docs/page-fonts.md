@@ -72,8 +72,9 @@ when they reference the same stream.
 Both page extraction calls pass the [Flate separator policy](file-reader.md#counted-flate-line-endings)
 to the font table. For standalone lookups use `Fonts.new(limits, .CountedEol)`.
 The default is strict. A counted separator consumes the map's encoded budget.
-It never enters the decoded CMap or the page's content ranges. Type 1 font
-programs remain strict.
+It never enters the decoded CMap or the page's content ranges. For Type 1 FontFile,
+either non-strict mode accepts a counted LF or CRLF. Type1C and Type 3
+glyph programs retain strict framing.
 
 The [mapped example](../tests/specification/flate_eol_tests.blood) changes
 object 7's length from 223 to 224 and its final separator to CR. Python zlib
@@ -98,6 +99,8 @@ text must check every record. [`allow_legacy_cid_info`](specification.md#legacy-
 accepts two leading dictionary spellings in the decoded CMap stream.
 [`allow_font_path_cmap_name`](specification.md#font-paths-in-cmapname) recognises a
 wrapped resource name containing an absolute font path.
+[`allow_legacy_cmap_wrapper`](specification.md#legacy-cmap-wrappers) recognises
+specific Adobe/UCS resource names and the split registration operator.
 [`allow_large_cmap_dict`](specification.md#cmap-wrapper-capacity) accepts an outer
 wrapper dictionary capacity up to 256. These options preserve font selection,
 fallback and all mapping counts.
@@ -121,7 +124,7 @@ ISO 32000-1 §§9.6 and 9.10.3 require one-byte character codes and codespaces f
 simple fonts. For a one-byte mapping in a two-byte codespace, the standalone
 reader reports `Range`. The provider reports `CMap(.Range)` by default.
 
-To allow a full two-byte declaration, enable the option on the provider
+To enable compatibility for wide declarations, set the option on the provider
 or on either page text entry point.
 
 ```blood
@@ -149,11 +152,26 @@ require each shown byte to select a separate code in a one-byte codespace.
 No shown string changes. The provider sets `Info.repaired_codespace` only
 when it narrowed the codespace. The decoded byte budget covers the original
 stream. Type 0 fonts, the standalone reader and valid maps are unchanged.
-Partial or split declarations, other mixed widths, overlaps, bad
-destinations and invalid block counts still fail.
-The effective codespace includes all 256 single bytes. A missing entry remains
-`Unmapped`, even with an explicit encoding. A two-byte query remains
-`OutsideCodespace`.
+For the sole full-width declaration the effective codespace includes all
+256 single bytes. A missing entry is `Unmapped` before optional gap recovery.
+A two-byte query remains `OutsideCodespace`.
+
+The same option allows one more declaration for Type 1, MMType1 and TrueType.
+It must contain exactly `<00> <EF>` followed by `<F000> <FFFF>`. After validating
+the entire map, the provider checks the highest source endpoint. Width sorts
+first and ranges cannot overlap, so an endpoint at or below `EF` proves every
+mapping uses one byte. Only then can the provider discard the second range.
+No entry or span changes. Any two-byte mapping still gives `SimpleCodespace`.
+Other split declarations, overlaps, bad destinations and invalid counts
+remain subject to the original checks.
+
+The original, redistributable `tounicode-unused-codespace` example consumes
+165 bytes including the final LF. The standalone reader retains both ranges.
+Strict simple-font selection reports `SimpleCodespace`. With recovery, the
+string at [11,23) in `BT /F 9 Tf <41eeeff0ff> Tj ET` yields fi from [88,103)
+and αβ from [129,145). pypdf 6.21.4 agrees on all three mappings. The final
+two bytes, like every single byte from `F0` to `FF`, are `OutsideCodespace`
+even with [gap recovery](specification.md#simple-font-tounicode-gaps).
 
 The original, redistributable `wide-simple-codespace` fragment in
 [content.json](../tests/specification/content.json) declares the full two-byte

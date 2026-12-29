@@ -177,7 +177,8 @@ pub fn inspect_object(input: [u8], mut output: [u8]) -> u32 {
 pub fn tounicode(input: [u8], code: [u8], mut output: [u32], policy: u32) -> u32 {
     let .Ok(map) = try visceral.tounicode.read(input, allow_empty_cmap_blocks: policy == 1,
         allow_bmp_identity_holes: policy == 2, allow_legacy_cid_info: policy == 3,
-        allow_font_path_cmap_name: policy == 4, allow_large_cmap_dict: policy == 5) else { return 0 }
+        allow_font_path_cmap_name: policy == 4, allow_large_cmap_dict: policy == 5,
+        allow_legacy_cmap_wrapper: policy == 6) else { return 0 }
     match visceral.tounicode.lookup(map, code) {
         .OutsideCodespace => 1,
         .Unmapped => 2,

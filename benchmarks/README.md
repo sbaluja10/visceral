@@ -76,7 +76,7 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on nine in-memory synthetic PDFs.
+checks opening, page geometry and source operations on thirteen in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
@@ -114,6 +114,11 @@ text. It counts the whole file once. Document operations stop before text.
 page from an open reader and checks the declared sequence, a Differences
 override, a WinAnsi slot and an outside code. Throughput counts 27 decoded
 content bytes. The document harness has no page text stage.
+
+[`bench_ts1_bullet`](features/ts1.blood) measures the entire
+[synthetic PDF](../fixtures/synthetic/ts1.blood) in bytes, including copying,
+opening, tagged extraction and full TS1 glyph comparison. It checks the code,
+scalar and source span.
 
 [`bench_pstricks_bullet`](features/pstricks.blood) copies and opens the
 [synthetic file](../fixtures/synthetic/pstricks.blood), extracts tagged
@@ -255,6 +260,11 @@ a UTF-8 comment and a commented assignment in FontInfo. It checks the
 original codes, Z and epsilon and the tagged string span. Throughput counts
 the encoded file once. The document operations stage stops before mapping.
 
+[`bench_truetype_macroman`](features/tt_roman.blood) checks the same four
+scalars, hole and source span as the Type 1 case below. Each tagged
+extraction opens the full file and resolves an indirect TrueType descriptor.
+Throughput counts the encoded file once.
+
 [`bench_type1_macroman`](features/macroman.blood) copies and opens a complete
 in-memory PDF and extracts tagged text with an explicit Type 1 MacRoman name.
 It checks the selected encoding, four scalars, one miss and the string span.
@@ -269,6 +279,12 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 [`bench_type1_math_glyphs`](features/math_glyphs.blood) opens an in-memory
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
+
+[`bench_type1_tex_relations`](features/tex_relations.blood) opens a
+[Type 1 program example](../docs/specification.md#tex-relations-and-marks)
+and extracts tagged text. It checks the seven bytes, six scalars and the
+unmapped bar stub with its source span. Throughput counts the whole PDF.
+The document harness ends before text extraction.
 
 [`bench_type1_tex_slots`](features/components.blood) opens the entire
 [slot example](../docs/specification.md#tex-slot-pairs), checks all six
@@ -315,6 +331,11 @@ counts each encoded file byte once.
 PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
 It checks the repair flag, four scalars from three codes and a fourth unmapped
 code. Throughput counts each encoded file byte once.
+
+[`bench_unused_wide_space`](features/unused_wide_space.blood) opens a complete
+in-memory PDF and extracts tagged text with gap recovery enabled. It checks
+the three mapped bytes and the excluded `F0` and `FF`. Throughput counts each
+encoded file byte once.
 
 [`bench_padded_simple_sources`](features/padded_simple_sources.blood) opens
 two in-memory PDFs and extracts tagged text. It checks a final padded
@@ -468,6 +489,13 @@ of `/F1 9 Tf S S BT (A) Tj ET` and checks both strokes and the following string.
 `bench_page_empty_stroke` counts the full in-memory PDF once, opens it and
 checks tagged extraction of page one, including Unicode and the source span.
 
+[`bench_path_recovery`](features/path_recovery.blood) consumes 46 decoded bytes
+through the instruction cursor. It checks ten operators, the fill colour space
+and EOF after empty fills, style changes and a leading clip.
+`bench_page_path_recovery` copies and opens a complete in-memory PDF and
+checks tagged text `AB` and the page and Form string offsets. Throughput
+counts the full PDF once.
+
 [`bench_device_colour`](features/device_colour.blood) assembles `0 .25 1 rg 1 0 .5 .75 K .5 g`
 from typed ranges. Each iteration checks numeric ranges, operator order, a weighted offset
 checksum and EOF. Throughput counts the 18 component and keyword bytes, excluding spaces.
@@ -495,6 +523,13 @@ ToUnicode stream with a font path as its resource name and checks the Ω mapping
 and its byte span. `bench_font_path_page` copies and opens an Identity-H PDF,
 extracts tagged text and checks Ω and its page source. Each iteration counts the
 decoded stream or entire PDF once. Both build their inputs before timing.
+
+[`bench_legacy_cmap_wrapper`](features/legacy_cmap_wrapper.blood) counts a 358-byte
+decoded stream with a space in the resource name. It checks the cursor, Ω and
+[272, 285). `bench_legacy_wrapper_page` counts the complete synthetic Identity-H PDF
+and checks tagged text and the source of the shown string after copying and
+opening it. Both construct the input before timing and enable only the legacy
+wrapper option.
 
 [`bench_empty_cmap_blocks`](features/empty_cmap.blood) enables empty mapping blocks and checks
 one lookup, its span and full consumption of the 160-byte decoded stream. `bench_empty_cmap_page`
@@ -547,6 +582,12 @@ repeat that open, page traversal and decode with two- and three-byte offsets.
 Setup rewrites only the final cross-reference stream before timing. Throughput
 counts the resulting 376-byte or 382-byte file once per iteration.
 
+[`bench_member_space`](features/member_space.blood) reads the 48 decoded
+greeting bytes and selects the dictionary after a leading space. The
+dictionary describing the stream and output buffers are prepared before
+timing. The whole-document `hello-packed-space` workload covers a catalog
+whose offset includes a leading LF.
+
 [`bench_object_streams`](features/object_streams.blood) prepares a two-field
 array of an integer and a reference for each of 128 compressed objects.
 Each iteration checks the dictionary, header, all member spans and 128
@@ -592,6 +633,15 @@ and consumes a source offset. Allocation and disposal are included. Count 89
 bytes per iteration across both objects, excluding the 18 skipped payload bytes,
 inter-object LF and trailing percent. Index construction and filtering are outside
 the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
+
+[`bench_linearized`](features/linearized.blood) loads both classic tables and
+checks the two bodies of a 538-byte Annex F exercise. Each iteration counts
+the entire file once and checks the catalog, low object address and trailer end.
+[`bench_linearized_row_start`](features/linearized.blood) changes the last digit
+of `/T` from 8 to 9 and enables the exact first-row option.
+[`bench_linearized_streams`](features/linearized.blood) loads a 403-byte
+pair of unfiltered streams. It checks both self entries, all seven rows by
+count and the front dictionary end. Inputs are prepared outside the loop.
 
 [`bench_document`](features/document.blood) loads two complete classic sections from memory,
 including both dictionaries, header checks, replacement, deletion and index construction.

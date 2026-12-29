@@ -175,14 +175,22 @@ priv fn tex_or_production(name: str) -> Option<u32> {
     .Some(scalar)
 }
 
+// Type1C may use only these pairs after the CMEX10 face check.
+// Other tables reuse the same positions (e.g. hugellbracket at 116).
+priv fn cmex_slot(code: u64, name: [u8]) -> Option<u32> {
+    match code {
+        12 | 175 if name == b"vextendsingle" => .Some(0x23d0),
+        63 if name == b"arrowvertex" => .Some(0x23d0),
+        116 if name == b"radicalbt" => .Some(0x23b7),
+        _ => .None,
+    }
+}
+
 // Exact Type 1 assignments only. These legacy names have no generic
 // Adobe scalar. Match the original decoded name, including any suffix,
 // against the published metric slot (see docs/page-text.md).
 priv fn tex_slot(code: u64, name: [u8]) -> Option<u32> {
     match code {
-        12 | 175 if name == b"vextendsingle" => .Some(0x23d0),
-        63 if name == b"arrowvertex" => .Some(0x23d0),
-        116 if name == b"radicalbt" => .Some(0x23b7),
         17 | 180 if name == b"dotlessj" => .Some(0x0237),
         32 if name == b"suppress" => .Some(0x0337),
         48 if name == b"zerooldstyle" => .Some(0x30),
@@ -195,7 +203,58 @@ priv fn tex_slot(code: u64, name: [u8]) -> Option<u32> {
         55 if name == b"sevenoldstyle" => .Some(0x37),
         56 if name == b"eightoldstyle" => .Some(0x38),
         57 if name == b"nineoldstyle" => .Some(0x39),
-        _ => .None,
+        // CMSY, TX symbols C and the OML tie accent.
+        97 if name == b"turnstileright" => .Some(0x22a3),
+        27 if name == b"simequal" => .Some(0x2245),
+        66 if name == b"colonequal" => .Some(0x2254),
+        127 | 196 if name == b"tie" => .Some(0x0361),
+        // T1, TS1 and Latin Modern QX.
+        23 if name == b"cwm" => .Some(0x200c),
+        26 if name == b"tieaccentlowercase" => .Some(0x0361),
+        27 if name == b"tieaccentcapital" => .Some(0x0361),
+        79 if name == b"bigcircle" => .Some(0x25ef),
+        87 if name == b"ohm" => .Some(0x2126),
+        126 if name == b"tildelow" => .Some(0x02f7),
+        145 if name == b"peso" => .Some(0x20b1),
+        152 if name == b"permyriad" => .Some(0x2031),
+        247 if name == b"anglearc" => .Some(0x2222),
+        248 if name == b"diameter" => .Some(0x2300),
+        // AMSa and AMSb. The upper harpoon determines the direction.
+        7 | 168 if name == b"diamondsolid" => .Some(0x29eb),
+        10 | 173 if name == b"harpoonleftright" => .Some(0x21cc),
+        11 | 174 if name == b"harpoonrightleft" => .Some(0x21cb),
+        122 if name == b"Digamma" => .Some(0x03dd),
+        // Complete Old Arrows and St Mary's Road symbols.
+        0 | 32 if name == b"shortleftarrow" => .Some(0x2190),
+        1 | 33 if name == b"shortrightarrow" => .Some(0x2192),
+        34 if name == b"shortuparrow" => .Some(0x2191),
+        35 if name == b"shortdownarrow" => .Some(0x2193),
+        24 if name == b"boxast" => .Some(0x29c6),
+        25 if name == b"boxbar" => .Some(0x25eb),
+        74 if name == b"llbracket" => .Some(0x27e6),
+        75 if name == b"rrbracket" => .Some(0x27e7),
+        113 if name == b"largellbracket" => .Some(0x27e6),
+        114 if name == b"Largellbracket" => .Some(0x27e6),
+        115 if name == b"LARGEllbracket" => .Some(0x27e6),
+        116 if name == b"hugellbracket" => .Some(0x27e6),
+        121 if name == b"largerrbracket" => .Some(0x27e7),
+        122 if name == b"Largerrbracket" => .Some(0x27e7),
+        123 if name == b"LARGErrbracket" => .Some(0x27e7),
+        124 if name == b"hugerrbracket" => .Some(0x27e7),
+        // WASY and the Symbol horizontal extender.
+        11 if name == b"eigthnote" => .Some(0x1d160),
+        17 if name == b"RHD" => .Some(0x25b6),
+        31 if name == b"diameter" => .Some(0x2300),
+        36 if name == b"leftmoon" => .Some(0x263e),
+        37 if name == b"rightmoon" => .Some(0x263d),
+        44 if name == b"smiley" => .Some(0x263a),
+        45 if name == b"blacksmiley" => .Some(0x263b),
+        47 if name == b"frownie" => .Some(0x2639),
+        49 if name == b"Bowtie" => .Some(0x22c8),
+        50 if name == b"Box" => .Some(0x25a1),
+        51 if name == b"Diamond" => .Some(0x25c7),
+        190 if name == b"arrowhorizex" => .Some(0x23af),
+        _ => cmex_slot(code, name),
     }
 }
 

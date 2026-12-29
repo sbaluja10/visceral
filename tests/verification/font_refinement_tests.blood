@@ -18,14 +18,20 @@ impl verify.Named<FontAction> for FontDomain {
 
 @derive(Copy)
 pub struct FontAdapter { output: Option<FontAnswer> = .None, wrong_id: bool = false, force_recovery: bool = false,
-                         ignore_eol: bool = false, keep_padding: bool = false }
+                         ignore_eol: bool = false, keep_padding: bool = false, widen_split: bool = false }
 
-priv fn font_sample(q: FontCase, wrong_id: bool, force_recovery: bool, ignore_eol: bool, keep_padding: bool) -> Option<FontAnswer> {
+priv fn font_sample(q: FontCase, wrong_id: bool, force_recovery: bool, ignore_eol: bool, keep_padding: bool,
+                    widen_split: bool) -> Option<FontAnswer> {
     let a = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><005a> endbfchar endcmap"
     let b = "begincmap 1 begincodespacerange <40><4f> endcodespacerange 1 beginbfchar <41><0042> endbfchar endcmap"
     if q.second is .WideSpace(widths) {
-        let space = if widths == .PartialSpace { "<0000><00ff>" } else { "<0000><ffff>" }
+        let space = match widths {
+            .SplitHit | .SplitOutside | .SplitUsed => "2 begincodespacerange <00><ef> <f000><ffff>",
+            .PartialSpace => "1 begincodespacerange <0000><00ff>",
+            _ => "1 begincodespacerange <0000><ffff>",
+        }
         let block = match widths {
+            .SplitUsed => "2 beginbfchar <41><0042> <f000><00f0> endbfchar",
             .Space => "2 beginbfchar <41><0042> <0020><0020> endbfchar",
             .WrongSpace => "2 beginbfchar <41><0042> <0020><0043> endbfchar",
             .Collision => "2 beginbfchar <20><0042> <0020><0020> endbfchar",
@@ -35,7 +41,7 @@ priv fn font_sample(q: FontCase, wrong_id: bool, force_recovery: bool, ignore_eo
             .Mixed => "2 beginbfchar <41><0042> <0042><0043> endbfchar",
             _ => "1 beginbfchar <41><0042> endbfchar",
         }
-        b = "begincmap 1 begincodespacerange $space endcodespacerange $block endcmap"
+        b = "begincmap $space endcodespacerange $block endcmap"
     }
     let ref = if q.second == .Stale { "6 1 R" } else { "6 0 R" }
     let map = if q.second == .Bare { "" } else { "/ToUnicode $ref" }
@@ -95,6 +101,14 @@ priv fn font_sample(q: FontCase, wrong_id: bool, force_recovery: bool, ignore_eo
         .Err(.Filter(.Flate(.Malformed))) => .Some(.MalformedFlate),
         .Err(.Filter(.OutputLimit)) => .Some(.Limit),
         .Ok(2) => {
+            if q.second == .WideSpace(.SplitOutside) {
+                let probe = if widen_split && !q.composite { 0xefu8 } else { 0xf0u8 }
+                return match visceral.extraction.FontMap.lookup(fonts, 2, [probe]) {
+                    .OutsideCodespace => .Some(.Outside),
+                    .Unmapped => .Some(.Miss),
+                    _ => .None,
+                }
+            }
             let code = match q.second {
                 .Miss => "C", .Outside => "Z", .WideSpace(.Space) => " ",
                 .WideSpace(.HighRange) => "\x01A",
@@ -120,7 +134,7 @@ impl verify.Sut<Ready, FontAction> for FontAdapter {
     fn observe(_sut: Self) -> Ready { Ready {} }
     fn apply(mut sut: Self, a: FontAction) fails { verify.Refused } {
         let .Select(q) = a else { fail verify.Refused {} }
-        sut.output = font_sample(q, sut.wrong_id, sut.force_recovery, sut.ignore_eol, sut.keep_padding)
+        sut.output = font_sample(q, sut.wrong_id, sut.force_recovery, sut.ignore_eol, sut.keep_padding, sut.widen_split)
     }
 }
 
@@ -149,7 +163,7 @@ test "refinement page fonts" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 372
+            assert states == 1 && edges == 384
             std.sys.Stdio.eprintln("REFINEMENT page-fonts states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
 
@@ -181,6 +195,17 @@ test "refinement page fonts" {
         if miss is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("keep-range-padding")
             assert steps == [FontAction.Select(.{ second: .WideSpace(.PaddedRange), recover: true })]
+            assert stutters.len() == 0
+        } else { assert false }
+
+        let wider = FontAdapter { widen_split: true }
+        let widened = sp.try_refine_out(walk.space, mut wider, .{ name: "widen-split-space" },
+                                        { state: Ready => state }, check_font)
+        witness("widen-split-space", widened)
+        verify.breaks("widen-split-space", widened, op: .Some("select"), kind: .Some(.ConformOutput)).assert_caught()
+        if widened is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("widen-split-space")
+            assert steps == [FontAction.Select(.{ second: .WideSpace(.SplitOutside), recover: true })]
             assert stutters.len() == 0
         } else { assert false }
 

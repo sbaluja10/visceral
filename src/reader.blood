@@ -77,7 +77,9 @@ impl visceral.pages.Lookup for Lookup {
 }
 
 /// Take ownership of one file and bind the ordered pages to its current index.
-/// Set document.allow_compact_object_zero for compact free heads with /W [1 n 1], n = 2, 3 or 4.
+/// Set document.allow_linearized for one revision with paired tables or streams.
+/// Set document.allow_compact_object_zero for compact free heads, including
+/// all-zero heads in the main section of a linearized stream pair.
 /// Opening checks stream framing but leaves payload decoding to contents.
 pub fn open(move file: Vec<u8>, limits: Limits) -> Reader fails { Error } {
     let doc = match try visceral.document.load(file, visceral.objects.Full {}, limits.document) {
@@ -90,6 +92,16 @@ pub fn open(move file: Vec<u8>, limits: Limits) -> Reader fails { Error } {
     let ordered = match try visceral.pages.from_catalog(root, mut adapter, limits.tree) {
         .Err(e) => fail (adapter.source.failure ?? Error.Pages(e)),
         .Ok(pages) => move pages,
+    }
+    if adapter.source.doc.linearized is .Some(linear) {
+        if ordered.len() != linear.pages || ordered[0].id.number != linear.first {
+            fail .Document(.Identity)
+        }
+        // F.3.1 excludes every page dictionary from object streams.
+        for page in ordered {
+            let .Some(entry) = adapter.source.doc.index.lookup(page.id.number) else { fail .Document(.Identity) }
+            if !(entry.location is .InUse { .. }) { fail .Document(.Identity) }
+        }
     }
     Reader { file: move adapter.source.file, doc: move adapter.source.doc, ordered: move ordered, limits: limits.object }
 }

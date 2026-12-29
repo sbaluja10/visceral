@@ -128,3 +128,16 @@ test "paths reject misplaced words and bad spans atomically" {
         rejected(State { path, operands: .Two(a, b) }, b"1 2 m", at(.Word, 4, 5), .PathScope)
     }
 }
+
+test "path recovery keeps TextOnly and operand limits strict" {
+    for word in ["B", "f*", "F", "W", "W*", "rg", "w"] {
+        let token = at(.Word, 0, word.len())
+        rejected(State { profile: .TextOnly, allow_path_recovery: true }, word, token, .Unsupported)
+    }
+    let input = b"0 1 0 1 0 1 0 rg"
+    let state = State { allow_path_recovery: true, path: .Building }
+    for i in 0u64..6 { assert step(mut state, input, at(.Number, 2 * i, 2 * i + 1))? == .None }
+    rejected(state, input, at(.Number, 12, 13), .Operands)
+    rejected(state, input, at(.Word, 14, 16), .Operands)
+    rejected(State { allow_path_recovery: true, depth: 32 }, b"q", at(.Word, 0, 1), .StackLimit)
+}

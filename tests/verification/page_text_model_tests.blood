@@ -33,6 +33,9 @@ pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode, Shading }
 pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow, Type3, Type3Unicode }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum TsCase { Exact, BitFlip, WrongWidth, UnknownSibling, Unicode, MapGap }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum DotCase { ZeroWidth, Legacy, OtherName, NoProc, Conflict, Unicode, MapGap }
 
 @derive(Copy, Eq, Hash, Show)
@@ -45,13 +48,14 @@ pub enum StateResource { Opacity, Font, Missing, WrongType }
 pub enum Compact { Range, Overrides, Win, Duplicate, StrictWin, ExplicitWin, BookMaster, Foreign, Cmex, BadCmex, Symbols, BadSymbols }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
+pub enum RomanCase { TrueType, Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ProgramResult { Declared, Recovered, Gap, Outside }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
+    Ts(TsCase, bool, bool, u64),
     Dot(DotCase, bool, bool, u64),
     Cid(CidCase, bool, u64),
     ProgramGap(bool, bool, bool, bool, u8),
@@ -80,6 +84,7 @@ pub struct PageTextModel {
     pub eager_program: bool = false,
     pub collapse_pair: bool = false,
     pub overwrite_hit: bool = false,
+    pub ignore_pixel: bool = false,
     pub trust_dot_name: bool = false,
     pub cid_as_unicode: bool = false,
     pub trust_state: bool = false,
@@ -94,7 +99,7 @@ pub struct PageTextModel {
     pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
     pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
     pub hide_shading: bool = false,
-    pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
+    pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false, pub reject_tt: bool = false,
     pub pack_rows: bool = false,
     pub skip_named: bool = false,
     pub trust_face: bool = false,
@@ -103,11 +108,19 @@ pub struct PageTextModel {
     pub use_gid: bool = false,
     pub binary_union: bool = false,
     pub trust_extender: bool = false,
+    pub whole_arrow: bool = false,
     pub plain_h: bool = false,
     pub whole_paren: bool = false,
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
+    for kind in [TsCase.Exact, .BitFlip, .WrongWidth, .UnknownSibling, .Unicode, .MapGap] {
+        for allow in [false, true] {
+            for tagged in [false, true] {
+                for cap in 0u64..2 { out.push(.Ts(kind, allow, tagged, cap)) }
+            }
+        }
+    }
     for kind in [DotCase.ZeroWidth, .Legacy, .OtherName, .NoProc, .Conflict, .Unicode, .MapGap] {
         for allow in [false, true] {
             for tagged in [false, true] {
@@ -202,7 +215,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
         }
     }
     for kind in [Change.Implicit, .Win, .Program, .Unicode, .Overlap, .Overflow, .Type3, .Type3Unicode] {
-        for code in [65u8, 66, 2, 39, 12, 14, 32, 49, 75, 87, 88, 89, 90] {
+        for code in [65u8, 66, 2, 39, 12, 14, 32, 49, 75, 87, 88, 89, 90, 27, 55, 97, 127] {
             if (kind == .Type3 || kind == .Type3Unicode) && code != 65 && code != 66 && code != 2 && code != 39 { continue }
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Changes(kind, code, tagged, cap)) }
@@ -233,7 +246,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
-    for kind in [RomanCase.Named, .Indirect, .Dictionary, .Program, .Symbolic, .Unicode] {
+    for kind in [RomanCase.Named, .Indirect, .Dictionary, .Program, .Symbolic, .Unicode, .TrueType] {
         for code in [0x80u8, 0xad, 0xca, 0xdb] {
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Roman(kind, code, tagged, cap)) }
@@ -262,6 +275,15 @@ priv fn glyph_answer(source: GlyphSource, allow: bool, code: u8, cap: u64) -> Pa
     let count = if code == 65 { 2u64 } else { 3 }
     if cap < count { return .Limit }
     if count == 2 { .Pair } else { .Triple }
+}
+
+// §§9.6.5 and 9.10.2. Whole-subset equality is a local policy.
+// A declared CMap ends selection even when it has no answer.
+priv fn ts_answer(kind: TsCase, allow: bool, cap: u64) -> PageAnswer {
+    let scalar = if kind == .Unicode { 88u32 }
+                 else if allow && kind == .Exact { 0x2022 }
+                 else { return .Gap }
+    if cap == 0 { .Limit } else { .Single(scalar) }
 }
 
 // §9.10.2 precedes the local PSTricks alias. A name without matching
@@ -351,6 +373,7 @@ priv fn roman_answer(kind: RomanCase, code: u8, cap: u64, euro: bool) -> PageAns
 // §§9.6.6, 9.10.2. The finite relation replaces 65 by afii10017.alt, 66 by
 // an unknown name and 2 by uniFB01. 75 is the reduced Planck constant. CMEX upper hook, extension,
 // uniontext and parenrightbigg occupy 87–90.
+// TX congruence, the mapsto stub, reverse turnstile and OML tie occupy 27, 55, 97 and 127.
 // Only 12 of the two vertical line slots (12, 14) matches the metrics.
 // Slots 32 and 49 carry the short diagonal overlay and an oldstyle digit. Only 39 consults the original encoding.
 priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageAnswer {
@@ -372,6 +395,7 @@ priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageA
             66 => if inherit { 66 } else { return .Gap },
             2 => 0xfb01,
             12 => 0x23d0, 14 => return .Gap, 32 => 0x337, 49 => 49,
+            27 => 0x2245, 55 => return .Gap, 97 => 0x22a3, 127 => 0x361,
             75 => 0x210f, 87 => 0x239b, 88 => 0x239c, 89 => 0x22c3, 90 => 41,
             _ => match kind { .Program => return .Missing, .Win => 39, _ => 0x2019 },
         }
@@ -520,6 +544,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s == .Ready { page_actions(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
+        if a is .Ts(kind, allow, _, cap) {
+            let evidence = if m.ignore_pixel && kind == .BitFlip { TsCase.Exact } else { kind }
+            return .Some(.Done(a, ts_answer(evidence, allow, cap)))
+        }
         if a is .Dot(kind, allow, _, cap) {
             let evidence = if m.trust_dot_name && kind == .Conflict { DotCase.ZeroWidth } else { kind }
             return .Some(.Done(a, dot_answer(evidence, allow, cap)))
@@ -550,6 +578,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, compact_answer(kind, code, cap, m.use_gid)))
         }
         if a is .Roman(kind, code, _, cap) {
+            if kind == .TrueType && m.reject_tt { return .Some(.Done(a, .Rejected)) }
             return .Some(.Done(a, roman_answer(kind, code, cap, m.euro)))
         }
         if a is .Mask(width, size, _) {
@@ -580,6 +609,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             let answer = changed_answer(kind, code, cap, m.inherit_unknown)
             if m.trust_extender && code == 14 && answer == .Gap && cap == 1 {
                 return .Some(.Done(a, .Single(0x23d0)))
+            }
+            if m.whole_arrow && code == 55 && answer == .Gap && cap == 1 {
+                return .Some(.Done(a, .Single(0x21a6)))
             }
             if m.plain_h && answer == .Single(0x210f) { return .Some(.Done(a, .Single(104))) }
             if m.whole_paren && answer == .Single(0x239b) { return .Some(.Done(a, .Single(40))) }
@@ -629,6 +661,15 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Ts(kind, allow, _, cap), answer) {
+            let expected: PageAnswer = match (kind, allow, cap) {
+                (.Unicode, _, 0) | (.Exact, true, 0) => .Limit,
+                (.Unicode, _, _) => .Single(88),
+                (.Exact, true, _) => .Single(8226),
+                _ => .Gap,
+            }
+            obligation(answer == expected, "ts1-evidence", mut broken)
+        }
         if s is .Done(.Dot(kind, allow, _, cap), answer) {
             let expected: PageAnswer = match (kind, allow, cap) {
                 (.Unicode, _, 0) | (.Legacy, true, 0) | (.ZeroWidth, true, 0) => .Limit,
@@ -776,11 +817,14 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                     obligation(answer == expected, "type3-assignment", mut broken)
                 },
                 .Program | .Type3 if code == 39 => obligation(answer == .Missing, "unknown-base", mut broken),
+                _ if code == 55 => obligation(answer == .Gap, "bar-stub", mut broken),
                 _ if code == 14 => obligation(answer == .Gap, "require-slot", mut broken),
                 _ if code == 66 => obligation(answer == .Gap, "override-shadows", mut broken),
                 _ => {
                     let scalar = if mapped { 88u32 } else if code == 2 { 0xfb01u32 }
                                  else if code == 12 { 0x23d0u32 } else if code == 32 { 0x337u32 }
+                                 else if code == 27 { 0x2245u32 } else if code == 97 { 0x22a3u32 }
+                                 else if code == 127 { 0x361u32 }
                                  else if code == 49 { 49u32 } else if code == 75 { 0x210fu32 }
                                  else if code == 87 { 0x239bu32 } else if code == 88 { 0x239cu32 }
                                  else if code == 89 { 0x22c3u32 } else if code == 90 { 41u32 }
@@ -1006,6 +1050,20 @@ test "model page text rejects modern Mac currency substitution" {
 }
 
 @tag("verification")
+test "model page text catches rejected TrueType MacRoman" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { reject_tt: true })
+        let bad = spec.try_explore(name: "reject-tt-roman", deadlock: true, max_states: .Some(50000))
+        witness("reject-tt-roman", bad.verdict)
+        verify.breaks("reject-tt-roman", bad.verdict, op: .Some("pdf-macroman"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("reject-tt-roman")
+            assert steps == [ReadText.Roman(.TrueType, 0x80, false, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
 test "model page text rejects packed mask rows" {
     provide { std.sys.Host } {
         let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { pack_rows: true })
@@ -1175,6 +1233,20 @@ test "model page text rejects unconditional StandardEncoding" {
 }
 
 @tag("verification")
+test "model page text rejects a changed TS1 pixel" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { ignore_pixel: true })
+        let bad = spec.try_explore(name: "ignore-pixel", deadlock: true, max_states: .Some(50000))
+        witness("ignore-pixel", bad.verdict)
+        verify.breaks("ignore-pixel", bad.verdict, op: .Some("ts1-evidence"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-pixel")
+            assert steps == [ReadText.Ts(.BitFlip, true, false, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
 test "model page text rejects conflicting PSTricks metrics" {
     provide { std.sys.Host } {
         let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { trust_dot_name: true })
@@ -1282,6 +1354,20 @@ test "model page text distinguishes upper hook from whole parenthesis" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("whole-paren")
             assert steps == [ReadText.Changes(.Implicit, 87, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects expanding a mapsto stub" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { whole_arrow: true })
+        let bad = spec.try_explore(name: "whole-arrow", deadlock: true, max_states: .Some(50000))
+        witness("whole-arrow", bad.verdict)
+        verify.breaks("whole-arrow", bad.verdict, op: .Some("bar-stub"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("whole-arrow")
+            assert steps == [ReadText.Changes(.Implicit, 55, false, 1)]
         } else { assert false }
     }
 }

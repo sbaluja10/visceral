@@ -109,3 +109,38 @@ test "document added free rows start unused or retired" (seed: u64, mut t: std.T
     let row = doc.index.get(2)?
     assert row.location == .Free && row.id.generation == generation
 }
+
+test "document linearized rows cannot shift into a different object" (seed: u64, mut t: std.Tape) {
+    let file = visceral.linear_cases.file()
+    let starts = [87u64, 107, 127, 147, 479]
+    let at = starts[t.pick(starts.len())] + t.pick(10)
+    let digit = (file[at] - '0').to_u64()
+    file[at] = '0' + ((digit + 1 + t.pick(9)) % 10).to_u8()
+    assert (try visceral.document.load(file, visceral.objects.Bare {}, .{ allow_linearized: true })) is .Err(_)
+}
+
+test "linearized stream rows bind each live address to its own header" (seed: u64, mut t: std.Tape) {
+    let standard = t.pick(2) == 0
+    let file = visceral.linear_cases.streams(standard)
+    let width = if standard { 5u64 } else { 4 }
+    let low = if standard { 356u64 } else { 350 }
+    let row = t.pick(6)
+    let start = if row == 5 { low + width } else { 165 + width * row }
+    let at = start + 1 + t.pick(2)
+    file[at] = ((file[at].to_u64() + 1 + t.pick(255)) % 256).to_u8()
+    let limits = visceral.document.Limits { allow_linearized: true, allow_compact_object_zero: true }
+    assert (try visceral.document.load(file, visceral.objects.Bare {}, limits)) is .Err(_)
+}
+
+test "linearized classic T must identify the separator or the enabled row start" (seed: u64, mut t: std.Tape) {
+    let file = visceral.linear_cases.file()
+    let digit = t.pick(10)
+    file[67] = '0' + digit.to_u8()
+    let enabled = t.pick(2) == 1
+    let limits = visceral.document.Limits { allow_linearized: true, allow_linearized_row_start: enabled }
+    let result = try visceral.document.load(file, visceral.objects.Bare {}, limits)
+    if digit == 8 || (enabled && digit == 9) {
+        let .Ok(doc) = result else { assert false; return }
+        assert doc.index.get(0)?.location == .Free && doc.index.get(1)?.location == .InUse { offset: 399 }
+    } else { assert result is .Err(.Malformed) }
+}

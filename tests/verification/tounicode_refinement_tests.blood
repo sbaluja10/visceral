@@ -46,6 +46,7 @@ priv fn spelling(q: Query) -> str {
         .Identity | .StrictIdentity | .AlteredIdentity => return identity_spelling(q),
         .ExcessBlock => "101 beginbfchar $a<05D0> endbfchar",
         .Single | .Bare | .Inline | .StrictBare | .MissingField |
+        .FlatName | .SpacedName | .Horizontal | .SplitResource | .StrictFlat | .BrokenName | .BrokenResource |
         .LargeDict | .StrictDict | .ExcessDict | .RootPath | .DrivePath | .StrictPath | .SplitPath => "1 beginbfchar $a<05D0> endbfchar",
         .EmptyBefore | .StrictBefore => "0 beginbfrange endbfrange 1 beginbfchar $a<05D0> endbfchar",
         .EmptyAfter | .StrictAfter => "1 beginbfchar $a<05D0> endbfchar 0 beginbfchar endbfchar",
@@ -68,6 +69,11 @@ priv fn spelling(q: Query) -> str {
     let program = "2 begincodespacerange <10><15><0010><0015> endcodespacerange $body endcmap"
     let name = match q.form {
         .LargeDict | .StrictDict | .ExcessDict | .ExcessBlock => "/Example",
+        .FlatName | .StrictFlat => "/-Library-Fonts-A Bold.ttf,000-UTF16",
+        .SpacedName => "//x/.fonts/A Bold/A.ttf,000-UTF16",
+        .Horizontal => "/A/H/65536/0/0,000-UTF16",
+        .BrokenName => "/-Library-Fonts-A  Bold.ttf,000-UTF16",
+        .SplitResource | .BrokenResource => "/Example",
         .RootPath | .StrictPath => "//type/A.ttc,000-UTF16",
         .DrivePath => "/D:/type/B.ttf,000-UTF16",
         .SplitPath => "//type /A.ttc,000-UTF16",
@@ -79,7 +85,17 @@ priv fn spelling(q: Query) -> str {
         _ => 12,
     }
     let prefix = "/CIDInit /ProcSet findresource begin $size dict begin begincmap /CMapName $name def /CMapType 2 def"
-    "$prefix $program CMapName currentdict /CMap defineresource pop end end"
+    let info = match q.form {
+        .FlatName | .StrictFlat | .SpacedName | .Horizontal | .BrokenName =>
+            "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def ",
+        _ => "",
+    }
+    let register = match q.form {
+        .SplitResource => "define resource",
+        .BrokenResource => "define  resource",
+        _ => "defineresource",
+    }
+    "$prefix ${info}$program CMapName currentdict /CMap $register pop end end"
 }
 
 pub struct CMapReader {
@@ -90,6 +106,7 @@ pub struct CMapReader {
     pub ignore_identity: bool = false,
     pub ignore_header: bool = false,
     pub force_capacity: bool = false,
+    pub ignore_wrapper: bool = false,
     pub force_path: bool = false,
 }
 
@@ -106,8 +123,10 @@ impl verify.Sut<Ready, Request> for CMapReader {
         let identity = q.form is .Identity | .AlteredIdentity
         let header = q.form is .Bare | .Inline | .MissingField
         let path = q.form is .RootPath | .DrivePath | .SplitPath
+        let wrapper = q.form is .FlatName | .SpacedName | .Horizontal | .SplitResource | .BrokenName | .BrokenResource
         let capacity = q.form is .LargeDict | .ExcessDict | .ExcessBlock
         let parsed = try visceral.tounicode.read(data, allow_empty_cmap_blocks: opt || sut.always_allow,
+                                                allow_legacy_cmap_wrapper: wrapper && !sut.ignore_wrapper,
                                                 allow_large_cmap_dict: capacity || sut.force_capacity,
                                                 allow_font_path_cmap_name: path || sut.force_path,
                                                 allow_legacy_cid_info: header && !sut.ignore_header,
@@ -157,7 +176,7 @@ test "refinement ToUnicode" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1887
+            assert states == 1 && edges == 2391
             std.sys.Stdio.eprintln("REFINEMENT tounicode states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
 
@@ -180,6 +199,17 @@ test "refinement ToUnicode" {
         if rejected is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("ignore-header")
             assert steps == [Request.Lookup(.{ form: .Bare, wide: false, first: 17, query_wide: false, code: 16 })]
+            assert stutters.len() == 0
+        } else { assert false }
+
+        let disabled = CMapReader { ignore_wrapper: true }
+        let wrapper = sp.try_refine_out(walk.space, mut disabled, .{ name: "ignore-wrapper" },
+                                     { state: Ready => state }, matches_cmap)
+        witness("ignore-wrapper", wrapper)
+        verify.breaks("ignore-wrapper", wrapper, op: .Some("read-cmap"), kind: .Some(.ConformOutput)).assert_caught()
+        if wrapper is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-wrapper")
+            assert steps == [Request.Lookup(.{ form: .FlatName, wide: false, first: 17, query_wide: false, code: 16 })]
             assert stutters.len() == 0
         } else { assert false }
 

@@ -92,6 +92,7 @@ They produce a downloadable artifact and leave the current report and badges unc
   [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
   [legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
   [wrapper capacities through 256](../../docs/specification.md#cmap-wrapper-capacity),
+  [legacy CMap wrappers](../../docs/specification.md#legacy-cmap-wrappers),
   [font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
   [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
   [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
@@ -99,10 +100,12 @@ They produce a downloadable artifact and leave the current report and badges unc
   [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
   [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
   [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
+  [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
+  [path recovery](../../docs/specification.md#path-recovery),
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
   The report flags changes to these compatibility settings between runs. The full
   run allows a 64 MiB PDF, 1.5 GiB of worker address space and 120 seconds per PDF.
-  It checks 30 small controls and 1,000 generated invoices separately. The full job
+  It checks 34 small controls and 1,000 generated invoices separately. The full job
   measures coverage and reference agreement. It does not measure execution speed.
 - A PDF counts as nonempty only if every page completes without a mapping miss and
   some text remains after whitespace removal. Each of 116,272 pages counts independently,

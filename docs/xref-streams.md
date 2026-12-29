@@ -127,6 +127,17 @@ Discard the output on any error. For original file bytes use the
 [file reader option](file-reader.md#compact-object-zero) or the
 [offline inspector](../playground/README.md#inspect-bytes).
 
+## Linearized main stream
+
+In a [linearized stream pair](document.md#linearized-streams), some writers
+encode the free head entirely as zero. This differs from the generation
+required by §7.5.4. Both ordinary section readers reject that head. For the
+low range only, `read_linearized_main` accepts it with `/W [1 n g]` where
+`n` is 2 or 3 and `g` is 0 or 1. It retains generation zero. Require a zero
+link, the complete low range and no other free rows. The document loader
+requires both linearization and compact heads to enable this exception.
+It checks the two sections together before returning an index.
+
 ## Entries beyond the declared size
 
 With `/Size 4 /W[1 1 1] /Index[1 1 5 1]` and `01 11 00 01 22 00`, consume

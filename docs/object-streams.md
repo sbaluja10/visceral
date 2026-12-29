@@ -27,8 +27,10 @@ space for the **combined** nodes and decoded name/string bytes of every member.
 
 The reader requires a direct name `/Type /ObjStm`, a positive direct integer
 `/N` and a direct integer `/First` within the payload. This implementation
-requires a nonempty stream and exact starts. It accepts PDF trivia between
-header fields and between values, including comments. A delimiter can start
+requires a nonempty stream and an exact first token at /First. A later
+offset may include leading PDF whitespace or complete comments (§§7.2.2–3).
+Preserve the declared offset and exclude this trivia from the source span.
+A comment cannot straddle an offset. A delimiter can start
 the first value immediately after the final offset.
 
 - Read exactly N integer pairs before First. Numbers must fit the signed
@@ -66,7 +68,7 @@ let subject = visceral.objects.lookup(tree, text, 0, "Subject")
 
 `member.value` is the root value. Node links index `tree` and byte values
 index `text`. All node and member source ranges are half-open offsets in
-the **decoded stream**, excluding trailing trivia. Nested references remain
+the **decoded stream**, excluding leading and trailing trivia. Nested references remain
 unresolved. The [Blood example](../tests/specification/object_stream_tests.blood)
 and [strict pypdf check](../tests/differential/reference.py) exercise both members.
 
@@ -76,3 +78,12 @@ encryption dictionary, lengths of other object streams and linearized-file
 restrictions, free-list history, and the types and acyclicity of extension
 links. The [indexed loader](indexed-objects.md#compressed-members) resolves current
 type 2 entries and rejects extension graphs.
+
+## Offset before a separator
+
+Change byte 6 of the decoded greeting above from 8 to 7. In
+`8 0 7 7 (Blood) <</Title(A\053B)/Subject 8 0 R>>`, the second
+member's declared interval is [15,48). At byte 15 the space separates
+the values (§7.2.2). Read the dictionary at [16,48), preserving offset 7
+and title bytes `41 2b 42`. The exclusive cursor is 48. An empty interval,
+split token or comment, or extra value rejects the whole table.

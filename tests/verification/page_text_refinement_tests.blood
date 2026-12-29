@@ -391,7 +391,7 @@ priv fn read_glyphs(source: GlyphSource, allow: bool, tagged: bool, code: u8, ca
 priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let changes = match kind {
         .Type3 | .Type3Unicode => "65/B/a66 2/zero",
-        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01 12/vextendsingle 14/vextendsingle 32/suppress 49/oneoldstyle 75/planckover2pi1 87/parenlefttp/parenleftex/uniontext.alt/parenrightbigg",
+        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01 12/vextendsingle 14/vextendsingle 32/suppress 49/oneoldstyle 75/planckover2pi1 27/simequal 55/mapsto 97/turnstileright 127/tie 87/parenlefttp/parenleftex/uniontext.alt/parenrightbigg",
     }
     let base = if kind == .Win || kind == .Type3 { "/BaseEncoding/WinAnsiEncoding" } else { "" }
     let extra = match kind {
@@ -407,6 +407,27 @@ priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<P
     let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><0058> endbfchar endcmap"
     let file = visceral.page_text_cases.build(fonts, bytes, map)
     read_single_code(move file, bytes, code, tagged, cap, .Changes(kind))
+}
+
+priv fn read_ts(kind: TsCase, allow: bool, tagged: bool, cap: u64) -> Option<PageAnswer> {
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
+    bytes.push(136)
+    bytes.push_bytes(b")Tj ET")
+    let glyph = visceral.ts1_cases.bullet()
+    if kind == .BitFlip { glyph[84] = glyph[84] ^ 1 }
+    let face = visceral.ts1_cases.Face {}
+    if kind == .WrongWidth { face.widths = "41.53" }
+    if kind == .UnknownSibling {
+        face.last = 137
+        face.widths = "41.52 41.52"
+        face.changes = "136/a136/a137"
+        face.procs = "/a136 9 0 R/a137 11 0 R"
+    }
+    let unicode = kind == .Unicode || kind == .MapGap
+    if unicode { face.extra = "/ToUnicode 10 0 R" }
+    if kind == .MapGap { face.map_code = "89" }
+    let file = visceral.ts1_cases.file(glyph, face, bytes, glyph)
+    read_single_code(move file, bytes, 136, tagged, cap, .Ts(allow, unicode))
 }
 
 priv fn read_dot(kind: DotCase, allow: bool, tagged: bool, cap: u64) -> Option<PageAnswer> {
@@ -471,13 +492,14 @@ priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<
     let fields = match kind {
         .Named | .Indirect => "/BaseFont/Helvetica$enc",
         .Dictionary => "/BaseFont/Helvetica/Encoding<</BaseEncoding/Mac#52omanEncoding>>",
-        .Program => "",
+        .Program | .TrueType => "",
         .Symbolic => "/BaseFont/Symbol$enc",
         .Unicode => "/BaseFont/Helvetica$enc/ToUnicode 6 0 R",
     }
     let fonts = "/F<</Type/Font/Subtype/Type1$fields>>"
     let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <80><0058> endbfchar endcmap"
     let file = match kind {
+        .TrueType => visceral.page_text_cases.tt_roman(bytes),
         .Indirect => visceral.page_text_cases.metadata("Encoding 6 0 R", "/MacRomanEncoding", bytes),
         .Program => visceral.type1_cases.file(visceral.type1_cases.header("dup $code /Z put\n"), bytes, enc, 4, 32),
         _ => visceral.page_text_cases.build(fonts, bytes, map),
@@ -486,12 +508,13 @@ priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<
 }
 
 @derive(Copy)
-priv enum SingleCase { Dot(bool, bool), Changes(Change), Compact(Compact), Roman(RomanCase), Symbolic(SymbolicCase, bool) }
+priv enum SingleCase { Ts(bool, bool), Dot(bool, bool), Changes(Change), Compact(Compact), Roman(RomanCase), Symbolic(SymbolicCase, bool) }
 
 priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool, cap: u64,
                          sample: SingleCase) -> Option<PageAnswer> {
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
     let limits = visceral.page_text.Limits { scalars: cap, allow_confirmed_winansi: sample is .Compact(.ExplicitWin),
+                                            allow_ts1: sample is .Ts(true, _),
                                             allow_pstricks_bullet: sample is .Dot(true, _),
                                             allow_standard_symbolic: sample is .Symbolic(_, true) }
     let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, limits) }
@@ -510,13 +533,15 @@ priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool
     let .Ok(out) = page.extraction else { return .None }
     if out.codes != [code] || out.text.records.len() != 1 || out.fonts.len() != 1 ||
        out.fonts[0].info.composite || !out.replacements.is_empty() { return .None }
-    if sample is .Changes(.Type3) | .Changes(.Type3Unicode) | .Dot(_, _) {
+    if sample is .Changes(.Type3) | .Changes(.Type3Unicode) | .Dot(_, _) | .Ts(_, _) {
         if !out.fonts[0].info.type3 { return .None }
-        if sample is .Changes(.Type3Unicode) | .Dot(_, true) {
+        if sample is .Changes(.Type3Unicode) | .Dot(_, true) | .Ts(_, true) {
             if out.fonts[0].mapping != .ToUnicode { return .None }
         } else {
             let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { return .None }
-            if sample is .Dot(_, _) {
+            if sample is .Ts(_, _) {
+                if !mask.contains(136) || mask.contains(135) { return .None }
+            } else if sample is .Dot(_, _) {
                 if !mask.contains(98) || mask.contains(99) { return .None }
             } else if !mask.contains(65) || !mask.contains(66) || !mask.contains(2) || mask.contains(39) { return .None }
         }
@@ -839,6 +864,7 @@ priv fn read_state(resource: StateResource, selected: bool, saved: bool, tagged:
 
 @derive(Copy)
 pub struct PageTextReader {
+    pub disable_ts: bool = false,
     pub drop_dot: bool = false,
     pub output: Option<PageAnswer> = .None,
     pub clear_state: bool = false,
@@ -862,11 +888,12 @@ pub struct PageTextReader {
     pub shorten_triple: bool = false,
     pub skip_commented: bool = false,
     pub skip_program: bool = false,
-    pub fill_mac_hole: bool = false,
+    pub drop_tt: bool = false, pub fill_mac_hole: bool = false,
     pub inherit_type3: bool = false,
     pub ignore_changes: bool = false,
     pub drop_delimiter: bool = false,
     pub lose_stroke: bool = false,
+    pub reverse_tack: bool = false,
     pub drop_planck: bool = false,
     pub drop_extension: bool = false,
     pub cover_all: bool = false,
@@ -943,9 +970,14 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Roman(kind, code, tagged, cap) {
             sut.output = read_roman(kind, code, tagged, cap)
+            if sut.drop_tt && kind == .TrueType && sut.output == .Some(.Single(196)) { sut.output = .Some(.Gap) }
             if sut.fill_mac_hole && code == 0xad && cap == 1 && sut.output == .Some(.Gap) {
                 sut.output = .Some(.Single(0x2260))
             }
+            return
+        }
+        if action is .Ts(kind, allow, tagged, cap) {
+            sut.output = read_ts(kind, allow && !sut.disable_ts, tagged, cap)
             return
         }
         if action is .Dot(kind, allow, tagged, cap) {
@@ -959,6 +991,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
                 sut.output = .Some(.Single(code.to_u32()))
             }
             if sut.lose_stroke && sut.output == .Some(.Single(0x337)) { sut.output = .Some(.Gap) }
+            if sut.reverse_tack && sut.output == .Some(.Single(0x22a3)) { sut.output = .Some(.Single(0x22a2)) }
             if sut.drop_planck && sut.output == .Some(.Single(0x210f)) { sut.output = .Some(.Gap) }
             if sut.drop_extension && sut.output == .Some(.Single(0x239c)) { sut.output = .Some(.Gap) }
             if sut.drop_delimiter && sut.output == .Some(.Single(41)) { sut.output = .Some(.Gap) }
@@ -1023,6 +1056,7 @@ priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> b
     if action is .Type3(left, right, _) { return sut.output == .Some(type3_answer(left, right)) }
     if action is .Cff(kind, code, _, cap) { return sut.output == .Some(compact_answer(kind, code, cap, false)) }
     if action is .Roman(kind, code, _, cap) { return sut.output == .Some(roman_answer(kind, code, cap, false)) }
+    if action is .Ts(kind, allow, _, cap) { return sut.output == .Some(ts_answer(kind, allow, cap)) }
     if action is .Dot(kind, allow, _, cap) { return sut.output == .Some(dot_answer(kind, allow, cap)) }
     if action is .Changes(kind, code, _, cap) { return sut.output == .Some(changed_answer(kind, code, cap, false)) }
     if action is .Clipping(left, right, _) { return sut.output == .Some(clip_answer(left, right)) }
@@ -1047,7 +1081,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 2080
+            assert states == 1 && edges == 2240
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let short = PageTextReader { shorten_triple: true }
@@ -1149,6 +1183,15 @@ test "refinement page text" {
             assert id.suite_name() == .Some("drop-extension")
             assert steps == [ReadText.Changes(.Implicit, 88, false, 1)] && stutters.len() == 0
         } else { assert false }
+        let reversed_tack = PageTextReader { reverse_tack: true }
+        let wrong_tack = spec.try_refine_out(graph.space, mut reversed_tack, .{ name: "reverse-tack" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("reverse-tack", wrong_tack)
+        verify.breaks("reverse-tack", wrong_tack, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if wrong_tack is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("reverse-tack")
+            assert steps == [ReadText.Changes(.Implicit, 97, false, 1)] && stutters.len() == 0
+        } else { assert false }
         let without_planck = PageTextReader { drop_planck: true }
         let lost_planck = spec.try_refine_out(graph.space, mut without_planck, .{ name: "drop-planck" },
                                           { state: Ready => state }, matches_page_text)
@@ -1175,6 +1218,15 @@ test "refinement page text" {
         if ignored is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("ignore-differences")
             assert steps == [ReadText.Changes(.Implicit, 65, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let no_ts = PageTextReader { disable_ts: true }
+        let ts = spec.try_refine_out(graph.space, mut no_ts, .{ name: "drop-ts" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("drop-ts", ts)
+        verify.breaks("drop-ts", ts, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if ts is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-ts")
+            assert steps == [ReadText.Ts(.Exact, true, false, 0)] && stutters.len() == 0
         } else { assert false }
         let no_dot = PageTextReader { drop_dot: true }
         let dot = spec.try_refine_out(graph.space, mut no_dot, .{ name: "drop-dot" },
@@ -1355,6 +1407,15 @@ test "refinement page text" {
         if filled is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("mac-not-equal")
             assert steps == [ReadText.Roman(.Named, 0xad, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let tt = PageTextReader { drop_tt: true }
+        let tt_dropped = spec.try_refine_out(graph.space, mut tt, .{ name: "drop-tt-roman" },
+                                         { state: Ready => state }, matches_page_text)
+        witness("drop-tt-roman", tt_dropped)
+        verify.breaks("drop-tt-roman", tt_dropped, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if tt_dropped is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-tt-roman")
+            assert steps == [ReadText.Roman(.TrueType, 0x80, false, 1)] && stutters.len() == 0
         } else { assert false }
     }
 }

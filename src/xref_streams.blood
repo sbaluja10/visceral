@@ -65,9 +65,9 @@ priv fn unsigned(data: [u8], mut at: u64, width: u64) -> u64 {
 }
 
 priv fn location(object: u64, size: u64, kind: u64, field: u64, last: u64,
-                 allow_compact_head: bool) -> Location fails { Error } {
+                 allow_compact_head: bool, empty_head: bool) -> Location fails { Error } {
     if object == 0 {
-        let compact = allow_compact_head && last == 255
+        let compact = (allow_compact_head && last == 255) || (empty_head && field == 0 && last == 0)
         if kind != 0 || (last != 65535 && !compact) { fail .Entry }
     }
     match kind {
@@ -123,13 +123,16 @@ priv fn check_links(rows: [Row], first: u64, update: bool) fails { Error } {
     if remaining != 0 { fail .Entry }
 }
 
+@derive(Copy, Eq)
+priv enum HeadPolicy { Strict, Compact, LinearizedMain }
+
 /// Read one complete decoded section (§7.5.8) using the nodes and name
 /// bytes returned by objects.read. Supply only the stream payload. The row
 /// slice bounds output. Count only rows below /Size, but consume every
 /// declared row. On failure discard the output.
 pub fn read(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
             data: [u8], mut rows: [Row]) -> Parsed fails { Error } {
-    read_section(nodes, bytes, dictionary, data, false, mut rows)?
+    read_section(nodes, bytes, dictionary, data, .Strict, mut rows)?
 }
 
 /// Like read, also accepting a free object zero with /W [1 n 1] for
@@ -137,11 +140,24 @@ pub fn read(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
 /// An update may inherit links. Use document.load to check the history.
 pub fn read_with_compact_object_zero(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
                                      data: [u8], mut rows: [Row]) -> Parsed fails { Error } {
-    read_section(nodes, bytes, dictionary, data, true, mut rows)?
+    read_section(nodes, bytes, dictionary, data, .Compact, mut rows)?
+}
+
+/// Only for the low section of a single linearized revision. Some writers
+/// encode the entire empty head as zero. Require a full, unlinked section
+/// with no other free rows. The document loader validates both halves.
+pub fn read_linearized_main(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
+                            data: [u8], mut rows: [Row]) -> Parsed fails { Error } {
+    let parsed = read_section(nodes, bytes, dictionary, data, .LinearizedMain, mut rows)?
+    if parsed.count != parsed.size || !(rows[0].location is .Free { next: 0, .. }) { fail .Entry }
+    for row in rows[1..parsed.count] {
+        if row.location is .Free { .. } { fail .Entry }
+    }
+    parsed
 }
 
 priv fn read_section(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u64,
-                     data: [u8], compact: bool, mut rows: [Row]) -> Parsed fails { Error } {
+                     data: [u8], policy: HeadPolicy, mut rows: [Row]) -> Parsed fails { Error } {
     let .Some(t) = visceral.objects.lookup(nodes, bytes, dictionary, b"Type") else { fail .Type }
     let .Bytes(.Name, span) = nodes[t].value else { fail .Type }
     if span.start > span.end || span.end > bytes.len() ||
@@ -151,8 +167,10 @@ priv fn read_section(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u6
     if size == 0 { fail .Size }
     let .Some(w) = visceral.objects.lookup(nodes, bytes, dictionary, b"W") else { fail .Width }
     let widths = widths(nodes, w)?
-    let allow_compact_head = compact && widths.kind == 1 && widths.last == 1 &&
+    let allow_compact_head = policy != .Strict && widths.kind == 1 && widths.last == 1 &&
                              widths.field >= 2 && widths.field <= 4
+    let empty_head = policy == .LinearizedMain && widths.kind == 1 && widths.last <= 1 &&
+                     (widths.field == 2 || widths.field == 3)
     let width = widths.kind + widths.field + widths.last
 
     // An absent /Index means a single implicit [0 Size] subsection.
@@ -190,7 +208,7 @@ priv fn read_section(nodes: [visceral.objects.Node], bytes: [u8], dictionary: u6
             let kind = if widths.kind == 0 { 1u64 } else { unsigned(data, mut at, widths.kind) }
             let field = unsigned(data, mut at, widths.field)
             let last = unsigned(data, mut at, widths.last)
-            rows[count] = .{ object, location: location(object, size, kind, field, last, allow_compact_head)? }
+            rows[count] = .{ object, location: location(object, size, kind, field, last, allow_compact_head, empty_head)? }
             count = count + 1
         }
         at = next_at

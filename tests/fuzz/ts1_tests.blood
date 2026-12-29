@@ -1,0 +1,25 @@
+namespace visceral.ts1_fuzz
+
+test "generated TS1 full program bit flips and option" (seed: u64, mut t: std.Tape) {
+    let glyph = visceral.ts1_cases.bullet()
+    let allow = t.pick(2) == 1
+    let corrupt = t.pick(4) != 0
+    if corrupt {
+        let i = t.pick(glyph.len())
+        glyph[i] = glyph[i] ^ (1u8 << t.pick(8).to_u8())
+    }
+    let file = visceral.ts1_cases.file(glyph)
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.page_text.Limits { allow_ts1: allow }
+    let page = if t.pick(2) == 1 { visceral.page_text.extract_tagged(reader, 0, limits)? }
+               else { visceral.page_text.extract(reader, 0, limits)? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [136] && out.text.records.len() == 1
+    let r = out.text.records[0]
+    assert r.piece.source == .{ start: 11, end: 15 }
+    if allow && !corrupt {
+        assert r.outcome == .Mapped && out.text.scalars == [0x2022u32]
+    } else {
+        assert r.outcome == .Unmapped && out.text.scalars.is_empty()
+    }
+}

@@ -10,6 +10,41 @@ priv fn clip_text(source: [u8], limits: visceral.page_text.Limits = .{})
     move page.extraction
 }
 
+// Original redistributable fragments. Defaults follow §§8.2 and 8.5.
+priv fn path_example(source: [u8], strict_at: u64, string_at: u64, end: u64)
+        needs { std.test.Asserts } fails { visceral.reader.Error } {
+    let strict = clip_text(source)?
+    assert strict is .Err(.Marked(e)) && e == .{ at: strict_at, reason: .Operator(.PathScope) }
+    let result = clip_text(source, .{ allow_path_recovery: true })?
+    let error: Option<visceral.page_text.Error> = if result is .Err(e) { .Some(e) } else { .None }
+    std.test.assert_eq("expected text A, got $error", error, .None)
+    let .Ok(out) = result else { assert false; return }
+    assert std.bytes.eq(out.codes, b"A") && out.text.scalars == [65u32]
+    assert out.text.records.len() == 1 && out.text.records[0].piece.source == .{ start: string_at, end: string_at + 3 }
+    let cursor = 0u64
+    let state = visceral.marked.State { instructions: .{ allow_path_recovery: true } }
+    let scratch = [0u8; 8]
+    let nodes = [visceral.objects.Node {}; 2]
+    loop {
+        let event = try visceral.marked.next(source, mut cursor, mut state, mut scratch, mut nodes, 1)
+        let .Ok(item) = event else { assert false; return }
+        if item.is_none() { break }
+    }
+    assert cursor == end && visceral.instructions.complete(state.instructions)
+}
+
+test "path recovery example · empty fill" {
+    path_example(b"/F 9 Tf B f BT (A) Tj ET", 8, 15, 24)?
+}
+
+test "path recovery example · device colour and width" {
+    path_example(b"/F 9 Tf q 0 0 m 1 0 0 rg 0 w 2 3 l B Q BT (A) Tj ET", 22, 42, 51)?
+}
+
+test "path recovery example · leading clip" {
+    path_example(b"/F 9 Tf W 0 0 m 1 1 l h n BT (A) Tj ET", 8, 29, 38)?
+}
+
 test "marked clipping excludes a leading clip from ReversedChars" {
     let source = "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
     let .Ok(out) = clip_text(source)? else { assert false; return }
@@ -161,4 +196,60 @@ test "shading paint is visible even after a clipping text show" {
     assert clip_text("/ReversedChars BMC $clip /S sh EMC")? is .Ok(a) && a.text.scalars == [65u32, 66]
     assert clip_text("$actual $clip /S sh EMC")? is .Ok(b) && b.text.scalars == [65u32, 66, 88]
     assert clip_text("$actual /S sh $clip EMC")? is .Ok(c) && c.text.scalars == [88u32, 65, 66]
+}
+
+test "path recovery distinguishes empty fills, visible paths and clipping membership" {
+    let limits = visceral.page_text.Limits { allow_path_recovery: true }
+    let actual = "/Span<</ActualText(X)>>BDC"
+    let text = "BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
+    for op in ["f", "F", "f*", "B", "B*"] {
+        let result = clip_text("$actual $op $text", limits)?
+        assert result is .Ok(out) && out.text.scalars == [65u32, 66, 88]
+        assert clip_text("/P BMC q 0 0 m W n $op Q EMC", limits)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    }
+    for op in ["W", "W*"] {
+        let clip = "$op 0 0 1 1 re n"
+        assert clip_text("/P BMC q $clip Q EMC", limits)? is .Err(.Marked(e)) && e.reason == .ClippingState
+        assert clip_text("$actual $clip $text", limits)? is .Ok(a) && a.text.scalars == [65u32, 66, 88]
+    }
+    // A real paint after a colour change makes this a mixed sequence.
+    let visible = "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 0 m 1 0 0 rg 1 1 l B EMC"
+    assert clip_text(visible, limits)? is .Ok(b) && b.text.scalars == [65u32, 66]
+}
+
+test "path recovery rejects missing geometry, crossed boundaries and invalid parameters" {
+    let limits = visceral.page_text.Limits { allow_path_recovery: true }
+    for bad in ["h", "s", "b", "b*", "1 2 l", "W n", "W* 0 1 l", "W W", "W 0 0 m S", "W* 0 0 m W n",
+                "W 0 0 m 1 g n", "0 0 m W 0 w n", "0 0 m W* 1 0 0 RG n", "0 0 m W 1 2 l n", "0 0 m q Q n",
+                "0 0 m 1 0 0 1 0 0 cm n", "0 0 m /G gs n", "0 0 m /P BMC n EMC", "/T BMC W EMC",
+                "0 0 m 0 g BT ET", "0 0 m 0 sc n", "0 0 m /X Do n"] {
+        assert clip_text(bad, limits)? is .Err(.Marked(e)) && e.reason == .Operator(.PathScope)
+    }
+    for bad in ["W", "W* 0 0 m", "0 0 m 0 1 1 rg", "B q", "/P BMC f"] {
+        assert clip_text(bad, limits)? is .Err(.Marked(e)) && e.reason == .Incomplete
+    }
+    for bad in ["1 B", "0 f*", "3 W", "0 0 m 2 g n", "0 0 m -1 w n", "0 0 m 0 1 rg n", "0 0 m 1 1 1 2 K n"] {
+        assert clip_text(bad, limits)? is .Err(.Marked(e)) && e.reason == .Operator(.Operands)
+    }
+    for bad in ["BT B ET", "BT F ET", "BT W ET"] {
+        assert clip_text(bad, limits)? is .Err(.Marked(e)) && e.reason == .Operator(.TextScope)
+    }
+    assert clip_text("B BT (A) Tj ET", limits)? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    assert clip_text("B /P BMC EMC", .{ allow_path_recovery: true, marked_depth: 0 })? is .Err(.Marked(e)) &&
+        e.reason == .DepthLimit
+}
+
+test "path recovery reaches forms without leaking colour or changing caller text" {
+    let source = "/F 9 Tf /X Do 0 sc BT (B) Tj ET"
+    let form = "B 0 0 m 1 0 0 rg 1 2 l S 1 1 0 sc W* 0 0 m n BT (A) Tj ET"
+    let reader = visceral.reader.open(visceral.invocations.build(source, form, ""), .{})?
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Content(.Operator(_, .PathScope)))
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Marked(e)) && e.reason == .Operator(.PathScope)
+    let limits = visceral.page_text.Limits { allow_path_recovery: true }
+    let plain = visceral.page_text.extract(reader, 0, limits)?
+    let tagged = visceral.page_text.extract_tagged(reader, 0, limits)?
+    let .Ok(a) = plain.extraction else { assert false; return }
+    let .Ok(b) = tagged.extraction else { assert false; return }
+    assert std.bytes.eq(a.codes, b"AB") && a.text.scalars == [65u32, 66] && a.text == b.text && b.codes == a.codes
+    assert a.text.records[0].piece.source.start > source.len() && a.text.records[1].piece.source.start < source.len()
 }

@@ -101,6 +101,7 @@ def samples():
         "inline": encode(inputs["tounicode-inline"]),
         "bare": encode(inputs["tounicode-bare"]),
         "capacity": encode(inputs["tounicode-capacity"]),
+        "legacyWrapper": encode(inputs["tounicode-legacy-wrapper"]),
         "fontPath": encode(inputs["tounicode-font-path"]),
         "emptyBlocks": encode(inputs["tounicode-empty-blocks"]),
         "matrices": encode(inputs["clipped-matrices"] + b" " + inputs["colour-pair"]),
