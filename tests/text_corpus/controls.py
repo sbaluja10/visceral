@@ -95,6 +95,15 @@ def cases():
     yield "omitted-type", two_pages("", descriptor="<</FontName/Helvetica/Flags 4>>"), ["B A", ""], True
     yield "standard-latin", two_pages("BT /F 9 Tf <2760AE> Tj ET", standard=True), ["A ’‘ﬁB", ""], True
     yield "mixed-fonts", mixed_fonts(), ["ℏA、•⏐", "、"], True
+    wrapped = ("/CIDInit /ProcSet findresource begin 256 dict begin begincmap "
+               "/CMapName //fonts/test.otf,000-UTF16 def /CMapType 2 def "
+               "1 begincodespacerange <00><FF> endcodespacerange "
+               "1 beginbfchar <41><03C0> endbfchar endcmap "
+               "CMapName currentdict /CMap defineresource pop end end")
+    yield "wrapped-gap", two_pages("", cmap_source=wrapped), ["π B", ""], True
+    yield "glyph-sequences", two_pages(
+        "", encoding="<</BaseEncoding/WinAnsiEncoding/Differences[65/f_f_i/f_l]>>",
+        last_content="BT /F 9 Tf (BA) Tj ET"), ["ffi fl", "flffi"], True
     yield "named-gap", gap_page(), ["fi ∑", ""], True
     padded = ("begincmap /CIDSystemInfo << /Registry (A) def /Ordering (UCS) def /Supplement 0 def >> def "
               "1 begincodespacerange <0000><FFFF> endcodespacerange "
