@@ -69,6 +69,19 @@ The table retains parsed maps. Rebinding the same font rechecks the dictionary
 path and reuses its map. Different font dictionaries count separately even
 when they reference the same stream.
 
+Both page extraction calls pass the [Flate separator policy](file-reader.md#counted-flate-line-endings)
+to the font table. For standalone lookups use `Fonts.new(limits, .CountedEol)`.
+The default is strict. A counted separator consumes the map's encoded budget.
+It never enters the decoded CMap or the page's content ranges. Type 1 font
+programs remain strict.
+
+The [mapped example](../tests/specification/flate_eol_tests.blood) changes
+object 7's length from 223 to 224 and its final separator to CR. Python zlib
+consumes bytes `[555,778)` and leaves the CR at 778 before `endstream`.
+Only `.CountedEol` accepts that CR. The map still decodes to 331 bytes, and
+code `21` at decoded page range `[15,19)` still gives `fi`, as in
+[the pypdf check](../tests/differential/reference.py).
+
 The table rejects [empty mapping blocks](specification.md#empty-mapping-blocks) by default.
 To accept them, set `allow_empty_cmap_blocks: true` in `visceral.fonts.Limits`. For both
 `visceral.page_text.extract` and `visceral.page_text.extract_tagged`, pass

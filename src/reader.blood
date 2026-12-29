@@ -18,7 +18,7 @@ pub struct Limits {
 }
 
 /// The output and encoded allowances cover the entire selected page.
-/// flate_eol applies only to sole FlateDecode page and Form streams.
+/// flate_eol applies only to sole FlateDecode page, Form and ToUnicode streams.
 @derive(Copy)
 pub struct DecodeLimits {
     pub flate_eol: visceral.filters.FlateEol = .Strict,

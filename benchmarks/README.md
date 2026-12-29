@@ -213,6 +213,11 @@ tagged greeting, the 53-byte encoded extent and the cursor after `endstream`.
 Throughput counts the entire encoded file once. The whole-document adapter
 keeps strict mode.
 
+[`bench_counted_tounicode_eol`](features/tounicode_eol.blood) copies and opens
+a file with a counted CR in the selected ToUnicode map. It checks the original
+code, source range and both scalars of `fi`. Throughput counts the encoded file
+once. The whole-document operations stage stops before font selection.
+
 [`bench_file_reader`](features/reader.blood) counts all encoded file bytes once.
 It copies an in-memory two-page PDF, opens the classic index, checks both page IDs
 in document order and decodes the second page. The array contains a Flate greeting

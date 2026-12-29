@@ -75,3 +75,33 @@ test "page fonts wide simple codespace agrees with one-byte declaration" (seed: 
     let fresh = Fonts.new(.{ allow_wide_simple_codespace: true })
     assert (try resolve(bad.file, bad.index, resource(1), "F", mut fresh)) == .Err(.CMap(.Range)) && fresh.info(1).is_none()
 }
+
+test "page fonts counted ToUnicode suffixes and checksum" (seed: u64, mut t: std.Tape) {
+    let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><0042> endbfchar endcmap"
+    let member = std.compress.deflate.deflate_zlib(map)
+    let corrupt = t.pick(5) == 0
+    if corrupt { member[member.len() - 1] = member[member.len() - 1] ^ 1 }
+    let tail = match t.pick(5) {
+        0 => '\n', 1 => '\r', _ => t.pick(256).to_u8(),
+    }
+    member.push(tail)
+    let extra = t.pick(3) == 0
+    if extra { member.push('\n') }
+    let gap = if t.pick(3) == 0 { "\n" } else { "" }
+    let resources = "<</Font<</F<</Type/Font/Subtype/Type1/ToUnicode 5 0 R>>>>>>"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "6 0 R", member, b"BT /F 9 Tf (A) Tj ET",
+        "/Filter[/FlateDecode]/DecodeParms[null]", resources, .None, gap)
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let flate_eol: visceral.filters.FlateEol = match t.pick(3) {
+        0 => .Strict, 1 => .CountedLfOrCrLf, _ => .CountedEol,
+    }
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ decode: .{ flate_eol },
+        fonts: .{ encoded: member.len(), total_decoded: map.len() } })?
+    let allowed = (tail == '\n' && !extra && flate_eol != .Strict) ||
+                  (tail == '\r' && (flate_eol == .CountedEol || (extra && flate_eol == .CountedLfOrCrLf)))
+    if corrupt && gap == "" && flate_eol != .Strict {
+        assert page.extraction is .Err(.Font(_, .Filter(.Flate(.ChecksumMismatch))))
+    } else if gap == "" && allowed {
+        assert page.extraction is .Ok(out) && out.text.scalars == [66]
+    } else { assert page.extraction is .Err(.Font(_, .Filter(.Flate(.Malformed)))) }
+}

@@ -53,7 +53,7 @@ GRAPHS = {
     "xref-streams": (833, 1664),
     "packed-lookup": (121, 240),
     "indexed-streams": (161, 320),
-    "page-fonts": (161, 320),
+    "page-fonts": (353, 704),
     "xobjects": (85, 168),
 }
 REFINEMENTS = {
@@ -87,7 +87,7 @@ REFINEMENTS = {
     "xref-streams": (1, 832),
     "packed-lookup": (1, 120),
     "indexed-streams": (1, 160),
-    "page-fonts": (1, 160),
+    "page-fonts": (1, 352),
     "xobjects": (1, 84),
     "instructions": (170, 1178),
     "xref": (1, 1800),
@@ -129,6 +129,7 @@ CONTROLS = {
     "old-packed-row", "wrong-packed-slot", "forget-free-origin", "skip-sparse-owner",
     "compact-xref-link", "normalize-xref-head",
     "search-payload", "drop-encoded-range", "pack-mask", "omit-mask-tail",
+    "font-extra-gap", "ignore-font-eol",
     "cache-by-name", "wrong-font-id", "repair-composite", "force-font-recovery",
     "reuse-xobject", "include-endstream",
     "drop-adjustment", "skip-bracket",

@@ -54,7 +54,7 @@ encoding whose descriptor omits its required type,
 The PDF coverage runs enable these options, accept
 [empty mapping blocks in populated ToUnicode maps](docs/specification.md#empty-mapping-blocks)
 and allow [a counted Flate line ending](docs/file-reader.md#counted-flate-line-endings)
-in page and Form streams. The library defaults stay strict.
+in page, Form and ToUnicode streams. The library defaults stay strict.
 
 The [object reader](docs/specification.md#dictionaries-and-references) preserves nested values and indirect references.
 Given a parsed dictionary and decoded bytes, it can [read a cross-reference stream](docs/xref-streams.md)

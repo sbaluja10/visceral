@@ -1,0 +1,24 @@
+namespace visceral.benchmarks
+
+// Full tagged selection with a CR counted in object 5's indirect Length.
+pub fn bench_counted_tounicode_eol(mut b: std.perf.Bencher) -> u64 {
+    let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <21><00660069> endbfchar endcmap"
+    let member = std.compress.deflate.deflate_zlib(map)
+    member.push('\r')
+    let resources = "<</Font<</F<</Type/Font/Subtype/Type1/ToUnicode 5 0 R>>>>>>"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "6 0 R", member, b"BT /F 9 Tf <21> Tj ET",
+        "/Filter/FlateDecode", resources, .None, "")
+    let limits = visceral.page_text.Limits { decode: .{ flate_eol: .CountedEol } }
+    b.set_bytes_per_iter(file.bytes.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.bytes.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), limits)
+            else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.codes == [33] && out.text.scalars == [102, 105]
+        assert out.text.records[0].piece.source == .{ start: 11, end: 15 }
+        total = total.wrapping_add(out.text.records[0].piece.source.end + out.text.scalars.len())
+    }
+    total
+}

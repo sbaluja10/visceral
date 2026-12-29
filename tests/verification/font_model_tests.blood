@@ -5,6 +5,7 @@ namespace visceral.proofs
 @derive(Copy, Eq, Hash, Show)
 pub enum SecondFont {
     Hit, Miss, Outside, Bare, Cycle, Stale, Ordinary, Absent, Null, WideSpace(SourceWidths),
+    Flate(BoundaryMode, BoundaryBytes, BoundaryBytes),
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -25,19 +26,29 @@ pub struct FontCase {
 pub enum FontAction { Select(FontCase), Idle }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum FontAnswer { Scalar(u32), Miss, Outside, Bare, Cycle, Stale, WrongType, Absent, Limit, Range, SimpleSpace }
+pub enum FontAnswer { Scalar(u32), Miss, Outside, Bare, Cycle, Stale, WrongType, Absent, Limit, Range, SimpleSpace, MalformedFlate }
 
 @derive(Copy, Eq, Hash)
 pub enum FontState { Ready, Done(FontCase, FontAnswer) }
 
 @derive(Copy)
-pub struct PageFonts { by_name: bool = false, repair_composite: bool = false }
+pub struct PageFonts { by_name: bool = false, repair_composite: bool = false, allow_gap: bool = false }
 
 priv fn font_cases(mut out: Vec<FontAction>) {
     for second in [SecondFont.Hit, .Miss, .Outside, .Bare, .Cycle, .Stale, .Ordinary, .Absent, .Null] {
         for mask in 0u64..16 {
             out.push(.Select(.{ second, resources: mask & 1 != 0, category: mask & 2 != 0,
                                 direct: mask & 4 != 0, exhausted: mask & 8 != 0 }))
+        }
+    }
+    // One complete member. Vary the counted suffix, uncounted gap and remaining map budget.
+    for mode in [BoundaryMode.Exact, .Lines, .All] {
+        for tail in [BoundaryBytes.Empty, .Lf, .CrLf, .Cr, .Twice, .Space, .Padded, .Junk] {
+            for gap in [BoundaryBytes.Empty, .Lf, .CrLf, .Cr] {
+                for exhausted in [false, true] {
+                    out.push(.Select(.{ second: .Flate(mode, tail, gap), exhausted }))
+                }
+            }
         }
     }
     // A full two-byte declaration, or a partial one with a one-byte mapping.
@@ -51,6 +62,14 @@ priv fn font_cases(mut out: Vec<FontAction>) {
 priv fn select_font(model: PageFonts, q: FontCase) -> FontAnswer {
     if model.by_name { return .Scalar(90) }
     match q.second {
+        .Flate(mode, tail, gap) => {
+            if q.exhausted { return .Limit }
+            if tail == .Empty { return .Scalar(66) }
+            if gap != .Empty && !model.allow_gap { return .MalformedFlate }
+            if mode == .All && tail == .Cr { return .Scalar(66) }
+            if mode != .Exact && (tail is .Lf | .CrLf) { return .Scalar(66) }
+            .MalformedFlate
+        },
         .WideSpace(widths) => {
             if widths == .Two { return if q.composite { .Scalar(66) } else { .SimpleSpace } }
             if widths == .One && q.recover && (!q.composite || model.repair_composite) { return .Scalar(66) }
@@ -75,6 +94,16 @@ impl verify.Model<FontState, FontAction> for PageFonts {
     }
     fn check(_m: Self, s: FontState, mut broken: Vec<verify.FailureId>) {
         let .Done(q, r) = s else { return }
+        if q.second is .Flate(mode, tail, gap) {
+            let separator = match mode {
+                .Exact => false, .Lines => tail is .Lf | .CrLf, .All => tail is .Lf | .CrLf | .Cr,
+            }
+            let valid = tail == .Empty || (separator && gap == .Empty)
+            obligation((r == .Limit) == q.exhausted &&
+                       (r == .Scalar(66)) == (!q.exhausted && valid) &&
+                       (r == .MalformedFlate) == (!q.exhausted && !valid), "font-flate-boundary", mut broken)
+            return
+        }
         if q.second is .WideSpace(widths) {
             let valid = if q.composite { widths == .Two } else { q.recover && widths == .One }
             obligation((r == .Scalar(66)) == valid &&
@@ -112,6 +141,16 @@ test "model page fonts" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("cache-by-name")
             assert steps == [FontAction.Select(.{})]
+        } else { assert false }
+
+        let gap = verify.spec<PageFonts, FontState, FontAction>(PageFonts { allow_gap: true })
+        let extra = gap.try_explore(name: "font-extra-gap", deadlock: true, max_states: .Some(50000))
+        witness("font-extra-gap", extra.verdict)
+        verify.breaks("font-extra-gap", extra.verdict, op: .Some("font-flate-boundary"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if extra.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("font-extra-gap")
+            assert steps == [FontAction.Select(.{ second: .Flate(.Lines, .Lf, .Lf) })]
         } else { assert false }
 
         let loose = verify.spec<PageFonts, FontState, FontAction>(PageFonts { repair_composite: true })
