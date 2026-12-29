@@ -83,6 +83,11 @@ remain independent.
 
 ## Workloads
 
+[`bench_tounicode_gaps`](features/tounicode_gaps.blood) extracts a tagged
+page from an open reader and checks the declared sequence, a Differences
+override, a WinAnsi slot and an outside code. Throughput counts 27 decoded
+content bytes. The document harness has no page text stage.
+
 [`bench_type3_differences`](features/type3_differences.blood) extracts a
 tagged page from an open reader, resolves an indirect encoding and checks
 one named override, one numeric name and one missing slot. Throughput

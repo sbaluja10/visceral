@@ -1653,6 +1653,36 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#inspectPage")
         expect(self.get("#pageTextStatus")).to_contain_text("Unsupported or unverified font encoding")
 
+    def test_tounicode_gaps_keep_individual_sources(self):
+        self.page.click('[data-view="explore"]')
+        cmap = (b"begincmap 1 begincodespacerange <41><43> endcodespacerange "
+                b"1 beginbfchar <41><00660069> endbfchar endcmap")
+        objects = identity_objects(b"BT /F 9 Tf <41424344> Tj ET", cmap)
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding"
+                      b"/Differences[65/X/asteriskmath]>>/ToUnicode 6 0 R>>")
+        raw = classic_pdf(objects)
+        self.open_for_inspection(raw)
+        option = self.get("#allowToUnicodeGaps")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fi∗C")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "ToUnicode · Decoded [11, 21) → scalars [0, 2)",
+            "ToUnicode gap · Type 1 Differences · Decoded [11, 21) → scalars [2, 3)",
+            "ToUnicode gap · WinAnsi · Decoded [11, 21) → scalars [3, 4)",
+            "Outside codespace · Decoded [11, 21) → scalars [4, 4)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+
     def test_wide_simple_codespace_is_scoped_and_preserves_byte_links(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')

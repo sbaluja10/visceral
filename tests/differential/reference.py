@@ -45,6 +45,7 @@ def bmp_identity():
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
     "standard-latin-type1": ("9.6.2.2", b"BT /F 9 Tf <2760AE80> Tj ET"),
     "tounicode-bmp": ("9.10.3", bmp_identity()),
     "tounicode-inline": ("9.10.3", (
@@ -575,6 +576,21 @@ class ReferenceTests(unittest.TestCase):
             font = read_object(BytesIO(source), SimpleNamespace(strict=True))
             encoding = _cmap._parse_encoding(font)
             self.assertEqual("".join(encoding[code] for code in codes), expected)
+
+    def test_simple_map_gap_sources(self):
+        # Check each source independently. The codespace gate and priority
+        # belong to the page reader, not pypdf's encoding table.
+        fields = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding"
+                  b"<</BaseEncoding/WinAnsiEncoding/Differences[65/X/asteriskmath]>>>>")
+        font = read_object(BytesIO(fields), SimpleNamespace(strict=True))
+        stream = DecodedStreamObject()
+        stream.set_data(b"begincmap\n1 begincodespacerange\n<41> <43>\nendcodespacerange\n"
+                        b"1 beginbfchar\n<41> <00660069>\nendbfchar\nendcmap")
+        font[NameObject("/ToUnicode")] = stream
+        mapping, _ = _cmap._parse_to_unicode(font)
+        self.assertEqual(mapping, {"A": "fi"})
+        encoding = _cmap._parse_encoding(font)
+        self.assertEqual([encoding[i] for i in range(65, 69)], ["X", "∗", "C", "D"])
 
     def test_content_streams(self):
         self.check_inventory(CASES)

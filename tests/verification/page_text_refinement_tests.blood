@@ -17,7 +17,8 @@ impl verify.Named<ReadText> for PageTextDomain {
 
 priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAnswer> {
     let fields = match font {
-        .Embedded => "Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding/ToUnicode 6 0 R",
+        .GapName => "Type1/BaseFont/Helvetica/Encoding<</Differences[33/X/asteriskmath]>>/ToUnicode 6 0 R",
+        .Embedded | .GapWin => "Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding/ToUnicode 6 0 R",
         .Latin => "Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding",
         .Bare => "Type1/BaseFont/Helvetica",
         .Symbolic => "Type1/BaseFont/Symbol/Encoding/WinAnsiEncoding",
@@ -49,7 +50,8 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
         _ => visceral.page_text_cases.build(fonts, bytes, cmap),
     }
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
-    let .Ok(page) = try visceral.page_text.extract(reader, 0, .{ scalars: capacity }) else { return .None }
+    let gaps = font == .GapName || font == .GapWin
+    let .Ok(page) = try visceral.page_text.extract(reader, 0, .{ scalars: capacity, allow_tounicode_gaps: gaps }) else { return .None }
     if page.decoded.bytes != bytes { return .None }
     if page.extraction is .Err(e) {
         return match e {
@@ -69,6 +71,10 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
        record.piece.item != .Code(.{ start: 0, end: 1 }) || record.scalars != .{ start: 0, end: scalars.len() } {
         return .None
     }
+    if gaps && out.fonts[0].mapping != .ToUnicode { return .None }
+    let source: Option<visceral.extraction.GapSource> = if !gaps || code != 34 { .None }
+        else if font == .GapName { .Some(.Differences) } else { .Some(.WinAnsi) }
+    if record.gap_source != source { return .None }
     match record.outcome {
         .Mapped if scalars == [102u32, 105] => .Some(.Pair),
         .Mapped if scalars.len() == 1 => .Some(.Single(scalars[0])),
@@ -586,6 +592,7 @@ pub struct PageTextReader {
     pub ignore_standard: bool = false,
     pub reject_indirect_name: bool = false,
     pub ignore_descriptor_option: bool = false,
+    pub ignore_gaps: bool = false,
     pub drop_confirmed: bool = false,
     pub lose_custom: bool = false,
     pub skip_commented: bool = false,
@@ -680,7 +687,8 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
             return
         }
         let .Read(font, code, capacity) = action else { fail verify.Refused {} }
-        sut.output = read_page_text(font, code, capacity)
+        let binding = if sut.ignore_gaps && font == .GapWin { PageFont.Embedded } else { font }
+        sut.output = read_page_text(binding, code, capacity)
         if sut.skip_commented && font == .Commented && sut.output == .Some(.Single(0x2423)) { sut.output = .Some(.Missing) }
         if sut.skip_program && font == .BuiltIn && sut.output == .Some(.Single(0x2423)) { sut.output = .Some(.Missing) }
         if sut.truncate && sut.output == .Some(.Pair) { sut.output = .Some(.Single(102)) }
@@ -731,7 +739,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1167
+            assert states == 1 && edges == 1185
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -904,6 +912,15 @@ test "refinement page text" {
         if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("cff-string")
             assert steps == [ReadText.Cff(.Range, 66, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let gaps = PageTextReader { ignore_gaps: true }
+        let missed = spec.try_refine_out(graph.space, mut gaps, .{ name: "ignore-gaps" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("ignore-gaps", missed)
+        verify.breaks("ignore-gaps", missed, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if missed is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-gaps")
+            assert steps == [ReadText.Read(.GapWin, 34, 0)] && stutters.len() == 0
         } else { assert false }
         let confirmed = PageTextReader { drop_confirmed: true }
         let dropped_slot = spec.try_refine_out(graph.space, mut confirmed, .{ name: "drop-confirmed" },

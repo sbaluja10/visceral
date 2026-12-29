@@ -20,7 +20,7 @@ pub struct Piece {
     pub item: Item,
 }
 
-pub enum Mapping { MissingMap, OutsideCodespace, Unmapped, Mapped(Vec<u32>) }
+pub enum Mapping { MissingMap, OutsideCodespace, Unmapped, Mapped(Vec<u32>), Recovered(Vec<u32>, GapSource) }
 
 pub trait FontMap {
     fn lookup(fonts: Self, font: u64, code: [u8]) -> Mapping;
@@ -31,8 +31,17 @@ pub trait FontMap {
 @derive(Copy, Eq, Show)
 pub enum Outcome { MissingMap, OutsideCodespace, Unmapped, Mapped, Adjustment, EmptyString, Covered }
 
+/// Secondary PDF encoding that supplied a scalar after a ToUnicode miss.
+@derive(Copy, Eq, Show)
+pub enum GapSource { WinAnsi, MacRoman, Differences }
+
 @derive(Eq, Show)
-pub struct Record { pub piece: Piece, pub outcome: Outcome, pub scalars: Span }
+pub struct Record {
+    pub piece: Piece,
+    pub outcome: Outcome,
+    pub gap_source: Option<GapSource> = .None,
+    pub scalars: Span,
+}
 
 @derive(Eq, Show)
 pub struct Text { pub scalars: Vec<u32>, pub records: Vec<Record> }
@@ -51,7 +60,7 @@ priv fn append(mapping: Mapping, mut scalars: Vec<u32>, limit: u64, at: u64) -> 
         .MissingMap => .MissingMap,
         .OutsideCodespace => .OutsideCodespace,
         .Unmapped => .Unmapped,
-        .Mapped(values) => {
+        .Mapped(values) | .Recovered(values, _) => {
             if values.len() > limit - scalars.len() { fail Error { at, reason: .ScalarLimit } }
             for value in values {
                 if value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff) {
@@ -78,6 +87,7 @@ pub fn extract<M: FontMap>(bytes: [u8], pieces: [Piece], fonts: M, limit: Limits
             fail Error { at, reason: .InvalidSource }
         }
         let start = scalars.len()
+        let gap_source: Option<GapSource> = .None
         let outcome = match piece.item {
             .Adjustment(_) => Outcome.Adjustment,
             .EmptyString => Outcome.EmptyString,
@@ -86,10 +96,11 @@ pub fn extract<M: FontMap>(bytes: [u8], pieces: [Piece], fonts: M, limit: Limits
                     fail Error { at, reason: .InvalidCode }
                 }
                 let mapping = FontMap.lookup(fonts, piece.font, bytes[span.start..span.end])
+                if mapping is .Recovered(_, source) { gap_source = .Some(source) }
                 append(mapping, mut scalars, limit.scalars, at)?
             },
         }
-        records.push(.{ piece, outcome, scalars: .{ start, end: scalars.len() } })
+        records.push(.{ piece, outcome, gap_source, scalars: .{ start, end: scalars.len() } })
     }
     Text { scalars, records }
 }

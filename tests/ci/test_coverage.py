@@ -120,6 +120,11 @@ class Coverage(unittest.TestCase):
             self.assertIn("profile changed", publish.report_md(standard, new))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, allow_standard_type1=1))
+            gaps = dict(new, allow_tounicode_gaps=True)
+            self.assertIn("explicit encoding for ToUnicode gaps", publish.report_md(gaps))
+            self.assertIn("profile changed", publish.report_md(gaps, new))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, allow_tounicode_gaps=1))
             confirmed = dict(new, allow_confirmed_winansi=True)
             self.assertIn("Type1C-confirmed WinAnsi", publish.report_md(confirmed))
             self.assertIn("profile changed", publish.report_md(confirmed, new))

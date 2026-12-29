@@ -271,12 +271,19 @@ A mismatched subset name leaves the text and links empty.
 [descriptor exception](../docs/page-text.md#missing-descriptor-type)
 for declared encodings. A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
-result. Each new upload starts with all five unchecked.
+result. Each new upload starts with all six unchecked.
 
 **Allow Type1C-confirmed WinAnsi** enables the [per-code agreement
 check](../docs/page-text.md#type1c) for symbolic Type 1 fonts. A confirmed
 code links to its decoded string. Conflicts and holes have **Missing map**
 links and contribute to the omitted-code count.
+
+**Use explicit encoding for ToUnicode gaps** enables the
+[per-code option](../docs/page-text.md#tounicode-gaps). Inspect the page
+again to see links for WinAnsi, MacRoman or Type 1 Differences labelled
+**ToUnicode gap**. In the [mixed example](../docs/specification.md#simple-font-tounicode-gaps),
+the links select decoded bytes [11,21) and identify separate scalar ranges
+for the declared sequence, the override, the base and the outside code.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow

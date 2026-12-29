@@ -3,7 +3,7 @@ namespace visceral.proofs
 // §§9.6, 9.10.2–3. A single code under one of thirteen page resource
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
-pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable }
+pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum StandardCase { Latin, Subset, Explicit, IndirectNull, Descriptor }
@@ -53,6 +53,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 
 @derive(Copy)
 pub struct PageTextModel {
+    pub overwrite_hit: bool = false,
     pub trust_state: bool = false,
     pub force_standard: bool = false,
     pub guess_numeric: bool = false,
@@ -83,7 +84,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
-    for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent,
+    for font in [PageFont.Embedded, .GapWin, .GapName, .Latin, .Bare, .Symbolic, .Composite, .Absent,
                  .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate, .Commented, .Executable] {
         for code in [33u8, 34, 128] {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
@@ -299,10 +300,11 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
             if code == 34 { return .Gap }
             return if capacity == 0 { .Limit } else { .Single(0x2423) }
         },
-        .Embedded => {
+        .Embedded | .GapWin | .GapName => {
             if code > 127 { return .Outside }
             if code == 33 { return if capacity < 2 { .Limit } else { .Pair } }
-            if !fill { return .Gap }
+            if font == .Embedded && !fill { return .Gap }
+            if font == .GapName { return if capacity == 0 { .Limit } else { .Single(0x2217) } }
         },
         .Latin | .NullDescriptor => {},
     }
@@ -359,6 +361,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .Read(font, code, capacity) {
             if m.trust_comment && font == .Commented && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(90)))
+            }
+            if m.overwrite_hit && font == .GapName && code == 33 && capacity > 0 {
+                return .Some(.Done(a, .Single(88)))
             }
             if m.plain_space && font == .BuiltIn && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(32)))
@@ -517,11 +522,19 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         }
         let missing = font == .Bare || font == .NullEncoding || font == .Duplicate || font == .Executable
         let latin = font == .Latin || font == .NullDescriptor
-        let supported = missing || font == .Embedded || latin
+        let embedded = font == .Embedded || font == .GapWin || font == .GapName
+        let supported = missing || embedded || latin
         obligation((result != .Rejected) == supported, "trust-font", mut broken)
         obligation((result == .Missing) == missing, "missing-map", mut broken)
-        if font == .Embedded {
-            if code == 34 { obligation(result == .Gap, "keep-map-gap", mut broken) }
+        if embedded {
+            if code == 34 {
+                if font == .Embedded { obligation(result == .Gap, "keep-map-gap", mut broken) }
+                else {
+                    let expected: PageAnswer = if capacity == 0 { .Limit }
+                        else if font == .GapWin { .Single(34) } else { .Single(0x2217) }
+                    obligation(result == expected, "explicit-encoding-gap", mut broken)
+                }
+            }
             if code == 128 { obligation(result == .Outside, "respect-codespace", mut broken) }
             if code == 33 {
                 obligation(result == (if capacity == 2 { PageAnswer.Pair } else { .Limit }), "expand-or-stop", mut broken)
@@ -847,6 +860,20 @@ test "model page text distinguishes n-ary from binary union" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("binary-union")
             assert steps == [ReadText.Changes(.Implicit, 89, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects overriding a declared sequence" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { overwrite_hit: true })
+        let bad = spec.try_explore(name: "overwrite-hit", deadlock: true, max_states: .Some(50000))
+        witness("overwrite-hit", bad.verdict)
+        verify.breaks("overwrite-hit", bad.verdict, op: .Some("expand-or-stop"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("overwrite-hit")
+            assert steps == [ReadText.Read(.GapName, 33, 1)]
         } else { assert false }
     }
 }

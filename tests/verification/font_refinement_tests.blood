@@ -107,6 +107,7 @@ priv fn font_sample(q: FontCase, wrong_id: bool, force_recovery: bool, ignore_eo
                 .MissingMap => .Some(.Bare),
                 .OutsideCodespace => .Some(.Outside),
                 .Unmapped => .Some(.Miss),
+                .Recovered(_, _) => .None,
                 .Mapped(scalars) => if scalars.len() == 1 { .Some(.Scalar(scalars[0])) } else { .None },
             }
         },

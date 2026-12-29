@@ -142,10 +142,10 @@ The [standalone assembler](specification.md#named-graphics-state) has no resourc
 The ordinary `extract` entry point rejects composite fonts and marked boundaries.
 
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
-   This includes codes with no mapping. Invalid declared maps fail the selection's
+   By default this includes codes with no mapping. Invalid declared maps fail the selection's
    text step. The optional [wide codespace repair](page-fonts.md#wide-simple-font-codespace)
    requires one full two-byte declaration and one-byte sources or one of two supported zero-padding patterns.
-   The implementation never retries a miss with an encoding.
+   The separate [gap option](#tounicode-gaps) applies only to an in-range miss.
 2. Without a map or an encoding, the reader checks for an
    [embedded Type 1 program](#embedded-type-1-programs). If that fails and the
    [standard font option](#standard-latin-type-1-fonts) does not apply, the code yields `MissingMap`. The simple
@@ -166,6 +166,32 @@ The encoding and descriptor may be indirect. A direct null or a reference
 resolving to a null object counts as absent (§7.3.9). When an explicit
 encoding requires metadata, stale references, unresolved targets and cycles
 remain errors. Unavailable optional program data leaves the map missing.
+
+## ToUnicode gaps
+
+Set `visceral.page_text.Limits.allow_tounicode_gaps` to `true` for either page
+reader to try an explicit PDF encoding after `Unmapped`. This interprets
+§9.10.2's priority order per character code. Every declared match keeps its
+entire sequence. The option cannot repair a map, widen a range or change
+`OutsideCodespace`. The independent codespace option can establish a
+[repaired one-byte range](page-fonts.md#wide-simple-font-codespace).
+
+For a non-Type 3 simple font, the reader validates a secondary encoding once
+per selected font using the same metadata and resolver limits. It accepts
+explicit nonsymbolic WinAnsi, Type 1 MacRoman and Type 1 Differences.
+An untouched slot needs an explicit supported base. An unknown override
+shadows that base. The [exact glyph assignments](#type-1-differences)
+include Adobe production names and independently documented TeX and CMEX
+names. This local compatibility policy extends beyond the Latin and Symbol
+name sets in §9.10.2. Suffixed names are ineligible on this path.
+No implicit StandardEncoding or font program supplies a gap. Invalid or
+unavailable secondary evidence leaves the original miss intact.
+
+The font keeps `Mapping.ToUnicode`. A recovered code has outcome `Mapped`
+and `record.gap_source` identifies `WinAnsi`, `MacRoman` or `Differences`.
+Other records keep `None`. The code and source spans, scalar limit,
+ActualText coverage and reversal rules apply as usual.
+See the [mixed-source example](specification.md#simple-font-tounicode-gaps).
 
 ## Standard Latin Type 1 fonts
 
@@ -323,8 +349,8 @@ no reserved bits and a valid embedded Type1C encoding. An invalid program
 or exhausted program budget still fails selection. The
 `Mapping.ConfirmedWinAnsi` mask records exactly the corroborated slots.
 Conflicting, unknown and absent slots retain their original bytes and a
-`MissingMap` record. ToUnicode owns even its misses. The option does not
-change how Differences are resolved.
+`MissingMap` record. A declared ToUnicode map precludes program confirmation,
+even on misses. The option does not change how Differences are resolved.
 
 ## Type 1 MacRoman
 

@@ -3,10 +3,10 @@ namespace visceral.page_text
 // ISO 32000-1 D.2 and §9.10.2. Strip the suffix at the first decoded
 // period (Adobe Glyph List specification, step 1). The caller has already
 // validated the entire name. Resolve once at binding, never per show.
-priv fn glyph_scalar(name: [u8]) -> Option<u32> {
+priv fn glyph_scalar(name: [u8], exact: bool = false) -> Option<u32> {
     let end = 0u64
     while end < name.len() && name[end] != '.' { end = end + 1 }
-    if end == 0 { return .None }
+    if end == 0 || (exact && end != name.len()) { return .None }
     let g = name[0..end]
     if g.len() == 1 {
         let c = g[0]
