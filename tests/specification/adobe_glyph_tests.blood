@@ -53,6 +53,46 @@ test "Type 1 pdfTeX names agree with the single scalar table" {
     assert i == names.len() && i == 49
 }
 
+// Ordered reference values of the selected pdfTeX 2.95 rows.
+test "Type 1 additional TeX names agree with pypdf" {
+    let names = std.text.join([
+        "Finv Gmir Omegainv Yen anticlockwise approxorequal archleftdown archrightdown arrowdblbothv",
+        "arrowparrleftright arrowparrrightleft arrowtailleft arrowtailright arrowtripleleft",
+        "arrowtripleright beth between circleS circleasterisk circledivide circleequal circleminus",
+        "circlering clockwise complement curlyleft curlyright daleth dblarrowdwn dblarrowheadleft",
+        "dblarrowheadright dblbracketleft dblbracketright difference dividemultiply dotplus downfall",
+        "epsiloninv equaldotleftright equaldotrightleft equalorfollows equalorprecedes",
+        "equalorsimilar equalsdots equivasymptotic flat follownotdbleqv follownotslnteql",
+        "followornoteqvlnt followsorcurly followsorequal forces forcesbar frown geomequivalent",
+        "greaterdot harpoondownleft harpoondownright harpoonupleft harpoonupright intercal",
+        "interrobang interrobangdown intersectiondbl intersectionsq lessdbleqlgreater lessdblequal",
+        "lessdot lessequalgreater lessmuch lessorapproxeql lessorequalslant lessornotdbleql",
+        "lessornotequal maltesecross measuredangle multicloseleft multicloseright multimap",
+        "multiopenleft multiopenright nand natural notapproxequal notarrowboth notarrowleft notbar",
+        "notdblarrowboth notdblarrowleft notdblarrowright notexistential notfollows notforces",
+        "notforcesextra notgreaterequal notlessequal notsatisfies notsimilar notsubseteql",
+        "notsubsetoreql notsuperseteql notsupersetoreql nottriangeqlleft nottriangeqlright",
+        "nottriangleleft nottriangleright notturnstile orunderscore owner planckover2pi",
+        "planckover2pi1 precedenotdbleqv precedenotslnteql precedeornoteqvlnt precedesorcurly",
+        "primereverse rangedash revasymptequal revsimilar rightanglene rightanglenw rightanglese",
+        "rightanglesw ringinequal satisfies similarequal slurabove smile sphericalangle squaredot",
+        "squareimage squareminus squaremultiply squareoriginal squareplus squiggleleftright",
+        "subsetdbl subsetdblequal subsetnoteql subsetornotdbleql subsetsqequal supersetdbl",
+        "supersetdblequal supersetnoteql supersetornotdbleql supersetsqequal triangledownsld",
+        "triangleinv triangleleftequal triangleleftsld trianglerightequal trianglesolid uniondbl",
+        "uprise wreathproduct",
+    ], " ").split(" ")
+    let i = 0u64
+    for value in "Ⅎ⅁℧¥⟲≊↶↷⇕⇆⇄↢↣⇚⇛ℶ≬Ⓢ⊛⊘⊜⊖⊚⟳∁↫↬ℸ⇊↞↠⟦⟧≏⋇∔⋎϶≒≓⋟⋞≂≑≍♭⪺⪶⋩≽≿⊩⊪⌢≎⋗⇃⇂↿↾⊺‽⸘⋒⊓⪋≦⋖⋚≪⪅⩽≨≨✠∡⋉⋊⊸⋋⋌⊼♮≇↮↚∤⇎⇍⇏∄⊁⊮⊯≱≰⊭≁⊈⊊⊉⊋⋬⋭⋪⋫⊬⊻∋ℏℏ⪹⪵⋨≼‵–⋍∽⌝⌜⌟⌞≖⊨≃⌢⌣∢⊡⊏⊟⊠⊐⊞↭⋐⫅⊊⫋⊑⋑⫆⊋⫌⊒▼▽⊴◀⊵▲⋓⋏≀".chars() {
+        let name = names[i]
+        std.test.assert_eq(name, glyph_scalar(name), .Some(value))
+        std.test.assert_eq(name, glyph_scalar("$name.alt"), .Some(value))
+        assert glyph_scalar("${name}X").is_none()
+        i = i + 1
+    }
+    assert i == names.len() && i == 155
+}
+
 // Build all 94 CMEX10 whole names independently from the style families.
 test "Type 1 CMEX lookup requires the full case-sensitive base name" {
     let count = 0u64

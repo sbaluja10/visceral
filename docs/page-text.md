@@ -477,12 +477,13 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   A multi-scalar entry, an unknown or empty base name (including `.notdef`),
   or an underscore-separated sequence gives `Unmapped` with no scalar.
   There is no retry against the base.
-- For additional conventional TeX names, 49 exact single-scalar assignments
+- For additional conventional TeX names, 204 exact single-scalar assignments
   come from the [TeX Live pdfTeX archive](https://mirrors.ctan.org/systems/texlive/tlnet/archive/pdftex.tar.xz),
   `texmf-dist/tex/generic/pdftex/glyphtounicode.tex` version 2.95
   (SHA-256 `395e568c1f4db5e89013e6aa4aac22a668b543256a20b4349436070356870851`).
-  None overlaps an Adobe row. These names occurred in at least three
-  public TeX documents each. For example, `visiblespace` selects U+2423.
+  None overlaps an Adobe row. The 155 additional rows beyond the original
+  49 agree with pypdf 6.21.4, including both spellings of the reduced
+  Planck constant, `planckover2pi` and `planckover2pi1`. For example, `visiblespace` selects U+2423.
   `circlecopyrt` and `negationslash` select combining U+20DD and U+0338
   [as in pdfTeX](specification.md#tex-and-unicode-glyph-names).
   Neither a font family nor a code position implies an assignment.

@@ -194,7 +194,7 @@ priv fn read_descriptor(kind: DescriptorCase, allow: bool, indirect: bool, code:
 priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let changes = match kind {
         .Type3 | .Type3Unicode => "65/B/a66 2/zero",
-        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01 87/parenlefttp/parenleftex/uniontext.alt/parenrightbigg",
+        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01 75/planckover2pi1 87/parenlefttp/parenleftex/uniontext.alt/parenrightbigg",
     }
     let base = if kind == .Win || kind == .Type3 { "/BaseEncoding/WinAnsiEncoding" } else { "" }
     let extra = match kind {
@@ -613,6 +613,7 @@ pub struct PageTextReader {
     pub inherit_type3: bool = false,
     pub ignore_changes: bool = false,
     pub drop_delimiter: bool = false,
+    pub drop_planck: bool = false,
     pub drop_extension: bool = false,
     pub cover_all: bool = false,
     pub drop_type3: bool = false,
@@ -680,6 +681,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
             if sut.inherit_type3 && kind == .Type3 && cap == 1 && sut.output == .Some(.Missing) {
                 sut.output = .Some(.Single(code.to_u32()))
             }
+            if sut.drop_planck && sut.output == .Some(.Single(0x210f)) { sut.output = .Some(.Gap) }
             if sut.drop_extension && sut.output == .Some(.Single(0x239c)) { sut.output = .Some(.Gap) }
             if sut.drop_delimiter && sut.output == .Some(.Single(41)) { sut.output = .Some(.Gap) }
             if sut.ignore_changes && sut.output == .Some(.Single(0x410)) { sut.output = .Some(.Single(65)) }
@@ -755,7 +757,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1283
+            assert states == 1 && edges == 1307
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -847,6 +849,15 @@ test "refinement page text" {
         if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("drop-extension")
             assert steps == [ReadText.Changes(.Implicit, 88, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let without_planck = PageTextReader { drop_planck: true }
+        let lost_planck = spec.try_refine_out(graph.space, mut without_planck, .{ name: "drop-planck" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("drop-planck", lost_planck)
+        verify.breaks("drop-planck", lost_planck, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost_planck is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-planck")
+            assert steps == [ReadText.Changes(.Implicit, 75, false, 1)] && stutters.len() == 0
         } else { assert false }
         let original = PageTextReader { ignore_changes: true }
         let ignored = spec.try_refine_out(graph.space, mut original, .{ name: "ignore-differences" },

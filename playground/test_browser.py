@@ -1920,6 +1920,19 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type1_tex_symbol_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (KLMN) Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[75/planckover2pi1/lessmuch/similarequal/circleminus]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("ℏ≪≃⊖")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 4)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_component_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (ABCD) Tj\n"

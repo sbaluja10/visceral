@@ -81,6 +81,31 @@ test "Type 1 generated CMEX overrides shadow the base even on a miss" (seed: u64
     }
 }
 
+test "Type 1 generated TeX symbol overrides shadow the base even on a miss" (seed: u64, mut t: std.Tape) {
+    let slot = 65 + t.pick(26)
+    let choice = t.pick(6)
+    let name = match choice {
+        0 => "planckover2pi1", 1 => "planckover2pi", 2 => "planckover2pi#31",
+        3 => "Planckover2pi1", 4 => "planckover2pi1X", _ => "planckover2pi1_A",
+    }
+    let suffix = match t.pick(3) { 0 => "", 1 => ".alt", _ => "#2Ealt.2" }
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[$slot/$name$suffix]>>"
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
+    bytes.push(slot.to_u8())
+    bytes.push_bytes(b")Tj ET")
+    let file = visceral.page_text_cases.metadata(fields, "null", bytes)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    let .Differences(.WinAnsi, mask) = out.fonts[0].mapping else { assert false; return }
+    assert mask.contains(slot.to_u8()) && out.codes == [slot.to_u8()]
+    if choice < 3 {
+        assert out.text.scalars == [0x210fu32] && out.text.records[0].outcome == .Mapped
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}
+
 test "Type 1 component overrides require exact names and the right subtype" (seed: u64, mut t: std.Tape) {
     let code = t.pick(256)
     let type1 = t.pick(2) == 0

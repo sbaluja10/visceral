@@ -324,6 +324,10 @@ the [FontTools notice](../docs/fonttools.md) for the CFF tables.
 For example, `/visiblespace` and `/u1040C.alt` show ␣ and 𐐌 with one
 scalar per code, including the supplementary character.
 
+The [TeX symbol example](../docs/specification.md#tex-and-unicode-glyph-names)
+maps `KLMN` through Type 1 Differences. Selecting the ℏ≪≃⊖ run links its
+four scalars to decoded bytes [11,17).
+
 For [CMEX math names](../docs/specification.md#cmex-math-names), a Differences
 run starting at 87 with `/parenleftbigg /summationdisplay /uniontext.alt /parenrightbigg`
 shows `(∑⋃)` and links the four scalars back to `(WXYZ)`.

@@ -128,6 +128,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
   },
   {
+    "id": "type1-tex-symbols",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf (KLMN) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4b4c4d4e"}]], ["ET", []]]
+  },
+  {
     "id": "type1-components",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCD) Tj ET",
