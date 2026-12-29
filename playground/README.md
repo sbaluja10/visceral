@@ -388,6 +388,11 @@ font programs unchanged. Changing modes clears the page cache
 and cancels any active read. A new file or sample resets the mode. Comparisons
 and raw decoding always use the original bytes and strict rules.
 
+**Join short TeX arrows** enables [short mapsto](../docs/page-text.md#short-mapsto)
+for the selected file. The two original codes share one **TeX mapsto pair**
+link from the string to the single ↦ scalar. With the option off, the
+unmapped bar and the right arrow are reported separately.
+
 **Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
 **ActualText · property name** links to the name in decoded content when
 a replacement comes from the active resource dictionary.

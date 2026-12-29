@@ -2678,6 +2678,31 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_short_mapsto_pair_links_both_original_codes(self):
+        self.page.click('[data-view="explore"]')
+        objects = identity_objects(b"BT /F 9 Tf [(7!)] TJ ET", b"")
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+CMSY10/FontDescriptor"
+                      b"<</Type/FontDescriptor/FontName/ABCDEF+CMSY10/Flags 4/FontFile 6 0 R>>"
+                      b"/FirstChar 33/LastChar 55/Widths 7 0 R"
+                      b"/Encoding<</Differences[33/arrowright 55/mapsto]>>>>")
+        objects.append(b"[1000 " + b"0 " * 22 + b"]")
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowShortMapsto")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("→")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code")
+        option.check()
+        expect(self.get("#pageTextValue")).to_have_text("↦")
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 1 scalar")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("TeX mapsto pair · Decoded [12, 16) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 12")
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("→")
+
     def test_type1_oms_radical_source(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <70> Tj\n"

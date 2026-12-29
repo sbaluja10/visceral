@@ -408,6 +408,11 @@
             <small>Read six Type 3 symbols only when every glyph matches a registered bitmap font. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
+            <input type="checkbox" id="allowShortMapsto" autocomplete="off" disabled>
+            Join short TeX arrows
+            <small>Read a verified bar and arrow together as ↦ in one string without ToUnicode. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
             <input type="checkbox" id="allowEcTypewriter" autocomplete="off" disabled>
             Recognise EC Typewriter
             <small>Require two distinct letters and an exact pdfTeX match for every glyph. Applies to this file.</small>

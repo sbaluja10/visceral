@@ -37,7 +37,7 @@ function describe(b) {
 const PAGE = 48;
 const inspectionCheckboxes = [$("allowHybrid"), $("allowLinearized"), $("allowLinearizedRowStart"),
   $("allowCompactObjectZero"), $("allowWideSimpleCodespace"), $("allowMissingDescriptorType"),
-  $("allowStandardType1"), $("allowStandardSymbolic"), $("allowConfirmedWinAnsi"), $("allowToUnicodeGaps"), $("allowPstricksBullet"), $("allowTs1"), $("allowEcTypewriter"), $("allowAdobeCid"), $("allowGlyphSequences"), $("allowPathRecovery")];
+  $("allowStandardType1"), $("allowStandardSymbolic"), $("allowConfirmedWinAnsi"), $("allowToUnicodeGaps"), $("allowPstricksBullet"), $("allowTs1"), $("allowEcTypewriter"), $("allowShortMapsto"), $("allowAdobeCid"), $("allowGlyphSequences"), $("allowPathRecovery")];
 const inspectionOptions = [...inspectionCheckboxes, $("flateEol")];
 function resetInspectionOptions() {
   for (const option of inspectionCheckboxes) option.checked = false;
@@ -666,6 +666,7 @@ function inspectPage() {
       allowToUnicodeGaps: $("allowToUnicodeGaps").checked,
       allowPstricksBullet: $("allowPstricksBullet").checked,
       allowTs1: $("allowTs1").checked,
+      allowShortMapsto: $("allowShortMapsto").checked,
       allowEcTypewriter: $("allowEcTypewriter").checked,
       allowAdobeCid: $("allowAdobeCid").checked,
       allowGlyphSequences: $("allowGlyphSequences").checked,

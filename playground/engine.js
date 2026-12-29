@@ -143,14 +143,14 @@ function inspectedText(words, length) {
     "ToUnicode gap · WinAnsi", "ToUnicode gap · MacRoman", "ToUnicode gap · Type 1 Differences",
     "Adobe-GB1", "Adobe-Japan1", "Identity-V · ToUnicode", "90ms-RKSJ-H · ToUnicode", "90pv-RKSJ-H · ToUnicode",
     "ToUnicode gap · Type 1 program",
-    "Symbol", "ZapfDingbats", "TrueType Differences", "ToUnicode gap · TrueType Differences"];
+    "Symbol", "ZapfDingbats", "TrueType Differences", "ToUnicode gap · TrueType Differences", "TeX mapsto pair"];
   const ordinary = [], marked = [];
   let missed = 0, replacements = 0, cursor = 0, groups = 0, last;
   for (let i = 0, at = 3 + count; i < records; i++, at += 4) {
     const [start, end, next, outcome] = words.subarray(at, at + 4);
     const label = labels[outcome];
     const replacement = outcome === 8 || outcome === 16;
-    const emits = outcome === 1 || outcome === 2 || replacement || (outcome >= 17 && outcome <= 31) || (outcome >= 10 && outcome <= 15);
+    const emits = outcome === 1 || outcome === 2 || replacement || (outcome >= 17 && outcome <= 32) || (outcome >= 10 && outcome <= 15);
     if (!label || start >= end || end > length || next < cursor || next > count || (!emits && next !== cursor))
       throw Error("Invalid page text range.");
     if (outcome >= 3 && outcome <= 5) missed++;
@@ -174,7 +174,7 @@ function inspectedText(words, length) {
 
 function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCodespace, flateEol,
                           allowMissingDescriptorType, allowStandardType1, allowConfirmedWinAnsi, allowToUnicodeGaps, allowPstricksBullet, allowAdobeCid, allowStandardSymbolic, allowGlyphSequences,
-                          allowLinearized, allowLinearizedRowStart, allowTs1, allowEcTypewriter, allowPathRecovery, allowHybrid) {
+                          allowLinearized, allowLinearizedRowStart, allowTs1, allowEcTypewriter, allowPathRecovery, allowHybrid, allowShortMapsto) {
   const header = 6 + 6 * 64 + 1, words = header + 3 + 32768 + 4 * (16384 + 4096), capacity = 1024 * 1024;
   const size = words * 4 + capacity + raw.length;
   const p = api.blood_alloc(size, 16) >>> 0;
@@ -188,7 +188,7 @@ function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCod
       allowMissingDescriptorType === true ? 1 : 0,
       allowStandardType1 === true ? 1 : 0,
       allowConfirmedWinAnsi === true ? 1 : 0, allowToUnicodeGaps === true ? 1 : 0, allowPstricksBullet === true ? 1 : 0, allowAdobeCid === true ? 1 : 0, allowStandardSymbolic === true ? 1 : 0, allowGlyphSequences === true ? 1 : 0,
-      allowLinearized === true ? 1 : 0, allowLinearizedRowStart === true ? 1 : 0, allowTs1 === true ? 1 : 0, allowEcTypewriter === true ? 1 : 0, allowPathRecovery === true ? 1 : 0, allowHybrid === true ? 1 : 0);
+      allowLinearized === true ? 1 : 0, allowLinearizedRowStart === true ? 1 : 0, allowTs1 === true ? 1 : 0, allowEcTypewriter === true ? 1 : 0, allowPathRecovery === true ? 1 : 0, allowHybrid === true ? 1 : 0, allowShortMapsto === true ? 1 : 0);
     // Opening and decoding can grow memory. Read both views afterwards.
     const info = new Uint32Array(api.memory.buffer, p, words);
     const [count, object, generation, length, parts, zeroGeneration] = info;
@@ -431,7 +431,7 @@ self.onmessage = async ({ data }) => {
       load(data.wasm);
       const page = inspectPageBytes(data.raw, data.index, data.allowCompactObjectZero, data.allowWideSimpleCodespace, data.flateEol,
         data.allowMissingDescriptorType, data.allowStandardType1, data.allowConfirmedWinAnsi, data.allowToUnicodeGaps, data.allowPstricksBullet, data.allowAdobeCid, data.allowStandardSymbolic, data.allowGlyphSequences,
-        data.allowLinearized, data.allowLinearizedRowStart, data.allowTs1, data.allowEcTypewriter, data.allowPathRecovery, data.allowHybrid);
+        data.allowLinearized, data.allowLinearizedRowStart, data.allowTs1, data.allowEcTypewriter, data.allowPathRecovery, data.allowHybrid, data.allowShortMapsto);
       self.postMessage(page, page.bytes ? [page.bytes.buffer, page.preview.spans.buffer] : []);
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });
