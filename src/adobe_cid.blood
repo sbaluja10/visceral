@@ -53,7 +53,7 @@ priv fn require_cid_program(reader: visceral.reader.Reader, child: visceral.reso
     let tree = link.tree(child)
     let base = field(child, root, "BaseFont", at)?
     if base.is_empty() { fail .Composite(at) }
-    let evidence = descriptor(tree, link.index, base, at)?
+    let evidence = descriptor(reader, tree, link.index, limits.load, base, at)?
     if entry(tree, link.index, "FontFile").is_some() { fail .Composite(at) }
     let tt = entry(tree, link.index, "FontFile2")
     if tt.is_some() && (!type2 || evidence.compact) { fail .Composite(at) }
