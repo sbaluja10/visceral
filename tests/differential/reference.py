@@ -100,6 +100,7 @@ REQUIRED_CASES = {
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
+    "type1-tex-slots": ("9.10.2", b"BT /F 9 Tf <0C1120313F74> Tj ET"),
     "type1-tex-symbols": ("9.10.2", b"BT /F 9 Tf (KLMN) Tj ET"),
     "type1-components": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
     "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
@@ -409,6 +410,11 @@ class ReferenceTests(unittest.TestCase):
         rows = re.findall(r'(\d+) if glyph == "(a\d+)" => .Some\(0x([0-9a-f]+)\)', source)
         self.assertEqual([int(c) for c, _, _ in rows], [*range(33, 127), *range(161, 240), *range(241, 255)])
         self.assertEqual(len({n for _, n, _ in rows}), 187)
+        # Annex D.6, ascending code order, one byte per numeric name suffix.
+        # Pin the pairings even if a complete name/scalar pair moves.
+        suffixes = bytes(int(name[1:]) for _, name, _ in rows)
+        self.assertEqual(sha256(suffixes).hexdigest(),
+                         "7c1f9ddc1b6c85c36ecfd90c2245d1fcca4b9deedafe39b18d6612efbfcaf392")
         for code, name, scalar in rows:
             self.assertEqual(chr(int(scalar, 16)), toUnicode(name, isZapfDingbats=True), code)
 
@@ -520,6 +526,23 @@ class ReferenceTests(unittest.TestCase):
         mapping, slots = _cmap._derive_character_map_from_type1_font_file(without_comment + b"xxxx", {}, [])
         self.assertEqual(slots, [65, 66])
         self.assertEqual("".join(mapping[chr(code)] for code in codes), "Zε")
+
+    def test_type1_tex_slots(self):
+        # The TeX tables supply the standard scalars for the private
+        # assignments. pypdf omits suppress and treats the bottom as a root.
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-tex-slots"][1])[2][1][0]["bytes"])
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 12 /vextendsingle put\ndup 17 /dotlessj put\n"
+                 b"dup 32 /suppress put\ndup 49 /oneoldstyle put\n"
+                 b"dup 63 /arrowvertex put\ndup 116 /radicalbt put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual(codes, bytes([12, 17, 32, 49, 63, 116]))
+        self.assertEqual(slots, [12, 17, 49, 63, 116])
+        self.assertNotIn(" ", mapping)
+        self.assertEqual("".join(mapping[chr(c)] for c in slots), "\u23d0\uf6be\uf731\uf8e6\u221a")
 
     def test_type1_tex_symbols(self):
         # Original assignments, independent of the embedded font family.

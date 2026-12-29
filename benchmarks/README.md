@@ -227,6 +227,10 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
 
+[`bench_type1_tex_slots`](features/components.blood) opens the entire
+[slot example](../docs/specification.md#tex-slot-pairs), checks all six
+codes, scalars and the shared source span and counts the PDF bytes.
+
 [`bench_type1_tex_symbols`](features/components.blood) opens the synthetic
 [TeX example](../docs/specification.md#tex-and-unicode-glyph-names) and
 checks all four codes, their scalars and the decoded string span during

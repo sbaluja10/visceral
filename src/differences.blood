@@ -32,6 +32,9 @@ priv struct Changes {
 priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], policy: GlyphPolicy = .{}) {
     changes.overrides.insert(code.to_u8())
     changes.values[code] = glyph_scalar(glyph, policy)
+    if policy.type1 && changes.values[code].is_none() {
+        changes.values[code] = tex_slot(code, glyph)
+    }
 }
 
 priv fn decode_code(changes: Changes, bytes: [u8]) -> visceral.extraction.Mapping {

@@ -510,8 +510,29 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   family nor the PDF code determines a value. For example, `parenlefttp`
   emits U+239B and `braceex` emits U+23AA even when reassigned. The reader
   preserves each piece separately without assembling delimiters. Suffixed
-  pieces, `radicalbt`, `integralex` and other unsupported fragments remain
-  unmapped. Type 3 and CFF program names retain the generic lookup.
+  pieces and `integralex` remain unmapped. Type 3 and CFF program names
+  retain the generic lookup.
+- A further [17 Type 1 assignments](specification.md#tex-slot-pairs)
+  require **both** the decoded name and the decimal code. A different
+  code, a suffix or a similar name is insufficient. Only Differences and
+  Type 1 program entries qualify. The generic glyph table stays strict.
+  The [Computer Modern source](https://mirrors.ctan.org/systems/texlive/tlnet/archive/cm.tar.xz)
+  in `bigdel.mf` identifies octal 014 and 077 as vertical extension
+  modules. The CMEX10 metrics give `vextendsingle` at 12 and 175 and
+  `arrowvertex` at 63. Each yields one U+23D0 VERTICAL LINE EXTENSION.
+  pypdf confirms the first name and Apple Symbol confirms the second.
+  TeX-MEX-0 instead uses combining U+20D2 and integral extension U+23AE.
+  We preserve the standalone vertical pieces drawn by the source.
+  For `radicalbt` at 116, the metrics and TeX-MEX-0 give the radical
+  bottom U+23B7. The reader never assembles a complete root.
+- The [CMR10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmr10.afm)
+  and TeX-OT1-0 1.002 (`ot1.cmap` in mmap) give U+0237 at 17 and 180
+  for `dotlessj`, and U+0337 at 32 for `suppress`. The latter is the
+  short diagonal used to cross a Polish l or L in `accent.mf` (octal 040).
+  Keep the combining mark in source order. Do not compose or reposition it.
+  The [CMMI10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmmi10.afm)
+  and `oml.cmap` map `zerooldstyle` through `nineoldstyle` at 48–57 to
+  U+0030–U+0039. pdfTeX agrees on those ten digits and dotless j.
 - Adobe step 3 also specifies Unicode production names. Accept exactly
   four uppercase hexadecimal digits after `uni`, or four to six after `u`.
   For example, `uni2423` and `u1040C.alt` give U+2423 and U+1040C.

@@ -148,3 +148,34 @@ test "Type 1 component names are exact and leave the generic AGL lookup strict" 
         assert glyph_scalar(miss, .{ type1: true }).is_none()
     }
 }
+
+// Join the published metric slots with their independent Unicode values.
+// A mismatched name/code, an alternate or another subtype stays unmapped.
+test "Type 1 TeX assignments require the original slot and complete name" {
+    let names = std.text.join([
+        "vextendsingle dotlessj suppress zerooldstyle oneoldstyle twooldstyle threeoldstyle",
+        "fouroldstyle fiveoldstyle sixoldstyle sevenoldstyle eightoldstyle nineoldstyle",
+        "arrowvertex radicalbt vextendsingle dotlessj",
+    ], " ").split(" ")
+    let slots = [12u64, 17, 32, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 63, 116, 175, 180]
+    let i = 0u64
+    for value in "⏐ȷ̷0123456789⏐⎷⏐ȷ".chars() {
+        let name = names[i]
+        let code = slots[i]
+        let changes = Changes { base: .Unresolved }
+        assign_glyph(mut changes, code, name)
+        assert changes.values[code].is_none()
+        for exact in [false, true] {
+            let policy = GlyphPolicy { type1: true, exact }
+            assign_glyph(mut changes, code, name, policy)
+            std.test.assert_eq(name, changes.values[code], .Some(value))
+            assign_glyph(mut changes, code, "$name.alt", policy)
+            assert changes.values[code].is_none()
+            assign_glyph(mut changes, code + 1, name, policy)
+            assert changes.values[code + 1].is_none()
+        }
+        i = i + 1
+    }
+    assert i == names.len() && i == slots.len()
+    assert tex_slot(13, "vextenddouble").is_none() && tex_slot(128, "suppress").is_none()
+}

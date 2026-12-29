@@ -172,6 +172,30 @@ priv fn tex_or_production(name: str) -> Option<u32> {
     .Some(scalar)
 }
 
+// Exact Type 1 assignments only. These legacy names have no generic
+// Adobe scalar. Match the original decoded name, including any suffix,
+// against the published metric slot (see docs/page-text.md).
+priv fn tex_slot(code: u64, name: [u8]) -> Option<u32> {
+    match code {
+        12 | 175 if name == b"vextendsingle" => .Some(0x23d0),
+        63 if name == b"arrowvertex" => .Some(0x23d0),
+        116 if name == b"radicalbt" => .Some(0x23b7),
+        17 | 180 if name == b"dotlessj" => .Some(0x0237),
+        32 if name == b"suppress" => .Some(0x0337),
+        48 if name == b"zerooldstyle" => .Some(0x30),
+        49 if name == b"oneoldstyle" => .Some(0x31),
+        50 if name == b"twooldstyle" => .Some(0x32),
+        51 if name == b"threeoldstyle" => .Some(0x33),
+        52 if name == b"fouroldstyle" => .Some(0x34),
+        53 if name == b"fiveoldstyle" => .Some(0x35),
+        54 if name == b"sixoldstyle" => .Some(0x36),
+        55 if name == b"sevenoldstyle" => .Some(0x37),
+        56 if name == b"eightoldstyle" => .Some(0x38),
+        57 if name == b"nineoldstyle" => .Some(0x39),
+        _ => .None,
+    }
+}
+
 // CMEX10 AFM names joined to TeX-MEX-0 1.002 (docs/page-text.md).
 // Only bare Type 1 names qualify. The AGL private-use rows stay excluded.
 priv fn delimiter_piece(name: str) -> Option<u32> {

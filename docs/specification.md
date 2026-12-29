@@ -1094,7 +1094,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 89 streams, including eight decoded ToUnicode CMaps. Eighty-six agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 90 streams, including eight decoded ToUnicode CMaps. Eighty-seven agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1263,6 +1263,22 @@ agrees on raw bytes and slots but returns Adobe private-use U+F8EB U+F8EC
 U+F8ED U+F8F4. The [component mapping](page-text.md#type-1-differences)
 uses the corresponding standard Unicode pieces. An unsupported name remains
 unmapped even over a known base. A ToUnicode gap stays a gap.
+
+### TeX slot pairs
+
+The synthetic `type1-tex-slots` stream `BT /F 9 Tf <0C1120313F74> Tj ET`
+ends at byte 31. The [program](../tests/specification/type1_program_tests.blood)
+assigns vextendsingle, dotlessj, suppress, oneoldstyle, arrowvertex and
+radicalbt to the six bytes at [11,25). Both page readers give U+23D0,
+U+0237, U+0337, U+0031, U+23D0 and U+23B7 in order under §§9.6.6.2
+and 9.10.2 and the [local slot table](page-text.md#type-1-differences).
+[pypdf](../tests/differential/reference.py) confirms the bytes and first
+extension. It omits suppress, uses three private values and gives a whole
+root for the last byte. Other slots and suffixed variants stay unmapped.
+The [model and refinement](../tests/verification/README.md#page-text-refinement)
+cover a mismatched slot and loss of an overlay. The
+[table check](../tests/specification/adobe_glyph_tests.blood) covers all 17
+pairs, the generic policy and adjacent codes.
 
 ### TeX and Unicode glyph names
 

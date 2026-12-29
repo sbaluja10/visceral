@@ -131,3 +131,25 @@ test "Type 1 component overrides require exact names and the right subtype" (see
         assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
     }
 }
+
+test "Type 1 generated vertical extension pairs" (seed: u64, mut t: std.Tape) {
+    let slot = match t.pick(4) { 0 => 12u64, 1 => 175, _ => t.pick(256) }
+    let choice = t.pick(5)
+    let name = match choice {
+        0 => "vextendsingle", 1 => "vextend#73ingle", 2 => "vextendSingle",
+        3 => "vextendsingle.alt", _ => "vextenddouble",
+    }
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[$slot/$name]>>"
+    let bytes = "BT/F 9 Tf(\\${slot / 64}${(slot / 8) % 8}${slot % 8})Tj ET"
+    let file = visceral.page_text_cases.metadata(fields, "null", bytes)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = if t.pick(2) == 0 { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [slot.to_u8()] && out.text.records.len() == 1
+    if (slot == 12 || slot == 175) && choice < 2 {
+        assert out.text.scalars == [0x23d0u32] && out.text.records[0].outcome == .Mapped
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}
