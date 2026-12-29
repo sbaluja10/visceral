@@ -108,7 +108,8 @@ def character_table(report):
     pages = report["pages"]
     lines += ["", f"Visceral completed {pages['nonempty'] + pages['blank']:,} pages, including "
               f"{pages['blank']:,} blank pages. We exclude {pages['failed']:,} failed pages. "
-              "If Visceral returns a blank page, each reference character on that page counts as a deletion.", ""]
+              "If Visceral’s output is empty after applying the selected whitespace rules, "
+              "each remaining reference character counts as a deletion.", ""]
     for name, label in full_characters.READERS.items():
         counts = report["characters"][name]
         lines.append(f"- {label} compared on {counts['pages']:,} pages "

@@ -147,9 +147,10 @@ the public PDFs, one TeX package and a sparse DocLayNet ZIP.
 These results are separate from the 11,597 public PDFs. The [invoice generator](full_corpus.py)
 checks each page against the exact input rows after removing CR and LF. All 1,000 invoices
 must still pass. The [other generated cases](full_truth.py) exercise tables drawn cell by
-cell, Greek and Cyrillic text, Latin ligatures and mathematical symbols. Each uses six
-embedded fonts with compressed and uncompressed streams. All generated content is original
-and redistributable under the repository license. The PDFs and embedded fonts stay in memory.
+cell, Greek and Cyrillic text, Latin ligatures and mathematical symbols. We generate each layout with
+each of six fonts, once with compressed streams and once without. The original text and
+layouts are covered by the repository license. The embedded fonts supplied by PyMuPDF
+retain their upstream licenses. The generated PDFs and embedded fonts stay in memory.
 
 For [ten RFCs](rfc_sources.json), fetch the official HTML and PDF editions from the
 [RFC Editor](https://www.rfc-editor.org/). The documents retain their original rights
