@@ -73,18 +73,23 @@ class TextGate(unittest.TestCase):
             (source / "src/instructions.blood").touch()
             (source / "src/page_text.blood").touch()
             fonts = source / "src/page_fonts.blood"
-            for wide, empty, counted, descriptor, standard in product((False, True), repeat=5):
+            for wide, empty, holes, legacy, counted, descriptor, standard in product((False, True), repeat=7):
                 (source / "src/page_text.blood").write_text(
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard)
                 (source / "src/reader.blood").write_text("flate_eol: visceral.filters.FlateEol" * counted)
                 fonts.write_text("pub allow_wide_simple_codespace: bool = false,\n" * wide
+                                 + "pub allow_bmp_identity_holes: bool = false,\n" * holes
+                                 + "pub allow_legacy_cid_info: bool = false,\n" * legacy
                                  + "pub allow_empty_cmap_blocks: bool = false,\n" * empty)
                 options = base_options(source, True)
-                self.assertEqual(base_options(source, False), dict(wide=False, empty_blocks=False, counted_flate=False,
-                                                                   missing_type=False, standard_type1=False))
+                self.assertEqual(base_options(source, False), dict(
+                    wide=False, empty_blocks=False, identity_holes=False,
+                    legacy_info=False, counted_flate=False, missing_type=False, standard_type1=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
+                self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
+                self.assertEqual("allow_legacy_cid_info: true" in code, legacy)
                 self.assertEqual("allow_empty_cmap_blocks: true" in code, empty)
                 self.assertEqual("decode: .{ flate_eol: .CountedEol }" in code, counted)
                 self.assertEqual("allow_standard_type1: true" in code, standard)
@@ -94,6 +99,7 @@ class TextGate(unittest.TestCase):
                 self.assertNotIn("allow_empty_cmap_blocks", adapter_source(source, tagged=True))
                 report = make_report([], [], "a", "b", True, True, old_options=options)
                 for label, present in (("wide simple-font repair", wide), ("empty ToUnicode blocks", empty),
+                                       ("BMP identity holes", holes), ("legacy CIDSystemInfo", legacy),
                                        ("counted Flate LF/CRLF/CR", counted), ("omitted descriptor Type", descriptor),
                                        ("standard Latin Type 1", standard)):
                     self.assertEqual(label in report["base_profile"], present)

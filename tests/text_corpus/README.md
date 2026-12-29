@@ -90,11 +90,13 @@ cross-reference offsets and tagged extraction on every page. Tagged candidates
 also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
+[unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
+[two legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
 [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)
 (LF, CRLF or CR) in page, Form and ToUnicode streams. These are explicit coverage settings.
 Reader defaults stay strict. Older bases use only the options they support.
-The report names both profiles. The candidate must support all five options. The isolated worker has
+The report names both profiles. The candidate must support all seven options. The isolated worker has
 a five-second deadline per file and the existing corpus worker's 512 MiB
 Linux address-space limit. A failure on any page, missing map or unmapped
 code rejects the document. A rejected page never contributes partial text.

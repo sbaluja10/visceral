@@ -31,10 +31,32 @@ CASES = json.loads((ROOT / "tests/specification/content.json").read_text(encodin
 PDFS = ROOT / "fixtures/synthetic"
 HELLO = b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
 
+
+def bmp_identity():
+    data = b"begincmap\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n"
+    for start, count in ((0, 96), (96, 96), (192, 64)):
+        data += b"%d beginbfrange\n" % count
+        for row in range(start, start + count):
+            data += b"<%02x00> <%02xff> <%02x00>\n" % (row, row, row)
+        data += b"endbfrange\n"
+    return data + b"endcmap\n"
+
+
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
     "standard-latin-type1": ("9.6.2.2", b"BT /F 9 Tf <2760AE80> Tj ET"),
+    "tounicode-bmp": ("9.10.3", bmp_identity()),
+    "tounicode-inline": ("9.10.3", (
+        b"begincmap\n/CIDSystemInfo << /Registry (A) def /Ordering (UCS) def /Supplement 0 def >> def\n"
+        b"1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n"
+        b"<0022> <00660069>\nendbfchar\nendcmap\n"
+    )),
+    "tounicode-bare": ("9.10.3", (
+        b"begincmap\nCIDSystemInfo << /Registry (A) /Ordering (UCS) /Supplement 0 >> def\n"
+        b"1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n"
+        b"<0022> <00660069>\nendbfchar\nendcmap\n"
+    )),
     "inline-mask": ("8.9.7", (
         b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
     )),
@@ -479,14 +501,23 @@ class ReferenceTests(unittest.TestCase):
         for case in CASES:
             with self.subTest(case=case["id"], clause=case["clause"]):
                 data = case["stream"].encode("latin-1")
-                if case["id"] in ("tounicode", "tounicode-empty-blocks", "wide-simple-codespace"):
+                if case["id"].startswith("tounicode") or case["id"] == "wide-simple-codespace":
                     # pypdf keys follow mapping source widths, even for a bad codespace.
                     encoding = "latin-1" if case["id"] == "wide-simple-codespace" else "utf-16-be"
                     stream = DecodedStreamObject()
                     stream.set_data(data)
                     font = DictionaryObject({NameObject("/ToUnicode"): stream})
                     mapping, _ = _cmap._parse_to_unicode(font)
-                    actual = {key.encode(encoding).hex(): value for key, value in mapping.items()}
+                    if case["id"] == "tounicode-bmp":
+                        # pypdf preserves lone UTF-16 units via surrogatepass.
+                        # Visceral exposes only scalar results. None means Unmapped.
+                        self.assertEqual(pypdf.__version__, "6.21.4")
+                        self.assertEqual(len(mapping), 65536)
+                        self.assertTrue(all(mapping[chr(i)] == chr(i) for i in range(65536)))
+                        probes = (0, 946, 55295, 55296, 57343, 57344, 65535)
+                        actual = {f"{i:04x}": None if 55296 <= i <= 57343 else mapping[chr(i)] for i in probes}
+                    else:
+                        actual = {key.encode(encoding).hex(): value for key, value in mapping.items()}
                     self.assertEqual(actual, case["expect"])
                     continue
                 actual = instructions(data)
@@ -1098,4 +1129,5 @@ if __name__ == "__main__":
     print(f"pypdf reference checks for {len(CASES)} streams and {len(list(PDFS.glob('*.pdf')))} PDFs")
     print("Expected unescaped-crlf disagreement (§7.3.4.2 requires 580a59, pypdf 6.21.4 returns 580d0a59).")
     print("Expected pipeline-nul-font disagreement (§7.2.2 separates the name and size at NUL).")
+    print("Expected BMP identity disagreement (§9.10.3 requires UTF-16BE, pypdf preserves lone surrogates).")
     unittest.main()

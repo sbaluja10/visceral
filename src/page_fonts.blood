@@ -10,6 +10,10 @@ pub struct Limits {
     pub allow_wide_simple_codespace: bool = false,
     /// Allow zero-count bfchar and bfrange blocks in otherwise usable ToUnicode maps.
     pub allow_empty_cmap_blocks: bool = false,
+    /// Treat surrogate rows in complete composite BMP identity maps as unmapped.
+    pub allow_bmp_identity_holes: bool = false,
+    /// Allow legacy CIDSystemInfo headers only in decoded ToUnicode streams.
+    pub allow_legacy_cid_info: bool = false,
 }
 
 @derive(Copy, Eq, Show)

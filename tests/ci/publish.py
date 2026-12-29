@@ -14,6 +14,8 @@ PROFILE_OPTIONS = {
     "allow_missing_descriptor_type": "support for omitted descriptor Type",
     "wide_simple_codespace": "wide simple-font codespace repair",
     "empty_cmap_blocks": "empty mapping blocks in populated ToUnicode maps",
+    "bmp_identity_holes": "unmapped surrogate rows in BMP identity maps",
+    "legacy_cid_info": "legacy CIDSystemInfo headers",
     "counted_flate_eol": "counted Flate line endings (LF, CRLF or CR)",
 }
 ROWS = (("nonempty", "Complete with text"), ("blank", "Complete but blank"), ("failed", "Failed"),

@@ -685,6 +685,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(mark).to_have_count(0)
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_tounicode_identity_and_legacy_headers(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        for mode, start in (("inline", 159), ("bare", 146)):
+            self.page.select_option("#cmapMode", mode)
+            expect(result).to_have_text(f"fi · U+0066 U+0069 · bytes [{start}, {start + 17})")
+            expect(mark).to_have_text("<0022> <00660069>")
+        self.page.fill("#cmapCode", "03b2")
+        self.page.select_option("#cmapMode", "bmpStrict")
+        expect(result).to_have_text("CMap rejected")
+        self.page.select_option("#cmapMode", "bmp")
+        expect(result).to_have_text("β · U+03B2 · bytes [143, 163)")
+        expect(mark).to_have_text("<0300> <03ff> <0300>")
+        self.page.fill("#cmapCode", "d800")
+        expect(result).to_have_text("Unmapped")
+        expect(mark).to_have_count(0)
+        self.page.fill("#cmapCode", "e000")
+        expect(mark).to_have_text("<e000> <e0ff> <e000>")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_tounicode_wasm_lookups(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.page.click("#cmap summary")

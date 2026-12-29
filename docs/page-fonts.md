@@ -91,6 +91,13 @@ All font, width, UTF-16 and byte limits still apply. The option leaves Type 1 fa
 unchanged. Check `page.extraction` for success. A page can retain decoded bytes after a font
 error without returning any extracted text.
 
+The same limits expose two independent, default-off ToUnicode options.
+[`allow_bmp_identity_holes`](specification.md#complete-bmp-identity-maps) applies only
+to composite fonts. Surrogate codes have outcome `Unmapped`. Callers requiring complete
+text must check every record. [`allow_legacy_cid_info`](specification.md#legacy-cidsysteminfo-headers)
+accepts two leading dictionary spellings in the decoded CMap stream. It has no effect
+on font dictionaries, font selection or fallback.
+
 The provider requires `/Type /Font` and a Type0, Type1, MMType1, TrueType or
 Type3 subtype. It checks one-byte codespaces for simple fonts. It does not
 validate glyph programs, metrics, descendant fonts or compatibility with a

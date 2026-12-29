@@ -359,6 +359,12 @@ three hits and a miss per iteration. It includes allocation, sorting and disposa
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
 font selection, filter decoding or whole-document traversal.
 
+[`bench_tounicode_bmp`](features/cmap_compat.blood) reads all 5,529 decoded bytes of
+a BMP identity table, then checks a mapped span and a surrogate miss.
+`bench_tounicode_legacy_page` counts the complete in-memory Identity-H file once,
+including copying, opening and tagged extraction with a leading inline-def header.
+Fixture generation is outside both timers.
+
 [`bench_empty_cmap_blocks`](features/empty_cmap.blood) enables empty mapping blocks and checks
 one lookup, its span and full consumption of the 160-byte decoded stream. `bench_empty_cmap_page`
 builds a synthetic Identity-H PDF before timing, then copies and opens it on each iteration,

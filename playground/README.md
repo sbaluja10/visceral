@@ -67,7 +67,10 @@ Try `0022` and `22` to see why width matters. The UI uses the browser's fonts to
 With `0022`, switch from **Empty blocks · strict** to **Empty blocks · compatibility**.
 The same bytes change from a rejection to U+05D3 with `<0022> <05D3>` highlighted at [104, 117).
 This selector affects only the lesson. The page inspector keeps strict parsing for uploaded files.
-The [offline check](test_browser.py) covers both modes, a sequential interval, an explicit array,
+Select **BMP identity · scalar rows** and enter `03B2` for β. Try `D800` for an unmapped
+surrogate or switch to **BMP identity · strict** to see the original rejection.
+With `0022`, both CIDSystemInfo variants yield `fi` at different source offsets.
+The [offline check](test_browser.py) covers these settings, a sequential interval, an explicit array,
 a surrogate pair and missing or invalid codes.
 
 ## Cross-reference stream rows

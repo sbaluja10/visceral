@@ -84,6 +84,8 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
   [empty blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
   [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
+  [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
+  [legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
   [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
   The report flags changes to these compatibility settings between runs. The full

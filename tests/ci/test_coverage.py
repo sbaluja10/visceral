@@ -128,6 +128,14 @@ class Coverage(unittest.TestCase):
                 publish.report_md(dict(new, allow_missing_descriptor_type=1))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, wide_simple_codespace="false"))
+            for option, label in (("bmp_identity_holes", "unmapped surrogate rows"),
+                                  ("legacy_cid_info", "legacy CIDSystemInfo headers")):
+                enabled = dict(new, **{option: True})
+                self.assertIn(label, publish.report_md(enabled, new))
+                self.assertIn("profile changed", publish.report_md(enabled, new))
+                self.assertNotIn(label, publish.report_md(new))
+                with self.assertRaises(ValueError):
+                    publish.report_md(dict(new, **{option: 1}))
             counted = dict(new, counted_flate_eol=True)
             self.assertNotIn("counted Flate", publish.report_md(new))
             self.assertIn("counted Flate line endings (LF, CRLF or CR)", publish.report_md(counted))
