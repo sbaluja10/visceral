@@ -66,6 +66,7 @@
 | 9.6.6.2, 9.10.2 [CMEX math names](#cmex-math-names) | [Embedded slots](../tests/specification/type1_program_tests.blood) and [all 94 names](../tests/specification/adobe_glyph_tests.blood) | [N-ary union and right parenthesis](../tests/verification/page_text_model_tests.blood) | [48 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2 [TeX and Unicode glyph names](#tex-and-unicode-glyph-names) | [Program declarations](../tests/specification/type1_program_tests.blood) and [production names](../tests/specification/differences_tests.blood) | [Visible space, multi-scalar miss and uniFB01](../tests/verification/page_text_model_tests.blood) | [Page refinement](../tests/verification/README.md#page-text-refinement) and [204 TeX assignments](../tests/specification/adobe_glyph_tests.blood) |
 | 9.10.2 [Adobe glyph names](#adobe-glyph-names) | [Suffixes, exclusions and source spans](../tests/specification/differences_tests.blood) | [One suffixed assignment in the Differences relation](../tests/verification/page_text_model_tests.blood) | [Page refinement](../tests/verification/README.md#page-text-refinement) and [exhaustive table test](../tests/specification/adobe_glyph_tests.blood) |
+| 9.7.3–6, 9.10.2 [Adobe CID maps](page-text.md#adobe-cid-maps) | [GB1, Japan1, Identity and RKSJ boundaries and misses](../tests/specification/adobe_cid_tests.blood) | [Fourteen selections with two policies and three scalar limits](../tests/verification/page_text_model_tests.blood) | [84 tagged reads](../tests/verification/README.md#page-text-refinement) |
 | 7.9.2.2, 9.7.5.2, 14.9.4, D.3 [Tagged page text](page-text.md#tagged-page-text) | [Identity-H, replacement scopes and source records](../tests/specification/tagged_page_text_tests.blood) | [Six marked cases with one or two shows](../tests/verification/page_text_model_tests.blood) | [36 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 7.8.3, 14.6.2, 14.9.4 [Named properties](page-text.md#tagged-page-text) | [Inherited, form-local, indirect and packed lists](../tests/specification/named_properties_tests.blood) | [Ordinary, replacing and absent bindings](../tests/verification/page_text_model_tests.blood) | [18 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.6.3 [Marked clipping](page-text.md#tagged-page-text) | [Nested marks, paths, rendering modes and replacement coverage](../tests/specification/marked_clip_tests.blood) | [Two text objects and five showing operands in all eight rendering modes](../tests/verification/page_text_model_tests.blood) | [128 pairs and 80 checks for glyph presence](../tests/verification/README.md#page-text-refinement) |
@@ -75,7 +76,7 @@
 | 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood), [paths and colours](../tests/specification/marked_graphics_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
-The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. Composite font segmentation is limited to explicitly bound Identity-H runs. Rendering remains outside this suite.
+The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. Composite font segmentation requires an explicitly bound Identity-H, Identity-V, 90ms-RKSJ-H or 90pv-RKSJ-H encoding. Rendering remains outside this suite.
 
 ## Byte classification
 
@@ -1095,7 +1096,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 91 streams, including eight decoded ToUnicode CMaps. Eighty-eight agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 93 streams, including eight decoded ToUnicode CMaps. Ninety agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

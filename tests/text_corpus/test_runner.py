@@ -85,13 +85,14 @@ class TextGate(unittest.TestCase):
             (source / "src/instructions.blood").touch()
             (source / "src/page_text.blood").touch()
             fonts = source / "src/page_fonts.blood"
-            for wide, empty, holes, legacy, counted, descriptor, standard, confirmed, gaps, dot in product((False, True), repeat=10):
+            for wide, empty, holes, legacy, counted, descriptor, standard, confirmed, gaps, dot, cid in product((False, True), repeat=11):
                 (source / "src/page_text.blood").write_text(
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard
                     + "pub allow_confirmed_winansi: bool = false," * confirmed
                     + "pub allow_tounicode_gaps: bool = false," * gaps
-                    + "pub allow_pstricks_bullet: bool = false," * dot)
+                    + "pub allow_pstricks_bullet: bool = false," * dot
+                    + "pub allow_adobe_cid: bool = false," * cid)
                 (source / "src/reader.blood").write_text("flate_eol: visceral.filters.FlateEol" * counted)
                 fonts.write_text("pub allow_wide_simple_codespace: bool = false,\n" * wide
                                  + "pub allow_bmp_identity_holes: bool = false,\n" * holes
@@ -101,7 +102,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
                     legacy_info=False, counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False,
-                    tounicode_gaps=False, pstricks_bullet=False))
+                    tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
@@ -110,6 +111,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual("decode: .{ flate_eol: .CountedEol }" in code, counted)
                 self.assertEqual("allow_standard_type1: true" in code, standard)
                 self.assertEqual("allow_missing_descriptor_type: true" in code, descriptor)
+                self.assertEqual("allow_adobe_cid: true" in code, cid)
                 self.assertEqual("allow_confirmed_winansi: true" in code, confirmed)
                 self.assertEqual("allow_tounicode_gaps: true" in code, gaps)
                 self.assertEqual("allow_pstricks_bullet: true" in code, dot)
@@ -122,7 +124,8 @@ class TextGate(unittest.TestCase):
                                        ("counted Flate LF/CRLF/CR", counted), ("omitted descriptor Type", descriptor),
                                        ("standard Latin Type 1", standard),
                                        ("Type1C-confirmed WinAnsi", confirmed),
-                                       ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot)):
+                                       ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot),
+                                       ("Adobe CID maps", cid)):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
 

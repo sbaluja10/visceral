@@ -298,6 +298,12 @@ for the declared sequence, the override, the base and the outside code.
 glyph produces • with a **Type 3 Differences** link to the decoded
 string. A ToUnicode gap still produces an unmapped code.
 
+**Use Adobe GB1 and Japan1 maps** enables [predefined Type 0
+encodings](../docs/page-text.md#adobe-cid-maps). For example, the bytes
+`41 81 41` in 90ms-RKSJ-H produce A、 in the Adobe-Japan1 collection.
+The source link selects the original showing string. The setting clears
+on a new upload, and an embedded ToUnicode still takes priority.
+
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
 one counted LF or CRLF, or choose the mode that also accepts CR. Inspect the

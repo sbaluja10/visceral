@@ -47,6 +47,8 @@ def bmp_identity():
 REQUIRED_CASES = {
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
     "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
+    "adobe-gb1": ("9.10.2", b"BT /F 9 Tf <0F06041A> Tj ET"),
+    "adobe-rksj": ("9.7.6.2", b"BT /F 9 Tf <418141> Tj ET"),
     "standard-latin-type1": ("9.6.2.2", b"BT /F 9 Tf <2760AE80> Tj ET"),
     "tounicode-bmp": ("9.10.3", bmp_identity()),
     "tounicode-inline": ("9.10.3", (
@@ -635,6 +637,61 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(font["/FontDescriptor"]["/FontName"], font["/BaseFont"])
         codes = bytes.fromhex(instructions(REQUIRED_CASES["indirect-font-names"][1])[2][1][0]["bytes"])
         self.assertEqual("".join(_cmap._parse_encoding(font)[code] for code in codes), "€")
+
+    def test_predefined_cid_maps(self):
+        # Canonical digests computed directly from the four pinned Adobe
+        # resources. Expand rows independently of the native indexing code.
+        source = (ROOT / "src/adobe_cid_tables.blood").read_text(encoding="ascii")
+
+        def words(name, size=4):
+            text = source.split(f"fn {name}()", 1)[1].split('r#"', 1)[1].split('"#', 1)[0]
+            rows = text.splitlines()
+            self.assertTrue(all(len(r) == 16 * size for r in rows[:-1]))
+            self.assertEqual(len(rows[-1]) % size, 0)
+            return [int(row[i:i + size], 16) for row in rows for i in range(0, len(row), size)]
+
+        collections = {}
+        for name, count, digest in [
+            ("gb1", 30284, "8a11a8c7261c46b0318b1d2c6201911c2de1fe080e8597bc0a7173d6d9883cc6"),
+            ("japan1", 23060, "d6cec39151e894b93d076a260557ad9d3ab72f92180048a88cc6019eb7394e71"),
+        ]:
+            pool = words(name + "_sequences", 6)
+            values = []
+            for value in words(name + "_cids"):
+                if 0xd800 <= value <= 0xf8ff:
+                    at = value - 0xd800
+                    seq = pool[at + 1:at + 1 + pool[at]]
+                    self.assertEqual(len(seq), pool[at])
+                    values.append("".join(map(chr, seq)))
+                else:
+                    values.append(chr(value) if value else "")
+            self.assertEqual(len(values), count)
+            self.assertEqual(sha256("".join(v + "\n" for v in values).encode()).hexdigest(), digest)
+            collections[name] = values
+
+        for name, digest in [
+            ("rksj_pv", "bcac57f04b50fb05528b817558246abf5804fa42394861a99c1847dcde6c3160"),
+            ("rksj_ms", "910189e7dd45e6601f7d4ba3f4ce08c0370711cbbd87d2074ae4552abc286a9a"),
+        ]:
+            entries = iter(words(name))
+            cids = [0] * 65536
+            previous = -1
+            for low, high, start in zip(entries, entries, entries, strict=True):
+                self.assertLess(previous, low)
+                self.assertLessEqual(low, high)
+                cids[low:high + 1] = range(start, start + high - low + 1)
+                previous = high
+            self.assertEqual(sha256(struct.pack(">65536H", *cids)).hexdigest(), digest)
+            if name == "rksj_ms":
+                self.assertEqual([cids[0x41], cids[0x8141]], [264, 634])
+
+        # pypdf provides the original string bytes and the Microsoft codec.
+        # Identity-H specifies CIDs. Use Adobe-GB1-UCS2 for their meanings.
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["adobe-gb1"][1])[2][1][0]["bytes"])
+        self.assertEqual("".join(collections["gb1"][cid] for cid in struct.unpack(">HH", codes)), "西北")
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["adobe-rksj"][1])[2][1][0]["bytes"])
+        font = read_object(BytesIO(b"<</Type/Font/Subtype/Type0/Encoding/90ms-RKSJ-H>>"), SimpleNamespace(strict=True))
+        self.assertEqual(codes.decode(_cmap._parse_encoding(font)), "A、")
 
     def test_omitted_descriptor_type(self):
         source = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[65/B/fi]>>"

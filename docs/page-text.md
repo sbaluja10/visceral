@@ -7,7 +7,7 @@ limits. It decodes the selected page once, in stream order, and reads its entire
 dash patterns and colour instructions without painting. Named colour spaces receive
 [operand checks](specification.md#colour-spaces) without resolving their definitions.
 For [marked content](specification.md#marked-content)
-and Identity-H, use [`extract_tagged`](#tagged-page-text) with the same arguments.
+and composite fonts, use [`extract_tagged`](#tagged-page-text) with the same arguments.
 
 ```blood
 let reader = visceral.reader.open(move file, .{})?
@@ -597,11 +597,12 @@ ordinary instruction to the same [run assembler](text-runs.md). A mark cannot in
 a path or cross a text object boundary. All font, string and graphics checks still
 apply inside replacement text.
 
-For a Type 0 font this call requires an embedded ToUnicode map and an explicit
+By default, a Type 0 font requires an embedded ToUnicode map and an explicit
 `/Encoding /Identity-H` on the resolved dictionary. The name may be indirect.
 Each decoded showing string must contain complete two-byte codes (§9.7.5.2).
 Pairs cannot cross strings in a `TJ` array. Unicode comes from ToUnicode, including
-its usual unmapped and out-of-codespace outcomes. Other composite encodings fail.
+its usual unmapped and out-of-codespace outcomes. An explicit option enables
+[additional composite mappings](#adobe-cid-maps).
 
 Membership follows §14.6.3 independently at each nesting level. A sequence
 containing a clipping object and no visible object includes its clips and
@@ -806,3 +807,55 @@ reference checks the fragment's operators and raw codes. Blood checks the
 handwritten scalar sequence, two embedded misses and adjustment separately.
 See [finite coverage](../tests/verification/README.md#page-text-refinement)
 and [generated font switches](../tests/fuzz/page_text_tests.blood).
+
+## Adobe CID maps
+
+Set `page_text.Limits.allow_adobe_cid` for `extract_tagged` only. The
+[implementation](../src/adobe_cid.blood) reads the selected Type 0
+dictionary's exact decoded Encoding name, including an indirect name.
+A supplied ToUnicode map takes priority for every code. Gaps, codespace
+misses and errors in that map never trigger fallback. The ordinary
+`extract` call continues to reject composite fonts.
+
+ISO 32000-1 §§9.7.5.2 and 9.7.6.2, Tables 118–121, specify the encoding
+and code boundaries. Start each decoded showing string afresh, including
+each member of a `TJ` array. Preserve the original code bytes, string span
+and scalar range in the output. The font's `encoding` follows selections
+through cached fonts, saved graphics state and forms.
+
+| Encoding | Code bytes | CID source |
+| --- | --- | --- |
+| Identity-H or Identity-V | Two, high byte first | The unsigned pair |
+| 90ms-RKSJ-H | One for 00–80 and A0–DF. Two for 81–9F or E0–FC followed by 40–FC | Adobe's Microsoft CMap |
+| 90pv-RKSJ-H | The same plus single bytes FD–FF | Adobe's Macintosh CMap |
+
+Without ToUnicode, §9.10.2 maps each CID through the Adobe registry and
+ordering named by the one CIDFont descendant. This subset accepts only
+`CIDFontType0` or `CIDFontType2`, the registry string `Adobe`, and ordering
+`GB1` or `Japan1`. Both RKSJ names require Japan1. The array, descendant,
+CIDSystemInfo and descriptor can be indirect. The names inside the
+descendant, registry and ordering strings, and nonnegative integer supplement
+must be direct. Font names never supply a mapping. Identity also requires
+a matching descriptor and a framed, nonempty embedded FontFile2 or
+FontFile3 stream of the appropriate kind under the font load and encoded
+limits. This establishes embedding evidence only. No outlines are decoded.
+
+The [pinned Adobe tables](adobe-cmaps.md) cover cumulative
+[GB1](https://github.com/adobe-type-tools/Adobe-GB1) and
+[Japan1](https://github.com/adobe-type-tools/Adobe-Japan1) supplements.
+Restrict each lookup to the declared supplement, at most GB1-5 or Japan1-6
+for this PDF 1.7 profile. Later supplements retain the older assignments
+(§9.7.3). Missing assignments, CID zero, private-use and replacement values
+stay `Unmapped`. A mapped sequence, including any variation selector, counts
+against the scalar budget in full. Invalid boundaries fail the page, even
+under ActualText. Missing evidence fails selection.
+
+The [original synthetic examples](../tests/specification/adobe_cid_tests.blood)
+start at decoded byte zero. In `BT /F 9 Tf <0F06041A> Tj ET`, Identity-H and
+GB1 give CIDs 3846 and 1050, producing 西北, with both records linked to
+[11, 21) and EOF at 27. In `BT /F 9 Tf <418141> Tj ET`, 90ms-RKSJ-H
+produces CIDs 264 and 634, yielding A、 with source [11, 19) and EOF at 25.
+The [reference checks](../tests/differential/reference.py) use pypdf for
+both strings and the Microsoft codec. GB1 meanings come from Adobe's
+published CID table. The checks compare the expanded assignments and
+holes with independent digests of all four resources.

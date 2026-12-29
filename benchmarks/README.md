@@ -99,6 +99,14 @@ and checks the code, scalar and decoded source range. Throughput counts
 the entire file once. The document operations workload stops before font
 selection.
 
+[Adobe CID maps](features/adobe_cid.blood) use original in-memory PDFs
+with the tagged option enabled. `bench_adobe_rksj` counts 25 decoded
+content bytes on an open reader, including font binding, one single-byte
+code, one two-byte code and both lookups. `bench_adobe_gb1_page` counts the
+complete PDF once and includes copying, opening, checking the embedded
+stream, extracting the first page and checking both scalars and a source
+span. The native document harness ends before Unicode extraction.
+
 [`bench_type3_differences`](features/type3_differences.blood) extracts a
 tagged page from an open reader, resolves an indirect encoding and checks
 one named override, one numeric name and one missing slot. Throughput

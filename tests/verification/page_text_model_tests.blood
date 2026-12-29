@@ -6,6 +6,11 @@ namespace visceral.proofs
 pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum CidCase {
+    GB, Japan, Vertical, Registry, Unknown, External, Ms, Pv, Mismatch, Hole, Truncated, Trail, Unicode, Gap,
+}
+
+@derive(Copy, Eq, Hash, Show)
 pub enum StandardCase { Latin, Subset, Explicit, IndirectNull, Descriptor }
 
 @derive(Copy, Eq, Hash, Show)
@@ -38,6 +43,7 @@ pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
     Dot(DotCase, bool, bool, u64),
+    Cid(CidCase, bool, u64),
     Standard(StandardCase, bool, bool, u8, u64),
     FontNames(NameSource, bool),
     Descriptor(DescriptorCase, bool, bool, u8, u64),
@@ -59,6 +65,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 pub struct PageTextModel {
     pub overwrite_hit: bool = false,
     pub trust_dot_name: bool = false,
+    pub cid_as_unicode: bool = false,
     pub trust_state: bool = false,
     pub force_standard: bool = false,
     pub guess_numeric: bool = false,
@@ -105,6 +112,12 @@ priv fn page_actions(mut out: Vec<ReadText>) {
                  .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate, .Commented, .Executable, .Dingbats, .OtherFace] {
         for code in [33u8, 34, 128] {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
+        }
+    }
+    for kind in [CidCase.GB, .Japan, .Vertical, .Registry, .Unknown, .External, .Ms, .Pv,
+                 .Mismatch, .Hole, .Truncated, .Trail, .Unicode, .Gap] {
+        for allow in [false, true] {
+            for cap in 0u64..3 { out.push(.Cid(kind, allow, cap)) }
         }
     }
     for kind in [StandardCase.Latin, .Subset, .Explicit, .IndirectNull, .Descriptor] {
@@ -181,6 +194,23 @@ priv fn dot_answer(kind: DotCase, allow: bool, cap: u64) -> PageAnswer {
     if kind == .Unicode { return if cap == 0 { .Limit } else { .Single(88) } }
     if !allow || (kind != .ZeroWidth && kind != .Legacy) { return .Gap }
     if cap == 0 { .Limit } else { .Single(0x2022) }
+}
+
+// §§9.7.5.2, 9.7.6.2, 9.10.2. CID 1050 is 北 in GB1 and π in Japan1.
+// The Microsoft example combines 41 and 8141. The Macintosh example
+// uses the single byte 80. Only the supplied ToUnicode maps 8141 to X.
+priv fn cid_answer(kind: CidCase, allow: bool, cap: u64) -> PageAnswer {
+    if !allow { return .Rejected }
+    if kind is .Registry | .Unknown | .External | .Mismatch | .Truncated | .Trail { return .Rejected }
+    if kind is .Hole | .Gap { return .Gap }
+    if cap == 0 || (kind == .Ms && cap < 2) { return .Limit }
+    match kind {
+        .GB => .Single(0x5317),
+        .Japan | .Vertical => .Single(0x03c0),
+        .Pv => .Single(92),
+        .Unicode => .Single(88),
+        _ => .Pair,
+    }
 }
 
 // §§8.4.5, 9.3.1. A state can preserve a selection but never establish
@@ -368,6 +398,11 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             let evidence = if m.trust_dot_name && kind == .Conflict { DotCase.ZeroWidth } else { kind }
             return .Some(.Done(a, dot_answer(evidence, allow, cap)))
         }
+        if a is .Cid(kind, allow, cap) {
+            let answer = cid_answer(kind, allow, cap)
+            if m.cid_as_unicode && kind == .GB && allow && cap > 0 { return .Some(.Done(a, .Single(1050))) }
+            return .Some(.Done(a, answer))
+        }
         if a is .Cff(kind, code, _, cap) {
             if m.global_pointer && kind == .Foreign && code == 65 && cap == 1 {
                 return .Some(.Done(a, .Single(9658)))
@@ -458,6 +493,20 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ => .Gap,
             }
             obligation(answer == expected, "dot-evidence", mut broken)
+        }
+        if s is .Done(.Cid(kind, allow, cap), answer) {
+            let expected: PageAnswer = match (allow, kind, cap) {
+                (false, _, _) => .Rejected,
+                (_, .Hole, _) | (_, .Gap, _) => .Gap,
+                (_, .Ms, 2) => .Pair,
+                (_, .Ms, _) | (_, .Pv, 0) | (_, .GB, 0) | (_, .Japan, 0) | (_, .Vertical, 0) | (_, .Unicode, 0) => .Limit,
+                (_, .Pv, _) => .Single(92),
+                (_, .GB, _) => .Single(21271),
+                (_, .Japan, _) | (_, .Vertical, _) => .Single(960),
+                (_, .Unicode, _) => .Single(88),
+                _ => .Rejected,
+            }
+            obligation(answer == expected, "cid-collection", mut broken)
         }
         if s is .Done(.Mask(width, size, _), answer) {
             let exact = match width { 9 | 16 => size == 4, _ => size == 6 }
@@ -1039,6 +1088,20 @@ test "model page text requires the declared vertical line slot" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("trust-extender")
             assert steps == [ReadText.Changes(.Implicit, 14, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects CID as Unicode" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { cid_as_unicode: true })
+        let bad = spec.try_explore(name: "cid-as-unicode", deadlock: true, max_states: .Some(50000))
+        witness("cid-as-unicode", bad.verdict)
+        verify.breaks("cid-as-unicode", bad.verdict, op: .Some("cid-collection"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("cid-as-unicode")
+            assert steps == [ReadText.Cid(.GB, true, 1)]
         } else { assert false }
     }
 }

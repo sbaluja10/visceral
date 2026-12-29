@@ -1,0 +1,135 @@
+namespace visceral.page_text_tests
+
+// §§9.7.5.2, 9.7.6.2, 9.10.2. Only the declared collection supplies Unicode.
+test "page text Adobe CID example · GB1 pairs are CIDs" {
+    let source = "BT /F 9 Tf <0F06041A> Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.cid("Identity-H", "GB1", source), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_adobe_cid: true })?
+    assert std.bytes.eq(page.decoded.bytes, source) && page.decoded.sources[0].end == 27
+    let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+    std.test.assert_eq("Adobe-GB1 maps 0F06 041A to 西北", error, .None)
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [15, 6, 4, 26] && out.text.scalars == [0x897f, 0x5317]
+    assert out.text.records.len() == 2
+    for i in 0u64..2 {
+        let record = out.text.records[i]
+        assert record.outcome == .Mapped && record.piece.source == .{ start: 11, end: 21 }
+        assert record.piece.item == .Code(.{ start: 2 * i, end: 2 * i + 2 })
+        assert record.scalars == .{ start: i, end: i + 1 }
+    }
+}
+
+test "page text Adobe CID example · two RKSJ widths in one string" {
+    let source = "BT /F 9 Tf <418141> Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.cid("90ms-RKSJ-H", "Japan1", source, "2", "(Adobe)", ""), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_adobe_cid: true })?
+    assert std.bytes.eq(page.decoded.bytes, source) && page.decoded.sources[0].end == 25
+    let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+    std.test.assert_eq("90ms-RKSJ-H maps 41 8141 to A、", error, .None)
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [65, 129, 65] && out.text.scalars == [65, 0x3001]
+    assert out.text.records.len() == 2
+    assert out.text.records[0].piece.item == .Code(.{ start: 0, end: 1 })
+    assert out.text.records[1].piece.item == .Code(.{ start: 1, end: 3 })
+    assert out.text.records[1].piece.source == .{ start: 11, end: 19 }
+}
+
+priv fn cid_page(move file: Vec<u8>, limits: visceral.page_text.Limits = .{ allow_adobe_cid: true })
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    move page.extraction
+}
+
+test "page text Adobe CID requires explicit collection and a single descendant" {
+    let source = "BT /F 9 Tf <041A> Tj ET"
+    let file = visceral.page_text_cases.cid("Identity-H", "GB1", source)
+    let reader = visceral.reader.open(move file, .{})?
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Composite(1))
+    assert visceral.page_text.extract(reader, 0, .{ allow_adobe_cid: true })?.extraction is .Err(.Composite(1))
+    for (encoding, order, version, registry) in [
+        ("Identity-H", "Identity", "0", "(Adobe)"), ("Identity-H", "GB1", "-1", "(Adobe)"),
+        ("Identity-V", "GB1", "5.0", "(Adobe)"), ("Identity-H", "GB1", "5", "/Adobe"),
+        ("Identity-H", "GB1", "5", "(adobe)"), ("Identity-H", "GB1 ", "5", "(Adobe)"),
+        ("Identity", "Japan1", "2", "(Adobe)"), ("90ms-RKSJ-H", "GB1", "5", "(Adobe)"),
+        ("90pv-RKSJ-V", "Japan1", "2", "(Adobe)"),
+    ] {
+        assert cid_page(visceral.page_text_cases.cid(encoding, order, source, version, registry))? is .Err(.Composite(1))
+    }
+    let child = "<</Type/Font/Subtype/CIDFontType0/BaseFont/Test/CIDSystemInfo<</Registry(Adobe)/Ordering(Japan1)/Supplement 2>>>>"
+    for descendants in ["", "/DescendantFonts[]", "/DescendantFonts[$child$child]", "/DescendantFonts$child"] {
+        let fonts = "/F<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/90ms-RKSJ-H$descendants>>"
+        assert cid_page(visceral.page_text_cases.build(fonts, source, b""))? is .Err(.Composite(1))
+    }
+}
+
+test "page text Adobe CID checks the embedding and enforces font limits" {
+    let source = "BT /F 9 Tf <041A> Tj ET"
+    for program in ["", "/FontFile2 7 0 R", "/FontFile2 6 0 R/FontFile3 6 0 R"] {
+        assert cid_page(visceral.page_text_cases.cid("Identity-H", "GB1", source, "5", "(Adobe)", program))? is .Err(.Composite(1))
+    }
+    let file = visceral.page_text_cases.cid("Identity-H", "GB1", source, "5", "<41646F6265>")
+    assert cid_page(move file, .{ allow_adobe_cid: true, fonts: .{ encoded: 3 } })? is .Err(.Font(1, .EncodedLimit))
+    let bad = visceral.page_text_cases.cid("Identity-H", "GB1", source, "5", "(Adobe)", "/FontFile2 99 0 R")
+    assert cid_page(move bad)? is .Err(.Font(1, .Undefined(_)))
+    let fonts = "/F<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/Identity-H/DescendantFonts["
+    fonts.push("<</Type/Font/Subtype/CIDFontType0/BaseFont/Test/CIDSystemInfo<</Registry(Adobe)/Ordering(GB1)/Supplement 5>>")
+    fonts.push("/FontDescriptor<</Type/FontDescriptor/FontName/Test/Flags 4/FontFile3 6 0 R>>>>]>>")
+    for (kind, accept) in [("CIDFontType0C", true), ("OpenType", true), ("Type1C", false)] {
+        let data = "<</Length 1/Subtype/$kind>>\nstream\nx\nendstream"
+        let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, b"", "",
+            "<</Font<<$fonts>>>>", .Some(data))
+        let result = cid_page(move pdf.bytes)?
+        if accept { assert result is .Ok(out) && out.text.scalars == [0x5317u32] }
+        else { assert result is .Err(.Composite(1)) }
+    }
+}
+
+test "page text Adobe CID preserves sequences and leaves undefined CIDs unmapped" {
+    let source = "BT /F 9 Tf <0000560F5620764B764CFFFF> Tj ET"
+    let .Ok(out) = cid_page(visceral.page_text_cases.cid("Identity-H", "GB1", source))? else { assert false; return }
+    assert out.text.scalars == [0x90ce, 0xfe00, 0x20087, 0xa4c6] && out.text.records.len() == 6
+    assert out.fonts[0].mapping == .AdobeGB1 && out.fonts[0].info.to_unicode.is_none()
+    assert out.text.records[1].scalars == .{ start: 0, end: 2 }
+    for i in [0u64, 4, 5] { assert out.text.records[i].outcome == .Unmapped }
+    let restricted = visceral.page_text_cases.cid("Identity-H", "GB1", "BT /F 9 Tf <1E241E25> Tj ET", "0")
+    let .Ok(old) = cid_page(move restricted)? else { assert false; return }
+    assert old.text.scalars == [0x2002] && old.text.records[1].outcome == .Unmapped
+    let vertical = "BT /F 9 Tf <046D3C545A115A12> Tj ET"
+    let .Ok(jp) = cid_page(visceral.page_text_cases.cid("Identity-V", "Japan1", vertical, "7"))? else { assert false; return }
+    assert jp.fonts[0].encoding == .IdentityV && jp.fonts[0].mapping == .AdobeJapan1
+    assert jp.text.scalars == [0x9022, 0xe0100, 0x9fa3]
+    assert jp.text.records[1].outcome == .Unmapped && jp.text.records[3].outcome == .Unmapped
+    let small = visceral.page_text_cases.cid("Identity-V", "Japan1", vertical, "7")
+    assert cid_page(move small, .{ allow_adobe_cid: true, scalars: 1 })? is .Err(.Extraction(e)) &&
+           e.at == 0 && e.reason == .ScalarLimit
+}
+
+test "page text Adobe CID uses codespaces within each TJ string before replacement" {
+    for bad in ["[<81> <41>] TJ", "<813F> Tj", "<E0FD> Tj", "<FD> Tj", "<4181> Tj"] {
+        let source = "BT /F 9 Tf /Span<</ActualText(ok)>>BDC $bad EMC ET"
+        let file = visceral.page_text_cases.cid("90ms-RKSJ-H", "Japan1", source)
+        assert cid_page(move file)? is .Err(.Runs(e)) && e.at == 2 && e.reason == .InvalidCode
+    }
+    let pair = visceral.page_text_cases.cid("Identity-V", "Japan1", "BT /F 9 Tf [<41> <41>] TJ ET")
+    assert cid_page(move pair)? is .Err(.Runs(e)) && e.reason == .OddCodeLength
+    let source = "BT /F 9 Tf [<0041817F> 1 <> <8141>] TJ ET"
+    let .Ok(out) = cid_page(visceral.page_text_cases.cid("90ms-RKSJ-H", "Japan1", source))? else { assert false; return }
+    assert out.text.scalars == [65, 0x3001] && out.text.records.len() == 6
+    assert out.text.records[0].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+    assert out.text.records[3].outcome == .Adjustment && out.text.records[4].outcome == .EmptyString
+    assert out.text.records[5].piece.item == .Code(.{ start: 4, end: 6 })
+}
+
+test "page text Adobe CID keeps ToUnicode authoritative and restores mixed widths" {
+    let fonts = "/F<</Type/Font/Subtype/Type0/Encoding/90ms-RKSJ-H/ToUnicode 6 0 R>>"
+    fonts.push("/S<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>")
+    let source = "/F 9 Tf q BT /S 9 Tf (A) Tj ET Q BT <4181418140> Tj /F 9 Tf <8141> Tj ET"
+    let cmap = "begincmap 2 begincodespacerange <00><80> <8140><81FC> endcodespacerange 2 beginbfchar <41><0059> <8141><0058> endbfchar endcmap"
+    let .Ok(out) = cid_page(visceral.page_text_cases.build(fonts, source, cmap))? else { assert false; return }
+    assert out.text.scalars == [65, 89, 88, 88] && out.text.records.len() == 5
+    assert out.fonts[0].mapping == .ToUnicode && out.fonts[0].encoding == .RksjMs
+    assert out.text.records[3].outcome == .Unmapped && out.text.records[4].piece.font == 1
+    let broken = visceral.page_text_cases.build(fonts, source, b"begincmap")
+    assert cid_page(move broken)? is .Err(.Font(0, .CMap(_)))
+}

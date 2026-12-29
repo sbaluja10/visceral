@@ -18,6 +18,8 @@ pub struct Limits {
     pub allow_tounicode_gaps: bool = false,
     /// Accept the documented PSTricks Type 3 Bullet alias with matching glyph metrics.
     pub allow_pstricks_bullet: bool = false,
+    /// Allow predefined Adobe GB1 and Japan1 maps in tagged extraction.
+    pub allow_adobe_cid: bool = false,
     pub marked_depth: u64 = 64,
     pub properties: PropertyLimits = .{},
     pub property_nodes: u64 = 256,
@@ -34,10 +36,17 @@ pub enum Error {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Mapping { ToUnicode, WinAnsi, Missing, Type1Program, ConfirmedWinAnsi(Overrides), Differences(Base, Overrides), MacRoman, Standard }
+pub enum Mapping {
+    ToUnicode, AdobeGB1, AdobeJapan1, WinAnsi, Missing, Type1Program, ConfirmedWinAnsi(Overrides),
+    Differences(Base, Overrides), MacRoman, Standard,
+}
 
 @derive(Copy, Eq, Show)
-pub struct Font { pub info: visceral.fonts.Info, pub mapping: Mapping }
+pub struct Font {
+    pub info: visceral.fonts.Info,
+    pub mapping: Mapping,
+    pub encoding: visceral.runs.Encoding = .Simple,
+}
 
 /// Half-open spans in decoded content, original records and output scalars.
 /// source selects the inline string or the name operand for a named list.
@@ -67,7 +76,7 @@ pub struct Page {
     pub extraction: Result<Output, Error>,
 }
 
-priv enum Fallback { None, WinAnsi(visceral.winansi.Font), Type1Program(Changes), Slots(Changes), MacRoman, Standard }
+priv enum Fallback { None, Adobe(CidMap), WinAnsi(visceral.winansi.Font), Type1Program(Changes), Slots(Changes), MacRoman, Standard }
 
 priv struct Binding {
     encoding: Fallback,
@@ -78,6 +87,7 @@ priv struct Maps {
     embedded: visceral.fonts.Fonts,
     allow_missing_descriptor_type: bool,
     allow_standard_type1: bool,
+    allow_adobe_cid: bool,
     allow_confirmed_winansi: bool,
     allow_pstricks_bullet: bool,
     allow_tounicode_gaps: bool,
@@ -115,6 +125,7 @@ impl visceral.extraction.FontMap for Maps {
 
 priv fn lookup_encoding(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Mapping {
     match bound {
+        .Adobe(map) => cid_lookup(map, code),
         .WinAnsi(font) => visceral.extraction.FontMap.lookup(font, id, code),
         .Type1Program(changes) => decode_code(changes, code),
         .Slots(changes) => decode_code(changes, code),
@@ -310,9 +321,16 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         at: u64, tagged: bool, mut maps: Maps, mut fonts: Vec<Font>) fails { Error } {
     let .Some(info) = maps.embedded.info(id) else { fail .Metadata(at) }
     let limits = maps.embedded.limits.load
+    let encoding = visceral.runs.Encoding.Simple
+    let bound: Fallback = .None
     if info.composite {
-        if !tagged || info.to_unicode.is_none() { fail .Composite(at) }
-        require_identity_h(reader, tree, root, limits, at)?
+        if !tagged || (!maps.allow_adobe_cid && info.to_unicode.is_none()) { fail .Composite(at) }
+        encoding = composite_encoding(reader, tree, root, limits, at, maps.allow_adobe_cid)?
+        if info.to_unicode.is_none() {
+            bound = .Adobe(cid_map(reader, tree, root, encoding, maps.embedded.limits, at)?)
+        }
+    } else if info.to_unicode.is_none() {
+        bound = fallback(reader, tree, root, limits, id, at, info.type3, maps)?
     }
     if info.to_unicode.is_some() {
         let secondary: Fallback = .None
@@ -322,11 +340,10 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
                 secondary = move value
             }
         }
-        fonts.push(.{ info, mapping: .ToUnicode })
+        fonts.push(.{ info, mapping: .ToUnicode, encoding })
         maps.bindings.push(.{ encoding: move secondary, secondary: true })
         return
     }
-    let bound = fallback(reader, tree, root, limits, id, at, info.type3, maps)?
     if maps.allow_pstricks_bullet && info.type3 && bound is .Slots(d) && d.dot_candidate {
         if confirmed_dot(reader, tree, root, mut maps.embedded) {
             let .Slots(changes) = move bound else { fail .Metadata(at) }
@@ -349,6 +366,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         bound = .Slots(inherit_compact(move changes, move evidence.program))
     }
     let mapping: Mapping = match bound {
+        .Adobe(map) => if map.japan { .AdobeJapan1 } else { .AdobeGB1 },
         .Type1Program(_) => .Type1Program,
         .None => .Missing,
         .WinAnsi(_) => .WinAnsi,
@@ -361,7 +379,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
             } else { .Differences(changes.base, changes.overrides) }
         },
     }
-    fonts.push(.{ info, mapping })
+    fonts.push(.{ info, mapping, encoding })
     maps.bindings.push(.{ encoding: move bound })
 }
 
@@ -475,6 +493,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         allow_standard_type1: limits.allow_standard_type1,
         allow_tounicode_gaps: limits.allow_tounicode_gaps,
         allow_pstricks_bullet: limits.allow_pstricks_bullet,
+        allow_adobe_cid: limits.allow_adobe_cid,
         allow_missing_descriptor_type: limits.allow_missing_descriptor_type,
         allow_confirmed_winansi: limits.allow_confirmed_winansi } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
@@ -537,10 +556,9 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
                 fail error
             } }
             // Both fresh and cached selections use the resolved font identity.
-            let info = table.fonts[id - 1].info
-            frame.graphics.current.type3 = info.type3
-            let encoding: visceral.runs.Encoding = if info.composite { .IdentityH } else { .Simple }
-            font = .Some(.{ font: id, encoding })
+            let selected = table.fonts[id - 1]
+            frame.graphics.current.type3 = selected.info.type3
+            font = .Some(.{ font: id, encoding: selected.encoding })
         }
         try { frame.runs.apply(index, at, op, font, mut run, limits.runs)? }
         catch { e => fail .Runs(e) }

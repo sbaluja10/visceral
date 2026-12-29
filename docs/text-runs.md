@@ -4,7 +4,7 @@
 to [Unicode extraction](specification.md#unicode-extraction). Use one call for a whole page in a
 single resource context. ISO 32000-1 §§8.4.2, 8.4.4, 9.3 and 9.4 define the font state and showing
 operations. Simple fonts use single-byte codes under §9.6. For Type 0 fonts the Encoding
-CMap defines the code boundaries (§9.7.6.2). Identity-H uses pairs, high byte first (§9.7.5.2).
+CMap defines the code boundaries (§9.7.6.2). Identity-H and Identity-V use pairs, high byte first (§9.7.5.2).
 For pages containing `Do`, use [page text extraction](page-text.md#executing-do).
 The standalone assembler lacks an XObject provider and rejects the call.
 
@@ -16,9 +16,10 @@ The standalone assembler lacks an XObject provider and rejects the call.
    without the slash, strictly increasing in unsigned lexicographic order. Empty names are legal.
    NUL, duplicate keys and names longer than the local 127-byte bound are rejected. Use the
    same opaque font IDs as the independent `FontMap` provider. Different pages may bind the same
-   name to different IDs. Use `.Simple` for known simple fonts and `.IdentityH` only when the
-   caller has established a Type 0 font with `/Encoding /Identity-H`. Use `.Unsupported` for
-   everything else, including Identity-V and unknown encodings. ToUnicode plays no part in
+   name to different IDs. Use `.Simple` for known simple fonts. For Type 0 fonts,
+   `.IdentityH`, `.IdentityV`, `.RksjMs` and `.RksjPv` require the exact named Encoding
+   [described here](page-text.md#adobe-cid-maps). Use `.Unsupported` for
+   everything else. ToUnicode plays no part in
    selecting an encoding or finding code boundaries.
 3. Call `visceral.runs.assemble(page, source, instructions, bindings, limits)`. Pass the returned
    `bytes` and `pieces` to `visceral.extraction.extract(bytes, pieces, provider, extraction_limits)`.
@@ -50,8 +51,9 @@ Choose `Limits` for available memory. The source byte cap and binding count cap 
 then the binding table. These failures report index zero. Other errors report the zero-based
 instruction index, or the instruction count for an incomplete final state. A missing binding
 or unsupported encoding fails at `Tf`, even for an unused selection. For each string the entire
-byte budget is checked first. An odd decoded length under Identity-H then fails with
-`OddCodeLength` at that show, even if another string follows. The piece budget counts each
+byte budget is checked first. An odd decoded length under either Identity encoding fails with
+`OddCodeLength` at that show, even if another string follows. RKSJ outside its codespace
+or missing a trailing byte fails with `InvalidCode`. The piece budget counts each
 complete code, adjustment and empty string once. On any failure the whole result is discarded.
 With ordered nonoverlapping spans, source length bounds the number of instructions and array elements.
 Work is linear in the source bound and binding count plus one binary search per selection. Extra space

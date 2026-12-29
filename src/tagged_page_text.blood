@@ -6,22 +6,10 @@ pub enum ReplacementError {
     WrongTag, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit, Disjoint,
 }
 
-/// Opt in to marked content and explicitly encoded Identity-H fonts.
+/// Opt in to marked content and explicitly encoded composite fonts.
 /// A failure leaves the original decoded page available, without partial text.
 pub fn extract_tagged(reader: visceral.reader.Reader, index: u64, limits: Limits) -> Page fails { visceral.reader.Error } {
     extract_page(reader, index, limits, true)?
-}
-
-// Font selection has already established /Type /Font and /Subtype /Type0.
-// Require the encoding on that exact dictionary, never infer it from a CMap.
-priv fn require_identity_h(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-                           limits: visceral.resolver.LoadLimits, at: u64) fails { Error } {
-    let .Some(i) = entry(tree, root, "Encoding") else { fail .Composite(at) }
-    if tree.nodes[i].value is .Reference { object, generation } {
-        let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
-        if name(target, 0, at)? == b"Identity-H" { return }
-    } else if name(tree, i, at)? == b"Identity-H" { return }
-    fail .Composite(at)
 }
 
 priv enum TextValue { Inline(Vec<u8>), Named(u64) }

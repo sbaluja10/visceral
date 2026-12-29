@@ -12,6 +12,18 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "212b49d5"}]], ["ET", []]]
   },
   {
+    "id": "adobe-gb1",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <0F06041A> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0f06041a"}]], ["ET", []]]
+  },
+  {
+    "id": "adobe-rksj",
+    "clause": "9.7.6.2",
+    "stream": "BT /F 9 Tf <418141> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "418141"}]], ["ET", []]]
+  },
+  {
     "id": "standard-latin-type1",
     "clause": "9.6.2.2",
     "stream": "BT /F 9 Tf <2760AE80> Tj ET",

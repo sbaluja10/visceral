@@ -12,6 +12,7 @@ BRANCH = "refs/heads/pdf-coverage"
 PROFILE_OPTIONS = {
     "allow_standard_type1": "StandardEncoding for the twelve bare Latin Type 1 fonts",
     "allow_tounicode_gaps": "explicit encoding for ToUnicode gaps",
+    "allow_adobe_cid": "Adobe CID maps for GB1 and Japan1",
     "allow_confirmed_winansi": "Type1C-confirmed WinAnsi",
     "allow_pstricks_bullet": "PSTricks Type 3 bullet",
     "allow_missing_descriptor_type": "support for omitted descriptor Type",

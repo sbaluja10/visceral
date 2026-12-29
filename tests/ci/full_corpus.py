@@ -114,6 +114,7 @@ def main():
     summary["counted_flate_eol"] = runner.TAGGED_OPTIONS["counted_flate"]
     summary["allow_standard_type1"] = runner.TAGGED_OPTIONS["standard_type1"]
     summary["allow_tounicode_gaps"] = runner.TAGGED_OPTIONS["tounicode_gaps"]
+    summary["allow_adobe_cid"] = runner.TAGGED_OPTIONS["adobe_cid"]
     summary["allow_confirmed_winansi"] = runner.TAGGED_OPTIONS["confirmed_winansi"]
     summary["allow_pstricks_bullet"] = runner.TAGGED_OPTIONS["pstricks_bullet"]
     summary["allow_missing_descriptor_type"] = runner.TAGGED_OPTIONS["missing_type"]

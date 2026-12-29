@@ -140,6 +140,7 @@ class Coverage(unittest.TestCase):
                 publish.report_md(dict(new, wide_simple_codespace="false"))
             for option, label in (("bmp_identity_holes", "unmapped surrogate rows"),
                                   ("allow_pstricks_bullet", "PSTricks Type 3 bullet"),
+                                  ("allow_adobe_cid", "Adobe CID maps"),
                                   ("legacy_cid_info", "legacy CIDSystemInfo headers")):
                 enabled = dict(new, **{option: True})
                 self.assertIn(label, publish.report_md(enabled, new))

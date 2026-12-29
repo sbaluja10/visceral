@@ -1629,6 +1629,33 @@ class PlaygroundTests(unittest.TestCase):
         links.nth(4).click()
         expect(self.get("#position")).to_have_text("Byte 62")
 
+    def test_adobe_cid_collections_and_code_spans(self):
+        self.page.click('[data-view="explore"]')
+        option = self.get("#allowAdobeCid")
+        for stream, encoding, order, text, end in (
+            (b"BT /F 9 Tf <0F06041A> Tj ET", b"Identity-H", b"GB1", "西北", 21),
+            (b"BT /F 9 Tf <418141> Tj ET", b"90ms-RKSJ-H", b"Japan1", "A、", 19),
+        ):
+            objects = identity_objects(stream, b"font")
+            objects[4] = (b"<</Type/Font/Subtype/Type0/BaseFont/Example/Encoding/" + encoding
+                          + b"/DescendantFonts[7 0 R]>>")
+            objects.extend([
+                b"<</Type/Font/Subtype/CIDFontType2/BaseFont/Example/CIDSystemInfo 8 0 R/FontDescriptor"
+                b"<</Type/FontDescriptor/FontName/Example/Flags 4/FontFile2 6 0 R>>>>",
+                b"<</Registry(Adobe)/Ordering(" + order + b")/Supplement 5>>",
+            ])
+            self.open_for_inspection(classic_pdf(objects))
+            expect(option).not_to_be_checked()
+            expect(self.get("#pageTextStatus")).to_contain_text("Unsupported Type 0")
+            option.check()
+            self.page.click("#inspectPage")
+            expect(self.get("#pageTextValue")).to_have_text(text)
+            self.page.click("#pageTextSummary")
+            link = self.get("#pageTextLinks button")
+            expect(link).to_have_text(f"Adobe-{order.decode()} · Decoded [11, {end}) → scalars [0, 2)")
+            link.click()
+            expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_standard_type1_is_scoped_to_one_file(self):
         self.page.click('[data-view="explore"]')
         objects = identity_objects(b"BT /F 9 Tf <2760AE> Tj ET", b"")[:5]
