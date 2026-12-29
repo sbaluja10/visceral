@@ -45,6 +45,18 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "323a80"}]], ["ET", []]]
   },
   {
+    "id": "picture-lcircle",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <000102036070> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "000102036070"}]], ["ET", []]]
+  },
+  {
+    "id": "picture-line",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <1B362D3F0040> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "1b362d3f0040"}]], ["ET", []]]
+  },
+  {
     "id": "pfa-bbding",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf <0C1D21> Tj ET",

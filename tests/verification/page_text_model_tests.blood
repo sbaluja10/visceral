@@ -4,7 +4,7 @@ namespace visceral.proofs
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
 pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace,
-    Manfnt, Wasy, WrongFlags, Lasy, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
+    Manfnt, Wasy, WrongFlags, Lasy, Arc, ArcDiff, ArcGap, ArcDiffGap, Head, HeadCff, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum CidCase {
@@ -99,6 +99,7 @@ pub struct PageTextModel {
     pub guess_numeric: bool = false,
     pub strip_subset: bool = false,
     pub force_descriptor: bool = false,
+    pub add_shaft: bool = false,
     pub accept_second: bool = false,
     pub guess_extension: bool = false,
     pub guess_dingbat: bool = false,
@@ -185,6 +186,16 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             out.push(.Read(.WrongFlags, code, capacity))
         }
         for code in [50u8, 58, 128] { out.push(.Read(.Lasy, code, capacity)) }
+    }
+    for font in [PageFont.Arc, .ArcDiff, .ArcGap, .ArcDiffGap] {
+        for code in [33u8, 34, 35] {
+            for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
+        }
+    }
+    for font in [PageFont.Head, .HeadCff] {
+        for code in [27u8, 45, 46] {
+            for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
+        }
     }
     for code in [84u8, 106, 128] {
         for capacity in 0u64..3 { out.push(.Read(.Marvo, code, capacity)) }
@@ -544,6 +555,21 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
             }
             return if capacity == 0 { .Limit } else { .Single(value) }
         },
+        .Arc | .ArcDiff => {
+            if code == 35 { return .Missing }
+            if code == 34 { return .Gap }
+            return if capacity == 0 { .Limit } else { .Single(0x25de) }
+        },
+        .ArcGap | .ArcDiffGap => {
+            if code == 35 { return .Gap }
+            if capacity == 0 { return .Limit }
+            return if code == 33 { .Single(88) } else { .Single(0x25df) }
+        },
+        .Head | .HeadCff => {
+            if code == 46 { return if font == .Head { .Gap } else { .Missing } }
+            if capacity == 0 { return .Limit }
+            return if code == 27 { .Single(0x1f890) } else { .Single(0x1f892) }
+        },
         .Marvo => {
             if code == 128 { return .Missing }
             if capacity == 0 { return .Limit }
@@ -673,6 +699,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, answer))
         }
         if a is .Read(font, code, capacity) {
+            if m.add_shaft && font == .Head && code == 27 && capacity > 0 {
+                return .Some(.Done(a, .Single(0x2190)))
+            }
             if m.accept_second && font == .TwoEncodings && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(33)))
             }
@@ -936,6 +965,20 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ => .Single(9633),
             }
             obligation(result == expected, "tex-face-slot", mut broken)
+            return
+        }
+        if font is .Head | .HeadCff | .Arc | .ArcGap | .ArcDiffGap | .ArcDiff {
+            let expected: PageAnswer = match (font, code) {
+                (.ArcGap, 33) | (.ArcDiffGap, 33) => .Single(88),
+                (.ArcGap, 34) | (.ArcDiffGap, 34) => .Single(9695),
+                (.ArcGap, 35) | (.ArcDiffGap, 35) | (.Head, 46) | (_, 34) => .Gap,
+                (_, 33) => .Single(9694),
+                (_, 27) => .Single(129168),
+                (_, 45) => .Single(129170),
+                _ => .Missing,
+            }
+            if capacity == 0 && expected is .Single(_) { expected = .Limit }
+            obligation(result == expected, "picture-slot", mut broken)
             return
         }
         if font is .PfaStandard | .BadXuid | .TwoEncodings | .BbCheck | .Marvo | .CountedPfa | .StrictPfa | .IndirectPfa | .UntypedPfa {
@@ -1237,6 +1280,20 @@ test "model page text rejects collapsing f_i to fi" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("collapse-pair")
             assert steps == [ReadText.Glyphs(.Differences, true, false, 65, 2)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects adding a shaft to a triangle head" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { add_shaft: true })
+        let bad = spec.try_explore(name: "add-shaft", deadlock: true, max_states: .Some(50000))
+        witness("add-shaft", bad.verdict)
+        verify.breaks("add-shaft", bad.verdict, op: .Some("picture-slot"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("add-shaft")
+            assert steps == [ReadText.Read(.Head, 27, 1)]
         } else { assert false }
     }
 }

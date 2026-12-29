@@ -388,7 +388,11 @@ A replacement that would need disjoint record ranges makes Unicode unavailable.
 The inspector accepts [embedded Type 1 headers](../docs/page-text.md#embedded-type-1-programs)
 with whole-line comments in FontInfo. A commented assignment leaves the
 declared slots and their source links intact. A literal StandardEncoding
-declaration uses the same program label. In the [TeX symbol example](../docs/page-text.md#tex-symbol-fonts),
+declaration uses the same program label. The [LINE10 example](../docs/specification.md#latex-picture-symbols)
+shows four supplementary-plane arrowheads and reports two unmapped strokes.
+Click the Type 1 program link to select decoded bytes [11, 25).
+
+In the [TeX symbol example](../docs/page-text.md#tex-symbol-fonts),
 enable the missing descriptor Type option and allow LF or CRLF. The bbding
 string `<0C1D21>` shows ✉✑✓ with a link to decoded bytes [11,19).
 

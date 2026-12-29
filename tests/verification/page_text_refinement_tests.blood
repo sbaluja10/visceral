@@ -25,7 +25,7 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
         .Composite => "Type0/BaseFont/Composite/Encoding/Identity-H",
         .Absent | .WrongType | .NullEncoding | .NullDescriptor | .BuiltIn | .Duplicate | .Commented | .Executable | .Dingbats | .OtherFace |
         .Manfnt | .Wasy | .WrongFlags | .Lasy |
-        .PfaStandard | .BadXuid | .TwoEncodings | .BbCheck | .Marvo | .CountedPfa | .StrictPfa | .IndirectPfa | .UntypedPfa => "",
+        .Arc | .ArcDiff | .ArcDiffGap | .ArcGap | .Head | .HeadCff | .PfaStandard | .BadXuid | .TwoEncodings | .BbCheck | .Marvo | .CountedPfa | .StrictPfa | .IndirectPfa | .UntypedPfa => "",
     }
     let fonts = if font == .Absent { "" } else { "/F<</Type/Font/Subtype/$fields>>" }
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
@@ -57,6 +57,18 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
             let clear = visceral.type1_cases.tex_header("wasy10", "dup 54 /kreuz put\ndup 55 /kreuz put\n")
             visceral.type1_cases.file(clear, bytes, "", 4, if font == .Wasy { 4 } else { 6 }, "ABCDEF+wasy10")
         },
+        .HeadCff => visceral.cff_cases.file(visceral.picture_cases.compact(), "", bytes, "ABCDEF+LINE10", 6),
+        .Head | .Arc | .ArcDiff | .ArcDiffGap | .ArcGap => {
+            let .Ok(text) = try std.text.from_utf8_slice(bytes) else { return .None }
+            let face = if font == .Head { "LINEW10" } else { "LCIRCLE10" }
+            let entries = if font == .Head { "dup 27 /a27 put\ndup 45 /a45 put\ndup 46 /a46 put\n" }
+                          else if font == .Arc { "dup 33 /a33 put\ndup 34 /a33 put\n" }
+                          else { "dup 33 /a33 put\ndup 34 /a34 put\n" }
+            let extra = if font == .ArcDiff { "/Encoding<</Differences[33/a33/a33]>>" }
+                        else if font == .ArcDiffGap { "/Encoding<</Differences[33/a33/a34]>>" } else { "" }
+            visceral.picture_cases.file(face, visceral.picture_cases.header(face, entries), text,
+                .{ extra, gap: font == .ArcGap || font == .ArcDiffGap })
+        },
         .BbCheck => visceral.type1_cases.symbols(bytes, "dup 33 /enc-33 put\ndup 34 /enc-33 put\n", true),
         .Marvo => visceral.type1_cases.symbols(bytes, "dup 84 /Telefon put\ndup 106 /Radioactivity put\n", false),
         .CountedPfa | .StrictPfa => visceral.type1_cases.counted(bytes),
@@ -73,7 +85,7 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
         _ => visceral.page_text_cases.build(fonts, bytes, cmap),
     }
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
-    let gaps = font == .GapName || font == .GapWin
+    let gaps = font == .ArcDiffGap || font == .ArcGap || font == .GapName || font == .GapWin
     let limits = visceral.page_text.Limits { scalars: capacity, allow_tounicode_gaps: gaps,
         allow_missing_descriptor_type: font == .IndirectPfa }
     if font == .CountedPfa { limits.decode.flate_eol = .CountedEol }
@@ -97,7 +109,8 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
        record.piece.item != .Code(.{ start: 0, end: 1 }) || record.scalars != .{ start: 0, end: scalars.len() } {
         return .None
     }
-    if font is .Manfnt | .Wasy | .WrongFlags | .Lasy | .PfaStandard | .BbCheck | .Marvo | .CountedPfa | .IndirectPfa {
+    if font == .ArcDiff && !(out.fonts[0].mapping is .Differences(.Unresolved, _)) { return .None }
+    if font is .Manfnt | .Wasy | .WrongFlags | .Lasy | .Arc | .Head | .HeadCff | .PfaStandard | .BbCheck | .Marvo | .CountedPfa | .IndirectPfa {
         if out.fonts[0].mapping != .Type1Program { return .None }
     }
     if font is .BadXuid | .TwoEncodings | .StrictPfa | .UntypedPfa {
@@ -105,7 +118,8 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
     }
     if gaps && out.fonts[0].mapping != .ToUnicode { return .None }
     let source: Option<visceral.extraction.GapSource> = if !gaps || code != 34 { .None }
-        else if font == .GapName { .Some(.Differences) } else { .Some(.WinAnsi) }
+        else if font == .ArcGap { .Some(.Type1Program) }
+        else if font == .ArcDiffGap || font == .GapName { .Some(.Differences) } else { .Some(.WinAnsi) }
     if record.gap_source != source { return .None }
     match record.outcome {
         .Mapped if scalars == [102u32, 105] => .Some(.Pair),
@@ -933,6 +947,7 @@ pub struct PageTextReader {
     pub drop_pointer: bool = false,
     pub drop_confirmed: bool = false,
     pub lose_custom: bool = false,
+    pub swap_arc: bool = false,
     pub skip_pfa: bool = false,
     pub skip_bend: bool = false,
     pub skip_dingbat: bool = false,
@@ -1076,6 +1091,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         let .Read(font, code, capacity) = action else { fail verify.Refused {} }
         let binding = if sut.ignore_gaps && font == .GapWin { PageFont.Embedded } else { font }
         sut.output = read_page_text(binding, code, capacity)
+        if sut.swap_arc && font == .Arc && sut.output == .Some(.Single(0x25de)) { sut.output = .Some(.Single(0x25dd)) }
         if sut.skip_pfa && font == .BbCheck && sut.output == .Some(.Single(0x2713)) { sut.output = .Some(.Gap) }
         if sut.skip_bend && font == .Manfnt && sut.output == .Some(.Single(0x2621)) { sut.output = .Some(.Gap) }
         if sut.skip_dingbat && font == .Dingbats && sut.output == .Some(.Single(0x2701)) { sut.output = .Some(.Gap) }
@@ -1142,7 +1158,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 2444
+            assert states == 1 && edges == 2498
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let short = PageTextReader { shorten_triple: true }
@@ -1414,6 +1430,15 @@ test "refinement page text" {
         if ignored_header is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("skip-commented")
             assert steps == [ReadText.Read(.Commented, 33, 1)] && stutters.len() == 0
+        } else { assert false }
+        let arc = PageTextReader { swap_arc: true }
+        let swapped = spec.try_refine_out(graph.space, mut arc, .{ name: "swap-arc" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("swap-arc", swapped)
+        verify.breaks("swap-arc", swapped, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if swapped is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("swap-arc")
+            assert steps == [ReadText.Read(.Arc, 33, 1)] && stutters.len() == 0
         } else { assert false }
         let pfa = PageTextReader { skip_pfa: true }
         let missed_pfa = spec.try_refine_out(graph.space, mut pfa, .{ name: "skip-pfa" },

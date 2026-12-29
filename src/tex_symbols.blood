@@ -1,12 +1,15 @@
 namespace visceral.page_text
 
 @derive(Copy, Eq)
-priv enum SymbolFace { Other, Dingbats, Bbding, Marvo, Manfnt, Wasy, Lasy, UnknownSymbols }
+priv enum SymbolFace { Other, Picture(Picture), Dingbats, Bbding, Marvo, Manfnt, Wasy, Lasy, UnknownSymbols }
 
 // Keep private names out of generic lookup even when the flags conflict.
 // Numeric enc-* names are private to a face. Older MarVoSym subsets also
 // use misleading Latin glyph names (e.g. T in the telephone position).
 priv fn symbol_face(lines: [str], font: str, symbolic: bool) -> SymbolFace {
+    if symbolic && picture_face(font) is .Some(face) {
+        return picture_program(lines, font[7..font.len()], face)
+    }
     if symbolic && dingbat_face(lines, font) { return .Dingbats }
     if font.ends_with("+manfnt") || font.ends_with("+wasy10") || font.ends_with("+LASY10") || font.ends_with("+LASY6") {
         return tex_subset_face(lines, font, symbolic)

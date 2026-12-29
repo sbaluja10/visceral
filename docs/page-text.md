@@ -200,6 +200,11 @@ an unsupported base or a Differences dictionary blocks this program path,
 including untouched slots. Invalid or unavailable evidence preserves
 the original miss.
 
+A separate [picture symbol](#latex-picture-symbols) check can confirm
+a declared Differences name. Only an in-range miss at an eligible override
+can trigger that program read. It retains the Differences source and
+cannot inherit an untouched program slot.
+
 After all mandatory font selections, the first uncovered in-range miss
 reopens the same font dictionary under the original object limits. The
 reader checks its terminal owner and source offset and charges the existing
@@ -461,6 +466,61 @@ and ToUnicode selection rules still apply.
 
 These are independently checked slot identities. The [synthetic examples](../fixtures/synthetic/type1_program.blood)
 are original and redistributable. They contain no copied font data or outlines.
+
+### LaTeX picture symbols
+
+This [local rule](../src/picture.blood) uses the Type 1 assignments in
+§§9.6.4, 9.6.6.2 and 9.9 as evidence beyond §9.10.2. Require identical
+six-capital subset names in BaseFont, descriptor and program. The family
+is `LaTeX`, FullName is the exact face without the prefix, and Weight is
+Medium or Bold for the W variants. Require an explicit slot N named
+`aN` in canonical decimal. A PDF Differences override with that exact
+code and name can use the verified program slot. Other overrides retain
+priority. None of these names gains a generic meaning.
+
+For a clear program require Flags 4, AdobeFont-1.0 version 003.002 and
+one matching FontInfo. A FontDirectory check must name the same face.
+Both its ID and any declared UniqueID must match 5011940 (LINE10),
+5011941 (LINEW10), 5011942 (LCIRCLE10) or 5011943 (LCIRCLEW10).
+For Type1C require Flags 4 or 6, the tagged Name INDEX entry, all four
+matching Top DICT strings for 003.002, any stated UniqueID, custom
+encoding and charset. Missing compact metadata cannot be inferred from
+a string elsewhere in the program.
+
+The [LaTeX fonts](https://ctan.org/pkg/latex-fonts) drivers share
+`circle.mf` and `line.mf` across weights. The [AMSFonts](https://ctan.org/pkg/amsfonts)
+003.002 AFMs in `latxfont` (lcircle1, lcirclew, line10 and linew10)
+bind the codes to names. Compare the [Unicode character names](https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt)
+for the following shapes.
+
+- `circle.mf` lines 47–369 draw the four quadrant arcs in order from
+  upper right clockwise, at ten sizes. Codes 0–39 repeat U+25DD,
+  U+25DE, U+25DF and U+25DC. Lines 370 onward draw outline circles
+  (96–110, U+25CB) and filled discs (112–126, U+25CF). The LaTeX
+  kernel selects these bases separately in `\@circle` and `\@dot`.
+- `line.mf` lines 25–71 and 511–555 draw triangle heads. The kernel
+  supplies the shafts separately in its horizontal and vertical vector
+  macros. Left, up, right and down use codes 27, 54, 45 and 63 and
+  U+1F890 through U+1F893 respectively. Other slopes, strokes and
+  extensible pieces stay unmapped.
+
+For older AdobeFont-1.1 clear programs, FontTools 4.69.1 recorded each
+embedded Type 1 outline in the public subset with a RecordingPen.
+Require the same `aN` name and identical ordered drawing operations and
+coordinates as the corresponding 003.002 PFB. This offline comparison
+justifies only these additional slots. Runtime checks still require
+the exact version in both header and FontInfo.
+
+| Version | Face | Verified decimal codes |
+| --- | --- | --- |
+| 1.001 | LINE10, LINEW10 | 27, 45, 54, 63 |
+| 1.001 | LCIRCLE10 | 0–19, 24–27, 36–39, 99–101, 105, 110, 112–117, 119, 125–126 |
+| 1.001 | LCIRCLEW10 | 4–23, 36–39, 101–102, 114 |
+| 1.00 | LCIRCLE10 | 36–39 |
+| 1.00 | LCIRCLEW10 | 8–11, 102 |
+
+The examples redistribute no source fonts, glyph outlines or Unicode
+tables. See the [concrete cases](specification.md#latex-picture-symbols).
 
 ## Type1C
 

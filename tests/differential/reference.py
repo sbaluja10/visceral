@@ -51,6 +51,8 @@ REQUIRED_CASES = {
     "pfa-manfnt": ("9.6.6.2", b"BT /F 9 Tf <7F7E80> Tj ET"),
     "pfa-wasy10": ("9.6.6.2", b"BT /F 9 Tf <123680> Tj ET"),
     "pfa-lasy10": ("9.6.6.2", b"BT /F 9 Tf <323A80> Tj ET"),
+    "picture-lcircle": ("9.6.6.2", b"BT /F 9 Tf <000102036070> Tj ET"),
+    "picture-line": ("9.6.6.2", b"BT /F 9 Tf <1B362D3F0040> Tj ET"),
     "pfa-bbding": ("9.6.6.2", b"BT /F 9 Tf <0C1D21> Tj ET"),
     "pfa-marvo": ("9.6.6.2", b"BT /F 9 Tf (Tbj) Tj ET"),
     "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
@@ -482,6 +484,42 @@ class ReferenceTests(unittest.TestCase):
         # AGL drops unrecognised components. Visceral rejects that entire slot.
         self.assertEqual(list(map(toUnicode, glyphs)), ["ff", "fi", "ffi", "ﬁ", "f", "ffl"])
         self.assertEqual(toUnicode("longs_t"), "ſt")
+
+    def test_picture_slots(self):
+        import ast
+        import unicodedata
+        from fontTools.cffLib import CFFFontSet
+
+        # Transcribed from circle.mf and line.mf. Use the Unicode names
+        # independently of the parser's scalar table.
+        cases = {
+            "picture-lcircle": ([0, 1, 2, 3, 96, 112],
+                                [f"{side} QUADRANT CIRCULAR ARC" for side in
+                                 ("UPPER RIGHT", "LOWER RIGHT", "LOWER LEFT", "UPPER LEFT")]
+                                + ["WHITE CIRCLE", "BLACK CIRCLE"], "◝◞◟◜○●"),
+            "picture-line": ([27, 54, 45, 63, 0, 64],
+                             [f"{side} TRIANGLE ARROWHEAD" for side in
+                              ("LEFTWARDS", "UPWARDS", "RIGHTWARDS", "DOWNWARDS")],
+                             "\U0001f890\U0001f891\U0001f892\U0001f893"),
+        }
+        for case, (codes, names, text) in cases.items():
+            raw = instructions(REQUIRED_CASES[case][1])[2][1][0]["bytes"]
+            self.assertEqual(list(bytes.fromhex(raw)), codes)
+            self.assertEqual("".join(map(unicodedata.lookup, names)), text)
+
+        # Decode the synthetic program independently, including the four
+        # referenced metadata SIDs, the explicit encoding and the charset.
+        fixture = (PDFS / "picture.blood").read_text()
+        chunks = re.findall(r"data\.push_bytes\((b\"[^\"]+\")\)", fixture)
+        cff = CFFFontSet()
+        cff.decompile(BytesIO(b"".join(map(ast.literal_eval, chunks))), None)
+        self.assertEqual(cff.fontNames, ["ABCDEF+LINE10"])
+        face = cff[0]
+        self.assertEqual((face.version, face.FullName, face.FamilyName, face.Weight),
+                         ("003.002", "LINE10", "LaTeX", "Medium"))
+        self.assertEqual(face.charset, [".notdef", "a27", "a45"])
+        self.assertEqual([(i, g) for i, g in enumerate(face.Encoding) if g != ".notdef"],
+                         [(27, "a27"), (45, "a45")])
 
     def test_pfa_tex_symbols(self):
         # Independent transcriptions from TeX4ht bbding.htf and LaTeXML

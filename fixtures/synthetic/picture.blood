@@ -1,0 +1,42 @@
+namespace visceral.picture_cases
+
+// Original extraction fixtures, redistributable. No font outlines.
+pub fn header(face: str, entries: str, version: str = "003.002") -> str {
+    let format = if version == "003.002" { "1.0" } else { "1.1" }
+    let weight = if face.ends_with("W10") { "Bold" } else { "Medium" }
+    let info = "/FontInfo 7 dict dup begin\n/version ($version) readonly def\n/FamilyName (LaTeX) readonly def\n/FullName ($face) readonly def\n/Weight ($weight) readonly def\nend readonly def\n"
+    visceral.type1_cases.header(entries).replace("1.0: Sample 1.0", "$format: $face $version")
+        .replace("/Sample def", "/ABCDEF+$face def").replace("/Encoding", "${info}/Encoding")
+}
+
+pub struct Options {
+    pub extra: str = "",
+    pub flags: u64 = 4,
+    pub typed: bool = true,
+    pub gap: bool = false,
+}
+
+pub fn file(face: str, clear: str, content: str, opts: Options = .{}) -> Vec<u8> {
+    let kind = if opts.typed { "/Type/FontDescriptor" } else { "" }
+    let map = if opts.gap { "/ToUnicode 6 0 R" } else { "" }
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+$face/FontDescriptor<<$kind/FontName/ABCDEF+$face/Flags ${opts.flags}/FontFile 5 0 R>>${opts.extra}$map>>"
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <21><0058> endbfchar endcmap"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 99 99]/Resources<</Font<</F$font>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream", "null", "null",
+    ])
+}
+
+// CFF 1.0, explicit encoding, SIDs 394 and 395. Three endchar outlines.
+pub fn compact() -> Vec<u8> {
+    let data = Vec.new<u8>()
+    data.push_bytes(b"\x01\x00\x04\x01\x00\x01\x01\x01\x0eABCDEF+LINE10")
+    data.push_bytes(b"\x00\x01\x01\x01\x16\xf8\x1b\x00\xf8\x1c\x02\xf8\x1d\x03\xf8\x17\x04\xe2\x0f\xde\x10\xe7\x11\x8b\xf1\x12")
+    data.push_bytes(b"\x00\x05\x01\x01\x08\x0e\x13\x16\x19003.002LINE10LaTeXa27a45\x00\x00")
+    data.push_bytes(b"\x00\x02\x1b-\x00\x01\x8a\x01\x8b\x00\x03\x01\x01\x02\x03\x04\x0e\x0e\x0e")
+    move data
+}

@@ -67,6 +67,7 @@
 | 9.6.6.2, 9.8.1–2, 9.9, 9.10.2 [TeX program identities](page-text.md#tex-manual-and-mathematical-symbols) | [manfnt, wasy10 and LASY](../tests/specification/tex_face_tests.blood) | [Four font environments](../tests/verification/page_text_model_tests.blood) | [36 page reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2, D.6 [Dingbats](page-text.md#dingbats) | [Exact face and slots](../tests/specification/dingbat_tests.blood) | [Two program identities](../tests/verification/page_text_model_tests.blood) | [18 program reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Four program environments](../tests/verification/page_text_model_tests.blood) | [36 program reads](../tests/verification/README.md#page-text-refinement) |
+| 9.6.4, 9.6.6.2, 9.8, 9.9, 9.10.2–3 [LaTeX picture symbols](#latex-picture-symbols) | [Four 256-byte domains and metadata controls](../tests/specification/picture_tests.blood) | [Six font environments](../tests/verification/page_text_model_tests.blood) | [54 page calls](../tests/verification/README.md#page-text-refinement) |
 | 7.3.10, 7.4.4, 9.6.6.2, 9.8.1, 9.9, 9.10.2, D.2 [Type 1 declarations and TeX symbols](#type-1-fontfile-declarations) | [Framing, names and disputed slots](../tests/specification/pfa_tests.blood) | [Nine additional environments](../tests/verification/page_text_model_tests.blood) | [81 page calls](../tests/verification/README.md#page-text-refinement) |
 | 9.6.3, 9.6.6.4, 9.10.2, D.2 [TrueType MacRoman](page-text.md#truetype-macroman) | [Named encoding, indirect descriptor and 256 slots](../tests/specification/macroman_tests.blood) | [Four codes at two capacities](../tests/verification/page_text_model_tests.blood) | [16 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 MacRoman](page-text.md#type-1-macroman) | [Names, bases, evidence, limits and sources](../tests/specification/macroman_tests.blood), [all 256 codes](../tests/specification/macroman.py) | [Six font environments and four bytes](../tests/verification/page_text_model_tests.blood) | [96 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
@@ -1228,7 +1229,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 114 streams, including eleven decoded ToUnicode CMaps. 111 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 119 streams, including eleven decoded ToUnicode CMaps. 116 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1301,6 +1302,21 @@ PostScript comment through LF. It cannot replace the built-in array of
 no slots. The [reference check](../tests/differential/reference.py) pins
 that discrepancy and verifies both scalars after removing just the comment.
 An active second declaration invalidates the entire map.
+
+### LaTeX picture symbols
+
+The [original, redistributable examples](../fixtures/synthetic/picture.blood)
+use synthetic dictionaries and empty or opaque outlines. In both streams
+the hex string occupies [11,25) and EOF is 31. The independent pypdf
+check preserves the raw codes. FontTools checks the compact encoding,
+charset and metadata, and the Unicode names identify the shapes under the
+[local face and slot policy](page-text.md#latex-picture-symbols).
+
+- `picture-lcircle` shows hex 00 01 02 03 60 70. Expect U+25DD, U+25DE,
+  U+25DF, U+25DC, U+25CB and U+25CF, one scalar per glyph.
+- `picture-line` shows hex 1B 36 2D 3F 00 40. Expect U+1F890 through
+  U+1F893 in order, then two `Unmapped` records for the diagonal strokes.
+  No shaft, direction change or composed shape is inferred.
 
 ### Type 1 FontFile declarations
 

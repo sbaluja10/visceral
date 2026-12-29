@@ -83,6 +83,11 @@ remain independent.
 
 ## Workloads
 
+[`bench_picture_differences`](features/picture.blood) copies and opens one
+synthetic PDF. It extracts tagged text with a LINE10 program and PDF
+Differences, checks both heads, one repeated assignment and one unresolved
+stroke, and counts the entire file once. The document harness stops before text.
+
 [`bench_embedded_program_gap` and `bench_embedded_program_hits`](features/program_gaps.blood)
 read 27 decoded content bytes from an open reader in tagged mode. Both
 enable gap recovery. The first checks a declared pair, two uses of one

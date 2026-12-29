@@ -1,0 +1,82 @@
+namespace visceral.page_text
+
+// The same private aN names mean different things in these two families.
+// Require the full subset name and a separately verified program identity.
+@derive(Copy, Eq)
+priv enum PictureEdition { Current, Revised, Original }
+
+@derive(Copy, Eq)
+priv struct Picture { circle: bool, bold: bool, edition: PictureEdition = .Current }
+
+priv fn picture_face(base: [u8]) -> Option<Picture> {
+    if base.len() < 13 || base[6] != '+' { return .None }
+    let name = base[7..base.len()]
+    let circle = name == b"LCIRCLE10" || name == b"LCIRCLEW10"
+    if !circle && name != b"LINE10" && name != b"LINEW10" { return .None }
+    for i in 0u64..6 { if base[i] < 'A' || base[i] > 'Z' { return .None } }
+    .Some(.{ circle, bold: name[name.len() - 3] == 'W' })
+}
+
+priv fn picture_uid(face: Picture) -> u64 {
+    if face.circle { if face.bold { 5011943 } else { 5011942 } }
+    else { if face.bold { 5011941 } else { 5011940 } }
+}
+
+// type1_header already checked the grammar, dictionary nesting and
+// FontName. Bind both forms of UniqueID, including the prologue test.
+priv fn picture_program(lines: [str], name: str, identity: Picture) -> SymbolFace {
+    let face = identity
+    let version = if lines[0] == "%!PS-AdobeFont-1.0: $name 003.002" { "003.002" }
+        else if lines[0] == "%!PS-AdobeFont-1.1: $name 1.001" { face.edition = .Revised; "1.001" }
+        else if face.circle && lines[0] == "%!PS-AdobeFont-1.1: $name 1.00" { face.edition = .Original; "1.00" }
+        else { return .Other }
+    let weight = if face.bold { "Bold" } else { "Medium" }
+    let verified = symbol_info(lines, .Picture(face), name, .{ family: "LaTeX", weight, version })
+    if verified == .UnknownSymbols { return .Other }
+    let id = false
+    for line in lines {
+        if line.starts_with("FontDirectory/") {
+            if !line.starts_with("FontDirectory/$name ") { return .Other }
+        } else if line.starts_with("/UniqueID get ") {
+            if !line.starts_with("/UniqueID get ${picture_uid(face)} ") { return .Other }
+        } else if line.starts_with("/UniqueID ") {
+            if id || line != "/UniqueID ${picture_uid(face)} def" { return .Other }
+            id = true
+        }
+    }
+    .Picture(face)
+}
+
+// Older subsets have independent outline comparisons for only these
+// slots. See docs/page-text.md for the source and comparison method.
+priv fn verified_circle(face: Picture, code: u64) -> bool {
+    if face.edition == .Current { return true }
+    if face.edition == .Original {
+        return if face.bold { (code >= 8 && code <= 11) || code == 102 } else { code >= 36 && code <= 39 }
+    }
+    if code >= 36 && code <= 39 { return true }
+    if face.bold { return (code >= 4 && code <= 23) || code == 101 || code == 102 || code == 114 }
+    code <= 19 || (code >= 24 && code <= 27) || (code >= 99 && code <= 101) ||
+        code == 105 || code == 110 || (code >= 112 && code <= 117) || code == 119 || code == 125 || code == 126
+}
+
+priv fn picture_scalar(face: Picture, code: u64, glyph: [u8]) -> Option<u32> {
+    if !std.bytes.eq(glyph, "a$code") { return .None }
+    if !face.circle {
+        return match code {
+            27 => .Some(0x1f890), 54 => .Some(0x1f891),
+            45 => .Some(0x1f892), 63 => .Some(0x1f893),
+            _ => .None,
+        }
+    }
+    if !verified_circle(face, code) { return .None }
+    if code < 40 {
+        return match code % 4 {
+            0 => .Some(0x25dd), 1 => .Some(0x25de),
+            2 => .Some(0x25df), _ => .Some(0x25dc),
+        }
+    }
+    if code >= 96 && code <= 110 { return .Some(0x25cb) }
+    if code >= 112 && code <= 126 { return .Some(0x25cf) }
+    .None
+}
