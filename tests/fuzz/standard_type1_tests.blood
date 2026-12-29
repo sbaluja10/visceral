@@ -1,0 +1,27 @@
+namespace visceral.page_text_tests
+
+test "standard Latin Type 1 generated quoting retains original slots" (seed: u64, mut t: std.Tape) {
+    let allow = t.pick(2) == 0
+    let exact = t.pick(2) == 0
+    let base = if exact { "Times-Roman" } else { "ABCDEF+Times-Roman" }
+    let content = "BT/F 9 Tf("
+    let codes: Vec<u8> = []
+    let expected: Vec<u32> = []
+    for _ in 0u64..1 + t.pick(8) {
+        let code = 32 + t.pick(95)
+        content.push("\\${code / 64}${(code / 8) % 8}${code % 8}")
+        codes.push(code.to_u8())
+        if allow && exact {
+            expected.push(match code { 39 => 8217, 96 => 8216, _ => code.to_u32() })
+        }
+    }
+    content.push(")Tj ET")
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$base>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, content, b""), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_standard_type1: allow })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == expected && out.codes == codes && out.text.records.len() == codes.len()
+    for record in out.text.records {
+        assert record.outcome == (if allow && exact { visceral.extraction.Outcome.Mapped } else { .MissingMap })
+    }
+}

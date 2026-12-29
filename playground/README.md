@@ -245,11 +245,15 @@ for this file. The only accepted mismatch is one 0000–FFFF range with
 exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string.
 
+**Use StandardEncoding for standard Latin Type 1 fonts** enables the
+[standard font option](../docs/page-text.md#standard-latin-type-1-fonts).
+Undefined positions still appear as unmapped codes.
+
 **Allow a missing font descriptor Type** enables the
 [descriptor exception](../docs/page-text.md#missing-descriptor-type)
 for declared encodings. A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
-result. Each new upload starts with all three unchecked.
+result. Each new upload starts with all four unchecked.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page or Form with a single Flate filter, allow

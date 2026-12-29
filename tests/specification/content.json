@@ -1,5 +1,11 @@
 [
   {
+    "id": "standard-latin-type1",
+    "clause": "9.6.2.2",
+    "stream": "BT /F 9 Tf <2760AE80> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "2760ae80"}]], ["ET", []]]
+  },
+  {
     "id": "inline-mask",
     "clause": "8.9.7",
     "stream": "BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET",

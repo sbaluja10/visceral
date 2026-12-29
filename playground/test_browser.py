@@ -1501,6 +1501,27 @@ class PlaygroundTests(unittest.TestCase):
         links.nth(4).click()
         expect(self.get("#position")).to_have_text("Byte 62")
 
+    def test_standard_type1_is_scoped_to_one_file(self):
+        self.page.click('[data-view="explore"]')
+        objects = identity_objects(b"BT /F 9 Tf <2760AE> Tj ET", b"")[:5]
+        objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Times-Roman>>"
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowStandardType1")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_be_empty()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("’‘ﬁ")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("StandardEncoding · Decoded [11, 19) → scalars [0, 3)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        objects[4] = objects[4].replace(b"Times-Roman", b"Courier")
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_be_empty()
+
     def test_missing_descriptor_type_is_scoped_to_the_current_file(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')

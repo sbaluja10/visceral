@@ -5,7 +5,7 @@ namespace visceral.playground
 // Preserve the actual page count even if the selected payload cannot decode.
 @export("inspect_page")
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32,
-                    wide_simple_codespace: u32, eol: u32, missing_descriptor_type: u32) -> u32 {
+                    wide_simple_codespace: u32, eol: u32, missing_descriptor_type: u32, standard_type1: u32) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
     let header = 6u64 + 6 * 64 + 1
@@ -35,6 +35,7 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
                    filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } },
         properties: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 }, lookups: 1024, bytes: 131072 },
         invocations: 1024, xobjects: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 } },
+        allow_standard_type1: standard_type1 == 1,
         allow_missing_descriptor_type: missing_descriptor_type == 1,
         fonts: .{ allow_wide_simple_codespace: wide_simple_codespace == 1,
             fonts: 64, load: .{ window: 8388608, nodes: 16384, hops: 32 },
@@ -141,6 +142,7 @@ priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.I
         .ToUnicode => if font.info.composite { 10 } else { 1 },
         .WinAnsi => 2,
         .MacRoman => 13,
+        .Standard => 12,
         .Differences(base, mask) => {
             let .Code(span) = item else { return 0 }
             if mask.contains(codes[span.start]) { return 11 }

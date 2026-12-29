@@ -191,6 +191,11 @@ the [six-code example](../docs/specification.md#adobe-glyph-names), binds
 the font and checks tagged text, raw codes, an unmapped slot and the source
 span. Throughput counts the encoded file once.
 
+[`bench_standard_type1`](features/standard_type1.blood) opens a synthetic Times-Roman
+PDF and extracts tagged text with the [standard font option](../docs/page-text.md#standard-latin-type-1-fonts).
+It checks the two quotes, fi, an undefined slot and the original codes. Bytes
+per iteration count the entire file.
+
 [`bench_omitted_descriptor_type`](features/descriptor.blood) opens a synthetic PDF
 and extracts tagged text through an indirect descriptor with the
 [missing Type option](../docs/page-text.md#missing-descriptor-type). It checks

@@ -34,6 +34,7 @@ HELLO = b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "standard-latin-type1": ("9.6.2.2", b"BT /F 9 Tf <2760AE80> Tj ET"),
     "inline-mask": ("8.9.7", (
         b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
     )),
@@ -351,6 +352,16 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(read_object(source, reader).get_data(), b"A endobj B")
         self.assertEqual(source.tell(), 49)
         self.assertEqual(source.read(), b"\nendobj%")
+
+    def test_standard_latin_type1(self):
+        from fontTools.agl import toUnicode
+        from fontTools.encodings.StandardEncoding import StandardEncoding
+
+        ops = instructions(REQUIRED_CASES["standard-latin-type1"][1])
+        codes = bytes.fromhex(ops[2][1][0]["bytes"])
+        names = [StandardEncoding[code] for code in codes]
+        self.assertEqual(names, ["quoteright", "quoteleft", "fi", ".notdef"])
+        self.assertEqual("".join(map(toUnicode, names)), "’‘ﬁ")
 
     def test_type1c_tables(self):
         from fontTools.cffLib import cffStandardStrings, cffISOAdobeStrings

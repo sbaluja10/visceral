@@ -6,6 +6,9 @@ namespace visceral.proofs
 pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum StandardCase { Latin, Subset, Explicit }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum DescriptorCase { Typed, Omitted, WrongType, WrongName, NoFlags, ConflictingFlags }
 
 @derive(Copy, Eq, Hash, Show)
@@ -28,6 +31,7 @@ pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
+    Standard(StandardCase, bool, bool, u8, u64),
     Descriptor(DescriptorCase, bool, bool, u8, u64),
     ApplyState(StateResource, bool, bool, bool),
     Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool),
@@ -46,6 +50,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 @derive(Copy)
 pub struct PageTextModel {
     pub trust_state: bool = false,
+    pub force_standard: bool = false,
     pub force_descriptor: bool = false,
     pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
     pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
@@ -72,6 +77,15 @@ priv fn page_actions(mut out: Vec<ReadText>) {
                  .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate] {
         for code in [33u8, 34, 128] {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
+        }
+    }
+    for kind in [StandardCase.Latin, .Subset, .Explicit] {
+        for allow in [false, true] {
+            for tagged in [false, true] {
+                for code in [39u8, 128] {
+                    for cap in 0u64..2 { out.push(.Standard(kind, allow, tagged, code, cap)) }
+                }
+            }
         }
     }
     for kind in [DescriptorCase.Typed, .Omitted, .WrongType, .WrongName, .NoFlags, .ConflictingFlags] {
@@ -221,6 +235,15 @@ priv fn tagged_answer(kind: MarkedCase, shows: u64, capacity: u64, repeat: bool)
     }
 }
 
+// ISO 32000-1 §§9.6.2.2, 9.6.6.2 and D.2. The explicit case is WinAnsi.
+priv fn standard_answer(kind: StandardCase, allow: bool, code: u8, cap: u64) -> PageAnswer {
+    if kind == .Subset || (kind == .Latin && !allow) { return .Missing }
+    if kind == .Latin && code == 128 { return .Gap }
+    if cap == 0 { return .Limit }
+    if kind == .Latin { return .Single(0x2019) }
+    .Single(if code == 39 { 39 } else { 0x20ac })
+}
+
 // Table 122 requires Type. The local exception concerns only its omission.
 // A symbolic encoding defines B at 65 and supplies no meaning at 67.
 priv fn descriptor_answer(kind: DescriptorCase, allow: bool, code: u8, cap: u64) -> PageAnswer {
@@ -270,6 +293,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .Mask(width, size, _) {
             return .Some(.Done(a, mask_answer(width, size, m.pack_rows)))
         }
+        if a is .Standard(kind, allow, _, code, cap) {
+            return .Some(.Done(a, standard_answer(kind, allow || m.force_standard, code, cap)))
+        }
         if a is .Descriptor(kind, allow, _, code, cap) {
             return .Some(.Done(a, descriptor_answer(kind, allow || m.force_descriptor, code, cap)))
         }
@@ -313,6 +339,17 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s is .Done(.Mask(width, size, _), answer) {
             let exact = match width { 9 | 16 => size == 4, _ => size == 6 }
             obligation(answer == (if exact { PageAnswer.Single(65) } else { .Rejected }), "mask-rows", mut broken)
+        }
+        if s is .Done(.Standard(kind, allow, _, code, cap), answer) {
+            let expected: PageAnswer = match (kind, allow, code, cap) {
+                (.Latin, true, 128, _) => .Gap,
+                (.Latin, true, _, 0) | (.Explicit, _, _, 0) => .Limit,
+                (.Latin, true, _, _) => .Single(8217),
+                (.Explicit, _, 39, _) => .Single(39),
+                (.Explicit, _, _, _) => .Single(8364),
+                _ => .Missing,
+            }
+            obligation(answer == expected, "standard-policy", mut broken)
         }
         if s is .Done(.Descriptor(kind, allow, _, code, cap), answer) {
             let expected: PageAnswer = match (kind, allow, code, cap) {
@@ -645,6 +682,21 @@ test "model page text rejects using a CFF glyph index as text" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("cff-gid")
             assert steps == [ReadText.Cff(.Range, 65, false, 1)]
+        } else { assert false }
+    }
+}
+
+
+@tag("verification")
+test "model page text rejects unconditional StandardEncoding" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { force_standard: true })
+        let bad = spec.try_explore(name: "force-standard", deadlock: true, max_states: .Some(50000))
+        witness("force-standard", bad.verdict)
+        verify.breaks("force-standard", bad.verdict, op: .Some("standard-policy"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("force-standard")
+            assert steps == [ReadText.Standard(.Latin, false, false, 39, 0)]
         } else { assert false }
     }
 }

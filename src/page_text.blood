@@ -10,6 +10,8 @@ pub struct Limits {
     pub scalars: u64 = 1048576,
     /// Permit a missing FontDescriptor Type only for explicit encoding fallback.
     pub allow_missing_descriptor_type: bool = false,
+    /// Use StandardEncoding for the twelve unembedded Latin standard Type 1 fonts.
+    pub allow_standard_type1: bool = false,
     pub marked_depth: u64 = 64,
     pub properties: PropertyLimits = .{},
     pub property_nodes: u64 = 256,
@@ -26,7 +28,7 @@ pub enum Error {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Mapping { ToUnicode, WinAnsi, Missing, Type1Program, Differences(Base, Overrides), MacRoman }
+pub enum Mapping { ToUnicode, WinAnsi, Missing, Type1Program, Differences(Base, Overrides), MacRoman, Standard }
 
 @derive(Copy, Eq, Show)
 pub struct Font { pub info: visceral.fonts.Info, pub mapping: Mapping }
@@ -59,11 +61,12 @@ pub struct Page {
     pub extraction: Result<Output, Error>,
 }
 
-priv enum Fallback { None, WinAnsi(visceral.winansi.Font), Type1Program(Changes), Differences(Changes), MacRoman }
+priv enum Fallback { None, WinAnsi(visceral.winansi.Font), Type1Program(Changes), Differences(Changes), MacRoman, Standard }
 
 priv struct Maps {
     embedded: visceral.fonts.Fonts,
     allow_missing_descriptor_type: bool,
+    allow_standard_type1: bool,
     fallback: Vec<Fallback> = [],
 }
 
@@ -74,6 +77,11 @@ impl visceral.extraction.FontMap for Maps {
                 .WinAnsi(font) => return visceral.extraction.FontMap.lookup(font, id, code),
                 .Type1Program(changes) => return decode_code(changes, code),
                 .Differences(changes) => return decode_code(changes, code),
+                .Standard => {
+                    if code.len() != 1 { return .OutsideCodespace }
+                    let .Some(value) = standard(code[0]) else { return .Unmapped }
+                    return .Mapped([value])
+                },
                 .MacRoman => {
                     if code.len() != 1 { return .OutsideCodespace }
                     let .Some(scalar) = mac_roman(code[0]) else { return .Unmapped }
@@ -212,6 +220,15 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
     bind(reader, tree, i, limits, id, subtype, evidence, at)?
 }
 
+// §§9.6.2.2 and 9.6.6.2. A descriptor can supply an embedded font
+// with a different built-in encoding, even for an exact standard name.
+priv fn bare_standard(tree: visceral.resolver.Loaded, root: u64, at: u64) -> bool {
+    if entry(tree, root, "FontDescriptor").is_some() { return false }
+    let .Ok(subtype) = try field(tree, root, "Subtype", at) else { return false }
+    let .Ok(base) = try field(tree, root, "BaseFont", at) else { return false }
+    subtype == b"Type1" && latin_standard(base)
+}
+
 // Use the same validated dictionary node for encoding evidence as for
 // ToUnicode. Its source offset may be relative to a decoded object stream.
 priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64, id: u64,
@@ -228,6 +245,8 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
     if info.to_unicode.is_none() && bound is .None {
         if program_encoding(reader, tree, root, at, mut maps.embedded) is .Some(changes) {
             bound = .Type1Program(move changes)
+        } else if maps.allow_standard_type1 && bare_standard(tree, root, at) {
+            bound = .Standard
         }
     }
     if bound is .Differences(d) && d.base is .Type1C(_) | .ConfirmedWinAnsi(_) {
@@ -240,6 +259,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         .None => if info.to_unicode.is_some() { .ToUnicode } else { .Missing },
         .WinAnsi(_) => .WinAnsi,
         .MacRoman => .MacRoman,
+        .Standard => .Standard,
         .Differences(changes) => .Differences(changes.base, changes.overrides),
     }
     fonts.push(.{ info, mapping })
@@ -353,6 +373,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     let marks = Membership { properties: .{ budget: limits.properties.clone() } }
     let nodes = Vec.filled<visceral.objects.Node>(if tagged { std.num.min(limits.property_nodes, scratch.len()) } else { 0 }, .{})
     let table = Table { maps: .{ embedded: visceral.fonts.Fonts.new(limits.fonts.clone()),
+        allow_standard_type1: limits.allow_standard_type1,
         allow_missing_descriptor_type: limits.allow_missing_descriptor_type } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
     let frame = Frame { runs: visceral.runs.Cursor.new(), resources: reader.pages()[index].resources, end: decoded.bytes.len() }

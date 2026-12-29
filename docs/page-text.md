@@ -145,8 +145,8 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    applies only to a single full two-byte declaration with one-byte sources.
    The implementation never retries a miss with an encoding.
 2. Without a map or an encoding, the reader checks for an
-   [embedded Type 1 program](#embedded-type-1-programs). If that fails the
-   code yields `MissingMap`. The simple
+   [embedded Type 1 program](#embedded-type-1-programs). If that fails and the
+   [standard font option](#standard-latin-type-1-fonts) does not apply, the code yields `MissingMap`. The simple
    [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
    with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
    A nonsymbolic Type 1 font also supports [MacRoman](#type-1-macroman).
@@ -157,12 +157,25 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    `Flags` in the unsigned 32-bit range. These fields are direct. A Latin base
    requires Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
    only exact Latin standard Type 1 names qualify (§9.6.2.2). Symbol and
-   ZapfDingbats never qualify. A standard font name alone supplies no encoding.
+   ZapfDingbats never qualify. By default a standard font name alone supplies no encoding.
 
 The encoding and descriptor may be indirect. A direct null or a reference
 resolving to a null object counts as absent (§7.3.9). When an explicit
 encoding requires metadata, stale references, unresolved targets and cycles
 remain errors. Unavailable optional program data leaves the map missing.
+
+## Standard Latin Type 1 fonts
+
+Set `visceral.page_text.Limits.allow_standard_type1` to `true` to use the
+built-in StandardEncoding for the twelve Latin faces of Courier, Helvetica and
+Times (§§9.6.2.2, 9.6.6.2 and Annex D.2). Both page readers require a direct
+`/Type1` subtype, an exact direct base name and no descriptor entry.
+A subset prefix, alias, Symbol or ZapfDingbats cannot qualify. ToUnicode,
+an explicit encoding and embedded program evidence retain priority.
+
+The reader reports `Mapping.Standard`. Bytes 27, 60 and AE in hexadecimal
+map to U+2019, U+2018 and U+FB01. An undefined slot such as 80 remains
+`Unmapped` with its source range and fails whole-document coverage.
 
 ## Missing descriptor Type
 

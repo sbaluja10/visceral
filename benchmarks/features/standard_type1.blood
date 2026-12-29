@@ -1,0 +1,21 @@
+namespace visceral.benchmarks
+
+// Include the entire encoded file. The last byte has no StandardEncoding entry.
+pub fn bench_standard_type1(mut b: std.perf.Bencher) -> u64 {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman>>"
+    let file = visceral.page_text_cases.build(font, b"BT /F 9 Tf <2760AE80> Tj ET", b"")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let result = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{
+            allow_standard_type1: true,
+        })
+        let .Ok(page) = result else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x2019, 0x2018, 0xfb01] && out.codes == [39, 96, 174, 128]
+        assert out.fonts[0].mapping == .Standard && out.text.records[3].outcome == .Unmapped
+        total = total.wrapping_add(out.text.records[3].piece.source.end + out.text.scalars[2].to_u64())
+    }
+    total
+}
