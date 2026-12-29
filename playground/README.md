@@ -268,7 +268,10 @@ links to the original string even when no scalar was emitted for a byte.
 [Type 1 Differences](../docs/page-text.md#type-1-differences) links distinguish
 an explicit glyph override from a byte inherited from StandardEncoding,
 WinAnsi or MacRoman. Greek and math overrides such as `/epsilon` and
-`/asteriskmath` link ε and ∗ to their original string token. An unsupported override shows **Unmapped**. An untouched
+`/asteriskmath` link ε and ∗ to their original string token. With
+`[65/Aogonek/afii10017#2Ealt.2]`, the same link for `(AB)` shows Ą and
+Cyrillic А. The offline HTML includes the [Adobe notice](../docs/adobe-glyph-list.md).
+An unsupported override shows **Unmapped**. An untouched
 code without a known base shows **Missing map**. Both count as omitted.
 Form XObjects run in invocation order. Each **Form** source links the decoded
 bytes of that call to its encoded stream, including repeated calls. The token

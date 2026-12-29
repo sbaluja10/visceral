@@ -70,7 +70,7 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
 
 priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let changes = match kind {
-        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/B/unknown 2/fi",
+        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/fi",
     }
     let base = if kind == .Win { "/BaseEncoding/WinAnsiEncoding" } else { "" }
     let extra = match kind {
@@ -377,7 +377,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Changes(kind, code, tagged, cap) {
             sut.output = read_changes(kind, code, tagged, cap)
-            if sut.ignore_changes && sut.output == .Some(.Single(66)) { sut.output = .Some(.Single(65)) }
+            if sut.ignore_changes && sut.output == .Some(.Single(0x410)) { sut.output = .Some(.Single(65)) }
             return
         }
         if action is .Clipping(left, right, replace) {

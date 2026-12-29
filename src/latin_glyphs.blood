@@ -1,8 +1,13 @@
 namespace visceral.page_text
 
-// ISO 32000-1 D.2 and §9.10.2. Exact glyph names only. Every
-// supported name is ASCII. Resolve it once at binding, never per show.
-priv fn glyph_scalar(g: [u8]) -> Option<u32> {
+// ISO 32000-1 D.2 and §9.10.2. Strip the suffix at the first decoded
+// period (Adobe Glyph List specification, step 1). The caller has already
+// validated the entire name. Resolve once at binding, never per show.
+priv fn glyph_scalar(name: [u8]) -> Option<u32> {
+    let end = 0u64
+    while end < name.len() && name[end] != '.' { end = end + 1 }
+    if end == 0 { return .None }
+    let g = name[0..end]
     if g.len() == 1 {
         let c = g[0]
         if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { return .Some(c.to_u32()) }
@@ -79,7 +84,7 @@ priv fn glyph_scalar(g: [u8]) -> Option<u32> {
         "angbracketleft" => 0x27e8, "angbracketright" => 0x27e9,
         "minus" => 0x2212,
         "ff" => 0xfb00, "fi" => 0xfb01, "fl" => 0xfb02, "ffi" => 0xfb03, "ffl" => 0xfb04,
-        _ => return .None,
+        _ => return lookup_adobe(g, adobe_glyph_list()),
     }
     .Some(scalar)
 }

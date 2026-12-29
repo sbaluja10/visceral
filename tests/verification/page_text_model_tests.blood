@@ -96,7 +96,7 @@ priv fn roman_answer(kind: RomanCase, code: u8, cap: u64, euro: bool) -> PageAns
     }
 }
 
-// §§9.6.6, 9.10.2. The finite relation replaces 65 by B, 66 by
+// §§9.6.6, 9.10.2. The finite relation replaces 65 by afii10017.alt, 66 by
 // an unknown name and 2 by fi. Only 39 consults the original encoding.
 priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageAnswer {
     if kind == .Overlap || kind == .Overflow { return .Rejected }
@@ -105,7 +105,7 @@ priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageA
         88
     } else {
         match code {
-            65 => 66,
+            65 => 0x410,
             66 => if inherit { 66 } else { return .Gap },
             2 => 0xfb01,
             _ => match kind { .Program => return .Missing, .Win => 39, _ => 0x2019 },
@@ -251,7 +251,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ if code == 66 => obligation(answer == .Gap, "override-shadows", mut broken),
                 _ => {
                     let scalar = if mapped { 88u32 } else if code == 2 { 0xfb01u32 }
-                                 else if code == 65 { 66u32 } else if kind == .Implicit { 0x2019u32 } else { 39u32 }
+                                 else if code == 65 { 0x410u32 } else if kind == .Implicit { 0x2019u32 } else { 39u32 }
                     obligation(answer == (if cap == 0 { PageAnswer.Limit } else { .Single(scalar) }), "named-glyph", mut broken)
                 },
             }

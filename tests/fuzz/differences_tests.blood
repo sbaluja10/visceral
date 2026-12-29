@@ -7,7 +7,9 @@ test "Type 1 generated Differences runs" (seed: u64, mut t: std.Tape) {
     let other = if t.pick(2) == 0 { first + t.pick(2) } else { t.pick(256) }
     let unknown = t.pick(2) == 0
     let math = t.pick(2) == 0
-    let name = if unknown { "B.unknown" } else if math { "epsil#6Fn" } else { "#42" }
+    let adobe = t.pick(2) == 0
+    let base = if unknown { "B_unknown" } else if adobe { "afii10017" } else if math { "epsil#6Fn" } else { "#42" }
+    let name = match t.pick(4) { 0 => base, 1 => "$base.", 2 => "$base.alt.2", _ => "${base}#2Ealt" }
     let array = if t.pick(2) == 0 { "[$first/$name/fl $other/A]" } else { "[$other/A $first/$name/fl]" }
     let fields = if t.pick(2) == 0 { "Encoding<</Differences 6 0 R>>" } else { "Encoding<</Differences$array>>" }
     let content = "BT/F 9 Tf("
@@ -24,7 +26,8 @@ test "Type 1 generated Differences runs" (seed: u64, mut t: std.Tape) {
         return
     }
     let .Ok(out) = page.extraction else { assert false; return }
-    let expected: Vec<u32> = if unknown { [0xfb02, 65] } else if math { [0x3b5, 0xfb02, 65] } else { [66, 0xfb02, 65] }
+    let first_scalar = if adobe { 0x410u32 } else if math { 0x3b5 } else { 66 }
+    let expected: Vec<u32> = if unknown { [0xfb02, 65] } else { [first_scalar, 0xfb02, 65] }
     assert out.text.scalars == expected && out.codes == [first.to_u8(), (first + 1).to_u8(), other.to_u8()]
     assert out.text.records.len() == 3 && (out.text.records[0].outcome == .Unmapped) == unknown
     for r in out.text.records { assert r.piece.source == .{ start: 9, end: 23 } }

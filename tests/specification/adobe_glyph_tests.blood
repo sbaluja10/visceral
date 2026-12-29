@@ -1,0 +1,32 @@
+namespace visceral.page_text
+
+// Walk the pinned AGL linearly, independently of the byte-offset search.
+// Exercise every hit, excluded row and suffixed spelling on the binding path.
+test "Type 1 Adobe glyphs match all original list entries" {
+    let count = 0u64
+    let supported = 0u64
+    for row in adobe_glyph_list().lines() {
+        if row.is_empty() { continue }
+        let fields = row.split(";")
+        let name = fields[0]
+        let hex = fields[1]
+        let expected: Option<u32> = .None
+        if hex.len() == 4 {
+            let value = 0u32
+            for i in 0u64..4 {
+                let c = hex.byte(i)
+                let digit = if c <= '9' { c - '0' } else { c - 'A' + 10 }
+                value = value * 16 + digit.to_u32()
+            }
+            if (value >= 32 && value <= 126) || (value >= 160 && value < 0xd800) ||
+               (value > 0xf8ff && value != 0xfffd) {
+                expected = .Some(value)
+                supported = supported + 1
+            }
+        }
+        std.test.assert_eq(name, glyph_scalar(name), expected)
+        std.test.assert_eq(name, glyph_scalar("$name.ss01.alt"), expected)
+        count = count + 1
+    }
+    assert count == 4281 && supported == 3976
+}

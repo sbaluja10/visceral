@@ -111,3 +111,11 @@ test "Type 1 program charges repeated failed decodes and unsupported layouts" {
         }
     }
 }
+
+test "Type 1 program validates complete names before resolving Adobe suffixes" {
+    let header = visceral.type1_cases.header("dup 65 /Aogonek.alt put\ndup 66 /apple.alt put\n")
+    let out = read(header)?
+    assert out.fonts[0].mapping == .Type1Program && out.text.scalars == [0x104u32]
+    assert out.text.records[1].outcome == .Unmapped
+    assert read(header.replace("Aogonek.alt", "Aogonek.alt/extra"))?.fonts[0].mapping == .Missing
+}

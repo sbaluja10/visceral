@@ -65,7 +65,7 @@ test "Type 1 Differences leave only established base meanings for untouched code
 test "Type 1 Differences shadow base even on unsupported overrides and count every miss" {
     let invalid = read("Encoding<</Differences[65/#FF#FE]>>", "null")?
     assert invalid is .Ok(o) && o.text.scalars.is_empty() && o.text.records[0].outcome == .Unmapped
-    let diff = "/Differences[65/B/.notdef/uni0043/A.alt/nonexistent 70/fi]"
+    let diff = "/Differences[65/B/.notdef/uni0043/A_unknown.alt/nonexistent 70/fi]"
     for extra in ["", "/BaseEncoding/WinAnsiEncoding", "/BaseEncoding/MacExpertEncoding"] {
         let .Ok(out) = read("Encoding<<$extra$diff>>", "null", "41424344454647")? else { assert false; return }
         let unresolved = extra == "/BaseEncoding/MacExpertEncoding"
@@ -219,7 +219,7 @@ test "Type 1 Differences preserve tagged replacements and original reversed code
 }
 
 // ISO 32000-1 §§9.6.6, 9.10.2. TeX and Adobe bracket names are distinct.
-test "Type 1 math glyphs preserve bracket pairs and unknown slots" {
+test "Type 1 math glyphs preserve bracket pairs and resolve suffixes" {
     let fields = "Encoding<</Differences[65/asteriskmath/angbracketleft/epsilon/angbracketright/angleleft/angleright/epsilon.alt]>>"
     let content = b"BT /F 9 Tf (ABCDEFG) Tj ET"
     let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, "null", content), .{})?
@@ -228,13 +228,13 @@ test "Type 1 math glyphs preserve bracket pairs and unknown slots" {
                    else { visceral.page_text.extract(reader, 0, .{})? }
         assert page.decoded.sources[0].end == 26
         let .Ok(out) = page.extraction else { assert false; return }
-        std.test.assert_eq("math glyph scalars", out.text.scalars, [0x2217, 0x27e8, 0x03b5, 0x27e9, 0x2329, 0x232a])
+        std.test.assert_eq("math glyph scalars", out.text.scalars, [0x2217, 0x27e8, 0x03b5, 0x27e9, 0x2329, 0x232a, 0x03b5])
         assert out.codes == [65, 66, 67, 68, 69, 70, 71] && out.text.records.len() == 7
         for i in 0u64..7 {
             let r = out.text.records[i]
             assert r.piece.source == .{ start: 11, end: 20 }
             assert r.piece.item == .Code(.{ start: i, end: i + 1 })
-            assert r.outcome == (if i == 6 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+            assert r.outcome == .Mapped
         }
     }
 }
@@ -260,4 +260,38 @@ test "Type 1 math glyphs cover the full named repertoire" {
         let scalar: u32 = ch; expected.push(scalar)
     }
     assert expected.len() == 81 && out.text.scalars == expected
+}
+
+// Original §§9.6.6 and 9.10.2 example. The first decoded period starts
+// the suffix, including in a previously supported or escaped glyph name.
+test "Type 1 Adobe glyphs resolve names and suffixes before extraction" {
+    let fields = "Encoding<</Differences[65/Aogonek/afii10017#2Ealt.2/ahiragana/Delta.alt/angbracketleft.foo/.notdef]>>"
+    let content = b"BT /F 9 Tf (ABCDEF) Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, "null", content), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 25
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("Adobe glyph scalars", out.text.scalars, [0x104, 0x410, 0x3042, 0x2206, 0x27e8])
+        assert out.codes == [65, 66, 67, 68, 69, 70] && out.text.records.len() == 6
+        for i in 0u64..6 {
+            let r = out.text.records[i]
+            assert r.piece.source == .{ start: 11, end: 19 }
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.outcome == (if i == 5 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+        }
+    }
+}
+
+test "Type 1 Adobe glyphs keep unsupported names unmapped and bound the complete name" {
+    let names = "[65/controlCR.alt/apple/dalethatafpatah/uni0041.alt/A_B/AFII10017/afii10017x/.A]"
+    let .Ok(out) = read("Encoding<</BaseEncoding/WinAnsiEncoding/Differences$names>>", "null", "4142434445464748")?
+        else { assert false; return }
+    assert out.text.records.len() == 8 && out.text.scalars.is_empty()
+    for r in out.text.records { assert r.outcome == .Unmapped }
+    let name = "A."
+    for _ in 0u64..125 { name.push("x") }
+    assert read("Encoding<</Differences[65/$name]>>", "null")? is .Ok(v) && v.text.scalars == [65u32]
+    assert read("Encoding<</Differences[65/${name}x]>>", "null")? is .Err(.Encoding(1, .Differences))
 }

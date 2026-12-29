@@ -56,6 +56,7 @@ REQUIRED_CASES = {
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
+    "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
@@ -359,10 +360,23 @@ class ReferenceTests(unittest.TestCase):
             pdf = {**encoding, 0xDB: "¤", 0xAD: ""}
             self.assertEqual("".join(pdf[c] for c in codes), "Ä¤\u00a0ﬁ")
 
+    def test_adobe_glyph_list(self):
+        # Pin the original glyphlist.txt data rows, including the excluded
+        # sequences and private values. Independently verify each assignment.
+        from pypdf._codecs import adobe_glyphs
+
+        source = (ROOT / "src/adobe_glyph_list.blood").read_bytes()
+        rows = source.split(b'r#"')[1].split(b'"#')[0]
+        self.assertEqual(sha256(rows).hexdigest(), "0d146227f9cca30bb3a388785a069ae23d111de8dbf6b479f32d1e866530133c")
+        for row in rows.decode("ascii").splitlines():
+            name, codes = row.split(";")
+            self.assertEqual(adobe_glyphs["/" + name], "".join(chr(int(c, 16)) for c in codes.split()), name)
+
     def test_type1_differences(self):
         for changes, codes, expected in [
             (b"65/asteriskmath/angbracketleft/epsilon/angbracketright/angleleft/angleright",
              b"ABCDEF", "∗⟨ε⟩〈〉"),
+            (b"65/Aogonek/afii10017/ahiragana/Delta/angbracketleft", b"ABCDE", "ĄАあ∆⟨"),
             (b"65/B/A", b"AB", "BA"),
             (b"2/fi/fl", bytes([2, 3]), "ﬁﬂ"),
             (b"128/Adieresis/Aring 39/quotesingle 96/grave", bytes([39, 96, 128, 129]), "'`ÄÅ"),

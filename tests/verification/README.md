@@ -470,8 +470,8 @@ code splits the replacement. The model uses the same terminal policy.
 
 For Type 1 Differences, 96 further one-step reads cross both page entry
 points, capacities 0 and 1, and four codes (decimal 65, 66, 2 and 39)
-with six environments. The relation assigns B, an unknown glyph and fi to
-the first three codes. Only 39 inherits a base. It selects U+2019 for the
+with six environments. The relation assigns afii10017.alt (U+0410), an unknown
+glyph and fi to the first three codes. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
 font program. A ToUnicode map replaces the relation with 65 → X and three
 gaps. Overlap and overflow reject selection. Concrete tests cover additional

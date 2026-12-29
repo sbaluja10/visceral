@@ -157,7 +157,8 @@ It requires a 256-slot array initialized to `.notdef`, one or more distinct
 `dup CODE /NAME put` lines, and the exact closing sequence through
 `currentfile eexec`. It never runs PostScript or interprets encrypted bytes.
 Dynamic definitions, CFF, alternate layouts and invalid streams leave
-the map missing. An unsupported glyph name yields `Unmapped`. A slot with
+the map missing. The [same glyph lookup](#type-1-differences) applies after
+program validation. An unsupported glyph name yields `Unmapped`. A slot with
 no explicit assignment stays `MissingMap`. Original codes and decoded
 string spans are preserved. The inspector labels mapped records **Type 1 program**.
 
@@ -210,14 +211,20 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   the optional base name can also be indirect. Resolution uses the font load
   limits, including object nodes, bytes and reference hops.
 - An assigned slot overrides any base, even for embedded or symbolic fonts.
-  The [name lookup](../src/latin_glyphs.blood) uses exact case-sensitive
-  names from Annex D.2, `ff`, `ffi`, `ffl` and a [tested set of Greek and
-  math names](../tests/specification/differences_tests.blood). Adobe Glyph List
-  names keep their individual scalar values. For example `/Delta` means U+2206
-  and `/Deltagreek` means U+0394. As a TeX extension, `/angbracketleft` and
+  After validating the complete decoded name, the [name lookup](../src/latin_glyphs.blood)
+  drops the first period and everything after it, following step 1 of the
+  [Adobe Glyph List specification](https://github.com/adobe-type-tools/agl-specification).
+  Thus `/afii10017#2Ealt.2` selects U+0410. Matching is case-sensitive.
+  Existing Annex D.2, ligature, Greek and math assignments take precedence
+  over the [Adobe Glyph List 2.0](../src/adobe_glyph_list.blood).
+  For example `/Delta` means U+2206 and `/Deltagreek` means U+0394.
+  As a TeX extension, `/angbracketleft` and
   `/angbracketright` map to U+27E8 and U+27E9. The Adobe names `/angleleft`
-  and `/angleright` keep U+2329 and U+232A. An unsupported
-  name, including `.notdef`, a suffixed name or a generated `uni` name, gives
+  and `/angleright` keep U+2329 and U+232A.
+- The [table search](../src/adobe_glyphs.blood) admits only one scalar per
+  slot. It excludes C0, DEL, C1, surrogates, private-use values and U+FFFD.
+  A multi-scalar entry, an unknown or empty base name (including `.notdef`),
+  a generated `uni` or `u` name or an underscore-separated sequence gives
   `Unmapped` with no scalar. There is no retry against the base.
 - For untouched slots, an established Latin font can use explicit
   `WinAnsiEncoding` or `MacRomanEncoding` (D.2 including duplicate space and

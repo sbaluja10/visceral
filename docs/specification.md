@@ -50,6 +50,7 @@
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Two additional environments](../tests/verification/page_text_model_tests.blood) | [18 additional reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 MacRoman](page-text.md#type-1-macroman) | [Names, bases, evidence, limits and sources](../tests/specification/macroman_tests.blood), [all 256 codes](../tests/specification/macroman.py) | [Six font environments and four bytes](../tests/verification/page_text_model_tests.blood) | [96 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 Differences](page-text.md#type-1-differences) | [Overrides, bases, source links, scope and limits](../tests/specification/differences_tests.blood) | [Six encoding cases and four code queries](../tests/verification/page_text_model_tests.blood) | [96 further selections across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.10.2 [Adobe glyph names](#adobe-glyph-names) | [Suffixes, exclusions and source spans](../tests/specification/differences_tests.blood) | [One suffixed assignment in the Differences relation](../tests/verification/page_text_model_tests.blood) | [Page refinement](../tests/verification/README.md#page-text-refinement) and [exhaustive table test](../tests/specification/adobe_glyph_tests.blood) |
 | 7.9.2.2, 9.7.5.2, 14.9.4, D.3 [Tagged page text](page-text.md#tagged-page-text) | [Identity-H, replacement scopes and source records](../tests/specification/tagged_page_text_tests.blood) | [Six marked cases with one or two shows](../tests/verification/page_text_model_tests.blood) | [36 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.6.3 [Marked clipping](page-text.md#tagged-page-text) | [Nested marks, paths, rendering modes and replacement coverage](../tests/specification/marked_clip_tests.blood) | [Two text objects and five showing operands in all eight rendering modes](../tests/verification/page_text_model_tests.blood) | [128 pairs and 80 checks for glyph presence](../tests/verification/README.md#page-text-refinement) |
 | 9.3.6, 14.6.3 [Type 3 rendering](page-text.md#tagged-page-text) | [Painted glyphs, saved fonts, aliases and coverage](../tests/specification/type3_marked_tests.blood) | [Type 3 followed by Type 1 in all mode pairs](../tests/verification/page_text_model_tests.blood) | [128 additional selections](../tests/verification/README.md#page-text-refinement) |
@@ -972,7 +973,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 62 streams, including three decoded ToUnicode CMaps. Sixty agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 63 streams, including three decoded ToUnicode CMaps. Sixty-one agree with pypdf 6.21.4. Two deliberately record differences.
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1023,12 +1024,32 @@ pypdf. A repeated slot invalidates the entire table, leaving no partial result.
 Under §§9.6.6 and 9.10.2 the original, redistributable test stream
 `BT /F 9 Tf (ABCDEFG) Tj ET` ends at byte 26. The seven bytes at the string
 token [11,20) use a Differences run starting at 65. Both page readers return
-`∗⟨ε⟩〈〉` with a final unmapped record for `epsilon.alt`. The
+`∗⟨ε⟩〈〉ε` with a final U+03B5 for `epsilon.alt`. The
 [reference test](../tests/differential/reference.py) checks the six named
 values against pypdf. The existing model covers override precedence and
 unknown names. The additional table is stateless, so a [separate exhaustive
 check](../tests/specification/differences_tests.blood) passes all 81 new names
 through the parser at codes 175–255 and compares against literal Unicode text.
+
+### Adobe glyph names
+
+The original, redistributable `type1-adobe-glyphs` stream
+`BT /F 9 Tf (ABCDEF) Tj ET` ends at byte 25. The string at [11,19)
+contains hex 41 42 43 44 45 46. Starting at code 65,
+`/Aogonek /afii10017#2Ealt.2 /ahiragana /Delta.alt /angbracketleft.foo /.notdef`
+yields U+0104 U+0410 U+3042 U+2206 U+27E8 and one unmapped record.
+Both page APIs retain all six codes. The [reference](../tests/differential/reference.py)
+checks the raw instructions, the five base names and all 4,281 original
+[Adobe rows](../src/adobe_glyph_list.blood) against pypdf. The
+[Adobe notice](adobe-glyph-list.md) applies to the data.
+
+The [page model](../tests/verification/README.md#page-text-refinement) checks
+override precedence and the scalar cap with `afii10017.alt`. The table itself
+has no persistent state. A [linear oracle](../tests/specification/adobe_glyph_tests.blood)
+checks the production lookup for each name both bare and suffixed. It expects
+3,976 single-scalar assignments and excludes 81 sequences, 192 private-use
+assignments and 32 controls. [Generated cases](../tests/fuzz/differences_tests.blood)
+vary suffixes, escapes, unknown names, order, overlap and overflow.
 
 ## Adding a concrete case
 

@@ -160,6 +160,11 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
 
+[`bench_type1_adobe_glyphs`](features/adobe_glyphs.blood) copies and opens
+the [six-code example](../docs/specification.md#adobe-glyph-names), binds
+the font and checks tagged text, raw codes, an unmapped slot and the source
+span. Throughput counts the encoded file once.
+
 [`bench_wide_simple_codespace`](features/wide_simple_codespace.blood) opens an in-memory
 PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
 It checks the repair flag, four scalars from three codes and a fourth unmapped
