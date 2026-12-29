@@ -124,12 +124,28 @@ test "Type 3 Do inherits both colour spaces and restores marked shows across a d
     assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Content(.Operator(_, .Unsupported)))
 }
 
+test "Type 3 Do keeps the inherited font across redundant discards" {
+    let source = "/F 9 Tf /X Do"
+    let reader = painted_form(source, "n BT(AB)Tj ET n")?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars == [65u32, 66] && out.fonts.len() == 1 && out.fonts[0].info.type3
+        assert out.text.records.len() == 2
+        for record in out.text.records {
+            assert record.piece.font == 1 && record.piece.source == .{ start: 17, end: 21 }
+        }
+        assert std.bytes.eq(page.decoded.bytes[17..21], b"(AB)")
+    }
+}
+
 test "Type 3 Do rejects bad graphics at the form word under both page APIs" {
     let source = "q /F 9 Tf 7 Tr [2] 0 d /DeviceRGB cs 1 0 0 0 K /X Do Q"
     for (args, word, reason) in [
         ("[0 0] 0 ", "d", visceral.instructions.Error.Operands),
         ("0 ", "sc", .Operands), ("0 0 1 ", "SCN", .Operands),
-        ("0 0 m W /G ", "gs", .PathScope), ("", "n", .PathScope),
+        ("0 0 m W /G ", "gs", .PathScope), ("", "S", .PathScope),
         ("/G gs BT() ", "Tj", .MissingFont), ("", "Q", .Underflow),
     ] {
         let body = "BT(AB)Tj ET $args$word"

@@ -139,7 +139,7 @@ CONTROLS = {
     "reuse-retired", "drop-free-link", "split-row-crlf", "reject-trailer-gap",
     "resurrect", "old-address", "trust-self", "drop-self", "implicit-compact", "ignore-compact",
     "open-mark", "drop-mark",
-    "accept-pending-clip", "swap-dimensions",
+    "accept-pending-clip", "swap-dimensions", "discard-in-text", "omit-discard",
     "short-cmyk", "swap-inks", "swap-channel", "leak-font", "swap-translation", "overlap-seventh",
     "stale-gs-font", "omit-gs",
     "leak-space", "swap-space",

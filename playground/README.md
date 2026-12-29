@@ -130,10 +130,12 @@ For local files, the [inspector](#inspect-bytes) uses the Blood file reader. The
 ## From instructions to characters
 
 Open **How do text instructions become characters?** and select a piece. The [Wasm lesson](bridge/runs.blood)
-reads either [two simple fonts](../docs/text-runs.md#example) or
+reads [two simple fonts](../docs/text-runs.md#example) or
 [Type 0 · Identity-H](../docs/text-runs.md#identity-h-example) through the pipeline, run assembler
 and extractor. Select the ligature to see both bytes of `0001`, or select `s` and `h` to see two
 codes from the same hex string. Adjustments and empty strings have their own source ranges.
+Select **Text after an empty path** to see why two consecutive `n` operators
+leave the earlier font selection in effect. The highlighted `(A)` maps to α.
 This lesson supplies synthetic font bindings and maps. Its fixed interface accepts at most 128 source
 bytes, ten decoded bytes, seven pieces and two scalars per piece. Run numbers start at one in the browser.
 

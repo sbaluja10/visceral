@@ -120,6 +120,7 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             effective
         },
         .Do => Paint.Visible,
+        .EndPath if path == .Empty => return,
         .EndPath => if path == .Building { Paint.Invisible } else { Paint.Clip },
         _ if ended => Paint.Visible,
         _ => return,

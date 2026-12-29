@@ -304,6 +304,8 @@ Throughput counts 12 keyword bytes per iteration. No tokenization or matrix arit
 It checks the three operators, path states, offsets and EOF. Throughput counts the five operator
 bytes. `bench_pipeline_paths` checks the same geometry inside a saved state with text and counts
 all 44 decoded bytes, including tokenization and owned operands.
+`bench_pipeline_empty_paths` counts all 25 bytes of `/F1 9 Tf n n BT (A) Tj ET`.
+It checks both redundant discards and the following string and source range.
 
 [`bench_device_colour`](features/device_colour.blood) assembles `0 .25 1 rg 1 0 .5 .75 K .5 g`
 from typed ranges. Each iteration checks numeric ranges, operator order, a weighted offset

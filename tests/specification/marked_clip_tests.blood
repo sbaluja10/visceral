@@ -139,3 +139,16 @@ test "glyphless shows do not hide a later code or skip validation" {
     assert clip_text("BT () Tj ET")? is .Err(.Marked(f)) && f.reason == .Operator(.MissingFont)
     assert clip_text("BT /F 9 Tf 7 Tr [] TJ 0 Tr ET")? is .Err(.Marked(g)) && g.reason == .Operator(.TextScope)
 }
+
+test "empty discard has no clipping membership" {
+    let saved = "/P BMC q n Q EMC BT /F 9 Tf (AB) Tj ET"
+    let plain = clip_text(saved)?
+    std.test.assert_eq("empty discard with saved state", plain.is_ok(), true)
+    assert plain is .Ok(out) && out.text.scalars == [65u32, 66]
+    for clip in ["W", "W*"] {
+        let actual = "/P BMC q 0 0 m $clip n n Q EMC"
+        assert clip_text(actual)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    }
+    let mixed = "/Span<</ActualText(X)>>BDC n BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
+    assert clip_text(mixed)? is .Ok(text) && text.text.scalars == [65u32, 66, 88]
+}

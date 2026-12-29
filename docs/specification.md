@@ -38,7 +38,7 @@
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
-| 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, scope and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
+| 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, redundant discards and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, fourteen forms](../tests/verification/tounicode_tests.blood) | [1,008 complete calls](../tests/verification/README.md#tounicode-refinement) |
@@ -524,8 +524,13 @@ with `q` and `Q`. The assembler stores no coordinates or regions. It emits every
 including repeated moves or closes and the obsolete `F` spelling. Signed and zero
 dimensions are legal. There is no segment buffer or additional segment limit.
 
+Table 60 defines `n` as a painting no-op. As a compatibility rule, Extended also
+accepts a redundant `n` at page level when there is no path to discard. It emits
+`EndPath` with no operands and leaves the graphics state and font unchanged.
+In `/F1 9 Tf n n BT (A) Tj ET` the two words occupy [9,10) and [11,12).
+The string occupies [16,19) and the final cursor is 25. TextOnly rejects `n`.
 After signature checks, path operators inside text fail with `TextScope`.
-`PathScope` rejects continuation, clipping or termination without a path, unrelated
+`PathScope` rejects continuation, clipping or painting without a path, unrelated
 operators during construction and any operator other than termination after a clip.
 Unknown words still fail with `Unsupported`. Operand tokens buffer as usual until
 the word or the six-slot bound. Neither `Building`, `Nonzero` nor `EvenOdd` is
