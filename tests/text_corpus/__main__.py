@@ -22,6 +22,7 @@ def base_options(source, tagged):
     page = (source / "src/page_text.blood").read_text() if tagged else ""
     return dict(standard_type1="allow_standard_type1: bool" in page,
                 standard_symbolic="allow_standard_symbolic: bool" in page,
+                glyph_sequences="allow_glyph_sequences: bool" in page,
                 tounicode_gaps="allow_tounicode_gaps: bool" in page,
                 pstricks_bullet="allow_pstricks_bullet: bool" in page,
                 adobe_cid="allow_adobe_cid: bool" in page,
@@ -38,7 +39,7 @@ def base_options(source, tagged):
 
 def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False, font_path=False, large_dict=False,
             counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-            tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False):
+            tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
@@ -55,6 +56,7 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + explicit encoding for ToUnicode gaps" if tounicode_gaps else "")
             + (" + PSTricks Type 3 bullet" if pstricks_bullet else "")
             + (" + Adobe CID maps" if adobe_cid else ""))
+            + (" + Adobe glyph sequences" if glyph_sequences else ""))
 
 
 def make_report(rows, checks, base, head, old_tagged, tagged, *, old_options=None):

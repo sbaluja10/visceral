@@ -205,8 +205,8 @@ priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, si
     else {
         let name = data[strings[sid - 391]..strings[sid - 390]]
         assign_glyph(mut slots, code, name, .{ exact })
-        if face != .Other && slots.values[code].is_none() {
-            slots.values[code] = cff_symbol(face, code, name)
+        if face != .Other && slots.values[code] == .Unmapped {
+            if cff_symbol(face, code, name) is .Some(value) { slots.values[code] = .Scalar(value) }
         }
     }
 }

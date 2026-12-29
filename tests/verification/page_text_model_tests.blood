@@ -35,6 +35,9 @@ pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow, Type3, Typ
 pub enum DotCase { ZeroWidth, Legacy, OtherName, NoProc, Conflict, Unicode, MapGap }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum GlyphSource { Differences, BuiltIn, Compact, Type3, Unicode }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum StateResource { Opacity, Font, Missing, WrongType }
 
 @derive(Copy, Eq, Hash, Show)
@@ -52,6 +55,7 @@ pub enum ReadText {
     Cid(CidCase, bool, u64),
     ProgramGap(bool, bool, bool, bool, u8),
     Symbolic(SymbolicCase, bool, bool, u8, u64),
+    Glyphs(GlyphSource, bool, bool, u8, u64),
     Standard(StandardCase, bool, bool, u8, u64),
     FontNames(NameSource, bool),
     Descriptor(DescriptorCase, bool, bool, u8, u64),
@@ -64,7 +68,7 @@ pub enum ReadText {
 @derive(Copy, Eq, Hash, Show)
 pub enum PageAnswer {
     ProgramPair(ProgramResult, bool),
-    Pair, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed, Order(u8, u8, u8), Members(bool, bool), Reverses(bool),
+    Pair, Triple, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed, Order(u8, u8, u8), Members(bool, bool), Reverses(bool),
 }
 
 @derive(Copy, Eq, Hash)
@@ -73,6 +77,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 @derive(Copy)
 pub struct PageTextModel {
     pub eager_program: bool = false,
+    pub collapse_pair: bool = false,
     pub overwrite_hit: bool = false,
     pub trust_dot_name: bool = false,
     pub cid_as_unicode: bool = false,
@@ -224,6 +229,28 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
+    for source in [GlyphSource.Differences, .BuiltIn, .Compact, .Type3, .Unicode] {
+        for allow in [false, true] {
+            for tagged in [false, true] {
+                for code in [65u8, 66, 67] {
+                    for cap in 0u64..4 { out.push(.Glyphs(source, allow, tagged, code, cap)) }
+                }
+            }
+        }
+    }
+}
+
+// §9.10.2 and AGL §2. Three assignments f_i, f_f_i and f_unknown.
+// The explicit CMap contains only A → X. A gap never selects a sequence.
+priv fn glyph_answer(source: GlyphSource, allow: bool, code: u8, cap: u64) -> PageAnswer {
+    if source == .Unicode {
+        if code != 65 { return .Gap }
+        return if cap == 0 { .Limit } else { .Single(88) }
+    }
+    if !allow || code == 67 { return .Gap }
+    let count = if code == 65 { 2u64 } else { 3 }
+    if cap < count { return .Limit }
+    if count == 2 { .Pair } else { .Triple }
 }
 
 // §9.10.2 precedes the local PSTricks alias. A name without matching
@@ -478,6 +505,11 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .ProgramGap(_, _, enabled, spare, code) {
             return .Some(.Done(a, program_pair(enabled, spare, code, m.eager_program)))
         }
+        if a is .Glyphs(source, allow, _, code, cap) {
+            let answer = glyph_answer(source, allow, code, cap)
+            if m.collapse_pair && answer == .Pair { return .Some(.Done(a, .Single(0xfb01))) }
+            return .Some(.Done(a, answer))
+        }
         if a is .Cff(kind, code, _, cap) {
             if m.trust_face && kind == .BadSymbols {
                 return .Some(.Done(a, compact_answer(.Symbols, code, cap, false)))
@@ -598,6 +630,17 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ => .ProgramPair(.Gap, false),
             }
             obligation(answer == expected, "first-program-miss", mut broken)
+        }
+        if s is .Done(.Glyphs(source, allow, _, code, cap), answer) {
+            let expected: PageAnswer = match (source, code) {
+                (.Unicode, 65) => if cap > 0 { .Single(0x58) } else { .Limit },
+                (.Unicode, _) | (_, 67) => .Gap,
+                _ if !allow => .Gap,
+                (_, 65) if cap >= 2 => .Pair,
+                (_, 66) if cap == 3 => .Triple,
+                _ => .Limit,
+            }
+            obligation(answer == expected, "glyph-sequence", mut broken)
         }
         if s is .Done(.Mask(width, size, _), answer) {
             let exact = match width { 9 | 16 => size == 4, _ => size == 6 }
@@ -999,6 +1042,20 @@ test "model page text rejects reading an assignment from a Type 1 comment" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("trust-comment")
             assert steps == [ReadText.Read(.Commented, 33, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects collapsing f_i to fi" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { collapse_pair: true })
+        let bad = spec.try_explore(name: "collapse-pair", deadlock: true, max_states: .Some(50000))
+        witness("collapse-pair", bad.verdict)
+        verify.breaks("collapse-pair", bad.verdict, op: .Some("glyph-sequence"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("collapse-pair")
+            assert steps == [ReadText.Glyphs(.Differences, true, false, 65, 2)]
         } else { assert false }
     }
 }

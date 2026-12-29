@@ -172,8 +172,8 @@ priv fn type1_slots(clear: [u8], base: [u8], symbolic: bool, exact: bool) -> Opt
         let glyph = words[2][1..words[2].len()]
         if !ps_name(glyph) { return .None }
         assign_glyph(mut changes, code, glyph, .{ type1: true, exact })
-        if dingbats && changes.values[code].is_none() {
-            changes.values[code] = dingbat_scalar(code, glyph)
+        if dingbats && changes.values[code] == .Unmapped {
+            if dingbat_scalar(code, glyph) is .Some(value) { changes.values[code] = .Scalar(value) }
         }
     }
     .Some(move changes)

@@ -51,6 +51,7 @@ REQUIRED_CASES = {
     "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
     "adobe-gb1": ("9.10.2", b"BT /F 9 Tf <0F06041A> Tj ET"),
     "adobe-rksj": ("9.7.6.2", b"BT /F 9 Tf <418141> Tj ET"),
+    "adobe-glyph-sequences": ("9.10.2", b"BT /F 9 Tf <414243444546> Tj ET"),
     "standard-latin-type1": ("9.6.2.2", b"BT /F 9 Tf <2760AE80> Tj ET"),
     "tounicode-bmp": ("9.10.3", bmp_identity()),
     "tounicode-capacity": ("9.10.3", (
@@ -418,6 +419,19 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(read_object(source, reader).get_data(), b"A endobj B")
         self.assertEqual(source.tell(), 49)
         self.assertEqual(source.read(), b"\nendobj%")
+
+    def test_adobe_glyph_sequences(self):
+        from fontTools.agl import toUnicode
+
+        ops = instructions(REQUIRED_CASES["adobe-glyph-sequences"][1])
+        codes = bytes.fromhex(ops[2][1][0]["bytes"])
+        names = read_object(BytesIO(b"[65/f_f/f#5Fi/f_f_i#2Eliga/fi/f_unknown/f_f_l]"), SimpleNamespace(strict=True))
+        self.assertEqual(codes, bytes(range(65, 71)))
+        glyphs = [names[1 + code - names[0]][1:] for code in codes]
+        self.assertEqual(glyphs, ["f_f", "f_i", "f_f_i.liga", "fi", "f_unknown", "f_f_l"])
+        # AGL drops unrecognised components. Visceral rejects that entire slot.
+        self.assertEqual(list(map(toUnicode, glyphs)), ["ff", "fi", "ffi", "ﬁ", "f", "ffl"])
+        self.assertEqual(toUnicode("longs_t"), "ſt")
 
     def test_dingbat_program_slots(self):
         from fontTools.agl import toUnicode

@@ -1,5 +1,26 @@
 namespace visceral.cff_tests
 
+test "Adobe glyph sequences in Type1C never confirm a WinAnsi scalar" {
+    let data = visceral.cff_cases.program()
+    // SID 391, same byte length as epsilon. The encoding selects it at B.
+    let name = b"f_f_l.x"
+    for i in 0u64..name.len() { data[34 + i] = name[i] }
+    let limits = visceral.page_text.Limits { allow_glyph_sequences: true, allow_confirmed_winansi: true }
+    for extra in ["", "/Encoding/WinAnsiEncoding", "/Encoding<</Differences[66/f_i]>>"] {
+        let reader = visceral.reader.open(visceral.cff_cases.file(data, extra), .{})?
+        let .Ok(out) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+        assert out.codes == [65, 66, 67] && out.text.records.len() == 3
+        if extra.is_empty() {
+            assert out.text.scalars == [90u32, 102, 102, 108, 67] && out.fonts[0].mapping == .Type1Program
+        } else if extra == "/Encoding/WinAnsiEncoding" {
+            assert out.text.scalars == [67u32] && out.text.records[1].outcome == .MissingMap
+            assert out.fonts[0].mapping is .ConfirmedWinAnsi(mask) && !mask.contains(66)
+        } else {
+            assert out.text.scalars == [90u32, 102, 105, 67] && out.fonts[0].mapping is .Differences(_, _)
+        }
+    }
+}
+
 test "Type1C BookMaster pointer requires a named override" {
     let data = visceral.cff_cases.bookmaster()
     let file = visceral.cff_cases.file(data, "/Encoding<</Differences[2/SM590000]>>", b"BT /F 9 Tf <02> Tj ET", "BookMaster", 6)

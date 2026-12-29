@@ -94,6 +94,12 @@ PDF and extracts a tagged page with both standard symbolic encodings. It
 checks six scalars, two unmapped bytes and both mapping sources. Throughput
 counts the whole PDF once. The document harness stops before text extraction.
 
+[`bench_adobe_glyph_sequences`](features/glyph_sequences.blood) extracts
+[six codes](../docs/specification.md#adobe-glyph-sequences) from an open
+reader with the sequence option enabled. It checks the ordered expansions,
+single-scalar fi, one unmapped override and byte and scalar spans. Throughput
+counts 31 decoded content bytes. The document harness stops before font lookup.
+
 [`bench_type1_dingbats`](features/dingbats.blood) opens the synthetic PDF,
 reads the embedded Type 1 array and checks four named symbols in tagged
 text. It counts the whole file once. Document operations stop before text.

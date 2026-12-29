@@ -68,6 +68,7 @@
 | 9.6.6.2, 9.10.2 [CMEX delimiter components](#cmex-delimiter-components) | [Embedded pieces](../tests/specification/type1_program_tests.blood) and [all 19 names](../tests/specification/adobe_glyph_tests.blood) | [Left upper hook and extension](../tests/verification/page_text_model_tests.blood) | [48 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2 [CMEX math names](#cmex-math-names) | [Embedded slots](../tests/specification/type1_program_tests.blood) and [all 94 names](../tests/specification/adobe_glyph_tests.blood) | [N-ary union and right parenthesis](../tests/verification/page_text_model_tests.blood) | [48 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2 [TeX and Unicode glyph names](#tex-and-unicode-glyph-names) | [Program declarations](../tests/specification/type1_program_tests.blood) and [production names](../tests/specification/differences_tests.blood) | [Visible space, multi-scalar miss and uniFB01](../tests/verification/page_text_model_tests.blood) | [Page refinement](../tests/verification/README.md#page-text-refinement) and [204 TeX assignments](../tests/specification/adobe_glyph_tests.blood) |
+| 9.6.6, 9.10.2 [Adobe glyph sequences](#adobe-glyph-sequences) | [Differences](../tests/specification/differences_tests.blood) and [Type1C](../tests/specification/cff_tests.blood) | [Five sources, sequence option and scalar limits](../tests/verification/page_text_model_tests.blood) | [Both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.10.2 [Adobe glyph names](#adobe-glyph-names) | [Suffixes, exclusions and source spans](../tests/specification/differences_tests.blood) | [One suffixed assignment in the Differences relation](../tests/verification/page_text_model_tests.blood) | [Page refinement](../tests/verification/README.md#page-text-refinement) and [exhaustive table test](../tests/specification/adobe_glyph_tests.blood) |
 | 9.7.3–6, 9.10.2 [Adobe CID maps](page-text.md#adobe-cid-maps) | [GB1, Japan1, Identity and RKSJ boundaries and misses](../tests/specification/adobe_cid_tests.blood) | [Fourteen selections with two policies and three scalar limits](../tests/verification/page_text_model_tests.blood) | [84 tagged reads](../tests/verification/README.md#page-text-refinement) |
 | 7.9.2.2, 9.7.5.2, 14.9.4, D.3 [Tagged page text](page-text.md#tagged-page-text) | [Identity-H, replacement scopes and source records](../tests/specification/tagged_page_text_tests.blood) | [Six marked cases with one or two shows](../tests/verification/page_text_model_tests.blood) | [36 additional selections](../tests/verification/README.md#page-text-refinement) |
@@ -1143,7 +1144,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 99 streams, including ten decoded ToUnicode CMaps. Ninety-six agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 100 streams, including ten decoded ToUnicode CMaps. Ninety-seven agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1322,6 +1323,34 @@ values against pypdf. The existing model covers override precedence and
 unknown names. The additional table is stateless, so a [separate exhaustive
 check](../tests/specification/differences_tests.blood) passes all 81 new names
 through the parser at codes 175–255 and compares against literal Unicode text.
+
+### Adobe glyph sequences
+
+The original, redistributable `adobe-glyph-sequences` example uses
+`BT /F 9 Tf <414243444546> Tj ET`. The string spans [11,25), contains
+bytes 41 42 43 44 45 46 in hex and the stream ends at byte 31. Its
+Type 1 Differences array is `[65/f_f/f#5Fi/f_f_i#2Eliga/fi/f_unknown/f_f_l]`
+over WinAnsi. With the [sequence option](page-text.md#adobe-glyph-sequences)
+the six records produce `ff`, `fi`, `ffi`, U+FB01, an unmapped code and
+`ffl`. The scalar endpoints are 2, 4, 7, 8, 8 and 11. By default only
+U+FB01 maps. A short scalar budget fails at the first expansion that
+does not fit, without returning partial text.
+
+The [reference check](../tests/differential/reference.py) uses pypdf for
+the code bytes and name escapes, then FontTools for the Adobe mapping.
+FontTools yields `f` for `f_unknown` under Adobe's empty-component rule.
+Visceral requires every component to resolve so incomplete mappings stay
+visible. The [generated tests](../tests/fuzz/differences_tests.blood)
+vary the byte, escapes, suffix, API, option and scalar budget.
+
+For a public TeX example, the PDF with SHA-256
+`7e3fd3cc6fcce52c92b13f7ae4384b621b56a2954b261131b6b24a0403f629c9`
+uses font object 149 on page 1. Code 1B hex selects `f_i` with no
+ToUnicode map. Showing that byte alone with the same font dictionary
+produced U+FB01 in PyMuPDF 1.26.7 and U+001B in pypdfium2 5.16.1.
+The option follows Adobe's component rule and FontTools 4.69.1, yielding
+U+0066 U+0069. The text corpus compares the original strings without
+ligature normalization.
 
 ### Adobe glyph names
 

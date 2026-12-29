@@ -302,6 +302,69 @@ priv fn read_descriptor(kind: DescriptorCase, allow: bool, indirect: bool, code:
     }
 }
 
+priv fn read_glyphs(source: GlyphSource, allow: bool, tagged: bool, code: u8, cap: u64) -> Option<PageAnswer> {
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
+    bytes.push(code)
+    bytes.push_bytes(b")Tj ET")
+    let file = match source {
+        .BuiltIn => {
+            let clear = visceral.type1_cases.header("dup 65 /f_i put\ndup 66 /f_f_i put\ndup 67 /f_unknown put\n")
+            visceral.type1_cases.file(clear, bytes)
+        },
+        .Compact => {
+            // Replace the seven-byte custom SID 391 in place. B inherits it.
+            let cff = visceral.cff_cases.program()
+            let name = b"f_f_i.x"
+            for i in 0u64..name.len() { cff[34 + i] = name[i] }
+            visceral.cff_cases.file(cff, "/Encoding<</Differences[65/f_i 67/f_unknown]>>", bytes)
+        },
+        _ => {
+            let face = if source == .Type3 { "Type3" } else { "Type1/BaseFont/Helvetica" }
+            let extra = if source == .Unicode { "/ToUnicode 6 0 R" } else { "" }
+            let font = "/F<</Type/Font/Subtype/$face/Encoding<</Differences[65/f#5Fi/f_f_i/f_unknown]>>$extra>>"
+            let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><0058> endbfchar endcmap"
+            visceral.page_text_cases.build(font, bytes, map)
+        },
+    }
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
+    let limits = visceral.page_text.Limits { scalars: cap, allow_glyph_sequences: allow, allow_tounicode_gaps: true }
+    let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, limits) }
+                 else { try visceral.page_text.extract(reader, 0, limits) }
+    let .Ok(page) = result else { return .None }
+    if !std.bytes.eq(page.decoded.bytes, bytes) { return .None }
+    if page.extraction is .Err(.Extraction(e)) && e.at == 0 && e.reason == .ScalarLimit { return .Some(.Limit) }
+    let .Ok(out) = page.extraction else { return .None }
+    if out.codes != [code] || out.text.records.len() != 1 || out.fonts.len() != 1 ||
+       out.fonts[0].info.type3 != (source == .Type3) || !out.replacements.is_empty() { return .None }
+    let mapping = out.fonts[0].mapping
+    match source {
+        .Unicode => if mapping != .ToUnicode { return .None },
+        .BuiltIn => if mapping != .Type1Program { return .None },
+        .Compact => {
+            let .Differences(.Type1C(inherited), mask) = mapping else { return .None }
+            if inherited.contains(code) != (code == 66) || mask.contains(code) != (code != 66) { return .None }
+        },
+        _ => {
+            let .Differences(base, mask) = mapping else { return .None }
+            if !mask.contains(code) || base != (if source == .Type3 { visceral.page_text.Base.Unresolved } else { .Standard }) {
+                return .None
+            }
+        },
+    }
+    let r = out.text.records[0]
+    let text = out.text.scalars
+    if r.piece.font != 1 || r.piece.page != 0 || r.piece.source != .{ start: 9, end: 12 } ||
+       r.piece.item != .Code(.{ start: 0, end: 1 }) || r.scalars != .{ start: 0, end: text.len() } ||
+       r.gap_source.is_some() { return .None }
+    match r.outcome {
+        .Mapped if text == [102u32, 105] => .Some(.Pair),
+        .Mapped if text == [102u32, 102, 105] => .Some(.Triple),
+        .Mapped if text.len() == 1 => .Some(.Single(text[0])),
+        .Unmapped if text.is_empty() => .Some(.Gap),
+        _ => .None,
+    }
+}
+
 priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let changes = match kind {
         .Type3 | .Type3Unicode => "65/B/a66 2/zero",
@@ -772,6 +835,7 @@ pub struct PageTextReader {
     pub drop_confirmed: bool = false,
     pub lose_custom: bool = false,
     pub skip_dingbat: bool = false,
+    pub shorten_triple: bool = false,
     pub skip_commented: bool = false,
     pub skip_program: bool = false,
     pub fill_mac_hole: bool = false,
@@ -794,6 +858,11 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
     fn apply(mut sut: Self, action: ReadText) fails { verify.Refused } {
         if action is .ProgramGap(compact, tagged, enabled, spare, code) {
             sut.output = read_program_pair(compact, tagged, enabled && !sut.ignore_program_gap, spare, code)
+            return
+        }
+        if action is .Glyphs(source, allow, tagged, code, cap) {
+            sut.output = read_glyphs(source, allow, tagged, code, cap)
+            if sut.shorten_triple && sut.output == .Some(.Triple) { sut.output = .Some(.Pair) }
             return
         }
         if action is .Mask(width, size, tagged) {
@@ -907,6 +976,9 @@ priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> b
     if action is .ProgramGap(_, _, enabled, spare, code) {
         return sut.output == .Some(program_pair(enabled, spare, code, false))
     }
+    if action is .Glyphs(source, allow, _, code, cap) {
+        return sut.output == .Some(glyph_answer(source, allow, code, cap))
+    }
     if action is .Mask(width, size, _) { return sut.output == .Some(mask_answer(width, size, false)) }
     if action is .Cid(kind, allow, cap) { return sut.output == .Some(cid_answer(kind, allow, cap)) }
     if action is .Symbolic(kind, allow, _, code, cap) {
@@ -950,8 +1022,17 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1759
+            assert states == 1 && edges == 1999
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let short = PageTextReader { shorten_triple: true }
+        let shortened = spec.try_refine_out(graph.space, mut short, .{ name: "shorten-triple" },
+                                            { state: Ready => state }, matches_page_text)
+        witness("shorten-triple", shortened)
+        verify.breaks("shorten-triple", shortened, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if shortened is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("shorten-triple")
+            assert steps == [ReadText.Glyphs(.Differences, true, false, 66, 3)] && stutters.len() == 0
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
         let bad = spec.try_refine_out(graph.space, mut mutant, .{ name: "truncate-ligature" },

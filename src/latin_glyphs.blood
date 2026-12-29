@@ -8,7 +8,10 @@ priv struct GlyphPolicy { exact: bool = false, type1: bool = false }
 // validated the entire name. Resolve once at binding, never per show.
 priv fn glyph_scalar(name: [u8], policy: GlyphPolicy = .{}) -> Option<u32> {
     let end = 0u64
-    while end < name.len() && name[end] != '.' { end = end + 1 }
+    while end < name.len() && name[end] != '.' {
+        if name[end] == '_' { return .None }
+        end = end + 1
+    }
     if end == 0 || (policy.exact && end != name.len()) { return .None }
     let g = name[0..end]
     if g.len() == 1 {

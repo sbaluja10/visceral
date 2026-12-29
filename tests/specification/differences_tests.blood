@@ -1,5 +1,76 @@
 namespace visceral.differences_tests
 
+// §9.10.2 and AGL §2. Preserve the difference between f_i and fi.
+test "Adobe glyph sequences preserve one record per code" {
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/f_f/f#5Fi/f_f_i#2Eliga/fi/f_unknown/f_f_l]>>"
+    let content = b"BT /F 9 Tf <414243444546> Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, "null", content), .{})?
+    for tagged in [false, true] {
+        let limits = visceral.page_text.Limits { allow_glyph_sequences: true, scalars: 11 }
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                   else { visceral.page_text.extract(reader, 0, limits)? }
+        assert std.bytes.eq(page.decoded.bytes, content) && page.decoded.sources[0].end == 31
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("ordered Adobe components", out.text.scalars,
+                           [102, 102, 102, 105, 102, 102, 105, 0xfb01, 102, 102, 108])
+        assert out.codes == [65, 66, 67, 68, 69, 70] && out.text.records.len() == 6
+        let .Differences(.WinAnsi, mask) = out.fonts[0].mapping else { assert false; return }
+        let offsets = [0u64, 2, 4, 7, 8, 8, 11]
+        for i in 0u64..6 {
+            let r = out.text.records[i]
+            assert mask.contains(out.codes[i]) && r.piece.source == .{ start: 11, end: 25 }
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 }) && r.gap_source.is_none()
+            assert r.scalars == .{ start: offsets[i], end: offsets[i + 1] }
+            assert r.outcome == (if i == 4 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+        }
+    }
+}
+
+test "Adobe glyph sequences reject incomplete or unsupported components as a unit" {
+    let limits = visceral.page_text.Limits { allow_glyph_sequences: true }
+    for name in ["_f", "f_", "f__i", "f_i_", "f_i_l_t", "f_.alt", "f_unknown", "unknown_i",
+                 "f_notAGL_i", "f_i_notAGL", "f_#FF", "apple_i", "f_controlCR", "dalethatafpatah_i",
+                 "f_uni0069", "f_u1040C", "f_uniontext", "f_parenlefttp", ".f_i"] {
+        let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/$name]>>"
+        let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, "null", b"BT/F 9 Tf(A)Tj ET"), .{})?
+        let .Ok(out) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+        assert out.codes == [65] && out.text.scalars.is_empty() && out.text.records.len() == 1
+        std.test.assert_eq("no partial mapping for $name", out.text.records[0].outcome, .Unmapped)
+    }
+}
+
+test "Adobe glyph sequences keep scalar limits and order through marked text" {
+    let source = "/F 9 Tf /ReversedChars BMC BT(AB)Tj ET EMC /Span<</ActualText(X)>>BDC BT(AB)Tj ET EMC"
+    let fields = "Encoding<</Differences[65/longs_t.liga/f_f_i]>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, "null", source), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_glyph_sequences: true, scalars: 6 })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [102u32, 102, 105, 0x17f, 116, 88] && std.bytes.eq(out.codes, "ABAB")
+    assert out.text.records[0].piece.item == .Code(.{ start: 1, end: 2 })
+    assert out.text.records[0].scalars == .{ start: 0, end: 3 }
+    assert out.text.records[1].scalars == .{ start: 3, end: 5 }
+    assert out.replacements[0].records == .{ start: 2, end: 4 }
+    assert out.text.records[2].outcome == .Covered && out.text.records[3].outcome == .Covered
+    let short = visceral.page_text.extract_tagged(reader, 0, .{ allow_glyph_sequences: true, scalars: 4 })?
+    assert short.extraction is .Err(.Extraction(e)) && e.at == 1 && e.reason == .ScalarLimit
+}
+
+test "Adobe glyph sequences keep ToUnicode hits gaps and outside codes authoritative" {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[65/f_i/f_f_i/f_l]>>/ToUnicode 6 0 R>>"
+    let content = b"BT/F 9 Tf(ABC)Tj ET"
+    let map = "begincmap 1 begincodespacerange <41><42> endcodespacerange 1 beginbfchar <41><00580059> endbfchar endcmap"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, content, map), .{})?
+    let broken = visceral.reader.open(visceral.page_text_cases.build(font, content, b"bad"), .{})?
+    for gaps in [false, true] {
+        let limits = visceral.page_text.Limits { allow_glyph_sequences: true, allow_tounicode_gaps: gaps }
+        let .Ok(out) = visceral.page_text.extract(reader, 0, limits)?.extraction else { assert false; return }
+        assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [88u32, 89]
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .OutsideCodespace
+        for record in out.text.records { assert record.gap_source.is_none() }
+        assert visceral.page_text.extract(broken, 0, limits)?.extraction is .Err(.Font(1, .CMap(_)))
+    }
+}
+
 // §§9.6.6 and 9.10.2. Keep AB in the code pool, emit BA in content order.
 test "Type 1 Differences swap AB without a BaseEncoding" {
     let reader = visceral.reader.open(visceral.page_text_cases.differences(), .{})?

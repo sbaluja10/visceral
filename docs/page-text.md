@@ -184,7 +184,7 @@ An untouched slot needs an explicit supported base. An unknown override
 shadows that base. The [exact glyph assignments](#type-1-differences)
 include Adobe production names and independently documented TeX and CMEX
 names. This local compatibility policy extends beyond the Latin and Symbol
-name sets in §9.10.2. Suffixed names are ineligible on this path.
+name sets in §9.10.2. Suffixed names and [glyph sequences](#adobe-glyph-sequences) are ineligible on this path.
 
 The reader can use [embedded program assignments](#embedded-type-1-programs)
 only when the font has a direct `/Subtype /Type1` and its PDF `Encoding`
@@ -550,6 +550,32 @@ font matrix, a matching width entry and a matching `d1` declaration in
 the named glyph stream. The result is one U+2022 at [0,1). Missing or
 conflicting evidence leaves the slot unmapped. No other name is inferred.
 
+## Adobe glyph sequences
+
+Both page APIs accept `visceral.page_text.Limits.allow_glyph_sequences`.
+With this option enabled, a simple font without ToUnicode can expand a
+code assigned by Type 1 or Type 3 Differences or a validated Type 1 or
+Type1C program. This extends the glyph-name step of §9.10.2 to these
+explicit names. As in [Adobe Glyph List 2.9 §2](https://github.com/adobe-type-tools/agl-specification#2-the-mapping),
+the first decoded period removes the suffix before splitting on underscores.
+For example, `f_f_i.liga` gives U+0066 U+0066 U+0069. The name `ffi` keeps
+its distinct U+FB03 assignment.
+
+Visceral supports two or three components, each an exact, case-sensitive
+[Adobe table](../src/adobe_glyphs.blood) name with one accepted scalar.
+An empty or unknown component, excluded scalar, longer sequence, production
+name or TeX extension within the sequence leaves the whole code unmapped.
+For example, Adobe's empty-string rule would reduce `f_unknown` to `f`.
+Visceral preserves the miss so the text checker cannot count a partial
+mapping as complete. Explicit overrides still shadow the base. A sequence
+cannot confirm a WinAnsi slot or fill a [ToUnicode gap](#tounicode-gaps).
+
+The [binding](../src/differences.blood) stores components inline in the
+256-slot table. One input byte produces one record with its original source
+span. The scalar limit applies to the entire sequence. Reversing a string
+keeps each expansion in order and ActualText still replaces covered codes.
+See the [six-code example](specification.md#adobe-glyph-sequences).
+
 ## Type 1 Differences
 
 Both page entry points apply §9.6.6, Table 114 and §9.10.2 on a selected
@@ -579,9 +605,10 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   `/angbracketright` map to U+27E8 and U+27E9. The Adobe names `/angleleft`
   and `/angleright` keep U+2329 and U+232A.
 - The [table search](../src/adobe_glyphs.blood) admits only one scalar per
-  slot. It excludes C0, DEL, C1, surrogates, private-use values and U+FFFD.
+  component. It excludes C0, DEL, C1, surrogates, private-use values and U+FFFD.
   A multi-scalar entry, an unknown or empty base name (including `.notdef`),
-  or an underscore-separated sequence gives `Unmapped` with no scalar.
+  or an underscore-separated sequence gives `Unmapped` by default.
+  The [sequence option](#adobe-glyph-sequences) enables the last case.
   There is no retry against the base.
 - For additional conventional TeX names, 204 exact single-scalar assignments
   come from the [TeX Live pdfTeX archive](https://mirrors.ctan.org/systems/texlive/tlnet/archive/pdftex.tar.xz),

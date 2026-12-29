@@ -383,6 +383,11 @@
             Use Adobe GB1 and Japan1 maps
             <small>Read Identity-H/V and Japanese 90ms/90pv-RKSJ-H. Use a declared collection only when ToUnicode is absent. Applies to this file.</small>
           </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowGlyphSequences" autocomplete="off" disabled>
+            Expand Adobe glyph sequences
+            <small>Read names such as f_f_i as three letters in simple fonts without ToUnicode. Applies to this file.</small>
+          </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>
             <button class="quiet" id="inspectPage" disabled>Inspect page 1</button>

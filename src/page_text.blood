@@ -22,6 +22,8 @@ pub struct Limits {
     pub allow_pstricks_bullet: bool = false,
     /// Allow predefined Adobe GB1 and Japan1 maps in tagged extraction.
     pub allow_adobe_cid: bool = false,
+    /// Expand underscore-separated Adobe glyph names in simple fonts without ToUnicode.
+    pub allow_glyph_sequences: bool = false,
     pub marked_depth: u64 = 64,
     pub properties: PropertyLimits = .{},
     pub property_nodes: u64 = 256,
@@ -100,6 +102,7 @@ priv struct Maps {
     allow_confirmed_winansi: bool,
     allow_pstricks_bullet: bool,
     allow_tounicode_gaps: bool,
+    allow_glyph_sequences: bool,
     bindings: Vec<Binding> = [],
 }
 
@@ -118,7 +121,7 @@ priv fn recover(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Map
         },
         _ => return .Unmapped,
     }
-    let .Mapped(values) = lookup_encoding(bound, id, code) else { return .Unmapped }
+    let .Mapped(values) = lookup_encoding(bound, id, code, false) else { return .Unmapped }
     .Recovered(move values, source)
 }
 
@@ -127,7 +130,7 @@ priv fn recover(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Map
 priv fn lookup(reader: visceral.reader.Reader, mut maps: Maps, id: u64, code: [u8]) -> visceral.extraction.Mapping {
     if id == 0 || id > maps.bindings.len() { return .MissingMap }
     let index = id - 1
-    if !maps.bindings[index].secondary { return lookup_encoding(maps.bindings[index].encoding, id, code) }
+    if !maps.bindings[index].secondary { return lookup_encoding(maps.bindings[index].encoding, id, code, maps.allow_glyph_sequences) }
     let primary = visceral.extraction.FontMap.lookup(maps.embedded, id, code)
     if !(primary is .Unmapped) || code.len() != 1 { return move primary }
     if maps.bindings[index].pending is .Some(request) {
@@ -137,12 +140,11 @@ priv fn lookup(reader: visceral.reader.Reader, mut maps: Maps, id: u64, code: [u
     recover(maps.bindings[index].encoding, id, code)
 }
 
-priv fn lookup_encoding(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Mapping {
+priv fn lookup_encoding(bound: Fallback, id: u64, code: [u8], sequences: bool) -> visceral.extraction.Mapping {
     match bound {
         .Adobe(map) => cid_lookup(map, code),
         .WinAnsi(font) => visceral.extraction.FontMap.lookup(font, id, code),
-        .Type1Program(changes) => decode_code(changes, code),
-        .Slots(changes) => decode_code(changes, code),
+        .Type1Program(changes) | .Slots(changes) => decode_code(changes, code, sequences),
         .BuiltIn(face) => {
             if code.len() != 1 { return .OutsideCodespace }
             let slot: Option<u32> = match face {
@@ -376,7 +378,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
     if maps.allow_pstricks_bullet && info.type3 && bound is .Slots(d) && d.dot_candidate {
         if confirmed_dot(reader, tree, root, mut maps.embedded) {
             let .Slots(changes) = move bound else { fail .Metadata(at) }
-            changes.values[98] = glyph_scalar(b"bullet")
+            changes.values[98] = .Scalar(0x2022)
             bound = .Slots(move changes)
         }
     }
@@ -527,6 +529,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         allow_tounicode_gaps: limits.allow_tounicode_gaps,
         allow_pstricks_bullet: limits.allow_pstricks_bullet,
         allow_adobe_cid: limits.allow_adobe_cid,
+        allow_glyph_sequences: limits.allow_glyph_sequences,
         allow_missing_descriptor_type: limits.allow_missing_descriptor_type,
         allow_confirmed_winansi: limits.allow_confirmed_winansi } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }

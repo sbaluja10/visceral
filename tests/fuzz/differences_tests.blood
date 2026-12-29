@@ -1,5 +1,37 @@
 namespace visceral.differences_tests
 
+test "Adobe glyph sequences generated names and budgets" (seed: u64, mut t: std.Tape) {
+    let code = t.pick(256)
+    let allow = t.pick(2) == 0
+    let cap = t.pick(4)
+    let choice = t.pick(10)
+    let name = match choice {
+        0 => "f_f", 1 => "f#5Fi", 2 => "f_f_l", 3 => "T_h", 4 => "longs_t",
+        5 => "f__i", 6 => "f_f_i_unknown", 7 => "_i", 8 => "f_i_", _ => "f_apple",
+    }
+    let suffix = match t.pick(3) { 0 => "", 1 => ".liga", _ => "#2Ealt.2_i" }
+    let array = "[$code/$name$suffix]"
+    let value = if t.pick(2) == 0 { array } else { " 6 0 R" }
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences$value>>"
+    let content = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, array, content), .{})?
+    let limits = visceral.page_text.Limits { allow_glyph_sequences: allow, scalars: cap }
+    let page = if t.pick(2) == 0 { visceral.page_text.extract_tagged(reader, 0, limits)? }
+               else { visceral.page_text.extract(reader, 0, limits)? }
+    let expected: Vec<u32> = if !allow { [] } else { match choice {
+        0 => [102, 102], 1 => [102, 105], 2 => [102, 102, 108], 3 => [84, 104], 4 => [0x17f, 116], _ => [],
+    } }
+    if expected.len() > cap {
+        assert page.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit && e.at == 0
+        return
+    }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8()] && out.text.scalars == expected && out.text.records.len() == 1
+    let r = out.text.records[0]
+    assert r.piece.source == .{ start: 9, end: 15 } && r.scalars == .{ start: 0, end: expected.len() }
+    assert r.outcome == (if expected.is_empty() { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+}
+
 // Vary run ordering, overlap, the top of the code space and unknown
 // names independently. Observe both assigned slots through the page API.
 test "Type 1 generated Differences runs" (seed: u64, mut t: std.Tape) {

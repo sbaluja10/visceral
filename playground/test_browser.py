@@ -1775,6 +1775,35 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#inspectPage")
         expect(self.get("#pageTextStatus")).to_contain_text("Unsupported or unverified font encoding")
 
+    def test_adobe_glyph_sequences_keep_source_bytes_and_reset_on_upload(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "adobe-glyph-sequences").encode("ascii")
+        objects = identity_objects(stream, b"")[:5]
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding"
+                      b"/Differences[65/f_f/f#5Fi/f_f_i#2Eliga/fi/f_unknown/f_f_l]>>>>")
+        raw = classic_pdf(objects)
+        self.open_for_inspection(raw)
+        option = self.get("#allowGlyphSequences")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("ﬁ")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fffiffiﬁffl")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Type 1 Differences · Decoded [11, 25) → scalars [0, 8)",
+            "Unmapped · Decoded [11, 25) → scalars [8, 8)",
+            "Type 1 Differences · Decoded [11, 25) → scalars [8, 11)",
+        ])
+        links.nth(2).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("ﬁ")
+
     def test_tounicode_gaps_keep_individual_sources(self):
         self.page.click('[data-view="explore"]')
         cmap = (b"begincmap 1 begincodespacerange <41><43> endcodespacerange "

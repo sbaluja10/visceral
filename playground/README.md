@@ -300,6 +300,12 @@ check](../docs/page-text.md#type1c) for symbolic Type 1 fonts. A confirmed
 code links to its decoded string. Conflicts and holes have **Missing map**
 links and contribute to the omitted-code count.
 
+**Expand Adobe glyph sequences** enables [two or three Adobe names](../docs/page-text.md#adobe-glyph-sequences)
+per code in simple fonts without ToUnicode. In the
+[example](../docs/specification.md#adobe-glyph-sequences), `f_i` emits two letters,
+`fi` still emits U+FB01 and `f_unknown` stays unmapped. Each link selects
+the original string bytes. Uploading a PDF clears the option.
+
 **Use explicit encoding for ToUnicode gaps** enables the
 [per-code option](../docs/page-text.md#tounicode-gaps). Inspect the page
 again to see links for WinAnsi, MacRoman, Type 1 Differences or an embedded
