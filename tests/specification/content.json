@@ -6,6 +6,15 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424243"}]], ["ET", []]]
   },
   {
+    "id": "standard-symbolic-type1",
+    "clause": "9.6.6.1",
+    "stream": "BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/S", 9]], ["Tj", [{"bytes": "4161b780"}]],
+      ["Tf", ["/Z", 9]], ["Tj", [{"bytes": "4133d580"}]], ["ET", []]
+    ]
+  },
+  {
     "id": "simple-map-gap",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <41424344> Tj ET",

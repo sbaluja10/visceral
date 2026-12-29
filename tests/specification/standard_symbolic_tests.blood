@@ -1,0 +1,85 @@
+namespace visceral.page_text_tests
+
+// §§9.6.2.2, 9.6.6.1–2 and Annex D.5–6. Octal 101 differs by face.
+// Neither table assigns octal 200. Keep each miss and its empty span.
+test "standard symbolic Type 1 selects the two built-in encodings" {
+    let source = b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"
+    let fonts = "/S<</Type/Font/Subtype/Type1/BaseFont/Symbol>>/Z<</Type/Font/Subtype/Type1/BaseFont/ZapfDingbats>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, source, b""), .{})?
+    for tagged in [false, true] {
+        let limits = visceral.page_text.Limits { allow_standard_symbolic: true, scalars: 6 }
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                   else { visceral.page_text.extract(reader, 0, limits)? }
+        assert page.decoded.bytes == source && page.decoded.sources[0].end == 49
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [65, 97, 183, 128, 65, 51, 213, 128] && out.text.records.len() == 8
+        std.test.assert_eq("Symbol and ZapfDingbats scalars ${out.text.scalars}", out.text.scalars,
+                           [0x391u32, 0x3b1, 0x2022, 0x2721, 0x2713, 0x2192])
+        assert out.fonts[0].mapping == .Symbol && out.fonts[1].mapping == .ZapfDingbats
+        let offsets = [0u64, 1, 2, 3, 3, 4, 5, 6, 6]
+        for i in 0u64..8 {
+            let record = out.text.records[i]
+            let start = if i < 4 { 11u64 } else { 33 }
+            assert record.piece.source == .{ start, end: start + 10 } && record.piece.font == i / 4 + 1
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 }) && record.gap_source.is_none()
+            assert record.scalars == .{ start: offsets[i], end: offsets[i + 1] }
+            assert record.outcome == (if i % 4 == 3 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+        }
+    }
+}
+
+priv fn symbolic_page(fields: str, target: str = "null", allow: bool = true)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let resources = "<</Font<</F<</Type/Font/Subtype/$fields>>>>>>"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", b"BT/F 9 Tf(A)Tj ET", b"", "",
+                                           resources, .Some(target.clone()))
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_standard_symbolic: allow })?
+    move page.extraction
+}
+
+test "standard symbolic Type 1 requires an exact face and an absent descriptor" {
+    for face in ["Symbol", "ZapfDingbats"] {
+        let base = "Type1/BaseFont/$face"
+        let strict = symbolic_page(base, "null", false)?
+        assert strict is .Ok(out) && out.fonts[0].mapping == .Missing && out.text.records[0].outcome == .MissingMap
+        for fields in ["Type1/BaseFont/ABCDEF+$face", "Type1/BaseFont/${face}X", "TrueType/BaseFont/$face",
+                       "MMType1/BaseFont/$face", "Type1/BaseFont($face)", "$base/FontDescriptor<<>>",
+                       "$base/FontDescriptor<</Type/FontDescriptor/FontName/$face/Flags 4/FontFile 6 0 R>>",
+                       "$base/FontDescriptor 6 1 R", "$base/FontDescriptor 8 0 R", "$base/FontDescriptor 6 0 R"] {
+            let .Ok(out) = symbolic_page(fields, "6 0 R")? else { assert false; return }
+            assert out.fonts[0].mapping == .Missing && out.codes == [65] && out.text.scalars.is_empty()
+            assert out.text.records[0].outcome == .MissingMap
+        }
+        assert symbolic_page("$base/Encoding/WinAnsiEncoding")? is .Err(.Encoding(1, .Symbolic))
+        assert symbolic_page("$base/Encoding 6 0 R", "42")? is .Err(.Metadata(1))
+        for fields in ["$base/Encoding null/FontDescriptor 6 0 R", "$base/Encoding 6 0 R/FontDescriptor null"] {
+            let .Ok(out) = symbolic_page(fields)? else { assert false; return }
+            if face == "Symbol" { assert out.text.scalars == [0x391] && out.fonts[0].mapping == .Symbol }
+            else { assert out.text.scalars == [0x2721] && out.fonts[0].mapping == .ZapfDingbats }
+        }
+    }
+    for name in ["Helvetica", "Dingbats", "SymbolMT", "symbol", "ZapfDingBats", "ZapfDingbats-Regular"] {
+        assert symbolic_page("Type1/BaseFont/$name")? is .Ok(out) && out.fonts[0].mapping == .Missing
+    }
+    assert symbolic_page("Type1/BaseFont 6 0 R", "/Sym#62ol")? is .Ok(out) && out.fonts[0].mapping == .Symbol
+    assert symbolic_page("Type1/BaseFont 6 0 R", "/ZapfDing#62ats")? is .Ok(out) && out.fonts[0].mapping == .ZapfDingbats
+}
+
+test "standard symbolic Type 1 preserves explicit maps and embedded programs" {
+    let limits = visceral.page_text.Limits { allow_standard_symbolic: true, allow_tounicode_gaps: true }
+    let cmap = "begincmap 1 begincodespacerange <41><42> endcodespacerange 1 beginbfchar <41><0058> endbfchar endcmap"
+    for face in ["Symbol", "ZapfDingbats"] {
+        let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$face/ToUnicode 6 0 R>>"
+        let reader = visceral.reader.open(visceral.page_text_cases.build(font, b"BT/F 9 Tf(ABC)Tj ET", cmap), .{})?
+        let page = visceral.page_text.extract(reader, 0, limits)?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [88] && out.codes == [65, 66, 67]
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .OutsideCodespace
+        let clear = visceral.type1_cases.header("dup 65 /Z put\n").replace("Sample", face)
+        let target = "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream"
+        let fields = "Type1/BaseFont/$face/FontDescriptor<</Type/FontDescriptor/FontName/$face/Flags 4/FontFile 6 0 R>>"
+        let .Ok(program) = symbolic_page(fields, target)? else { assert false; return }
+        assert program.fonts[0].mapping == .Type1Program && program.text.scalars == [90]
+    }
+}

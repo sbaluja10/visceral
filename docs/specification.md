@@ -51,6 +51,7 @@
 | 9.6.6.2, 9.9, 9.10.2–3 [Embedded program gaps](#embedded-program-gaps) | [Type 1 and Type1C slots, source links and byte charges](../tests/specification/program_gap_tests.blood) | [Two fonts sharing a budget](../tests/verification/page_text_model_tests.blood) | [48 calls and two deliberate faults](../tests/verification/README.md#page-text-refinement) |
 | 9.10.2–3 [Simple-font ToUnicode gaps](#simple-font-tounicode-gaps) | [Declared sequences, explicit overrides, bounds and source links](../tests/specification/page_text_tests.blood) | [Priority and codespace invariants](../tests/verification/page_text_model_tests.blood) | [18 extra selections and a disabled-option fault](../tests/verification/README.md#page-text-refinement) |
 | 7.3.9, 7.8.3, 9.3–4, 9.6, 9.8, 9.10 [Page text](page-text.md) | [Inherited fonts, mixed encodings and budgets](../tests/specification/page_text_tests.blood) | [Nine resource environments](../tests/verification/page_text_model_tests.blood) | [81 full selections](../tests/verification/README.md#page-text-refinement) |
+| 9.6.2.2, 9.6.6, D.5–6 [Standard symbolic Type 1](#standard-symbolic-type-1-fonts) | [Face selection](../tests/specification/standard_symbolic_tests.blood) and [all 512 slots](../tests/specification/standard_symbolic_table_tests.blood) | [Five resource cases](../tests/verification/page_text_model_tests.blood) | [120 additional calls](../tests/verification/README.md#page-text-refinement) |
 | 9.6.2.2, 9.6.6.2, D.2 [Standard Latin Type 1](page-text.md#standard-latin-type-1-fonts) | [Exact names, null descriptors, quotes and exclusions](../tests/specification/standard_type1_tests.blood) | [Strict and enabled cases](../tests/verification/page_text_model_tests.blood) | [80 calls through both readers](../tests/verification/README.md#page-text-refinement) |
 | 7.3.5, 7.3.10, 9.6.4, 9.8.1 [Indirect font names](page-text.md#indirect-font-names) | [Shared names, alias limits and program selection](../tests/specification/font_names_tests.blood) | [Nine name cases](../tests/verification/page_text_model_tests.blood) | [18 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.8.1–2 [Missing descriptor Type](page-text.md#missing-descriptor-type) | [Opt-in, explicit assignments and invalid fields](../tests/specification/page_text_tests.blood) | [Six descriptor cases in both modes](../tests/verification/page_text_model_tests.blood) | [96 direct and indirect selections](../tests/verification/README.md#page-text-refinement) |
@@ -1142,7 +1143,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 98 streams, including ten decoded ToUnicode CMaps. Ninety-five agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 99 streams, including ten decoded ToUnicode CMaps. Ninety-six agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1179,6 +1180,26 @@ The `numeric-objects` stream is a hand-written synthetic drawing fragment using 
 The [ISO table check](../tests/specification/iso_tables.py) reads the published decimal and hexadecimal columns and delimiter glyphs. The reference job compares these columns to the reviewed table values. The Blood job compares the exact data used by both native and VM tests to the same values. Run both with `make iso-tables PYTHON=.venv/bin/python`. The standard stays outside Git and CI artifacts.
 
 The [Flate check](../tests/fuzz/exhaustive.py) runs the bounded stream reader and compares 52 positions × 256 replacement values × 65 output budgets against Python zlib. This includes replacements equal to the original byte. For valid streams it checks all output bytes and the exact budget error. For damaged streams a decoder may reach the limit before finding the damage. Such an input must still be rejected. This finite check complements the randomized VM test.
+
+### Standard symbolic Type 1 fonts
+
+The original, redistributable `standard-symbolic-type1` fragment is
+`BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET`. The first string
+at [11, 21) supplies bytes 41 61 B7 80 in hex to Symbol. The second at
+[33, 43) supplies 41 33 D5 80 to ZapfDingbats. EOF is 49. With the
+[option](page-text.md#standard-symbolic-type-1-fonts) enabled the result
+is U+0391 U+03B1 U+2022 U+2721 U+2713 U+2192. Both 80 records remain
+`Unmapped` with empty scalar spans. The default remains `MissingMap`.
+
+The [reference](../tests/differential/reference.py) checks the instructions
+and six values using pypdf 6.21.4 and FontTools 4.69.1. The pypdf codecs
+supply U+0080 and U+F8D7 for the two misses. Neither D.5 nor D.6 assigns
+octal 200. Both tables give `space` at octal 040, so the reader emits
+U+0020 there. For Symbol hex 6D and A4 it follows the Adobe names `mu`
+and `fraction`. The pypdf Symbol codec gives U+00A0, U+03BC and U+2215
+for these three positions. The [table check](../tests/specification/symbolic.py)
+compares each face's entire 256-code vector from the published octal
+slots and glyph names with the results of both native page readers.
 
 ### Type 1 built-in encoding
 

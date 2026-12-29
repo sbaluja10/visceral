@@ -99,6 +99,7 @@ cross-reference offsets and tagged extraction on every page. Tagged candidates
 also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
+[built-in Symbol and ZapfDingbats encodings](../../docs/page-text.md#standard-symbolic-type-1-fonts),
 [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
 [two legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
 [wrapper capacities through 256](../../docs/specification.md#cmap-wrapper-capacity),

@@ -1,0 +1,43 @@
+namespace visceral.symbolic_tests
+
+test "generated Symbol and ZapfDingbats slots and holes" (seed: u64, mut t: std.Tape) {
+    let zapf = t.pick(2) == 0
+    let face = if zapf { "ZapfDingbats" } else { "Symbol" }
+    let enabled = t.pick(2) == 0
+    let subset = t.pick(4) == 0
+    let name = if subset { "ABCDEF+$face" } else { face }
+    let input = [0u8, 31, 32, 33, 65, 96, 126, 127, 128, 160, 161, 183, 230, 240, 254, 255]
+    let symbol = [0u32, 0, 32, 33, 0x391, 0, 0x223c, 0, 0, 0x20ac, 0x3d2, 0x2022, 0x239b, 0, 0x23ad, 0]
+    let dingbat = [0u32, 0, 32, 0x2701, 0x2721, 0x2740, 0x275e, 0, 0, 0, 0x2761, 0x2777, 0x27a6, 0, 0x27be, 0]
+    let codes: Vec<u8> = []
+    let expected: Vec<u32> = []
+    let ends: Vec<u64> = [0]
+    let source = "BT/F 9 Tf("
+    for _ in 0u64..1 + t.pick(8) {
+        let i = t.pick(input.len())
+        let byte = input[i]
+        source.push("\\${byte / 64}${(byte / 8) % 8}${byte % 8}")
+        codes.push(byte)
+        let value = if zapf { dingbat[i] } else { symbol[i] }
+        if enabled && !subset && value != 0 { expected.push(value) }
+        ends.push(expected.len())
+    }
+    source.push(")Tj ET")
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$name>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let limits = visceral.page_text.Limits {
+        allow_standard_type1: t.pick(2) == 0, allow_standard_symbolic: enabled, scalars: expected.len(),
+    }
+    let page = if t.pick(2) == 0 { visceral.page_text.extract(reader, 0, limits)? }
+               else { visceral.page_text.extract_tagged(reader, 0, limits)? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == codes && out.text.scalars == expected && out.text.records.len() == codes.len()
+    for i in 0u64..codes.len() {
+        let r = out.text.records[i]
+        assert r.piece.source == .{ start: 9, end: 11 + 4 * codes.len() }
+        assert r.scalars == .{ start: ends[i], end: ends[i + 1] }
+        if !enabled || subset { assert r.outcome == .MissingMap }
+        else if ends[i] == ends[i + 1] { assert r.outcome == .Unmapped }
+        else { assert r.outcome == .Mapped }
+    }
+}

@@ -147,8 +147,9 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    requires one full two-byte declaration and one-byte sources or one of two supported zero-padding patterns.
    The separate [gap option](#tounicode-gaps) applies only to an in-range miss.
 2. Without a map or an encoding, the reader checks for an
-   [embedded Type 1 program](#embedded-type-1-programs). If that fails and the
-   [standard font option](#standard-latin-type-1-fonts) does not apply, the code yields `MissingMap`. The simple
+   [embedded Type 1 program](#embedded-type-1-programs). Without a program or an applicable
+   [Latin](#standard-latin-type-1-fonts) or [symbolic](#standard-symbolic-type-1-fonts)
+   standard font option, the code yields `MissingMap`. The simple
    [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
    with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
    A nonsymbolic Type 1 font also supports [MacRoman](#type-1-macroman).
@@ -160,7 +161,7 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    and direct integer `Flags` in the unsigned 32-bit range. A Latin base
    requires Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
    only exact Latin standard Type 1 names qualify (§9.6.2.2). Symbol and
-   ZapfDingbats never qualify. By default a standard font name alone supplies no encoding.
+   ZapfDingbats never qualify for a Latin base. By default a standard font name alone supplies no encoding.
 
 The encoding and descriptor may be indirect. A direct null or a reference
 resolving to a null object counts as absent (§7.3.9). When an explicit
@@ -222,6 +223,38 @@ an explicit encoding and embedded program evidence retain priority.
 The reader reports `Mapping.Standard`. Bytes 27, 60 and AE in hexadecimal
 map to U+2019, U+2018 and U+FB01. An undefined slot such as 80 remains
 `Unmapped` with its source range and fails whole-document coverage.
+
+## Standard symbolic Type 1 fonts
+
+Set `visceral.page_text.Limits.allow_standard_symbolic` to `true` to enable
+the two symbolic faces of §9.6.2.2 separately from `allow_standard_type1`.
+Both readers require a direct `/Type1` subtype and an exact decoded
+`/BaseFont` name, either `/Symbol` or `/ZapfDingbats`. A subset or alias
+does not qualify. As for Latin faces, `FontDescriptor` and `Encoding` must
+be absent or null, including resolved nulls. Unresolved references cannot
+establish absence. A declared ToUnicode map retains priority, including
+its gaps and codespace failures. Explicit encodings, Differences and
+embedded programs retain their existing rules.
+
+ISO 32000-1 Table 111 and §§9.6.6.1–2 identify the built-in encoding.
+The Unicode conversion is a local extension of §9.10.2's name lookup
+to these exact standard faces. Each input byte retains its record and
+source span. A missing slot produces `Unmapped`, contributes no scalar
+and prevents whole-document completion. A mapped slot costs one scalar.
+
+- `Mapping.Symbol` uses [D.5](../src/symbol.blood) and the Adobe Glyph
+  List. Of 189 names, 160 map directly and 19 have documented
+  [delimiter component values](specification.md#cmex-delimiter-components).
+  Ten remaining private-use names stay unmapped at hex 60, BD–BE,
+  D2–D4, E2–E4 and F4. For example `mu` maps to U+00B5 and `fraction`
+  to U+2044.
+- `Mapping.ZapfDingbats` uses all 188 [D.6 slots](../src/dingbats.blood)
+  including space, with FontTools' ZapfDingbats name mapping. The separate
+  [embedded program](#dingbats) path still requires each name to match
+  its assigned position.
+
+See the [two-font example](specification.md#standard-symbolic-type-1-fonts)
+and the [check against the published tables](../tests/specification/symbolic.py).
 
 ## Indirect font names
 
@@ -569,7 +602,7 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   Size and style have no general stripping rule. For example, `uniontext`
   and `uniondisplay` select U+22C3 while `union` keeps U+222A.
   The wide hat and tilde select U+02C6 and U+007E.
-- For Type 1 Differences and explicit Type 1 program assignments only,
+- For Type 1 Differences, explicit Type 1 program assignments and the opt-in Symbol table,
   19 [delimiter component names](specification.md#cmex-delimiter-components)
   select U+239B–U+23AD. The CMEX10 metrics above give the names at hex
   30–3E and 40–43. The same slots in `tex/latex/mmap/omx.cmap`

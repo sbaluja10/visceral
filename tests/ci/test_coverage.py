@@ -120,6 +120,12 @@ class Coverage(unittest.TestCase):
             self.assertIn("profile changed", publish.report_md(standard, new))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, allow_standard_type1=1))
+            symbolic = dict(new, allow_standard_symbolic=True)
+            self.assertIn("bare Symbol and ZapfDingbats", publish.report_md(symbolic))
+            self.assertIn("profile changed", publish.report_md(symbolic, standard))
+            self.assertNotIn("ZapfDingbats", publish.report_md(standard))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, allow_standard_symbolic=1))
             gaps = dict(new, allow_tounicode_gaps=True)
             self.assertIn("explicit encoding for ToUnicode gaps", publish.report_md(gaps))
             self.assertIn("profile changed", publish.report_md(gaps, new))

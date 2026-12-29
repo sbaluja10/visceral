@@ -76,6 +76,7 @@ def classifiers():
 
 if __name__ == "__main__":
     import macroman
+    import symbolic
     import winansi
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -85,6 +86,7 @@ if __name__ == "__main__":
         pdf = standard()
         winansi.published(pdf)
         macroman.published(pdf)
+        symbolic.published(pdf)
         actual = published_tables(pdf)
         if actual != TABLES:
             raise ValueError(f"Published ISO tables differ from reviewed data. Extracted {actual}")
@@ -93,3 +95,4 @@ if __name__ == "__main__":
         classifiers()
         winansi.check_blood(blood)
         macroman.check_blood(blood)
+        symbolic.check_blood(blood)

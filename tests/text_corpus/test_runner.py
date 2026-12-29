@@ -94,10 +94,11 @@ class TextGate(unittest.TestCase):
             (source / "src/instructions.blood").touch()
             (source / "src/page_text.blood").touch()
             fonts = source / "src/page_fonts.blood"
-            for wide, empty, holes, legacy, path, capacity, counted, descriptor, standard, confirmed, gaps, dot, cid in product((False, True), repeat=13):
+            for wide, empty, holes, legacy, path, capacity, counted, descriptor, standard, symbolic, confirmed, gaps, dot, cid in product((False, True), repeat=14):
                 (source / "src/page_text.blood").write_text(
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard
+                    + "pub allow_standard_symbolic: bool = false," * symbolic
                     + "pub allow_confirmed_winansi: bool = false," * confirmed
                     + "pub allow_tounicode_gaps: bool = false," * gaps
                     + "pub allow_pstricks_bullet: bool = false," * dot
@@ -112,7 +113,7 @@ class TextGate(unittest.TestCase):
                 options = base_options(source, True)
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
-                    legacy_info=False, font_path=False, large_dict=False, counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False,
+                    legacy_info=False, font_path=False, large_dict=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
                     tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
@@ -123,6 +124,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual("allow_empty_cmap_blocks: true" in code, empty)
                 self.assertEqual("decode: .{ flate_eol: .CountedEol }" in code, counted)
                 self.assertEqual("allow_standard_type1: true" in code, standard)
+                self.assertEqual("allow_standard_symbolic: true" in code, symbolic)
                 self.assertEqual("allow_missing_descriptor_type: true" in code, descriptor)
                 self.assertEqual("allow_adobe_cid: true" in code, cid)
                 self.assertEqual("allow_confirmed_winansi: true" in code, confirmed)
@@ -138,6 +140,7 @@ class TextGate(unittest.TestCase):
                                        ("large CMap wrapper", capacity),
                                        ("counted Flate LF/CRLF/CR", counted), ("omitted descriptor Type", descriptor),
                                        ("standard Latin Type 1", standard),
+                                       ("standard Symbol and ZapfDingbats", symbolic),
                                        ("Type1C-confirmed WinAnsi", confirmed),
                                        ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot),
                                        ("Adobe CID maps", cid)):

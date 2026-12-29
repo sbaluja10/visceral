@@ -185,6 +185,19 @@ priv fn read_program_pair(compact: bool, tagged: bool, enabled: bool, spare: boo
     .Some(.ProgramPair(first, second))
 }
 
+priv fn read_symbolic(kind: SymbolicCase, allow: bool, tagged: bool, code: u8, cap: u64) -> Option<PageAnswer> {
+    let name = match kind {
+        .Symbol => "Symbol", .Zapf => "ZapfDingbats", .Subset => "ABCDEF+Symbol",
+        .Descriptor => "ZapfDingbats/FontDescriptor<</Type/FontDescriptor/FontName/ZapfDingbats/Flags 4>>",
+        .Override => "Symbol/Encoding<</Differences[65/Z]>>",
+    }
+    let source = std.bytes.of_str("BT/F 9 Tf(")
+    source.push(code)
+    source.push_bytes(b")Tj ET")
+    let file = visceral.page_text_cases.build("/F<</Type/Font/Subtype/Type1/BaseFont/$name>>", source, b"")
+    read_single_code(move file, source, code, tagged, cap, .Symbolic(kind, allow))
+}
+
 priv fn read_standard(kind: StandardCase, allow: bool, tagged: bool, code: u8, cap: u64) -> Option<PageAnswer> {
     let name = match kind {
         .IndirectNull | .Descriptor => "Helvetica",
@@ -300,15 +313,14 @@ priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<P
         .Program => "/FontDescriptor<</Type/FontDescriptor/FontName/Courier/Flags 32/FontFile 6 0 R>>",
         _ => "",
     }
-    let type3 = kind == .Type3 || kind == .Type3Unicode
-    let face = if type3 { "Type3" } else { "Type1/BaseFont/Courier" }
+    let face = if kind == .Type3 || kind == .Type3Unicode { "Type3" } else { "Type1/BaseFont/Courier" }
     let fonts = "/F<</Type/Font/Subtype/$face/Encoding<<$base/Differences[$changes]>>$extra>>"
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
     bytes.push(code)
     bytes.push_bytes(b")Tj ET")
     let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><0058> endbfchar endcmap"
     let file = visceral.page_text_cases.build(fonts, bytes, map)
-    read_single_code(move file, bytes, code, tagged, cap, .None, type3, kind == .Type3Unicode)
+    read_single_code(move file, bytes, code, tagged, cap, .Changes(kind))
 }
 
 priv fn read_dot(kind: DotCase, allow: bool, tagged: bool, cap: u64) -> Option<PageAnswer> {
@@ -326,7 +338,7 @@ priv fn read_dot(kind: DotCase, allow: bool, tagged: bool, cap: u64) -> Option<P
         .NoProc => visceral.page_text_cases.pstricks(bytes, .{ proc: "" }),
         .Conflict => visceral.page_text_cases.pstricks(bytes, .{ width: "1000" }),
     }
-    read_single_code(move file, bytes, 98, tagged, cap, .None, true, unicode, .None, .Some(allow))
+    read_single_code(move file, bytes, 98, tagged, cap, .Dot(allow, unicode))
 }
 
 priv fn read_compact(kind: Compact, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
@@ -340,7 +352,7 @@ priv fn read_compact(kind: Compact, code: u8, tagged: bool, cap: u64) -> Option<
         if kind == .BadCmex { program[65] = '9' }
         if kind == .BadSymbols { program[67] = '9' }
         let file = visceral.cff_cases.file(program, "", bytes, base, 6)
-        return read_single_code(move file, bytes, code, tagged, cap, .None, false, false, .Some(kind))
+        return read_single_code(move file, bytes, code, tagged, cap, .Compact(kind))
     }
     if kind == .BookMaster || kind == .Foreign {
         let program = visceral.cff_cases.bookmaster()
@@ -348,7 +360,7 @@ priv fn read_compact(kind: Compact, code: u8, tagged: bool, cap: u64) -> Option<
         if kind == .Foreign { program[9] = 'L'; program[51] = 'L' }
         let extra = "/Encoding<</Differences[65/SM590000/SM590000.alt/SM590001]>>"
         let file = visceral.cff_cases.file(program, extra, bytes, base)
-        return read_single_code(move file, bytes, code, tagged, cap, .None, false, false, .Some(kind))
+        return read_single_code(move file, bytes, code, tagged, cap, .Compact(kind))
     }
     let extra = match kind {
         .Overrides => "/Encoding<</Differences[66/unknown]>>",
@@ -362,7 +374,7 @@ priv fn read_compact(kind: Compact, code: u8, tagged: bool, cap: u64) -> Option<
         _ => visceral.cff_cases.program(b"\x00\x03ABC"),
     }
     let file = visceral.cff_cases.file(program, extra, bytes)
-    read_single_code(move file, bytes, code, tagged, cap, .None, false, false, .Some(kind))
+    read_single_code(move file, bytes, code, tagged, cap, .Compact(kind))
 }
 
 priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
@@ -384,24 +396,27 @@ priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<
         .Program => visceral.type1_cases.file(visceral.type1_cases.header("dup $code /Z put\n"), bytes, enc, 4, 32),
         _ => visceral.page_text_cases.build(fonts, bytes, map),
     }
-    read_single_code(move file, bytes, code, tagged, cap, .Some(kind))
+    read_single_code(move file, bytes, code, tagged, cap, .Roman(kind))
 }
 
+@derive(Copy)
+priv enum SingleCase { Dot(bool, bool), Changes(Change), Compact(Compact), Roman(RomanCase), Symbolic(SymbolicCase, bool) }
+
 priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool, cap: u64,
-                         roman: Option<RomanCase>, type3: bool = false, unicode: bool = false,
-                         compact: Option<Compact> = .None, dot: Option<bool> = .None) -> Option<PageAnswer> {
+                         sample: SingleCase) -> Option<PageAnswer> {
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
-    let limits = visceral.page_text.Limits { scalars: cap, allow_confirmed_winansi: compact == .Some(.ExplicitWin),
-                                             allow_pstricks_bullet: dot == .Some(true) }
+    let limits = visceral.page_text.Limits { scalars: cap, allow_confirmed_winansi: sample is .Compact(.ExplicitWin),
+                                            allow_pstricks_bullet: sample is .Dot(true, _),
+                                            allow_standard_symbolic: sample is .Symbolic(_, true) }
     let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, limits) }
                  else { try visceral.page_text.extract(reader, 0, limits) }
     let .Ok(page) = result else { return .None }
     if !std.bytes.eq(page.decoded.bytes, bytes) { return .None }
     if page.extraction is .Err(e) {
         return match e {
-            .Encoding(1, .Symbolic) if compact == .Some(.StrictWin) => .Some(.Rejected),
-            .Encoding(1, .Differences) if roman.is_none() && compact.is_none() => .Some(.Rejected),
-            .Encoding(1, .Symbolic) if roman == .Some(.Symbolic) => .Some(.Rejected),
+            .Encoding(1, .Symbolic) if sample is .Compact(.StrictWin) => .Some(.Rejected),
+            .Encoding(1, .Differences) if sample is .Changes(_) => .Some(.Rejected),
+            .Encoding(1, .Symbolic) if sample is .Roman(.Symbolic) => .Some(.Rejected),
             .Extraction(err) if err.at == 0 && err.reason == .ScalarLimit => .Some(.Limit),
             _ => .None,
         }
@@ -409,25 +424,39 @@ priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool
     let .Ok(out) = page.extraction else { return .None }
     if out.codes != [code] || out.text.records.len() != 1 || out.fonts.len() != 1 ||
        out.fonts[0].info.composite || !out.replacements.is_empty() { return .None }
-    if type3 {
+    if sample is .Changes(.Type3) | .Changes(.Type3Unicode) | .Dot(_, _) {
         if !out.fonts[0].info.type3 { return .None }
-        if unicode {
+        if sample is .Changes(.Type3Unicode) | .Dot(_, true) {
             if out.fonts[0].mapping != .ToUnicode { return .None }
         } else {
             let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { return .None }
-            if dot.is_some() {
+            if sample is .Dot(_, _) {
                 if !mask.contains(98) || mask.contains(99) { return .None }
             } else if !mask.contains(65) || !mask.contains(66) || !mask.contains(2) || mask.contains(39) { return .None }
         }
     }
-    if compact is .Some(.Cmex) | .Some(.BadCmex) | .Some(.Symbols) | .Some(.BadSymbols) {
+    if sample is .Compact(.Cmex) | .Compact(.BadCmex) | .Compact(.Symbols) | .Compact(.BadSymbols) {
         if out.fonts[0].mapping != .Type1Program { return .None }
     }
-    if compact == .Some(.ExplicitWin) {
+    if sample is .Compact(.ExplicitWin) {
         let .ConfirmedWinAnsi(mask) = out.fonts[0].mapping else { return .None }
         if mask.contains(code) != (out.text.records[0].outcome == .Mapped) { return .None }
     }
-    if roman is .Some(kind) {
+    if sample is .Symbolic(kind, allow_symbolic) {
+        if out.text.records[0].gap_source.is_some() { return .None }
+        if kind == .Override {
+            let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { return .None }
+            if !mask.contains(65) || mask.contains(128) || mask.contains(160) { return .None }
+        } else {
+            let expected: visceral.page_text.Mapping = match kind {
+                .Symbol if allow_symbolic => .Symbol,
+                .Zapf if allow_symbolic => .ZapfDingbats,
+                _ => .Missing,
+            }
+            if out.fonts[0].mapping != expected { return .None }
+        }
+    }
+    if sample is .Roman(kind) {
         let expected: visceral.page_text.Mapping = if kind == .Unicode { .ToUnicode } else { .MacRoman }
         if out.fonts[0].mapping != expected { return .None }
     }
@@ -732,6 +761,7 @@ pub struct PageTextReader {
     pub discard: bool = false,
     pub ignore_order: bool = false,
     pub ignore_cid: bool = false,
+    pub ignore_symbolic: bool = false,
     pub ignore_standard: bool = false,
     pub reject_indirect_name: bool = false,
     pub ignore_descriptor_option: bool = false,
@@ -773,6 +803,10 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Cid(kind, allow, cap) {
             sut.output = read_cid(kind, allow && !sut.ignore_cid, cap)
+            return
+        }
+        if action is .Symbolic(kind, allow, tagged, code, cap) {
+            sut.output = read_symbolic(kind, allow && !sut.ignore_symbolic, tagged, code, cap)
             return
         }
         if action is .Standard(kind, allow, tagged, code, cap) {
@@ -875,6 +909,9 @@ priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> b
     }
     if action is .Mask(width, size, _) { return sut.output == .Some(mask_answer(width, size, false)) }
     if action is .Cid(kind, allow, cap) { return sut.output == .Some(cid_answer(kind, allow, cap)) }
+    if action is .Symbolic(kind, allow, _, code, cap) {
+        return sut.output == .Some(symbolic_answer(kind, allow, code, cap))
+    }
     if action is .Standard(kind, allow, _, code, cap) {
         return sut.output == .Some(standard_answer(kind, allow, code, cap))
     }
@@ -913,7 +950,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1639
+            assert states == 1 && edges == 1759
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -1068,6 +1105,15 @@ test "refinement page text" {
         if skipped_cid is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("ignore-cid")
             assert steps == [ReadText.Cid(.GB, true, 0)] && stutters.len() == 0
+        } else { assert false }
+        let no_symbolic = PageTextReader { ignore_symbolic: true }
+        let missing_face = spec.try_refine_out(graph.space, mut no_symbolic, .{ name: "ignore-symbolic" },
+                                               { state: Ready => state }, matches_page_text)
+        witness("ignore-symbolic", missing_face)
+        verify.breaks("ignore-symbolic", missing_face, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if missing_face is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-symbolic")
+            assert steps == [ReadText.Symbolic(.Symbol, true, false, 65, 0)] && stutters.len() == 0
         } else { assert false }
         let no_standard = PageTextReader { ignore_standard: true }
         let skipped_standard = spec.try_refine_out(graph.space, mut no_standard, .{ name: "ignore-standard" },

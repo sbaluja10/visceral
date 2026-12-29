@@ -362,7 +362,17 @@ priv fn confirmed_dot(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
 
 // §§7.3.9–10 and 9.6.2.2. Only an absent or resolved null descriptor
 // permits a standard default. Failure to read a program is insufficient.
-priv struct ProgramEvidence { program: Option<Program> = .None, standard: bool = false }
+@derive(Copy, Eq)
+priv enum StandardFace { Latin, Symbol, ZapfDingbats }
+
+priv struct ProgramEvidence { program: Option<Program> = .None, standard: Option<StandardFace> = .None }
+
+priv fn standard_face(base: [u8]) -> Option<StandardFace> {
+    if base == b"Symbol" { return .Some(.Symbol) }
+    if base == b"ZapfDingbats" { return .Some(.ZapfDingbats) }
+    if latin_standard(base) { return .Some(.Latin) }
+    .None
+}
 
 // Reopen the immutable owner under the same object limits. Check both
 // parts of the terminal identity before using the original dictionary.
@@ -387,11 +397,11 @@ priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver
     if subtype != b"Type1" { return .{} }
     let .Ok(identity) = try font_name(reader, tree, root, "BaseFont", fonts.limits.load, at) else { return .{} }
     let base = name_bytes(identity, tree)
-    let .Some(i) = entry(tree, root, "FontDescriptor") else { return .{ standard: latin_standard(base) } }
+    let .Some(i) = entry(tree, root, "FontDescriptor") else { return .{ standard: standard_face(base) } }
     if tree.nodes[i].value is .Reference { object, generation } {
         let .Ok(target) = try load(reader, .{ object: object.to_u64(), generation: generation.to_u64() },
                                   fonts.limits.load, at) else { return .{} }
-        if target.nodes[0].value == .Null { return .{ standard: latin_standard(base) } }
+        if target.nodes[0].value == .Null { return .{ standard: standard_face(base) } }
         return .{ program: program_descriptor(reader, target, 0, base, at, mut fonts, gap) }
     }
     .{ program: program_descriptor(reader, tree, i, base, at, mut fonts, gap) }

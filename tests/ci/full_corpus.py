@@ -114,6 +114,7 @@ def main():
     summary["font_path_cmap_name"] = runner.TAGGED_OPTIONS["font_path"]
     summary["large_cmap_dict"] = runner.TAGGED_OPTIONS["large_dict"]
     summary["counted_flate_eol"] = runner.TAGGED_OPTIONS["counted_flate"]
+    summary["allow_standard_symbolic"] = runner.TAGGED_OPTIONS["standard_symbolic"]
     summary["allow_standard_type1"] = runner.TAGGED_OPTIONS["standard_type1"]
     summary["allow_tounicode_gaps"] = runner.TAGGED_OPTIONS["tounicode_gaps"]
     summary["allow_adobe_cid"] = runner.TAGGED_OPTIONS["adobe_cid"]

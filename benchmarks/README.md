@@ -89,6 +89,11 @@ enable gap recovery. The first checks a declared pair, two uses of one
 embedded Type1C slot and an outside code. The second checks four declared
 pairs without a program lookup. The document harness stops before text.
 
+[`bench_standard_symbolic`](features/standard_symbolic.blood) opens a synthetic
+PDF and extracts a tagged page with both standard symbolic encodings. It
+checks six scalars, two unmapped bytes and both mapping sources. Throughput
+counts the whole PDF once. The document harness stops before text extraction.
+
 [`bench_type1_dingbats`](features/dingbats.blood) opens the synthetic PDF,
 reads the embedded Type 1 array and checks four named symbols in tagged
 text. It counts the whole file once. Document operations stop before text.

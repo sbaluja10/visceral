@@ -11,6 +11,9 @@ pub enum CidCase {
 }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum SymbolicCase { Symbol, Zapf, Subset, Descriptor, Override }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum StandardCase { Latin, Subset, Explicit, IndirectNull, Descriptor }
 
 @derive(Copy, Eq, Hash, Show)
@@ -48,6 +51,7 @@ pub enum ReadText {
     Dot(DotCase, bool, bool, u64),
     Cid(CidCase, bool, u64),
     ProgramGap(bool, bool, bool, bool, u8),
+    Symbolic(SymbolicCase, bool, bool, u8, u64),
     Standard(StandardCase, bool, bool, u8, u64),
     FontNames(NameSource, bool),
     Descriptor(DescriptorCase, bool, bool, u8, u64),
@@ -73,6 +77,7 @@ pub struct PageTextModel {
     pub trust_dot_name: bool = false,
     pub cid_as_unicode: bool = false,
     pub trust_state: bool = false,
+    pub confuse_faces: bool = false,
     pub force_standard: bool = false,
     pub guess_numeric: bool = false,
     pub strip_subset: bool = false,
@@ -125,6 +130,15 @@ priv fn page_actions(mut out: Vec<ReadText>) {
                  .Mismatch, .Hole, .Truncated, .Trail, .Unicode, .Gap] {
         for allow in [false, true] {
             for cap in 0u64..3 { out.push(.Cid(kind, allow, cap)) }
+        }
+    }
+    for kind in [SymbolicCase.Symbol, .Zapf, .Subset, .Descriptor, .Override] {
+        for allow in [false, true] {
+            for tagged in [false, true] {
+                for code in [65u8, 128, 160] {
+                    for cap in 0u64..2 { out.push(.Symbolic(kind, allow, tagged, code, cap)) }
+                }
+            }
         }
     }
     for kind in [StandardCase.Latin, .Subset, .Explicit, .IndirectNull, .Descriptor] {
@@ -373,6 +387,20 @@ priv fn tagged_answer(kind: MarkedCase, shows: u64, capacity: u64, repeat: bool)
     }
 }
 
+// §§9.6.2.2, 9.6.6 and Annex D.5–6. The override assigns only 65 to Z.
+// Octal 101 selects Alpha or a10, 200 is absent, 240 is Euro in Symbol.
+priv fn symbolic_answer(kind: SymbolicCase, allow: bool, code: u8, cap: u64) -> PageAnswer {
+    if kind == .Override {
+        if code != 65 { return .Missing }
+        return if cap == 0 { .Limit } else { .Single(90) }
+    }
+    if !allow || kind == .Subset || kind == .Descriptor { return .Missing }
+    if code == 128 || (code == 160 && kind == .Zapf) { return .Gap }
+    if cap == 0 { return .Limit }
+    if code == 160 { return .Single(0x20ac) }
+    .Single(if kind == .Symbol { 0x391 } else { 0x2721 })
+}
+
 // ISO 32000-1 §§9.6.2.2, 9.6.6.2 and D.2. The explicit case is WinAnsi.
 priv fn standard_answer(kind: StandardCase, allow: bool, code: u8, cap: u64) -> PageAnswer {
     let bare = kind == .Latin || kind == .IndirectNull
@@ -467,6 +495,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         }
         if a is .Mask(width, size, _) {
             return .Some(.Done(a, mask_answer(width, size, m.pack_rows)))
+        }
+        if a is .Symbolic(kind, allow, _, code, cap) {
+            let face = if m.confuse_faces && kind == .Zapf { SymbolicCase.Symbol } else { kind }
+            return .Some(.Done(a, symbolic_answer(face, allow, code, cap)))
         }
         if a is .Standard(kind, allow, _, code, cap) {
             return .Some(.Done(a, standard_answer(kind, allow || m.force_standard, code, cap)))
@@ -570,6 +602,19 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s is .Done(.Mask(width, size, _), answer) {
             let exact = match width { 9 | 16 => size == 4, _ => size == 6 }
             obligation(answer == (if exact { PageAnswer.Single(65) } else { .Rejected }), "mask-rows", mut broken)
+        }
+        if s is .Done(.Symbolic(kind, allow, _, code, cap), answer) {
+            let expected: PageAnswer = match (kind, allow, code, cap) {
+                (.Override, _, 65, 0) => .Limit,
+                (.Override, _, 65, _) => .Single(90),
+                (.Symbol, true, 128, _) | (.Zapf, true, 128, _) | (.Zapf, true, 160, _) => .Gap,
+                (.Symbol, true, _, 0) | (.Zapf, true, _, 0) => .Limit,
+                (.Symbol, true, 65, _) => .Single(913),
+                (.Symbol, true, 160, _) => .Single(8364),
+                (.Zapf, true, 65, _) => .Single(10017),
+                _ => .Missing,
+            }
+            obligation(answer == expected, "symbolic-face", mut broken)
         }
         if s is .Done(.Standard(kind, allow, _, code, cap), answer) {
             let expected: PageAnswer = match (kind, allow, code, cap) {
@@ -1193,6 +1238,20 @@ test "model page text rejects trusting a compact face without its version" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("trust-cff-face")
             assert steps == [ReadText.Cff(.BadSymbols, 43, false, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text distinguishes ZapfDingbats from Symbol" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { confuse_faces: true })
+        let bad = spec.try_explore(name: "confuse-faces", deadlock: true, max_states: .Some(50000))
+        witness("confuse-faces", bad.verdict)
+        verify.breaks("confuse-faces", bad.verdict, op: .Some("symbolic-face"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("confuse-faces")
+            assert steps == [ReadText.Symbolic(.Zapf, true, false, 65, 1)]
         } else { assert false }
     }
 }

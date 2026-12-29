@@ -11,6 +11,7 @@ from .full_inputs import MEMBERSHIP
 BRANCH = "refs/heads/pdf-coverage"
 PROFILE_OPTIONS = {
     "allow_standard_type1": "StandardEncoding for the twelve bare Latin Type 1 fonts",
+    "allow_standard_symbolic": "built-in encodings for bare Symbol and ZapfDingbats",
     "allow_tounicode_gaps": "explicit encoding for ToUnicode gaps",
     "allow_adobe_cid": "Adobe CID maps for GB1 and Japan1",
     "allow_confirmed_winansi": "Type1C-confirmed WinAnsi",

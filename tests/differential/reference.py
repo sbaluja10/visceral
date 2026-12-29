@@ -46,6 +46,7 @@ def bmp_identity():
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
     "embedded-program-gap": ("9.10.2", b"BT /F 9 Tf <41424243> Tj ET"),
+    "standard-symbolic-type1": ("9.6.6.1", b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"),
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
     "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
     "adobe-gb1": ("9.10.2", b"BT /F 9 Tf <0F06041A> Tj ET"),
@@ -427,7 +428,7 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual("".join(toUnicode(n, isZapfDingbats=True) for n in names), "✁☞✩→")
         self.assertEqual("".join(toUnicode(n) for n in names), "")
         source = (ROOT / "src/dingbats.blood").read_text()
-        rows = re.findall(r'(\d+) if glyph == "(a\d+)" => .Some\(0x([0-9a-f]+)\)', source)
+        rows = re.findall(r'(\d+) => \.Some\(\.\{ name: "(a\d+)", scalar: 0x([0-9a-f]+) \}\)', source)
         self.assertEqual([int(c) for c, _, _ in rows], [*range(33, 127), *range(161, 240), *range(241, 255)])
         self.assertEqual(len({n for _, n, _ in rows}), 187)
         # Annex D.6, ascending code order, one byte per numeric name suffix.
@@ -437,6 +438,24 @@ class ReferenceTests(unittest.TestCase):
                          "7c1f9ddc1b6c85c36ecfd90c2245d1fcca4b9deedafe39b18d6612efbfcaf392")
         for code, name, scalar in rows:
             self.assertEqual(chr(int(scalar, 16)), toUnicode(name, isZapfDingbats=True), code)
+
+    def test_standard_symbolic_type1(self):
+        from fontTools.agl import toUnicode
+        from pypdf._codecs import charset_encoding
+
+        ops = instructions(REQUIRED_CASES["standard-symbolic-type1"][1])
+        for index, face, names, text, hole in [
+            (2, "Symbol", ["Alpha", "alpha", "bullet"], "Αα•", "\x80"),
+            (4, "ZapfDingbats", ["a10", "a19", "a161"], "✡✓→", "\uf8d7"),
+        ]:
+            codes = bytes.fromhex(ops[index][1][0]["bytes"])
+            self.assertEqual("".join(toUnicode(n, isZapfDingbats=face == "ZapfDingbats") for n in names), text)
+            # Neither D.5 nor D.6 assigns octal 200. Pin both library fillers.
+            self.assertEqual("".join(charset_encoding["/" + face][c] for c in codes), text + hole)
+
+        self.assertEqual("".join(charset_encoding["/Symbol"][c] for c in (32, 109, 164)), "\xa0μ∕")
+        self.assertEqual("".join(map(toUnicode, ["space", "mu", "fraction"])), " µ⁄")
+        self.assertEqual(charset_encoding["/ZapfDingbats"][32], "\xa0")
 
     def test_standard_latin_type1(self):
         from fontTools.agl import toUnicode

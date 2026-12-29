@@ -274,6 +274,12 @@ unmapped supplement both link to decoded bytes [11, 19).
 [standard font option](../docs/page-text.md#standard-latin-type-1-fonts).
 Undefined positions still appear as unmapped codes.
 
+**Use built-in Symbol and ZapfDingbats encodings** enables the
+[standard symbolic option](../docs/page-text.md#standard-symbolic-type-1-fonts)
+for this file. In the [two-font example](../docs/specification.md#standard-symbolic-type-1-fonts),
+the **Symbol** link selects decoded bytes [11, 21) for Αα•.
+**ZapfDingbats** selects [33, 43) for ✡✓→. Each trailing 80 is unmapped.
+
 The inspector resolves [indirect font names](../docs/page-text.md#indirect-font-names)
 automatically. With WinAnsi and matching names, the link for `<80>` in
 `BT /F 9 Tf <80> Tj ET` selects decoded bytes [11, 15) for **€**.
@@ -283,7 +289,7 @@ A mismatched subset name leaves the text and links empty.
 [descriptor exception](../docs/page-text.md#missing-descriptor-type)
 for declared encodings. A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
-result. Each new upload starts with all six unchecked.
+result. Each new upload starts with all checkboxes cleared.
 
 The [BookMaster pointer](../docs/page-text.md#bookmaster-pointer)
 appears as ► with a Type 1 Differences link to the original string.

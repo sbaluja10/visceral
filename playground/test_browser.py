@@ -1690,6 +1690,35 @@ class PlaygroundTests(unittest.TestCase):
             link.click()
             expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_standard_symbolic_faces_have_separate_byte_links(self):
+        self.page.click('[data-view="explore"]')
+        source = b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"
+        objects = identity_objects(source, b"")
+        objects[2] = objects[2].replace(b"/F 5 0 R", b"/S 5 0 R/Z 6 0 R")
+        objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Symbol>>"
+        objects[5] = b"<</Type/Font/Subtype/Type1/BaseFont/ZapfDingbats>>"
+        data = classic_pdf(objects)
+        self.open_for_inspection(data)
+        option = self.get("#allowStandardSymbolic")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_be_empty()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Αα•✡✓→")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Symbol · Decoded [11, 21) → scalars [0, 3)",
+            "Unmapped · Decoded [11, 21) → scalars [3, 3)",
+            "ZapfDingbats · Decoded [33, 43) → scalars [3, 6)",
+            "Unmapped · Decoded [33, 43) → scalars [6, 6)",
+        ])
+        links.nth(2).click()
+        expect(self.get("#position")).to_have_text("Byte 33")
+        self.open_for_inspection(data)
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_be_empty()
+
     def test_standard_type1_is_scoped_to_one_file(self):
         self.page.click('[data-view="explore"]')
         objects = identity_objects(b"BT /F 9 Tf <2760AE> Tj ET", b"")[:5]
