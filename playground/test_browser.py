@@ -1481,6 +1481,37 @@ class PlaygroundTests(unittest.TestCase):
         links.nth(4).click()
         expect(self.get("#position")).to_have_text("Byte 62")
 
+    def test_missing_descriptor_type_is_scoped_to_the_current_file(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click('[data-view="explore"]')
+        objects = identity_objects(b"BT /F 9 Tf <4142> Tj ET", b"")
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[65/B/fi]>>"
+                      b"/FontDescriptor 6 0 R>>")
+        objects[5] = b"<</FontName/Helvetica/Flags 4>>"
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowMissingDescriptorType")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("Unsupported or unverified font encoding")
+        option.check()
+        expect(self.get("#allowWideSimpleCodespace")).not_to_be_checked()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Bﬁ")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        option.uncheck()
+        expect(link).to_have_count(0)
+        expect(self.get("#pageTextValue")).to_be_empty()
+        option.check()
+        objects[5] = b"<</Type/Page/FontName/Helvetica/Flags 4>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("Unsupported or unverified font encoding")
+
     def test_wide_simple_codespace_is_scoped_and_preserves_byte_links(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')

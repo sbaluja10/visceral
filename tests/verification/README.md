@@ -68,7 +68,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 732 | 1,462 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 828 | 1,654 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **67,485** | **178,599** | |
+| **Model totals** | | **67,581** | **178,791** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -436,6 +436,16 @@ The map ends at 7F. Each read goes directly to an idle terminal state.
 Safety checks mapping priority, both kinds of miss, missing metadata, trusted
 encoding and atomic scalar exhaustion. Termination needs no fairness.
 
+The local descriptor option adds 96 tagged reads. Cross typed, omitted,
+wrong type, mismatched name, missing flags and contradictory flags with the
+option off or on, a direct or indirect dictionary, bytes 65 and 67 decimal,
+and scalar capacities zero and one. A symbolic Type 1 Differences entry
+maps 65 to B. The adapter checks the decoded bytes, metadata error at
+selection 1, scalar limit at piece zero, or the original code and source
+span with an unresolved base. Only the named slot may map. The model
+requires rejection of an omitted type in strict mode and permits recovery
+only for the otherwise valid case. These reads have no fairness assumption.
+
 Two additional Type 1 program environments add 18 reads at the same three
 codes and capacities. One program maps 21 to Z, explicitly names an unknown
 glyph at 22 and leaves 80 unassigned. The other repeats slot 21, so all
@@ -528,7 +538,7 @@ decoded bytes and either the following A and its string range or the
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 731 edges and zero stutter.
+The snapshot and projection are Ready, with 827 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1084,6 +1094,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
 | Substitute the modern euro | Named MacRoman, DB hex, ordinary, capacity 1 | `pdf-macroman` |
 | Adapter inserts ≠ in a PDF MAC hole | Named MacRoman, AD hex, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Enable descriptor compatibility unconditionally | Omitted type, strict, direct, byte 65 decimal, capacity 0 | `descriptor-policy` |
+| Adapter ignores descriptor compatibility | Omitted type, enabled, direct, byte 65 decimal, capacity 0 | `read-text` / `conform.output` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |
 | Adapter ignores an assigned glyph | Implicit base, byte 65 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |

@@ -36,6 +36,7 @@ REQUIRED_CASES = {
     "inline-mask": ("8.9.7", (
         b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
     )),
+    "omitted-descriptor-type": ("9.8.1", b"BT /F 9 Tf <4142> Tj ET"),
     "wide-simple-codespace": ("9.10.3", (
         b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
         b"1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n"
@@ -379,6 +380,16 @@ class ReferenceTests(unittest.TestCase):
         for row in rows.decode("ascii").splitlines():
             name, codes = row.split(";")
             self.assertEqual(adobe_glyphs["/" + name], "".join(chr(int(c, 16)) for c in codes.split()), name)
+
+    def test_omitted_descriptor_type(self):
+        source = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[65/B/fi]>>"
+                  b"/FontDescriptor<</FontName/Helvetica/Flags 4>>>>")
+        font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+        self.assertNotIn("/Type", font["/FontDescriptor"])
+        self.assertEqual(font["/FontDescriptor"]["/FontName"], font["/BaseFont"])
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["omitted-descriptor-type"][1])[2][1][0]["bytes"])
+        encoding = _cmap._parse_encoding(font)
+        self.assertEqual("".join(encoding[code] for code in codes), "Bﬁ")
 
     def test_type1_differences(self):
         for changes, codes, expected in [

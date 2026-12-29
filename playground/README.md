@@ -243,8 +243,13 @@ Uncheck it, replace the file or return to the sample to restore strict mode.
 [one simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
 for this file. The only accepted mismatch is one 0000–FFFF range with
 exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
-codespace** links to the original string. Changing either checkbox clears
-the current result. Each new upload starts with both unchecked.
+codespace** links to the original string.
+
+**Allow a missing font descriptor Type** enables the
+[descriptor exception](../docs/page-text.md#missing-descriptor-type)
+for declared encodings. A conflicting type, mismatched name or invalid
+flags still prevent recovery. Changing any checkbox clears the current
+result. Each new upload starts with all three unchecked.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page or Form with a single Flate filter, allow

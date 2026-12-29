@@ -110,6 +110,7 @@ def main():
     summary["wide_simple_codespace"] = runner.TAGGED_OPTIONS["wide"]
     summary["empty_cmap_blocks"] = runner.TAGGED_OPTIONS["empty_blocks"]
     summary["counted_flate_eol"] = runner.TAGGED_OPTIONS["counted_flate"]
+    summary["allow_missing_descriptor_type"] = runner.TAGGED_OPTIONS["missing_type"]
     (REPORT / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary))
 

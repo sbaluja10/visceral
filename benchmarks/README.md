@@ -175,6 +175,12 @@ the [six-code example](../docs/specification.md#adobe-glyph-names), binds
 the font and checks tagged text, raw codes, an unmapped slot and the source
 span. Throughput counts the encoded file once.
 
+[`bench_omitted_descriptor_type`](features/descriptor.blood) opens a synthetic PDF
+and extracts tagged text through an indirect descriptor with the
+[missing Type option](../docs/page-text.md#missing-descriptor-type). It checks
+the two explicit assignments, original bytes and unresolved base. Throughput
+counts each encoded file byte once.
+
 [`bench_wide_simple_codespace`](features/wide_simple_codespace.blood) opens an in-memory
 PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
 It checks the repair flag, four scalars from three codes and a fourth unmapped

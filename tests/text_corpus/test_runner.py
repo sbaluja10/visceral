@@ -40,8 +40,8 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 15)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 15)
+        self.assertEqual(len(samples), 16)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 16)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
@@ -73,24 +73,37 @@ class TextGate(unittest.TestCase):
             (source / "src/instructions.blood").touch()
             (source / "src/page_text.blood").touch()
             fonts = source / "src/page_fonts.blood"
-            for wide, empty, counted in product((False, True), repeat=3):
+            for wide, empty, counted, descriptor in product((False, True), repeat=4):
+                (source / "src/page_text.blood").write_text("pub allow_missing_descriptor_type: bool = false," * descriptor)
                 (source / "src/reader.blood").write_text("flate_eol: visceral.filters.FlateEol" * counted)
                 fonts.write_text("pub allow_wide_simple_codespace: bool = false,\n" * wide
                                  + "pub allow_empty_cmap_blocks: bool = false,\n" * empty)
                 options = base_options(source, True)
-                self.assertEqual(base_options(source, False), dict(wide=False, empty_blocks=False, counted_flate=False))
+                self.assertEqual(base_options(source, False), dict(wide=False, empty_blocks=False, counted_flate=False,
+                                                                   missing_type=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_empty_cmap_blocks: true" in code, empty)
                 self.assertEqual("decode: .{ flate_eol: .CountedEol }" in code, counted)
+                self.assertEqual("allow_missing_descriptor_type: true" in code, descriptor)
                 self.assertIn("allow_compact_object_zero: true", code)
                 self.assertIn("extract_tagged(", code)
                 self.assertNotIn("allow_empty_cmap_blocks", adapter_source(source, tagged=True))
                 report = make_report([], [], "a", "b", True, True, old_options=options)
                 for label, present in (("wide simple-font repair", wide), ("empty ToUnicode blocks", empty),
-                                       ("counted Flate LF/CRLF/CR", counted)):
+                                       ("counted Flate LF/CRLF/CR", counted), ("omitted descriptor Type", descriptor)):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
+
+    def test_descriptor_profile_and_control_failures(self):
+        mapped = describe(["B A", ""])
+        rejected = describe([{"status": "extract", "reason": "font_metadata"}, ""])
+        for result in (mapped, rejected, describe(["A B", ""])):
+            with patch("tests.text_corpus.controls.worker", return_value=result):
+                rows = {r["name"]: r for r in controls("base", "head", tagged=True)}
+                self.assertEqual(rows["omitted-type"]["failed"], result != mapped)
+                for name in ("wrong-type", "wrong-name", "bad-flags"):
+                    self.assertEqual(rows[name]["failed"], result != rejected)
 
     def test_page_order_is_required_before_tagged_support(self):
         for result in (self.blocked, describe(["second", "A B"]), describe(["A B", ""])):

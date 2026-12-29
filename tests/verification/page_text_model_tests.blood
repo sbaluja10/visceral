@@ -6,6 +6,9 @@ namespace visceral.proofs
 pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum DescriptorCase { Typed, Omitted, WrongType, WrongName, NoFlags, ConflictingFlags }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum MarkedCase { Plain, Ligature, Empty, Vertical, Truncated, Stale, Layer, Named, Unbound }
 
 @derive(Copy, Eq, Hash, Show)
@@ -19,6 +22,7 @@ pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
+    Descriptor(DescriptorCase, bool, bool, u8, u64),
     Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool),
     Probe(ProbeShow, u8, bool), Changes(Change, u8, bool, u64), Roman(RomanCase, u8, bool, u64),
     Mask(u64, u64, bool), Idle,
@@ -34,6 +38,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 
 @derive(Copy)
 pub struct PageTextModel {
+    pub force_descriptor: bool = false,
     pub accept_duplicate: bool = false, pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
     pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
     pub pack_rows: bool = false,
@@ -50,6 +55,15 @@ priv fn page_actions(mut out: Vec<ReadText>) {
                  .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate] {
         for code in [33u8, 34, 128] {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
+        }
+    }
+    for kind in [DescriptorCase.Typed, .Omitted, .WrongType, .WrongName, .NoFlags, .ConflictingFlags] {
+        for allow in [false, true] {
+            for indirect in [false, true] {
+                for code in [65u8, 67] {
+                    for cap in 0u64..2 { out.push(.Descriptor(kind, allow, indirect, code, cap)) }
+                }
+            }
         }
     }
     for kind in [MarkedCase.Plain, .Ligature, .Empty, .Vertical, .Truncated, .Stale, .Layer, .Named, .Unbound] {
@@ -166,6 +180,14 @@ priv fn tagged_answer(kind: MarkedCase, shows: u64, capacity: u64, repeat: bool)
     }
 }
 
+// Table 122 requires Type. The local exception concerns only its omission.
+// A symbolic encoding defines B at 65 and supplies no meaning at 67.
+priv fn descriptor_answer(kind: DescriptorCase, allow: bool, code: u8, cap: u64) -> PageAnswer {
+    if kind != .Typed && !(allow && kind == .Omitted) { return .Rejected }
+    if code != 65 { return .Missing }
+    if cap == 0 { .Limit } else { .Single(66) }
+}
+
 priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> PageAnswer {
     match font {
         .Absent | .Composite | .Symbolic | .WrongType => return .Rejected,
@@ -204,6 +226,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if a is .Mask(width, size, _) {
             return .Some(.Done(a, mask_answer(width, size, m.pack_rows)))
         }
+        if a is .Descriptor(kind, allow, _, code, cap) {
+            return .Some(.Done(a, descriptor_answer(kind, allow || m.force_descriptor, code, cap)))
+        }
         if a is .Changes(kind, code, _, cap) {
             return .Some(.Done(a, changed_answer(kind, code, cap, m.inherit_unknown)))
         }
@@ -237,6 +262,15 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s is .Done(.Mask(width, size, _), answer) {
             let exact = match width { 9 | 16 => size == 4, _ => size == 6 }
             obligation(answer == (if exact { PageAnswer.Single(65) } else { .Rejected }), "mask-rows", mut broken)
+        }
+        if s is .Done(.Descriptor(kind, allow, _, code, cap), answer) {
+            let expected: PageAnswer = match (kind, allow, code, cap) {
+                (.Typed, _, 67, _) | (.Omitted, true, 67, _) => .Missing,
+                (.Typed, _, _, 0) | (.Omitted, true, _, 0) => .Limit,
+                (.Typed, _, _, _) | (.Omitted, true, _, _) => .Single(66),
+                _ => .Rejected,
+            }
+            obligation(answer == expected, "descriptor-policy", mut broken)
         }
         if s is .Done(.Probe(form, mode, replace), answer) {
             let expected: PageAnswer = match (form, mode, replace) {
@@ -488,6 +522,20 @@ test "model page text requires named replacement" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("skip-named")
             assert steps == [ReadText.Tagged(.Named, 1, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects unconditional descriptor compatibility" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { force_descriptor: true })
+        let bad = spec.try_explore(name: "force-descriptor", deadlock: true, max_states: .Some(50000))
+        witness("force-descriptor", bad.verdict)
+        verify.breaks("force-descriptor", bad.verdict, op: .Some("descriptor-policy"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("force-descriptor")
+            assert steps == [ReadText.Descriptor(.Omitted, false, false, 65, 0)]
         } else { assert false }
     }
 }

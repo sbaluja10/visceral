@@ -64,7 +64,7 @@ priv fn base_name(tree: visceral.resolver.Loaded, i: u64, evidence: Evidence, at
 }
 
 priv fn implicit(evidence: Evidence) -> Base {
-    if evidence.latin && !evidence.embedded { .Standard } else { .Unresolved }
+    if evidence.implicit_standard { .Standard } else { .Unresolved }
 }
 
 priv fn base_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,

@@ -155,6 +155,34 @@ resolving to a null object counts as absent (§7.3.9). When an explicit
 encoding requires metadata, stale references, unresolved targets and cycles
 remain errors. Unavailable optional program data leaves the map missing.
 
+## Missing descriptor Type
+
+ISO 32000-1 §9.8.1 Table 122 requires `/Type /FontDescriptor`. By default both
+page readers reject an untyped descriptor used for encoding fallback.
+Set `visceral.page_text.Limits.allow_missing_descriptor_type` to `true` to accept
+this nonconformant input. A direct null counts as absent under §7.3.9.
+This option applies only to the direct or indirect `FontDescriptor` dictionary
+of a selected font with a declared encoding. A present type must still be
+the direct name `FontDescriptor`. The decoded `FontName` must equal the
+nonempty `BaseFont`. When the type is absent, `Flags` must be a direct unsigned
+32-bit integer with exactly one of Symbolic and Nonsymbolic and no reserved
+bits set (§9.8.2 Table 123). This check concerns extraction metadata only.
+It does not validate font metrics.
+
+A recovered descriptor supplies no implicit StandardEncoding. Explicit
+Differences still apply, and unassigned codes without a supported explicit
+base produce `MissingMap`. The option leaves ToUnicode precedence, WinAnsi
+eligibility and embedded Type 1 program checks unchanged.
+
+The original redistributable [example](../tests/specification/page_text_tests.blood)
+declares `/Differences[65/B/fi]` and links Helvetica to
+`<</FontName/Helvetica/Flags 4>>`. In `BT /F 9 Tf <4142> Tj ET`, the string at
+[11, 17) contains bytes `41 42`. Strict extraction returns `Metadata(1)` at
+the font selection with the decoded stream intact. With compatibility enabled
+the reader consumes 23 bytes and emits U+0042 and U+FB01. The
+[pypdf check](../tests/differential/reference.py) independently reads the
+dictionary and resolves the same two glyphs.
+
 ## Embedded Type 1 programs
 
 ISO 32000-1 §§9.6.6.2 and 9.9 allow a Type 1 font to define its own code

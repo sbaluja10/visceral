@@ -10,6 +10,12 @@
     ]
   },
   {
+    "id": "omitted-descriptor-type",
+    "clause": "9.8.1",
+    "stream": "BT /F 9 Tf <4142> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
+  },
+  {
     "id": "invoke-form",
     "clause": "8.10",
     "stream": "BT/F 9 Tf(A)Tj ET /I Do /#58 Do /X Do BT(D)Tj ET",
