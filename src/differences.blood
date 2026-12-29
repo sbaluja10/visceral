@@ -123,7 +123,7 @@ priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Load
         if target.nodes[0].value == .Null { return .None }
         indirect = .Some(move target)
     }
-    if subtype != b"Type1" { fail .Encoding(at, .Differences) }
+    if subtype != b"Type1" && subtype != b"Type3" { fail .Encoding(at, .Differences) }
     let base = base_encoding(reader, tree, root, limits, evidence, at)?
     if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at)?) }
     .Some(parse_changes(tree, i, base, at)?)

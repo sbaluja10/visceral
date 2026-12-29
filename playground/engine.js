@@ -139,14 +139,14 @@ function inspectedText(words, length) {
   }
   const labels = ["", "ToUnicode", "WinAnsi", "Missing map", "Outside codespace", "Unmapped", "Adjustment", "Empty string",
     "ActualText", "Covered by ActualText", "Identity-H · ToUnicode", "Type 1 Differences", "StandardEncoding", "MacRoman", "ToUnicode · repaired codespace", "Type 1 program",
-    "ActualText · property name"];
+    "ActualText · property name", "Type 3 Differences"];
   const ordinary = [], marked = [];
   let missed = 0, replacements = 0, cursor = 0, groups = 0, last;
   for (let i = 0, at = 3 + count; i < records; i++, at += 4) {
     const [start, end, next, outcome] = words.subarray(at, at + 4);
     const label = labels[outcome];
     const replacement = outcome === 8 || outcome === 16;
-    const emits = outcome === 1 || outcome === 2 || replacement || (outcome >= 10 && outcome <= 15);
+    const emits = outcome === 1 || outcome === 2 || replacement || outcome === 17 || (outcome >= 10 && outcome <= 15);
     if (!label || start >= end || end > length || next < cursor || next > count || (!emits && next !== cursor))
       throw Error("Invalid page text range.");
     if (outcome >= 3 && outcome <= 5) missed++;

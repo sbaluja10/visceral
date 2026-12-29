@@ -1,0 +1,21 @@
+namespace visceral.benchmarks
+
+// Check explicit, unknown and unassigned codes with an indirect encoding.
+pub fn bench_type3_differences(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 9 Tf (ABC) Tj ET"
+    let fonts = "<</Font<</F<</Type/Font/Subtype/Type3/Encoding 6 0 R>>>>>>"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, b"", "", fonts,
+                                           .Some("<</Differences[65/B/a66]>>"))
+    let .Ok(reader) = try visceral.reader.open(move file.bytes, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [66] && std.bytes.eq(out.codes, b"ABC") && out.text.records.len() == 3
+        assert out.fonts[0].info.type3 && out.text.records[0].piece.source == .{ start: 11, end: 16 }
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .MissingMap
+        total = total.wrapping_add(out.text.records[0].piece.source.end + out.text.scalars[0].to_u64())
+    }
+    total
+}

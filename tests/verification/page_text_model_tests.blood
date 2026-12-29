@@ -18,7 +18,7 @@ pub enum MarkedCase { Plain, Ligature, Empty, Vertical, Truncated, Stale, Layer,
 pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow }
+pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow, Type3, Type3Unicode }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum StateResource { Opacity, Font, Missing, WrongType }
@@ -51,6 +51,7 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 pub struct PageTextModel {
     pub trust_state: bool = false,
     pub force_standard: bool = false,
+    pub guess_numeric: bool = false,
     pub force_descriptor: bool = false,
     pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
     pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
@@ -120,7 +121,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
-    for kind in [Change.Implicit, .Win, .Program, .Unicode, .Overlap, .Overflow] {
+    for kind in [Change.Implicit, .Win, .Program, .Unicode, .Overlap, .Overflow, .Type3, .Type3Unicode] {
         for code in [65u8, 66, 2, 39] {
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Changes(kind, code, tagged, cap)) }
@@ -177,7 +178,15 @@ priv fn roman_answer(kind: RomanCase, code: u8, cap: u64, euro: bool) -> PageAns
 // an unknown name and 2 by uniFB01. Only 39 consults the original encoding.
 priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageAnswer {
     if kind == .Overlap || kind == .Overflow { return .Rejected }
-    let value: u32 = if kind == .Unicode {
+    // §9.6.6.3. Type 3 has no built-in encoding. Only B and zero
+    // identify characters. The optional CMap covers just code 65.
+    if kind == .Type3 {
+        if code == 66 { return .Gap }
+        if code == 39 { return .Missing }
+        if cap == 0 { return .Limit }
+        return .Single(if code == 65 { 66 } else { 48 })
+    }
+    let value: u32 = if kind == .Unicode || kind == .Type3Unicode {
         if code != 65 { return .Gap }
         88
     } else {
@@ -304,6 +313,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, state_answer(active, selected, saved)))
         }
         if a is .Changes(kind, code, _, cap) {
+            if m.guess_numeric && kind == .Type3 && code == 66 && cap == 1 {
+                return .Some(.Done(a, .Single(66)))
+            }
             return .Some(.Done(a, changed_answer(kind, code, cap, m.inherit_unknown)))
         }
         if a is .Read(font, code, capacity) {
@@ -403,11 +415,16 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             obligation(answer == expected, "pdf-macroman", mut broken)
         }
         if s is .Done(.Changes(kind, code, _, cap), answer) {
-            let mapped = kind == .Unicode && code == 65
+            let mapped = (kind == .Unicode || kind == .Type3Unicode) && code == 65
             match kind {
                 .Overlap | .Overflow => obligation(answer == .Rejected, "distinct-slots", mut broken),
-                .Unicode if !mapped => obligation(answer == .Gap, "authoritative-map", mut broken),
-                .Program if code == 39 => obligation(answer == .Missing, "unknown-base", mut broken),
+                .Unicode | .Type3Unicode if !mapped => obligation(answer == .Gap, "authoritative-map", mut broken),
+                .Type3 if code == 66 => obligation(answer == .Gap, "numeric-name", mut broken),
+                .Type3 if code == 65 || code == 2 => {
+                    let expected: PageAnswer = if cap == 0 { .Limit } else if code == 2 { .Single(0x30) } else { .Single(0x42) }
+                    obligation(answer == expected, "type3-assignment", mut broken)
+                },
+                .Program | .Type3 if code == 39 => obligation(answer == .Missing, "unknown-base", mut broken),
                 _ if code == 66 => obligation(answer == .Gap, "override-shadows", mut broken),
                 _ => {
                     let scalar = if mapped { 88u32 } else if code == 2 { 0xfb01u32 }
@@ -697,6 +714,20 @@ test "model page text rejects unconditional StandardEncoding" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("force-standard")
             assert steps == [ReadText.Standard(.Latin, false, false, 39, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects guessing a numeric Type 3 name" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { guess_numeric: true })
+        let bad = spec.try_explore(name: "guess-numeric", deadlock: true, max_states: .Some(50000))
+        witness("guess-numeric", bad.verdict)
+        verify.breaks("guess-numeric", bad.verdict, op: .Some("numeric-name"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("guess-numeric")
+            assert steps == [ReadText.Changes(.Type3, 66, false, 1)]
         } else { assert false }
     }
 }

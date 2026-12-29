@@ -310,3 +310,70 @@ test "Type 1 TeX Unicode production names select only one valid scalar" {
         assert miss.text.scalars.is_empty() && miss.text.records[0].outcome == .Unmapped
     }
 }
+
+// Tables 112 and 114. Object 6 is a glyph stream. There is no BaseFont.
+test "Type 3 Differences select named slots without BaseFont" {
+    let font = "/F<</Type/Font/Subtype/Type3/FontBBox[0 0 500 700]/FontMatrix[.001 0 0 .001 0 0]/FirstChar 65/LastChar 66/Widths[500 500]/CharProcs<</A 6 0 R/B 6 0 R>>/Encoding<</Type/Encoding/Differences[65/B/A]>>>>"
+    let source = b"BT /F 9 Tf (AB) Tj ET"
+    let file = visceral.page_text_cases.build(font, source, b"500 0 d0 0 0 450 700 re f")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert std.bytes.eq(page.decoded.bytes, source) && page.decoded.sources[0].end == 21
+        let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+        std.test.assert_eq("valid Type 3 encoding: $error", error, .None)
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars == [66u32, 65] && out.codes == [65, 66] && out.text.records.len() == 2
+        assert out.fonts[0].info.type3 && !out.fonts[0].info.composite
+        let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { assert false; return }
+        assert mask.contains(65) && mask.contains(66) && !mask.contains(67)
+        for i in 0u64..2 {
+            let r = out.text.records[i]
+            assert r.outcome == .Mapped && r.piece.source == .{ start: 11, end: 15 }
+            assert r.piece.font == 1 && r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}
+
+priv fn type3_read(encoding: str, target: str, subtype: str = "/Type3")
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let fonts = "<</Font<</F<</Type/Font/Subtype $subtype/Encoding $encoding>>>>>>"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", b"BT /F 9 Tf (ABCDE) Tj ET", b"", "",
+                                           fonts, .Some(target.clone()))
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    move page.extraction
+}
+
+test "Type 3 Differences preserve numeric and absent slots even with an explicit base" {
+    let array = "[65/#42/a66/67/.notdef]"
+    let base = "/BaseEncoding/WinAnsiEncoding"
+    let dict = "<<$base/Differences$array>>"
+    for result in [type3_read("6 0 R", dict)?, type3_read("<<$base/Differences 6 0 R>>", array)?,
+                   type3_read(dict, "/Type3", "6 0 R")?] {
+        let .Ok(out) = result else { assert false; return }
+        assert out.codes == [65, 66, 67, 68, 69] && out.text.scalars == [66u32] && out.text.records.len() == 5
+        let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { assert false; return }
+        assert out.fonts[0].info.type3 && mask.contains(65) && !mask.contains(69)
+        for i in 1u64..5 {
+            let r = out.text.records[i]
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 }) && r.scalars == .{ start: 1, end: 1 }
+            assert r.outcome == (if i == 4 { visceral.extraction.Outcome.MissingMap } else { .Unmapped })
+            assert mask.contains(out.codes[i]) == (i != 4)
+        }
+    }
+}
+
+test "Type 3 Differences reject invalid declarations and preserve reference errors" {
+    for bad in ["[]", "[65]", "[255/A/B]", "[65/B 65/A]", "[65/A null]"] {
+        assert type3_read("<</Differences$bad>>", "")? is .Err(.Encoding(1, .Differences))
+    }
+    assert type3_read("<</Type/Page/Differences[65/B]>>", "")? is .Err(.Metadata(1))
+    assert type3_read("<</BaseEncoding/Other/Differences[65/B]>>", "")? is .Err(.Encoding(1, .Encoding))
+    assert type3_read("<</Differences 6 1 R>>", "null")? is .Err(.Font(1, .Undefined(.Stale)))
+    assert type3_read("<</Differences 6 0 R>>", "6 0 R")? is .Err(.Font(1, .Load(.Cycle)))
+    assert type3_read("<</Differences 6 0 R>>", "null")? is .Err(.Metadata(1))
+    assert type3_read("/WinAnsiEncoding", "")? is .Err(.Metadata(1))
+}

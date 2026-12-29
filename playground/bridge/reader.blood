@@ -145,7 +145,7 @@ priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.I
         .Standard => 12,
         .Differences(base, mask) => {
             let .Code(span) = item else { return 0 }
-            if mask.contains(codes[span.start]) { return 11 }
+            if mask.contains(codes[span.start]) { return if font.info.type3 { 17 } else { 11 } }
             match base {
                 .Standard => 12, .WinAnsi | .ConfirmedWinAnsi(_) => 2, .MacRoman => 13,
                 .Type1C(_) => 15, .Unresolved => 0,

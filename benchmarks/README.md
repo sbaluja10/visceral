@@ -83,6 +83,12 @@ remain independent.
 
 ## Workloads
 
+[`bench_type3_differences`](features/type3_differences.blood) extracts a
+tagged page from an open reader, resolves an indirect encoding and checks
+one named override, one numeric name and one missing slot. Throughput
+counts the 22 decoded content bytes. The document harness has no page
+text stage.
+
 [`bench_inline_mask`](features/inline_image.blood) extracts tagged page text
 from an open reader. It checks both shows and the source range after two
 padded mask rows containing a false `EI`. Throughput counts the full decoded

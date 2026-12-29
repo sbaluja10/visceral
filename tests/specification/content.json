@@ -94,6 +94,12 @@
                ["TL", [24]], ["Tj", [{"bytes": "4180"}]], ["ET", []], ["Q", []]]
   },
   {
+    "id": "type3-differences",
+    "clause": "9.6.6.3",
+    "stream": "BT /F 9 Tf (AB) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
+  },
+  {
     "id": "type1-tex-glyphs",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCDE) Tj ET",

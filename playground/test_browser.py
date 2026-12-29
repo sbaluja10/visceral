@@ -1389,6 +1389,27 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
         expect(link).to_have_count(0)
 
+    def test_type3_differences_link_and_tounicode_precedence(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "type3-differences").encode("ascii")
+        cmap, _, font = type3_font_data()
+        objects = identity_objects(stream, cmap)
+        objects.append(payload(b"500 0 d0 0 0 450 700 re f"))
+        font = font.replace(b"65/A/B", b"65/B/A")
+        for declaration, expected, label in [
+            (font.replace(b"/ToUnicode 6 0 R", b""), "BA", "Type 3 Differences"),
+            (font, "AB", "ToUnicode"),
+        ]:
+            objects[4] = declaration
+            self.open_for_inspection(classic_pdf(objects))
+            expect(self.get("#pageTextValue")).to_have_text(expected)
+            self.page.click("#pageTextSummary")
+            link = self.get("#pageTextLinks button")
+            expect(link).to_have_text(f"{label} · Decoded [11, 15) → scalars [0, 2)")
+            link.click()
+            expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type3_marked_rendering_uses_the_selected_font(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

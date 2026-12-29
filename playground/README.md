@@ -288,6 +288,10 @@ scalar per code, including the supplementary character.
 **MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains
 links to the original string even when no scalar was emitted for a byte.
+[Type 3 Differences](../docs/page-text.md#type-3-differences) links identify
+explicit glyph names. For example, `[65/B/A]` maps `(AB)` to BA without a
+BaseFont. A ToUnicode map takes precedence and has its own source label.
+
 [Type 1 Differences](../docs/page-text.md#type-1-differences) links distinguish
 an explicit glyph override from a byte inherited from StandardEncoding,
 WinAnsi or MacRoman. Greek and math overrides such as `/epsilon` and

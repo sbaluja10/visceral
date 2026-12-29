@@ -154,7 +154,8 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    A nonsymbolic Type 1 font also supports [MacRoman](#type-1-macroman).
    A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
    rules below. A dictionary's optional direct `Type` must be the name `Encoding`.
-3. The page fallback requires direct subtype and nonempty base font names.
+3. [Type 3 Differences](#type-3-differences) use the resolved subtype alone.
+   Other encoding fallbacks require direct subtype and nonempty base font names.
    A descriptor must have type `FontDescriptor`, a matching `FontName` and integer
    `Flags` in the unsigned 32-bit range. These fields are direct. A Latin base
    requires Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
@@ -311,6 +312,26 @@ sign at octal 333 (hex DB) under note 1. Python's `mac_roman` codec and pypdf
 ≠ at AD. `make iso-tables` checks these 49 differences and compares the
 [page records from both APIs](../tests/specification/macroman_table_tests.blood)
 against all 256 expected results.
+
+## Type 3 Differences
+
+Under §9.6.5 Table 112 and §9.6.6.3 the Differences array defines the
+entire Type 3 encoding. Neither a BaseFont nor a descriptor supplies a
+default. Both page readers accept a direct or indirect encoding dictionary
+and Differences array. They validate the same [runs and base names](#type-1-differences)
+as for Type 1 and always record `Mapping.Differences(.Unresolved, overrides)`.
+A declared ToUnicode map retains priority, including on misses (§9.10.2).
+
+The original, redistributable `type3-differences` stream
+`BT /F 9 Tf (AB) Tj ET` ends at byte 21. Its string at [11,15) contains
+hex 41 42. With `[65 /B /A]`, the [reference](../tests/differential/reference.py)
+and [page tests](../tests/specification/differences_tests.blood) yield U+0042
+U+0041. As for Type 1, applying the named glyph lookup outside the standard
+character sets is a local extraction policy. A name such as `/a66` or `/67`
+provides no Unicode value. It produces an `Unmapped` record. An unassigned
+code produces `MissingMap` even with a BaseEncoding. The extractor does
+not execute CharProcs. [Generated cases](../tests/fuzz/differences_tests.blood)
+vary the assigned byte, name, base declaration and dictionary location.
 
 ## Type 1 Differences
 

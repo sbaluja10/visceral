@@ -85,6 +85,7 @@ REQUIRED_CASES = {
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
+    "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
     "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
@@ -481,6 +482,13 @@ class ReferenceTests(unittest.TestCase):
         codes = bytes.fromhex(instructions(REQUIRED_CASES["omitted-descriptor-type"][1])[2][1][0]["bytes"])
         encoding = _cmap._parse_encoding(font)
         self.assertEqual("".join(encoding[code] for code in codes), "Bﬁ")
+
+    def test_type3_differences(self):
+        source = b"<</Type/Font/Subtype/Type3/Encoding<</Type/Encoding/Differences[65/B/A]>>>>"
+        font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type3-differences"][1])[2][1][0]["bytes"])
+        encoding = _cmap._parse_encoding(font)
+        self.assertEqual("".join(encoding[code] for code in codes), "BA")
 
     def test_type1_differences(self):
         for changes, codes, expected in [

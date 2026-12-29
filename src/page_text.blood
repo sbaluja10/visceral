@@ -205,7 +205,8 @@ priv fn bind_macroman(evidence: Evidence, at: u64) -> Fallback fails { Error } {
 }
 
 priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-                 limits: visceral.resolver.LoadLimits, id: u64, at: u64, allow_missing_type: bool) -> Fallback fails { Error } {
+                 limits: visceral.resolver.LoadLimits, id: u64, at: u64, type3: bool,
+                 allow_missing_type: bool) -> Fallback fails { Error } {
     let .Some(i) = entry(tree, root, "Encoding") else { return .None }
     // §7.3.9. Resolve an indirect null before requiring any fallback metadata.
     let indirect: Option<visceral.resolver.Loaded> = .None
@@ -214,8 +215,13 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
         if target.nodes[0].value == .Null { return .None }
         indirect = .Some(move target)
     }
-    let subtype = field(tree, root, "Subtype", at)?
-    let evidence = font_evidence(reader, tree, root, limits, subtype, at, allow_missing_type)?
+    // Table 112 and §9.6.6.3. The resolved Type 3 subtype needs no
+    // BaseFont or descriptor. Only explicit Differences can assign a code.
+    let type3_changes = type3 && (if indirect is .Some(target) { entry(target, 0, "Differences").is_some() }
+                                  else { entry(tree, i, "Differences").is_some() })
+    let subtype: [u8] = if type3_changes { b"Type3" } else { field(tree, root, "Subtype", at)? }
+    let evidence = if type3_changes { Evidence { latin: false, implicit_standard: false } }
+                   else { font_evidence(reader, tree, root, limits, subtype, at, allow_missing_type)? }
     if indirect is .Some(target) { return bind(reader, target, 0, limits, id, subtype, evidence, at)? }
     bind(reader, tree, i, limits, id, subtype, evidence, at)?
 }
@@ -240,7 +246,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         require_identity_h(reader, tree, root, limits, at)?
     }
     let bound: Fallback = if info.to_unicode.is_some() { .None } else {
-        fallback(reader, tree, root, limits, id, at, maps.allow_missing_descriptor_type)?
+        fallback(reader, tree, root, limits, id, at, info.type3, maps.allow_missing_descriptor_type)?
     }
     if info.to_unicode.is_none() && bound is .None {
         if program_encoding(reader, tree, root, at, mut maps.embedded) is .Some(changes) {
