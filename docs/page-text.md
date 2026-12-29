@@ -590,8 +590,9 @@ the tag with inline `ActualText` of `X` covers records [0,4). If both
 fonts use mode 7, only the second show clips, giving `BACD` or `XCD`.
 
 A form inherits both the selected font and its rendering mode. Returning restores both.
-A [shading paint](specification.md#shading-paint) counts as visible in pages and
-Forms, regardless of text rendering mode. It emits no text or run. Neither
+Visceral treats [shading paint](specification.md#shading-paint) as visible in
+pages and Forms regardless of text rendering mode. This follows the painting
+semantics of §§8.2 and 8.7.4.2. The list in §14.6.3 omits shading. It emits no text or run. Neither
 page reader resolves the shading dictionary or draws the gradient.
 Every `Do` counts as visible in the enclosing sequence, including an image
 or an empty form. A [mark inside the form](../tests/specification/form_clip_tests.blood)
