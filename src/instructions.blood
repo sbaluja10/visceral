@@ -36,6 +36,7 @@ pub struct State {
     pub font: bool = false, // A Tf selection is known in this frame.
     pub clipping: bool = false,
     pub depth: u8 = 0,
+    pub compatibility: u8 = 0,
     pub path: Path = .Empty,
     pub saved: u64 = 0,
     pub spaces: ColourSpaces = .{},
@@ -44,7 +45,7 @@ pub struct State {
 
 @derive(Copy, Eq, Show)
 pub enum Operator {
-    BT, ET, Tf, Td, Tj, TJ,
+    BT, ET, Tf, Td, Tj, TJ, BX, EX, Extension,
     Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, ExtGState, Shading, Do, Dash,
     Tc, Tw, Tz, TL, Tr, Ts, TD, Tm, NextLine, Quote, DoubleQuote,
     MoveTo, LineTo, CurveTo, CurveV, CurveY, ClosePath, Rectangle, Clip, ClipEvenOdd,
@@ -86,6 +87,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
     if word.len() != 2 { fail .Unsupported }
     match (word[0], word[1]) {
         ('B', 'T') => .BT, ('E', 'T') => .ET,
+        ('B', 'X') => .BX, ('E', 'X') => .EX,
         ('r', 'e') => .Rectangle, ('W', '*') => .ClipEvenOdd, ('f', '*') => .FillEvenOdd,
         ('B', '*') => .FillStrokeEvenOdd, ('b', '*') => .CloseFillStrokeEvenOdd,
         ('c', 'm') => .Concat, ('r', 'i') => .Intent,
@@ -103,10 +105,24 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
     }
 }
 
+// §7.8.2 Table 32 and Annex A. These standard operators are handled
+// by another reader or unsupported here. They are never extensions.
+// Reject structural keywords too, in particular indirect references.
+priv fn extension(word: [u8]) -> bool {
+    for reserved in ["BI", "ID", "EI", "BMC", "BDC", "EMC", "MP", "DP", "d0", "d1",
+                     "R", "obj", "endobj", "stream", "endstream", "xref", "trailer", "startxref"] {
+        if std.bytes.eq(word, reserved) { return false }
+    }
+    for b in word {
+        if b < 33 || b > 126 || !visceral.lexer.is_regular(b) { return false }
+    }
+    true
+}
+
 @inline(always)
 priv fn accepts(op: Operator, args: Operands) -> bool {
     match args {
-        .Empty => (op is .BT | .ET | .Save | .Restore | .NextLine | .ClosePath | .Clip | .ClipEvenOdd) ||
+        .Empty => (op is .BT | .ET | .BX | .EX | .Save | .Restore | .NextLine | .ClosePath | .Clip | .ClipEvenOdd) ||
                   ends_path(op),
         .One(a) => match op {
             .Tj | .Quote => a.kind == .Bytes,
@@ -234,9 +250,15 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
     if !word { return .None }
 
     let args = state.operands
-    let op = identify(source[token.start..token.end])?
+    let spelling = source[token.start..token.end]
+    let op = match try identify(spelling) {
+        .Ok(known) => known,
+        .Err(.Unsupported) if state.compatibility > 0 && extension(spelling) => Operator.Extension,
+        .Err(e) => fail e,
+    }
     if state.profile == .TextOnly && !(op is .BT | .ET | .Tf | .Td | .Tj | .TJ) { fail .Unsupported }
     match op {
+        .Extension => {},
         .FillColour | .FillColourN => check_colour(source, args, op, state.spaces.fill)?,
         .StrokeColour | .StrokeColourN => check_colour(source, args, op, state.spaces.stroke)?,
         _ => if !accepts(op, args) { fail .Operands },
@@ -246,6 +268,17 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
     // Save font and clipping flags plus both spaces. Consumers apply the emitted
     // graphics and text parameters (including matrices) to their own state.
     match op {
+        // Table 32 markers and ignored groups neither interrupt a path
+        // nor participate in graphics save/restore. Preserve their spans.
+        .BX => {
+            if state.compatibility >= 32 { fail .StackLimit }
+            state.compatibility = state.compatibility + 1
+        },
+        .EX => {
+            if state.compatibility == 0 { fail .Underflow }
+            state.compatibility = state.compatibility - 1
+        },
+        .Extension => {},
         _ if state.path != .Empty => state.path = continue_path(state.path, op)?,
         .Save => {
             if state.in_text { fail .TextScope }
@@ -318,5 +351,5 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
 
 /// Check the final boundary after the last successful step.
 pub fn complete(state: State) -> bool {
-    !state.in_text && state.depth == 0 && state.path == .Empty && state.operands == .Empty
+    !state.in_text && state.depth == 0 && state.compatibility == 0 && state.path == .Empty && state.operands == .Empty
 }

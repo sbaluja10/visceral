@@ -57,6 +57,9 @@ REQUIRED_CASES = {
         b"1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n"
         b"<0022> <00660069>\nendbfchar\nendcmap\n"
     )),
+    "compatibility-sections": ("7.8.2", (
+        b"BT /F 9 Tf BX (A) Tj BX 1 (EX) ZZ EX /N XY (B) Tj EX (C) Tj ET"
+    )),
     "inline-mask": ("8.9.7", (
         b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
     )),

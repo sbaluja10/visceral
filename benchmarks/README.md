@@ -95,6 +95,11 @@ of the escaped shading name and surrounding font selection and text.
 then extracts tagged text from a page and a Form that each paint a shading.
 It counts the full file once and checks the inherited font and both scalars.
 
+[`bench_compatibility`](features/compatibility.blood) checks tagged extraction
+from an open page with nested `BX` and `EX` sections. It checks all three shows
+and the middle string range. Throughput counts the 62 decoded bytes once.
+The document operations workload does not run the page text stage.
+
 [`bench_inline_mask`](features/inline_image.blood) extracts tagged page text
 from an open reader. It checks both shows and the source range after two
 padded mask rows containing a false `EI`. Throughput counts the full decoded

@@ -1322,6 +1322,32 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(links).to_have_count(0)
 
+    def test_compatibility_sections_keep_text_and_offsets(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "compatibility-sections").encode("ascii")
+
+        def inspect(source):
+            objects = identity_objects(source, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+
+        inspect(stream)
+        expect(self.get("#pageTextValue")).to_have_text("ABC")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [14, 17) → scalars [0, 1)",
+            "WinAnsi · Decoded [43, 46) → scalars [1, 2)",
+            "WinAnsi · Decoded [53, 56) → scalars [2, 3)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 43")
+        inspect(stream + b" ZZ")
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+
     def test_inline_mask_skips_embedded_ei_and_links_both_strings(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

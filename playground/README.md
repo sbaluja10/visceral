@@ -207,6 +207,15 @@ Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
 
 ## Inspect bytes
 
+The page inspector executes known instructions inside nested `BX` and `EX`
+sections. In the synthetic [compatibility example](../tests/specification/content.json)
+the decoded stream contains `(EX) ZZ`. Select the middle letter of `ABC` in
+the source links to find `(B)` at [43, 46). Only the unknown groups have
+no effect on the text. The same unknown word after the final `EX` prevents
+extraction and clears the links. The Wasm page reader uses the native
+[compatibility limits](../docs/specification.md#compatibility-sections).
+
+
 Select **Marked content · ActualText** to see the decoded string bytes. Select the tag, string or
 either operator to jump to its first source byte. This [Wasm example](bridge/marked.blood) accepts
 one inline pair, at most 255 input bytes and 16 object nodes. It leaves replacement to the caller.

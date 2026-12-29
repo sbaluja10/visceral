@@ -43,6 +43,7 @@ GRAPHS = {
     "operators": (1176, 2184),
     "graphics": (1290, 13886),
     "marked": (19, 91),
+    "compatibility": (133, 727),
     "paths": (71, 876),
     "colour-spaces": (2625, 40375),
     "progress": (22, 38),
@@ -95,6 +96,7 @@ REFINEMENTS = {
     "tj-arrays": (1, 936),
     "graphics": (1290, 13886),
     "marked": (19, 91),
+    "compatibility": (133, 727),
     "paths": (71, 876),
     "colour-spaces": (8449, 46199),
 }
@@ -146,6 +148,7 @@ CONTROLS = {
     "resurrect", "old-address", "trust-self", "drop-self", "implicit-compact", "ignore-compact",
     "latest-links", "reject-links",
     "open-mark", "drop-mark",
+    "open-compat", "drop-show",
     "accept-pending-clip", "swap-dimensions", "discard-in-text", "omit-discard",
     "short-cmyk", "swap-inks", "swap-channel", "leak-font", "swap-translation", "overlap-seventh",
     "stale-gs-font", "omit-gs", "sh-in-text", "omit-sh",

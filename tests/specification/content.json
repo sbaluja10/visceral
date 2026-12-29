@@ -6,6 +6,16 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "2760ae80"}]], ["ET", []]]
   },
   {
+    "id": "compatibility-sections",
+    "clause": "7.8.2",
+    "stream": "BT /F 9 Tf BX (A) Tj BX 1 (EX) ZZ EX /N XY (B) Tj EX (C) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["BX", []], ["Tj", [{"bytes": "41"}]],
+      ["BX", []], ["ZZ", [1, {"bytes": "4558"}]], ["EX", []], ["XY", ["/N"]],
+      ["Tj", [{"bytes": "42"}]], ["EX", []], ["Tj", [{"bytes": "43"}]], ["ET", []]
+    ]
+  },
+  {
     "id": "inline-mask",
     "clause": "8.9.7",
     "stream": "BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET",

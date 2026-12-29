@@ -1,0 +1,87 @@
+namespace visceral.proofs
+
+// §7.8.2 Table 32. Preselected font, one complete group per action.
+// Compatibility nesting is independent of BT/ET. Depth 32 is local policy.
+@derive(Copy, Eq, Hash, Show)
+pub enum CompatAction { Open, Close, Extension, Point, BadOpen, BadClose, BT, ET, Show, End, Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum CompatStatus { Reading, Failed, Done }
+
+@derive(Copy, Eq, Hash)
+pub struct CompatState {
+    pub depth: u8 = 0,
+    pub text: bool = false,
+    pub status: CompatStatus = .Reading,
+}
+
+@derive(Copy)
+pub struct Compatibility { pub loose_eof: bool = false }
+
+pub fn compat_rule(m: Compatibility, s: CompatState, a: CompatAction) -> CompatState {
+    let t = s
+    match a {
+        .Open if s.depth < 32 => t.depth = s.depth + 1,
+        .Close if s.depth > 0 => t.depth = s.depth - 1,
+        .Extension if s.depth > 0 => {},
+        .BT if !s.text => t.text = true,
+        .ET if s.text => t.text = false,
+        .Show if s.text => {},
+        .End if !s.text && (m.loose_eof || s.depth == 0) => t.status = .Done,
+        .Idle => {},
+        _ => t.status = .Failed,
+    }
+    t
+}
+
+impl verify.Model<CompatState, CompatAction> for Compatibility {
+    fn init(_m: Self, mut out: Vec<CompatState>) { out.push(.{}) }
+    fn actions(_m: Self, s: CompatState, mut out: Vec<CompatAction>) {
+        if s.status != .Reading { out.push(.Idle); return }
+        for a in [CompatAction.Open, .Close, .Extension, .Point, .BadOpen, .BadClose, .BT, .ET, .Show, .End] {
+            out.push(a)
+        }
+    }
+    fn step(m: Self, s: CompatState, a: CompatAction) -> Option<CompatState> { .Some(compat_rule(m, s, a)) }
+    fn check(m: Self, s: CompatState, mut broken: Vec<verify.FailureId>) {
+        if s.status != .Reading { return }
+        let push = compat_rule(m, s, .Open)
+        obligation(s.depth <= 32 && (if s.depth == 32 { push.status == .Failed }
+                   else { compat_rule(m, push, .Close) == s }), "compat-limit", mut broken)
+        obligation((compat_rule(m, s, .Close).status == .Failed) == (s.depth == 0), "compat-pop", mut broken)
+        obligation((compat_rule(m, s, .End).status == .Done) == (s == CompatState {}), "compat-eof", mut broken)
+        obligation((compat_rule(m, s, .Extension) == s) == (s.depth > 0) &&
+                   compat_rule(m, s, .Point).status == .Failed &&
+                   (compat_rule(m, s, .Show) == s) == s.text, "compat-dispatch", mut broken)
+    }
+}
+
+impl verify.Named<CompatAction> for Compatibility {
+    fn action_name(_m: Self, _a: CompatAction) -> str { "compat-step" }
+}
+
+impl verify.Temporal<CompatState, CompatAction, Goal, Law> for Compatibility {
+    fn holds(_m: Self, _p: Goal, s: CompatState) -> bool { s.status != .Reading }
+    fn law(_m: Self, a: CompatAction) -> Option<Law> {
+        if a == .End { .Some(.EndOfInput) } else { .None }
+    }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut f: Vec<verify.Fairness<Law>>) {
+        finite_source(mut p, mut f)
+    }
+}
+
+@tag("verification")
+test "model compatibility" {
+    provide { std.sys.Host } {
+        verify_model<Compatibility, CompatState, CompatAction>("compatibility", Compatibility {})
+        let sp = verify.spec<Compatibility, CompatState, CompatAction>(Compatibility { loose_eof: true })
+        let bad = sp.try_explore(name: "open-compat", deadlock: true, max_states: .Some(50000))
+        witness("open-compat", bad.verdict)
+        verify.breaks("open-compat", bad.verdict, op: .Some("compat-eof"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("open-compat")
+            let trace: Vec<CompatAction> = [.Open]
+            assert steps == trace
+        } else { assert false }
+    }
+}

@@ -1,0 +1,91 @@
+namespace visceral.page_text_tests
+
+priv fn compatibility_page(source: [u8], tagged: bool) -> Result<visceral.page_text.Output, visceral.page_text.Error>
+        fails { visceral.reader.Error } {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    assert std.bytes.eq(page.decoded.bytes, source)
+    move page.extraction
+}
+
+// §7.8.2 Table 32. EX inside a string is data. XY is still inside the outer section.
+test "compatibility sections retain all three shows" {
+    let source = b"BT /F 9 Tf BX (A) Tj BX 1 (EX) ZZ EX /N XY (B) Tj EX (C) Tj ET"
+    for tagged in [false, true] {
+        let result = compatibility_page(source, tagged)?
+        let error: Option<visceral.page_text.Error> = if result is .Err(e) { .Some(e) } else { .None }
+        std.test.assert_eq("balanced compatibility sections, got $error", error, .None)
+        let .Ok(out) = result else { assert false; return }
+        assert out.codes == [65, 66, 67] && out.text.scalars == [65, 66, 67]
+        assert out.text.records.len() == 3
+        assert out.text.records[0].piece.source == .{ start: 14, end: 17 }
+        assert out.text.records[1].piece.source == .{ start: 43, end: 46 }
+        assert out.text.records[2].piece.source == .{ start: 53, end: 56 }
+    }
+}
+
+test "compatibility rejects unbalanced sections and keeps known instructions strict" {
+    for tagged in [false, true] {
+        for source in [
+            "EX", "BX", "BX BX EX", "1 BX EX", "BX (bad) EX", "ZZ BX EX", "BX EX ZZ",
+            "BX 1 2 3 4 5 6 7 ZZ EX", "BX 1 0 R Foo EX", "BX /P MP EX", "BX /P /N DP EX",
+            "BX 1 2 d0 EX", "BX 1 2 3 4 5 6 d1 EX", "BX 42 sh EX", "BX BT /Sh0 sh ET EX", "BX BI EX", "BX ID EX",
+            "BX EI EX", "BX 1 Tj EX", "BX (A) Tj EX", "BX BT (A) Tj ET EX", "BX Q EX",
+            "BX /Missing 9 Tf EX", "BX /Missing Do EX", "BX 0 0 m W ZZ q n EX", "BX 1 2 EXtra",
+            "BX [1 ZZ EX", "BX (EX ZZ", "BX /Tag BMC EX", "BX endstream EX",
+        ] {
+            assert compatibility_page(source, tagged)? is .Err(_)
+        }
+        for source in [
+            "BX /Sh0 sh EX", "BX 1 2 3 4 5 6 ZZ EX", "BX [(EX) 1] ZZ EX", "BX /EX (BX) <4558> ZZ EX",
+            "q BX Q ZZ EX", "BX q EX Q", "0 0 m W BX ZZ EX n", "BX BI/IM true/W 1/H 1 ID x EI EX",
+        ] {
+            assert compatibility_page(source, tagged)? is .Ok(out) && out.codes.is_empty()
+        }
+    }
+    for tagged in [false, true] {
+        let shaded = compatibility_page("/F 9 Tf BX /Sh0 sh EX BT(A)Tj ET", tagged)?
+        assert shaded is .Ok(out) && out.codes == [65] && out.text.scalars == [65]
+    }
+    let actual = compatibility_page("BX /Span<</ActualText(X)>>BDC BT/F 9 Tf(A)Tj ET EMC EX", true)?
+    assert actual is .Ok(out) && out.codes == [65] && out.text.scalars == [88]
+    assert compatibility_page("BX /P BMC EMC EX", false)? is .Err(.Content(.Operator(_, .Unsupported)))
+}
+
+test "compatibility state belongs to one content source" {
+    let source = "/F 9 Tf BX /X Do ZZ EX BT(B)Tj ET"
+    for body in ["ZZ", "EX", "BX"] {
+        let reader = visceral.reader.open(visceral.invocations.build(source, body, ""), .{})?
+        assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Marked(_))
+        assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Content(_))
+    }
+    let reader = visceral.reader.open(visceral.invocations.build(source, "BX ZZ BT(A)Tj ET EX", ""), .{})?
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Ok(out) && out.codes == [65, 66]
+}
+
+test "compatibility boundaries and errors retain the original keyword offsets" {
+    let scratch = Vec.filled(16, 0u8)
+    let source = "BX /EX %EX\n (EX) ZZ EX"
+    let at = 0u64
+    let state = visceral.instructions.State {}
+    for expected in [visceral.instructions.Operator.BX, .Extension, .EX] {
+        let .Some(op) = visceral.pipeline.next_instruction(source, mut at, mut scratch, mut state)? else { assert false; return }
+        assert op.operator == expected && at == op.group.word.end
+        if expected == .Extension {
+            assert op.group.word == .{ start: 17, end: 19 } && op.group.operands.len() == 2
+            assert op.group.operands[1].value == .Bytes([69, 88])
+        }
+    }
+    assert at == source.len() && state == visceral.instructions.State {}
+    assert visceral.pipeline.next_instruction(source, mut at, mut scratch, mut state)? == .None
+    let depth = ""
+    for _ in 0u64..32 { depth.push("BX ") }
+    let deep = "$depth$depth"
+    assert visceral.pipeline.decoded_with_profile(deep, .Extended, mut scratch) ==
+        .Err(.Operator(.{ start: 96, end: 98 }, .StackLimit))
+    for _ in 0u64..32 { depth.push("EX ") }
+    assert visceral.pipeline.decoded_with_profile(depth, .Extended, mut scratch) is .Ok(ops) && ops.len() == 64
+    assert visceral.pipeline.decoded_with_profile("BX %EX", .Extended, mut scratch) == .Err(.Incomplete(6))
+}

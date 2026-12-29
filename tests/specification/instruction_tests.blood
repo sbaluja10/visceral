@@ -66,7 +66,7 @@ priv fn rejected(before: State, source: [u8], token: Token, error: Error) needs 
 
 test "instructions reject bad spans and nonexact keywords atomically" {
     let state = State {}
-    for word in ["B**", "BTx", "BT\x00", " BT", "bt", "BJ", "tj", "Tj ", "BX", "??"] {
+    for word in ["B**", "BTx", "BT\x00", " BT", "bt", "BJ", "tj", "Tj ", "BXx", "??"] {
         rejected(state, word, at(.Word, 0, word.len()), .Unsupported)
     }
     for kind in [Kind.Word, Kind.Bytes] {

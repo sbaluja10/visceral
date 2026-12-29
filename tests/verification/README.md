@@ -1,6 +1,6 @@
 # Formal verification
 
-**40 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**41 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, line dashes, text and graphics instructions, paths, device colours, colour spaces, marked content,
 streams, ASCII85, filter chains, PNG prediction,
@@ -54,6 +54,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Hexadecimal strings](hex_string_tests.blood) | 7.3.4.3 | 11,369 | 22,680 | [Bounded calls](#hexadecimal-string-refinement) |
 | [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
+| [Compatibility sections](compatibility_model_tests.blood) | 7.8.2 | 133 | 727 | [Decoded groups](#compatibility-refinement) |
 | [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
 | [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 8.6.8, 8.7.4.2, 9.3–4 | 1,290 | 13,886 | [Graphics refinement](#graphics-refinement) |
 | [Paths](path_model_tests.blood) | 8.2, 8.5 | 71 | 876 | [Path refinement](#path-refinement) |
@@ -82,9 +83,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 353 | 704 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **68,271** | **180,812** | |
+| **Model totals** | | **68,404** | **181,539** | |
 
-These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -303,6 +304,25 @@ The proof uses fixed, distinct two-byte ranges per kind and slot, including a th
 overflow. It checks a step at a time and assumes each call returns. Other offsets, other spellings,
 invalid ranges and complete streams are exercised separately. It assumes already typed operands
 and proves nothing about tokenization, array contents, error subtypes, Wasm or JavaScript.
+
+## Compatibility refinement
+
+The [model](compatibility_model_tests.blood) assumes a selected font and a finite
+source with strong fairness on EOF. Each of 33 depths and two text scopes offers
+ten actions. They cover both markers, each with and without an illegal operand,
+an unknown extension, unsupported `MP`, `BT`, `ET`, a show and EOF.
+Safety checks balance, the local depth limit of 32, strict dispatch and closure.
+Each active state has a matching rejection state. One additional state accepts
+EOF. The 67 terminal states idle, giving 133 states and 727 transitions in all.
+
+The [adapter](compatibility_refinement_tests.blood) calls `next_instruction` on
+one complete group or a comment at EOF, resetting the fragment offset for each
+call. It retains the instruction state and termination status. It checks the
+cursor, exact errors or emitted words and operand bytes, and all instruction
+fields against the projected successor with zero stutter. Calls are assumed to
+return. The model excludes other graphics, arbitrary operands, fonts and form
+execution. The [page tests](../specification/compatibility_tests.blood) cover
+cross-group extraction, paths, form isolation and tagged replacement text.
 
 ## Marked content refinement
 
@@ -1025,7 +1045,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators, graphics, paths, colour spaces and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 32 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators, graphics, paths, colour spaces, compatibility sections and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 32 models require no fairness assumption.
 
 ## Independent checks
 
@@ -1260,6 +1280,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Drop shading output | name, `sh` | `graphics-step` / `conform.output` |
 | Ignore shading visibility | clip, mode 0, `sh` under ReversedChars | `glyph-presence` |
 | Reverse a clip alongside shading | clip, mode 0, `sh` under ReversedChars | `read-text` / `conform.output` |
+| Accept EOF in a compatibility section | `BX` | `compat-eof` |
+| Drop a show inside a compatibility section | `BX BT (A) Tj` | `compat-step` / `conform.output` |
 | Accept EOF with an open mark | `BMC` | `marked-eof` |
 | Drop an inline begin event | inline `BDC` | `marked-step` / `conform.output` |
 | Accept EOF with a pending even-odd clip | two numbers, `m W*` | `path-eof` |

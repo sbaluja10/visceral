@@ -1,0 +1,104 @@
+namespace visceral.proofs
+
+@derive(Eq, Hash)
+priv struct CompatSnapshot {
+    state: visceral.instructions.State = .{ font: true },
+    status: CompatStatus = .Reading,
+}
+
+priv struct CompatReader {
+    cursor: CompatSnapshot = .{},
+    at: u64 = 0,
+    output: Result<Option<visceral.pipeline.Instruction>, visceral.pipeline.Failure> = .Ok(.None),
+    drop: bool = false,
+}
+
+priv fn project_compat(c: CompatSnapshot) -> CompatState {
+    .{ depth: c.state.compatibility, text: c.state.in_text, status: c.status }
+}
+
+impl verify.Sut<CompatSnapshot, CompatAction> for CompatReader {
+    fn reset(mut sut: Self) { sut.cursor = .{}; sut.at = 0; sut.output = .Ok(.None) }
+    fn observe(sut: Self) -> CompatSnapshot { sut.cursor.clone() }
+    fn apply(mut sut: Self, a: CompatAction) fails { verify.Refused } {
+        sut.at = 0
+        sut.output = .Ok(.None)
+        let input = match a {
+            .Open => "BX", .Close => "EX", .Extension => "(EX) ZZ", .Point => "/P MP",
+            .BadOpen => "1 BX", .BadClose => "1 EX", .BT => "BT", .ET => "ET",
+            .Show => "(A) Tj", .End => "%end", .Idle => return,
+        }
+        let scratch = Vec.filled(2, 0u8)
+        sut.output = try visceral.pipeline.next_instruction(input, mut sut.at, mut scratch, mut sut.cursor.state)
+        if sut.output is .Err(_) { sut.cursor.status = .Failed }
+        else if sut.output is .Ok(.None) { sut.cursor.status = .Done }
+        if sut.drop && a == .Show && sut.cursor.state.compatibility > 0 && sut.output is .Ok(.Some(_)) { sut.output = .Ok(.None) }
+    }
+}
+
+impl verify.Snapshot<CompatSnapshot> for CompatReader {
+    fn save(sut: Self) -> CompatSnapshot { sut.cursor.clone() }
+    fn restore(mut sut: Self, move saved: CompatSnapshot) { sut.cursor = saved; sut.at = 0; sut.output = .Ok(.None) }
+}
+
+priv fn compat_match(s: CompatState, a: CompatAction, sut: CompatReader) -> bool {
+    let t = compat_rule(Compatibility {}, s, a)
+    let state = visceral.instructions.State { font: true, in_text: t.text, compatibility: t.depth }
+    if sut.cursor.state != state { return false }
+    if a == .Idle { return sut.at == 0 && sut.output == .Ok(.None) }
+    if a == .End {
+        if sut.at != 4 { return false }
+        if t.status == .Done { return sut.output == .Ok(.None) }
+        return sut.output == .Err(.Incomplete(4))
+    }
+    let start = match a {
+        .Extension => 5u64, .Point => 3, .BadOpen | .BadClose => 2, .Show => 4, _ => 0,
+    }
+    let word = visceral.pipeline.Span { start, end: start + 2 }
+    if sut.at != word.end { return false }
+    if t.status == .Failed {
+        let error: visceral.instructions.Error = match a {
+            .Open => .StackLimit, .Close => .Underflow, .Extension | .Point => .Unsupported,
+            .BadOpen | .BadClose => .Operands, .BT | .ET | .Show => .TextScope,
+            _ => return false,
+        }
+        return sut.output == .Err(.Operator(word, error))
+    }
+    let operator: visceral.instructions.Operator = match a {
+        .Open => .BX, .Close => .EX, .Extension => .Extension,
+        .BT => .BT, .ET => .ET, .Show => .Tj, _ => return false,
+    }
+    let operands: Vec<visceral.pipeline.Operand> = []
+    if a == .Show { operands.push(.{ source: .{ start: 0, end: 3 }, value: .Bytes([65]) }) }
+    if a == .Extension { operands.push(.{ source: .{ start: 0, end: 4 }, value: .Bytes([69, 88]) }) }
+    sut.output == .Ok(.Some(.{ operator, group: .{ word, operands } }))
+}
+
+@tag("verification")
+test "refinement compatibility" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let sp = verify.spec<Compatibility, CompatState, CompatAction>(Compatibility {})
+        let walk = sp.try_explore(name: "compatibility", deadlock: true)
+        walk.verdict.assert_proved()
+        assert walk.space.is_exhausted()
+        let sut = CompatReader {}
+        let proof = sp.try_refine_out(walk.space, mut sut, .{ name: "compatibility" }, project_compat, compat_match)
+        witness("compatibility", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 133 && edges == 727
+            std.sys.Stdio.eprintln("REFINEMENT compatibility states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = CompatReader { drop: true }
+        let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "drop-show" }, project_compat, compat_match)
+        witness("drop-show", bad)
+        verify.breaks("drop-show", bad, op: .Some("compat-step"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-show")
+            let trace: Vec<CompatAction> = [.Open, .BT, .Show]
+            assert steps == trace && stutters.len() == 0
+        } else { assert false }
+    }
+}
