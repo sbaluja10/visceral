@@ -20,14 +20,13 @@ COMPLETE = {"nonempty", "blank"}
 TAGGED_OPTIONS = dict(wide=True, empty_blocks=True, identity_holes=True, legacy_info=True, font_path=True, large_dict=True,
                       legacy_wrapper=True,
                       counted_flate=True, missing_type=True, standard_type1=True, standard_symbolic=True, confirmed_winansi=True,
-                      tounicode_gaps=True, pstricks_bullet=True, adobe_cid=True, glyph_sequences=True, path_recovery=True)
+                      tounicode_gaps=True, pstricks_bullet=True, ts1=True, adobe_cid=True, glyph_sequences=True, linearized=True, row_start=True, path_recovery=True)
 FATAL = {"timeout", "crash", "protocol_error"}
 
 
 def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_holes=False,
-                   legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False,
-                   counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-                   tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, path_recovery=False, input_limit=inputs.MAX_PDF):
+                   legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
+                   tounicode_gaps=False, pstricks_bullet=False, ts1=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, input_limit=inputs.MAX_PDF):
     """Match only error variants available in the revision being measured."""
     code = (HERE / "adapter.blood.in").read_text()
     page = (source / "src/page_text.blood").read_text()
@@ -37,7 +36,10 @@ def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_h
         before, rest = code.split(f"// @if {name}\n")
         section, after = rest.split("// @end\n", 1)
         code = before + (section if available else "") + after
-    limits = ".{ document: .{ allow_compact_object_zero: true } }" if tagged else ".{}"
+    extra = ", allow_linearized: true" if linearized else ""
+    if linearized and row_start:
+        extra += ", allow_linearized_row_start: true"
+    limits = ".{ document: .{ allow_compact_object_zero: true" + extra + " } }" if tagged else ".{}"
     options = []
     if wide:
         options.append("allow_wide_simple_codespace: true")
@@ -68,6 +70,8 @@ def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_h
         settings.append("allow_tounicode_gaps: true")
     if pstricks_bullet:
         settings.append("allow_pstricks_bullet: true")
+    if ts1:
+        settings.append("allow_ts1: true")
     if adobe_cid:
         settings.append("allow_adobe_cid: true")
     if glyph_sequences:
@@ -81,9 +85,8 @@ def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_h
 
 
 def build(source, directory, *, tagged, wide=False, empty_blocks=False, identity_holes=False,
-          legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False,
-          counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-          tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, path_recovery=False, input_limit=inputs.MAX_PDF):
+          legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
+          tounicode_gaps=False, pstricks_bullet=False, ts1=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, input_limit=inputs.MAX_PDF):
     shutil.copytree(source / "src", directory / "src")
     for name in ("package.blood", "package.lock"):
         shutil.copy(source / name, directory)
@@ -91,7 +94,7 @@ def build(source, directory, *, tagged, wide=False, empty_blocks=False, identity
                           legacy_info=legacy_info, font_path=font_path, large_dict=large_dict,
                           legacy_wrapper=legacy_wrapper, counted_flate=counted_flate, missing_type=missing_type,
                           standard_type1=standard_type1, standard_symbolic=standard_symbolic, confirmed_winansi=confirmed_winansi,
-                          tounicode_gaps=tounicode_gaps, pstricks_bullet=pstricks_bullet, adobe_cid=adobe_cid, glyph_sequences=glyph_sequences, path_recovery=path_recovery, input_limit=input_limit)
+                          tounicode_gaps=tounicode_gaps, pstricks_bullet=pstricks_bullet, ts1=ts1, adobe_cid=adobe_cid, glyph_sequences=glyph_sequences, linearized=linearized, row_start=row_start, path_recovery=path_recovery, input_limit=input_limit)
     (directory / "adapter.blood").write_text(code)
     subprocess.run(["blood", "--frozen", "build", "visceral.text_corpus.main",
                     "--release", "-o", "worker"], cwd=directory, check=True,

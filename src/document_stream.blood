@@ -27,7 +27,7 @@ priv fn stream_frame(input: [u8], mut at: u64, nodes: [visceral.objects.Node], b
 // A single-entry lookup cannot follow an indirect length into another
 // revision. Fail explicitly when the extent needs such a lookup.
 priv fn following_objects(input: [u8], mut at: u64, mut pending: Map<u64, visceral.resolver.Reference>,
-                          limits: Limits) fails { Error } {
+                          limits: Limits, hint: Option<visceral.objects.Span>, mut owners: Map<u64, u64>) fails { Error } {
     let bounds = visceral.resolver.LoadLimits { nodes: limits.nodes, bytes: limits.bytes, hops: 1 }
     while pending.len() != 0 {
         let look = at
@@ -36,7 +36,26 @@ priv fn following_objects(input: [u8], mut at: u64, mut pending: Map<u64, viscer
         let .Some(id) = pending.remove(offset) else { fail .Identity }
         let entry = visceral.resolver.Entry { id, location: .InUse { offset } }
         match try visceral.resolver.load(input, entry, id, bounds) {
-            .Ok(.Found { end, .. }) => at = end,
+            .Ok(.Found { end, value: loaded, .. }) => {
+                if owners.remove(id.object) is .Some(count) {
+                    if loaded.stream.is_none() { fail .Identity }
+                    let .Bytes(.Name, name) = value(loaded.nodes, loaded.bytes, b"Type") else { fail .Identity }
+                    if !std.bytes.eq(loaded.bytes[name.start..name.end], b"ObjStm") ||
+                       value(loaded.nodes, loaded.bytes, b"N") != .Number(.Integer(count.to_i64())) { fail .Identity }
+                }
+                if hint is .Some(span) && offset == span.start {
+                    if loaded.stream.is_none() || end > span.end { fail .Malformed }
+                    let .Number(.Integer(s)) = value(loaded.nodes, loaded.bytes, b"S") else { fail .Malformed }
+                    if s < 0 { fail .Malformed }
+                    for node in loaded.nodes {
+                        if node.value is .Reference { .. } { fail .Malformed }
+                    }
+                    for byte in input[end..span.end] {
+                        if !visceral.lexer.is_whitespace(byte) { fail .Malformed }
+                    }
+                }
+                at = end
+            },
             .Err(.Resolve(.Identity)) => fail .Identity,
             .Err(.Object(.NodesFull)) | .Err(.Object(.OutputTooSmall)) |
             .Err(.Object(.DepthLimit)) | .Err(.Object(.EntryLimit)) => fail .Limit,
@@ -46,8 +65,13 @@ priv fn following_objects(input: [u8], mut at: u64, mut pending: Map<u64, viscer
     }
 }
 
-priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
-                    nodes: [visceral.objects.Node], bytes: [u8], mut remaining: Limits)
+@derive(Copy, Eq)
+priv enum StreamPart { Ordinary, FirstPage, Main }
+
+// Return the framed rows without interpreting forward addresses. The
+// ordinary revision and Annex F loaders impose different physical bounds.
+priv fn decode_rows(input: [u8], mut at: u64, nodes: [visceral.objects.Node], bytes: [u8],
+                    mut remaining: Limits, part: StreamPart)
         -> Vec<visceral.xref.Entry> fails { Error } {
     let span = stream_frame(input, mut at, nodes, bytes)?
     if span.length() > remaining.encoded { fail .Limit }
@@ -71,7 +95,9 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
     let count = data.len() / width
     remaining.entries = remaining.entries - count
     let rows = Vec.filled<visceral.xref_streams.Row>(count, .{})
-    let section = if remaining.allow_compact_object_zero {
+    let section = if part == .Main && remaining.allow_compact_object_zero {
+        try visceral.xref_streams.read_linearized_main(nodes, bytes, 0, data, mut rows)
+    } else if remaining.allow_compact_object_zero {
         try visceral.xref_streams.read_with_compact_object_zero(nodes, bytes, 0, data, mut rows)
     } else {
         try visceral.xref_streams.read(nodes, bytes, 0, data, mut rows)
@@ -82,33 +108,47 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
         .Err(.Index) | .Err(.Width) => fail .Trailer,
         .Err(_) => fail .Malformed,
     }
-    // Reuse the same revision merger for both representations. A stream
-    // must index itself. The merger checks that header against the row.
+    if part != .Ordinary {
+        if count == 0 || parsed.count != count { fail .Size }
+        if visceral.objects.lookup(nodes, bytes, 0, b"Index") is .Some(i) && nodes[i].next - i != 3 {
+            fail .Size
+        }
+    }
     let entries = Vec.with_capacity<visceral.xref.Entry>(parsed.count)
-    let following = Map.new<u64, visceral.resolver.Reference>()
-    let found = false
     for i in 0u64..parsed.count {
         let row = rows[i]
         let source = i * width
         let object = row.object
         match row.location {
             .Free { next, generation } => entries.push(.{ source, object, generation, target: .Free { next } }),
-            .InUse { offset, generation } => {
-                if offset > pending.offset {
-                    if offset < at || offset >= input.len() || following.contains(offset) { fail .Identity }
-                    following.insert(offset, .{ object, generation })
-                }
-                if offset == pending.offset { found = true }
-                entries.push(.{ source, object, generation, target: .InUse { offset } })
-            },
+            .InUse { offset, generation } => entries.push(.{ source, object, generation, target: .InUse { offset } }),
             .Compressed { stream, index } => entries.push(.{
                 source, object, generation: 0, target: .Compressed { stream, index },
             }),
             .Null { .. } => fail .UnsupportedStream,
         }
     }
+    entries
+}
+
+priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
+                    nodes: [visceral.objects.Node], bytes: [u8], mut remaining: Limits)
+        -> Vec<visceral.xref.Entry> fails { Error } {
+    let entries = decode_rows(input, mut at, nodes, bytes, mut remaining, .Ordinary)?
+    let following = Map.new<u64, visceral.resolver.Reference>()
+    let found = false
+    for row in entries {
+        if row.target is .InUse { offset } {
+            if offset > pending.offset {
+                if offset < at || offset >= input.len() || following.contains(offset) { fail .Identity }
+                following.insert(offset, .{ object: row.object, generation: row.generation })
+            }
+            if offset == pending.offset { found = true }
+        }
+    }
     if !found { fail .Identity }
-    following_objects(input, mut at, mut following, remaining)?
+    let owners = Map.new<u64, u64>()
+    following_objects(input, mut at, mut following, remaining, .None, mut owners)?
     if pending.footer.is_some() {
         let next = at
         if visceral.lexer.next_boundary(input, mut next).is_some() { fail .Malformed }

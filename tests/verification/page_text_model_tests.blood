@@ -33,6 +33,9 @@ pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode, Shading }
 pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow, Type3, Type3Unicode }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum TsCase { Exact, BitFlip, WrongWidth, UnknownSibling, Unicode, MapGap }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum DotCase { ZeroWidth, Legacy, OtherName, NoProc, Conflict, Unicode, MapGap }
 
 @derive(Copy, Eq, Hash, Show)
@@ -52,6 +55,7 @@ pub enum ProgramResult { Declared, Recovered, Gap, Outside }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
+    Ts(TsCase, bool, bool, u64),
     Dot(DotCase, bool, bool, u64),
     Cid(CidCase, bool, u64),
     ProgramGap(bool, bool, bool, bool, u8),
@@ -80,6 +84,7 @@ pub struct PageTextModel {
     pub eager_program: bool = false,
     pub collapse_pair: bool = false,
     pub overwrite_hit: bool = false,
+    pub ignore_pixel: bool = false,
     pub trust_dot_name: bool = false,
     pub cid_as_unicode: bool = false,
     pub trust_state: bool = false,
@@ -109,6 +114,13 @@ pub struct PageTextModel {
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
+    for kind in [TsCase.Exact, .BitFlip, .WrongWidth, .UnknownSibling, .Unicode, .MapGap] {
+        for allow in [false, true] {
+            for tagged in [false, true] {
+                for cap in 0u64..2 { out.push(.Ts(kind, allow, tagged, cap)) }
+            }
+        }
+    }
     for kind in [DotCase.ZeroWidth, .Legacy, .OtherName, .NoProc, .Conflict, .Unicode, .MapGap] {
         for allow in [false, true] {
             for tagged in [false, true] {
@@ -263,6 +275,15 @@ priv fn glyph_answer(source: GlyphSource, allow: bool, code: u8, cap: u64) -> Pa
     let count = if code == 65 { 2u64 } else { 3 }
     if cap < count { return .Limit }
     if count == 2 { .Pair } else { .Triple }
+}
+
+// §§9.6.5 and 9.10.2. Whole-subset equality is a local policy.
+// A declared CMap ends selection even when it has no answer.
+priv fn ts_answer(kind: TsCase, allow: bool, cap: u64) -> PageAnswer {
+    let scalar = if kind == .Unicode { 88u32 }
+                 else if allow && kind == .Exact { 0x2022 }
+                 else { return .Gap }
+    if cap == 0 { .Limit } else { .Single(scalar) }
 }
 
 // §9.10.2 precedes the local PSTricks alias. A name without matching
@@ -523,6 +544,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s == .Ready { page_actions(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
+        if a is .Ts(kind, allow, _, cap) {
+            let evidence = if m.ignore_pixel && kind == .BitFlip { TsCase.Exact } else { kind }
+            return .Some(.Done(a, ts_answer(evidence, allow, cap)))
+        }
         if a is .Dot(kind, allow, _, cap) {
             let evidence = if m.trust_dot_name && kind == .Conflict { DotCase.ZeroWidth } else { kind }
             return .Some(.Done(a, dot_answer(evidence, allow, cap)))
@@ -636,6 +661,15 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Ts(kind, allow, _, cap), answer) {
+            let expected: PageAnswer = match (kind, allow, cap) {
+                (.Unicode, _, 0) | (.Exact, true, 0) => .Limit,
+                (.Unicode, _, _) => .Single(88),
+                (.Exact, true, _) => .Single(8226),
+                _ => .Gap,
+            }
+            obligation(answer == expected, "ts1-evidence", mut broken)
+        }
         if s is .Done(.Dot(kind, allow, _, cap), answer) {
             let expected: PageAnswer = match (kind, allow, cap) {
                 (.Unicode, _, 0) | (.Legacy, true, 0) | (.ZeroWidth, true, 0) => .Limit,
@@ -1194,6 +1228,20 @@ test "model page text rejects unconditional StandardEncoding" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("force-standard")
             assert steps == [ReadText.Standard(.Latin, false, false, 39, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects a changed TS1 pixel" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { ignore_pixel: true })
+        let bad = spec.try_explore(name: "ignore-pixel", deadlock: true, max_states: .Some(50000))
+        witness("ignore-pixel", bad.verdict)
+        verify.breaks("ignore-pixel", bad.verdict, op: .Some("ts1-evidence"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-pixel")
+            assert steps == [ReadText.Ts(.BitFlip, true, false, 0)]
         } else { assert false }
     }
 }

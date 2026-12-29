@@ -197,6 +197,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
+    "id": "type3-ts1-bullet",
+    "clause": "9.6.5",
+    "stream": "BT /F 9 Tf <88> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "88"}]], ["ET", []]]
+  },
+  {
     "id": "type3-pstricks-bullet",
     "clause": "9.6.6.3",
     "stream": "BT /F 9 Tf (b) Tj ET",
@@ -674,7 +680,7 @@
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",
-    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf", "hello-compact.pdf", "hello-reuse.pdf"],
+    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf", "hello-compact.pdf", "hello-reuse.pdf", "hello-linearized.pdf", "hello-linearized-stream.pdf"],
     "expect": [
       ["BT", []],
       ["Tf", ["/F1", 18]],

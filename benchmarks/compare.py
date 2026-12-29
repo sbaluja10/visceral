@@ -69,6 +69,7 @@ def workloads(root):
         source = path.read_bytes()
         digest = hashlib.sha256(source)
         for marker, fixture in (
+            (b"visceral.linear_cases.", "fixtures/synthetic/linearized.blood"),
             (b"visceral.reuse_cases.", "fixtures/synthetic/reuse.blood"),
             (b"visceral.xobject_example.", "tests/integration/xobject_pages.blood"),
             (b"xobjects.pdf", "fixtures/synthetic/xobjects.pdf"),
@@ -88,6 +89,7 @@ def workloads(root):
             (b"visceral.page_text_cases.tt_roman(", "fixtures/synthetic/macroman.blood"),
             (b"visceral.page_text_cases.macroman(", "fixtures/synthetic/macroman.blood"),
             (b"visceral.page_text_cases.differences(", "fixtures/synthetic/differences.blood"),
+            (b"visceral.ts1_cases.", "fixtures/synthetic/ts1.blood"),
             (b"visceral.page_text_cases.pstricks(", "fixtures/synthetic/pstricks.blood"),
             (b"visceral.page_text_cases.reversed(", "fixtures/synthetic/reversed.blood"),
             (b"visceral.page_text_cases.many_fonts(", "fixtures/synthetic/font_resources.blood"),

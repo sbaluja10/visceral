@@ -1201,6 +1201,57 @@ class PlaygroundTests(unittest.TestCase):
         expect(links).to_have_text(["ToUnicode · Decoded [15, 19) → scalars [0, 2)"])
         expect(self.get("#error")).to_be_hidden()
 
+    def test_linearized_tables_need_opt_in_and_link_the_original_stream(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-linearized.pdf").read_bytes()
+        option = self.get("#allowLinearized")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#pageSources button")).to_have_text("7 0 R · Decoded [0, 44) → file [926, 970)")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+
+    def test_linearized_classic_row_start_is_separate(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-linearized.pdf").read_bytes()
+        self.open_for_inspection(raw.replace(b"/T 1054", b"/T 1055"))
+        option = self.get("#allowLinearizedRowStart")
+        expect(option).not_to_be_checked()
+        self.get("#allowLinearized").check()
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#pageSources button")).to_have_text("7 0 R · Decoded [0, 44) → file [926, 970)")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+
+    def test_linearized_streams_require_both_options_for_an_empty_head(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-linearized-stream.pdf").read_bytes()
+        linear = self.get("#allowLinearized")
+        compact = self.get("#allowCompactObjectZero")
+        self.open_for_inspection(raw)
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        linear.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        compact.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 0")
+        expect(self.get("#pageSources button")).to_have_text("7 0 R · Decoded [0, 44) → file [836, 880)")
+        self.open_for_inspection(raw)
+        expect(linear).not_to_be_checked()
+        expect(compact).not_to_be_checked()
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+
     def test_compact_object_zero_is_explicit_and_scoped_to_one_file(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')
@@ -1514,6 +1565,41 @@ class PlaygroundTests(unittest.TestCase):
             expect(link).to_have_text(f"{label} · Decoded [11, 15) → scalars [0, 2)")
             link.click()
             expect(self.get("#position")).to_have_text("Byte 11")
+
+    def test_type3_ts1_bullet_option_and_source(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "type3-ts1-bullet").encode("ascii")
+        objects = identity_objects(stream, type3_font_data()[0])
+        # 600 dpi pdfTeX output from Knappen and Schwarz's EC fonts, see docs/page-text.md.
+        mask = bytes.fromhex("001fe000 00fffc00 01fffe00 07ffff80 0fffffc0 1fffffe0 3ffffff0 3ffffff0"
+                             " 7ffffff8 7ffffff8 7ffffff8") + bytes.fromhex("fffffffc") * 5
+        rows = [mask[i:i+4] for i in range(0, len(mask), 4)]
+        glyph = (b"41.52 0 5 5 36 37 d1\nq\n30 0 0 32 5 5 cm\nBI\n/W 30\n/H 32\n/IM true\n"
+                 b"/BPC 1\n/D [1 0]\nID " + mask + b"".join(reversed(rows)) + b"\nEI\nQ\n")
+        objects[4] = (b"<</Type/Font/Subtype/Type3/Name/F51/Resources<</ProcSet[/PDF/ImageB]>>"
+                      b"/FontBBox[5 5 36 37]/FontMatrix[.01204 0 0 .01204 0 0]/FirstChar 136/LastChar 136"
+                      b"/Widths 7 0 R/Encoding 8 0 R/CharProcs 9 0 R>>")
+        objects.extend([b"[41.52]", b"<</Type/Encoding/Differences[136/a136]>>", b"<</a136 10 0 R>>",
+                        payload(zlib.compress(glyph), b"/Filter/FlateDecode")])
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowTs1")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("•")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 3 Differences · Decoded [11, 15) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        objects[6] = b"[41.53]"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
 
     def test_type3_pstricks_bullet_option_and_source(self):
         self.page.click('[data-view="explore"]')

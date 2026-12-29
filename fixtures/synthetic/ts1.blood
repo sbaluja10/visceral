@@ -1,0 +1,113 @@
+namespace visceral.ts1_cases
+
+// Synthetic single-page fixture. Glyphs are pdfTeX output from EC fonts
+// by Jörg Knappen and Norbert Schwarz. See docs/page-text.md.
+pub struct Face {
+    pub matrix: str = ".01204 0 0 .01204 0 0",
+    pub bounds: str = "5 5 36 37",
+    pub first: u64 = 136,
+    pub last: u64 = 136,
+    pub widths: str = "41.52",
+    pub changes: str = "136/a136",
+    pub procs: str = "/a136 9 0 R",
+    pub encoding: str = "",
+    pub extra: str = "",
+    pub second: str = "",
+    pub filter: str = "",
+    pub length: Option<u64> = .None,
+    pub map_code: str = "88",
+}
+
+pub fn bullet() -> Vec<u8> {
+    let data = std.bytes.of_str("41.52 0 5 5 36 37 d1\nq\n30 0 0 32 5 5 cm\nBI\n/W 30\n/H 32\n/IM true\n/BPC 1\n/D [1 0]\nID ")
+    for row in [
+        0x001fe000u32, 0x00fffc00, 0x01fffe00, 0x07ffff80, 0x0fffffc0, 0x1fffffe0, 0x3ffffff0, 0x3ffffff0,
+        0x7ffffff8, 0x7ffffff8, 0x7ffffff8, 0xfffffffc, 0xfffffffc, 0xfffffffc, 0xfffffffc, 0xfffffffc,
+        0xfffffffc, 0xfffffffc, 0xfffffffc, 0xfffffffc, 0xfffffffc, 0x7ffffff8, 0x7ffffff8, 0x7ffffff8,
+        0x3ffffff0, 0x3ffffff0, 0x1fffffe0, 0x0fffffc0, 0x07ffff80, 0x01fffe00, 0x00fffc00, 0x001fe000,
+    ] {
+        for shift in [24u32, 16, 8, 0] { data.push(((row >> shift) & 255).to_u8()) }
+    }
+    data.push_bytes(b"\nEI\nQ\n")
+    move data
+}
+
+// Two distinct TS1 grave programs at the same scale.
+pub fn grave(typewriter: bool) -> Vec<u8> {
+    if typewriter {
+        let data = std.bytes.of_str("43.59 0 10 40 28 51 d1\nq\n17 0 0 11 10 40 cm\nBI\n/W 17\n/H 11\n/IM true\n/BPC 1\n/D [1 0]\nID ")
+        data.push_bytes([
+            120, 0, 0, 254, 0, 0, 255, 128, 0, 255, 240, 0, 255, 252, 0, 127,
+            255, 0, 15, 255, 128, 3, 255, 128, 0, 255, 128, 0, 63, 0, 0, 7,
+            0,
+        ])
+        data.push_bytes(b"\nEI\nQ\n")
+        return move data
+    }
+    let data = std.bytes.of_str("41.52 0 9 43 25 58 d1\nq\n15 0 0 15 9 43 cm\nBI\n/W 15\n/H 15\n/IM true\n/BPC 1\n/D [1 0]\nID ")
+    data.push_bytes([
+        120, 0, 252, 0, 252, 0, 254, 0, 255, 0, 127, 128, 31, 128, 15, 192,
+        7, 224, 3, 240, 0, 240, 0, 120, 0, 60, 0, 30, 0, 6,
+    ])
+    data.push_bytes(b"\nEI\nQ\n")
+    move data
+}
+
+pub fn compressed() -> Vec<u8> {
+    [
+        120, 156, 51, 49, 212, 51, 53, 82, 48, 80, 48, 5, 66, 99, 51, 5,
+        99, 115, 133, 20, 67, 174, 66, 46, 99, 3, 5, 16, 52, 54, 2, 75,
+        36, 231, 114, 57, 121, 114, 233, 135, 43, 24, 27, 112, 233, 123, 0, 69,
+        185, 244, 61, 125, 21, 74, 138, 74, 83, 185, 244, 157, 2, 156, 21, 12,
+        185, 244, 93, 20, 162, 13, 21, 12, 98, 185, 60, 93, 20, 24, 228, 31,
+        48, 48, 252, 255, 195, 192, 248, 255, 31, 3, 251, 255, 255, 13, 252, 255,
+        255, 31, 144, 255, 255, 255, 129, 253, 255, 255, 31, 64, 184, 254, 255, 255,
+        31, 48, 252, 255, 255, 255, 63, 196, 96, 100, 61, 48, 115, 64, 102, 130,
+        204, 6, 217, 1, 178, 11, 100, 39, 200, 110, 46, 87, 79, 174, 64, 46,
+        0, 198, 115, 117, 100,
+    ]
+}
+
+pub fn file(glyph: [u8], f: Face = .{}, content: [u8] = b"BT /F 9 Tf <88> Tj ET", other: [u8] = b"") -> Vec<u8> {
+    let pdf = std.bytes.of_str("%PDF-1.7\n")
+    let count = if f.second.is_empty() { 12u64 } else { 13 }
+    let rows = "xref\n0 $count\n0000000000 65535 f \n"
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <${f.map_code}><0058> endbfchar endcmap"
+    for i in 1u64..count {
+        let offset = "${pdf.len()}"
+        for _ in offset.len()..10 { rows.push("0") }
+        rows.push("$offset 00000 n \n")
+        pdf.push_bytes("$i 0 obj\n")
+        match i {
+            1 => pdf.push_bytes("<</Type/Catalog/Pages 2 0 R>>"),
+            2 => pdf.push_bytes("<</Type/Pages/Kids[3 0 R]/Count 1>>"),
+            3 => pdf.push_bytes("<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]/Resources<</Font<</F 4 0 R${f.second}>>>>/Contents 5 0 R>>"),
+            4 => pdf.push_bytes("<</Type/Font/Subtype/Type3/Name/F51/Resources<</ProcSet[/PDF/ImageB]>>/FontMatrix[${f.matrix}]/FontBBox[${f.bounds}]/FirstChar ${f.first}/LastChar ${f.last}/Widths 6 0 R/Encoding 7 0 R/CharProcs 8 0 R${f.extra}>>"),
+            5 => {
+                pdf.push_bytes("<</Length ${content.len()}>>\nstream\n")
+                pdf.push_bytes(content)
+                pdf.push_bytes("\nendstream")
+            },
+            6 => pdf.push_bytes("[${f.widths}]"),
+            7 => pdf.push_bytes("<</Type/Encoding/Differences[${f.changes}]${f.encoding}>>"),
+            8 => pdf.push_bytes("<<${f.procs}>>"),
+            9 => {
+                let n = f.length ?? glyph.len()
+                pdf.push_bytes("<</Length $n${f.filter}>>\nstream\n")
+                pdf.push_bytes(glyph)
+                pdf.push_bytes("\nendstream")
+            },
+            10 => pdf.push_bytes("<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream"),
+            12 => pdf.push_bytes("<</a136 11 0 R>>"),
+            _ => {
+                pdf.push_bytes("<</Length ${other.len()}>>\nstream\n")
+                pdf.push_bytes(other)
+                pdf.push_bytes("\nendstream")
+            },
+        }
+        pdf.push_bytes("\nendobj\n")
+    }
+    let start = pdf.len()
+    pdf.push_bytes("${rows}trailer\n<</Root 1 0 R/Size $count>>\nstartxref\n$start\n%%EOF\n")
+    move pdf
+}

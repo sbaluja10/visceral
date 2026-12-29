@@ -100,7 +100,9 @@ and earns credit for those two pages only. Controls never enter either total.
 Both readers are built from source in release mode. The adapter uses the
 standard reader before tagged extraction exists, then opts into compact
 cross-reference offsets and tagged extraction on every page. Tagged candidates
-also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
+also opt in to [linearized tables and the exact first-row spelling](../../docs/document.md#linearized-classic-tables),
+[linearized streams](../../docs/document.md#linearized-streams),
+[wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
 [built-in Symbol and ZapfDingbats encodings](../../docs/page-text.md#standard-symbolic-type-1-fonts),
@@ -114,6 +116,7 @@ also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide
 [Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
 [path recovery](../../docs/specification.md#path-recovery),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
+[exact pdfTeX TS1 subsets](../../docs/page-text.md#pdftex-ts1),
 [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
 [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)

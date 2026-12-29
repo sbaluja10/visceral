@@ -69,21 +69,21 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,193 | 4,384 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,241 | 4,480 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 1,714 | 3,426 | [Classic updates and stream sections](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,834 | 3,666 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **72,401** | **212,595** | |
+| **Model totals** | | **72,569** | **212,931** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -699,6 +699,17 @@ on the Differences path, all four override bits. Each action ends in one
 step with no fairness assumption. The model excludes CharProcs execution
 and arbitrary glyph names.
 
+For [pdfTeX TS1](../../docs/page-text.md#pdftex-ts1), 48 one-step
+selections cross both APIs, option settings and scalar caps 0 and 1
+with an exact bullet, a one-bit mutation, wrong width, unsupported sibling,
+ToUnicode hit and ToUnicode gap. The model allows the bullet only for
+complete agreement with the option enabled. A declared map decides
+both hits and misses. The adapter reads byte 136, checks the font,
+mapping, override, input and scalar spans, and projects the outcome
+or scalar limit. Each action terminates without fairness, assuming
+the reader returns. This abstracts catalogue membership. Other faces,
+aggregate budgets and malformed procedures have concrete tests only.
+
 For the [PSTricks bullet](../../docs/page-text.md#pstricks-bullet), 56
 one-step selections vary zero or legacy advance, another name, missing
 procedure, conflicting metrics, ToUnicode hit or ToUnicode gap. Each
@@ -755,7 +766,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 2,192 edges and zero stutter.
+The snapshot and projection are Ready, with 2,240 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -837,6 +848,29 @@ loop. No fairness is required. Invariants check cycle rejection, the local budge
 root identity and precedence of the newest row. In this domain those errors take priority
 in that order, including a stale root combined with a coverage gap.
 
+Forty-eight Annex F classic requests cross the two opt-ins independently,
+six or five rows of budget and six cases. Four high and two low rows
+form the index. Leave it intact or change the total, low size, low object
+identity or `/T` to 459 or 457. Table F.1 gives 458. Only the extra row-start
+option admits 459. With linearization disabled, all forward rows fail.
+Otherwise check total, shared budget, low size, offset and identity in order.
+The same terminal and fairness rules apply. With six rows, `trust-split`
+admits 459 without the second option and `accept-nearby` admits 457 with
+both enabled. Each violates `split-index`. The adapter controls `lose-main`
+and `ignore-row-start` fail on the intact file and on 459 with both options.
+
+Seventy-two paired stream requests use five high and two low rows, one
+revision and no filters. Cross the compact option with three heads (standard,
+all zero or linked to a live row), three self-entry cases (correct, wrong
+front address or wrong main address) and four budgets (exact or one row,
+encoded byte or decoded byte short). The standard file uses five-byte rows
+and the other two use four. Check combined budgets before the head and both
+addresses. Only an enabled compact option admits the all-zero head.
+Ignoring the main self-entry violates `paired-streams` on the exact-budget
+standard file with that address wrong. The `lose-front-self` adapter fails
+on the intact standard file with compact mode off. Hint framing, compressed
+members, repeated trailer keys and page agreement have separate concrete tests.
+
 The [stream domain](document_stream_model_tests.blood) adds 1,536 single-section requests.
 Cross PDF 1.4, 1.5 and 1.7, four self-entries (correct, wrong offset, wrong generation,
 free), catalog before or after the stream, live or stale root and four budgets (exact or one row, encoded byte or decoded
@@ -856,11 +890,11 @@ free entry, the second returns to zero and the update preserves that order.
 Retired entries, reuse and longer chains are outside this finite domain.
 
 The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
-adapters serialize 105 classic updates, 1,536 three-row unfiltered files and
+adapters serialize 105 classic updates, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files and
 72 two-revision histories. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-1,713 edges, zero stutter and no concrete idle call. The check assumes calls return.
+1,833 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.
@@ -1380,6 +1414,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter drops the commented program | Commented, code 21 hex, capacity 1 | `read-text` / `conform.output` |
 | Guess the scalar from a Type 3 name | Type 3, byte 66 decimal, ordinary, capacity 1 | `numeric-name` |
 | Adapter inherits a Type 3 base | Type 3, byte 39 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Ignore one changed TS1 pixel | Bit flip, enabled, ordinary, capacity 0 | `ts1-evidence` |
+| Adapter disables TS1 | Exact, enabled, ordinary, capacity 0 | `read-text` / `conform.output` |
 | Trust a conflicting PSTricks declaration | Conflict, enabled, ordinary, capacity 0 | `dot-evidence` |
 | Adapter drops the PSTricks bullet | Zero advance, enabled, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |

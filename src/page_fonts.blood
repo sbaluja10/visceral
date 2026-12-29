@@ -348,6 +348,35 @@ priv fn dot_metric(n: visceral.numbers.Number, expected: i64) -> bool {
     n == .Real { coefficient: value, exponent: power }
 }
 
+// Optional pdfTeX evidence uses the same loader and cumulative budget as
+// embedded programs. Reject reference aliases and additional stream keys.
+priv fn ts1_object(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                   key: [u8], fonts: visceral.fonts.Fonts) -> Option<visceral.resolver.Loaded> {
+    let .Some(i) = entry(tree, root, key) else { return .None }
+    let .Ok(id) = try visceral.fonts.reference(tree.nodes[i].value) else { return .None }
+    let .Ok(obj) = try visceral.fonts.fetch(reader.bytes(), reader.document().index, id, fonts.limits) else { return .None }
+    if obj.id != id || obj.tree.stream.is_some() { return .None }
+    .Some(move obj.tree)
+}
+
+priv fn ts1_program(reader: visceral.reader.Reader, value: visceral.objects.Value,
+                    mut seen: Vec<visceral.resolver.Reference>, mut fonts: visceral.fonts.Fonts) -> Option<Vec<u8>> {
+    let .Ok(id) = try visceral.fonts.reference(value) else { return .None }
+    if seen.contains(id) { return .None }
+    let .Ok(obj) = try visceral.fonts.fetch(reader.bytes(), reader.document().index, id, fonts.limits) else { return .None }
+    let .Some(span) = obj.tree.stream else { return .None }
+    if obj.id != id || span.length() > 2048 { return .None }
+    let .Some(i) = obj.entry("Length") else { return .None }
+    let .Number(.Integer(n)) = obj.tree.nodes[i].value else { return .None }
+    if n < 0 || n.to_u64() != span.length() { return .None }
+    let end = obj.tree.nodes[0].next
+    if obj.entry("Filter") is .Some(f) {
+        if end != 5 || !ts1_named(obj.tree, f, "FlateDecode") { return .None }
+    } else if end != 3 { return .None }
+    seen.push(id)
+    visceral.fonts.program_data(reader.bytes(), obj, mut fonts, .Type3, 2048)
+}
+
 // Table 112. PSTricksDotFont uses a diagonal 1/1000 matrix. Check the
 // complete direct Widths array before indexing the declared Bullet slot.
 priv fn dot_width(tree: visceral.resolver.Loaded, root: u64) -> Option<i64> {

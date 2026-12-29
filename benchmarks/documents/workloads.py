@@ -10,6 +10,9 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/synthetic"
 DIGESTS = {
     "hello": "2742569e9f7656c82f56fcbe676cddb5efa51ed5c9b911eda8071b3ea64ee2b7",
     "hello-xref": "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
+    "hello-linearized-stream": "eb8b42e916eaf128c3be50d6b20ad6d9d7a446eada7c0bc99432ac6ac71a9390",
+    "hello-linearized-row": "14d364e3873a1a63d42de4e75374fbd0c9ef1d7008fbbb7944844e1608eaa03b",
+    "hello-linearized": "1e00e43494ed13dd59d8737a458f4ce6f50accffa4ab9ad50b9a016628ceee08",
     "hello-reuse": "68bf024f00ce585faa32b32e695f776e17c2f4541238f0488d614358ee9d7719",
     "hello-packed-space": "9514e127dd67f94194f432b924a34fe30f40bc22e44e7a695bf9d85bb6a35722",
     "hello-packed": "064fd6848c35a25c3afc3885d0f71748028dbd2a80e7450dd9bc44e047c31119",
@@ -134,7 +137,10 @@ def ledger(flate, *, png=False):
 def workloads():
     hello = (Page(612, 792, (Line(18, 72, 720, b"Hello, Blood!"),)),)
     cases = [Workload(name, (FIXTURES / f"{name}.pdf").read_bytes(), hello)
-             for name in ("hello", "hello-flate", "hello-xref", "hello-packed", "hello-reuse")]
+             for name in ("hello", "hello-flate", "hello-xref", "hello-packed", "hello-reuse", "hello-linearized",
+                          "hello-linearized-stream")]
+    linear = (FIXTURES / "hello-linearized.pdf").read_bytes()
+    cases.append(Workload("hello-linearized-row", linear.replace(b"/T 1054", b"/T 1055"), hello))
     # The catalog starts just after LF. Assign the separator to its interval.
     packed = next(c.data for c in cases if c.name == "hello-packed")
     members = zlib.decompress(packed[281:419])

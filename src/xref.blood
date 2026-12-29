@@ -61,6 +61,13 @@ priv fn line_start(input: [u8], end: u64) -> u64 {
 /// §7.5.5. In the latest revision the dictionary must precede startxref.
 /// Its closing position comes back from the dictionary reader in finish.
 pub fn read_latest(input: [u8], max_entries: u64) -> Pending fails { Error } {
+    let (offset, footer) = suffix(input)?
+    let section = read_at(input[..footer], offset, max_entries)?
+    section.footer = .Some(footer)
+    section
+}
+
+priv fn suffix(input: [u8]) -> (u64, u64) fails { Error } {
     let end = input.len()
     if end > 0 && eol(input[end - 1]) { end = before_eol(input, end)? }
     if end < 5 || !starts(input, end - 5, b"%%EOF") { fail .Malformed }
@@ -72,9 +79,30 @@ pub fn read_latest(input: [u8], max_entries: u64) -> Pending fails { Error } {
     if keyword_end - footer != 9 || !starts(input, footer, b"startxref") || offset == 0 {
         fail .Malformed
     }
-    let section = read_at(input[..footer], offset, max_entries)?
-    section.footer = .Some(footer)
-    section
+    (offset, footer)
+}
+
+/// Provisional Annex F.3.4 subsection. The document reader must verify
+/// the parameter object, both trailers and every forward address.
+pub struct FirstPage {
+    pub offset: u64,
+    pub footer: u64,
+    pub dictionary: u64,
+    pub rows: Vec<Entry>,
+}
+
+pub fn first_page(input: [u8], max_entries: u64) -> FirstPage fails { Error } {
+    let (offset, footer) = suffix(input)?
+    if !starts(input[..footer], offset, b"xref") { fail .Malformed }
+    let section = parse_at(input[..footer], offset, max_entries, footer)?
+    let .Some(rows) = section.entries else { fail .Malformed }
+    if rows.len() == 0 || rows[rows.len() - 1].source - rows[0].source != 20 * (rows.len() - 1) {
+        fail .Malformed
+    }
+    for row in rows {
+        if !(row.target is .InUse { .. }) { fail .Malformed }
+    }
+    FirstPage { offset, footer, dictionary: section.dictionary, rows: move rows }
 }
 
 // §7.5.4. Header lines can have trailing spaces. Entry lines are exactly
@@ -91,7 +119,7 @@ priv fn unsigned(input: [u8], mut at: u64) -> u64 fails { Error } {
     decimal(input[start..at])?
 }
 
-priv fn entry(row: [u8], source: u64, object: u64, section: u64) -> Entry fails { Error } {
+priv fn entry(row: [u8], source: u64, object: u64, address_end: u64) -> Entry fails { Error } {
     if row[10] != ' ' || row[16] != ' ' ||
        !((row[18] == ' ' && eol(row[19])) || (row[18] == '\r' && row[19] == '\n')) {
         fail .Malformed
@@ -105,8 +133,8 @@ priv fn entry(row: [u8], source: u64, object: u64, section: u64) -> Entry fails 
             .Free { next: field }
         },
         'n' => {
-            // Ordinary (non-linearized) sections follow their objects.
-            if object == 0 || generation == 65535 || field == 0 || field >= section { fail .Malformed }
+            // Only F.3.4 permits an address beyond the section.
+            if object == 0 || generation == 65535 || field == 0 || field >= address_end { fail .Malformed }
             .InUse { offset: field }
         },
         _ => fail .Malformed,
@@ -136,6 +164,10 @@ priv fn indirect(input: [u8], offset: u64) -> Pending fails { Error } {
 /// Read one section at an absolute byte offset, including a supplied /Prev.
 /// No storage indexed by object number, no allocation from an untrusted count.
 pub fn read_at(input: [u8], offset: u64, max_entries: u64) -> Pending fails { Error } {
+    parse_at(input, offset, max_entries, offset)?
+}
+
+priv fn parse_at(input: [u8], offset: u64, max_entries: u64, address_end: u64) -> Pending fails { Error } {
     if offset >= input.len() || (offset > 0 && !visceral.lexer.is_whitespace(input[offset - 1])) {
         fail .Malformed
     }
@@ -165,7 +197,7 @@ pub fn read_at(input: [u8], offset: u64, max_entries: u64) -> Pending fails { Er
         }
         for object in first..first + count {
             if !seen.insert(object) { fail .Malformed }
-            entries.push(entry(input[at..at + 20], at, object, offset)?)
+            entries.push(entry(input[at..at + 20], at, object, address_end)?)
             at = at + 20
         }
         // Another subsection must start here, before any trailer separators.

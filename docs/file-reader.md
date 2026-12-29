@@ -96,12 +96,19 @@ let reader = visceral.reader.open(move file, .{
 })?
 ```
 
-The exception requires a free object 0 with generation 255. Its link may
+In ordinary streams the exception requires a free object 0 with generation 255. Its link may
 be zero or start a [validated free list](document.md#cross-reference-streams).
 The only accepted compact layouts are `/W [1 2 1]`, `/W [1 3 1]` and `/W [1 4 1]`.
 The index keeps generation 255 and marks the object free. Classic tables,
 other entries, revision checks and budgets use the same rules in both modes.
 Omit the option on the next open to return to strict handling.
+
+For single-revision [linearized files](document.md#linearized-classic-tables),
+set `document.allow_linearized`. The separate `document.allow_linearized_row_start`
+accepts a classic `/T` pointing exactly to the first row. When using
+[paired streams](document.md#linearized-streams), enabling compact heads
+also allows an all-zero empty free head in the low range. The page tree
+must agree with the declared count and first page.
 
 The linked variant in the [reader test](../tests/specification/compact_reader_tests.blood)
 and [reference](../tests/differential/reference.py) changes the compact greeting

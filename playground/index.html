@@ -341,9 +341,19 @@
             <small>One Flate filter immediately before endstream in pages, forms and ToUnicode maps. Type 1 FontFile accepts LF or CRLF only.</small>
           </label>
           <label class="inspectionOption">
+            <input type="checkbox" id="allowLinearized" autocomplete="off" disabled>
+            Allow linearized indexes
+            <small>Check both tables or streams, their indexed objects and the first page for this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowLinearizedRowStart" autocomplete="off" disabled>
+            Allow /T at the first row
+            <small>With linearized indexes enabled, accept a classic /T pointing to the free row’s first digit.</small>
+          </label>
+          <label class="inspectionOption">
             <input type="checkbox" id="allowCompactObjectZero" autocomplete="off" disabled>
             Allow compact object zero
-            <small>Only for /W [1 n 1] with n = 2, 3 or 4, generation 255 and a zero or validated free link. Applies to this file.</small>
+            <small>Allow generation 255 with a validated link. With linearized indexes enabled, also allow an all-zero free head in a paired stream.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowWideSimpleCodespace" autocomplete="off" disabled>
@@ -379,6 +389,11 @@
             <input type="checkbox" id="allowPstricksBullet" autocomplete="off" disabled>
             Recognise the PSTricks Type 3 bullet
             <small>Read the Bullet glyph as • when its encoding and metrics match PSTricks. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowTs1" autocomplete="off" disabled>
+            Recognise pdfTeX TS1 symbols
+            <small>Read six Type 3 symbols only when every glyph matches a registered bitmap font. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowAdobeCid" autocomplete="off" disabled>

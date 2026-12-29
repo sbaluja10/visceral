@@ -262,6 +262,16 @@ the stream link to see the greeting at file byte 144. The option applies to all 
 an active read, clears cached page data and returns to the original bytes.
 Uncheck it, replace the file or return to the sample to restore strict mode.
 
+Open the [linearized greeting](../fixtures/synthetic/hello-linearized.pdf).
+Check **Allow linearized indexes** and inspect page 1 to see
+`Hello, Blood!` linked to object 7 at [926, 970). The variant with
+`/T 1055` requires **Allow /T at the first row** too. The
+[paired stream greeting](../fixtures/synthetic/hello-linearized-stream.pdf)
+needs **Allow linearized indexes** and **Allow compact object zero**.
+Blood reports **Object 0 free, generation 0** and links to [836, 880).
+Uploading the file again restores strict mode.
+See the [supported subset](../docs/document.md#linearized-classic-tables).
+
 **Allow a wide ToUnicode codespace** separately enables
 [simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
 for this file. One 0000–FFFF declaration may cover one-byte sources,
@@ -324,6 +334,11 @@ for the declared sequence, the override, the base and the outside code.
 The [program example](../docs/specification.md#embedded-program-gaps)
 shows `fiεε`. Its **Type 1 program** link covers scalars [2,4) and
 selects byte 11, the start of the original string.
+
+**Recognise pdfTeX TS1 symbols** enables the
+[exact subset check](../docs/page-text.md#pdftex-ts1). A matching
+`<88>` shows a bullet linked to the original four decoded bytes.
+Changing files clears the option.
 
 **Recognise the PSTricks Type 3 bullet** enables the
 [PSTricks alias](../docs/page-text.md#pstricks-bullet). A matching
