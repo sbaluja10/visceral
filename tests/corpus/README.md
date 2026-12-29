@@ -1,6 +1,6 @@
 # Whole-document regression checks
 
-Use the [pinned setup](../../README.md#run-the-checks) on Linux or macOS.
+Use the [pinned setup](../../docs/getting-started.md#run-the-checks) on Linux or macOS.
 After setup the checks run offline. From the repository root, run the CI subset,
 the full generated suite, a single case or a directory of authorized PDFs.
 

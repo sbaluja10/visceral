@@ -144,7 +144,7 @@ def check_verification(summary, guide, report, crosscheck, blood):
     check_counts("Scanner refinement", scanner, {
         "states": states, "transitions": edges, "inputs": scanner_replays,
     })
-    check_counts("README.md", summary, {
+    check_counts("docs/getting-started.md", summary, {
         "scanner replays": scanner_replays,
         "finite models": len(graphs), "implementation refinements": len(refinements), "cleanup steps": releases,
     })

@@ -1,0 +1,5 @@
+-r ../../benchmarks/documents/requirements.txt
+# Exact Levenshtein distance for full-corpus coverage (CPython 3.12).
+RapidFuzz==4.0.1 \
+    --hash=sha256:e4ad2f55f29546b4be21aa6dd6a833026ef9d8ecda5786f7617da65527eaf3f1 \
+    --hash=sha256:af16996530786497938b279207f8648975d67568b0f96b805df29c22d6698be7

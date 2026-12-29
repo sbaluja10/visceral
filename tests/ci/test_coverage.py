@@ -1,16 +1,18 @@
 """Verify scoring and the badge branch without publishing any remote data."""
-from contextlib import chdir
+from contextlib import chdir, nullcontext
 from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from textwrap import dedent
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 from xml.etree import ElementTree
 
-from tests.ci import coverage_scope, full_corpus, full_inputs, publish
+from tests.ci import coverage_scope, full_characters, full_corpus, full_inputs, full_truth, publish
 from tests.ci.publish import git
 from tests.text_corpus import diagnostics, runner
 
@@ -19,12 +21,173 @@ def sample(revision):
     def totals(n):
         return {"total": n, "nonempty": 10, "blank": 1, "failed": n - 11, "unopened": 0,
                 "both_lines": 1, "both_compact": 2}
+    documents = dict(totals(11597), readers_agree=3)
+    known = {key: dict(full_truth.empty(), cases=n, exact=n, reference=size, output=size)
+             for key, (n, size) in full_truth.EXPECTED.items()}
+    characters = full_characters.empty()
+    for counts in characters.values():
+        counts.update(pages=11, raw_reference=100, raw_output=100, raw_edits=5,
+                      lines_reference=98, lines_output=98, lines_edits=4,
+                      compact_reference=90, compact_output=90, compact_edits=1)
     return dict(revision=revision, run=1, membership=full_inputs.MEMBERSHIP,
-                documents=totals(11597), pages=totals(116272),
+                characters=characters, rapidfuzz=full_characters.VERSION,
+                documents=documents, pages=totals(116272), known_text=known,
                 first_errors={"extract": 11586},
                 failures=dict(first={"font_metadata": 11586}, pages={"font_metadata": 116261},
                               partial=diagnostics.empty()["partial"]),
                 invoice_controls=1000, references=full_corpus.VERSIONS)
+
+
+class KnownText(unittest.TestCase):
+    def test_source_check_requires_visible_ink_inside_the_word_box(self):
+        mupdf, pdfium = MagicMock(), Mock()
+        page = Mock()
+        page.get_text.return_value = [(0, 0, 1, 1, word) for word in ("Abstract", "text", "Stream:")]
+        rect = mupdf.Rect.return_value.__mul__.return_value
+        bitmap = Mock(width=2, height=2, stride=2)
+        with patch.dict("sys.modules", {"pymupdf": mupdf, "pypdfium2": pdfium}):
+            for bounds, pixels in (((0, 0, 2, 2), b"\xff" * 4), ((0, 0, 3, 2), b"\x00" * 4)):
+                mupdf.open.return_value = nullcontext([page])
+                pdfium.PdfDocument.return_value = nullcontext([page])
+                page.render.return_value = bitmap
+                rect.irect, bitmap.buffer = bounds, pixels
+                with self.subTest(bounds=bounds), self.assertRaisesRegex(ValueError, "outside page or without ink"):
+                    full_truth.verify_printed(b"pdf", "9000", "text")
+        self.assertEqual(bitmap.close.call_count, 2)
+
+    def test_generated_control_rejects_worker_failure_or_extra_pages(self):
+        with patch.dict("sys.modules", {"rapidfuzz.distance": Mock()}), \
+                patch.object(full_truth, "layouts", return_value=[(b"pdf", "expected")]), \
+                patch.object(runner, "worker") as worker:
+            worker.return_value = {"status": "timeout"}
+            with self.assertRaisesRegex(ValueError, "timeout"):
+                full_truth.measure("worker", None)
+
+            def extra_page(*args, page_text, **kwargs):
+                page_text.extend(["expected", "unexpected"])
+                return runner.describe(page_text)
+
+            worker.side_effect = extra_page
+            with self.assertRaisesRegex(ValueError, "extra page"):
+                full_truth.measure("worker", None)
+
+    def test_html_is_the_answer_and_pdf_boundaries_are_independent(self):
+        source = ('<p id="section-abstract-1">A &amp; B<a href="#">¶</a></p>'
+                  '<p id="section-abstract-2"><em>file</em></p><p>unrelated</p>')
+        expected = full_truth.html_abstract(source)
+        self.assertEqual(expected, "A&Bfile")
+        for number, stop in (("9000", "Stream:"), ("9239", "IESG Note")):
+            self.assertEqual(full_truth.abstract("Title Abstract A & B\nﬁle " + stop + " abc", number), expected)
+            self.assertEqual(full_truth.abstract("AbstractWRONG" + stop, number), "WRONG")
+            self.assertEqual(full_truth.abstract("Abstract" + expected, number), "")
+            self.assertEqual(full_truth.abstract(expected + stop, number), "")
+        with self.assertRaises(ValueError):
+            full_truth.html_abstract("<p>Other text</p>")
+
+    def test_known_text_missing_results_keep_their_full_weight(self):
+        counts = full_truth.empty()
+        for actual in ("abc", "", "ab"):
+            full_truth.record(counts, "abc", actual, lambda a, b: abs(len(a) - len(b)))
+        self.assertEqual(counts, dict(cases=3, exact=1, missing=1, reference=9, output=5, edits=4))
+        data = sample("a" * 40)
+        data["known_text"]["abstracts"].update(exact=9, missing=1, edits=423, output=3058)
+        publish.validate(data)
+        self.assertIn("| RFC abstracts | 9 / 10 | 1 | 423 | 3,481 | 87.85% |",
+                      publish.known_text_table(data))
+
+    def test_untrusted_inputs_incomplete_data_and_prior_reports(self):
+        with patch("subprocess.check_output", return_value=b"changed"):
+            with self.assertRaisesRegex(ValueError, "Changed RFC"):
+                full_truth.fetch("9000", "html", "0" * 64)
+        data = sample("a" * 40)
+        del data["known_text"], data["documents"]["readers_agree"]
+        publish.validate(data, historical=True)
+        with self.assertRaises(ValueError):
+            publish.validate(data)
+        for key, value in (("reference", 1), ("cases", 9), ("missing", 1), ("edits", -1),
+                           ("exact", True), ("text", "private"), ("output", 100)):
+            data = sample("b" * 40)
+            data["known_text"]["abstracts"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                publish.validate(data)
+        data = sample("a" * 40)
+        data["documents"]["readers_agree"] = 0
+        with self.assertRaisesRegex(ValueError, "reference agreement"):
+            publish.validate(data)
+
+
+class CharacterAgreement(unittest.TestCase):
+    def test_measure_keeps_only_digests_and_counts(self):
+        text = "ephemeral"
+        data = b"fixture"
+        key = sha256(data).hexdigest()
+        decoded = json.dumps([list(map(ord, text)), "unmapped", []]).encode()
+        refs = {name: [text, "ignored", "x"] for name in runner.REFERENCES}
+        native = Mock()
+        native.Levenshtein.distance.side_effect = lambda a, b: abs(len(a) - len(b))
+        with TemporaryDirectory() as directory, patch.dict("sys.modules", {"rapidfuzz.distance": native}), \
+                patch.object(runner, "reference_pages", return_value=refs), \
+                patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, decoded)):
+            root = Path(directory)
+            (root / key).write_bytes(data)
+            row = full_corpus.measure((root, key, "tex"))
+        self.assertEqual(row["head"], runner.describe([text, {"status": "mapping", "reason": "unmapped"}, ""]))
+        for counts in row["characters"].values():
+            self.assertEqual((counts["pages"], counts["raw_reference"], counts["raw_edits"]), (2, 10, 1))
+        self.assertNotIn(text, json.dumps(row))
+        self.assertNotIn("ignored", json.dumps(row))
+
+    def test_score_successful_pages_in_place_including_blanks_and_after_errors(self):
+        # Known unit costs keep the offline suite independent of native libraries.
+        costs = {("a b\r\n", "ab"): 3, ("a b", "ab"): 1, ("ab", "ab"): 0,
+                 ("🙂", ""): 1, ("", "x"): 1, ("é", "x"): 1}
+        pages = ["ab", {"status": "extract"}, "", "x"]
+        references = dict(mupdf=["a b\r\n", "skip", "🙂", ""],
+                          pdfium=["ab", "skip", {"status": "unicode_error"}, "é"])
+        result = full_characters.count(pages, references, lambda a, b: costs[a, b])
+        self.assertEqual(result["mupdf"], dict(pages=3, unavailable=0,
+                         raw_reference=6, raw_output=3, raw_edits=5,
+                         lines_reference=4, lines_output=3, lines_edits=3,
+                         compact_reference=3, compact_output=3, compact_edits=2))
+        self.assertEqual(result["pdfium"], dict(pages=2, unavailable=1,
+                         raw_reference=3, raw_output=3, raw_edits=1,
+                         lines_reference=3, lines_output=3, lines_edits=1,
+                         compact_reference=3, compact_output=3, compact_edits=1))
+        with self.assertRaises(ValueError):
+            full_characters.count(pages[:-1], references, lambda a, b: 0)
+
+    def test_character_totals_preserve_page_boundaries_and_weight_by_length(self):
+        refs = {name: ["a" * 99, "b"] for name in runner.REFERENCES}
+        counts = full_characters.count(["a" * 99 + "b", ""], refs, lambda a, b: abs(len(a) - len(b)))
+        report = sample("a" * 40)
+        report["characters"] = counts
+        table = "\n".join(publish.character_table(report))
+        self.assertIn("| PyMuPDF | Verbatim | 2 | 100 | 2.00% | 98.00% |", table)
+
+    def test_zero_denominator_and_insertions_above_reference_length(self):
+        report = sample("a" * 40)
+        report["characters"] = full_characters.count(["abcd"], {"mupdf": [""], "pdfium": ["a"]},
+                                                       lambda a, b: len(b) - len(a))
+        table = "\n".join(publish.character_table(report))
+        self.assertIn("| PyMuPDF | Verbatim | 4 | 0 | n/a | n/a |", table)
+        self.assertIn("| PDFium | Without whitespace | 3 | 1 | 300.00% | 0.00% |", table)
+
+    def test_reject_missing_or_inconsistent_counts_and_read_history(self):
+        old = sample("a" * 40)
+        del old["characters"], old["rapidfuzz"]
+        publish.validate(old, historical=True)
+        with self.assertRaises(ValueError):
+            publish.validate(old)
+        for key, value in (("pages", 9), ("raw_reference", -1), ("raw_edits", True),
+                           ("lines_edits", 7), ("compact_reference", 45), ("raw_edits", 202),
+                           ("text", "private"), ("unavailable", 1), ("raw_output", 99)):
+            data = sample("b" * 40)
+            data["characters"]["pdfium"][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                publish.validate(data)
+        data = sample("b" * 40)
+        with patch.dict(os.environ, GITHUB_REPOSITORY="test/demo"):
+            self.assertIn("| PDFium | Without whitespace | 1 | 90 | 1.11% | 98.89% |", publish.report_md(data, old))
 
 
 class Coverage(unittest.TestCase):
@@ -36,6 +199,20 @@ class Coverage(unittest.TestCase):
         docs, pages = full_corpus.score(dict(self.row, head=runner.describe([{"status": "extract"}, "world"])))
         self.assertEqual((docs["failed"], docs["both_raw"]), (1, 0))
         self.assertEqual((pages["nonempty"], pages["both_raw"], pages["failed"]), (1, 1, 1))
+
+    def test_reference_ceiling_requires_nonempty_output_and_two_readable_references(self):
+        for actual, expected in ((runner.describe(["other", "output"]), 1),
+                                 (runner.describe(["", ""]), 0), (dict(status="open"), 0)):
+            docs, _ = full_corpus.score(dict(self.row, head=actual))
+            self.assertEqual(docs["readers_agree"], expected)
+        self.row["pdfium"] = runner.describe([{"status": "unicode_error"}, "world"])
+        docs, _ = full_corpus.score(dict(self.row, head=self.row["mupdf"]))
+        self.assertEqual(docs["readers_agree"], 0)
+
+    def test_matching_blank_references_cannot_earn_a_whole_pdf_match(self):
+        blank = runner.describe(["", " "])
+        docs, _ = full_corpus.score(dict(self.row, head=self.row["mupdf"], mupdf=blank, pdfium=blank))
+        self.assertEqual((docs["nonempty"], docs["both_lines"], docs["readers_agree"]), (1, 0, 0))
 
     def test_first_reason_page_reasons_and_partial_progress(self):
         ref = runner.describe(["a", "", "c", "d"])
@@ -206,7 +383,9 @@ class Coverage(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     publish.publish(legacy)
                 for rev in (first, second, first, second):
-                    publish.publish(sample(rev))
+                    result = sample(rev)
+                    result["characters"]["pdfium"]["compact_edits"] = 2
+                    publish.publish(result)
                     publish.publish(dict(legacy, revision=rev))
                 self.assertEqual(git("rev-list", "--count", "origin/pdf-coverage"), "2")
                 self.assertEqual(git("rev-parse", "origin/main"), second)
@@ -216,14 +395,49 @@ class Coverage(unittest.TestCase):
                     svg = ElementTree.fromstring(git("show", "origin/pdf-coverage:" + file))
                     self.assertIn(second[:7], svg.get("aria-label"))
                     if file == "agreement.svg":
-                        self.assertIn("10.00%", svg.get("aria-label"))
+                        self.assertIn("Whole PDF match 10.00%", svg.get("aria-label"))
+                        self.assertIn("PyMuPDF chars 98.89%", svg.get("aria-label"))
+                        self.assertIn("PDFium chars 97.78%", svg.get("aria-label"))
 
 
 class CoverageScope(unittest.TestCase):
+    def test_workflow_installs_pinned_requirements_from_the_measured_checkout(self):
+        workflow = (runner.ROOT / ".github/workflows/full-corpus.yml").read_text()
+        step = workflow.split("      - id: dependencies\n        run: |\n")[1].split("      - name:")[0]
+        # Exercise the actual install step offline. The stub checks that the manifest exists.
+        script = 'python() { echo "$@"; test -f "${!#}"; }\n' + dedent(step)
+        legacy = "benchmarks/documents/requirements.txt"
+        current = "tests/ci/full-requirements.txt"
+        with TemporaryDirectory() as temp, chdir(temp):
+            output = Path(temp) / "output"
+
+            def install(revision):
+                output.write_text("")
+                env = dict(os.environ, GITHUB_OUTPUT=str(output), EXPECTED=revision, GITHUB_SHA="tip")
+                return subprocess.check_output(["bash", "-ec", script], text=True, env=env).strip()
+
+            Path(legacy).parent.mkdir(parents=True)
+            Path(legacy).touch()
+            pip = "-m pip install --require-hashes --only-binary=:all: -r "
+            self.assertEqual(install("old"), pip + legacy)
+            self.assertEqual(output.read_text(), "")
+            with self.assertRaises(subprocess.CalledProcessError):
+                install("tip")
+            Path(current).parent.mkdir(parents=True)
+            Path("tests/ci/full_characters.py").touch()
+            with self.assertRaises(subprocess.CalledProcessError):
+                install("recent")
+            Path(current).touch()
+            for revision in ("recent", "tip"):
+                self.assertEqual(install(revision), pip + current)
+                self.assertEqual(output.read_text(), "publish=true\n")
+
     def test_relevant_inputs_and_unrelated_changes(self):
         for path in ("src/font.blood", "package.blood", "package.lock", "tests/text_corpus/adapter.blood.in",
                      "fixtures/synthetic/hello.pdf", "tests/corpus/runner.py", "tests/corpus/generate.py",
                      "tests/ci/packages.json", "tests/ci/full_corpus.py", "tests/ci/full_inputs.py",
+                     "tests/ci/full_characters.py", "tests/ci/full-requirements.txt",
+                     "tests/ci/full_truth.py", "tests/ci/rfc_sources.json",
                      "tests/ci/publish.py", ".github/workflows/full-corpus.yml", ".github/actions/blood/action.yml",
                      "benchmarks/documents/requirements.txt"):
             self.assertTrue(coverage_scope.relevant(path), path)
