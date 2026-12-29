@@ -39,12 +39,16 @@ priv struct Font { info: Info, map: Option<visceral.tounicode.CMap> }
 /// Keep one table per immutable document revision. IDs are one-based.
 pub struct Fonts {
     priv limits: Limits = .{},
+    priv flate_eol: visceral.filters.FlateEol = .Strict,
     priv ids: Map<Identity, u64> = Map.new<Identity, u64>(),
     priv entries: Vec<Font> = [],
     priv decoded: u64 = 0,
 }
 
-pub fn Fonts.new(move limits: Limits) -> Fonts { Fonts { limits } }
+/// Apply the selected separator policy only to embedded ToUnicode maps.
+pub fn Fonts.new(move limits: Limits, flate_eol: visceral.filters.FlateEol = .Strict) -> Fonts {
+    Fonts { limits, flate_eol }
+}
 
 pub fn Fonts.info(fonts: Fonts, id: u64) -> Option<Info> {
     if id == 0 || id > fonts.entries.len() { return .None }
@@ -124,8 +128,8 @@ priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, program: bool = fa
     let budget = fonts.limits.decode
     budget.output = std.num.min(budget.output, fonts.limits.total_decoded - fonts.decoded)
     if program { budget.intermediate = std.num.min(budget.intermediate, budget.output) }
-    let data = match try visceral.filters.decode(file[span.start..span.end], obj.tree.nodes, obj.tree.bytes,
-                        obj.entry("Filter"), obj.entry("DecodeParms"), budget) {
+    let eol = if program { visceral.filters.FlateEol.Strict } else { fonts.flate_eol }
+    let data = match try visceral.filters.decode_content(file, span, obj.tree.nodes, obj.tree.bytes, budget, eol) {
         .Err(e) => fail .Filter(e),
         .Ok(bytes) => move bytes,
     }

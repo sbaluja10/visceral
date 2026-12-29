@@ -1305,6 +1305,10 @@ class PlaygroundTests(unittest.TestCase):
         ])
         links.last.click()
         expect(self.get("#position")).to_have_text("Byte 67")
+        inspect(stream.replace(b" ID ", b"/D[+0 +1] ID "))
+        expect(self.get("#pageTextValue")).to_have_text("AB")
+        self.page.click("#pageTextSummary")
+        expect(links.last).to_have_text("WinAnsi · Decoded [76, 79) → scalars [1, 2)")
         inspect(stream.replace(b"a EI b", b"a EI"))
         expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
         expect(self.get("#pageTextValue")).to_be_empty()
@@ -1594,6 +1598,27 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#inspectPage")
         expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
         expect(links).to_have_count(0)
+
+    def test_counted_tounicode_eol_preserves_the_text_link(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/mapped.pdf").read_bytes()
+        self.open_for_inspection(raw[:520] + b"224" + raw[523:778] + b"\r" + raw[779:])
+        option = self.get("#flateEol")
+        expect(option).to_have_value("strict")
+        for mode in ("lines", "all"):
+            expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+            option.select_option(mode)
+            self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("ToUnicode · Decoded [15, 19) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 15")
+        option.select_option("strict")
+        expect(link).to_have_count(0)
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
 
     def test_page_text_map_precedence_sources_and_missing_mapping(self):
         self.page.set_viewport_size({"width": 360, "height": 800})

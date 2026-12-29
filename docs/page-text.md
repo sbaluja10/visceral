@@ -52,6 +52,8 @@ instruction profiles and marked reader still stop at `BI`.
 
 Use `ImageMask true`, positive integer `Width` and `Height`, and optionally
 `BitsPerComponent 1`, boolean `Interpolate` and `Decode [0 1]` or `[1 0]`.
+Decode endpoints use exact integer or real values (§7.3.3), including
+`[+0 +1]` and `[1.0 -0.0]`. Fractions, repeated endpoints and extra values fail.
 Short keys `IM`, `W`, `H`, `BPC`, `I` and `D` are equivalent. Duplicate keys,
 filters, colour spaces, other entries, malformed syntax, pending operands and
 open paths or text objects preserve the original `InlineImage` error at `BI`.
@@ -493,6 +495,7 @@ Only the selected property list and its top-level `/ActualText` are interpreted.
 A missing or null `/ActualText` leaves ordinary scope handling intact, including
 `ReversedChars`. Optional content visibility is outside this extraction profile.
 
+A direct or indirect null category or property list counts as absent.
 The decoded name offset identifies an unbound or dangling reference
 (`NamedProperties`), wrong value type or stream (`MalformedProperty`),
 load failure including cycles (`PropertyLoad`), or named-property budget

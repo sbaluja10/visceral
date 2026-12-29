@@ -79,10 +79,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
-| [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
+| [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 353 | 704 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **67,725** | **179,079** | |
+| **Model totals** | | **67,917** | **179,463** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -559,6 +559,9 @@ four bytes at widths 9 and 16 and six at 17. Each adapter call checks the
 decoded bytes and either the following A and its string range or the
 `InlineImage` error at zero. Packing across rows incorrectly accepts
 `Mask(9, 3, false)`. Dropping the following show fails on `Mask(9, 4, false)`.
+Each of the 30 actions runs the reader with omitted, signed, real and
+zero-padded Decode values. All four results must agree, including the
+following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
@@ -923,13 +926,20 @@ full range with one-byte sources on an opted-in simple font. A valid two-byte
 map remains usable on a composite font. Each transaction reaches an absorbing
 terminal state without fairness.
 
-The [adapter](font_refinement_tests.blood) has **one state and 160 transitions**.
+Another 192 actions give the second map one complete zlib member. Cross three
+separator policies with eight counted suffixes (empty, LF, CRLF, CR, two LFs,
+space, LF plus space or `!`), four outside gaps (empty, LF, CRLF or CR) and
+both budgets. Exhaustion stops inflation first. Otherwise an exact member or
+one permitted separator immediately before `endstream` yields B. Any other
+suffix gives a malformed Flate error.
+
+The [adapter](font_refinement_tests.blood) has **one state and 352 transitions**.
 Each action builds a fresh index and table, calls the [provider](../../src/page_fonts.blood)
 twice and checks the first mapping after the second selection, both IDs or
 rejection without a second entry, and the second lookup or error. Reset and
 restore clear the observation. No table survives a transaction. Idle is
 model-only, with zero stutter and returning calls assumed. The proof excludes
-arbitrary dictionaries, composite segmentation, filtering, bfrange repair, longer
+arbitrary dictionaries, composite segmentation, other compressed payloads, filter chains, bfrange repair, longer
 sequences and page traversal. [Concrete tests](../specification/page_fonts_tests.blood) cover
 a compressed stream and a shared page program separately.
 
@@ -1104,6 +1114,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter folds the nonbreaking space | byte 160 | `classify` / `conform.output` |
 | Cache `/F` by name alone | Hit, inline resources and category, indirect font, both maps fit | `font-context` |
 | Adapter uses the first ID twice | Same transaction, code `41` | `select` / `conform.output` |
+| Font model ignores the outside separator | LF inside and LF outside in LF/CRLF mode, both maps fit | `font-flate-boundary` |
+| Font adapter drops the opt-in | LF inside and no gap in LF/CRLF mode, both maps fit | `select` / `conform.output` |
 | Repair a composite map | Opted-in Type 0, full two-byte codespace, source `41` | `font-source-width` |
 | Adapter forces repair | Strict simple font, full two-byte codespace, source `41` | `select` / `conform.output` |
 | Repeat replacement for each show | Ligature, two shows, capacity 2 | `once-per-scope` |

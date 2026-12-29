@@ -3,7 +3,8 @@ namespace visceral.page_text_tests
 test "inline mask generated rows keep arbitrary bytes opaque" (seed: u64, mut t: std.Tape) {
     let width = 1 + t.pick(65)
     let height = 1 + t.pick(6)
-    let source = std.bytes.of_str("BI /IM true /W $width /H $height ID ")
+    let decode = ["", "/D[+0 +1]", "/Decode[1.0 -0.]", "/D[00 001]"][t.pick(4)]
+    let source = std.bytes.of_str("BI /IM true /W $width /H $height$decode ID ")
     for _ in 0u64..height {
         for _ in 0u64..((width + 7) / 8) { source.push(t.pick(256).to_u8()) }
     }

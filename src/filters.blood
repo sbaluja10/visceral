@@ -183,7 +183,7 @@ pub fn decode(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
     decode_chain(encoded, nodes, bytes, filter, parms, limits, .Strict)?
 }
 
-/// Decode a framed internal content stream. Any EOL already outside
+/// Decode a framed internal stream. Any EOL already outside
 /// /Length rules out a counted separator, including a split CR | LF.
 pub fn decode_content(file: [u8], span: visceral.streams.Encoded, nodes: [visceral.objects.Node],
                       bytes: [u8], limits: Limits, eol: FlateEol) -> Vec<u8> fails { Error } {

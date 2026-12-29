@@ -572,6 +572,23 @@ class ReferenceTests(unittest.TestCase):
         self.assertIn(b"<21> <00660069>", data)
         self.assertEqual(page.extract_text(), "fi")
 
+    def test_counted_tounicode_separator(self):
+        original = (PDFS / "mapped.pdf").read_bytes()
+        self.assertEqual(original[520:523], b"223")
+        self.assertEqual(original[778:788], b"\nendstream")
+        for ending in (b"\r", b"\n"):
+            pdf = original[:520] + b"224" + original[523:778] + ending + original[779:]
+            page = PdfReader(BytesIO(pdf), strict=True).pages[0]
+            stream = page["/Resources"]["/Font"]["/F1"]["/ToUnicode"]
+            self.assertEqual(stream._data, pdf[555:779])
+            member = zlib.decompressobj()
+            data = member.decompress(stream._data)
+            self.assertTrue(member.eof)
+            self.assertEqual(member.unused_data, ending)
+            self.assertEqual(len(data), 331)
+            self.assertEqual(stream.get_data(), data)
+            self.assertEqual(page.extract_text(), "fi")
+
     def test_same_content_different_resources(self):
         pdf = ((PDFS / "mapped.pdf").read_bytes()
                + (ROOT / "tests/specification/font_pages.txt").read_bytes()
@@ -595,6 +612,14 @@ class ReferenceTests(unittest.TestCase):
                     else:
                         pieces.append(item)
         self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
+
+    def test_mask_endpoints(self):
+        source = REQUIRED_CASES["inline-mask"][1]
+        reference = instructions(source)
+        for spelling, expected in [(b"+0 +1", [0, 1]), (b"00 001", [0, 1]), (b"1.0 0.0", [1, 0])]:
+            ops = instructions(source.replace(b" ID ", b"/D[" + spelling + b"] ID "))
+            self.assertEqual(ops[4][1]["settings"].pop("/D"), expected)
+            self.assertEqual(ops, reference)
 
     def test_named_properties(self):
         # §14.6.2 resolves the decoded operand in the effective property map.

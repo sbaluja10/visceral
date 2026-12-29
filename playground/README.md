@@ -256,10 +256,11 @@ flags still prevent recovery. Changing any checkbox clears the current
 result. Each new upload starts with all four unchecked.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
-The default is **Strict**. For a page or Form with a single Flate filter, allow
+The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
 one counted LF or CRLF, or choose the mode that also accepts CR. Inspect the
-page again to see the text and its original encoded range, including the counted
-ending. A second separator still fails. Changing modes clears the page cache
+page again to see the text. Page and Form ranges include any counted ending.
+For a ToUnicode map the text link still selects the original code in the
+decoded page content. A second separator still fails. Changing modes clears the page cache
 and cancels any active read. A new file or sample resets the mode. Comparisons
 and raw decoding always use the original bytes and strict rules.
 

@@ -15,6 +15,17 @@ priv fn dimension(source: [u8], mut at: u64) -> u64 fails { InvalidMask } {
     value.to_u64()
 }
 
+// Table 89 takes numbers. Normalized real zero and one both have
+// exponent zero, so a fraction or power of ten cannot alias an endpoint.
+priv fn mask_bit(source: [u8], mut at: u64) -> bool fails { InvalidMask } {
+    let .Ok(number) = try visceral.numbers.read(mask_token(source, mut at)?) else { fail InvalidMask {} }
+    match number {
+        .Integer(0) | .Real { coefficient: 0, exponent: 0 } => false,
+        .Integer(1) | .Real { coefficient: 1, exponent: 0 } => true,
+        _ => fail InvalidMask {},
+    }
+}
+
 // ISO 32000-1 §§8.9.2, 8.9.6–7. Only direct, unfiltered stencil masks.
 // Accept each key once across long and short spellings. No resource lookup,
 // filter inference, declared length or search for a plausible end marker.
@@ -47,10 +58,9 @@ priv fn mask_end(source: [u8], start: u64) -> u64 fails { InvalidMask } {
             bits = true
         } else if !decode && (k == b"D" || k == b"Decode") {
             if mask_token(source, mut at)? != b"[" { fail InvalidMask {} }
-            let a = mask_token(source, mut at)?
-            let b = mask_token(source, mut at)?
-            if !((a == b"0" && b == b"1") || (a == b"1" && b == b"0")) ||
-               mask_token(source, mut at)? != b"]" { fail InvalidMask {} }
+            let a = mask_bit(source, mut at)?
+            let b = mask_bit(source, mut at)?
+            if a == b || mask_token(source, mut at)? != b"]" { fail InvalidMask {} }
             decode = true
         } else if !interpolate && (k == b"I" || k == b"Interpolate") {
             let value = mask_token(source, mut at)?
