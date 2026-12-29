@@ -43,11 +43,12 @@ workload oracles without the optional native dependencies.
 ## Inputs and output contracts
 
 The only inputs are original, redistributable synthetic PDF 1.7 documents.
-[Workloads](workloads.py) pins the nine whole-file digests. The six [greetings](../../fixtures/synthetic/)
+[Workloads](workloads.py) pins the ten whole-file digests. The seven [greetings](../../fixtures/synthetic/)
 each have one page with five operations showing one string. `hello` and `hello-flate` use
 classic tables and plain or Flate-compressed page content. `hello-xref` keeps the plain
 content and replaces the classic table with a Flate cross-reference stream.
 `hello-packed` locates the catalog, page tree and page in one Flate object stream.
+`hello-packed-space` includes the LF before the catalog in its declared member interval.
 `hello-reuse` replaces two live objects and reuses a free number for the object's stream length.
 `hello-blank-line` inserts an LF at byte 570 before the uncompressed file’s trailer.
 

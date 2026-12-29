@@ -58,12 +58,15 @@ priv fn integer(header: [u8], mut at: u64) -> u64 fails { Error } {
     }
 }
 
-// A clipped slice must not invent an EOF inside a comment. Scan the
-// actual input from the value end, requiring the next token at exactly end.
+// The next member may own leading trivia. Check only the preceding
+// interval, without letting its end manufacture an EOF inside a comment.
 priv fn gap(data: [u8], start: u64, end: u64) -> bool {
-    let cursor = start
-    let next = visceral.lexer.next_boundary(data, mut cursor)
-    if next is .Some(token) { token.start == end } else { end == data.len() }
+    let mode = visceral.lexer.ScanMode.Gap
+    for byte in data[start..end] {
+        let step = visceral.lexer.boundary_step(mut mode, .Some(byte))
+        if step.delimiter || mode == .Word { return false }
+    }
+    mode == .Gap || end == data.len()
 }
 
 priv fn pairs(data: [u8], count: u64, first: u64, owner: u64, length: u64, extends: u64)
@@ -85,7 +88,7 @@ priv fn pairs(data: [u8], count: u64, first: u64, owner: u64, length: u64, exten
         // including the first value continuing the last header integer.
         let pos = first + offset
         let prev = data[pos - 1]
-        if visceral.lexer.is_whitespace(data[pos]) || data[pos] == '%' ||
+        if (i == 0 && (visceral.lexer.is_whitespace(data[pos]) || data[pos] == '%')) ||
            (visceral.lexer.is_regular(data[pos]) && (visceral.lexer.is_regular(prev) || prev == '/')) {
             fail .Offset
         }

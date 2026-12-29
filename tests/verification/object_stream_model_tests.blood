@@ -26,7 +26,7 @@ pub enum MemberAction { Select(MemberCase), Idle }
 pub enum MemberState { Ready, Done(MemberCase, MemberSelection) }
 
 @derive(Copy)
-pub struct ObjectStreams { ignore_identity: bool = false }
+pub struct ObjectStreams { ignore_identity: bool = false, require_token: bool = false }
 
 priv fn member_cases(mut out: Vec<MemberAction>) {
     for limit in [2u64, 1u64] {
@@ -55,7 +55,7 @@ impl verify.Model<MemberState, MemberAction> for ObjectStreams {
         let .Select(q) = a else { return .Some(s) }
         let r: MemberSelection = if q.limit < 2 { .Full }
             else if q.second == 9 { .Duplicate }
-            else if q.offset != 3 { .Offset }
+            else if q.offset != 3 && (m.require_token || q.offset != 2) { .Offset }
             else if q.tail == .Alias { .Alias }
             else if q.tail == .Extra { .Extra }
             else if q.tail == .Open { .Open }
@@ -67,7 +67,7 @@ impl verify.Model<MemberState, MemberAction> for ObjectStreams {
     }
     fn check(_m: Self, s: MemberState, mut broken: Vec<verify.FailureId>) {
         let .Done(q, r) = s else { return }
-        let valid = q.limit == 2 && q.second == 7 && q.offset == 3 && q.tail == .Boolean
+        let valid = q.limit == 2 && q.second == 7 && (q.offset == 2 || q.offset == 3) && q.tail == .Boolean
         obligation(valid == !(r is .Full | .Duplicate | .Offset | .Alias | .Extra | .Open),
                    "member-layout", mut broken)
         if valid {
@@ -94,6 +94,15 @@ impl verify.Temporal<MemberState, MemberAction, Goal, Law> for ObjectStreams {
 test "model object streams" {
     provide { std.sys.Host } {
         verify_model<ObjectStreams, MemberState, MemberAction>("object-streams", ObjectStreams {})
+        let exact = verify.spec<ObjectStreams, MemberState, MemberAction>(ObjectStreams { require_token: true })
+        let space = exact.try_explore(name: "reject-member-space", deadlock: true, max_states: .Some(50000))
+        witness("reject-member-space", space.verdict)
+        verify.breaks("reject-member-space", space.verdict, op: .Some("member-layout"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if space.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("reject-member-space")
+            assert steps == [MemberAction.Select(.{ offset: 2 })]
+        } else { assert false }
         let sp = verify.spec<ObjectStreams, MemberState, MemberAction>(ObjectStreams { ignore_identity: true })
         let bad = sp.try_explore(name: "ignore-member-id", deadlock: true, max_states: .Some(50000))
         witness("ignore-member-id", bad.verdict)

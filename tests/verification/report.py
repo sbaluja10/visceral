@@ -141,7 +141,7 @@ CONTROLS = {
     "stale-operand", "lose-font", "retry", "count-eol", "output-overrun", "reset-written",
     "omit-percent", "drop-before-percent", "accept-unclosed", "split-space",
     "reuse-generation", "short-object",
-    "ignore-member-id", "body-relative",
+    "ignore-member-id", "body-relative", "reject-member-space", "include-member-space",
     "flatten-xref", "lose-xref-index", "keep-xref", "count-ignored-xref",
     "old-packed-row", "wrong-packed-slot", "forget-free-origin", "skip-sparse-owner",
     "compact-xref-link", "normalize-xref-head",

@@ -76,7 +76,7 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on nine in-memory synthetic PDFs.
+checks opening, page geometry and source operations on ten in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
@@ -551,6 +551,12 @@ opening page 3 and decoding `q Q`. Throughput counts the whole file once.
 repeat that open, page traversal and decode with two- and three-byte offsets.
 Setup rewrites only the final cross-reference stream before timing. Throughput
 counts the resulting 376-byte or 382-byte file once per iteration.
+
+[`bench_member_space`](features/member_space.blood) reads the 48 decoded
+greeting bytes and selects the dictionary after a leading space. The
+dictionary describing the stream and output buffers are prepared before
+timing. The whole-document `hello-packed-space` workload covers a catalog
+whose offset includes a leading LF.
 
 [`bench_object_streams`](features/object_streams.blood) prepares a two-field
 array of an integer and a reference for each of 128 compressed objects.

@@ -342,6 +342,17 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual((subject.idnum, subject.generation), (8, 0))
         self.assertEqual(subject.get_object().original_bytes, b"Blood")
 
+    def test_member_offset_before_whitespace(self):
+        reader = PdfReader(PDFS / "hello-objects.pdf", strict=True)
+        stream = reader.get_object(6)
+        data = rb"8 0 7 7 (Blood) <</Title(A\053B)/Subject 8 0 R>>"
+        self.assertEqual((stream["/First"], reader.xref_objStm[7]), (8, (6, 1)))
+        self.assertEqual(data[15:17], b" <")
+        with patch.object(stream, "get_data", return_value=data):
+            info = reader.get_object(7)
+            self.assertEqual(info["/Title"].original_bytes, b"A+B")
+            self.assertEqual(info["/Subject"].original_bytes, b"Blood")
+
     def test_xref_stream_rows(self):
         # Feed independent section fragments to pypdf's binary xref reader.
         # It consumes free entries but only retains live and compressed objects.

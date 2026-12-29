@@ -962,7 +962,8 @@ Cross a limit of one or two, second identity 7 or a duplicate 9, offsets
 0, 1, 2, 3 or 8 after a two-digit integer and one space, a boolean, bare
 reference, extra value or open array as the tail, indices 0–2, requests
 for 7 or 9 and stream numbers 4 or 5. The first member is 9 at offset 0.
-The local limit, unique identities, exact starts, complete values and
+Offsets 2 and 3 both select the tail, starting at the separating space or
+at the next token. The local limit, unique identities, complete values and
 row agreement determine rejection or the selected value. Each of 960
 actions reaches an idle terminal state. There is no fairness requirement.
 
@@ -970,7 +971,8 @@ The [adapter](object_stream_refinement_tests.blood) reads the two dictionaries,
 one binary type 2 row and the object stream, then performs lookup on success.
 Each action starts and ends at the same stateless root with no stutter.
 Compare the exact error or the pairs, root value, decoded source, node and
-byte ranges and selected node. The proof assumes returning calls. Larger
+byte ranges and selected node. For either accepted offset the boolean has
+source [11,15). The proof assumes returning calls. Larger
 headers, other values, scratch exhaustion and filters have concrete tests.
 File-level discovery and revision selection are outside this domain.
 
@@ -1392,6 +1394,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Scanner adapter loses a word before `%` | bytes 1, 37 | `scan` / `conform.output` |
 | Model forgets a key after null | repeated key, −1, −1, no keyword, closed | `unique-name` |
 | Adapter splits a reference | fresh key, 7, 0, R, closed | `read-object` / `conform.output` |
+| Reject the space before the second value | Stream 4, offset 2, boolean tail, request 9 at index 0 | `member-layout` |
+| Include that space in the source span | Same input, request 7 at index 1 | `select-member` / `conform.output` |
 | Ignore the member identity | Stream 4, members 9 and 7, offsets 0 and 3, boolean tail, two slots, request 7 at index 0 | `member-identity` |
 | Adapter measures from the first value | Same stream, request 9 at index 0 | `select-member` / `conform.output` |
 | Keep a row beyond the index | size 2, adjacent rows, exact bytes, omitted type and last field, middle value 6 | `xref-size` |

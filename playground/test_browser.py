@@ -204,7 +204,7 @@ class PlaygroundTests(unittest.TestCase):
     def test_object_stream_members(self):
         self.page.set_viewport_size({"width": 340, "height": 780})
         self.page.click("#objectStream summary")
-        expect(self.get("#memberId option")).to_have_text(["7 0 R", "8 0 R"])
+        expect(self.get("#memberId option")).to_have_text(["7 0 R", "8 0 R", "7 0 R · offset before space"])
         expect(self.get("#memberResult")).to_have_text(
             "Index 1 · First 8 + 8 · bytes [16, 48) · Title “A+B” · Subject 8 0 R")
         expect(self.get("#memberBytes mark")).to_have_text(r"<</Title(A\053B)/Subject 8 0 R>>")
@@ -212,6 +212,11 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#memberResult")).to_have_text("Index 0 · First 8 + 0 · bytes [8, 15) · String “Blood”")
         expect(self.get("#memberBytes mark")).to_have_text("(Blood)")
         self.assertEqual(self.get("#memberBytes").text_content(), r"8 0 7 8 (Blood) <</Title(A\053B)/Subject 8 0 R>>")
+        self.page.select_option("#memberId", "space")
+        expect(self.get("#memberResult")).to_have_text(
+            "Index 1 · First 8 + 7 · bytes [16, 48) · Title “A+B” · Subject 8 0 R")
+        expect(self.get("#memberBytes mark")).to_have_text(r"<</Title(A\053B)/Subject 8 0 R>>")
+        self.assertEqual(self.get("#memberBytes").text_content(), r"8 0 7 7 (Blood) <</Title(A\053B)/Subject 8 0 R>>")
         self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
 
     def test_indirect_reference_uses_the_indexed_generation(self):

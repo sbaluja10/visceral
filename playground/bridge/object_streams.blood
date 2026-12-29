@@ -3,7 +3,7 @@ namespace visceral.playground
 // Only hello-objects.pdf. Supply its startxref and use its own type 1
 // entry for the object stream. The two type 2 rows address the members.
 @export("objectMembers")
-pub fn object_members(file: [u8], mut out: [u8]) -> u32 {
+pub fn object_members(file: [u8], mut out: [u8], leading_space: u32) -> u32 {
     if out.len() < 99 { return 0 }
     let id = visceral.resolver.Reference { object: 9, generation: 0 }
     let entry = visceral.resolver.Entry { id, location: .InUse { offset: 587 } }
@@ -21,6 +21,11 @@ pub fn object_members(file: [u8], mut out: [u8]) -> u32 {
     let decoded = try visceral.filters.decode(file[span.start..span.end], value.nodes, value.bytes, filter, parms,
                                                .{ filters: 1, intermediate: 0, output: 64 })
     let .Ok(data) = decoded else { return 0 }
+    // The second example changes only the decoded offset of member 7.
+    if leading_space != 0 {
+        if data.len() != 48 || data[6] != '8' { return 0 }
+        data[6] = '7'
+    }
     let nodes = Vec.filled<visceral.objects.Node>(8, .{})
     let bytes = Vec.filled<u8>(32, 0)
     let parsed = try visceral.object_streams.read(value.nodes, value.bytes, 0, owner.id, data, 2,

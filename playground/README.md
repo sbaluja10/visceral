@@ -108,7 +108,9 @@ Expand **Read a compressed object** to select either member of the
 [Blood bridge](bridge/object_streams.blood) uses its known xref address,
 loads both streams, decodes Flate, and reads both type 2 rows against one
 [object stream table](../docs/object-streams.md). Choose 7 0 R for a dictionary
-or 8 0 R for its subject string. The highlighted bytes belong to the decoded
+or 8 0 R for its subject string. **7 0 R · offset before space** changes the
+second decoded offset from 8 to 7. The member now starts with a space at
+byte 15 and the dictionary still starts at byte 16. The highlighted bytes belong to the decoded
 stream. The offline lesson uses ASCII for these literals, a 64-byte decoded
 limit and two ten-byte previews. Uploaded PDFs use a separate path.
 
