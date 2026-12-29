@@ -69,6 +69,14 @@ REQUIRED_CASES = {
         b"1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n"
         b"<80> <81> <03B1>\nendbfrange\nendcmap\n"
     )),
+    "tounicode-padded-space": ("9.10.3", (
+        b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+        b"2 beginbfchar\n<41> <00660069>\n<0020> <0020>\nendbfchar\nendcmap\n"
+    )),
+    "tounicode-padded-ranges": ("9.10.3", (
+        b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+        b"2 beginbfrange\n<0041> <0042> <03B1>\n<00FF> <00FF> <D83DDE80>\nendbfrange\nendcmap\n"
+    )),
     "tounicode-empty-blocks": ("9.10.3", (
         b"begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n"
         b"0 beginbfrange\nendbfrange\n1 beginbfchar\n<0022> <05D3>\nendbfchar\n"
@@ -544,7 +552,8 @@ class ReferenceTests(unittest.TestCase):
                 data = case["stream"].encode("latin-1")
                 if case["id"].startswith("tounicode") or case["id"] == "wide-simple-codespace":
                     # pypdf keys follow mapping source widths, even for a bad codespace.
-                    encoding = "latin-1" if case["id"] == "wide-simple-codespace" else "utf-16-be"
+                    simple = case["id"] == "wide-simple-codespace" or case["id"].startswith("tounicode-padded-")
+                    encoding = "latin-1" if simple else "utf-16-be"
                     stream = DecodedStreamObject()
                     stream.set_data(data)
                     font = DictionaryObject({NameObject("/ToUnicode"): stream})

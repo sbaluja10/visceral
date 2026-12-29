@@ -144,7 +144,7 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
    This includes codes with no mapping. Invalid declared maps fail the selection's
    text step. The optional [wide codespace repair](page-fonts.md#wide-simple-font-codespace)
-   applies only to a single full two-byte declaration with one-byte sources.
+   requires one full two-byte declaration and one-byte sources or one of two supported zero-padding patterns.
    The implementation never retries a miss with an encoding.
 2. Without a map or an encoding, the reader checks for an
    [embedded Type 1 program](#embedded-type-1-programs). If that fails and the

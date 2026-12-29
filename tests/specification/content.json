@@ -553,6 +553,18 @@
     "expect": {"20": "fi", "80": "α", "81": "β"}
   },
   {
+    "id": "tounicode-padded-space",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n2 beginbfchar\n<41> <00660069>\n<0020> <0020>\nendbfchar\nendcmap\n",
+    "expect": {"41": "fi", "20": " "}
+  },
+  {
+    "id": "tounicode-padded-ranges",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n2 beginbfrange\n<0041> <0042> <03B1>\n<00FF> <00FF> <D83DDE80>\nendbfrange\nendcmap\n",
+    "expect": {"41": "α", "42": "β", "ff": "🚀"}
+  },
+  {
     "id": "tounicode-empty-blocks",
     "clause": "9.10.3",
     "stream": "begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n0 beginbfrange\nendbfrange\n1 beginbfchar\n<0022> <05D3>\nendbfchar\n0 beginbfchar\nendbfchar\nendcmap\n",

@@ -9,7 +9,7 @@ pub enum SecondFont {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum SourceWidths { One, Two, Mixed, PartialSpace }
+pub enum SourceWidths { One, Two, Mixed, PartialSpace, Space, WrongSpace, Collision, PaddedRange, HighRange }
 
 @derive(Copy, Eq, Hash, Show)
 pub struct FontCase {
@@ -26,13 +26,14 @@ pub struct FontCase {
 pub enum FontAction { Select(FontCase), Idle }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum FontAnswer { Scalar(u32), Miss, Outside, Bare, Cycle, Stale, WrongType, Absent, Limit, Range, SimpleSpace, MalformedFlate }
+pub enum FontAnswer { Scalar(u32), Miss, Outside, Bare, Cycle, Stale, WrongType, Absent, Limit, Range, Overlap, SimpleSpace, MalformedFlate }
 
 @derive(Copy, Eq, Hash)
 pub enum FontState { Ready, Done(FontCase, FontAnswer) }
 
 @derive(Copy)
-pub struct PageFonts { by_name: bool = false, repair_composite: bool = false, allow_gap: bool = false }
+pub struct PageFonts { by_name: bool = false, repair_composite: bool = false, allow_gap: bool = false,
+                       alias_space: bool = false }
 
 priv fn font_cases(mut out: Vec<FontAction>) {
     for second in [SecondFont.Hit, .Miss, .Outside, .Bare, .Cycle, .Stale, .Ordinary, .Absent, .Null] {
@@ -52,7 +53,8 @@ priv fn font_cases(mut out: Vec<FontAction>) {
         }
     }
     // A full two-byte declaration, or a partial one with a one-byte mapping.
-    for sources in [SourceWidths.One, .Two, .Mixed, .PartialSpace] {
+    for sources in [SourceWidths.One, .Two, .Mixed, .PartialSpace, .Space, .WrongSpace,
+                    .Collision, .PaddedRange, .HighRange] {
         for mask in 0u64..4 {
             out.push(.Select(.{ second: .WideSpace(sources), composite: mask & 1 != 0, recover: mask & 2 != 0 }))
         }
@@ -71,7 +73,14 @@ priv fn select_font(model: PageFonts, q: FontCase) -> FontAnswer {
             .MalformedFlate
         },
         .WideSpace(widths) => {
-            if widths == .Two { return if q.composite { .Scalar(66) } else { .SimpleSpace } }
+            if widths is .Two | .HighRange | .PaddedRange {
+                if q.composite || (q.recover && widths == .PaddedRange) { return .Scalar(66) }
+                return .SimpleSpace
+            }
+            if q.recover && !q.composite {
+                if widths == .Space { return .Scalar(32) }
+                if widths == .Collision { return if model.alias_space { .Scalar(32) } else { .Overlap } }
+            }
             if widths == .One && q.recover && (!q.composite || model.repair_composite) { return .Scalar(66) }
             .Range
         },
@@ -105,10 +114,15 @@ impl verify.Model<FontState, FontAction> for PageFonts {
             return
         }
         if q.second is .WideSpace(widths) {
-            let valid = if q.composite { widths == .Two } else { q.recover && widths == .One }
-            obligation((r == .Scalar(66)) == valid &&
-                       (r == .SimpleSpace) == (!q.composite && widths == .Two) &&
-                       (r == .Range) == (!valid && widths != .Two), "font-source-width", mut broken)
+            let repair = q.recover && !q.composite
+            let expected: FontAnswer = match widths {
+                .Space if repair => .Scalar(32),
+                .Collision if repair => .Overlap,
+                .One | .PaddedRange if repair => .Scalar(66),
+                .Two | .HighRange | .PaddedRange => if q.composite { .Scalar(66) } else { .SimpleSpace },
+                _ => .Range,
+            }
+            obligation(r == expected, "font-source-width", mut broken)
             return
         }
         let stream = q.second is .Hit | .Miss | .Outside
@@ -151,6 +165,16 @@ test "model page fonts" {
         if extra.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("font-extra-gap")
             assert steps == [FontAction.Select(.{ second: .Flate(.Lines, .Lf, .Lf) })]
+        } else { assert false }
+
+        let aliases = verify.spec<PageFonts, FontState, FontAction>(PageFonts { alias_space: true })
+        let collision = aliases.try_explore(name: "alias-space", deadlock: true, max_states: .Some(50000))
+        witness("alias-space", collision.verdict)
+        verify.breaks("alias-space", collision.verdict, op: .Some("font-source-width"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if collision.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("alias-space")
+            assert steps == [FontAction.Select(.{ second: .WideSpace(.Collision), recover: true })]
         } else { assert false }
 
         let loose = verify.spec<PageFonts, FontState, FontAction>(PageFonts { repair_composite: true })

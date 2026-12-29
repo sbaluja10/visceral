@@ -80,10 +80,10 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
-| [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 353 | 704 | [Two selections](#page-font-refinement) |
+| [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 373 | 744 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **68,516** | **181,763** | |
+| **Model totals** | | **68,536** | **181,803** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -974,12 +974,15 @@ category and font, two total decoded-byte budgets, and nine cases before
 applying the budget (B, unmapped, outside, no map, cycle, stale reference,
 ordinary object, missing name and null font). The local budget covers either the first
 map alone or both. Invariants check resource isolation, errors and budget
-precedence. Sixteen further actions use inline resources and category, an
+precedence. Thirty-six further actions use inline resources and category, an
 indirect font and enough budget. They cross simple or composite, strict or
-opted in, and four two-byte declarations. A full range has one-byte, two-byte
-or mixed sources. A partial range has a one-byte source. The only repair is a
-full range with one-byte sources on an opted-in simple font. A valid two-byte
-map remains usable on a composite font. Each transaction reaches an absorbing
+opted in, and nine source shapes. A partial declaration has a one-byte
+source. A full declaration has one-byte, two-byte or mixed sources, a
+final padded space, an incorrect space destination, a space collision,
+a zero-padded sequential range or a range in row 01. Only the opted-in
+simple font may recover one-byte sources, the trailing space or the
+zero-padded range. The adapter queries the space or the upper endpoint.
+Valid two-byte maps remain usable on a composite font. Each transaction reaches an absorbing
 terminal state without fairness.
 
 Another 192 actions give the second map one complete zlib member. Cross three
@@ -989,13 +992,13 @@ both budgets. Exhaustion stops inflation first. Otherwise an exact member or
 one permitted separator immediately before `endstream` yields B. Any other
 suffix gives a malformed Flate error.
 
-The [adapter](font_refinement_tests.blood) has **one state and 352 transitions**.
+The [adapter](font_refinement_tests.blood) has **one state and 372 transitions**.
 Each action builds a fresh index and table, calls the [provider](../../src/page_fonts.blood)
 twice and checks the first mapping after the second selection, both IDs or
 rejection without a second entry, and the second lookup or error. Reset and
 restore clear the observation. No table survives a transaction. Idle is
 model-only, with zero stutter and returning calls assumed. The proof excludes
-arbitrary dictionaries, composite segmentation, other compressed payloads, filter chains, bfrange repair, longer
+arbitrary dictionaries, composite segmentation, other compressed payloads, filter chains, arbitrary range lists, longer
 sequences and page traversal. [Concrete tests](../specification/page_fonts_tests.blood) cover
 a compressed stream and a shared page program separately.
 
@@ -1172,6 +1175,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter uses the first ID twice | Same transaction, code `41` | `select` / `conform.output` |
 | Font model ignores the outside separator | LF inside and LF outside in LF/CRLF mode, both maps fit | `font-flate-boundary` |
 | Font adapter drops the opt-in | LF inside and no gap in LF/CRLF mode, both maps fit | `select` / `conform.output` |
+| Model merges a padded space with an existing source | Opted-in simple font, `20` and `0020` | `font-source-width` |
+| Adapter keeps the range prefix | Opted-in simple font, range `0040`–`0041`, query `0041` | `select` / `conform.output` |
 | Repair a composite map | Opted-in Type 0, full two-byte codespace, source `41` | `font-source-width` |
 | Adapter forces repair | Strict simple font, full two-byte codespace, source `41` | `select` / `conform.output` |
 | Repeat replacement for each show | Ligature, two shows, capacity 2 | `once-per-scope` |

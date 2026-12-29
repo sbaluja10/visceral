@@ -1695,6 +1695,30 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
         expect(links).to_have_count(0)
 
+    def test_padded_simple_sources_require_opt_in_and_link_the_original_show(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        for name, codes, expected in [("space", "412041", "fi fi"), ("ranges", "4142ff", "αβ🚀")]:
+            with self.subTest(name=name):
+                cmap = next(c["stream"] for c in cases if c["id"] == f"tounicode-padded-{name}")
+                objects = identity_objects(f"BT /F 9 Tf <{codes}> Tj ET".encode("ascii"), cmap.encode("ascii"))
+                objects[4] = b"<</Type/Font/Subtype/Type1/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>"
+                self.open_for_inspection(classic_pdf(objects))
+                option = self.get("#allowWideSimpleCodespace")
+                expect(option).not_to_be_checked()
+                expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+                option.check()
+                self.page.click("#inspectPage")
+                expect(self.get("#pageTextValue")).to_have_text(expected)
+                self.page.click("#pageTextSummary")
+                link = self.get("#pageTextLinks button")
+                expect(link).to_have_text(
+                    f"ToUnicode · repaired codespace · Decoded [11, 19) → scalars [0, {len(expected)})"
+                )
+                link.click()
+                expect(self.get("#position")).to_have_text("Byte 11")
+                expect(self.get("#glyph")).to_have_text("<")
+
     def test_counted_tounicode_eol_preserves_the_text_link(self):
         self.page.click('[data-view="explore"]')
         raw = (ROOT / "fixtures/synthetic/mapped.pdf").read_bytes()

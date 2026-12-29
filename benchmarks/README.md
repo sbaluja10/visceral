@@ -234,6 +234,12 @@ PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md
 It checks the repair flag, four scalars from three codes and a fourth unmapped
 code. Throughput counts each encoded file byte once.
 
+[`bench_padded_simple_sources`](features/padded_simple_sources.blood) opens
+two in-memory PDFs and extracts tagged text. It checks a final padded
+space after a ligature and both endpoints of a padded sequential range.
+Throughput counts the sum of the two file sizes. The document operations
+benchmark has no page text stage.
+
 [`bench_page_metadata`](features/page_text.blood) times the same open-through-text
 path with two WinAnsi fonts. One has an indirect encoding dictionary with
 an explicit type. It checks the two records and the scalars for `A€`, counting

@@ -253,9 +253,10 @@ an active read, clears cached page data and returns to the original bytes.
 Uncheck it, replace the file or return to the sample to restore strict mode.
 
 **Allow a wide ToUnicode codespace** separately enables
-[one simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
-for this file. The only accepted mismatch is one 0000–FFFF range with
-exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
+[simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
+for this file. One 0000–FFFF declaration may cover one-byte sources,
+a final padded space after one-byte characters, or sequential ranges
+with consistently zero-padded endpoints. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string.
 
 **Use StandardEncoding for standard Latin Type 1 fonts** enables the
