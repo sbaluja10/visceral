@@ -20,7 +20,8 @@ pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
     Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool),
-    Probe(ProbeShow, u8, bool), Changes(Change, u8, bool, u64), Roman(RomanCase, u8, bool, u64), Idle,
+    Probe(ProbeShow, u8, bool), Changes(Change, u8, bool, u64), Roman(RomanCase, u8, bool, u64),
+    Mask(u64, u64, bool), Idle,
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -35,9 +36,15 @@ pub enum PageTransaction { Ready, Done(ReadText, PageAnswer) }
 pub struct PageTextModel {
     pub accept_duplicate: bool = false, pub fill_gaps: bool = false, pub repeat: bool = false, pub whole: bool = false, pub include_all: bool = false, pub clip_type3: bool = false,
     pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
+    pub pack_rows: bool = false,
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
+    for width in [9u64, 16, 17] {
+        for size in 3u64..8 {
+            for tagged in [false, true] { out.push(.Mask(width, size, tagged)) }
+        }
+    }
     for font in [PageFont.Embedded, .Latin, .Bare, .Symbolic, .Composite, .Absent,
                  .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate] {
         for code in [33u8, 34, 128] {
@@ -178,6 +185,12 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
     .Single(if code == 128 { 8364 } else { code.to_u32() })
 }
 
+// §§8.9.2, 8.9.7. Two independently byte-aligned one-bit rows precede a show of A.
+priv fn mask_answer(width: u64, size: u64, pack: bool) -> PageAnswer {
+    let expected = if pack { (2 * width + 7) / 8 } else { 2 * ((width + 7) / 8) }
+    if size == expected { .Single(65) } else { .Rejected }
+}
+
 impl verify.Model<PageTransaction, ReadText> for PageTextModel {
     fn init(_m: Self, mut out: Vec<PageTransaction>) { out.push(.Ready) }
     fn actions(_m: Self, s: PageTransaction, mut out: Vec<ReadText>) {
@@ -186,6 +199,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
         if a is .Roman(kind, code, _, cap) {
             return .Some(.Done(a, roman_answer(kind, code, cap, m.euro)))
+        }
+        if a is .Mask(width, size, _) {
+            return .Some(.Done(a, mask_answer(width, size, m.pack_rows)))
         }
         if a is .Changes(kind, code, _, cap) {
             return .Some(.Done(a, changed_answer(kind, code, cap, m.inherit_unknown)))
@@ -216,6 +232,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Mask(width, size, _), answer) {
+            let exact = match width { 9 | 16 => size == 4, _ => size == 6 }
+            obligation(answer == (if exact { PageAnswer.Single(65) } else { .Rejected }), "mask-rows", mut broken)
+        }
         if s is .Done(.Probe(form, mode, replace), answer) {
             let expected: PageAnswer = match (form, mode, replace) {
                 (.LastCode, 7, true) => .Rejected,
@@ -438,6 +458,20 @@ test "model page text rejects modern Mac currency substitution" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("mac-euro")
             assert steps == [ReadText.Roman(.Named, 0xdb, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects packed mask rows" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { pack_rows: true })
+        let bad = spec.try_explore(name: "pack-mask", deadlock: true, max_states: .Some(50000))
+        witness("pack-mask", bad.verdict)
+        verify.breaks("pack-mask", bad.verdict, op: .Some("mask-rows"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("pack-mask")
+            assert steps == [ReadText.Mask(9, 3, false)]
         } else { assert false }
     }
 }

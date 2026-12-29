@@ -15,6 +15,7 @@ import pypdf
 from pypdf import PdfReader, _cmap
 from pypdf.filters import ASCII85Decode
 from pypdf.generic import (
+    BooleanObject,
     ContentStream,
     DecodedStreamObject,
     DictionaryObject,
@@ -32,6 +33,9 @@ HELLO = b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "inline-mask": ("8.9.7", (
+        b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
+    )),
     "wide-simple-codespace": ("9.10.3", (
         b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
         b"1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n"
@@ -187,6 +191,8 @@ REQUIRED_PDFS = {
 
 
 def operand(value):
+    if isinstance(value, BooleanObject):
+        return value.value
     if isinstance(value, bytes):
         return {"bytes": value.hex()}
     if isinstance(value, dict):

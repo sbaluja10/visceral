@@ -125,6 +125,10 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
         _ if ended => Paint.Visible,
         _ => return,
     }
+    record_paint(paint, order, first, mut marks)
+}
+
+priv fn record_paint(paint: Paint, order: u64, first: u64, mut marks: Membership) {
     if paint == .Clip { marks.clip = order; return }
     if paint == .Visible { marks.visible = order }
     if marks.actual {

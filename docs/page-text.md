@@ -33,7 +33,7 @@ Once decoding succeeds, `Page.decoded` retains the page bytes and any successful
 decoded forms even if `Page.extraction` fails. A text error discards all partial text.
 Content errors preserve byte offsets. Font, metadata, encoding, XObject and run
 errors carry a zero-based instruction index in execution order, counting each
-`Do` and entering the invoked form immediately. Extraction errors index pieces.
+inline image once and entering each invoked form immediately after its `Do`. Extraction errors index pieces.
 
 Ordinary extraction gives Unicode scalars in showing order. The [records](specification.md#unicode-extraction)
 preserve the source string or adjustment span, object, run, outcome and scalar range.
@@ -42,6 +42,31 @@ Use `out.fonts[record.piece.font - 1]` for the resolved identity and mapping pol
 Font IDs are local to one selection. Missing maps, unmapped codes and codes outside
 a map's codespace have distinct records and emit no scalars. Empty strings and
 numeric adjustments also have records. No layout, spaces or line breaks are inferred.
+
+## Inline image masks
+
+Both page readers handle [unfiltered stencil masks](../src/inline_image.blood)
+in page and form content (§§8.2, 8.9.2, 8.9.6–7). A mask is a visible graphics
+object for marked content. It emits no code or scalar. The standalone tokenizer,
+instruction profiles and marked reader still stop at `BI`.
+
+Use `ImageMask true`, positive integer `Width` and `Height`, and optionally
+`BitsPerComponent 1`, boolean `Interpolate` and `Decode [0 1]` or `[1 0]`.
+Short keys `IM`, `W`, `H`, `BPC`, `I` and `D` are equivalent. Duplicate keys,
+filters, colour spaces, other entries, malformed syntax, pending operands and
+open paths or text objects preserve the original `InlineImage` error at `BI`.
+
+Exactly one whitespace byte follows `ID`. Each row occupies ⌈width / 8⌉ bytes.
+The reader checks the height against the remaining source before multiplying,
+then requires whitespace and a delimited `EI` at the computed end. It never
+searches the samples or allocates a pixel buffer. The page source limit also
+bounds image bytes. An invalid tail discards the entire extraction.
+
+The original, redistributable [inline-mask case](../tests/specification/content.json)
+contains two 17-bit rows at [54,60), hex `61 20 45 49 20 62`. The spaced `EI`
+inside the samples is data. The real `EI` ends at byte 63. The shows at [11,14)
+and [67,70) yield `AB` with the same font. The [page tests](../tests/specification/inline_image_tests.blood)
+also cover malformed lengths, forms and replacement text.
 
 ## Executing Do
 

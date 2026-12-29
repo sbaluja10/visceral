@@ -291,6 +291,35 @@ priv fn next_plain(source: [u8], mut frame: Frame, mut scratch: [u8])
     catch { e => fail .Content(e) }
 }
 
+// Both readers leave their cursor at the failing group. Retry only an
+// InlineImage stop and require BI at the very first boundary of that group.
+// A pending operand, open path or text object cannot be crossed by an image.
+priv fn next_page_op(source: [u8], mut frame: Frame, mut marks: Membership, mut count: u64,
+                     limits: Limits, tagged: bool, mut scratch: [u8], mut nodes: [visceral.objects.Node])
+        -> Option<visceral.pipeline.Instruction> fails { Error } {
+    loop {
+        let result = if tagged {
+            try next_tagged(source, mut frame, mut marks, count, limits, mut scratch, mut nodes)
+        } else {
+            try next_plain(source, mut frame, mut scratch)
+        }
+        let error = match move result {
+            .Ok(op) => return move op,
+            .Err(e) => e,
+        }
+        let image = match error {
+            .Content(.Syntax(e)) => e.reason == .Token(.InlineImage),
+            .Marked(e) => e.reason == .Syntax(.Token(.InlineImage)),
+            _ => false,
+        }
+        if !image || frame.state.instructions.in_text || frame.state.instructions.path != .Empty { fail error }
+        let .Ok(end) = try mask_end(source, frame.cursor) else { fail error }
+        frame.cursor = end
+        count = count + 1
+        if tagged { record_paint(.Visible, count, marks.shows.len(), mut marks) }
+    }
+}
+
 priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.reader.Decoded,
              mut decode: visceral.reader.DecodeLimits, limits: Limits, tagged: bool) -> Output fails { Error } {
     if decoded.bytes.len() > limits.runs.source { fail .Runs(.{ at: 0, reason: .SourceLimit }) }
@@ -306,11 +335,8 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     loop {
         // Stop each stream at its own EOF, even after appending nested
         // sources. The absolute cursor keeps every operand span addressable.
-        let next = if tagged {
-            next_tagged(decoded.bytes[..frame.end], mut frame, mut marks, count, limits, mut scratch, mut nodes)?
-        } else {
-            next_plain(decoded.bytes[..frame.end], mut frame, mut scratch)?
-        }
+        let next = next_page_op(decoded.bytes[..frame.end], mut frame, mut marks, mut count,
+                                limits, tagged, mut scratch, mut nodes)?
         let .Some(op) = next else {
             let .Ok(parent) = try stack.pop() else { break }
             frame = move parent
@@ -341,15 +367,11 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
             catch { error => {
                 // Give syntax and marked-content errors precedence within this
                 // stream. Stop at Do without resolving any new resources.
-                if tagged {
-                    while next_tagged(decoded.bytes[..frame.end], mut frame, mut marks, count,
-                                      limits, mut scratch, mut nodes)? is .Some(tail) {
+                if tagged || calls == 0 {
+                    while next_page_op(decoded.bytes[..frame.end], mut frame, mut marks, mut count,
+                                       limits, tagged, mut scratch, mut nodes)? is .Some(tail) {
                         if tail.operator == .Do { break }
                         count = count + 1
-                    }
-                } else if calls == 0 {
-                    while next_plain(decoded.bytes[..frame.end], mut frame, mut scratch)? is .Some(tail) {
-                        if tail.operator == .Do { break }
                     }
                 }
                 fail error

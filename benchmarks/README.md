@@ -83,6 +83,11 @@ remain independent.
 
 ## Workloads
 
+[`bench_inline_mask`](features/inline_image.blood) extracts tagged page text
+from an open reader. It checks both shows and the source range after two
+padded mask rows containing a false `EI`. Throughput counts the full decoded
+content once. The document operations benchmark has no page text stage.
+
 [`bench_object_stream_history`](features/reuse.blood) merges two seven-revision
 stream histories. Each has 21 rows, two ordinary replacements and two sparse gaps.
 The earlier owner is valid in one file and reuses a free number in the other.

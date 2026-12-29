@@ -68,7 +68,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 684 | 1,366 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 714 | 1,426 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **67,437** | **178,503** | |
+| **Model totals** | | **67,467** | **178,563** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -509,7 +509,17 @@ The [Type 3 form case](../specification/type3_form_tests.blood) checks inherited
 and shadowed fonts across saves, restores and repeated invocations.
 The five show variants check record counts and run IDs, pair order, full
 replacement coverage or the specific disjoint error at byte 19.
-The snapshot and projection are Ready, with 683 edges and zero stutter.
+
+For inline stencil masks, 30 additional one-step reads cross widths 9, 16
+and 17, two rows, 3–7 sample bytes and both page readers. Safety requires
+four bytes at widths 9 and 16 and six at 17. Each adapter call checks the
+decoded bytes and either the following A and its string range or the
+`InlineImage` error at zero. Packing across rows incorrectly accepts
+`Mask(9, 3, false)`. Dropping the following show fails on `Mask(9, 4, false)`.
+Header aliases, marked membership and arbitrary pixel bytes have separate
+concrete and generated tests.
+
+The snapshot and projection are Ready, with 713 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.

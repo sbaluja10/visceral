@@ -1,5 +1,15 @@
 [
   {
+    "id": "inline-mask",
+    "clause": "8.9.7",
+    "stream": "BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["INLINE IMAGE", {"settings": {"/IM": true, "/W": 17, "/H": 2, "/BPC": 1}, "data": {"bytes": "612045492062"}}],
+      ["BT", []], ["Tj", [{"bytes": "42"}]], ["ET", []]
+    ]
+  },
+  {
     "id": "invoke-form",
     "clause": "8.10",
     "stream": "BT/F 9 Tf(A)Tj ET /I Do /#58 Do /X Do BT(D)Tj ET",

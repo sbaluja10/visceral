@@ -340,6 +340,32 @@ priv fn read_probe(form: ProbeShow, mode: u8, replace: bool) -> Option<PageAnswe
     .None
 }
 
+priv fn read_mask(width: u64, size: u64, tagged: bool) -> Option<PageAnswer> {
+    let source = std.bytes.of_str("BI /W $width /H 2 /IM true ID ")
+    source.push_bytes(b" EI xyz"[..size])
+    source.push_bytes(b" EI BT/F 9 Tf")
+    let start = source.len()
+    source.push_bytes(b"(A)Tj ET")
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
+    let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, .{}) }
+                 else { try visceral.page_text.extract(reader, 0, .{}) }
+    let .Ok(page) = result else { return .None }
+    if page.decoded.bytes != source { return .None }
+    if page.extraction is .Err(e) {
+        return match e {
+            .Marked(err) if tagged && err.at == 0 && err.reason == .Syntax(.Token(.InlineImage)) => .Some(.Rejected),
+            .Content(.Syntax(err)) if !tagged && err.at == 0 && err.reason == .Token(.InlineImage) => .Some(.Rejected),
+            _ => .None,
+        }
+    }
+    let .Ok(out) = page.extraction else { return .None }
+    if out.codes != [65] || out.text.records.len() != 1 || out.text.scalars.len() != 1 ||
+       out.text.records[0].piece.source != .{ start, end: start + 3 } { return .None }
+    .Some(.Single(out.text.scalars[0]))
+}
+
 @derive(Copy)
 pub struct PageTextReader {
     pub output: Option<PageAnswer> = .None,
@@ -352,12 +378,18 @@ pub struct PageTextReader {
     pub cover_all: bool = false,
     pub drop_type3: bool = false,
     pub clip_empty: bool = false,
+    pub omit_tail: bool = false,
 }
 
 impl verify.Sut<Ready, ReadText> for PageTextReader {
     fn reset(mut sut: Self) { sut.output = .None }
     fn observe(_sut: Self) -> Ready { .{} }
     fn apply(mut sut: Self, action: ReadText) fails { verify.Refused } {
+        if action is .Mask(width, size, tagged) {
+            sut.output = read_mask(width, size, tagged)
+            if sut.omit_tail && sut.output == .Some(.Single(65)) { sut.output = .Some(.Suppressed) }
+            return
+        }
         if action is .Probe(form, mode, replace) {
             sut.output = read_probe(form, mode, replace)
             if sut.clip_empty && form == .Adjustment && mode == 7 && replace { sut.output = .Some(.Rejected) }
@@ -408,6 +440,7 @@ impl verify.Snapshot<Ready> for PageTextReader {
 }
 
 priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> bool {
+    if action is .Mask(width, size, _) { return sut.output == .Some(mask_answer(width, size, false)) }
     if action is .Probe(form, mode, replace) { return sut.output == .Some(probe_answer(form, mode, replace)) }
     if action is .Type3(left, right, _) { return sut.output == .Some(type3_answer(left, right)) }
     if action is .Roman(kind, code, _, cap) { return sut.output == .Some(roman_answer(kind, code, cap, false)) }
@@ -434,7 +467,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 683
+            assert states == 1 && edges == 713
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -499,6 +532,15 @@ test "refinement page text" {
         if ignored is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("ignore-differences")
             assert steps == [ReadText.Changes(.Implicit, 65, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let lost = PageTextReader { omit_tail: true }
+        let tail = spec.try_refine_out(graph.space, mut lost, .{ name: "omit-mask-tail" },
+                                       { state: Ready => state }, matches_page_text)
+        witness("omit-mask-tail", tail)
+        verify.breaks("omit-mask-tail", tail, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if tail is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("omit-mask-tail")
+            assert steps == [ReadText.Mask(9, 4, false)] && stutters.len() == 0
         } else { assert false }
         let skipped = PageTextReader { skip_program: true }
         let omitted = spec.try_refine_out(graph.space, mut skipped, .{ name: "skip-program" },

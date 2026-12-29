@@ -280,6 +280,9 @@ code without a known base shows **Missing map**. Both count as omitted.
 Form XObjects run in invocation order. Each **Form** source links the decoded
 bytes of that call to its encoded stream, including repeated calls. The token
 preview covers the original page contents only. Images contribute no text.
+Unicode extraction continues past [unfiltered inline masks](../docs/page-text.md#inline-image-masks)
+even where the separate token preview stops at `BI`. Select a later text link
+to inspect its original position after the sample bytes.
 **Text sources** links up to
 128 groups to decoded bytes, with exclusive scalar ranges. Replacement strings
 and covered codes get priority. The links stay in content order. Missing or

@@ -1267,6 +1267,31 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(links).to_have_count(0)
 
+    def test_inline_mask_skips_embedded_ei_and_links_both_strings(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "inline-mask").encode("ascii")
+
+        def inspect(source):
+            objects = identity_objects(source, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+
+        inspect(stream)
+        expect(self.get("#pageTextValue")).to_have_text("AB")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [11, 14) → scalars [0, 1)",
+            "WinAnsi · Decoded [67, 70) → scalars [1, 2)",
+        ])
+        links.last.click()
+        expect(self.get("#position")).to_have_text("Byte 67")
+        inspect(stream.replace(b"a EI b", b"a EI"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+
     def test_empty_shows_retain_links_without_painting_or_clipping(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
