@@ -76,14 +76,14 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,834 | 3,666 | [Classic updates and stream sections](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,874 | 3,746 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **72,601** | **212,995** | |
+| **Model totals** | | **72,641** | **213,075** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -855,6 +855,16 @@ loop. No fairness is required. Invariants check cycle rejection, the local budge
 root identity and precedence of the newest row. In this domain those errors take priority
 in that order, including a stale root combined with a coverage gap.
 
+Forty hybrid requests cross the opt-in with four budgets and five layouts.
+An empty update selects eight five-byte rows over a nine-row table. The
+table retires the hidden owner and its single packed member. Change the
+member to reusable, disagree on a visible address, change the owner or slot,
+or leave all intact. With the option enabled, charge both sections before
+comparing identities. Shorten the row, encoded or decoded allowance by one
+or supply the exact limits. The same terminal and fairness rules apply.
+Physical framing, trailer agreement and actual member values have separate
+concrete tests.
+
 Forty-eight Annex F classic requests cross the two opt-ins independently,
 six or five rows of budget and six cases. Four high and two low rows
 form the index. Leave it intact or change the total, low size, low object
@@ -897,11 +907,11 @@ free entry, the second returns to zero and the update preserves that order.
 Retired entries, reuse and longer chains are outside this finite domain.
 
 The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
-adapters serialize 105 classic updates, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files and
+adapters serialize 105 classic updates, 40 hybrid files, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files and
 72 two-revision histories. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-1,833 edges, zero stutter and no concrete idle call. The check assumes calls return.
+1,873 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.
@@ -1485,6 +1495,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
 | Model checks only the final list | 0 → 3 → 0, 4 → 0, repair 3 → 4 in the update | `free-history` |
+| Model accepts a reusable hidden number | Hybrid enabled, exact budget, reusable member | `hidden-placeholder` |
+| Adapter loses the packed row to the old free entry | Hybrid enabled, exact budget, intact file | `load-document` / `conform.output` |
 | Adapter rejects a valid inherited list | 0 → 3 → 4 → 0, update omits both rows | `load-document` / `conform.output` |
 | Document model revives deleted object 2 | Delete, root 1 0, size 3, backward link, exact budget | `deletion-wins` |
 | Document model accepts the compact head by default | Strict, PDF 1.5, next 0, generation 255, exact budgets, valid catalog before stream | `stream-free-head` |

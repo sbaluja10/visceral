@@ -240,10 +240,15 @@ always races the original file, even when you are viewing the decoded page.
 Choose **Inspect page 1** to run the [Blood file reader](../docs/file-reader.md)
 in a disposable offline worker. It reads classic tables or cross-reference streams,
 resolves compressed objects, walks the page tree and decodes the selected page.
-Hybrid files remain unsupported. Use **Page** to change pages in document order. The readout names
+Use **Page** to change pages in document order. The readout names
 Blood, the page and its object identity. Select a stream range to visit its encoded
 bytes in the original file. **Back to raw file** restores the previous raw position.
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
+
+Open [the hybrid greeting](../fixtures/synthetic/hello-hybrid.pdf) and
+check **Allow hybrid indexes**. The [empty update](../docs/document.md#hybrid-indexes)
+exposes a hidden member and preserves the visible page stream at [379, 423).
+Opening another file clears the option.
 
 Open [the incremental greeting](../fixtures/synthetic/hello-reuse.pdf) to see
 `Hello, Blood!` from [379,423). Changing the first revision to put its catalog

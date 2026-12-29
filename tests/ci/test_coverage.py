@@ -141,6 +141,11 @@ class Coverage(unittest.TestCase):
             self.assertIn("profile changed", publish.report_md(confirmed, new))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, allow_confirmed_winansi=1))
+            hybrid = dict(new, allow_hybrid=True)
+            self.assertIn("hybrid indexes", publish.report_md(hybrid))
+            self.assertIn("profile changed", publish.report_md(hybrid, new))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, allow_hybrid=1))
             linear = dict(new, allow_linearized=True)
             self.assertIn("linearized tables and streams", publish.report_md(linear))
             self.assertIn("profile changed", publish.report_md(linear, new))

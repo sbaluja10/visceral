@@ -1201,6 +1201,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(links).to_have_text(["ToUnicode · Decoded [15, 19) → scalars [0, 2)"])
         expect(self.get("#error")).to_be_hidden()
 
+    def test_hybrid_index_links_visible_stream_and_resets(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-hybrid.pdf").read_bytes()
+        option = self.get("#allowHybrid")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#error")).to_contain_text("hybrid file")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [379, 423)")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#error")).to_contain_text("hybrid file")
+
     def test_linearized_tables_need_opt_in_and_link_the_original_stream(self):
         self.page.click('[data-view="explore"]')
         raw = (ROOT / "fixtures/synthetic/hello-linearized.pdf").read_bytes()

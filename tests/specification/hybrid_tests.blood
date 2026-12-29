@@ -1,0 +1,65 @@
+namespace visceral.tests
+
+test "hybrid update reveals a packed member over retired placeholders" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-hybrid.pdf")?
+        let reader = visceral.objects.Full {}
+        assert (try visceral.document.load(file, reader, .{})) is .Err(.UnsupportedHybrid)
+        let result = try visceral.document.load(file, reader,
+            .{ allow_hybrid: true, entries: 17, revisions: 2, encoded: 40, decoded: 40 })
+        if result is .Err(e) { std.sys.Stdio.eprintln("Expected nine hybrid rows, got $e") }
+        let .Ok(doc) = result else { assert false; return }
+        assert doc.revisions == 2 && doc.size == 9 && doc.index.len() == 9 && doc.trailer_end == 943
+        assert doc.root == .{ object: 1, generation: 0 }
+        assert doc.index.get(0)?.location == .Free && doc.index.get(0)?.id.generation == 65535
+        let offsets = [0u64, 15, 64, 121, 250, 347, 441, 0, 518]
+        for number in 1u64..9 {
+            let entry = doc.index.get(number)?
+            assert entry.id == .{ object: number, generation: 0 } && !entry.reused
+            if number == 7 { assert entry.location == .Compressed { stream: 6, index: 0 } }
+            else { assert entry.location == .InUse { offset: offsets[number] } }
+        }
+        let packed = visceral.resolver.load(file, doc.index, .{ object: 7, generation: 0 }, .{})?
+        let .Found { value, .. } = packed else { assert false; return }
+        assert value.nodes[0].value == .Number(.Integer(42))
+    }
+}
+
+test "hybrid overlays require exact budgets, trailers and physical identities" {
+    let reader = visceral.objects.Full {}
+    let file = visceral.hybrid_cases.file()
+    provide { std.sys.Host } {
+        assert std.bytes.eq(file, std.sys.Fs.read("fixtures/synthetic/hello-hybrid.pdf")?)
+    }
+    for limits in [
+        visceral.document.Limits { allow_hybrid: true, revisions: 1 },
+        .{ allow_hybrid: true, entries: 16 }, .{ allow_hybrid: true, header_bytes: 4 },
+        .{ allow_hybrid: true, nodes: 3 }, .{ allow_hybrid: true, bytes: 3 },
+        .{ allow_hybrid: true, encoded: 39 }, .{ allow_hybrid: true, decoded: 39 },
+    ] {
+        assert (try visceral.document.load(file, reader, limits)) is .Err(.Limit)
+    }
+    // Version, owner identity and count, self header, size, root, framing,
+    // free head, repeated live address, owner, slot, free links, generation,
+    // table self entry, historical footer, update count, size, root and offsets.
+    for (at, byte) in [(7u64, 52u8), (441, '5'), (466, '2'), (518, '7'), (544, '7'),
+          (551, '2'), (574, '1'), (587, 1), (592, 16), (622, 5), (624, 1), (661, '7'),
+          (781, '6'), (807, '4'), (821, '7'), (855, '2'), (875, '4'), (879, 'X'),
+          (890, '1'), (908, '8'), (915, '2'), (928, '2'), (940, '7')] {
+        let bad = visceral.hybrid_cases.file()
+        assert bad[at] != byte
+        bad[at] = byte
+        assert (try visceral.document.load(bad, reader, .{ allow_hybrid: true })) is .Err(_)
+    }
+    for at in [545u64, 849, 909] {
+        let bad = visceral.hybrid_cases.file()
+        assert std.bytes.eq(bad[at..at + 11], b"/Root 1 0 R")
+        for i in 0u64..11 { bad[at + i] = b"/Encrypt 1 "[i] }
+        assert (try visceral.document.load(bad, reader, .{ allow_hybrid: true })) is .Err(.UnsupportedEncrypted)
+    }
+    // The resolver independently checks the member number inside the owner.
+    let wrong = visceral.hybrid_cases.file()
+    wrong[494] = '8'
+    let doc = visceral.document.load(wrong, reader, .{ allow_hybrid: true })?
+    assert (try visceral.resolver.load(wrong, doc.index, .{ object: 7, generation: 0 }, .{})) is .Err(_)
+}

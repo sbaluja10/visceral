@@ -262,6 +262,10 @@ REQUIRED_PDFS = {
         HELLO,
         "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
     ),
+    "hello-hybrid.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "070867f3568f2d3b7bdee67bb87d7e31c034343a9666022202ba9698474137a4",
+    ),
     "hello-linearized-stream.pdf": (
         b"<< /Length 44 >>", HELLO,
         "eb8b42e916eaf128c3be50d6b20ad6d9d7a446eada7c0bc99432ac6ac71a9390",
@@ -1320,10 +1324,21 @@ class ReferenceTests(unittest.TestCase):
             ("mapped", "mapped.pdf"), ("hello", "hello.pdf"), ("hello", "hello-flate.pdf"),
             ("hello", "hello-xref.pdf"), ("hello", "hello-objects.pdf"), ("hello", "hello-packed.pdf"), ("hello", "hello-compact.pdf"),
             ("hello", "hello-reuse.pdf"), ("hello", "hello-linearized.pdf"),
-            ("hello", "hello-linearized-stream.pdf"),
+            ("hello", "hello-linearized-stream.pdf"), ("hello", "hello-hybrid.pdf"),
             ("named-xobject", "xobjects.pdf"),
         ])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_hybrid_index(self):
+        pdf = (PDFS / "hello-hybrid.pdf").read_bytes()
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 883)
+        self.assertEqual(reader.trailer["/Prev"], 643)
+        self.assertEqual(reader.trailer["/XRefStm"], 518)
+        self.assertEqual(reader.xref[0], {1: 15, 2: 64, 3: 121, 4: 250, 5: 347, 6: 441, 8: 518})
+        self.assertEqual(reader.xref_objStm, {7: (6, 0)})
+        self.assertEqual(reader.get_object(7), 42)
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
 
     def test_linearized_streams(self):
         pdf = (PDFS / "hello-linearized-stream.pdf").read_bytes()

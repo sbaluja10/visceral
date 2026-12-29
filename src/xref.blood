@@ -211,15 +211,9 @@ priv fn parse_at(input: [u8], offset: u64, max_entries: u64, address_end: u64) -
     Pending { offset, dictionary, footer: .None, entries: .Some(entries) }
 }
 
-/// Supply the result of parsing the dictionary at pending.dictionary.
-/// Do not release a partial index for hybrid files or mistake a stale
-/// startxref pointing at an earlier revision for the final section.
-pub fn finish(input: [u8], move pending: Pending, parsed: Dictionary) -> Vec<Entry> fails { Error } {
-    let .Some(entries) = pending.entries else {
-        if parsed is .XRefStream { fail .UnsupportedStream }
-        fail .Malformed
-    }
-    let .Trailer { end, has_xref_stm } = parsed else { fail .Malformed }
+/// Check only the trailer boundary. An empty hybrid update needs this
+/// check even though it cannot supply a standalone set of classic rows.
+pub fn check_trailer_extent(input: [u8], pending: Pending, end: u64) fails { Error } {
     if end > input.len() || end < pending.dictionary || end - pending.dictionary < 4 ||
        !starts(input, end - 2, b">>") { fail .Malformed }
     if pending.footer is .Some(footer) {
@@ -227,6 +221,19 @@ pub fn finish(input: [u8], move pending: Pending, parsed: Dictionary) -> Vec<Ent
         if end > footer || footer > input.len() ||
            visceral.lexer.next_boundary(input[..footer], mut at).is_some() { fail .Malformed }
     }
+}
+
+/// Supply the result of parsing the dictionary at pending.dictionary.
+/// Do not release a partial index for hybrid files or mistake a stale
+/// startxref pointing at an earlier revision for the final section.
+pub fn finish(input: [u8], move pending: Pending, parsed: Dictionary) -> Vec<Entry> fails { Error } {
+    if pending.entries.is_none() {
+        if parsed is .XRefStream { fail .UnsupportedStream }
+        fail .Malformed
+    }
+    let .Trailer { end, has_xref_stm } = parsed else { fail .Malformed }
+    check_trailer_extent(input, pending, end)?
+    let .Some(entries) = pending.entries else { fail .Malformed }
     if has_xref_stm { fail .UnsupportedHybrid }
     if entries.len() == 0 { fail .Malformed }
     entries

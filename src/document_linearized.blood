@@ -78,7 +78,7 @@ priv struct Slot { stream: u64, index: u64 }
 priv fn body(file: [u8], start: u64, stop: u64, rows: [visceral.xref.Entry], limits: Limits,
              hint: Option<visceral.objects.Span>, own: Option<u64>, mut doc: Document) fails { Error } {
     let input = file[..stop]
-    let .Some(page) = doc.linearized else { fail .Identity }
+    let first = if doc.linearized is .Some(page) { page.first } else { 0u64 }
     let pending = Map.new<u64, visceral.resolver.Reference>()
     let owners = Map.new<u64, u64>()
     let slots = Set.new<Slot>()
@@ -86,7 +86,7 @@ priv fn body(file: [u8], start: u64, stop: u64, rows: [visceral.xref.Entry], lim
     for row in rows {
         if row.generation != 0 { fail .Identity }
         let id = visceral.resolver.Reference { object: row.object, generation: 0 }
-        let special = id == doc.root || id.object == page.first
+        let special = id == doc.root || id.object == first
         match row.target {
             .Free { .. } => fail .Malformed,
             .Compressed { stream, index } => {
@@ -97,7 +97,7 @@ priv fn body(file: [u8], start: u64, stop: u64, rows: [visceral.xref.Entry], lim
             .InUse { offset } => {
                 // F.3.1 reserves the highest range for packed entries.
                 // F.3.6 also permits the primary hint as the last row.
-                if slots.len() != 0 {
+                if doc.linearized.is_some() && slots.len() != 0 {
                     let .Some(span) = hint else { fail .Malformed }
                     if offset != span.start || row.object != doc.size - 1 { fail .Malformed }
                 }
@@ -125,7 +125,7 @@ priv fn body(file: [u8], start: u64, stop: u64, rows: [visceral.xref.Entry], lim
     if hint is .Some(span) {
         let .Some(id) = pending.lookup(span.start) else { fail .Identity }
         if id == doc.root { fail .Root }
-        if id.object == page.first || owners.contains(id.object) { fail .Identity }
+        if id.object == first || owners.contains(id.object) { fail .Identity }
     } else if start < stop && !pending.contains(start) { fail .Identity }
     let at = start
     following_objects(input, mut at, mut pending, limits, hint, mut owners)?

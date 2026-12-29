@@ -9,6 +9,7 @@ import zlib
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/synthetic"
 DIGESTS = {
     "hello": "2742569e9f7656c82f56fcbe676cddb5efa51ed5c9b911eda8071b3ea64ee2b7",
+    "hello-hybrid": "070867f3568f2d3b7bdee67bb87d7e31c034343a9666022202ba9698474137a4",
     "hello-xref": "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
     "hello-linearized-stream": "eb8b42e916eaf128c3be50d6b20ad6d9d7a446eada7c0bc99432ac6ac71a9390",
     "hello-linearized-row": "14d364e3873a1a63d42de4e75374fbd0c9ef1d7008fbbb7944844e1608eaa03b",
@@ -138,7 +139,7 @@ def workloads():
     hello = (Page(612, 792, (Line(18, 72, 720, b"Hello, Blood!"),)),)
     cases = [Workload(name, (FIXTURES / f"{name}.pdf").read_bytes(), hello)
              for name in ("hello", "hello-flate", "hello-xref", "hello-packed", "hello-reuse", "hello-linearized",
-                          "hello-linearized-stream")]
+                          "hello-linearized-stream", "hello-hybrid")]
     linear = (FIXTURES / "hello-linearized.pdf").read_bytes()
     cases.append(Workload("hello-linearized-row", linear.replace(b"/T 1054", b"/T 1055"), hello))
     # The catalog starts just after LF. Assign the separator to its interval.

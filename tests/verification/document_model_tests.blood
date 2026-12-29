@@ -47,11 +47,28 @@ pub struct Paired {
     pub fault: SelfFault = .Neither,
 }
 
+// §7.5.8.4. An empty update selects a complete overlay. The initial
+// table retires both a hidden object stream and its single member.
 @derive(Copy, Eq, Hash, Show)
-pub enum DocAction { Paired(Paired), Split(Split), Load(DocUpdate), Stream(StreamRequest), Links(Links), Idle }
+pub enum OverlayFault { None, Reusable, Conflict, WrongOwner, WrongSlot }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Overlay {
+    pub enabled: bool = true,
+    pub budget: WireBudget = .Exact,
+    pub fault: OverlayFault = .None,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum DocAction { Hybrid(Overlay), Paired(Paired), Split(Split), Load(DocUpdate), Stream(StreamRequest), Links(Links), Idle }
 
 priv fn document_updates(mut out: Vec<DocAction>) {
     for enabled in [false, true] {
+        for budget in [WireBudget.Exact, .ShortRows, .ShortInput, .ShortOutput] {
+            for fault in [OverlayFault.None, .Reusable, .Conflict, .WrongOwner, .WrongSlot] {
+                out.push(.Hybrid(.{ enabled, budget, fault }))
+            }
+        }
         for row_start in [false, true] {
             for short in [false, true] {
                 for fault in [SplitFault.None, .Total, .MainSize, .ZeroOffset, .BodyIdentity, .WrongOffset] {
@@ -95,7 +112,7 @@ priv fn document_updates(mut out: Vec<DocAction>) {
 @derive(Copy)
 pub struct Documents { pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false,
                        pub latest_only: bool = false, pub trust_split: bool = false, pub omit_main_self: bool = false,
-                       pub accept_nearby: bool = false }
+                       pub accept_nearby: bool = false, pub reuse_hidden: bool = false }
 
 priv fn merge_update(u: DocUpdate, resurrect: bool) -> DocOutcome {
     if u.cycle { return .Cycle }
@@ -125,6 +142,20 @@ impl verify.Model<DocState, DocAction> for Documents {
     }
     fn step(m: Self, s: DocState, a: DocAction) -> Option<DocState> {
         match a {
+            .Hybrid(q) => {
+                let rows = if q.budget == .ShortRows { 16u64 } else { 17 }
+                let wire = if q.budget == .ShortInput { 39u64 } else { 40 }
+                let decoded = if q.budget == .ShortOutput { 39u64 } else { 40 }
+                let retired = q.fault != .Reusable || m.reuse_hidden
+                let address = if q.fault == .Conflict { 16u64 } else { 15 }
+                let owner = if q.fault == .WrongOwner { 5u64 } else { 6 }
+                let slot = if q.fault == .WrongSlot { 1u64 } else { 0 }
+                let result: DocOutcome = if !q.enabled { .Unsupported }
+                    else if rows - 9 < 8 || std.num.min(wire, decoded) < 8 * 5 { .OverBudget }
+                    else if !retired || address != 15 || owner != 6 || slot >= 1 { .BadIdentity }
+                    else { .Original }
+                .Some(.Done(a, result))
+            },
             .Paired(q) => {
                 // F.3.4 and F.3.11 with 5 high and 2 low unfiltered rows.
                 let width = if q.head == .Standard { 5u64 } else { 4 }
@@ -166,6 +197,13 @@ impl verify.Model<DocState, DocAction> for Documents {
         }
     }
     fn check(_m: Self, s: DocState, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Hybrid(q), result) {
+            let expected: DocOutcome = if !q.enabled { .Unsupported }
+                else if q.budget != .Exact { .OverBudget }
+                else if q.fault == .None { .Original } else { .BadIdentity }
+            obligation(result == expected, "hidden-placeholder", mut broken)
+            return
+        }
         if s is .Done(.Paired(q), result) {
             let ready = q.budget == .Exact
             let head = q.head == .Standard || (q.compact && q.head == .Empty)
@@ -240,6 +278,8 @@ impl verify.Temporal<DocState, DocAction, Goal, Law> for Documents {
 test "model document" {
     provide { std.sys.Host } {
         verify_model<Documents, DocState, DocAction>("document", Documents {})
+        assert_mutant<Documents, DocState, DocAction>("reuse-hidden", Documents { reuse_hidden: true },
+            "hidden-placeholder", [.Hybrid(.{ fault: .Reusable })])
         assert_mutant<Documents, DocState, DocAction>("omit-main-self", Documents { omit_main_self: true },
             "paired-streams", [.Paired(.{ fault: .Main })])
         assert_mutant<Documents, DocState, DocAction>("accept-nearby", Documents { accept_nearby: true },

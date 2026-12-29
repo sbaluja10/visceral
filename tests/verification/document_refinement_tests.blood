@@ -20,11 +20,47 @@ pub struct DocLoader {
     pub observed: Option<DocOutcome> = .None,
     pub ignore_row_start: bool = false,
     pub lose_front: bool = false,
+    pub lose_hidden: bool = false,
     pub lose_main: bool = false,
     pub stale: bool = false,
     pub drop_self: bool = false,
     pub drop_links: bool = false,
     pub ignore_compact: bool = false,
+}
+
+priv fn observe_overlay(q: Overlay, lose_hidden: bool) -> Option<DocOutcome> {
+    let file = visceral.hybrid_cases.file()
+    match q.fault {
+        .None => {},
+        .Reusable => file[807] = '4',
+        .Conflict => file[592] = 16,
+        .WrongOwner => file[622] = 5,
+        .WrongSlot => file[624] = 1,
+    }
+    let limits = visceral.document.Limits {
+        allow_hybrid: q.enabled, revisions: 2,
+        entries: if q.budget == .ShortRows { 16 } else { 17 },
+        encoded: if q.budget == .ShortInput { 39 } else { 40 },
+        decoded: if q.budget == .ShortOutput { 39 } else { 40 },
+    }
+    let doc = match try visceral.document.load(file, visceral.objects.Bare {}, limits) {
+        .Err(.UnsupportedHybrid) => return .Some(.Unsupported),
+        .Err(.Limit) => return .Some(.OverBudget),
+        .Err(.Identity) => return .Some(.BadIdentity),
+        .Err(_) => return .None,
+        .Ok(d) => d,
+    }
+    if doc.revisions != 2 || doc.header_minor != 7 || doc.trailer_end != 943 || doc.size != 9 ||
+       doc.index.len() != 9 || doc.root != .{ object: 1, generation: 0 } || doc.linearized.is_some() { return .None }
+    if doc.index.lookup(0) != .Some(.{ id: .{ object: 0, generation: 65535 }, location: .Free }) { return .None }
+    let offsets = [0u64, 15, 64, 121, 250, 347, 441, 0, 518]
+    for object in 1u64..9 {
+        let .Some(entry) = doc.index.lookup(object) else { return .None }
+        let location: visceral.resolver.Location = if object == 7 { .Compressed { stream: 6, index: 0 } }
+            else { .InUse { offset: offsets[object] } }
+        if entry != .{ id: .{ object, generation: 0 }, location } { return .None }
+    }
+    if lose_hidden && doc.index.contains(7) { .Some(.Freed) } else { .Some(.Original) }
 }
 
 priv fn observe_pair(q: Paired, lose_front: bool) -> Option<DocOutcome> {
@@ -183,6 +219,7 @@ impl verify.Sut<Ready, DocAction> for DocLoader {
     fn observe(_sut: Self) -> Ready { Ready {} }
     fn apply(mut sut: Self, a: DocAction) fails { verify.Refused } {
         sut.observed = match a {
+            .Hybrid(q) => observe_overlay(q, sut.lose_hidden),
             .Paired(q) => observe_pair(q, sut.lose_front),
             .Split(q) => observe_split(q, sut.lose_main, sut.ignore_row_start),
             .Links(q) => if sut.drop_links { .Some(.BadHead) } else { observe_links(q) },
@@ -218,8 +255,19 @@ test "refinement document" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1833
+            assert states == 1 && edges == 1873
             std.sys.Stdio.eprintln("REFINEMENT document states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let hidden = DocLoader { lose_hidden: true }
+        let overwritten = spec.try_refine_out(walk.space, mut hidden, .{ name: "lose-hidden" },
+                                               { state: Ready => state }, matches_document)
+        witness("lose-hidden", overwritten)
+        verify.breaks("lose-hidden", overwritten, op: .Some("load-document"), kind: .Some(.ConformOutput)).assert_caught()
+        if overwritten is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("lose-hidden")
+            assert steps == [DocAction.Hybrid(.{})]
+            assert stutters.len() == 0
         } else { assert false }
 
         let strict_offset = DocLoader { ignore_row_start: true }

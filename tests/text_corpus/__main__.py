@@ -22,7 +22,7 @@ def base_options(source, tagged):
     page = (source / "src/page_text.blood").read_text() if tagged else ""
     document = (source / "src/document.blood").read_text() if tagged else ""
     linearized = "allow_linearized: bool" in document
-    return dict(linearized=linearized,
+    return dict(linearized=linearized, hybrid="allow_hybrid: bool" in document,
                 row_start=linearized and "allow_linearized_row_start: bool" in document,
                 standard_type1="allow_standard_type1: bool" in page,
                 standard_symbolic="allow_standard_symbolic: bool" in page,
@@ -47,7 +47,7 @@ def base_options(source, tagged):
 def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False,
             font_path=False, large_dict=False, legacy_wrapper=False,
             counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-            tounicode_gaps=False, pstricks_bullet=False, ts1=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False):
+            tounicode_gaps=False, pstricks_bullet=False, ts1=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
@@ -69,7 +69,8 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + Adobe glyph sequences" if glyph_sequences else "")
             + (" + path recovery" if path_recovery else "")
             + (" + linearized tables and streams" if linearized else "")
-            + (" + classic /T at row start" if linearized and row_start else ""))
+            + (" + classic /T at row start" if linearized and row_start else "")
+            + (" + hybrid indexes" if hybrid else ""))
 
 
 def make_report(rows, checks, base, head, old_tagged, tagged, *, old_options=None):

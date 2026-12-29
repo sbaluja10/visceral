@@ -27,7 +27,8 @@ and `pages()` refer to the same revision. Pages follow `Kids` order and retain a
 [page descriptors](page-tree.md#descriptors-and-failures), including attribute owners,
 exact coordinates, rotation, indirect identities and `Contents`. A bad page tree or
 stream frame anywhere in the walk fails opening. The loader rejects encrypted files,
-hybrid files and mixed histories. It resolves [type 2 rows](indexed-objects.md#compressed-members)
+mixed histories and, by default, hybrid files. Set `document.allow_hybrid` for
+[empty updates with a complete overlay](document.md#hybrid-indexes). It resolves [type 2 rows](indexed-objects.md#compressed-members)
 on demand, including catalog, page tree, resource and page dictionaries. There is no repair or external file access.
 
 `contents(index, limits)` uses a zero-based page index. It reloads each selected

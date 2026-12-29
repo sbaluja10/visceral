@@ -110,18 +110,19 @@ class TextGate(unittest.TestCase):
                     self.assertEqual(rows[name]["failed"], result != oracle, name)
 
     def test_tagged_options_follow_base_capabilities_independently(self):
-        # Exercise the real template across all 2**19 capability combinations
+        # Exercise the real template across all 2**20 capability combinations
         # without rewriting four source files for every combination.
         source = Path("base")
         template = Path(__file__).resolve().with_name("adapter.blood.in")
         files = {template: template.read_text(), source / "src/instructions.blood": ""}
         with patch.object(Path, "read_text", lambda path: files[path]):
             for (wide, empty, holes, legacy, path, capacity, counted, descriptor, standard,
-                 symbolic, confirmed, gaps, dot, ts1, cid, sequences, linear, row, paths) in product(
-                    (False, True), repeat=19):
+                 symbolic, confirmed, gaps, dot, ts1, cid, sequences, linear, row, paths, hybrid) in product(
+                    (False, True), repeat=20):
                 files[source / "src/document.blood"] = (
                     "pub allow_linearized: bool = false," * linear
-                    + "pub allow_linearized_row_start: bool = false," * row)
+                    + "pub allow_linearized_row_start: bool = false," * row
+                    + "pub allow_hybrid: bool = false," * hybrid)
                 files[source / "src/page_text.blood"] = (
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard
@@ -145,7 +146,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
                     legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-                    tounicode_gaps=False, pstricks_bullet=False, ts1=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False))
+                    tounicode_gaps=False, pstricks_bullet=False, ts1=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
@@ -164,6 +165,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual("allow_pstricks_bullet: true" in code, dot)
                 self.assertEqual("allow_glyph_sequences: true" in code, sequences)
                 self.assertEqual("allow_path_recovery: true" in code, paths)
+                self.assertEqual("allow_hybrid: true" in code, hybrid)
                 self.assertEqual("allow_linearized: true" in code, linear)
                 self.assertEqual("allow_linearized_row_start: true" in code, linear and row)
                 self.assertIn("allow_compact_object_zero: true", code)
@@ -181,6 +183,7 @@ class TextGate(unittest.TestCase):
                                        ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot),
                                        ("path recovery", paths), ("pdfTeX TS1", ts1), ("Adobe CID maps", cid),
                                        ("Adobe glyph sequences", sequences),
+                                       ("hybrid indexes", hybrid),
                                        ("linearized tables and streams", linear),
                                        ("classic /T at row start", linear and row)):
                     self.assertEqual(label in report["base_profile"], present)

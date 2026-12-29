@@ -638,6 +638,10 @@ bytes per iteration across both objects, excluding the 18 skipped payload bytes,
 inter-object LF and trailing percent. Index construction and filtering are outside
 the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
 
+[`bench_hybrid`](features/hybrid.blood) loads the 964-byte hybrid greeting,
+checks the nine-entry index, trailer end and hidden member location, and
+counts the entire file once. Fixture construction is outside the timed loop.
+
 [`bench_linearized`](features/linearized.blood) loads both classic tables and
 checks the two bodies of a 538-byte Annex F exercise. Each iteration counts
 the entire file once and checks the catalog, low object address and trailer end.

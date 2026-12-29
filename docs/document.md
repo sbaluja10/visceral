@@ -54,8 +54,45 @@ on the same line as an indexed header is conservatively rejected. By default, li
 free-list auditing outside the linked compact exception, payload boundaries and catalog semantics are outside this check.
 A matching header embedded in stream data can require body parsing to disambiguate.
 The loader does not scan every payload for binary bytes or verify the binary comment convention.
-A non-null `/Encrypt` fails with `UnsupportedEncrypted`, a non-null `/XRefStm` with
-`UnsupportedHybrid`. Encrypted content requires separate support.
+A non-null `/Encrypt` fails with `UnsupportedEncrypted`. By default a non-null
+`/XRefStm` fails with `UnsupportedHybrid`.
+
+## Hybrid indexes
+
+Set `allow_hybrid: true` in `document.Limits` or `reader.Limits.document`
+to accept the following PDF 1.5–1.7 subset of §7.5.8.4. The
+[loader](../src/document_hybrid.blood) follows the final classic table, its
+`/XRefStm` stream and its `/Prev` table in that order of precedence.
+Only the empty final table (`0 0`) is supported. It must immediately follow
+the original table’s complete footer. Both trailers have the same size and
+both repeat the stream’s root, optional info reference and exact ID pair.
+
+The original table covers all numbers and indexes the final object, the
+cross-reference stream itself. That stream ends just before the table.
+This profile accepts the spelling where the stream’s own `/Size` is one
+smaller than the trailers’ size. It covers every number below its own object
+number. The original table must supply that one remaining row at exactly
+`/XRefStm`. Neither table can be sparse. This is a local compatibility
+rule for a stream indexed only by the classic table.
+
+Both views agree on visible in-use rows, including the root. Old free rows
+form an ascending chain of generation 65535 placeholders for hidden object
+streams and members. These placeholders are distinct from deletion and
+reuse in incremental histories. The stream’s zero row must be unlinked
+with generation 65535. All live generations are zero. The loader walks
+the entire physical body with the configured object bounds, checks owner
+type, member count and unique slots, and charges both sets of rows and the
+encoded and decoded stream bytes. The resolver checks each requested member
+against its object stream. Index validation does not certify every semantic
+visibility requirement for legacy readers. Additional updates, mixed
+histories, linearized hybrids and encryption remain unsupported.
+
+The original, redistributable [hybrid greeting](../fixtures/synthetic/hello-hybrid.pdf)
+reuses the project’s greeting through byte 440. Its owner at 441 holds
+integer 42 as object 7 in slot 0. The stream at 518 repeats the live
+addresses and supplies 6 and 7 over retired rows. The main table at
+643 and empty update at 883 produce nine rows and two revisions. The
+newest dictionary ends at 943. Page content is unchanged at [379, 423).
 
 ## Linearized classic tables
 
@@ -187,7 +224,7 @@ a stale footer, unindexed object or header inside the payload from being skipped
   Allocate row storage from the resulting byte count and width. Disjoint ranges and
   the shared coverage check require every new number in the effective index.
 - Follow stream-only histories under the same backward, generation, address and
-  root rules as classic tables. Mixed histories and hybrid trailers return
+  root rules as classic tables. Mixed histories and ordinary stream trailers containing `/XRefStm` return
   `UnsupportedHybrid`. Earlier versions, external payloads, empty encoded streams,
   unsupported filters and unknown row kinds return `UnsupportedStream` even in history.
 - A type 2 row is a live generation-zero entry. Merge it by object number before

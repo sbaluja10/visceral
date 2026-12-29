@@ -105,6 +105,7 @@ standard reader before tagged extraction exists, then opts into compact
 cross-reference offsets and tagged extraction on every page. Tagged candidates
 also opt in to [linearized tables and the exact first-row spelling](../../docs/document.md#linearized-classic-tables),
 [linearized streams](../../docs/document.md#linearized-streams),
+[hybrid indexes](../../docs/document.md#hybrid-indexes),
 [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
