@@ -31,6 +31,7 @@ including source ranges, unmapped codes and the selected simple fonts.
 Use [`visceral.page_text.extract_tagged`](page-text.md#tagged-page-text) to include
 Identity-H fonts, apply inline or named `ActualText` and reverse codes within each
 `ReversedChars` show string while retaining original code and source ranges.
+Opt in to [Adobe GB1 and Japan1 mappings](page-text.md#adobe-cid-maps) for selected Type 0 fonts.
 Both page calls follow [`Do` into nested forms](page-text.md#executing-do) at each call site.
 Images contribute no characters.
 The offline [page inspector](../playground/README.md#inspect-bytes) uses this call in Blood WebAssembly.
@@ -42,16 +43,22 @@ encoding whose descriptor omits its required type,
 [allow a missing descriptor Type](page-text.md#missing-descriptor-type).
 For the twelve Latin standard Type 1 fonts without a descriptor or encoding,
 [enable StandardEncoding](page-text.md#standard-latin-type-1-fonts).
+For bare Symbol and ZapfDingbats, separately enable their
+[built-in encodings](page-text.md#standard-symbolic-type-1-fonts).
 For a symbolic Type 1 font with explicit WinAnsi, opt in to
 [per-code confirmation from Type1C](page-text.md#type1c).
 For an unmapped byte in a valid ToUnicode range, opt in to
-[explicit encoding fallback](page-text.md#tounicode-gaps).
+[explicit PDF or embedded Type 1 encoding fallback](page-text.md#tounicode-gaps).
+For a Type 3 PSTricks dot font, opt in to the
+[documented bullet alias](page-text.md#pstricks-bullet).
 The PDF coverage runs enable these options, leave
 [surrogate rows unmapped in complete BMP identity maps](specification.md#complete-bmp-identity-maps),
-accept [two legacy CIDSystemInfo headers](specification.md#legacy-cidsysteminfo-headers) and
+accept [two legacy CIDSystemInfo headers](specification.md#legacy-cidsysteminfo-headers),
+[font paths in CMapName](specification.md#font-paths-in-cmapname) and
 [empty mapping blocks in populated ToUnicode maps](specification.md#empty-mapping-blocks)
 and allow [a counted Flate line ending](file-reader.md#counted-flate-line-endings)
-in page, Form and ToUnicode streams. The library defaults stay strict.
+in page, Form and ToUnicode streams. Type 1 FontFile also accepts counted LF
+or CRLF under the selected compatibility option. The library defaults stay strict.
 
 The [object reader](specification.md#dictionaries-and-references) preserves nested values and indirect references.
 Given a parsed dictionary and decoded bytes, it can [read a cross-reference stream](xref-streams.md)
@@ -65,10 +72,12 @@ It also [reads a classic cross-reference section](specification.md#classic-cross
 and [loads files with classic tables or PDF 1.5–1.7 cross-reference streams](document.md) into a current index and catalog reference.
 
 Given the decoded `Tf` name and page resources, Visceral can [resolve fonts and embedded ToUnicode maps](page-fonts.md).
-Given page-local simple or Identity-H font bindings, Visceral can [assemble text runs](text-runs.md) from typed instructions.
-Both page extractors support [embedded Type 1 encoding arrays](page-text.md#embedded-type-1-programs),
+Given simple, Identity-H/V or supported RKSJ font bindings, Visceral can [assemble text runs](text-runs.md) from typed instructions.
+Both page extractors support [embedded Type 1 encodings](page-text.md#embedded-type-1-programs),
 [embedded Type1C](page-text.md#type1c), [Type 1 MacRoman](page-text.md#type-1-macroman)
 and [Type 1 Differences](page-text.md#type-1-differences) with per-code misses and source links.
+An [Adobe glyph sequence option](page-text.md#adobe-glyph-sequences)
+expands names such as `f_f_i` to ordered letters without a ToUnicode map.
 With a resolved [WinAnsi simple font](winansi.md) or other font maps and code boundaries, it can [extract Unicode text in supplied order](specification.md#unicode-extraction).
 
 ## Try two percent signs
@@ -140,9 +149,9 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 88 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](specification.md#reference-checks), [generations](document.md#initial-generation) and [index bounds](xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make reference` | Checks 102 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](specification.md#reference-checks), [generations](document.md#initial-generation) and [index bounds](xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi and Type 1 MacRoman results match Annex D.2 and the glyph list. |
-| `make verify` | Checks 41 finite models and 41 implementation refinements. Independent checks cover termination, 44,499 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks 41 finite models and 41 implementation refinements. Independent checks cover termination, 45,075 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
 | `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi, Type 1 MacRoman, Type 1 Differences, embedded Type 1 and Type1C encoding arrays and extraction. The [document harness](../benchmarks/documents/README.md) tracks separate whole-file workloads. |
 
@@ -160,5 +169,8 @@ The formal verification job rejects incomplete, sampled and unknown results. Eac
 
 Distributions that include the [Adobe Glyph List](../src/adobe_glyph_list.blood)
 must retain its [copyright notice, conditions and disclaimer](adobe-glyph-list.md).
+
+Distributions that include the [Adobe CMaps](../src/adobe_cid_tables.blood)
+must retain the [Adobe mapping notices and conditions](adobe-cmaps.md).
 
 Cover artwork rendered with [Bloodshot](https://github.com/anomalyco/bloodshot).

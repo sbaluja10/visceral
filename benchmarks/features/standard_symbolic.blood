@@ -1,0 +1,20 @@
+namespace visceral.benchmarks
+
+// Count the encoded PDF once per open and tagged extraction.
+pub fn bench_standard_symbolic(mut b: std.perf.Bencher) -> u64 {
+    let fonts = "/S<</Type/Font/Subtype/Type1/BaseFont/Symbol>>/Z<</Type/Font/Subtype/Type1/BaseFont/ZapfDingbats>>"
+    let file = visceral.page_text_cases.build(fonts, b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET", b"")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let result = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{ allow_standard_symbolic: true })
+        let .Ok(page) = result else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.fonts[0].mapping == .Symbol && out.fonts[1].mapping == .ZapfDingbats
+        assert out.text.scalars == [0x391, 0x3b1, 0x2022, 0x2721, 0x2713, 0x2192]
+        assert out.text.records[3].outcome == .Unmapped && out.text.records[7].outcome == .Unmapped
+        total = total.wrapping_add(out.text.scalars[0].to_u64() + out.text.scalars[5].to_u64())
+    }
+    total
+}

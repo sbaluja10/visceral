@@ -1,0 +1,35 @@
+namespace visceral.page_text_tests
+
+// Generate one lead and an optional second byte in a separate TJ item
+// or the same string. Invalid codes cannot consume a following string.
+test "page text Adobe CID generated RKSJ code boundaries" (seed: u64, mut t: std.Tape) {
+    let first = t.pick(256)
+    let tail = t.pick(256)
+    let split = t.pick(2) == 0
+    let mac = t.pick(2) == 0
+    let name = if mac { "90pv-RKSJ-H" } else { "90ms-RKSJ-H" }
+    let a = "\\${first / 64}${first / 8 % 8}${first % 8}"
+    let b = "\\${tail / 64}${tail / 8 % 8}${tail % 8}"
+    let strings = if split { "($a)($b)" } else { "($a$b)" }
+    let source = "BT /F 9 Tf [$strings] TJ ET"
+    let file = visceral.page_text_cases.cid(name, "Japan1", source)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_adobe_cid: true })?
+    let start_one = first < 129 || (first >= 160 && first < 224) || (mac && first >= 253)
+    let end_one = tail < 129 || (tail >= 160 && tail < 224) || (mac && tail >= 253)
+    let pair = ((first >= 129 && first < 160) || (first >= 224 && first <= 252)) && tail >= 64 && tail < 253
+    if !(start_one && end_one) && !(pair && !split) {
+        assert page.extraction is .Err(.Runs(e)) && e.at == 2 && e.reason == .InvalidCode
+        return
+    }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [first.to_u8(), tail.to_u8()]
+    let records = out.text.records
+    if pair {
+        assert records.len() == 1 && records[0].piece.item == .Code(.{ start: 0, end: 2 })
+    } else {
+        assert records.len() == 2 && records[0].piece.item == .Code(.{ start: 0, end: 1 })
+        assert records[1].piece.item == .Code(.{ start: 1, end: 2 })
+        assert (records[0].piece.source != records[1].piece.source) == split
+    }
+}

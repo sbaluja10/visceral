@@ -99,3 +99,51 @@ test "ToUnicode gaps vary code, precedence, option, and named override" (seed: u
         assert record.outcome == (if code == 90 { visceral.extraction.Outcome.OutsideCodespace } else { .Unmapped })
     }
 }
+
+test "deferred program gaps vary declarations, budgets, aliases and precedence" (seed: u64, mut t: std.Tape) {
+    let compact = t.pick(2) == 0
+    let enabled = t.pick(2) == 0
+    let short = t.pick(2)
+    let code = 65 + t.pick(3)
+    let slot = t.pick(3)
+    let entries = match slot {
+        0 => "dup 66 /epsilon put\n",
+        1 => "dup 66 /epsilon.alt put\n",
+        _ => "dup 65 /Z put\n",
+    }
+    let encoding = match t.pick(5) {
+        0 => "/Encoding<</Differences[66/X]>>",
+        1 => "/Encoding<</Differences[66/unknown]>>",
+        2 => "/Encoding 9 0 R",
+        _ => "",
+    }
+    let cost = if compact { 66u64 } else { visceral.type1_cases.header(entries).len() + 4 }
+    let budget = visceral.program_gap_cases.cmap().len() + cost - short
+    let content = "BT /F 9 Tf (\\10${code - 64}) Tj /Alias 9 Tf (B) Tj ET"
+    let file = visceral.program_gap_cases.file(content, compact, .{ encoding: encoding.clone(), entries })
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{
+        allow_tounicode_gaps: enabled, fonts: .{ total_decoded: budget },
+    })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8(), 66] && out.fonts.len() == 1 && out.text.records.len() == 2
+    let expected: Vec<u32> = []
+    for i in 0u64..2 {
+        let record = out.text.records[i]
+        let before = expected.len()
+        let source: Option<visceral.extraction.GapSource> = .None
+        if out.codes[i] == 65 { expected.push(102); expected.push(105) }
+        else if out.codes[i] == 66 && enabled {
+            if encoding.ends_with("/X]>>") { expected.push(88); source = .Some(.Differences) }
+            else if encoding.is_empty() && short == 0 && (compact || slot == 0) {
+                expected.push(949)
+                source = .Some(.Type1Program)
+            }
+        }
+        let outcome: visceral.extraction.Outcome = if out.codes[i] == 67 { .OutsideCodespace }
+            else if expected.len() == before { .Unmapped } else { .Mapped }
+        assert record.outcome == outcome && record.gap_source == source
+        assert record.scalars == .{ start: before, end: expected.len() }
+    }
+    assert out.text.scalars == expected
+}

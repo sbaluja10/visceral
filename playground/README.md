@@ -70,6 +70,11 @@ This selector affects only the lesson. The page inspector keeps strict parsing f
 Select **BMP identity · scalar rows** and enter `03B2` for β. Try `D800` for an unmapped
 surrogate or switch to **BMP identity · strict** to see the original rejection.
 With `0022`, both CIDSystemInfo variants yield `fi` at different source offsets.
+Switch **256 dict** from strict to compatibility to allow the larger wrapper.
+The reader marks `<0022> <03C0>` at [242, 255) and shows π. Code `0023` remains unmapped.
+
+Switch **Font path** from strict to compatibility to read Ω from `<0022> <03A9>`
+at [259, 272). The path is part of the sample name. The browser opens no font file.
 The [offline check](test_browser.py) covers these settings, a sequential interval, an explicit array,
 a surrogate pair and missing or invalid codes.
 
@@ -261,10 +266,19 @@ codespace** links to the original string.
 
 The **Type 1 program** source includes [Dingbats](../docs/page-text.md#dingbats)
 when the embedded font identity, glyph name and slot all agree.
+With the [Type1C symbol examples](../docs/specification.md#type1c-symbols),
+`<0c320e>` yields ⏐⎡ and `<2b332c>` yields ☞✓. The mapped pair and
+unmapped supplement both link to decoded bytes [11, 19).
 
 **Use StandardEncoding for standard Latin Type 1 fonts** enables the
 [standard font option](../docs/page-text.md#standard-latin-type-1-fonts).
 Undefined positions still appear as unmapped codes.
+
+**Use built-in Symbol and ZapfDingbats encodings** enables the
+[standard symbolic option](../docs/page-text.md#standard-symbolic-type-1-fonts)
+for this file. In the [two-font example](../docs/specification.md#standard-symbolic-type-1-fonts),
+the **Symbol** link selects decoded bytes [11, 21) for Αα•.
+**ZapfDingbats** selects [33, 43) for ✡✓→. Each trailing 80 is unmapped.
 
 The inspector resolves [indirect font names](../docs/page-text.md#indirect-font-names)
 automatically. With WinAnsi and matching names, the link for `<80>` in
@@ -273,9 +287,10 @@ A mismatched subset name leaves the text and links empty.
 
 **Allow a missing font descriptor Type** enables the
 [descriptor exception](../docs/page-text.md#missing-descriptor-type)
-for declared encodings. A conflicting type, mismatched name or invalid
+for declared PDF encodings and verified Type 1 FontFile programs.
+A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
-result. Each new upload starts with all six unchecked.
+result. Each new upload starts with all checkboxes cleared.
 
 The [BookMaster pointer](../docs/page-text.md#bookmaster-pointer)
 appears as ► with a Type 1 Differences link to the original string.
@@ -286,16 +301,38 @@ check](../docs/page-text.md#type1c) for symbolic Type 1 fonts. A confirmed
 code links to its decoded string. Conflicts and holes have **Missing map**
 links and contribute to the omitted-code count.
 
+**Expand Adobe glyph sequences** enables [two or three Adobe names](../docs/page-text.md#adobe-glyph-sequences)
+per code in simple fonts without ToUnicode. In the
+[example](../docs/specification.md#adobe-glyph-sequences), `f_i` emits two letters,
+`fi` still emits U+FB01 and `f_unknown` stays unmapped. Each link selects
+the original string bytes. Uploading a PDF clears the option.
+
 **Use explicit encoding for ToUnicode gaps** enables the
 [per-code option](../docs/page-text.md#tounicode-gaps). Inspect the page
-again to see links for WinAnsi, MacRoman or Type 1 Differences labelled
+again to see links for WinAnsi, MacRoman, Type 1 Differences or an embedded
+Type 1 program labelled
 **ToUnicode gap**. In the [mixed example](../docs/specification.md#simple-font-tounicode-gaps),
 the links select decoded bytes [11,21) and identify separate scalar ranges
 for the declared sequence, the override, the base and the outside code.
+The [program example](../docs/specification.md#embedded-program-gaps)
+shows `fiεε`. Its **Type 1 program** link covers scalars [2,4) and
+selects byte 11, the start of the original string.
+
+**Recognise the PSTricks Type 3 bullet** enables the
+[PSTricks alias](../docs/page-text.md#pstricks-bullet). A matching
+glyph produces • with a **Type 3 Differences** link to the decoded
+string. A ToUnicode gap still produces an unmapped code.
+
+**Use Adobe GB1 and Japan1 maps** enables [predefined Type 0
+encodings](../docs/page-text.md#adobe-cid-maps). For example, the bytes
+`41 81 41` in 90ms-RKSJ-H produce A、 in the Adobe-Japan1 collection.
+The source link selects the original showing string. The setting clears
+on a new upload, and an embedded ToUnicode still takes priority.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
-one counted LF or CRLF, or choose the mode that also accepts CR. Inspect the
+one counted LF or CRLF, or choose the mode that also accepts CR. A Type 1
+FontFile permits only LF or CRLF in either non-strict mode. Inspect the
 page again to see the text. Page and Form ranges include any counted ending.
 For a ToUnicode map the text link still selects the original code in the
 decoded page content. A second separator still fails. Changing modes clears the page cache
@@ -315,7 +352,10 @@ character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 The inspector accepts [embedded Type 1 headers](../docs/page-text.md#embedded-type-1-programs)
 with whole-line comments in FontInfo. A commented assignment leaves the
-declared slots and their source links intact.
+declared slots and their source links intact. A literal StandardEncoding
+declaration uses the same program label. In the [TeX symbol example](../docs/page-text.md#tex-symbol-fonts),
+enable the missing descriptor Type option and allow LF or CRLF. The bbding
+string `<0C1D21>` shows ✉✑✓ with a link to decoded bytes [11,19).
 
 **Type 1 program** links show the original string span for codes resolved
 from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs),
@@ -323,6 +363,13 @@ including [Type1C](../docs/page-text.md#type1c). The offline build includes
 the [FontTools notice](../docs/fonttools.md) for the CFF tables.
 For example, `/visiblespace` and `/u1040C.alt` show ␣ and 𐐌 with one
 scalar per code, including the supplementary character.
+
+The [TeX slot example](../docs/specification.md#tex-slot-pairs) links
+six scalars, including a combining mark, to the hex string at [11,25).
+
+The [TeX symbol example](../docs/specification.md#tex-and-unicode-glyph-names)
+maps `KLMN` through Type 1 Differences. Selecting the ℏ≪≃⊖ run links its
+four scalars to decoded bytes [11,17).
 
 For [CMEX math names](../docs/specification.md#cmex-math-names), a Differences
 run starting at 87 with `/parenleftbigg /summationdisplay /uniontext.alt /parenrightbigg`

@@ -191,7 +191,7 @@ test "counted Flate EOL on a selected ToUnicode map" {
     }
 }
 
-test "counted Flate EOL never applies to Type 1 font programs" {
+test "counted Flate EOL rejects a bare CR on Type 1 font programs" {
     let clear = visceral.type1_cases.header()
     let resources = "<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile 5 0 R>>>>>>>>"
     let fields = "/Filter/FlateDecode/Length1 ${clear.len()}/Length2 4/Length3 0"

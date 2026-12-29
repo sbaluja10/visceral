@@ -1,0 +1,52 @@
+namespace visceral.symbolic_tests
+
+// Exercise the public readers with one hex string containing all 256 codes.
+priv fn slots(face: str, tagged: bool) -> Vec<u32> fails { visceral.reader.Error } {
+    let digits = b"0123456789abcdef"
+    let source = std.bytes.of_str("BT/F 9 Tf<")
+    for i in 0u64..256 {
+        source.push(digits[i / 16])
+        source.push(digits[i % 16])
+    }
+    source.push_bytes(b">Tj ET")
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$face>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let limits = visceral.page_text.Limits { allow_standard_symbolic: true }
+    let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+               else { visceral.page_text.extract(reader, 0, limits)? }
+    let .Ok(out) = page.extraction else { assert false; return [] }
+    let expected: visceral.page_text.Mapping = if face == "Symbol" { .Symbol } else { .ZapfDingbats }
+    assert page.decoded.bytes == source && out.fonts.len() == 1 && out.fonts[0].mapping == expected
+    assert out.codes.len() == 256 && out.text.records.len() == 256
+    let values: Vec<u32> = []
+    let at = 0u64
+    for i in 0u64..256 {
+        let r = out.text.records[i]
+        assert out.codes[i] == i.to_u8() && r.piece.font == 1 && r.gap_source.is_none()
+        assert r.piece.source == .{ start: 9, end: 523 } && r.piece.item == .Code(.{ start: i, end: i + 1 })
+        assert r.scalars.start == at
+        if r.outcome == .Mapped {
+            let scalar = out.text.scalars[at]
+            assert scalar != 0 && (scalar < 0xe000 || scalar > 0xf8ff)
+            values.push(scalar)
+            at = at + 1
+        } else {
+            assert r.outcome == .Unmapped
+            values.push(0)
+        }
+        assert r.scalars.end == at
+    }
+    assert at == out.text.scalars.len()
+    move values
+}
+
+@tag("assurance")
+test "export standard symbolic slots through both page APIs" {
+    provide { std.sys.Host } {
+        for face in ["Symbol", "ZapfDingbats"] {
+            let values = slots(face, false)?
+            assert values == slots(face, true)?
+            for i in 0u64..256 { std.sys.Stdio.eprintln("$face $i ${values[i]}") }
+        }
+    }
+}

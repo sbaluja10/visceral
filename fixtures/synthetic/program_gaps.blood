@@ -1,0 +1,43 @@
+namespace visceral.program_gap_cases
+
+// Original redistributable one-page example. F and Alias share one font.
+// G is a direct font with the same streams but its own map and byte charges.
+pub fn cmap() -> str {
+    "begincmap 1 begincodespacerange <41><42> endcodespacerange 1 beginbfchar <41><00660069> endbfchar endcmap"
+}
+
+// ASCII85 of visceral.cff_cases.program(), custom range 41–43.
+pub fn cff_data() -> str {
+    r#"!<<6'!!**$#?,&JE,9(c!<E3.\du4\_%DUM&c_q5!=37UF(oH/D?'Y;!C6be!':4:!$hOI!<E6("9f8F%Lr~>"#
+}
+
+pub struct Options {
+    pub compact_data: str = cff_data(),
+    pub encoding: str = "",
+    pub entries: str = "dup 65 /Z put\ndup 66 /epsilon put\n",
+    pub map: str = cmap(),
+    pub extra: str = "null",
+    pub descriptor: str = "/Type/FontDescriptor/FontName/Sample/Flags 4",
+    pub program: u64 = 7,
+}
+
+pub fn file(content: str, compact: bool, options: Options = .{}) -> Vec<u8> {
+    let key = if compact { "FontFile3" } else { "FontFile" }
+    let fields = "/Type/Font/Subtype/Type1/BaseFont/Sample/ToUnicode 6 0 R/FontDescriptor<<"
+    let first = "<<$fields${options.descriptor}/$key ${options.program} 0 R>>${options.encoding}>>"
+    let other = "<<$fields/Type/FontDescriptor/FontName/Sample/Flags 4/$key 7 0 R>>>>"
+    let program = if compact {
+        let data = options.compact_data
+        "<</Subtype/Type1C/Filter/ASCII85Decode/Length ${data.len()}>>\nstream\n$data\nendstream"
+    } else {
+        let clear = visceral.type1_cases.header(options.entries)
+        "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream"
+    }
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R/Alias 5 0 R/G $other>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        first, "<</Length ${options.map.len()}>>\nstream\n${options.map}\nendstream", program, options.extra.clone(),
+    ])
+}

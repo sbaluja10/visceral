@@ -21,30 +21,45 @@ priv fn Overrides.insert(mut o: Overrides, code: u8) {
     o.words[i] = o.words[i] | bit
 }
 
+// The AGL table contains four-hex-digit scalars. Keep a bounded expansion
+// inline with its slot, including when copied from an inherited Type1C base.
+@derive(Copy, Eq)
+priv enum Glyph { Unmapped, Scalar(u32), Pair(u16, u16), Triple(u16, u16, u16) }
+
 priv struct Changes {
     base: Base,
     overrides: Overrides = .{},
     // Unresolved until a matching embedded charset confirms this GCGID.
     pointer_codes: Overrides = .{},
-    values: Vec<Option<u32>> = Vec.filled<Option<u32>>(256, .None),
+    values: Vec<Glyph> = Vec.filled<Glyph>(256, .Unmapped),
+    dot_candidate: bool = false,
+}
+
+// A font-specific symbol encoding owns the slot even on a miss.
+priv fn assign_symbol(mut changes: Changes, code: u64, scalar: Option<u32>) {
+    changes.overrides.insert(code.to_u8())
+    changes.values[code] = if scalar is .Some(value) { .Scalar(value) } else { .Unmapped }
 }
 
 priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], policy: GlyphPolicy = .{}) {
     changes.overrides.insert(code.to_u8())
-    changes.values[code] = glyph_scalar(glyph, policy)
+    if glyph_scalar(glyph, policy) is .Some(value) { changes.values[code] = .Scalar(value) }
+    else if !policy.exact { changes.values[code] = glyph_sequence(glyph) }
+    else { changes.values[code] = .Unmapped }
+    if policy.type1 && changes.values[code] == .Unmapped {
+        if tex_slot(code, glyph) is .Some(value) { changes.values[code] = .Scalar(value) }
+    }
 }
 
-priv fn decode_code(changes: Changes, bytes: [u8]) -> visceral.extraction.Mapping {
+priv fn decode_code(changes: Changes, bytes: [u8], sequences: bool) -> visceral.extraction.Mapping {
     if bytes.len() != 1 { return .OutsideCodespace }
     let code = bytes[0]
-    let scalar: Option<u32> = if changes.overrides.contains(code) {
-        changes.values[code.to_u64()]
-    } else {
-        match changes.base {
+    if !changes.overrides.contains(code) {
+        let scalar: Option<u32> = match changes.base {
             .Unresolved => return .MissingMap,
             .Type1C(mask) | .ConfirmedWinAnsi(mask) => {
                 if !mask.contains(code) { return .MissingMap }
-                changes.values[code.to_u64()]
+                return decode_glyph(changes.values[code.to_u64()], sequences)
             },
             .Standard => standard(code),
             .MacRoman => mac_roman(code),
@@ -53,9 +68,19 @@ priv fn decode_code(changes: Changes, bytes: [u8]) -> visceral.extraction.Mappin
                 .Some(ch.text)
             },
         }
+        let .Some(value) = scalar else { return .Unmapped }
+        return .Mapped([value])
     }
-    let .Some(value) = scalar else { return .Unmapped }
-    .Mapped([value])
+    decode_glyph(changes.values[code.to_u64()], sequences)
+}
+
+priv fn decode_glyph(glyph: Glyph, sequences: bool) -> visceral.extraction.Mapping {
+    match glyph {
+        .Scalar(value) => .Mapped([value]),
+        .Pair(a, b) if sequences => .Mapped([a.to_u32(), b.to_u32()]),
+        .Triple(a, b, c) if sequences => .Mapped([a.to_u32(), b.to_u32(), c.to_u32()]),
+        _ => .Unmapped,
+    }
 }
 
 // Table 114. An explicit base must be one of the three predefined
@@ -110,6 +135,9 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
                 let glyph = tree.bytes[span.start..span.end]
                 assign_glyph(mut changes, code, glyph, policy)
                 if base is .Type1C(_) && glyph == b"SM590000" { changes.pointer_codes.insert(code.to_u8()) }
+                // The PSTricks encoding must declare this exact pair. Defer
+                // the stream read until the complete array has validated.
+                if code == 98 && glyph == b"Bullet" { changes.dot_candidate = true }
                 code = code + 1
                 needs_name = false
             },
@@ -148,7 +176,7 @@ priv fn inherit_compact(move changes: Changes, move program: Option<Program>) ->
     if program is .Some(.BookMaster) {
         // IBM OS/2 Universal Glyph List row 016. See docs/page-text.md.
         for i in 0u64..256 {
-            if changes.pointer_codes.contains(i.to_u8()) { changes.values[i] = .Some(0x25ba) }
+            if changes.pointer_codes.contains(i.to_u8()) { changes.values[i] = .Scalar(0x25ba) }
         }
         return move changes
     }
@@ -159,8 +187,8 @@ priv fn inherit_compact(move changes: Changes, move program: Option<Program>) ->
         if changes.overrides.contains(code) || !slots.overrides.contains(code) { continue }
         if win {
             let .Some(ch) = visceral.winansi.character(code) else { continue }
-            if slots.values[i] != .Some(ch.glyph) { continue }
-            changes.values[i] = .Some(ch.text)
+            if slots.values[i] != .Scalar(ch.glyph) { continue }
+            changes.values[i] = .Scalar(ch.text)
         } else {
             changes.values[i] = slots.values[i]
         }

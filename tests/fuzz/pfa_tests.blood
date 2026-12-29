@@ -1,0 +1,22 @@
+namespace visceral.pfa_tests
+
+test "PFA generated XUID integers and symbol identity" (seed: u64, mut t: std.Tape) {
+    let number = t.pick(2147483650)
+    let injected = t.pick(3) == 0
+    let suffix = if injected { " pop" } else { "" }
+    let meta = "/XUID [1 2 3 $number$suffix] def\n/FontMatrix [1 0 0 1 0 0] def\n"
+    let clear = visceral.type1_cases.header().replace("/Encoding", "${meta}/Encoding")
+    let out = extract(visceral.type1_cases.file(clear))?
+    assert out.codes == [65, 66] && out.text.records.len() == 2
+    if injected || number > 2147483647 {
+        assert out.text.scalars.is_empty() && out.fonts[0].mapping == .Missing
+    } else { assert out.text.scalars == [90, 0x3b5] }
+    let code = t.pick(256)
+    let face = t.pick(2) == 0
+    let name = if face { "" } else { "unrelated" }
+    let entries = "dup 33 /enc-$code put\n"
+    let file = visceral.type1_cases.symbols(b"BT /F 9 Tf (!) Tj ET", entries, true, 4, name)
+    let symbol = extract(file)?
+    if code == 33 && face { assert symbol.text.scalars == [0x2713u32] }
+    else { assert symbol.text.scalars.is_empty() && symbol.text.records[0].outcome == .Unmapped }
+}

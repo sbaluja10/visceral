@@ -133,6 +133,31 @@ test "ToUnicode generated legacy headers leave mapping values intact" (seed: u64
     rejected(data, if defs { .Unsupported } else { .Malformed })
 }
 
+test "ToUnicode generated font paths preserve mappings and reject split names" (seed: u64, mut t: std.Tape) {
+    let data = std.bytes.Bytes.new()
+    data.push_str("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName ")
+    data.push_str(if t.pick(2) == 0 { "//" } else { "/C:/" })
+    let start = data.len()
+    for _ in 0u64..1 + t.pick(110) { data.push_byte('a' + t.pick(26).to_u8()) }
+    let change = start + t.pick(data.len() - start)
+    data.push_str(if t.pick(2) == 0 { ".otf" } else { ".ttf" })
+    data.push_str(",000-UTF16 def /CMapType 2 def 1 begincodespacerange<00><ff>endcodespacerange 1 beginbfchar ")
+    let code = t.pick(256)
+    let value = t.pick(0xd800)
+    let mapping = data.len()
+    hex_code(mut data, code, 1)
+    hex_code(mut data, value, 2)
+    data.push_str("endbfchar endcmap CMapName currentdict /CMap defineresource pop end end")
+    rejected(data, .Malformed)
+    let map = visceral.tounicode.read(data, allow_font_path_cmap_name: true)?
+    assert map.end == data.len()
+    let result = visceral.tounicode.lookup(map, [code.to_u8()])
+    assert result == .Mapped { scalars: [value.to_u32()], start: mapping, end: mapping + 10 }
+    let broken = std.bytes.Bytes.into_vec(move data)
+    broken[change] = if t.pick(2) == 0 { ' ' } else { '\n' }
+    assert (try visceral.tounicode.read(broken, allow_font_path_cmap_name: true)) is .Err(.Malformed)
+}
+
 test "ToUnicode generated surrogate row alone is invalid" (seed: u64, mut t: std.Tape) {
     let base = (0xd8 + t.pick(8)) * 256
     let data = std.bytes.Bytes.new()
@@ -143,4 +168,24 @@ test "ToUnicode generated surrogate row alone is invalid" (seed: u64, mut t: std
     data.push_str("endbfrange endcmap")
     let result = try visceral.tounicode.read(data, allow_bmp_identity_holes: true)
     assert result is .Err(.Utf16)
+}
+
+test "ToUnicode generated dictionary and block counts are independent" (seed: u64, mut t: std.Tape) {
+    let n = 1 + t.pick(300)
+    let gap = if t.pick(2) == 0 { " " } else { "% count\r\n" }
+    let head = "/CIDInit /ProcSet findresource begin $n${gap}dict begin begincmap /CMapName /N def /CMapType 2 def"
+    let tail = "endcmap CMapName currentdict /CMap defineresource pop end end"
+    let input = "$head 1 begincodespacerange<00><ff>endcodespacerange 1 beginbfchar<41><0061>endbfchar $tail"
+    let enabled = t.pick(2) == 0
+    let parsed = try visceral.tounicode.read(input, allow_large_cmap_dict: enabled)
+    if n > 256 || (!enabled && n > 100) {
+        assert parsed is .Err(.Limit)
+    } else {
+        let .Ok(map) = parsed else { assert false; return }
+        assert map.end == input.len()
+        assert visceral.tounicode.lookup(map, b"A") is .Mapped { scalars, .. } && scalars == [97u32]
+    }
+    let large = 101 + t.pick(156)
+    let bad = input.replace("1 beginbfchar", "$large beginbfchar")
+    assert (try visceral.tounicode.read(bad, allow_large_cmap_dict: true)) is .Err(.Limit)
 }

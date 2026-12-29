@@ -1,5 +1,20 @@
 namespace visceral.page_text
 
+// AGL §2, steps 1–3. Require two or three complete, single-scalar AGL
+// components. Never drop an unknown component or emit a valid prefix.
+priv fn glyph_sequence(name: [u8]) -> Glyph {
+    let end = std.bytes.find_byte(name, 0, name.len(), '.')
+    let first = std.bytes.find_byte(name, 0, end, '_')
+    if first == 0 || first == end { return .Unmapped }
+    let second = std.bytes.find_byte(name, first + 1, end, '_')
+    let rows = adobe_glyph_list()
+    let .Some(a) = lookup_adobe(name[0..first], rows) else { return .Unmapped }
+    let .Some(b) = lookup_adobe(name[first + 1..second], rows) else { return .Unmapped }
+    if second == end { return .Pair(a.to_u16(), b.to_u16()) }
+    let .Some(c) = lookup_adobe(name[second + 1..end], rows) else { return .Unmapped }
+    .Triple(a.to_u16(), b.to_u16(), c.to_u16())
+}
+
 // Binary search in the original ASCII table. Both bounds stay on row
 // boundaries. Back up to the row containing the midpoint and discard at
 // least that row on either miss. No index or per-font copy is needed.
@@ -19,7 +34,7 @@ priv fn lookup_adobe(name: [u8], rows: [u8]) -> Option<u32> {
                 lo = lo + 1
             },
             .Equal => {
-                // This binding stores one scalar. Never truncate a sequence.
+                // Each accepted component supplies exactly one scalar.
                 if rows[sep + 5] != '\n' { return .None }
                 let value = 0u32
                 for i in sep + 1..sep + 5 {

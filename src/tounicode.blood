@@ -264,6 +264,10 @@ pub struct Options {
     pub allow_bmp_identity_holes: bool = false,
     /// Accept two exact variants of a leading CIDSystemInfo dictionary.
     pub allow_legacy_cid_info: bool = false,
+    /// Accept a wrapped ToUnicode header with a font path as its CMapName.
+    pub allow_font_path_cmap_name: bool = false,
+    /// Accept wrapper dictionary capacities up to 256 without allocating a dictionary.
+    pub allow_large_cmap_dict: bool = false,
 }
 
 /// Read one complete decoded ToUnicode stream, including trailing trivia.
@@ -276,10 +280,15 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
               allow_padding: bool = false) -> CMap fails { Error } {
     if input.len() > 4194304 { fail .Limit }
     let at = 0u64
-    let wrapped = prologue(input, mut at)?
+    let wrapped = prologue(input, mut at, options.allow_large_cmap_dict)?
+    let header = at
     if options.allow_legacy_cid_info {
         let probe = at
         if (try legacy_info(input, mut probe)) is .Ok(_) { at = probe }
+    }
+    if wrapped && options.allow_font_path_cmap_name && at == header {
+        let probe = at
+        if (try font_path_header(input, mut probe)) is .Ok(_) { at = probe }
     }
     let map = CMap { end: input.len() }
     let bytes: Vec<u8> = []
@@ -341,6 +350,8 @@ priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
         -> visceral.tounicode.CMap fails { Error } {
     let options = visceral.tounicode.Options {
         allow_legacy_cid_info: limits.allow_legacy_cid_info,
+        allow_large_cmap_dict: limits.allow_large_cmap_dict,
+        allow_font_path_cmap_name: limits.allow_font_path_cmap_name,
         allow_empty_cmap_blocks: limits.allow_empty_cmap_blocks,
         allow_bmp_identity_holes: info.composite && limits.allow_bmp_identity_holes,
     }

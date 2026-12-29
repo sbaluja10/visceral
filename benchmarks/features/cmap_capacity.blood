@@ -1,0 +1,52 @@
+namespace visceral.benchmarks
+
+priv fn capacity_sample() -> str {
+    r#"/CIDInit /ProcSet findresource begin
+256 dict begin
+begincmap
+/CMapName /Example def
+/CMapType 2 def
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+1 beginbfchar
+<0022> <03C0>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+"#
+}
+
+pub fn bench_cmap_capacity(mut b: std.perf.Bencher) -> u64 {
+    let data = std.bytes.of_str(capacity_sample())
+    b.set_bytes_per_iter(data.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.tounicode.read(data[0u64.black_box()..data.len()], allow_large_cmap_dict: true)
+        let .Ok(map) = result else { assert false; return 0 }
+        let pi = visceral.tounicode.lookup(map, b"\x00\x22")
+        assert pi == .Mapped { scalars: [960], start: 242, end: 255 } && map.end == 328
+        total = total.wrapping_add(map.end)
+    }
+    total
+}
+
+pub fn bench_cmap_capacity_page(mut b: std.perf.Bencher) -> u64 {
+    let font = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let file = visceral.page_text_cases.build(font, b"BT /F 9 Tf <0022> Tj ET", capacity_sample())
+    let limits = visceral.page_text.Limits { fonts: .{ allow_large_cmap_dict: true } }
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [960] && out.text.records.len() == 1
+        assert out.text.records[0].piece.source == .{ start: 11, end: 17 }
+        total = total.wrapping_add(out.text.scalars[0].to_u64())
+    }
+    total
+}

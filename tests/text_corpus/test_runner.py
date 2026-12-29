@@ -40,11 +40,30 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 19)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 19)
+        self.assertEqual(len(samples), 22)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 22)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
+
+    def test_wrapper_and_sequence_controls_require_the_full_text(self):
+        for name, pages, wrong in (("wrapped-gap", ["π B", ""], ["A B", ""]),
+                                   ("glyph-sequences", ["ffi fl", "flffi"], ["ffi fl", "fl"])):
+            expected = describe(pages)
+            for result in (self.blocked, describe(wrong), expected):
+                with patch("tests.text_corpus.controls.worker",
+                           side_effect=lambda cmd, data: self.blocked if cmd == "base" else result):
+                    rows = {row["name"]: row for row in controls("base", "head", tagged=True)}
+                    self.assertEqual(rows[name]["failed"], result != expected)
+
+    def test_mixed_fonts_requires_both_pages_and_restored_simple_font(self):
+        expected = describe(["ℏA、•⏐", "、"])
+        for result in (self.blocked, describe(["ℏA、•", "、"]), describe(["ℏA、•⏐", ""]), expected):
+            with patch("tests.text_corpus.controls.worker",
+                       side_effect=lambda cmd, data: self.blocked if cmd == "base" else result):
+                rows = controls("base", "head", tagged=True)
+                mixed = next(row for row in rows if row["name"] == "mixed-fonts")
+                self.assertEqual(mixed["failed"], result != expected)
 
     def test_counted_cr_requires_exact_greeting_and_padding_stays_invalid(self):
         rejected = describe([{"status": "decode", "reason": "flate"}])
@@ -85,42 +104,59 @@ class TextGate(unittest.TestCase):
             (source / "src/instructions.blood").touch()
             (source / "src/page_text.blood").touch()
             fonts = source / "src/page_fonts.blood"
-            for wide, empty, holes, legacy, counted, descriptor, standard, confirmed, gaps in product((False, True), repeat=9):
+            for wide, empty, holes, legacy, path, capacity, counted, descriptor, standard, symbolic, confirmed, gaps, dot, cid, sequences in product((False, True), repeat=15):
                 (source / "src/page_text.blood").write_text(
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard
+                    + "pub allow_standard_symbolic: bool = false," * symbolic
                     + "pub allow_confirmed_winansi: bool = false," * confirmed
-                    + "pub allow_tounicode_gaps: bool = false," * gaps)
+                    + "pub allow_tounicode_gaps: bool = false," * gaps
+                    + "pub allow_pstricks_bullet: bool = false," * dot
+                    + "pub allow_adobe_cid: bool = false," * cid
+                    + "pub allow_glyph_sequences: bool = false," * sequences)
                 (source / "src/reader.blood").write_text("flate_eol: visceral.filters.FlateEol" * counted)
                 fonts.write_text("pub allow_wide_simple_codespace: bool = false,\n" * wide
                                  + "pub allow_bmp_identity_holes: bool = false,\n" * holes
                                  + "pub allow_legacy_cid_info: bool = false,\n" * legacy
+                                 + "pub allow_font_path_cmap_name: bool = false,\n" * path
+                                 + "pub allow_large_cmap_dict: bool = false,\n" * capacity
                                  + "pub allow_empty_cmap_blocks: bool = false,\n" * empty)
                 options = base_options(source, True)
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
-                    legacy_info=False, counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False,
-                    tounicode_gaps=False))
+                    legacy_info=False, font_path=False, large_dict=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
+                    tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
                 self.assertEqual("allow_legacy_cid_info: true" in code, legacy)
+                self.assertEqual("allow_font_path_cmap_name: true" in code, path)
+                self.assertEqual("allow_large_cmap_dict: true" in code, capacity)
                 self.assertEqual("allow_empty_cmap_blocks: true" in code, empty)
                 self.assertEqual("decode: .{ flate_eol: .CountedEol }" in code, counted)
                 self.assertEqual("allow_standard_type1: true" in code, standard)
+                self.assertEqual("allow_standard_symbolic: true" in code, symbolic)
                 self.assertEqual("allow_missing_descriptor_type: true" in code, descriptor)
+                self.assertEqual("allow_adobe_cid: true" in code, cid)
                 self.assertEqual("allow_confirmed_winansi: true" in code, confirmed)
                 self.assertEqual("allow_tounicode_gaps: true" in code, gaps)
+                self.assertEqual("allow_pstricks_bullet: true" in code, dot)
+                self.assertEqual("allow_glyph_sequences: true" in code, sequences)
                 self.assertIn("allow_compact_object_zero: true", code)
                 self.assertIn("extract_tagged(", code)
                 self.assertNotIn("allow_empty_cmap_blocks", adapter_source(source, tagged=True))
                 report = make_report([], [], "a", "b", True, True, old_options=options)
                 for label, present in (("wide simple-font repair", wide), ("empty ToUnicode blocks", empty),
                                        ("BMP identity holes", holes), ("legacy CIDSystemInfo", legacy),
+                                       ("font path CMapName", path),
+                                       ("large CMap wrapper", capacity),
                                        ("counted Flate LF/CRLF/CR", counted), ("omitted descriptor Type", descriptor),
                                        ("standard Latin Type 1", standard),
+                                       ("standard Symbol and ZapfDingbats", symbolic),
                                        ("Type1C-confirmed WinAnsi", confirmed),
-                                       ("explicit encoding for ToUnicode gaps", gaps)):
+                                       ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot),
+                                       ("Adobe CID maps", cid),
+                                       ("Adobe glyph sequences", sequences)):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
 

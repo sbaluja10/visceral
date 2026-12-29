@@ -1,0 +1,152 @@
+namespace visceral.program_gap_tests
+
+// §§9.6.6.2, 9.9 and 9.10.2–3. The declared ligature beats program Z.
+// The second code occurs twice, then the codespace ends before 43.
+test "ToUnicode gap uses a deferred embedded program" {
+    for compact in [false, true] {
+        let bytes = visceral.program_gap_cases.file("BT /F 9 Tf <41424243> Tj ET", compact)
+        let reader = visceral.reader.open(move bytes, .{})?
+        let .Ok(strict) = visceral.page_text.extract(reader, 0, .{})?.extraction else { assert false; return }
+        assert strict.text.scalars == [102u32, 105] && strict.text.records[1].outcome == .Unmapped
+        for tagged in [false, true] {
+            let limits = visceral.page_text.Limits { allow_tounicode_gaps: true, scalars: 4 }
+            let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                       else { visceral.page_text.extract(reader, 0, limits)? }
+            assert page.decoded.sources[0].end == 27
+            let .Ok(out) = page.extraction else { assert false; return }
+            std.test.assert_eq("expected [102, 105, 949, 949], got ${std.text.show(out.text.scalars)}", out.text.scalars, [102, 105, 949, 949])
+            assert out.codes == [65, 66, 66, 67] && out.fonts[0].mapping == .ToUnicode
+            let records = out.text.records
+            assert records.len() == 4 && records[0] == strict.text.records[0]
+            for i in 1u64..3 {
+                assert records[i].piece.source == .{ start: 11, end: 21 }
+                assert records[i].piece.item == .Code(.{ start: i, end: i + 1 })
+                assert records[i].gap_source == .Some(.Type1Program) && records[i].outcome == .Mapped
+                assert records[i].scalars == .{ start: i + 1, end: i + 2 }
+            }
+            assert records[3].outcome == .OutsideCodespace && records[3].gap_source.is_none()
+        }
+    }
+}
+
+priv fn page(content: str, compact: bool, options: visceral.program_gap_cases.Options = .{},
+             budget: u64 = 4096, output: u64 = 4096, scalars: u64 = 16)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(visceral.program_gap_cases.file(content, compact, options), .{})?
+    let limits = visceral.page_text.Limits {
+        allow_tounicode_gaps: true, allow_missing_descriptor_type: true,
+        allow_standard_type1: true, allow_confirmed_winansi: true, scalars,
+        fonts: .{ total_decoded: budget, allow_wide_simple_codespace: true },
+    }
+    limits.fonts.decode.output = output
+    let result = visceral.page_text.extract_tagged(reader, 0, limits)?
+    move result.extraction
+}
+
+test "program gaps reject invalid evidence and respect every PDF encoding" {
+    let show = "BT /F 9 Tf (AB) Tj ET"
+    for compact in [false, true] {
+        for encoding in ["/Encoding null", "/Encoding 8 0 R"] {
+            let .Ok(out) = page(show, compact, .{ encoding: encoding.clone() })? else { assert false; return }
+            assert out.text.scalars == [102u32, 105, 949]
+        }
+        for encoding in ["/Encoding 9 0 R", "/Encoding/Unknown", "/Encoding/WinAnsiEncoding",
+                "/Encoding<</Differences[65/X]>>", "/Encoding<</Differences[66/unknown]>>",
+                "/Encoding<</Differences[66/X 66/Y]>>", "/Encoding<</BaseEncoding/Unknown/Differences[66/X]>>"] {
+            let .Ok(out) = page(show, compact, .{ encoding: encoding.clone() })? else { assert false; return }
+            assert out.text.scalars == [102u32, 105] && out.text.records[1].outcome == .Unmapped
+            assert out.text.records[1].gap_source.is_none()
+        }
+        for descriptor in ["/FontName/Sample/Flags 4", "/Type/FontDescriptor/FontName/Sample/Flags 36",
+                "/Type/FontDescriptor/FontName/Other/Flags 4", "/Type/FontDescriptor/FontName/Sample/Flags 4/FontFile2 8 0 R"] {
+            let .Ok(out) = page(show, compact, .{ descriptor: descriptor.clone() })? else { assert false; return }
+            assert out.text.scalars == [102u32, 105] && out.text.records[1].outcome == .Unmapped
+        }
+        let .Ok(pdf) = page(show, compact, .{ encoding: "/Encoding<</Differences[66/X]>>" })? else { assert false; return }
+        assert pdf.text.scalars == [102u32, 105, 88] && pdf.text.records[1].gap_source == .Some(.Differences)
+        assert page(show, compact, .{ map: "bad" })? is .Err(.Font(1, .CMap(_)))
+        let wide = visceral.program_gap_cases.cmap().replace("<41><42>", "<0000><FFFF>")
+        let .Ok(repaired) = page(show, compact, .{ map: wide })? else { assert false; return }
+        assert repaired.fonts[0].info.repaired_codespace && repaired.text.scalars == [102u32, 105, 949]
+        assert page(show, compact, .{}, 4096, 4096, 2)? is .Err(.Extraction(e)) && e.at == 1 && e.reason == .ScalarLimit
+    }
+}
+
+test "program gaps require explicit slots and exact unsuffixed names" {
+    let show = "BT /F 9 Tf (AB) Tj ET"
+    for entries in ["dup 65 /B put\n", "dup 66 /epsilon.alt put\n", "dup 66 /f_i put\n",
+                    "dup 66 /unknown put\n", "dup 66 /X put\ndup 66 /Y put\n"] {
+        let .Ok(out) = page(show, false, .{ entries: entries.clone() })? else { assert false; return }
+        assert out.text.scalars == [102u32, 105] && out.text.records[1].outcome == .Unmapped
+    }
+    // Replace the custom CFF string epsilon with Z.alter, keeping the SID.
+    let suffix = visceral.program_gap_cases.cff_data().replace("37UF(oH/D?'Y;", r#"2j]@;L$sEW?(?"#)
+    let .Ok(out) = page(show, true, .{ compact_data: suffix })? else { assert false; return }
+    assert out.text.scalars == [102u32, 105] && out.text.records[1].outcome == .Unmapped
+    // Offset zero selects predefined StandardEncoding. C exists in the
+    // charset, but the program has no explicit assignment for its byte.
+    let predefined = visceral.program_gap_cases.cff_data().replace("du4\\", "ds]1")
+    let cmap = visceral.program_gap_cases.cmap().replace("<41><42>", "<41><43>")
+    let result = page("BT /F 9 Tf (AC) Tj ET", true, .{ map: cmap, compact_data: predefined })?
+    assert result is .Ok(value) && value.text.scalars == [102u32, 105] && value.text.records[1].outcome == .Unmapped
+}
+
+test "program gaps spend one shared allowance per font after mandatory selections" {
+    let maps = 2 * visceral.program_gap_cases.cmap().len()
+    let aliases = "BT /F 9 Tf (B) Tj /Alias 9 Tf (B) Tj /G 9 Tf (B) Tj ET"
+    let covered = "BT /F 9 Tf [(A) () -20 (C)] TJ /Span<</ActualText(K)>>BDC (B) Tj EMC /G 9 Tf (B) Tj ET"
+    for compact in [false, true] {
+        let cost = if compact { 66u64 } else { visceral.type1_cases.header().len() + 4 }
+        let .Ok(out) = page(aliases, compact, .{}, maps + cost)? else { assert false; return }
+        assert out.fonts.len() == 2 && out.text.scalars == [949u32, 949]
+        assert out.text.records[2].outcome == .Unmapped && out.text.records[2].gap_source.is_none()
+        let .Ok(short) = page(aliases, compact, .{}, maps + cost - 1)? else { assert false; return }
+        assert short.text.scalars.is_empty()
+        assert page(aliases, compact, .{}, maps - 1)? is .Err(.Font(5, .Filter(.OutputLimit)))
+        let .Ok(actual) = page(covered, compact, .{}, maps + cost)? else { assert false; return }
+        assert actual.text.scalars == [102u32, 105, 75, 949]
+        assert actual.text.records[4].outcome == .Covered && actual.text.records[4].gap_source.is_none()
+        assert actual.text.records[5].gap_source == .Some(.Type1Program)
+    }
+    // Failed ASCII85 charges the full 128-byte allowance. The cached
+    // failure on Alias cannot consume it again before G's valid program.
+    let bad = "<</Subtype/Type1C/Filter/ASCII85Decode/Length 6>>\nstream\nzzzz~!\nendstream"
+    for short in [0u64, 1] {
+        let result = page(aliases, true, .{ program: 8, extra: bad.clone() }, maps + 128 + 66 - short, 128)?
+        let .Ok(out) = result else { assert false; return }
+        assert out.text.scalars.len() == 1 - short && out.text.records[0].outcome == .Unmapped
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[1].gap_source.is_none()
+    }
+}
+
+test "program gaps reopen the inline font in a repeatedly invoked Form" {
+    let content = "/X Do /X Do"
+    let form = "BT /F 9 Tf /ReversedChars BMC (AB) Tj EMC ET"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/Sample/ToUnicode 6 0 R/FontDescriptor<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile 7 0 R>>>>"
+    let cmap = visceral.program_gap_cases.cmap()
+    let clear = visceral.type1_cases.header()
+    let file = visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</XObject<</X 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Subtype/Form/BBox[0 0 1 1]/Resources<</Font<</F $font>>>>/Length ${form.len()}>>\nstream\n$form\nendstream",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream",
+        "null",
+    ])
+    let reader = visceral.reader.open(move file, .{})?
+    let result = visceral.page_text.extract_tagged(reader, 0, .{
+        allow_tounicode_gaps: true, fonts: .{ total_decoded: cmap.len() + clear.len() + 4 },
+    })?
+    let .Ok(out) = result.extraction else { assert false; return }
+    assert out.fonts.len() == 1 && out.fonts[0].info.identity.owner.object == 5
+    assert out.text.scalars == [949u32, 102, 105, 949, 102, 105]
+    for i in 0u64..2 {
+        let r = out.text.records[2 * i]
+        let start = content.len() + i * form.len() + 30
+        assert r.gap_source == .Some(.Type1Program) && r.piece.source == .{ start, end: start + 4 }
+        assert r.piece.item == .Code(.{ start: 2 * i + 1, end: 2 * i + 2 })
+        assert r.scalars == .{ start: 3 * i, end: 3 * i + 1 }
+    }
+}

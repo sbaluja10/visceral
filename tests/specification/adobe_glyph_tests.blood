@@ -53,6 +53,46 @@ test "Type 1 pdfTeX names agree with the single scalar table" {
     assert i == names.len() && i == 49
 }
 
+// Ordered reference values of the selected pdfTeX 2.95 rows.
+test "Type 1 additional TeX names agree with pypdf" {
+    let names = std.text.join([
+        "Finv Gmir Omegainv Yen anticlockwise approxorequal archleftdown archrightdown arrowdblbothv",
+        "arrowparrleftright arrowparrrightleft arrowtailleft arrowtailright arrowtripleleft",
+        "arrowtripleright beth between circleS circleasterisk circledivide circleequal circleminus",
+        "circlering clockwise complement curlyleft curlyright daleth dblarrowdwn dblarrowheadleft",
+        "dblarrowheadright dblbracketleft dblbracketright difference dividemultiply dotplus downfall",
+        "epsiloninv equaldotleftright equaldotrightleft equalorfollows equalorprecedes",
+        "equalorsimilar equalsdots equivasymptotic flat follownotdbleqv follownotslnteql",
+        "followornoteqvlnt followsorcurly followsorequal forces forcesbar frown geomequivalent",
+        "greaterdot harpoondownleft harpoondownright harpoonupleft harpoonupright intercal",
+        "interrobang interrobangdown intersectiondbl intersectionsq lessdbleqlgreater lessdblequal",
+        "lessdot lessequalgreater lessmuch lessorapproxeql lessorequalslant lessornotdbleql",
+        "lessornotequal maltesecross measuredangle multicloseleft multicloseright multimap",
+        "multiopenleft multiopenright nand natural notapproxequal notarrowboth notarrowleft notbar",
+        "notdblarrowboth notdblarrowleft notdblarrowright notexistential notfollows notforces",
+        "notforcesextra notgreaterequal notlessequal notsatisfies notsimilar notsubseteql",
+        "notsubsetoreql notsuperseteql notsupersetoreql nottriangeqlleft nottriangeqlright",
+        "nottriangleleft nottriangleright notturnstile orunderscore owner planckover2pi",
+        "planckover2pi1 precedenotdbleqv precedenotslnteql precedeornoteqvlnt precedesorcurly",
+        "primereverse rangedash revasymptequal revsimilar rightanglene rightanglenw rightanglese",
+        "rightanglesw ringinequal satisfies similarequal slurabove smile sphericalangle squaredot",
+        "squareimage squareminus squaremultiply squareoriginal squareplus squiggleleftright",
+        "subsetdbl subsetdblequal subsetnoteql subsetornotdbleql subsetsqequal supersetdbl",
+        "supersetdblequal supersetnoteql supersetornotdbleql supersetsqequal triangledownsld",
+        "triangleinv triangleleftequal triangleleftsld trianglerightequal trianglesolid uniondbl",
+        "uprise wreathproduct",
+    ], " ").split(" ")
+    let i = 0u64
+    for value in "Ⅎ⅁℧¥⟲≊↶↷⇕⇆⇄↢↣⇚⇛ℶ≬Ⓢ⊛⊘⊜⊖⊚⟳∁↫↬ℸ⇊↞↠⟦⟧≏⋇∔⋎϶≒≓⋟⋞≂≑≍♭⪺⪶⋩≽≿⊩⊪⌢≎⋗⇃⇂↿↾⊺‽⸘⋒⊓⪋≦⋖⋚≪⪅⩽≨≨✠∡⋉⋊⊸⋋⋌⊼♮≇↮↚∤⇎⇍⇏∄⊁⊮⊯≱≰⊭≁⊈⊊⊉⊋⋬⋭⋪⋫⊬⊻∋ℏℏ⪹⪵⋨≼‵–⋍∽⌝⌜⌟⌞≖⊨≃⌢⌣∢⊡⊏⊟⊠⊐⊞↭⋐⫅⊊⫋⊑⋑⫆⊋⫌⊒▼▽⊴◀⊵▲⋓⋏≀".chars() {
+        let name = names[i]
+        std.test.assert_eq(name, glyph_scalar(name), .Some(value))
+        std.test.assert_eq(name, glyph_scalar("$name.alt"), .Some(value))
+        assert glyph_scalar("${name}X").is_none()
+        i = i + 1
+    }
+    assert i == names.len() && i == 155
+}
+
 // Build all 94 CMEX10 whole names independently from the style families.
 test "Type 1 CMEX lookup requires the full case-sensitive base name" {
     let count = 0u64
@@ -96,6 +136,11 @@ test "Type 1 component names are exact and leave the generic AGL lookup strict" 
     let i = 0u64
     for scalar in "⎛⎞⎡⎤⎣⎦⎢⎥⎧⎫⎩⎭⎨⎬⎪⎝⎠⎜⎟".chars() {
         let name = names[i]
+        let code = if i < 15 { 48 + i } else { 49 + i }
+        assert cff_symbol(.Cmex, code, name) == .Some(scalar)
+        assert cff_symbol(.Cmex, code + 1, name).is_none()
+        assert cff_symbol(.Cmex, code, "$name.alt").is_none()
+        assert cff_symbol(.Dingbats, code, name).is_none()
         std.test.assert_eq(name, glyph_scalar(name, .{ type1: true }), .Some(scalar))
         assert glyph_scalar(name, .{ exact: true }).is_none()
         assert glyph_scalar(name).is_none() && glyph_scalar("$name.alt", .{ type1: true }).is_none()
@@ -107,4 +152,35 @@ test "Type 1 component names are exact and leave the generic AGL lookup strict" 
                  "radicalbt", "vextendsingle", "integralex", "uniF8EB", "braceex_A"] {
         assert glyph_scalar(miss, .{ type1: true }).is_none()
     }
+}
+
+// Join the published metric slots with their independent Unicode values.
+// A mismatched name/code, an alternate or another subtype stays unmapped.
+test "Type 1 TeX assignments require the original slot and complete name" {
+    let names = std.text.join([
+        "vextendsingle dotlessj suppress zerooldstyle oneoldstyle twooldstyle threeoldstyle",
+        "fouroldstyle fiveoldstyle sixoldstyle sevenoldstyle eightoldstyle nineoldstyle",
+        "arrowvertex radicalbt vextendsingle dotlessj",
+    ], " ").split(" ")
+    let slots = [12u64, 17, 32, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 63, 116, 175, 180]
+    let i = 0u64
+    for value in "⏐ȷ̷0123456789⏐⎷⏐ȷ".chars() {
+        let name = names[i]
+        let code = slots[i]
+        let changes = Changes { base: .Unresolved }
+        assign_glyph(mut changes, code, name)
+        assert changes.values[code] == .Unmapped
+        for exact in [false, true] {
+            let policy = GlyphPolicy { type1: true, exact }
+            assign_glyph(mut changes, code, name, policy)
+            std.test.assert_eq(name, changes.values[code], .Scalar(value))
+            assign_glyph(mut changes, code, "$name.alt", policy)
+            assert changes.values[code] == .Unmapped
+            assign_glyph(mut changes, code + 1, name, policy)
+            assert changes.values[code + 1] == .Unmapped
+        }
+        i = i + 1
+    }
+    assert i == names.len() && i == slots.len()
+    assert tex_slot(13, "vextenddouble").is_none() && tex_slot(128, "suppress").is_none()
 }

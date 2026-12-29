@@ -1,0 +1,38 @@
+namespace visceral.benchmarks
+
+// Measure segmentation and lookup with a resolved source and fresh binding.
+pub fn bench_adobe_rksj(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 9 Tf <418141> Tj ET"
+    let file = visceral.page_text_cases.cid("90ms-RKSJ-H", "Japan1", source, "2", "(Adobe)", "")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{ allow_adobe_cid: true }) else {
+            assert false; return 0
+        }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65, 0x3001] && out.text.records.len() == 2
+        assert out.text.records[1].piece.item == .Code(.{ start: 1, end: 3 })
+        total = total.wrapping_add(out.text.scalars[1].to_u64())
+    }
+    total
+}
+
+// Include copying and opening the PDF and checking embedding evidence.
+pub fn bench_adobe_gb1_page(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.page_text_cases.cid("Identity-H", "GB1", "BT /F 9 Tf <0F06041A> Tj ET")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0, .{ allow_adobe_cid: true }) else {
+            assert false; return 0
+        }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x897f, 0x5317] && out.text.records.len() == 2
+        assert out.text.records[1].piece.source == .{ start: 11, end: 21 }
+        total = total.wrapping_add(out.text.scalars[0].to_u64())
+    }
+    total
+}

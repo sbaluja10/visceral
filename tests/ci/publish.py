@@ -12,13 +12,19 @@ from .full_inputs import MEMBERSHIP
 BRANCH = "refs/heads/pdf-coverage"
 PROFILE_OPTIONS = {
     "allow_standard_type1": "StandardEncoding for the twelve bare Latin Type 1 fonts",
+    "allow_standard_symbolic": "built-in encodings for bare Symbol and ZapfDingbats",
     "allow_tounicode_gaps": "explicit encoding for ToUnicode gaps",
+    "allow_glyph_sequences": "Adobe glyph sequences",
+    "allow_adobe_cid": "Adobe CID maps for GB1 and Japan1",
     "allow_confirmed_winansi": "Type1C-confirmed WinAnsi",
+    "allow_pstricks_bullet": "PSTricks Type 3 bullet",
     "allow_missing_descriptor_type": "support for omitted descriptor Type",
     "wide_simple_codespace": "wide simple-font codespace repair",
     "empty_cmap_blocks": "empty mapping blocks in populated ToUnicode maps",
     "bmp_identity_holes": "unmapped surrogate rows in BMP identity maps",
     "legacy_cid_info": "legacy CIDSystemInfo headers",
+    "font_path_cmap_name": "font path CMapName headers",
+    "large_cmap_dict": "CMap wrapper capacities through 256",
     "counted_flate_eol": "counted Flate line endings (LF, CRLF or CR)",
 }
 ROWS = (("nonempty", "Complete with text"), ("blank", "Complete but blank"), ("failed", "Failed"),

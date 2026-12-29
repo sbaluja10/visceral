@@ -224,6 +224,48 @@ test "Type 1 program preserves slots across inert header lines" {
 }
 
 // §§9.6.6.2 and 9.10.2. The synthetic program assigns its own slots.
+test "Type 1 TeX slot pairs require both code and name" {
+    let header = visceral.type1_cases.header("dup 12 /vextendsingle put\ndup 17 /dotlessj put\ndup 32 /suppress put\ndup 49 /oneoldstyle put\ndup 63 /arrowvertex put\ndup 116 /radicalbt put\n")
+    let file = visceral.type1_cases.file(header, b"BT /F 9 Tf <0C1120313F74> Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 31
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("TeX slot scalars", out.text.scalars, [0x23d0, 0x237, 0x337, 49, 0x23d0, 0x23b7])
+        assert out.codes == [12, 17, 32, 49, 63, 116] && out.text.records.len() == 6
+        for i in 0u64..6 {
+            let record = out.text.records[i]
+            assert record.piece.source == .{ start: 11, end: 25 }
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert record.outcome == .Mapped && record.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}
+
+// §§9.6.6.2 and 9.10.2. The synthetic program assigns its own slots.
+test "Type 1 TeX symbols retain exact declared assignments" {
+    let header = visceral.type1_cases.header("dup 75 /planckover2pi1 put\ndup 76 /lessmuch put\ndup 77 /similarequal put\ndup 78 /circleminus put\n")
+    let file = visceral.type1_cases.file(header, b"BT /F 9 Tf (KLMN) Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 23
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("TeX symbol scalars", out.text.scalars, [0x210f, 0x226a, 0x2243, 0x2296])
+        assert out.codes == [75, 76, 77, 78] && out.text.records.len() == 4
+        for i in 0u64..4 {
+            let record = out.text.records[i]
+            assert record.piece.source == .{ start: 11, end: 17 }
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert record.outcome == .Mapped && record.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}
+
+// §§9.6.6.2 and 9.10.2. The synthetic program assigns its own slots.
 test "Type 1 CMEX components preserve each separate piece" {
     let header = visceral.type1_cases.header("dup 65 /parenlefttp put\ndup 66 /parenleftex put\ndup 67 /parenleftbt put\ndup 68 /braceex put\n")
     let file = visceral.type1_cases.file(header, b"BT /F 9 Tf (ABCD) Tj ET")

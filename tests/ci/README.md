@@ -86,14 +86,21 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
   [empty blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
   [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
+  [built-in Symbol and ZapfDingbats encodings](../../docs/page-text.md#standard-symbolic-type-1-fonts),
   [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
   [legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
+  [wrapper capacities through 256](../../docs/specification.md#cmap-wrapper-capacity),
+  [font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
+  [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
+  [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
+  [Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
+  [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
   [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
   [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
   The report flags changes to these compatibility settings between runs. The full
   run allows a 64 MiB PDF, 1.5 GiB of worker address space and 120 seconds per PDF.
-  It checks 27 small controls and 1,000 generated invoices separately. The full job
+  It checks 30 small controls and 1,000 generated invoices separately. The full job
   measures coverage and reference agreement. It does not measure execution speed.
 - A PDF counts as nonempty only if every page completes without a mapping miss and
   some text remains after whitespace removal. Each of 116,272 pages counts independently,
