@@ -1,0 +1,17 @@
+namespace visceral.benchmarks
+
+// Count the complete file once per open and tagged extraction.
+pub fn bench_indirect_font_names(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.page_text_cases.font_names("6 0 R", "6 0 R", "/Helvet#69ca")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.fonts[0].mapping == .WinAnsi && out.codes == [128] && out.text.scalars == [8364]
+        assert out.text.records[0].piece.source == .{ start: 11, end: 15 }
+        total = total.wrapping_add(out.text.scalars[0].to_u64())
+    }
+    total
+}

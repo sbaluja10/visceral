@@ -83,6 +83,15 @@ remain independent.
 
 ## Workloads
 
+[`bench_type1_dingbats`](features/dingbats.blood) opens the synthetic PDF,
+reads the embedded Type 1 array and checks four named symbols in tagged
+text. It counts the whole file once. Document operations stop before text.
+
+[`bench_tounicode_gaps`](features/tounicode_gaps.blood) extracts a tagged
+page from an open reader and checks the declared sequence, a Differences
+override, a WinAnsi slot and an outside code. Throughput counts 27 decoded
+content bytes. The document harness has no page text stage.
+
 [`bench_type3_differences`](features/type3_differences.blood) extracts a
 tagged page from an open reader, resolves an indirect encoding and checks
 one named override, one numeric name and one missing slot. Throughput
@@ -99,6 +108,12 @@ It counts the full file once and checks the inherited font and both scalars.
 from an open page with nested `BX` and `EX` sections. It checks all three shows
 and the middle string range. Throughput counts the 62 decoded bytes once.
 The document operations workload does not run the page text stage.
+
+[`bench_indirect_font_names`](features/font_names.blood) opens a complete
+synthetic PDF and extracts tagged text with a shared indirect name in
+the font and its descriptor. It checks WinAnsi selection, the original
+code and string range and the euro scalar. Throughput counts the file
+once. The separate document operations stage stops before font selection.
 
 [`bench_inline_mask`](features/inline_image.blood) extracts tagged page text
 from an open reader. It checks both shows and the source range after two
@@ -172,6 +187,10 @@ map. It checks six scalars, seven records, an out-of-codespace result, the font
 count and one source stream. Throughput counts each encoded file byte once.
 The document harness's operations stage has a separate contract without mapping.
 
+[`bench_type1c_bookmaster`](features/cff.blood) opens the synthetic PDF,
+checks the named pointer and its tagged source span, and counts the
+encoded file once per iteration. The document adapter has no text stage.
+
 [`bench_type1c`](features/cff.blood) copies and opens a synthetic PDF and
 extracts a tagged page through a Type1C range and two kinds of SID. It
 checks all three codes, scalars and the decoded string span. Throughput
@@ -188,6 +207,11 @@ extracts a tagged page through a clear-text font program. It checks the
 original codes, Z and epsilon scalars and the decoded source span. Each
 iteration counts the encoded PDF bytes once.
 
+[`bench_type1_header`](features/type1_header.blood) opens a synthetic PDF with
+a UTF-8 comment and a commented assignment in FontInfo. It checks the
+original codes, Z and epsilon and the tagged string span. Throughput counts
+the encoded file once. The document operations stage stops before mapping.
+
 [`bench_type1_macroman`](features/macroman.blood) copies and opens a complete
 in-memory PDF and extracts tagged text with an explicit Type 1 MacRoman name.
 It checks the selected encoding, four scalars, one miss and the string span.
@@ -202,6 +226,12 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 [`bench_type1_math_glyphs`](features/math_glyphs.blood) opens an in-memory
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
+
+[`bench_type1_components`](features/components.blood) opens an in-memory
+PDF and checks four [delimiter pieces](../docs/specification.md#cmex-delimiter-components),
+the original codes and the decoded string span through tagged extraction.
+Throughput counts the encoded file once. The whole-document harness has
+no page text stage.
 
 [`bench_type1_cmex`](features/cmex.blood) opens an in-memory PDF and
 checks the four [CMEX slots](../docs/specification.md#cmex-math-names),
@@ -233,6 +263,12 @@ counts each encoded file byte once.
 PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
 It checks the repair flag, four scalars from three codes and a fourth unmapped
 code. Throughput counts each encoded file byte once.
+
+[`bench_padded_simple_sources`](features/padded_simple_sources.blood) opens
+two in-memory PDFs and extracts tagged text. It checks a final padded
+space after a ligature and both endpoints of a padded sequential range.
+Throughput counts the sum of the two file sizes. The document operations
+benchmark has no page text stage.
 
 [`bench_page_metadata`](features/page_text.blood) times the same open-through-text
 path with two WinAnsi fonts. One has an indirect encoding dictionary with

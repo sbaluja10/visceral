@@ -93,7 +93,7 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
   The report flags changes to these compatibility settings between runs. The full
   run allows a 64 MiB PDF, 1.5 GiB of worker address space and 120 seconds per PDF.
-  It checks 23 small controls and 1,000 generated invoices separately. The full job
+  It checks 27 small controls and 1,000 generated invoices separately. The full job
   measures coverage and reference agreement. It does not measure execution speed.
 - A PDF counts as nonempty only if every page completes without a mapping miss and
   some text remains after whitespace removal. Each of 116,272 pages counts independently,

@@ -164,8 +164,36 @@ priv fn finish_identity(mut map: CMap) fails { Error } {
     map.entries = move valid
 }
 
+// For opted-in simple fonts, track the shape of the entire mapping section.
+// Mixing block kinds or using an array disqualifies both padding conventions.
+@derive(Copy, Eq)
+priv enum Padding { Disabled, Initial, Characters, FinalSpace, Ranges }
+
+priv fn full_wide(map: CMap) -> bool {
+    map.spaces.len() == 1 && map.spaces[0].low == 0x10000 && map.spaces[0].high == 0x1ffff
+}
+
+priv fn narrow(mut map: CMap) {
+    map.spaces[0] = .{ low: 0x100, high: 0x1ff }
+    map.repaired_codespace = true
+}
+
+// Only sequential bfranges, all in row 00. The same translation for
+// every endpoint preserves order, overlaps, increments and source spans.
+priv fn narrow_ranges(mut map: CMap) {
+    // Ranges have been sorted and checked for overlap.
+    if map.entries[map.entries.len() - 1].high > 0x100ff { return }
+    for i in 0u64..map.entries.len() {
+        let entry = map.entries[i]
+        map.entries[i].low = entry.low - 0x10000 + 0x100
+        map.entries[i].high = entry.high - 0x10000 + 0x100
+    }
+    narrow(mut map)
+}
+
 priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u64,
-              mut mappings_started: bool, allow_wide_simple_codespace: bool, options: Options) fails { Error } {
+              mut mappings_started: bool, allow_wide_simple_codespace: bool, mut padding: Padding,
+              options: Options) fails { Error } {
     let kind = token(input, mut at)?
     let spaces = is_word(kind, input, "begincodespacerange")
     let single = is_word(kind, input, "beginbfchar")
@@ -179,8 +207,13 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
         // Even a zero-count block starts the mapping section. Its loop
         // consumes no entries and the exact closing token is still required.
         mappings_started = true
+        if n != 0 {
+            if padding == .FinalSpace { fail .Range }
+            let form = if single { Padding.Characters } else { Padding.Ranges }
+            padding = if padding == .Initial || padding == form { form } else { .Disabled }
+        }
     }
-    for _ in 0u64..n {
+    for index in 0u64..n {
         let open = token(input, mut at)?
         let start = open.start
         let low = source(input, mut at, open, mut bytes)?
@@ -192,18 +225,22 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
             add_space(mut map, low, high)?
             continue
         }
-        // Only the first mapping may narrow a sole <0000>..<FFFF> declaration.
-        // Later sources must pass ordinary coverage in the chosen space. Keep
-        // every original code key and declaration offset, including array items.
-        if allow_wide_simple_codespace && map.entries.is_empty() && map.spaces.len() == 1 &&
-           map.spaces[0].low == 0x10000 && map.spaces[0].high == 0x1ffff &&
+        if allow_wide_simple_codespace && map.entries.is_empty() && full_wide(map) &&
            width(low) == 1 && width(high) == 1 {
-            map.spaces[0] = .{ low: 0x100, high: 0x1ff }
-            map.repaired_codespace = true
+            narrow(mut map)
+        }
+        // After one-byte bfchars, accept only a final <0020> <0020>.
+        // Sorting below rejects any competing declaration for byte 20.
+        if padding == .Characters && map.repaired_codespace && low == 0x10020 {
+            if index + 1 != n { fail .Range }
+            low = 0x120
+            high = low
+            padding = .FinalSpace
         }
         if high < low || high / 256 != low / 256 || !covered(map, low, high) { fail .Range }
         let dest = token(input, mut at)?
         if !single && is_word(dest, input, "[") {
+            padding = .Disabled
             for code in low..=high {
                 let item = token(input, mut at)?
                 destination(input, mut at, item, mut bytes, mut map, code, code, item.start)?
@@ -211,6 +248,7 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
             expect(input, mut at, "]")?
         } else {
             destination(input, mut at, dest, mut bytes, mut map, low, high, start, options.allow_bmp_identity_holes)?
+            if padding == .FinalSpace && !std.bytes.eq(bytes, b"\x00 ") { fail .Range }
         }
     }
     let end = if spaces { "endcodespacerange" } else if single { "endbfchar" } else { "endbfrange" }
@@ -234,7 +272,8 @@ pub fn read(input: [u8], options: Options = .{}) -> CMap fails { Error } {
     parse(input, options, false)?
 }
 
-priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool) -> CMap fails { Error } {
+priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
+              allow_padding: bool = false) -> CMap fails { Error } {
     if input.len() > 4194304 { fail .Limit }
     let at = 0u64
     let wrapped = prologue(input, mut at)?
@@ -245,13 +284,15 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool) 
     let map = CMap { end: input.len() }
     let bytes: Vec<u8> = []
     let mappings_started = false
+    let padding = if allow_padding { Padding.Initial } else { Padding.Disabled }
     while true {
         let t = token(input, mut at)?
         if is_word(t, input, "endcmap") { break }
         if input[t.start] == '/' { metadata(input, mut at, t)? }
         else {
             let n = count(input, t, options.allow_empty_cmap_blocks)?
-            block(input, mut at, mut map, mut bytes, n, mut mappings_started, allow_wide_simple_codespace, options)?
+            block(input, mut at, mut map, mut bytes, n, mut mappings_started,
+                  allow_wide_simple_codespace, mut padding, options)?
         }
     }
     epilogue(input, mut at, wrapped)?
@@ -261,6 +302,7 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool) 
         if map.entries[i - 1].high >= map.entries[i].low { fail .Overlap }
     }
     if map.identity_holes { finish_identity(mut map)? }
+    if padding == .Ranges && full_wide(map) { narrow_ranges(mut map) }
     map
 }
 
@@ -302,7 +344,8 @@ priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
         allow_empty_cmap_blocks: limits.allow_empty_cmap_blocks,
         allow_bmp_identity_holes: info.composite && limits.allow_bmp_identity_holes,
     }
-    let map = match try visceral.tounicode.parse(data, options, !info.composite && limits.allow_wide_simple_codespace) {
+    let wide = !info.composite && limits.allow_wide_simple_codespace
+    let map = match try visceral.tounicode.parse(data, options, wide, wide && !info.type3) {
         .Err(e) => fail .CMap(e),
         .Ok(parsed) => move parsed,
     }

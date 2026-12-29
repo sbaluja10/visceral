@@ -1,0 +1,79 @@
+namespace visceral.font_names_tests
+
+// §§7.3.5, 7.3.10, 9.6.2, 9.8.1. Compare decoded name bytes before
+// applying the explicit WinAnsi encoding. The decoded page ends at 21.
+test "page text resolves indirect BaseFont and FontName" {
+    let file = visceral.page_text_cases.font_names("6 0 R", "6 0 R", "/Helvet#69ca")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert std.bytes.eq(page.decoded.bytes, "BT /F 9 Tf <80> Tj ET")
+    assert page.decoded.sources.len() == 1 && page.decoded.sources[0].end == 21
+    let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+    std.test.assert_eq("indirect font names: $error", error, .None)
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.fonts[0].mapping == .WinAnsi && out.codes == [128] && out.text.scalars == [8364]
+    let record = out.text.records[0]
+    assert record.piece.source == .{ start: 11, end: 15 } && record.outcome == .Mapped
+    assert record.piece.item == .Code(.{ start: 0, end: 1 }) && record.scalars == .{ start: 0, end: 1 }
+}
+
+test "page text requires explicit font names on either side of the comparison" {
+    for declared in [false, true] {
+        for target in ["null", "/", "(Helvetica)", "42", "<</Name/Helvetica>>", "/Helvetica-Bold",
+                       "/ABCDEF+Helvetica", "<</Length 1>>\nstream\nA\nendstream"] {
+            let base = if declared { "/Helvetica" } else { "6 0 R" }
+            let other = if declared { "6 0 R" } else { "/Helvetica" }
+            let reader = visceral.reader.open(visceral.page_text_cases.font_names(base, other, target), .{})?
+            let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_missing_descriptor_type: true })?
+            assert page.extraction is .Err(.Metadata(1))
+        }
+    }
+    let file = visceral.page_text_cases.font_names("6 0 R", "/Helvetica", "/Helvet#00ca")
+    let page = visceral.page_text.extract(visceral.reader.open(move file, .{})?, 0, .{})?
+    assert page.extraction is .Err(.Font(1, .Load(.Object(_))))
+}
+
+// The PDF names must agree before the embedded program can supply a slot.
+// A broken optional program leaves the source code present and unmapped.
+test "page text follows bounded font names into a Type 1 program" {
+    let clear = visceral.type1_cases.header()
+    let source = "BT /F 9 Tf (A) Tj ET"
+    for declared in ["/Sample", "/Other", "7 1 R", "null"] {
+        let file = visceral.page_text_cases.eight_objects([
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+            "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+            "<</Type/Font/Subtype/Type1/BaseFont 7 0 R/FontDescriptor 8 0 R>>",
+            "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream",
+            "/Sa#6Dple",
+            "<</Type/FontDescriptor/FontName $declared/Flags 4/FontFile 6 0 R>>",
+        ])
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract(reader, 0, .{})?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [65] && out.text.records[0].piece.source == .{ start: 11, end: 14 }
+        if declared == "/Sample" {
+            assert out.fonts[0].mapping == .Type1Program && out.text.scalars == [90]
+        } else {
+            assert out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+        }
+    }
+}
+
+test "page text font name aliases respect the font loader hop limit" {
+    let source = "BT /F 9 Tf <80> Tj ET"
+    let file = visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont 6 0 R/Encoding/WinAnsiEncoding>>",
+        "7 0 R", "8 0 R", "/Helvetica",
+    ])
+    let reader = visceral.reader.open(move file, .{})?
+    let short = visceral.page_text.extract(reader, 0, .{ fonts: .{ load: .{ hops: 2 } } })?
+    assert short.extraction is .Err(.Font(1, .Load(.HopLimit)))
+    let exact = visceral.page_text.extract(reader, 0, .{ fonts: .{ load: .{ hops: 3 } } })?
+    assert exact.extraction is .Ok(out) && out.text.scalars == [8364]
+}

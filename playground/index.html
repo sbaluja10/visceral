@@ -359,6 +359,11 @@
             Allow Type1C-confirmed WinAnsi
             <small>For symbolic Type 1 fonts, use only codes where the embedded program agrees with explicit WinAnsi. Applies to this file.</small>
           </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowToUnicodeGaps" autocomplete="off" disabled>
+            Use explicit encoding for ToUnicode gaps
+            <small>Only for unmapped codes inside a simple font’s declared range. Keeps every ToUnicode match. Applies to this file.</small>
+          </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>
             <button class="quiet" id="inspectPage" disabled>Inspect page 1</button>

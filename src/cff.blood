@@ -65,6 +65,7 @@ priv fn cff_operand(data: [u8], mut at: u64, b: u64) -> Option<u64> fails { CffE
 priv struct CffTop {
     charset: u64 = 0, encoding: u64 = 0, outlines: u64 = 0,
     private_start: u64 = 0, private_size: u64 = 0,
+    base_name: Option<u64> = .None,
 }
 
 priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
@@ -93,6 +94,10 @@ priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
                 if args.len() != 2 { fail .Invalid }
                 top.private_size = args[0] ?? fail .Invalid
                 top.private_start = args[1] ?? fail .Invalid
+            },
+            278 => {
+                if args.len() != 1 || args[0].is_none() { fail .Invalid }
+                top.base_name = args[0]
             },
             262 => if args.len() != 1 || args[0] != .Some(2) { fail .Invalid },
             5 => if args.len() != 4 { fail .Invalid },
@@ -195,7 +200,7 @@ priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64]) -> Ch
     move slots
 }
 
-priv fn cff_slots(data: [u8], base: [u8]) -> Changes fails { CffError } {
+priv fn cff_slots(data: [u8], base: [u8]) -> Program fails { CffError } {
     if data.len() < 4 || data[0] != 1 || data[1] != 0 || data[2] < 4 || data[3] < 1 || data[3] > 4 { fail .Invalid }
     let at = data[2].to_u64()
     let names = cff_index(data, mut at, 1)?
@@ -225,5 +230,17 @@ priv fn cff_slots(data: [u8], base: [u8]) -> Changes fails { CffError } {
             if starts[j] < ends[j] && starts[i] < ends[j] && starts[j] < ends[i] { fail .Invalid }
         }
     }
-    move slots
+    // TN 5176 Table 9, BaseFontName (12 22). Recognize only this
+    // producer-specific form. A String INDEX entry alone is not a glyph.
+    if top.base_name is .Some(sid) {
+        if base != b"BookMaster" || sid < 391 || sid - 390 >= strings.len() ||
+           data[strings[sid - 391]..strings[sid - 390]] != base { fail .Invalid }
+        for glyph in sids {
+            if glyph >= 391 && data[strings[glyph - 391]..strings[glyph - 390]] == b"SM590000" {
+                return .BookMaster
+            }
+        }
+        fail .Invalid
+    }
+    .Encoding(move slots)
 }

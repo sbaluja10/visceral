@@ -40,3 +40,25 @@ test "Type 1 generated TeX metadata and production names" (seed: u64, mut t: std
         assert (out.text.records[0].outcome == .Unmapped) == (slot >= 3)
     }
 }
+
+test "Type 1 generated header comments preserve slot boundaries" (seed: u64, mut t: std.Tape) {
+    let slot = t.pick(256)
+    let active = t.pick(2) == 0
+    let malformed = t.pick(2) == 0
+    let prefix = if active { "" } else { "%" }
+    let end = if malformed { "\r" } else { "\n" }
+    let line = "${prefix}dup $slot /A put$end"
+    let info = "/FontInfo 10 dict dup begin\n${line}/FSType 8 def\nend readonly def\n"
+    let base = visceral.type1_cases.header("dup $slot /Z put\n")
+    let clear = base.replace("11 dict begin", "\n% Créateur\n13 dict dup begin").replace("/Encoding", "${info}/Encoding")
+    let stream = std.bytes.of_str("BT /F 9 Tf (\\${slot / 64}${(slot / 8) % 8}${slot % 8}) Tj ET")
+    let reader = visceral.reader.open(visceral.type1_cases.file(clear, stream), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [slot.to_u8()]
+    if active || malformed {
+        assert out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+    } else {
+        assert out.fonts[0].mapping == .Type1Program && out.text.scalars == [90u32]
+    }
+}

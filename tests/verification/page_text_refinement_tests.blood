@@ -17,12 +17,13 @@ impl verify.Named<ReadText> for PageTextDomain {
 
 priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAnswer> {
     let fields = match font {
-        .Embedded => "Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding/ToUnicode 6 0 R",
+        .GapName => "Type1/BaseFont/Helvetica/Encoding<</Differences[33/X/asteriskmath]>>/ToUnicode 6 0 R",
+        .Embedded | .GapWin => "Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding/ToUnicode 6 0 R",
         .Latin => "Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding",
         .Bare => "Type1/BaseFont/Helvetica",
         .Symbolic => "Type1/BaseFont/Symbol/Encoding/WinAnsiEncoding",
         .Composite => "Type0/BaseFont/Composite/Encoding/Identity-H",
-        .Absent | .WrongType | .NullEncoding | .NullDescriptor | .BuiltIn | .Duplicate => "",
+        .Absent | .WrongType | .NullEncoding | .NullDescriptor | .BuiltIn | .Duplicate | .Commented | .Executable | .Dingbats | .OtherFace => "",
     }
     let fonts = if font == .Absent { "" } else { "/F<</Type/Font/Subtype/$fields>>" }
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
@@ -35,6 +36,15 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
             let clear = visceral.type1_cases.header("dup 33 /visiblespace.alt put\ndup 34 /uni00410042 put\n")
             visceral.type1_cases.file(clear.replace("/Encoding", "${info}/Encoding"), bytes)
         },
+        .Commented | .Executable => {
+            let line = if font == .Commented { "% dup 33 /Z put" } else { "dup 33 /Z put" }
+            let info = "/FontInfo 10 dict dup begin\n$line\n/FSType 8 def\nend readonly def\n"
+            let clear = visceral.type1_cases.header("dup 33 /visiblespace.alt put\ndup 34 /uni00410042 put\n")
+            let header = clear.replace("11 dict begin", "\n% Créateur\n13 dict dup begin").replace("/Sample def", "/Sample  def")
+            visceral.type1_cases.file(header.replace("/Encoding", "${info}/Encoding"), bytes)
+        },
+        .Dingbats | .OtherFace => visceral.type1_cases.dingbats(bytes, "dup 33 /a1 put\ndup 34 /a1 put\n",
+            if font == .Dingbats { "ABCDEF+Dingbats" } else { "ABCDEF+LINE10" }),
         .Duplicate => visceral.type1_cases.file(visceral.type1_cases.header("dup 33 /Z put\ndup 33 /A put\n"), bytes),
         .WrongType => visceral.page_text_cases.metadata("Encoding 6 0 R", "<</Type/Page/BaseEncoding/WinAnsiEncoding>>", bytes),
         .NullEncoding => visceral.page_text_cases.metadata("Encoding 6 0 R", "null", bytes),
@@ -42,7 +52,8 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
         _ => visceral.page_text_cases.build(fonts, bytes, cmap),
     }
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
-    let .Ok(page) = try visceral.page_text.extract(reader, 0, .{ scalars: capacity }) else { return .None }
+    let gaps = font == .GapName || font == .GapWin
+    let .Ok(page) = try visceral.page_text.extract(reader, 0, .{ scalars: capacity, allow_tounicode_gaps: gaps }) else { return .None }
     if page.decoded.bytes != bytes { return .None }
     if page.extraction is .Err(e) {
         return match e {
@@ -62,6 +73,10 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
        record.piece.item != .Code(.{ start: 0, end: 1 }) || record.scalars != .{ start: 0, end: scalars.len() } {
         return .None
     }
+    if gaps && out.fonts[0].mapping != .ToUnicode { return .None }
+    let source: Option<visceral.extraction.GapSource> = if !gaps || code != 34 { .None }
+        else if font == .GapName { .Some(.Differences) } else { .Some(.WinAnsi) }
+    if record.gap_source != source { return .None }
     match record.outcome {
         .Mapped if scalars == [102u32, 105] => .Some(.Pair),
         .Mapped if scalars.len() == 1 => .Some(.Single(scalars[0])),
@@ -109,6 +124,38 @@ priv fn read_standard(kind: StandardCase, allow: bool, tagged: bool, code: u8, c
     }
 }
 
+priv fn read_font_names(source: NameSource, tagged: bool) -> Option<PageAnswer> {
+    let target = match source {
+        .Base | .Descriptor | .Shared | .Stale => "/Helvet#69ca",
+        .Mismatch => "/ABCDEF+Helvetica", .Empty => "/", .String => "(Helvetica)",
+        .Null => "null", .Cycle => "6 0 R",
+    }
+    let base = if source == .Descriptor { "/Helvetica" } else if source == .Stale { "6 1 R" } else { "6 0 R" }
+    let declared = if source == .Descriptor || source == .Shared { "6 0 R" } else { "/Helvetica" }
+    let file = visceral.page_text_cases.font_names(base, declared, target)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
+    let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, .{}) }
+                 else { try visceral.page_text.extract(reader, 0, .{}) }
+    let .Ok(page) = move result else { return .None }
+    if !std.bytes.eq(page.decoded.bytes, "BT /F 9 Tf <80> Tj ET") { return .None }
+    if page.extraction is .Err(e) {
+        return match e {
+            .Font(1, .Load(.Cycle)) if source == .Cycle => .Some(.Rejected),
+            .Font(1, .Undefined(.Stale)) if source == .Stale => .Some(.Rejected),
+            .Metadata(1) if source != .Cycle && source != .Stale => .Some(.Rejected),
+            _ => .None,
+        }
+    }
+    let .Ok(out) = page.extraction else { return .None }
+    if out.fonts.len() != 1 || out.fonts[0].mapping != .WinAnsi || out.codes != [128] ||
+       out.text.records.len() != 1 || out.text.scalars.len() != 1 { return .None }
+    let r = out.text.records[0]
+    if r.outcome != .Mapped || r.piece.page != 0 || r.piece.font != 1 ||
+       r.piece.item != .Code(.{ start: 0, end: 1 }) || r.piece.source != .{ start: 11, end: 15 } ||
+       r.scalars != .{ start: 0, end: 1 } { return .None }
+    .Some(.Single(out.text.scalars[0]))
+}
+
 priv fn read_descriptor(kind: DescriptorCase, allow: bool, indirect: bool, code: u8, cap: u64) -> Option<PageAnswer> {
     let dict = match kind {
         .Typed => "<</Type/FontDescriptor/FontName/Helvetica/Flags 4>>",
@@ -147,7 +194,7 @@ priv fn read_descriptor(kind: DescriptorCase, allow: bool, indirect: bool, code:
 priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let changes = match kind {
         .Type3 | .Type3Unicode => "65/B/a66 2/zero",
-        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01 89/uniontext.alt/parenrightbigg",
+        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01 87/parenlefttp/parenleftex/uniontext.alt/parenrightbigg",
     }
     let base = if kind == .Win || kind == .Type3 { "/BaseEncoding/WinAnsiEncoding" } else { "" }
     let extra = match kind {
@@ -170,6 +217,14 @@ priv fn read_compact(kind: Compact, code: u8, tagged: bool, cap: u64) -> Option<
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
     bytes.push(code)
     bytes.push_bytes(b")Tj ET")
+    if kind == .BookMaster || kind == .Foreign {
+        let program = visceral.cff_cases.bookmaster()
+        let base = if kind == .BookMaster { "BookMaster" } else { "LookMaster" }
+        if kind == .Foreign { program[9] = 'L'; program[51] = 'L' }
+        let extra = "/Encoding<</Differences[65/SM590000/SM590000.alt/SM590001]>>"
+        let file = visceral.cff_cases.file(program, extra, bytes, base)
+        return read_single_code(move file, bytes, code, tagged, cap, .None, false, false, .Some(kind))
+    }
     let extra = match kind {
         .Overrides => "/Encoding<</Differences[66/unknown]>>",
         .Win => "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[66/unknown]>>",
@@ -545,14 +600,20 @@ pub struct PageTextReader {
     pub discard: bool = false,
     pub ignore_order: bool = false,
     pub ignore_standard: bool = false,
+    pub reject_indirect_name: bool = false,
     pub ignore_descriptor_option: bool = false,
+    pub ignore_gaps: bool = false,
+    pub drop_pointer: bool = false,
     pub drop_confirmed: bool = false,
     pub lose_custom: bool = false,
+    pub skip_dingbat: bool = false,
+    pub skip_commented: bool = false,
     pub skip_program: bool = false,
     pub fill_mac_hole: bool = false,
     pub inherit_type3: bool = false,
     pub ignore_changes: bool = false,
     pub drop_delimiter: bool = false,
+    pub drop_extension: bool = false,
     pub cover_all: bool = false,
     pub drop_type3: bool = false,
     pub reverse_shaded_clip: bool = false,
@@ -571,6 +632,11 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Standard(kind, allow, tagged, code, cap) {
             sut.output = read_standard(kind, allow && !sut.ignore_standard, tagged, code, cap)
+            return
+        }
+        if action is .FontNames(source, tagged) {
+            sut.output = read_font_names(source, tagged)
+            if sut.reject_indirect_name { sut.output = .Some(.Rejected) }
             return
         }
         if action is .Descriptor(kind, allow, indirect, code, cap) {
@@ -595,6 +661,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Cff(kind, code, tagged, cap) {
             sut.output = read_compact(kind, code, tagged, cap)
+            if sut.drop_pointer && sut.output == .Some(.Single(0x25ba)) { sut.output = .Some(.Gap) }
             if sut.drop_confirmed && kind == .ExplicitWin && sut.output is .Some(.Single(_)) {
                 sut.output = .Some(.Missing)
             }
@@ -613,6 +680,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
             if sut.inherit_type3 && kind == .Type3 && cap == 1 && sut.output == .Some(.Missing) {
                 sut.output = .Some(.Single(code.to_u32()))
             }
+            if sut.drop_extension && sut.output == .Some(.Single(0x239c)) { sut.output = .Some(.Gap) }
             if sut.drop_delimiter && sut.output == .Some(.Single(41)) { sut.output = .Some(.Gap) }
             if sut.ignore_changes && sut.output == .Some(.Single(0x410)) { sut.output = .Some(.Single(65)) }
             return
@@ -634,7 +702,10 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
             return
         }
         let .Read(font, code, capacity) = action else { fail verify.Refused {} }
-        sut.output = read_page_text(font, code, capacity)
+        let binding = if sut.ignore_gaps && font == .GapWin { PageFont.Embedded } else { font }
+        sut.output = read_page_text(binding, code, capacity)
+        if sut.skip_dingbat && font == .Dingbats && sut.output == .Some(.Single(0x2701)) { sut.output = .Some(.Gap) }
+        if sut.skip_commented && font == .Commented && sut.output == .Some(.Single(0x2423)) { sut.output = .Some(.Missing) }
         if sut.skip_program && font == .BuiltIn && sut.output == .Some(.Single(0x2423)) { sut.output = .Some(.Missing) }
         if sut.truncate && sut.output == .Some(.Pair) { sut.output = .Some(.Single(102)) }
     }
@@ -650,6 +721,7 @@ priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> b
     if action is .Standard(kind, allow, _, code, cap) {
         return sut.output == .Some(standard_answer(kind, allow, code, cap))
     }
+    if action is .FontNames(source, _) { return sut.output == .Some(identity_answer(source)) }
     if action is .Descriptor(kind, allow, _, code, cap) {
         return sut.output == .Some(descriptor_answer(kind, allow, code, cap))
     }
@@ -683,7 +755,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1131
+            assert states == 1 && edges == 1283
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -767,6 +839,15 @@ test "refinement page text" {
             assert id.suite_name() == .Some("drop-delimiter")
             assert steps == [ReadText.Changes(.Implicit, 90, false, 1)] && stutters.len() == 0
         } else { assert false }
+        let missing = PageTextReader { drop_extension: true }
+        let lost = spec.try_refine_out(graph.space, mut missing, .{ name: "drop-extension" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("drop-extension", lost)
+        verify.breaks("drop-extension", lost, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-extension")
+            assert steps == [ReadText.Changes(.Implicit, 88, false, 1)] && stutters.len() == 0
+        } else { assert false }
         let original = PageTextReader { ignore_changes: true }
         let ignored = spec.try_refine_out(graph.space, mut original, .{ name: "ignore-differences" },
                                           { state: Ready => state }, matches_page_text)
@@ -803,6 +884,15 @@ test "refinement page text" {
             assert id.suite_name() == .Some("ignore-standard")
             assert steps == [ReadText.Standard(.Latin, true, false, 39, 0)] && stutters.len() == 0
         } else { assert false }
+        let direct = PageTextReader { reject_indirect_name: true }
+        let refusal = spec.try_refine_out(graph.space, mut direct, .{ name: "reject-indirect-name" },
+                                         { state: Ready => state }, matches_page_text)
+        witness("reject-indirect-name", refusal)
+        verify.breaks("reject-indirect-name", refusal, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if refusal is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("reject-indirect-name")
+            assert steps == [ReadText.FontNames(.Base, false)] && stutters.len() == 0
+        } else { assert false }
         let strict = PageTextReader { ignore_descriptor_option: true }
         let denied = spec.try_refine_out(graph.space, mut strict, .{ name: "ignore-descriptor-option" },
                                          { state: Ready => state }, matches_page_text)
@@ -830,6 +920,24 @@ test "refinement page text" {
             assert id.suite_name() == .Some("skip-program")
             assert steps == [ReadText.Read(.BuiltIn, 33, 1)] && stutters.len() == 0
         } else { assert false }
+        let commented = PageTextReader { skip_commented: true }
+        let ignored_header = spec.try_refine_out(graph.space, mut commented, .{ name: "skip-commented" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("skip-commented", ignored_header)
+        verify.breaks("skip-commented", ignored_header, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if ignored_header is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("skip-commented")
+            assert steps == [ReadText.Read(.Commented, 33, 1)] && stutters.len() == 0
+        } else { assert false }
+        let dingbat = PageTextReader { skip_dingbat: true }
+        let missed_symbol = spec.try_refine_out(graph.space, mut dingbat, .{ name: "skip-dingbat" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("skip-dingbat", missed_symbol)
+        verify.breaks("skip-dingbat", missed_symbol, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if missed_symbol is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("skip-dingbat")
+            assert steps == [ReadText.Read(.Dingbats, 33, 1)] && stutters.len() == 0
+        } else { assert false }
         let custom = PageTextReader { lose_custom: true }
         let lost = spec.try_refine_out(graph.space, mut custom, .{ name: "cff-string" },
                                       { state: Ready => state }, matches_page_text)
@@ -838,6 +946,24 @@ test "refinement page text" {
         if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("cff-string")
             assert steps == [ReadText.Cff(.Range, 66, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let gaps = PageTextReader { ignore_gaps: true }
+        let missed = spec.try_refine_out(graph.space, mut gaps, .{ name: "ignore-gaps" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("ignore-gaps", missed)
+        verify.breaks("ignore-gaps", missed, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if missed is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-gaps")
+            assert steps == [ReadText.Read(.GapWin, 34, 0)] && stutters.len() == 0
+        } else { assert false }
+        let pointer = PageTextReader { drop_pointer: true }
+        let lost_pointer = spec.try_refine_out(graph.space, mut pointer, .{ name: "drop-pointer" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("drop-pointer", lost_pointer)
+        verify.breaks("drop-pointer", lost_pointer, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost_pointer is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-pointer")
+            assert steps == [ReadText.Cff(.BookMaster, 65, false, 1)] && stutters.len() == 0
         } else { assert false }
         let confirmed = PageTextReader { drop_confirmed: true }
         let dropped_slot = spec.try_refine_out(graph.space, mut confirmed, .{ name: "drop-confirmed" },

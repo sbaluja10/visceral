@@ -14,6 +14,8 @@ pub struct Limits {
     pub allow_standard_type1: bool = false,
     /// Require matching Type1C slots for explicit WinAnsi on symbolic Type 1 fonts.
     pub allow_confirmed_winansi: bool = false,
+    /// Use explicit simple-font encoding evidence on an in-space ToUnicode miss.
+    pub allow_tounicode_gaps: bool = false,
     pub marked_depth: u64 = 64,
     pub properties: PropertyLimits = .{},
     pub property_nodes: u64 = 256,
@@ -65,35 +67,65 @@ pub struct Page {
 
 priv enum Fallback { None, WinAnsi(visceral.winansi.Font), Type1Program(Changes), Slots(Changes), MacRoman, Standard }
 
+priv struct Binding {
+    encoding: Fallback,
+    secondary: bool = false,
+}
+
 priv struct Maps {
     embedded: visceral.fonts.Fonts,
     allow_missing_descriptor_type: bool,
     allow_standard_type1: bool,
     allow_confirmed_winansi: bool,
-    fallback: Vec<Fallback> = [],
+    allow_tounicode_gaps: bool,
+    bindings: Vec<Binding> = [],
+}
+
+// §§9.10.2–3. A secondary binding can supply only its own explicit
+// assignments. A failed lookup preserves the original in-space miss.
+priv fn recover(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Mapping {
+    let source: visceral.extraction.GapSource = match bound {
+        .WinAnsi(_) => .WinAnsi,
+        .MacRoman => .MacRoman,
+        .Slots(changes) => {
+            if changes.overrides.contains(code[0]) { .Differences }
+            else if changes.base == .WinAnsi { .WinAnsi }
+            else if changes.base == .MacRoman { .MacRoman }
+            else { return .Unmapped }
+        },
+        _ => return .Unmapped,
+    }
+    let .Mapped(values) = lookup_encoding(bound, id, code) else { return .Unmapped }
+    .Recovered(move values, source)
 }
 
 impl visceral.extraction.FontMap for Maps {
     fn lookup(maps: Self, id: u64, code: [u8]) -> visceral.extraction.Mapping {
-        if id > 0 && id <= maps.fallback.len() {
-            match maps.fallback[id - 1] {
-                .WinAnsi(font) => return visceral.extraction.FontMap.lookup(font, id, code),
-                .Type1Program(changes) => return decode_code(changes, code),
-                .Slots(changes) => return decode_code(changes, code),
-                .Standard => {
-                    if code.len() != 1 { return .OutsideCodespace }
-                    let .Some(value) = standard(code[0]) else { return .Unmapped }
-                    return .Mapped([value])
-                },
-                .MacRoman => {
-                    if code.len() != 1 { return .OutsideCodespace }
-                    let .Some(scalar) = mac_roman(code[0]) else { return .Unmapped }
-                    return .Mapped([scalar])
-                },
-                .None => {},
-            }
-        }
-        visceral.extraction.FontMap.lookup(maps.embedded, id, code)
+        if id == 0 { return .MissingMap }
+        let .Some(binding) = maps.bindings.get_view(id - 1) else { return .MissingMap }
+        if !binding.secondary { return lookup_encoding(binding.encoding, id, code) }
+        let primary = visceral.extraction.FontMap.lookup(maps.embedded, id, code)
+        if !(primary is .Unmapped) || code.len() != 1 { return move primary }
+        recover(binding.encoding, id, code)
+    }
+}
+
+priv fn lookup_encoding(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Mapping {
+    match bound {
+        .WinAnsi(font) => visceral.extraction.FontMap.lookup(font, id, code),
+        .Type1Program(changes) => decode_code(changes, code),
+        .Slots(changes) => decode_code(changes, code),
+        .Standard => {
+            if code.len() != 1 { return .OutsideCodespace }
+            let .Some(value) = standard(code[0]) else { return .Unmapped }
+            .Mapped([value])
+        },
+        .MacRoman => {
+            if code.len() != 1 { return .OutsideCodespace }
+            let .Some(scalar) = mac_roman(code[0]) else { return .Unmapped }
+            .Mapped([scalar])
+        },
+        .None => .MissingMap,
     }
 }
 
@@ -124,6 +156,33 @@ priv fn field(tree: visceral.resolver.Loaded, root: u64, key: [u8], at: u64) -> 
     name(tree, i, at)?
 }
 
+// §§7.3.10, 9.6.4, 9.8.1. Keep a direct name in its parent. For a
+// reference, retain the terminal object's pool until comparison is done.
+priv struct FontName { span: visceral.objects.Span, pool: Option<Vec<u8>> = .None }
+
+priv fn name_bytes(value: FontName, tree: visceral.resolver.Loaded) -> [u8] {
+    let span = value.span
+    if value.pool is .Some(bytes) { return bytes[span.start..span.end] }
+    tree.bytes[span.start..span.end]
+}
+
+priv fn name_span(tree: visceral.resolver.Loaded, i: u64, at: u64) -> visceral.objects.Span fails { Error } {
+    let .Bytes(.Name, span) = tree.nodes[i].value else { fail .Metadata(at) }
+    if span.start == span.end { fail .Metadata(at) }
+    span
+}
+
+priv fn font_name(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                  key: [u8], limits: visceral.resolver.LoadLimits, at: u64) -> FontName fails { Error } {
+    let .Some(i) = entry(tree, root, key) else { fail .Metadata(at) }
+    if tree.nodes[i].value is .Reference { object, generation } {
+        let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
+        let span = name_span(target, 0, at)?
+        return .{ span, pool: .Some(move target.bytes) }
+    }
+    .{ span: name_span(tree, i, at)? }
+}
+
 // §9.6.2.2. Only the twelve Latin standard Type 1 fonts provide
 // nonsymbolic evidence without a descriptor. Require exact decoded names.
 priv fn latin_standard(base: [u8]) -> bool {
@@ -136,17 +195,18 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
+priv struct Evidence { exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
 
-priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u64,
-                   allow_missing_type: bool = false) -> Evidence fails { Error } {
+priv fn descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                   limits: visceral.resolver.LoadLimits, base: [u8], at: u64, allow_missing_type: bool = false) -> Evidence fails { Error } {
     // Table 122 requires Type. Only the selected font's explicit encoding
     // path may opt in. A present type must still be the exact decoded name.
     let kind = entry(tree, root, "Type")
     if kind is .Some(i) {
         if name(tree, i, at)? != b"FontDescriptor" { fail .Metadata(at) }
     } else if !allow_missing_type { fail .Metadata(at) }
-    if field(tree, root, "FontName", at)? != base { fail .Metadata(at) }
+    let declared = font_name(reader, tree, root, "FontName", limits, at)?
+    if name_bytes(declared, tree) != base { fail .Metadata(at) }
     let .Some(i) = entry(tree, root, "Flags") else { fail .Metadata(at) }
     let .Number(.Integer(flags)) = tree.nodes[i].value else { fail .Metadata(at) }
     if flags < 0 || flags > 4294967295 { fail .Metadata(at) }
@@ -164,17 +224,17 @@ priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u6
 priv fn font_evidence(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
                       limits: visceral.resolver.LoadLimits, subtype: [u8], at: u64,
                       allow_missing_type: bool) -> Evidence fails { Error } {
-    let base = field(tree, root, "BaseFont", at)?
-    if base.is_empty() { fail .Metadata(at) }
+    let identity = font_name(reader, tree, root, "BaseFont", limits, at)?
+    let base = name_bytes(identity, tree)
     let latin = subtype == b"Type1" && latin_standard(base)
     let standard = Evidence { latin, implicit_standard: latin }
     let .Some(i) = entry(tree, root, "FontDescriptor") else { return standard }
     if tree.nodes[i].value is .Reference { object, generation } {
         let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
         if target.nodes[0].value == .Null { return standard }
-        return descriptor(target, 0, base, at, allow_missing_type)?
+        return descriptor(reader, target, 0, limits, base, at, allow_missing_type)?
     }
-    descriptor(tree, i, base, at, allow_missing_type)?
+    descriptor(reader, tree, i, limits, base, at, allow_missing_type)?
 }
 
 priv fn bind(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, i: u64, limits: visceral.resolver.LoadLimits,
@@ -213,7 +273,8 @@ priv fn bind_macroman(evidence: Evidence, at: u64) -> Fallback fails { Error } {
 }
 
 priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-                 limits: visceral.resolver.LoadLimits, id: u64, at: u64, type3: bool, maps: Maps) -> Fallback fails { Error } {
+                 limits: visceral.resolver.LoadLimits, id: u64, at: u64, type3: bool, maps: Maps,
+                 gap: bool = false) -> Fallback fails { Error } {
     let .Some(i) = entry(tree, root, "Encoding") else { return .None }
     // §7.3.9. Resolve an indirect null before requiring any fallback metadata.
     let indirect: Option<visceral.resolver.Loaded> = .None
@@ -229,7 +290,13 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
     let subtype: [u8] = if type3_changes { b"Type3" } else { field(tree, root, "Subtype", at)? }
     let evidence = if type3_changes { Evidence { latin: false, implicit_standard: false } }
                    else { font_evidence(reader, tree, root, limits, subtype, at, maps.allow_missing_descriptor_type)? }
-    if !maps.allow_confirmed_winansi { evidence.symbolic_compact = false }
+    if gap {
+        // No implicit base or program confirmation on the secondary path.
+        evidence.implicit_standard = false
+        evidence.compact = false
+        evidence.exact_names = true
+    }
+    if gap || !maps.allow_confirmed_winansi { evidence.symbolic_compact = false }
     if indirect is .Some(target) { return bind(reader, target, 0, limits, id, subtype, evidence, at)? }
     bind(reader, tree, i, limits, id, subtype, evidence, at)?
 }
@@ -244,26 +311,36 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         if !tagged || info.to_unicode.is_none() { fail .Composite(at) }
         require_identity_h(reader, tree, root, limits, at)?
     }
-    let bound: Fallback = if info.to_unicode.is_some() { .None } else {
-        fallback(reader, tree, root, limits, id, at, info.type3, maps)?
+    if info.to_unicode.is_some() {
+        let secondary: Fallback = .None
+        if maps.allow_tounicode_gaps && !info.composite && !info.type3 {
+            // Invalid optional metadata must never reject a declared hit.
+            if (try fallback(reader, tree, root, limits, id, at, false, maps, true)) is .Ok(value) {
+                secondary = move value
+            }
+        }
+        fonts.push(.{ info, mapping: .ToUnicode })
+        maps.bindings.push(.{ encoding: move secondary, secondary: true })
+        return
     }
-    if info.to_unicode.is_none() && bound is .None {
-        let program = program_encoding(reader, tree, root, at, mut maps.embedded)
-        if program.changes is .Some(changes) {
+    let bound = fallback(reader, tree, root, limits, id, at, info.type3, maps)?
+    if bound is .None {
+        let evidence = program_encoding(reader, tree, root, at, mut maps.embedded)
+        if evidence.program is .Some(.Encoding(changes)) {
             bound = .Type1Program(move changes)
-        } else if maps.allow_standard_type1 && program.standard {
+        } else if maps.allow_standard_type1 && evidence.standard {
             bound = .Standard
         }
     }
     if bound is .Slots(d) && d.base is .Type1C(_) | .ConfirmedWinAnsi(_) {
-        let program = program_encoding(reader, tree, root, at, mut maps.embedded)
+        let evidence = program_encoding(reader, tree, root, at, mut maps.embedded)
         let .Slots(changes) = move bound else { fail .Metadata(at) }
-        if changes.overrides == .{} && program.changes.is_none() { fail .Encoding(at, .Symbolic) }
-        bound = .Slots(inherit_compact(move changes, move program.changes))
+        if changes.overrides == .{} && !(evidence.program is .Some(.Encoding(_))) { fail .Encoding(at, .Symbolic) }
+        bound = .Slots(inherit_compact(move changes, move evidence.program))
     }
     let mapping: Mapping = match bound {
         .Type1Program(_) => .Type1Program,
-        .None => if info.to_unicode.is_some() { .ToUnicode } else { .Missing },
+        .None => .Missing,
         .WinAnsi(_) => .WinAnsi,
         .MacRoman => .MacRoman,
         .Standard => .Standard,
@@ -275,7 +352,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         },
     }
     fonts.push(.{ info, mapping })
-    maps.fallback.push(move bound)
+    maps.bindings.push(.{ encoding: move bound })
 }
 
 @derive(Eq, Hash)
@@ -386,6 +463,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     let nodes = Vec.filled<visceral.objects.Node>(if tagged { std.num.min(limits.property_nodes, scratch.len()) } else { 0 }, .{})
     let table = Table { maps: .{ embedded: visceral.fonts.Fonts.new(limits.fonts.clone(), decode.flate_eol),
         allow_standard_type1: limits.allow_standard_type1,
+        allow_tounicode_gaps: limits.allow_tounicode_gaps,
         allow_missing_descriptor_type: limits.allow_missing_descriptor_type,
         allow_confirmed_winansi: limits.allow_confirmed_winansi } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }

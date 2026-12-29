@@ -321,3 +321,74 @@ test "page fonts reject ambiguous widths and broken destinations atomically even
         assert fonts.info(1).is_none() && fonts.decoded == 0
     }
 }
+
+test "simple ToUnicode padding · trailing space keeps its declaration" {
+    let data = "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n2 beginbfchar\n<41> <00660069>\n<0020> <0020>\nendbfchar\nendcmap\n"
+    let o = width_objects(data)
+    let strict = Fonts {}
+    assert (try o.select(1, "F", mut strict)) == .Err(.CMap(.Range))
+    let fonts = Fonts.new(.{ allow_wide_simple_codespace: true, total_decoded: 126 })
+    assert (try o.select(1, "C", mut fonts)) == .Err(.CMap(.Range))
+    let result = try o.select(1, "F", mut fonts)
+    std.test.assert_eq("expected repaired font, got $result", result, .Ok(1))
+    let .Some(map) = fonts.entries[0].map else { assert false; return }
+    assert map.end == 126 && map.single_byte() && fonts.entries[0].info.repaired_codespace
+    assert visceral.tounicode.lookup(map, "A") == .Mapped { scalars: [102, 105], start: 78, end: 93 }
+    assert visceral.tounicode.lookup(map, " ") == .Mapped { scalars: [32], start: 94, end: 107 }
+    assert visceral.tounicode.lookup(map, "\x00 ") == .OutsideCodespace
+    assert visceral.tounicode.lookup(map, "B") == .Unmapped
+}
+
+test "simple ToUnicode padding · ranges retain both endpoints" {
+    let data = "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n2 beginbfrange\n<0041> <0042> <03B1>\n<00FF> <00FF> <D83DDE80>\nendbfrange\nendcmap\n"
+    let o = width_objects(data)
+    let strict = Fonts {}
+    assert (try o.select(1, "F", mut strict)) == .Err(.SimpleCodespace)
+    let fonts = Fonts.new(.{ allow_wide_simple_codespace: true, total_decoded: 144 })
+    let result = try o.select(1, "F", mut fonts)
+    std.test.assert_eq("expected repaired font, got $result", result, .Ok(1))
+    let .Some(map) = fonts.entries[0].map else { assert false; return }
+    assert map.end == 144 && map.single_byte() && fonts.entries[0].info.repaired_codespace
+    assert visceral.tounicode.lookup(map, "A") == .Mapped { scalars: [0x3b1], start: 79, end: 99 }
+    assert visceral.tounicode.lookup(map, "B") == .Mapped { scalars: [0x3b2], start: 79, end: 99 }
+    assert visceral.tounicode.lookup(map, b"\xff") == .Mapped { scalars: [0x1f680], start: 100, end: 124 }
+    assert visceral.tounicode.lookup(map, "\x00A") == .OutsideCodespace
+    assert visceral.tounicode.lookup(map, "C") == .Unmapped
+    let composite = Fonts.new(.{ allow_wide_simple_codespace: true })
+    assert o.select(1, "C", mut composite)? == 1
+    assert visceral.extraction.FontMap.lookup(composite, 1, "\x00B") is .Mapped(hit) && hit == [0x3b2]
+}
+
+test "simple font padding rejects collisions, partial rows and mixed conventions atomically" {
+    let space = "<0020><0020>"
+    let first = "1 beginbfchar <41><0042> endbfchar"
+    let ranges = "1 beginbfrange <0041><0042><0043> endbfrange"
+    for (block, error) in [
+        ("2 beginbfchar <20><0041> $space endbfchar", Error.CMap(.Overlap)),
+        ("2 beginbfchar <20><0020> $space endbfchar", .CMap(.Overlap)),
+        ("2 beginbfchar <41><0042> <0020><00200041> endbfchar", .CMap(.Range)),
+        ("3 beginbfchar <41><0042> $space <42><0043> endbfchar", .CMap(.Range)),
+        ("$first 1 beginbfchar $space endbfchar $first", .CMap(.Range)),
+        ("1 beginbfrange <41><42><0043> endbfrange 1 beginbfchar $space endbfchar", .CMap(.Range)),
+        ("1 beginbfchar $space endbfchar", .SimpleCodespace),
+        ("1 beginbfrange <0041><0042>[<0043><0044>] endbfrange", .SimpleCodespace),
+        ("$ranges 1 beginbfchar <0043><0044> endbfchar", .SimpleCodespace),
+        ("$ranges 1 beginbfrange <0100><0101><0044> endbfrange", .SimpleCodespace),
+        ("$ranges $ranges", .CMap(.Overlap)),
+        ("1 beginbfrange <0041><0042><00ff> endbfrange", .CMap(.Overflow)),
+        ("1 beginbfrange <0041><0042><D800> endbfrange", .CMap(.Utf16)),
+    ] {
+        let o = width_objects("begincmap 1 begincodespacerange <0000><FFFF> endcodespacerange $block endcmap")
+        let fonts = Fonts.new(.{ allow_wide_simple_codespace: true })
+        let result = try o.select(1, "F", mut fonts)
+        std.test.assert_eq("$block got $result", result, .Err(error))
+        assert fonts.info(1).is_none() && fonts.decoded == 0
+    }
+    let partial = width_objects("begincmap 1 begincodespacerange <0000><00ff> endcodespacerange $ranges endcmap")
+    let fonts = Fonts.new(.{ allow_wide_simple_codespace: true })
+    assert (try partial.select(1, "F", mut fonts)) == .Err(.SimpleCodespace)
+    let type3 = Objects {}
+    type3.add(1, 0, "<</Font<</F<</Type/Font/Subtype/Type3/ToUnicode 2 0 R>>>>>>")
+    type3.add(2, 0, stream_body("begincmap 1 begincodespacerange <0000><ffff> endcodespacerange $ranges endcmap", ""))
+    assert (try type3.select(1, "F", mut fonts)) == .Err(.SimpleCodespace)
+}

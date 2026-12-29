@@ -253,25 +253,45 @@ an active read, clears cached page data and returns to the original bytes.
 Uncheck it, replace the file or return to the sample to restore strict mode.
 
 **Allow a wide ToUnicode codespace** separately enables
-[one simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
-for this file. The only accepted mismatch is one 0000–FFFF range with
-exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
+[simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
+for this file. One 0000–FFFF declaration may cover one-byte sources,
+a final padded space after one-byte characters, or sequential ranges
+with consistently zero-padded endpoints. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string.
+
+The **Type 1 program** source includes [Dingbats](../docs/page-text.md#dingbats)
+when the embedded font identity, glyph name and slot all agree.
 
 **Use StandardEncoding for standard Latin Type 1 fonts** enables the
 [standard font option](../docs/page-text.md#standard-latin-type-1-fonts).
 Undefined positions still appear as unmapped codes.
 
+The inspector resolves [indirect font names](../docs/page-text.md#indirect-font-names)
+automatically. With WinAnsi and matching names, the link for `<80>` in
+`BT /F 9 Tf <80> Tj ET` selects decoded bytes [11, 15) for **€**.
+A mismatched subset name leaves the text and links empty.
+
 **Allow a missing font descriptor Type** enables the
 [descriptor exception](../docs/page-text.md#missing-descriptor-type)
 for declared encodings. A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
-result. Each new upload starts with all five unchecked.
+result. Each new upload starts with all six unchecked.
+
+The [BookMaster pointer](../docs/page-text.md#bookmaster-pointer)
+appears as ► with a Type 1 Differences link to the original string.
+The example `<02>` selects the four source bytes at [11,15).
 
 **Allow Type1C-confirmed WinAnsi** enables the [per-code agreement
 check](../docs/page-text.md#type1c) for symbolic Type 1 fonts. A confirmed
 code links to its decoded string. Conflicts and holes have **Missing map**
 links and contribute to the omitted-code count.
+
+**Use explicit encoding for ToUnicode gaps** enables the
+[per-code option](../docs/page-text.md#tounicode-gaps). Inspect the page
+again to see links for WinAnsi, MacRoman or Type 1 Differences labelled
+**ToUnicode gap**. In the [mixed example](../docs/specification.md#simple-font-tounicode-gaps),
+the links select decoded bytes [11,21) and identify separate scalar ranges
+for the declared sequence, the override, the base and the outside code.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
@@ -293,6 +313,10 @@ Mode 7 preserves painted Type 3 text inside the mark. Only mode 3 makes it invis
 Empty strings and spacing adjustments keep their source links. A show with no
 character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
+The inspector accepts [embedded Type 1 headers](../docs/page-text.md#embedded-type-1-programs)
+with whole-line comments in FontInfo. A commented assignment leaves the
+declared slots and their source links intact.
+
 **Type 1 program** links show the original string span for codes resolved
 from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs),
 including [Type1C](../docs/page-text.md#type1c). The offline build includes
@@ -303,6 +327,8 @@ scalar per code, including the supplementary character.
 For [CMEX math names](../docs/specification.md#cmex-math-names), a Differences
 run starting at 87 with `/parenleftbigg /summationdisplay /uniontext.alt /parenrightbigg`
 shows `(∑⋃)` and links the four scalars back to `(WXYZ)`.
+The [component example](../docs/specification.md#cmex-delimiter-components)
+shows `⎛⎜⎝⎪` with four separate scalars linked to `(ABCD)`.
 
 **MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains

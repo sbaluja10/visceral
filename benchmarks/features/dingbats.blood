@@ -1,0 +1,16 @@
+namespace visceral.benchmarks
+
+pub fn bench_type1_dingbats(mut b: std.perf.Bencher) -> u64 {
+    let slots = "dup 33 /a1 put\ndup 43 /a12 put\ndup 73 /a36 put\ndup 213 /a161 put\n"
+    let file = visceral.type1_cases.dingbats(b"BT /F 9 Tf <212B49D5> Tj ET", slots)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x2701, 0x261e, 0x2729, 0x2192]
+        total = total.wrapping_add(out.text.scalars[3].to_u64())
+    }
+    total
+}

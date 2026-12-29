@@ -1,5 +1,17 @@
 [
   {
+    "id": "simple-map-gap",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <41424344> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
+  },
+  {
+    "id": "dingbat-slots",
+    "clause": "D.6",
+    "stream": "BT /F 9 Tf <212B49D5> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "212b49d5"}]], ["ET", []]]
+  },
+  {
     "id": "standard-latin-type1",
     "clause": "9.6.2.2",
     "stream": "BT /F 9 Tf <2760AE80> Tj ET",
@@ -24,6 +36,12 @@
       ["INLINE IMAGE", {"settings": {"/IM": true, "/W": 17, "/H": 2, "/BPC": 1}, "data": {"bytes": "612045492062"}}],
       ["BT", []], ["Tj", [{"bytes": "42"}]], ["ET", []]
     ]
+  },
+  {
+    "id": "indirect-font-names",
+    "clause": "7.3.10",
+    "stream": "BT /F 9 Tf <80> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "80"}]], ["ET", []]]
   },
   {
     "id": "omitted-descriptor-type",
@@ -110,6 +128,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
   },
   {
+    "id": "type1-components",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf (ABCD) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
+  },
+  {
     "id": "type1-cmex",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (WXYZ) Tj ET",
@@ -126,6 +150,12 @@
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCDEF) Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243444546"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-bookmaster",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <02> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "02"}]], ["ET", []]]
   },
   {
     "id": "type1c-winansi",
@@ -551,6 +581,18 @@
     "clause": "9.10.3",
     "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n<80> <81> <03B1>\nendbfrange\nendcmap\n",
     "expect": {"20": "fi", "80": "α", "81": "β"}
+  },
+  {
+    "id": "tounicode-padded-space",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n2 beginbfchar\n<41> <00660069>\n<0020> <0020>\nendbfchar\nendcmap\n",
+    "expect": {"41": "fi", "20": " "}
+  },
+  {
+    "id": "tounicode-padded-ranges",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n2 beginbfrange\n<0041> <0042> <03B1>\n<00FF> <00FF> <D83DDE80>\nendbfrange\nendcmap\n",
+    "expect": {"41": "α", "42": "β", "ff": "🚀"}
   },
   {
     "id": "tounicode-empty-blocks",
