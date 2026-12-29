@@ -121,7 +121,7 @@ and the PDF before changing any expectation.
 
 ## Reproduce
 
-Use Linux with Python 3.12, curl, dpkg-deb, the [pinned Blood toolchain](../../README.md)
+Use Linux with Python 3.12, curl, dpkg-deb, the [pinned Blood toolchain](../../docs/getting-started.md#run-the-checks)
 and the trusted base revision available locally. From the repository root run
 
 ```sh

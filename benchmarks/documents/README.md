@@ -6,7 +6,7 @@ and PDFium when their pinned dependencies are installed.
 
 ## Setup
 
-Use the [project environment](../../README.md#run-the-checks) with Python 3.12,
+Use the [project environment](../../docs/getting-started.md#run-the-checks) with Python 3.12,
 Blood 0.0.25, a C11 compiler (`CC` defaults to `cc`) and Git.
 
 ```sh

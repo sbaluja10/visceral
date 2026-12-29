@@ -66,12 +66,14 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
 - The [latest report](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
   links the measured commit and its Actions run. It gives changes since the last
   successful report. The [branch history](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
-  retains previous summaries. README numbers show the last verified run and can lag
-  the tip. The workflow badge shows run status. The numeric badges first appear
-  after the first successful run. The PDF and page badges count nonempty results
+  retains previous summaries. The project README gives results for the linked parser
+  revision. The report and SVG badges on `pdf-coverage` update after each successful
+  measurement. The PDF and page badges count nonempty results
   over all PDFs or pages. The whole PDF badge divides complete matches to both
   references, ignoring only CR and LF, by the number of nonempty PDFs. With no
   nonempty results, that percentage is undefined and the badge shows `n/a`.
+  The reference ceiling counts how many of those same PDFs the two readers
+  agree on under that rule. No extraction can match both when they disagree.
 - A read-only job fetches [11 pinned Ubuntu TeX Live packages](packages.json)
   and 50 blocks of 100 pages from [DocLayNet 1.0.0](https://github.com/DS4SD/DocLayNet).
   It checks the SHA-256 of the sorted set of 11,597 document hashes (6,597 TeX Live,
@@ -132,3 +134,28 @@ To reproduce the full job on a Linux runner, install the pinned compiler, run
 `blood pkg fetch`, then run `python -m pip install --require-hashes --only-binary=:all: -r tests/ci/full-requirements.txt`
 with Python 3.12 to install the readers and RapidFuzz. Run `python -m tests.ci.full_corpus`. Allow space for
 the public PDFs, one TeX package and a sparse DocLayNet ZIP.
+
+## Checks against known text
+
+These results are separate from the 11,597 public PDFs. The [invoice generator](full_corpus.py)
+checks each page against the exact input rows after removing CR and LF. All 1,000 invoices
+must still pass. The [other generated cases](full_truth.py) exercise tables drawn cell by
+cell, Greek and Cyrillic text, Latin ligatures and mathematical symbols. Each uses six
+embedded fonts with compressed and uncompressed streams. All generated content is original
+and redistributable under the repository license. The PDFs and embedded fonts stay in memory.
+
+For [ten RFCs](rfc_sources.json), fetch the official HTML and PDF editions from the
+[RFC Editor](https://www.rfc-editor.org/). The documents retain their original rights
+and are never committed. Both files must match pinned SHA-256 digests. The expected text
+comes from HTML abstract paragraphs, excluding paragraph links. On the first PDF page,
+check the same words with PyMuPDF and require visible ink in each word box in a PDFium
+render at 144 dpi. This catches empty or clipped regions. It cannot verify glyph shapes.
+The expected text never comes from a PDF reader or a vision model.
+
+Compare the complete section between the Abstract heading and the following metadata
+(or the IESG Note in RFC 9239). Remove whitespace and expand Latin presentation ligatures
+such as ﬁ to fi on both sides. If Visceral cannot open the file, read the page or find
+both boundaries, every expected character counts as a deletion. A changed source, a failed
+render check or a worker crash stops publication. The report keeps aggregate counts only.
+Character accuracy uses the same edit rate as character agreement, with the known input
+text as the denominator. These samples cannot estimate accuracy across the public corpus.

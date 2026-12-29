@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree
 
-from tests.ci import coverage_scope, full_characters, full_corpus, full_inputs, publish
+from tests.ci import coverage_scope, full_characters, full_corpus, full_inputs, full_truth, publish
 from tests.ci.publish import git
 from tests.text_corpus import diagnostics, runner
 
@@ -20,6 +20,9 @@ def sample(revision):
     def totals(n):
         return {"total": n, "nonempty": 10, "blank": 1, "failed": n - 11, "unopened": 0,
                 "both_lines": 1, "both_compact": 2}
+    documents = dict(totals(11597), readers_agree=3)
+    known = {key: dict(full_truth.empty(), cases=n, exact=n, reference=size, output=size)
+             for key, (n, size) in full_truth.EXPECTED.items()}
     characters = full_characters.empty()
     for counts in characters.values():
         counts.update(pages=11, raw_reference=100, raw_output=100, raw_edits=5,
@@ -27,11 +30,57 @@ def sample(revision):
                       compact_reference=90, compact_output=90, compact_edits=1)
     return dict(revision=revision, run=1, membership=full_inputs.MEMBERSHIP,
                 characters=characters, rapidfuzz=full_characters.VERSION,
-                documents=totals(11597), pages=totals(116272),
+                documents=documents, pages=totals(116272), known_text=known,
                 first_errors={"extract": 11586},
                 failures=dict(first={"font_metadata": 11586}, pages={"font_metadata": 116261},
                               partial=diagnostics.empty()["partial"]),
                 invoice_controls=1000, references=full_corpus.VERSIONS)
+
+
+class KnownText(unittest.TestCase):
+    def test_html_is_the_answer_and_pdf_boundaries_are_independent(self):
+        source = ('<p id="section-abstract-1">A &amp; B<a href="#">¶</a></p>'
+                  '<p id="section-abstract-2"><em>file</em></p><p>unrelated</p>')
+        expected = full_truth.html_abstract(source)
+        self.assertEqual(expected, "A&Bfile")
+        for number, stop in (("9000", "Stream:"), ("9239", "IESG Note")):
+            self.assertEqual(full_truth.abstract("Title Abstract A & B\nﬁle " + stop + " abc", number), expected)
+            self.assertEqual(full_truth.abstract("AbstractWRONG" + stop, number), "WRONG")
+            self.assertEqual(full_truth.abstract("Abstract" + expected, number), "")
+            self.assertEqual(full_truth.abstract(expected + stop, number), "")
+        with self.assertRaises(ValueError):
+            full_truth.html_abstract("<p>Other text</p>")
+
+    def test_known_text_missing_results_keep_their_full_weight(self):
+        counts = full_truth.empty()
+        for actual in ("abc", "", "ab"):
+            full_truth.record(counts, "abc", actual, lambda a, b: abs(len(a) - len(b)))
+        self.assertEqual(counts, dict(cases=3, exact=1, missing=1, reference=9, output=5, edits=4))
+        data = sample("a" * 40)
+        data["known_text"]["abstracts"].update(exact=9, missing=1, edits=423, output=3058)
+        publish.validate(data)
+        self.assertIn("| RFC abstracts | 9 / 10 | 1 | 423 | 3,481 | 87.85% |",
+                      publish.known_text_table(data))
+
+    def test_untrusted_inputs_incomplete_data_and_prior_reports(self):
+        with patch("subprocess.check_output", return_value=b"changed"):
+            with self.assertRaisesRegex(ValueError, "Changed RFC"):
+                full_truth.fetch("9000", "html", "0" * 64)
+        data = sample("a" * 40)
+        del data["known_text"], data["documents"]["readers_agree"]
+        publish.validate(data, historical=True)
+        with self.assertRaises(ValueError):
+            publish.validate(data)
+        for key, value in (("reference", 1), ("cases", 9), ("missing", 1), ("edits", -1),
+                           ("exact", True), ("text", "private"), ("output", 100)):
+            data = sample("b" * 40)
+            data["known_text"]["abstracts"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                publish.validate(data)
+        data = sample("a" * 40)
+        data["documents"]["readers_agree"] = 0
+        with self.assertRaisesRegex(ValueError, "reference agreement"):
+            publish.validate(data)
 
 
 class CharacterAgreement(unittest.TestCase):
@@ -117,6 +166,15 @@ class Coverage(unittest.TestCase):
         docs, pages = full_corpus.score(dict(self.row, head=runner.describe([{"status": "extract"}, "world"])))
         self.assertEqual((docs["failed"], docs["both_raw"]), (1, 0))
         self.assertEqual((pages["nonempty"], pages["both_raw"], pages["failed"]), (1, 1, 1))
+
+    def test_reference_ceiling_requires_nonempty_output_and_two_readable_references(self):
+        for actual, expected in ((runner.describe(["other", "output"]), 1),
+                                 (runner.describe(["", ""]), 0), (dict(status="open"), 0)):
+            docs, _ = full_corpus.score(dict(self.row, head=actual))
+            self.assertEqual(docs["readers_agree"], expected)
+        self.row["pdfium"] = runner.describe([{"status": "unicode_error"}, "world"])
+        docs, _ = full_corpus.score(dict(self.row, head=self.row["mupdf"]))
+        self.assertEqual(docs["readers_agree"], 0)
 
     def test_first_reason_page_reasons_and_partial_progress(self):
         ref = runner.describe(["a", "", "c", "d"])
@@ -277,6 +335,7 @@ class CoverageScope(unittest.TestCase):
                      "fixtures/synthetic/hello.pdf", "tests/corpus/runner.py", "tests/corpus/generate.py",
                      "tests/ci/packages.json", "tests/ci/full_corpus.py", "tests/ci/full_inputs.py",
                      "tests/ci/full_characters.py", "tests/ci/full-requirements.txt",
+                     "tests/ci/full_truth.py", "tests/ci/rfc_sources.json",
                      "tests/ci/publish.py", ".github/workflows/full-corpus.yml", ".github/actions/blood/action.yml",
                      "benchmarks/documents/requirements.txt"):
             self.assertTrue(coverage_scope.relevant(path), path)

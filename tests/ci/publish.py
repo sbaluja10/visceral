@@ -5,7 +5,7 @@ import re
 import subprocess
 
 from tests.text_corpus import diagnostics
-from . import full_characters
+from . import full_characters, full_truth
 from .full_corpus import DOCUMENTS, INVOICES, PAGES, VERSIONS
 from .full_inputs import MEMBERSHIP
 
@@ -42,6 +42,11 @@ def validate(report, *, historical=False):
             raise ValueError("Inconsistent agreement totals")
     if not historical or "characters" in report or "rapidfuzz" in report:
         full_characters.validate(report)
+    if not historical or "known_text" in report:
+        full_truth.validate(report.get("known_text"))
+        docs = report["documents"]
+        if not docs.get("both_lines", 0) <= docs.get("readers_agree", -1) <= docs["nonempty"]:
+            raise ValueError("Inconsistent reference agreement")
     if historical and "failures" not in report:
         return
     details = report.get("failures", {})
@@ -104,6 +109,24 @@ def character_table(report):
     return lines
 
 
+def known_text_table(report):
+    lines = ["### Checks against known text", "",
+             "These separate samples compare Visceral with the text used to create the PDF or with "
+             "the publisher’s HTML. Missing results count as deleting the entire expected text.", "",
+             "| Sample | Exact matches | Missing | Edits | Expected characters | Character accuracy |",
+             "|---|---:|---:|---:|---:|---:|"]
+    for key, label in (("invoices", "Generated invoices"), ("layouts", "Tables, equations and multilingual text"),
+                       ("abstracts", "RFC abstracts")):
+        row = report["known_text"][key]
+        n = row["reference"]
+        lines.append(f"| {label} | {row['exact']:,} / {row['cases']:,} | {row['missing']} | "
+                     f"{row['edits']:,} | {n:,} | {percent(max(0, n - row['edits']), n)} |")
+    lines += ["", "Invoices ignore line breaks. The other generated files preserve the text in drawing order. "
+              "The RFC comparison covers first-page abstracts only, ignoring whitespace and expanding Latin ligatures. "
+              "These samples cannot establish accuracy on the public corpus."]
+    return lines
+
+
 def report_md(report, previous=None):
     validate(report)
     if previous:
@@ -118,7 +141,8 @@ def report_md(report, previous=None):
     lines += [f"**{matched:,} of {extracted:,} PDFs with text ({percent(matched, extracted)})** matched "
               f"both reference readers after removing only line breaks. This is "
               f"{percent(matched, docs['total'])} of all {docs['total']:,} PDFs. "
-              "A single extra space counts as a mismatch for the entire PDF. "
+              f"PyMuPDF and PDFium matched each other on {docs['readers_agree']:,} of these PDFs "
+              f"({percent(docs['readers_agree'], extracted)}), the maximum possible match rate against both. "
               "See [character agreement](#character-agreement) for the size of the differences.", ""]
     if previous:
         base = previous["revision"]
@@ -140,8 +164,9 @@ def report_md(report, previous=None):
               "to succeed with no missing character mappings. Pages count independently after errors. "
               "Only PDFs and pages with text can earn a whole-document or whole-page match.",
               "", *character_table(report),
+              "", *known_text_table(report),
               "", *diagnostics.table(report["failures"], previous.get("failures") if previous else None),
-              "", "1,000 generated invoice controls passed separately. No PDF files or text are published.", ""]
+              "", "No PDF files or text are published.", ""]
     return "\n".join(lines)
 
 
