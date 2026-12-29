@@ -62,6 +62,8 @@ license changes skip measurement and publication. The [filter](coverage_scope.py
 both sides of renames and measures when the baseline is unavailable. Measurements run
 in order independently of merges. For a manual run select `main` and supply the full
 merged SHA or leave it blank for the tip. Manual runs always measure.
+Revisions from before character scoring use their original pinned reader dependencies.
+They produce a downloadable artifact and leave the current report and badges unchanged.
 
 - The [latest report](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
   links the measured commit and its Actions run. It gives changes since the last
@@ -147,8 +149,9 @@ the public PDFs, one TeX package and a sparse DocLayNet ZIP.
 These results are separate from the 11,597 public PDFs. The [invoice generator](full_corpus.py)
 checks each page against the exact input rows after removing CR and LF. All 1,000 invoices
 must still pass. The [other generated cases](full_truth.py) exercise tables drawn cell by
-cell, Greek and Cyrillic text, Latin ligatures and mathematical symbols. We generate each layout with
-each of six fonts, once with compressed streams and once without. The original text and
+cell, Greek and Cyrillic text, Latin ligatures and mathematical symbols. For each of six fonts,
+we save each layout with both PyMuPDF settings, `deflate=False` and `deflate=True`.
+Streams may already be compressed before saving. The original text and
 layouts are covered by the repository license. The embedded fonts supplied by PyMuPDF
 retain their upstream licenses. The generated PDFs and embedded fonts stay in memory.
 

@@ -7,6 +7,7 @@ import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from textwrap import dedent
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 from xml.etree import ElementTree
@@ -383,6 +384,37 @@ class Coverage(unittest.TestCase):
 
 
 class CoverageScope(unittest.TestCase):
+    def test_workflow_installs_pinned_requirements_from_the_measured_checkout(self):
+        workflow = (runner.ROOT / ".github/workflows/full-corpus.yml").read_text()
+        step = workflow.split("      - id: dependencies\n        run: |\n")[1].split("      - name:")[0]
+        # Exercise the actual install step offline. The stub checks that the manifest exists.
+        script = 'python() { echo "$@"; test -f "${!#}"; }\n' + dedent(step)
+        legacy = "benchmarks/documents/requirements.txt"
+        current = "tests/ci/full-requirements.txt"
+        with TemporaryDirectory() as temp, chdir(temp):
+            output = Path(temp) / "output"
+
+            def install(revision):
+                output.write_text("")
+                env = dict(os.environ, GITHUB_OUTPUT=str(output), EXPECTED=revision, GITHUB_SHA="tip")
+                return subprocess.check_output(["bash", "-ec", script], text=True, env=env).strip()
+
+            Path(legacy).parent.mkdir(parents=True)
+            Path(legacy).touch()
+            pip = "-m pip install --require-hashes --only-binary=:all: -r "
+            self.assertEqual(install("old"), pip + legacy)
+            self.assertEqual(output.read_text(), "")
+            with self.assertRaises(subprocess.CalledProcessError):
+                install("tip")
+            Path(current).parent.mkdir(parents=True)
+            Path("tests/ci/full_characters.py").touch()
+            with self.assertRaises(subprocess.CalledProcessError):
+                install("recent")
+            Path(current).touch()
+            for revision in ("recent", "tip"):
+                self.assertEqual(install(revision), pip + current)
+                self.assertEqual(output.read_text(), "publish=true\n")
+
     def test_relevant_inputs_and_unrelated_changes(self):
         for path in ("src/font.blood", "package.blood", "package.lock", "tests/text_corpus/adapter.blood.in",
                      "fixtures/synthetic/hello.pdf", "tests/corpus/runner.py", "tests/corpus/generate.py",
