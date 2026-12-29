@@ -103,7 +103,9 @@ accepts a subset of ISO 32000-1 Annex F.3.1, F.3.3–4, F.3.6 and F.3.11. It use
 
 * The first indirect object is a direct-valued parameter dictionary within the
   first 1,024 bytes. Require integer version 1, exact file length, one primary
-  hint stream and page number zero. Check the hint stream’s framing, extent,
+  hint stream and page number zero. The primary hint stream must end at or
+  before `/E`. The alternate placement after the first-page section permitted
+  by F.3.6 is unsupported. Check the hint stream’s framing, extent,
   direct dictionary values and nonnegative shared table offset `/S`.
   The reader never interprets the binary hint tables or uses them for extraction.
 * The first-page table contains one contiguous run of live rows. Its trailer
@@ -151,7 +153,7 @@ bytes. The [parameter and body checks](#linearized-classic-tables) still apply.
 
 The parameter object, catalog and page dictionaries must be uncompressed
 (F.3.1). Packed entries occupy the highest numbers of each range, allowing
-a final primary hint as specified in F.3.6. Each object stream must be in
+a primary hint at the end of the first-page section. Each object stream must be in
 the same section as its members and declare exactly their count. Slots must
 be unique and cover zero through `/N - 1`. The indexed loader checks member
 numbers and values when resolving each request. Opening the page tree checks
