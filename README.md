@@ -1,10 +1,10 @@
 # PDF text coverage
 
-[Tested commit `d0804829e4af`](https://github.com/sbaluja10/visceral/commit/d0804829e4af9d6aecf852de6a3b309662f3e381) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/52489652808) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
+[Tested commit `9a8ee4ee79fc`](https://github.com/sbaluja10/visceral/commit/9a8ee4ee79fcb2b845a12b681c844a7eda0f1643) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/52501716092) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
 
 **231 of 4,147 PDFs with text (5.57%)** matched both reference readers after removing only line breaks. This is 1.99% of all 11,597 PDFs. These rates measure whole-document agreement. Character accuracy is unknown.
 
-Changes since [`e67bb1db0f54`](https://github.com/sbaluja10/visceral/compare/e67bb1db0f548aa68a544ec54ef3ef23f40dc775...d0804829e4af9d6aecf852de6a3b309662f3e381).
+Changes since [`d0804829e4af`](https://github.com/sbaluja10/visceral/compare/d0804829e4af9d6aecf852de6a3b309662f3e381...9a8ee4ee79fcb2b845a12b681c844a7eda0f1643).
 
 | Outcome | PDFs | Change | Pages | Change |
 |---|---:|---:|---:|---:|
