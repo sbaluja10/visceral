@@ -39,7 +39,7 @@ pub enum CorkCase { Pair, Singleton, ChangedSibling, WrongWidth, Unicode, MapGap
 pub enum TsCase { Exact, BitFlip, WrongWidth, UnknownSibling, Unicode, MapGap }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum DotCase { ZeroWidth, Legacy, OtherName, NoProc, Conflict, Unicode, MapGap }
+pub enum DotCase { Compact, WrongSlot, ZeroWidth, Legacy, OtherName, NoProc, Conflict, Unicode, MapGap }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum GlyphSource { Differences, BuiltIn, Compact, Type3, Unicode }
@@ -90,6 +90,7 @@ pub struct PageTextModel {
     pub overwrite_hit: bool = false,
     pub ignore_sibling: bool = false,
     pub ignore_pixel: bool = false,
+    pub trust_dot_code: bool = false,
     pub trust_dot_name: bool = false,
     pub cid_as_unicode: bool = false,
     pub trust_state: bool = false,
@@ -135,7 +136,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
-    for kind in [DotCase.ZeroWidth, .Legacy, .OtherName, .NoProc, .Conflict, .Unicode, .MapGap] {
+    for kind in [DotCase.ZeroWidth, .Compact, .WrongSlot, .Legacy, .OtherName, .NoProc, .Conflict, .Unicode, .MapGap] {
         for allow in [false, true] {
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Dot(kind, allow, tagged, cap)) }
@@ -313,7 +314,7 @@ priv fn ts_answer(kind: TsCase, allow: bool, cap: u64) -> PageAnswer {
 // metrics is inconclusive, even if the producer's slot number matches.
 priv fn dot_answer(kind: DotCase, allow: bool, cap: u64) -> PageAnswer {
     if kind == .Unicode { return if cap == 0 { .Limit } else { .Single(88) } }
-    if !allow || (kind != .ZeroWidth && kind != .Legacy) { return .Gap }
+    if !allow || (kind != .ZeroWidth && kind != .Compact && kind != .Legacy) { return .Gap }
     if cap == 0 { .Limit } else { .Single(0x2022) }
 }
 
@@ -578,6 +579,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, ts_answer(evidence, allow, cap)))
         }
         if a is .Dot(kind, allow, _, cap) {
+            if m.trust_dot_code && kind == .WrongSlot { return .Some(.Done(a, dot_answer(.Compact, allow, cap))) }
             let evidence = if m.trust_dot_name && kind == .Conflict { DotCase.ZeroWidth } else { kind }
             return .Some(.Done(a, dot_answer(evidence, allow, cap)))
         }
@@ -714,9 +716,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         }
         if s is .Done(.Dot(kind, allow, _, cap), answer) {
             let expected: PageAnswer = match (kind, allow, cap) {
-                (.Unicode, _, 0) | (.Legacy, true, 0) | (.ZeroWidth, true, 0) => .Limit,
+                (.Unicode, _, 0) | (.Legacy, true, 0) | (.Compact, true, 0) | (.ZeroWidth, true, 0) => .Limit,
                 (.Unicode, _, _) => .Single(88),
-                (.ZeroWidth, true, _) | (.Legacy, true, _) => .Single(8226),
+                (.ZeroWidth, true, _) | (.Compact, true, _) | (.Legacy, true, _) => .Single(8226),
                 _ => .Gap,
             }
             obligation(answer == expected, "dot-evidence", mut broken)
@@ -1300,6 +1302,20 @@ test "model page text rejects a changed TS1 pixel" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("ignore-pixel")
             assert steps == [ReadText.Ts(.BitFlip, true, false, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects a conflicting PSTricks encoding" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { trust_dot_code: true })
+        let bad = spec.try_explore(name: "trust-dot-code", deadlock: true, max_states: .Some(50000))
+        witness("trust-dot-code", bad.verdict)
+        verify.breaks("trust-dot-code", bad.verdict, op: .Some("dot-evidence"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("trust-dot-code")
+            assert steps == [ReadText.Dot(.WrongSlot, true, false, 0)]
         } else { assert false }
     }
 }

@@ -169,7 +169,7 @@ priv fn cff_charset(data: [u8], mut at: u64, glyphs: u64, strings: [u64]) -> Vec
 // TN 5176 Table 9. Match the referenced metadata, never an arbitrary
 // String INDEX entry. Missing and out-of-range SIDs leave the generic map.
 @derive(Copy, Eq)
-priv enum CffFace { Other, Cmex, Dingbats }
+priv enum CffFace { Other, Cmex, Dingbats, Dots }
 
 priv fn cff_label(data: [u8], strings: [u64], sid: u64, expected: str) -> bool {
     if sid < 391 { return cff_standard_string(sid) == expected }
@@ -205,6 +205,7 @@ priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, si
     else {
         let name = data[strings[sid - 391]..strings[sid - 390]]
         assign_glyph(mut slots, code, name, .{ exact })
+        if face == .Dots && code == 98 && name == b"Bullet" { slots.dot_candidate = true }
         if face != .Other && slots.values[code] == .Unmapped {
             if cff_symbol(face, code, name) is .Some(value) { slots.values[code] = .Scalar(value) }
         }
@@ -248,7 +249,7 @@ priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64], face:
     move slots
 }
 
-priv fn cff_slots(data: [u8], base: [u8], symbolic_serif: bool, gap: bool) -> Program fails { CffError } {
+priv fn cff_slots(data: [u8], base: [u8], flags: i64, gap: bool) -> Program fails { CffError } {
     if data.len() < 4 || data[0] != 1 || data[1] != 0 || data[2] < 4 || data[3] < 1 || data[3] > 4 { fail .Invalid }
     let at = data[2].to_u64()
     let names = cff_index(data, mut at, 1)?
@@ -270,8 +271,13 @@ priv fn cff_slots(data: [u8], base: [u8], symbolic_serif: bool, gap: bool) -> Pr
     let charset_end = top.charset
     let encoding_end = top.encoding
     let sids = cff_charset(data, mut charset_end, offsets.len() - 1, strings)?
-    let face = if !gap && symbolic_serif && std.bytes.eq(data[names[0]..names[1]], base) {
+    let face = if !gap && flags == 6 && std.bytes.eq(data[names[0]..names[1]], base) {
         cff_face(data, strings, top, base)
+    } else if !gap && flags == 4 && top.encoding > 1 && top.base_name.is_none() &&
+              base.len() == 22 && std.bytes.eq(data[names[0]..names[1]], b"PSTricksDotFont") &&
+              cff_label(data, strings, top.full, "PSTricks Dots") &&
+              cff_label(data, strings, top.family, "PSTricksDotFont") {
+        CffFace.Dots
     } else { CffFace.Other }
     let slots = cff_encoding(data, mut encoding_end, sids, strings, face, gap)?
     let starts = [top.outlines, top.charset, top.encoding, top.private_start]

@@ -348,9 +348,9 @@ The inspector checks unused glyphs too. Choosing another file clears the option.
 `<88>` shows a bullet linked to the original four decoded bytes.
 Changing files clears the option.
 
-**Recognise the PSTricks Type 3 bullet** enables the
+**Recognise the PSTricks bullet** enables the
 [PSTricks alias](../docs/page-text.md#pstricks-bullet). A matching
-glyph produces • with a **Type 3 Differences** link to the decoded
+glyph produces • with a **Type 3 Differences** or **Type 1 Differences** link to the decoded
 string. A ToUnicode gap still produces an unmapped code.
 
 **Use Adobe GB1 and Japan1 maps** enables [predefined Type 0

@@ -459,6 +459,12 @@ priv fn read_dot(kind: DotCase, allow: bool, tagged: bool, cap: u64) -> Option<P
             let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <$key><0058> endbfchar endcmap"
             visceral.page_text_cases.build("/F<</Type/Font/Subtype/Type3/Encoding<</Differences[98/Bullet]>>/ToUnicode 6 0 R>>", bytes, map)
         },
+        .Compact | .WrongSlot => {
+            let data = visceral.cff_cases.dots()
+            if kind == .WrongSlot { data[89] = 99 }
+            let pdf = visceral.cff_cases.file(data, "/Encoding<</Differences[98/Bullet]>>", bytes, "ABCDEF+PSTricksDotFont")
+            return read_single_code(move pdf, bytes, 98, tagged, cap, .DotCff(allow))
+        },
         .ZeroWidth => visceral.page_text_cases.pstricks(bytes),
         .Legacy => visceral.page_text_cases.pstricks(bytes, .{ width: "1000", metrics: "1000 0 -550 -550 550 550 d1" }),
         .OtherName => visceral.page_text_cases.pstricks(bytes, .{ changes: "98/a98" }),
@@ -534,7 +540,7 @@ priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<
 }
 
 @derive(Copy)
-priv enum SingleCase { Cork(bool, bool), Ts(bool, bool), Dot(bool, bool), Changes(Change), Compact(Compact), Roman(RomanCase), Symbolic(SymbolicCase, bool) }
+priv enum SingleCase { DotCff(bool), Cork(bool, bool), Ts(bool, bool), Dot(bool, bool), Changes(Change), Compact(Compact), Roman(RomanCase), Symbolic(SymbolicCase, bool) }
 
 priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool, cap: u64,
                          sample: SingleCase) -> Option<PageAnswer> {
@@ -542,7 +548,7 @@ priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool
     let limits = visceral.page_text.Limits { scalars: cap, allow_confirmed_winansi: sample is .Compact(.ExplicitWin),
                                             allow_ec_typewriter: sample is .Cork(true, _),
                                             allow_ts1: sample is .Ts(true, _),
-                                            allow_pstricks_bullet: sample is .Dot(true, _),
+                                            allow_pstricks_bullet: sample is .Dot(true, _) | .DotCff(true),
                                             allow_standard_symbolic: sample is .Symbolic(_, true) }
     let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, limits) }
                  else { try visceral.page_text.extract(reader, 0, limits) }
@@ -574,6 +580,10 @@ priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool
                 if !mask.contains(98) || mask.contains(99) { return .None }
             } else if !mask.contains(65) || !mask.contains(66) || !mask.contains(2) || mask.contains(39) { return .None }
         }
+    }
+    if sample is .DotCff(_) {
+        let .Differences(.Type1C(_), mask) = out.fonts[0].mapping else { return .None }
+        if !mask.contains(98) || out.fonts[0].info.type3 { return .None }
     }
     if sample is .Compact(.WrongSubset) && out.fonts[0].mapping != .Missing { return .None }
     if sample is .Compact(.Subset) | .Compact(.Cmex) | .Compact(.BadCmex) | .Compact(.Symbols) | .Compact(.BadSymbols) {
@@ -896,6 +906,7 @@ priv fn read_state(resource: StateResource, selected: bool, saved: bool, tagged:
 pub struct PageTextReader {
     pub disable_cork: bool = false,
     pub disable_ts: bool = false,
+    pub drop_compact_dot: bool = false,
     pub drop_dot: bool = false,
     pub output: Option<PageAnswer> = .None,
     pub clear_state: bool = false,
@@ -1020,6 +1031,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Dot(kind, allow, tagged, cap) {
             sut.output = read_dot(kind, allow, tagged, cap)
+            if sut.drop_compact_dot && kind == .Compact && sut.output == .Some(.Single(0x2022)) { sut.output = .Some(.Gap) }
             if sut.drop_dot && sut.output == .Some(.Single(0x2022)) { sut.output = .Some(.Gap) }
             return
         }
@@ -1121,7 +1133,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 2392
+            assert states == 1 && edges == 2408
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let short = PageTextReader { shorten_triple: true }
@@ -1294,6 +1306,15 @@ test "refinement page text" {
         if dot is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("drop-dot")
             assert steps == [ReadText.Dot(.ZeroWidth, true, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let no_compact_dot = PageTextReader { drop_compact_dot: true }
+        let compact_dot = spec.try_refine_out(graph.space, mut no_compact_dot, .{ name: "drop-compact-dot" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("drop-compact-dot", compact_dot)
+        verify.breaks("drop-compact-dot", compact_dot, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if compact_dot is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-compact-dot")
+            assert steps == [ReadText.Dot(.Compact, true, false, 1)] && stutters.len() == 0
         } else { assert false }
         let inherited = PageTextReader { inherit_type3: true }
         let bad_base = spec.try_refine_out(graph.space, mut inherited, .{ name: "inherit-type3" },

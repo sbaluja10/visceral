@@ -150,6 +150,7 @@ REQUIRED_CASES = {
     "type1c-winansi": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
     "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
     "type1c-subset": ("9.6.6.2", b"BT /F 9 Tf <41424344> Tj ET"),
+    "type1c-dots": ("9.10.2", b"BT /F 9 Tf <62> Tj ET"),
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
@@ -642,6 +643,24 @@ class ReferenceTests(unittest.TestCase):
         names = [fonts[0].Encoding[code] for code in codes]
         self.assertEqual(names, ["Z", "epsilon", "C", ".notdef"])
         self.assertEqual("".join(adobe_glyphs["/" + name] for name in names[:3]), "ZεC")
+
+    def test_type1c_dots(self):
+        from fontTools.cffLib import CFFFontSet
+        from pypdf._codecs import adobe_glyphs
+
+        data = bytes.fromhex(
+            "01000401 0001010110 5053547269636b73446f74466f6e74 0001010110 f81c02 f81d03 e50fe210e8118bf012 "
+            "00030101071423 42756c6c6574 5053547269636b7320446f7473 5053547269636b73446f74466f6e74 "
+            "0000 000162 000187 0002010102030e0e"
+        )
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(data), None)
+        self.assertEqual(fonts.fontNames, ["PSTricksDotFont"])
+        self.assertEqual((fonts[0].FullName, fonts[0].FamilyName), ("PSTricks Dots", "PSTricksDotFont"))
+        code, = bytes.fromhex(instructions(REQUIRED_CASES["type1c-dots"][1])[2][1][0]["bytes"])
+        self.assertEqual((code, fonts[0].Encoding[code]), (98, "Bullet"))
+        self.assertNotIn("/Bullet", adobe_glyphs)
+        self.assertEqual(adobe_glyphs["/bullet"], "•")
 
     def test_type1c_range(self):
         from fontTools.cffLib import CFFFontSet

@@ -182,7 +182,7 @@ class TextGate(unittest.TestCase):
                                        ("standard Latin Type 1", standard),
                                        ("standard Symbol and ZapfDingbats", symbolic),
                                        ("Type1C-confirmed WinAnsi", confirmed),
-                                       ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot),
+                                       ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks bullet", dot),
                                        ("path recovery", paths), ("pdfTeX TS1", ts1), ("EC Typewriter", ec), ("Adobe CID maps", cid),
                                        ("Adobe glyph sequences", sequences),
                                        ("hybrid indexes", hybrid),

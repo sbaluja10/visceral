@@ -170,7 +170,7 @@ priv enum Program { Encoding(Changes), BookMaster }
 
 // Keep the PDF override mask exact, even when the named glyph has no
 // scalar. An explicit base can only contribute its own text value.
-priv fn inherit_compact(move changes: Changes, move program: Option<Program>) -> Changes {
+priv fn inherit_compact(move changes: Changes, move program: Option<Program>, allow_dot: bool) -> Changes {
     let win = changes.base is .ConfirmedWinAnsi(_)
     changes.base = .Unresolved
     if program is .Some(.BookMaster) {
@@ -181,6 +181,11 @@ priv fn inherit_compact(move changes: Changes, move program: Option<Program>) ->
         return move changes
     }
     let .Some(.Encoding(slots)) = program else { return move changes }
+    // A matching Type1C declaration confirms the exact PDF override.
+    // Neither the program slot alone nor a WinAnsi base can supply it.
+    if allow_dot && !win && changes.dot_candidate && slots.dot_candidate {
+        changes.values[98] = .Scalar(0x2022)
+    }
     let inherited = Overrides {}
     for i in 0u64..256 {
         let code = i.to_u8()

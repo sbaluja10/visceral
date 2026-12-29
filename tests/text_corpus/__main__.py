@@ -64,7 +64,7 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + standard Symbol and ZapfDingbats" if standard_symbolic else "")
             + (" + Type1C-confirmed WinAnsi" if confirmed_winansi else "")
             + (" + explicit encoding for ToUnicode gaps" if tounicode_gaps else "")
-            + (" + PSTricks Type 3 bullet" if pstricks_bullet else "")
+            + (" + PSTricks bullet" if pstricks_bullet else "")
             + (" + pdfTeX TS1" if ts1 else "")
             + (" + EC Typewriter" if ec_typewriter else "")
             + (" + Adobe CID maps" if adobe_cid else "")

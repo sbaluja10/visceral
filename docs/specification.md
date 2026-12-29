@@ -59,6 +59,7 @@
 | 7.3.5, 7.3.10, 9.6.4, 9.8.1 [Indirect font names](page-text.md#indirect-font-names) | [Shared names, alias limits and program selection](../tests/specification/font_names_tests.blood) | [Nine name cases](../tests/verification/page_text_model_tests.blood) | [18 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.8.1–2 [Missing descriptor Type](page-text.md#missing-descriptor-type) | [Opt-in, explicit assignments and invalid fields](../tests/specification/page_text_tests.blood) | [Six descriptor cases in both modes](../tests/verification/page_text_model_tests.blood) | [96 direct and indirect selections](../tests/verification/README.md#page-text-refinement) |
 | 7.8.3, 8.4.5 [Named graphics state on pages](page-text.md#selecting-a-mapping) | [Indirect states, uncertainty and limits](../tests/specification/extgstate_tests.blood) | [Four states with optional selection and save](../tests/verification/page_text_model_tests.blood) | [32 whole-page calls across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6.2, 9.9, 9.10.2 [Type1C PSTricks](#type1c-pstricks) | [Dual slot check](../tests/specification/cff_tests.blood) | [Matching and misplaced slots](../tests/verification/page_text_model_tests.blood) | [16 calls](../tests/verification/README.md#page-text-refinement) |
 | 9.6.4, 9.6.6.2, 9.9 [Type1C subset](#type1c-subset) | [Original name and custom encoding](../tests/specification/cff_tests.blood) | [Matching and conflicting names](../tests/verification/page_text_model_tests.blood) | [32 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.9, 9.10.2 [BookMaster pointer](#bookmaster-pointer) | [Named override, charset and precedence](../tests/specification/cff_tests.blood) | [Matching and foreign fonts](../tests/verification/page_text_model_tests.blood) | [32 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2, D.6 [Type1C symbols](#type1c-symbols) | [Identity, slots and supplements](../tests/specification/cff_tests.blood) | [Two faces and version mismatches](../tests/verification/page_text_model_tests.blood) | [48 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
@@ -1226,7 +1227,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 113 streams, including eleven decoded ToUnicode CMaps. 110 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 114 streams, including eleven decoded ToUnicode CMaps. 111 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1322,6 +1323,16 @@ U+260E, U+270D, U+2622 with EOF 22. The [reference runner](../tests/differential
 checks the raw operands with pypdf and all 24 symbol assignments against
 independent transcriptions. For `Letter`, TeX4ht reports U+2709 and
 LaTeXML U+1F582. Neither value is selected.
+
+### Type1C PSTricks
+
+The original, redistributable `type1c-dots` case uses
+`BT /F 9 Tf <62> Tj ET`. Both APIs finish at byte 21. Code 98 at
+[11,15) remains unmapped unless the [PSTricks option](page-text.md#pstricks-bullet)
+and both declarations agree. Then the reader emits U+2022 from Type 1
+Differences. [FontTools](../tests/differential/reference.py) checks the
+custom encoding and face names. The Adobe list supplies lowercase
+`bullet`, while the PSTricks vector supplies the uppercase alias.
 
 ### Type1C subset
 

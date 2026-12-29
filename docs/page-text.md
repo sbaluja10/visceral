@@ -706,7 +706,7 @@ are included. Report problems to Visceral.
 ### PSTricks bullet
 
 Set `visceral.page_text.Limits.allow_pstricks_bullet` to recognise one
-documented Type 3 alias. ISO 32000-1 §§9.6.5 and 9.6.6.3 identify the
+documented alias in Type 3 and Type1C fonts. ISO 32000-1 §§9.6.5 and 9.6.6.3 identify the
 glyph through Differences and CharProcs. §9.10.2 gives ToUnicode priority,
 including gaps. The alias is a local extraction policy outside Annex D.
 
@@ -739,6 +739,14 @@ With the option, the exact assignment `98 /Bullet` needs the .001 diagonal
 font matrix, a matching width entry and a matching `d1` declaration in
 the named glyph stream. The result is one U+2022 at [0,1). Missing or
 conflicting evidence leaves the slot unmapped. No other name is inferred.
+
+For a Type 1 font with a Type1C program (§§9.6.4, 9.6.6.2 and 9.9),
+require a matching subset-tagged PDF BaseFont and descriptor FontName,
+Flags 4, the untagged CFF name and FamilyName `PSTricksDotFont`, and
+FullName `PSTricks Dots`. Both the custom CFF encoding and the PDF
+Differences without a base must assign exactly 98 to `Bullet`. The
+alias never applies to a program alone, a confirmed WinAnsi base or a
+ToUnicode gap. The Type 3 glyph procedure checks apply only to Type 3.
 
 ## Adobe glyph sequences
 

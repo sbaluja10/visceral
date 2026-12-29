@@ -19,7 +19,7 @@ PROFILE_OPTIONS = {
     "allow_confirmed_winansi": "Type1C-confirmed WinAnsi",
     "allow_ec_typewriter": "EC Typewriter",
     "allow_ts1": "pdfTeX TS1",
-    "allow_pstricks_bullet": "PSTricks Type 3 bullet",
+    "allow_pstricks_bullet": "PSTricks bullet",
     "allow_hybrid": "hybrid indexes",
     "allow_linearized": "linearized tables and streams",
     "allow_linearized_row_start": "classic /T at row start",

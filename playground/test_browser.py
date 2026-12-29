@@ -2183,6 +2183,29 @@ class PlaygroundTests(unittest.TestCase):
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
 
+    def test_type1c_pstricks_source(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <62> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+PSTricksDotFont"
+                     b"/Encoding<</Differences[98/Bullet]>>/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+PSTricksDotFont/Flags 4/FontFile3 6 0 R>>>>>>>>")
+        data = bytes.fromhex(
+            "01000401 0001010110 5053547269636b73446f74466f6e74 0001010110 f81c02 f81d03 e50fe210e8118bf012 "
+            "00030101071423 42756c6c6574 5053547269636b7320446f7473 5053547269636b73446f74466f6e74 "
+            "0000 000162 000187 0002010102030e0e"
+        )
+        stream = payload(zlib.compress(data), b"/Subtype/Type1C/Filter/FlateDecode")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_be_empty()
+        self.get("#allowPstricksBullet").check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("•")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 15) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_bookmaster_pointer_source(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <02> Tj\n"

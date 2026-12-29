@@ -91,7 +91,7 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   [legacy CMap wrappers](../../docs/specification.md#legacy-cmap-wrappers),
   [font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
   [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
-  [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
+  [the PSTricks bullet alias](../../docs/page-text.md#pstricks-bullet),
   [Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
   [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
   [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),

@@ -241,6 +241,10 @@ CMEX10 page. It checks the two exact assignments, the unmapped supplement
 and its decoded span. Throughput counts the encoded file once per iteration.
 The whole-document operations stage stops before font mapping.
 
+[`bench_type1c_dots`](features/cff.blood) copies and opens a synthetic
+PSTricks file, confirms both declarations and checks the bullet and
+its source range through the tagged reader.
+
 [`bench_type1c_subset`](features/cff.blood) opens a tagged subset font
 and checks its original name, three encoded scalars and the source span
 through the tagged page API. The workload includes copying the full PDF.

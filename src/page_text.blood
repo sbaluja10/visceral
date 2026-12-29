@@ -18,7 +18,7 @@ pub struct Limits {
     pub allow_confirmed_winansi: bool = false,
     /// Use explicit simple-font PDF or embedded program assignments on an in-space ToUnicode miss.
     pub allow_tounicode_gaps: bool = false,
-    /// Accept the documented PSTricks Type 3 Bullet alias with matching glyph metrics.
+    /// Accept the documented PSTricks Bullet alias with Type 3 metrics or a matching Type1C slot.
     pub allow_pstricks_bullet: bool = false,
     /// Recognise exact pdfTeX TS1 bitmap subsets with no declared Unicode map.
     pub allow_ts1: bool = false,
@@ -416,7 +416,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         let evidence = program_encoding(reader, tree, root, at, mut maps.embedded)
         let .Slots(changes) = move bound else { fail .Metadata(at) }
         if changes.overrides == .{} && !(evidence.program is .Some(.Encoding(_))) { fail .Encoding(at, .Symbolic) }
-        bound = .Slots(inherit_compact(move changes, move evidence.program))
+        bound = .Slots(inherit_compact(move changes, move evidence.program, maps.allow_pstricks_bullet))
     }
     let mapping: Mapping = match bound {
         .Adobe(map) => if map.japan { .AdobeJapan1 } else { .AdobeGB1 },

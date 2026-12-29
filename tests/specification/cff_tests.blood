@@ -456,3 +456,46 @@ test "Type1C subset BaseFontName checks names operators and explicit encoding" {
     let out = extract(visceral.cff_cases.file(data, diff, source, base), budget)?
     assert out.text.scalars == [88u32, 949] && out.text.records[2].outcome == .Unmapped
 }
+
+test "Type1C PSTricks Bullet needs the same custom slot and PDF override" {
+    let data = visceral.cff_cases.dots()
+    let file = visceral.cff_cases.file(data, "/Encoding<</Differences[98/Bullet]>>", b"BT /F 9 Tf <62> Tj ET", "ABCDEF+PSTricksDotFont")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        for allow in [false, true] {
+            let limits = visceral.page_text.Limits { allow_pstricks_bullet: allow }
+            let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                       else { visceral.page_text.extract(reader, 0, limits)? }
+            assert page.decoded.sources[0].end == 21
+            let .Ok(out) = page.extraction else { assert false; return }
+            let expected: Vec<u32> = if allow { [0x2022] } else { [] }
+            std.test.assert_eq("compact PSTricks", out.text.scalars, expected)
+            assert out.codes == [98u8] && out.text.records.len() == 1
+            let .Differences(_, mask) = out.fonts[0].mapping else { assert false; return }
+            assert mask.contains(98)
+            let r = out.text.records[0]
+            assert r.piece.source == .{ start: 11, end: 15 } && r.scalars == .{ start: 0, end: expected.len() }
+            assert r.outcome == (if allow { visceral.extraction.Outcome.Mapped } else { .Unmapped })
+        }
+    }
+}
+
+test "Type1C PSTricks does not infer a slot from either declaration alone" {
+    let data = visceral.cff_cases.dots()
+    for i in 0u64..7 {
+        let name = if i == 3 { "PSTricksDotFont" } else { "ABCDEF+PSTricksDotFont" }
+        let flags = match i { 1 => 6u64, 2 => 32, _ => 4 }
+        let budget = if i == 0 { data.len() - 1 } else { data.len() }
+        let extra = match i {
+            4 => "",
+            5 => "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[98/Bullet]>>",
+            6 => "/Encoding<</Differences[98/Bullet.alt]>>",
+            _ => "/Encoding<</Differences[98/Bullet]>>",
+        }
+        let file = visceral.cff_cases.file(data, extra, b"BT /F 9 Tf <62> Tj ET", name, flags)
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract(reader, 0, .{ allow_pstricks_bullet: true, fonts: .{ total_decoded: budget } })?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}

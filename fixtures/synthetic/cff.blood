@@ -69,3 +69,13 @@ pub fn subset() -> Vec<u8> {
     data.push_bytes(b"\x00\x04\x01\x01\x02\x03\x04\x05\x0e\x0e\x0e\x0e")
     move data
 }
+
+// Original Type1C. Two empty outlines. SIDs 391 through 393 select
+// the glyph name, FullName and FamilyName. Custom code 98 selects GID 1.
+pub fn dots() -> Vec<u8> {
+    let data = std.bytes.of_str("\x01\x00\x04\x01\x00\x01\x01\x01\x10PSTricksDotFont")
+    data.push_bytes(b"\x00\x01\x01\x01\x10\xf8\x1c\x02\xf8\x1d\x03\xe5\x0f\xe2\x10\xe8\x11\x8b\xf0\x12")
+    data.push_bytes(b"\x00\x03\x01\x01\x07\x14\x23BulletPSTricks DotsPSTricksDotFont\x00\x00")
+    data.push_bytes(b"\x00\x01\x62\x00\x01\x87\x00\x02\x01\x01\x02\x03\x0e\x0e")
+    move data
+}

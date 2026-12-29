@@ -167,7 +167,7 @@ class Coverage(unittest.TestCase):
             for option, label in (("bmp_identity_holes", "unmapped surrogate rows"),
                                   ("allow_ec_typewriter", "EC Typewriter"),
                                   ("allow_ts1", "pdfTeX TS1"),
-                                  ("allow_pstricks_bullet", "PSTricks Type 3 bullet"),
+                                  ("allow_pstricks_bullet", "PSTricks bullet"),
                                   ("allow_glyph_sequences", "Adobe glyph sequences"),
                                   ("allow_adobe_cid", "Adobe CID maps"),
                                   ("font_path_cmap_name", "font path CMapName headers"),
