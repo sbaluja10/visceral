@@ -1202,6 +1202,24 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("Unsupported or malformed stream or filter")
         expect(self.get("#pageSources")).to_be_hidden()
 
+    def test_named_bdc_links_the_decoded_name(self):
+        self.page.click('[data-view="explore"]')
+        stream = b"/Span /P#31 BDC EMC"
+        resources = b"<</Properties<</P1 6 0 R>>>>"
+        raw = split_page(b"/Length 19", b"\n", stream, refs=b"4 0 R", resources=resources,
+                         sixth=b"<</ActualText(fi)>>")
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 2 scalars · 1 replacement")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("ActualText · property name · Decoded [6, 11) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 6")
+        self.open_for_inspection(raw.replace(b"/P1 6 0 R", b"/P1 9 0 R"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+
     def test_tagged_page_text_links_replacements_and_covered_codes(self):
         self.page.click('[data-view="explore"]')
         stream, objects = tagged_page_objects()

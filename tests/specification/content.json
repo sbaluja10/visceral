@@ -116,6 +116,15 @@
     ]
   },
   {
+    "id": "named-properties",
+    "clause": "14.6.2",
+    "stream": "/OC /L BDC BT /F 9 Tf (A) Tj /Span /P#31 BDC (B) Tj EMC ET EMC",
+    "expect": [
+      ["BDC", ["/OC", "/L"]], ["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41"}]],
+      ["BDC", ["/Span", "/P1"]], ["Tj", [{"bytes": "42"}]], ["EMC", []], ["ET", []], ["EMC", []]
+    ]
+  },
+  {
     "id": "tagged-page-text",
     "clause": "14.9.4",
     "stream": "BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET",

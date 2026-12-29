@@ -53,6 +53,7 @@
 | 9.6.6, 9.10.2, D.2 [Type 1 Differences](page-text.md#type-1-differences) | [Overrides, bases, source links, scope and limits](../tests/specification/differences_tests.blood) | [Six encoding cases and four code queries](../tests/verification/page_text_model_tests.blood) | [96 further selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.10.2 [Adobe glyph names](#adobe-glyph-names) | [Suffixes, exclusions and source spans](../tests/specification/differences_tests.blood) | [One suffixed assignment in the Differences relation](../tests/verification/page_text_model_tests.blood) | [Page refinement](../tests/verification/README.md#page-text-refinement) and [exhaustive table test](../tests/specification/adobe_glyph_tests.blood) |
 | 7.9.2.2, 9.7.5.2, 14.9.4, D.3 [Tagged page text](page-text.md#tagged-page-text) | [Identity-H, replacement scopes and source records](../tests/specification/tagged_page_text_tests.blood) | [Six marked cases with one or two shows](../tests/verification/page_text_model_tests.blood) | [36 additional selections](../tests/verification/README.md#page-text-refinement) |
+| 7.8.3, 14.6.2, 14.9.4 [Named properties](page-text.md#tagged-page-text) | [Inherited, form-local, indirect and packed lists](../tests/specification/named_properties_tests.blood) | [Ordinary, replacing and absent bindings](../tests/verification/page_text_model_tests.blood) | [18 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.6.3 [Marked clipping](page-text.md#tagged-page-text) | [Nested marks, paths, rendering modes and replacement coverage](../tests/specification/marked_clip_tests.blood) | [Two text objects and five showing operands in all eight rendering modes](../tests/verification/page_text_model_tests.blood) | [128 pairs and 80 checks for glyph presence](../tests/verification/README.md#page-text-refinement) |
 | 9.3.6, 14.6.3 [Type 3 rendering](page-text.md#tagged-page-text) | [Painted glyphs, saved fonts, aliases and coverage](../tests/specification/type3_marked_tests.blood) | [Type 3 followed by Type 1 in all mode pairs](../tests/verification/page_text_model_tests.blood) | [128 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.8.2.3.3 [Reverse-order show strings](page-text.md#tagged-page-text) | [Simple and Identity-H strings, replacements and ranges](../tests/specification/reversed_tests.blood) | [Two string boundaries, two show forms and five scalar limits](../tests/verification/page_text_model_tests.blood) | [20 additional selections](../tests/verification/README.md#page-text-refinement) |
@@ -604,7 +605,8 @@ through `None` on the same source. For an array of page streams, supply their co
 Each successful call returns one event with absolute half-open ranges and owned bytes.
 
 - `Begin` gives the decoded tag, operator span and either no properties (`BMC`), a decoded resource
-  name or an inline dictionary span (`BDC`). Named lists remain unresolved. Inline values must be direct,
+  name or an inline dictionary span (`BDC`). The event reader leaves named lists for
+  [tagged page extraction](page-text.md#tagged-page-text). Inline values must be direct,
   including inside arrays. Use the dictionary range to revisit other entries with the object reader.
 - A direct `ActualText` string preserves its original range and decoded string bytes. Null means absent.
   The reader exposes this key regardless of tag. Section 14.9.4 defines replacement semantics for
@@ -979,7 +981,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 65 streams, including three decoded ToUnicode CMaps. Sixty-three agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 66 streams, including three decoded ToUnicode CMaps. Sixty-four agree with pypdf 6.21.4. Two deliberately record differences.
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

@@ -1,0 +1,21 @@
+namespace visceral.benchmarks
+
+// Include opening, inherited resources and both named BDCs.
+pub fn bench_named_properties(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.page_text_cases.named_properties()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65, 102, 105] && out.codes == [65, 66] && out.replacements.len() == 1
+        let r = out.replacements[0]
+        assert r.source == .{ start: 35, end: 40 } && r.records == .{ start: 1, end: 2 }
+        assert r.property == .Some(0) && out.property_sources.len() == 1
+        let origin = out.property_sources[0]
+        assert origin.owner.object == 6 && out.text.records[1].outcome == .Covered
+        total = total.wrapping_add(origin.spelling.start + r.source.end)
+    }
+    total
+}

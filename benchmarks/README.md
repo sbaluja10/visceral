@@ -116,6 +116,11 @@ reader is outside the loop.
 file and checks the tagged result for mixed `Tj` and `TJ` strings, a two-scalar
 mapping and a trailing unmarked string. Throughput counts the encoded file once.
 
+[`bench_named_properties`](features/named_properties.blood) copies and opens
+the entire encoded PDF per iteration. It selects an inherited layer and an
+indirect replacement, checks `Afi`, the covered code, the name span and the
+terminal object. Throughput counts file bytes once.
+
 [`bench_tagged_page_text`](features/tagged_page_text.blood) copies and opens
 an in-memory file, resolves a Type 0 Identity-H font, maps the page and
 checks one replacement spanning two shows. It checks `AfiA`, four records,

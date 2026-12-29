@@ -353,7 +353,7 @@ the reverse tag, only the last two records are covered and the result is `ABX`.
 One replacement has one record interval. If an excluded show would split that
 interval, the selection fails with `Disjoint` and returns no partial text.
 
-The decoded tag `/ReversedChars` on `BMC` or inline `BDC` reverses character
+The decoded tag `/ReversedChars` on `BMC` or `BDC` reverses character
 codes **within each show string** (§14.8.2.3.3). This includes `Tj`, both quote
 operators and each string of `TJ`. Strings, adjustments and operators stay in
 stream order. Nested occurrences apply once. A one-code string stays unchanged,
@@ -377,12 +377,27 @@ the clause to pypdf's raw operands. [Parser tests](../tests/specification/revers
 and [generated arrays](../tests/fuzz/reversed_tests.blood) check provenance,
 limits and order.
 
-A `/Span` with inline `/ActualText` emits its text once (§14.9.4). This includes
+For a named `BDC`, [resolve](../src/named_properties.blood) the decoded
+name in `/Resources/Properties` (§§7.8.3, 14.6.2). Use the effective page
+resources, including inheritance. A form with its own resources uses only
+those bindings. A form without resources uses the page resources. Direct
+and indirect dictionaries, indirect strings and packed objects are supported.
+Only the selected property list and its top-level `/ActualText` are interpreted.
+A missing or null `/ActualText` leaves ordinary scope handling intact, including
+`ReversedChars`. Optional content visibility is outside this extraction profile.
+
+The decoded name offset identifies an unbound or dangling reference
+(`NamedProperties`), wrong value type or stream (`MalformedProperty`),
+load failure including cycles (`PropertyLoad`), or named-property budget
+failure (`PropertyLimit`). A dangling string reference fails even though an
+explicit null string field is absent (§7.3.9). Extraction fails atomically.
+
+A `/Span` with inline or named `/ActualText` emits its text once (§14.9.4). This includes
 graphic-only scopes. An empty value suppresses the covered text. Adjacent
 replacements concatenate directly. The [text string decoder](../src/actual_text.blood)
 uses UTF-16BE after an initial `FE FF`, including surrogate pairs, and PDFDocEncoding
 otherwise (§7.9.2.2, Table D.2). Undefined bytes, malformed UTF-16, Unicode language
-escapes, named property lists, other tags with `ActualText` and nested replacements
+escapes, other tags with `ActualText` and nested replacements
 fail explicitly. Ordinary marks can nest. The call does not traverse structure trees.
 
 Use `out.text.scalars` for the complete result. Each `out.replacements` entry links
@@ -390,9 +405,22 @@ three half-open ranges in content order.
 
 | Field | Range |
 | --- | --- |
-| `source` | Original value including delimiters in `page.decoded.bytes` |
+| `source` | Inline string including delimiters or named `BDC` operand including the slash in `page.decoded.bytes` |
 | `records` | Covered entries in `out.text.records`, possibly empty |
 | `scalars` | Replacement in `out.text.scalars`, possibly empty |
+
+For a named replacement, `property` is a zero-based index into
+`out.property_sources`. Each entry identifies the terminal object containing
+the string (`owner`). The `spelling` range includes its delimiters in file
+bytes or in the decoded object stream identified by `packed` when present.
+Inline replacements have `property = None`.
+
+The [named example](../fixtures/synthetic/named_properties.blood) reaches EOF
+at byte 62. A layer leaves `A` intact. The name `/P#31` at [35,40) selects
+object 6, whose string bytes `fe ff 00 66 00 69` replace `B` with `fi`.
+[Concrete tests](../tests/specification/named_properties_tests.blood) and
+[generated bindings](../tests/fuzz/named_properties_tests.blood) check scope,
+provenance and failure positions.
 
 Covered codes retain their original font, code bytes, source, object and run.
 Their outcome is `Covered`, with an empty scalar range at the end of the
@@ -428,7 +456,13 @@ selects three different fonts named `/F` and a fourth named `/G` after the
 inner form returns. Repeating the outer call still uses four bindings.
 Each new font uses its validated dictionary for encoding checks.
 Indirect fonts, encodings and descriptors still have their own bounded lookups. Tagged extraction defaults to
-64 nested marks, 256 nodes per inline dictionary and 4,096 replacements.
+64 nested marks, 256 nodes per inline or selected property dictionary and
+4,096 replacements. Named keys allow 127 decoded bytes. `limits.properties`
+defaults to 4,096 loader lookups across the page (including aliases and
+object-stream dependencies) and 1 MiB of retained string bytes. Each load
+has an 8 MiB window and the remaining default resolver limits. Repeated
+uses of a decoded key under the same resource owner share the lookup and
+string storage. Each occurrence charges the replacement and scalar limits.
 Each call starts fresh.
 
 The [examples](../tests/specification/page_text_tests.blood) check that the

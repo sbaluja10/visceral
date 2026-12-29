@@ -2,7 +2,8 @@ namespace visceral.page_text
 
 @derive(Copy, Eq, Show)
 pub enum ReplacementError {
-    NamedProperties, WrongTag, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit, Disjoint,
+    NamedProperties, MalformedProperty, PropertyLimit, PropertyLoad(visceral.resolver.LoadError),
+    WrongTag, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit, Disjoint,
 }
 
 /// Opt in to marked content and explicitly encoded Identity-H fonts.
@@ -23,10 +24,13 @@ priv fn require_identity_h(reader: visceral.reader.Reader, tree: visceral.resolv
     fail .Composite(at)
 }
 
+priv enum TextValue { Inline(Vec<u8>), Named(u64) }
+
 // Intervals use the same zero-based show IDs as runs.assemble, including
 // shows with no pieces. A replacement must cover one contiguous record range.
 priv struct Scope {
-    value: visceral.marked.Bytes,
+    source: visceral.pipeline.Span,
+    value: TextValue,
     start: u64,
     end: u64 = 0,
     first_member: Option<u64> = .None,
@@ -40,6 +44,7 @@ priv struct ShowMark { clip: bool, reverse: u64 }
 // one-based instruction positions across calls, reserving zero for unseen.
 // Keep the actual q/Q byte offset separately for ClippingState diagnostics.
 priv struct Membership {
+    properties: Properties,
     visible: u64 = 0,
     clip: u64 = 0,
     save_restore: u64 = 0,
@@ -140,8 +145,8 @@ priv fn record_paint(paint: Paint, order: u64, first: u64, mut marks: Membership
 
 // Caller marks remain open while a form runs. The local marked reader
 // enforces balanced boundaries and the remaining global depth allowance.
-priv fn next_tagged(source: [u8], mut frame: Frame, mut marks: Membership, count: u64, limits: Limits,
-                    mut scratch: [u8], mut nodes: [visceral.objects.Node])
+priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Frame, mut marks: Membership, count: u64,
+                    limits: Limits, mut scratch: [u8], mut nodes: [visceral.objects.Node])
         -> Option<visceral.pipeline.Instruction> fails { Error } {
     let order = count + 1
     loop {
@@ -157,17 +162,31 @@ priv fn next_tagged(source: [u8], mut frame: Frame, mut marks: Membership, count
                 observe(mut frame.graphics, op, path, ended, order, mut marks)?
                 return .Some(move op)
             },
-            .Begin { properties: .Some(.Named(key)), .. } => fail .ActualText(key.source.start, .NamedProperties),
-            .Begin { tag, properties: .Some(.Inline { actual_text: .Some(value), .. }), .. } => {
-                let at = value.source.start
-                if !std.bytes.eq(tag.data, b"Span") { fail .ActualText(at, .WrongTag) }
-                if marks.actual { fail .ActualText(at, .Nested) }
-                if marks.scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
-                marks.actual = true
-                marks.stack.push(.{ start: order, reverse: marks.reverse, actual: true })
-                marks.scopes.push(.{ value: move value, start: marks.shows.len() })
-            },
-            .Begin { tag, .. } => {
+            .Begin { tag, properties, .. } => {
+                let actual: Option<Scope> = match move properties {
+                    .Some(.Named(key)) => {
+                        let operand = key.source
+                        let selected = try {
+                            named_property(reader, frame.resources, move key.data, limits.property_nodes, mut marks.properties)?
+                        } catch { e => fail .ActualText(operand.start, e) }
+                        if selected is .Some(index) {
+                            .Some(.{ source: operand, value: .Named(index), start: marks.shows.len() })
+                        } else { .None }
+                    },
+                    .Some(.Inline { actual_text: .Some(value), .. }) =>
+                        .Some(.{ source: value.source, value: .Inline(move value.data), start: marks.shows.len() }),
+                    _ => .None,
+                }
+                if actual is .Some(scope) {
+                    let at = scope.source.start
+                    if !std.bytes.eq(tag.data, b"Span") { fail .ActualText(at, .WrongTag) }
+                    if marks.actual { fail .ActualText(at, .Nested) }
+                    if marks.scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
+                    marks.actual = true
+                    marks.stack.push(.{ start: order, reverse: marks.reverse, actual: true })
+                    marks.scopes.push(move scope)
+                    continue
+                }
                 marks.stack.push(.{ start: order, reverse: marks.reverse, actual: false })
                 if std.bytes.eq(tag.data, b"ReversedChars") {
                     marks.include_clip.push(false)
@@ -234,9 +253,17 @@ priv fn substitute(run: visceral.runs.Runs, maps: Maps, marks: Membership, cap: 
         }
         if j == scopes.len() { break }
         let scope = scopes[j]
-        let source = scope.value.source
+        let source = scope.source
         let start = text.scalars.len()
-        try { actual_text(scope.value.data, mut text.scalars, cap)? }
+        let property: Option<u64> = .None
+        let bytes: [u8] = match scope.value {
+            .Inline(data) => data,
+            .Named(index) => {
+                property = .Some(index)
+                marks.properties.values[index]
+            },
+        }
+        try { actual_text(bytes, mut text.scalars, cap)? }
         catch { e => fail .ActualText(source.start, e) }
         let end = text.scalars.len()
         let covered = i
@@ -249,7 +276,7 @@ priv fn substitute(run: visceral.runs.Runs, maps: Maps, marks: Membership, cap: 
             text.records.push(.{ piece, outcome, scalars: .{ start: end, end } })
             i = i + 1
         }
-        replacements.push(.{ source: .{ start: source.start, end: source.end },
+        replacements.push(.{ property, source: .{ start: source.start, end: source.end },
                              records: .{ start: covered, end: i }, scalars: .{ start, end } })
     }
     text

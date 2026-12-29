@@ -138,22 +138,24 @@ function inspectedText(words, length) {
     if (value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) throw Error("Invalid Unicode scalar.");
   }
   const labels = ["", "ToUnicode", "WinAnsi", "Missing map", "Outside codespace", "Unmapped", "Adjustment", "Empty string",
-    "ActualText", "Covered by ActualText", "Identity-H · ToUnicode", "Type 1 Differences", "StandardEncoding", "MacRoman", "ToUnicode · repaired codespace", "Type 1 program"];
+    "ActualText", "Covered by ActualText", "Identity-H · ToUnicode", "Type 1 Differences", "StandardEncoding", "MacRoman", "ToUnicode · repaired codespace", "Type 1 program",
+    "ActualText · property name"];
   const ordinary = [], marked = [];
   let missed = 0, replacements = 0, cursor = 0, groups = 0, last;
   for (let i = 0, at = 3 + count; i < records; i++, at += 4) {
     const [start, end, next, outcome] = words.subarray(at, at + 4);
     const label = labels[outcome];
-    const emits = outcome === 1 || outcome === 2 || outcome === 8 || (outcome >= 10 && outcome <= 15);
+    const replacement = outcome === 8 || outcome === 16;
+    const emits = outcome === 1 || outcome === 2 || replacement || (outcome >= 10 && outcome <= 15);
     if (!label || start >= end || end > length || next < cursor || next > count || (!emits && next !== cursor))
       throw Error("Invalid page text range.");
     if (outcome >= 3 && outcome <= 5) missed++;
-    if (outcome === 8) replacements++;
+    if (replacement) replacements++;
     if (last && last.start === start && last.end === end && last.label === label) last.to = next;
     else {
       last = { start, end, label, from: cursor, to: next, order: groups };
       groups++;
-      const bucket = outcome === 8 || outcome === 9 ? marked : ordinary;
+      const bucket = replacement || outcome === 9 ? marked : ordinary;
       if (bucket.length < 128) bucket.push(last);
     }
     cursor = next;

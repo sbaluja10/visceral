@@ -65,6 +65,7 @@ REQUIRED_CASES = {
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
+    "named-properties": ("14.6.2", b"/OC /L BDC BT /F 9 Tf (A) Tj /Span /P#31 BDC (B) Tj EMC ET EMC"),
     "tagged-page-text": ("14.9.4", (
         b"BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET"
     )),
@@ -514,6 +515,16 @@ class ReferenceTests(unittest.TestCase):
                     else:
                         pieces.append(item)
         self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
+
+    def test_named_properties(self):
+        # §14.6.2 resolves the decoded operand in the effective property map.
+        props = read_object(BytesIO(b"<</L<</Type/OCG/Name(Layer)>>/P1<</Actual#54ext<FEFF00660069>>>>>"), None)
+        ops = instructions(REQUIRED_CASES["named-properties"][1])
+        layer, span = [props[args[1]] for op, args in ops if op == "BDC"]
+        self.assertNotIn("/ActualText", layer)
+        self.assertEqual(span["/ActualText"].original_bytes.hex(), "feff00660069")
+        self.assertEqual([args[0]["bytes"] for op, args in ops if op == "Tj"], ["41", "42"])
+        self.assertEqual("A" + span["/ActualText"], "Afi")
 
     def test_type3_marked(self):
         # The two page programs differ only in F's resolved subtype. Both

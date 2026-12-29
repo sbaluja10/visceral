@@ -145,6 +145,9 @@ priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool
 
 priv fn read_tagged(kind: MarkedCase, shows: u64, cap: u64) -> Option<PageAnswer> {
     let tag = match kind {
+        .Layer => "/Span /L BDC ",
+        .Named => "/Span /P BDC ",
+        .Unbound => "/Span /U BDC ",
         .Plain => "/Span BMC ",
         .Empty => "/Span<</ActualText()>>BDC ",
         _ => "/Span<</ActualText<FEFF00660069>>>BDC ",
@@ -158,7 +161,13 @@ priv fn read_tagged(kind: MarkedCase, shows: u64, cap: u64) -> Option<PageAnswer
     let encoding = if kind == .Vertical { "Identity-V" } else { "Identity-H" }
     let fonts = "/F<</Type/Font/Subtype/Type0/Encoding/$encoding/ToUnicode 6 0 R>>"
     let map = "begincmap 1 begincodespacerange <0000><00ff> endcodespacerange 1 beginbfchar <0021><0041> endbfchar endcmap"
-    let .Ok(reader) = try visceral.reader.open(visceral.page_text_cases.build(fonts, source, map), .{}) else { return .None }
+    let file = if kind is .Layer | .Named | .Unbound {
+        let resources = "<</Font<<$fonts>>/Properties<</L<</MCID 1>>/P<</ActualText(fi)>>>>>>"
+        let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, map, "", resources)
+        move pdf.bytes
+    } else { visceral.page_text_cases.build(fonts, source, map) }
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
+    let ordinary = kind == .Plain || kind == .Layer
     let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0, .{ scalars: cap }) else { return .None }
     if !std.bytes.eq(page.decoded.bytes, source) { return .None }
     if page.extraction is .Err(e) {
@@ -166,7 +175,9 @@ priv fn read_tagged(kind: MarkedCase, shows: u64, cap: u64) -> Option<PageAnswer
             .Composite(1) if kind == .Vertical => .Some(.Rejected),
             .Marked(err) if kind == .Stale && err.at == first + 7 && err.reason == .Operator(.MissingFont) => .Some(.Rejected),
             .Runs(err) if kind == .Truncated && err.at == 2 && err.reason == .OddCodeLength => .Some(.Rejected),
-            .Extraction(err) if kind == .Plain && err.at == cap && err.reason == .ScalarLimit => .Some(.Limit),
+            .Extraction(err) if ordinary && err.at == cap && err.reason == .ScalarLimit => .Some(.Limit),
+            .ActualText(at, .NamedProperties) if kind == .Unbound && at == prefix.len() + 6 => .Some(.Rejected),
+            .ActualText(at, .ScalarLimit) if kind == .Named && at == prefix.len() + 6 => .Some(.Limit),
             .ActualText(at, .ScalarLimit) if kind == .Ligature && at == prefix.len() + 18 => .Some(.Limit),
             _ => .None,
         }
@@ -181,11 +192,11 @@ priv fn read_tagged(kind: MarkedCase, shows: u64, cap: u64) -> Option<PageAnswer
         if record.piece.run != i || record.piece.font != 1 || record.piece.page != 0 ||
            record.piece.source != .{ start, end: start + 6 } || record.piece.item != .Code(.{ start: i * 2, end: i * 2 + 2 }) ||
            out.codes[i * 2] != 0 || out.codes[i * 2 + 1] != 33 { return .None }
-        if kind == .Plain {
+        if ordinary {
             if record.outcome != .Mapped || record.scalars != .{ start: i, end: i + 1 } { return .None }
         } else if record.outcome != .Covered || record.scalars != .{ start: text.len(), end: text.len() } { return .None }
     }
-    if kind == .Plain {
+    if ordinary {
         if out.replacements.len() != 0 { return .None }
         if text == [65u32] { return .Some(.Single(65)) }
         if text == [65u32, 65] { return .Some(.DoubleA) }
@@ -193,8 +204,14 @@ priv fn read_tagged(kind: MarkedCase, shows: u64, cap: u64) -> Option<PageAnswer
     }
     if out.replacements.len() != 1 { return .None }
     let r = out.replacements[0]
-    if r.records != .{ start: 0, end: shows } || r.scalars != .{ start: 0, end: text.len() } ||
-       r.source != .{ start: prefix.len() + 18, end: first - 6 } { return .None }
+    if r.records != .{ start: 0, end: shows } || r.scalars != .{ start: 0, end: text.len() } { return .None }
+    if kind == .Named {
+        if r.source != .{ start: prefix.len() + 6, end: first - 5 } { return .None }
+        if r.property != .Some(0) || out.property_sources.len() != 1 { return .None }
+        let origin = out.property_sources[0]
+        if origin.owner != .{ object: 2, generation: 0 } || origin.packed.is_some() ||
+           !std.bytes.eq(reader.bytes()[origin.spelling.start..origin.spelling.end], b"(fi)") { return .None }
+    } else if r.property.is_some() || r.source != .{ start: prefix.len() + 18, end: first - 6 } { return .None }
     if text.is_empty() { return .Some(.Suppressed) }
     if text == [102u32, 105] { return .Some(.Pair) }
     .None
@@ -370,6 +387,7 @@ priv fn read_mask(width: u64, size: u64, tagged: bool) -> Option<PageAnswer> {
 pub struct PageTextReader {
     pub output: Option<PageAnswer> = .None,
     pub truncate: bool = false,
+    pub lose_named: bool = false,
     pub discard: bool = false,
     pub ignore_order: bool = false,
     pub skip_program: bool = false,
@@ -424,6 +442,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Tagged(kind, shows, cap) {
             sut.output = read_tagged(kind, shows, cap)
+            if sut.lose_named && kind == .Named && sut.output == .Some(.Pair) { sut.output = .None }
             if sut.discard && sut.output == .Some(.Pair) { sut.output = .Some(.Suppressed) }
             return
         }
@@ -467,7 +486,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 713
+            assert states == 1 && edges == 731
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -487,6 +506,15 @@ test "refinement page text" {
         if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("discard-replacement")
             assert steps == [ReadText.Tagged(.Ligature, 1, 2)] && stutters.len() == 0
+        } else { assert false }
+        let named = PageTextReader { lose_named: true }
+        let dropped = spec.try_refine_out(graph.space, mut named, .{ name: "lose-named" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("lose-named", dropped)
+        verify.breaks("lose-named", dropped, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if dropped is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("lose-named")
+            assert steps == [ReadText.Tagged(.Named, 1, 2)] && stutters.len() == 0
         } else { assert false }
         let ignore = PageTextReader { ignore_order: true }
         let unordered = spec.try_refine_out(graph.space, mut ignore, .{ name: "ignore-reversed" },
