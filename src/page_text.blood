@@ -124,6 +124,33 @@ priv fn field(tree: visceral.resolver.Loaded, root: u64, key: [u8], at: u64) -> 
     name(tree, i, at)?
 }
 
+// §§7.3.10, 9.6.4, 9.8.1. Keep a direct name in its parent. For a
+// reference, retain the terminal object's pool until comparison is done.
+priv struct FontName { span: visceral.objects.Span, pool: Option<Vec<u8>> = .None }
+
+priv fn name_bytes(value: FontName, tree: visceral.resolver.Loaded) -> [u8] {
+    let span = value.span
+    if value.pool is .Some(bytes) { return bytes[span.start..span.end] }
+    tree.bytes[span.start..span.end]
+}
+
+priv fn name_span(tree: visceral.resolver.Loaded, i: u64, at: u64) -> visceral.objects.Span fails { Error } {
+    let .Bytes(.Name, span) = tree.nodes[i].value else { fail .Metadata(at) }
+    if span.start == span.end { fail .Metadata(at) }
+    span
+}
+
+priv fn font_name(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                  key: [u8], limits: visceral.resolver.LoadLimits, at: u64) -> FontName fails { Error } {
+    let .Some(i) = entry(tree, root, key) else { fail .Metadata(at) }
+    if tree.nodes[i].value is .Reference { object, generation } {
+        let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
+        let span = name_span(target, 0, at)?
+        return .{ span, pool: .Some(move target.bytes) }
+    }
+    .{ span: name_span(tree, i, at)? }
+}
+
 // §9.6.2.2. Only the twelve Latin standard Type 1 fonts provide
 // nonsymbolic evidence without a descriptor. Require exact decoded names.
 priv fn latin_standard(base: [u8]) -> bool {
@@ -138,15 +165,16 @@ priv fn latin_standard(base: [u8]) -> bool {
 @derive(Copy)
 priv struct Evidence { latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
 
-priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u64,
-                   allow_missing_type: bool = false) -> Evidence fails { Error } {
+priv fn descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                   limits: visceral.resolver.LoadLimits, base: [u8], at: u64, allow_missing_type: bool = false) -> Evidence fails { Error } {
     // Table 122 requires Type. Only the selected font's explicit encoding
     // path may opt in. A present type must still be the exact decoded name.
     let kind = entry(tree, root, "Type")
     if kind is .Some(i) {
         if name(tree, i, at)? != b"FontDescriptor" { fail .Metadata(at) }
     } else if !allow_missing_type { fail .Metadata(at) }
-    if field(tree, root, "FontName", at)? != base { fail .Metadata(at) }
+    let declared = font_name(reader, tree, root, "FontName", limits, at)?
+    if name_bytes(declared, tree) != base { fail .Metadata(at) }
     let .Some(i) = entry(tree, root, "Flags") else { fail .Metadata(at) }
     let .Number(.Integer(flags)) = tree.nodes[i].value else { fail .Metadata(at) }
     if flags < 0 || flags > 4294967295 { fail .Metadata(at) }
@@ -164,17 +192,17 @@ priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u6
 priv fn font_evidence(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
                       limits: visceral.resolver.LoadLimits, subtype: [u8], at: u64,
                       allow_missing_type: bool) -> Evidence fails { Error } {
-    let base = field(tree, root, "BaseFont", at)?
-    if base.is_empty() { fail .Metadata(at) }
+    let identity = font_name(reader, tree, root, "BaseFont", limits, at)?
+    let base = name_bytes(identity, tree)
     let latin = subtype == b"Type1" && latin_standard(base)
     let standard = Evidence { latin, implicit_standard: latin }
     let .Some(i) = entry(tree, root, "FontDescriptor") else { return standard }
     if tree.nodes[i].value is .Reference { object, generation } {
         let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
         if target.nodes[0].value == .Null { return standard }
-        return descriptor(target, 0, base, at, allow_missing_type)?
+        return descriptor(reader, target, 0, limits, base, at, allow_missing_type)?
     }
-    descriptor(tree, i, base, at, allow_missing_type)?
+    descriptor(reader, tree, i, limits, base, at, allow_missing_type)?
 }
 
 priv fn bind(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, i: u64, limits: visceral.resolver.LoadLimits,

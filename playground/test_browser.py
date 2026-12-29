@@ -1937,6 +1937,26 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
         expect(links).to_have_count(0)
 
+    def test_indirect_font_names_link_to_the_original_code(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <80> Tj "
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont 6 0 R/Encoding/WinAnsiEncoding"
+                     b"/FontDescriptor<</Type/FontDescriptor/FontName/Helvetica/Flags 32>>>>>>>>")
+        for name in (b"/Helvet#69ca", b"/ABCDEF+Helvetica"):
+            self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first,
+                                                sixth=name, resources=resources))
+            links = self.get("#pageTextLinks button")
+            if name == b"/Helvet#69ca":
+                expect(self.get("#pageTextValue")).to_have_text("€")
+                self.page.click("#pageTextSummary")
+                expect(links).to_have_text("WinAnsi · Decoded [11, 15) → scalars [0, 1)")
+                links.first.click()
+                expect(self.get("#position")).to_have_text("Byte 11")
+            else:
+                expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
+                expect(self.get("#pageTextValue")).to_be_empty()
+                expect(links).to_have_count(0)
+
     def test_page_text_encoding_type_and_indirect_null(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <80> Tj\n"

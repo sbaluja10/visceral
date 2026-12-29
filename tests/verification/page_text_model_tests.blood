@@ -9,6 +9,9 @@ pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongTyp
 pub enum StandardCase { Latin, Subset, Explicit, IndirectNull, Descriptor }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum NameSource { Base, Descriptor, Shared, Mismatch, Empty, String, Null, Stale, Cycle }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum DescriptorCase { Typed, Omitted, WrongType, WrongName, NoFlags, ConflictingFlags }
 
 @derive(Copy, Eq, Hash, Show)
@@ -32,6 +35,7 @@ pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
     Standard(StandardCase, bool, bool, u8, u64),
+    FontNames(NameSource, bool),
     Descriptor(DescriptorCase, bool, bool, u8, u64),
     ApplyState(StateResource, bool, bool, bool),
     Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool),
@@ -52,6 +56,7 @@ pub struct PageTextModel {
     pub trust_state: bool = false,
     pub force_standard: bool = false,
     pub guess_numeric: bool = false,
+    pub strip_subset: bool = false,
     pub force_descriptor: bool = false,
     pub trust_comment: bool = false,
     pub plain_space: bool = false, pub accept_duplicate: bool = false, pub fill_gaps: bool = false,
@@ -92,6 +97,9 @@ priv fn page_actions(mut out: Vec<ReadText>) {
                 }
             }
         }
+    }
+    for source in [NameSource.Base, .Descriptor, .Shared, .Mismatch, .Empty, .String, .Null, .Stale, .Cycle] {
+        for tagged in [false, true] { out.push(.FontNames(source, tagged)) }
     }
     for kind in [DescriptorCase.Typed, .Omitted, .WrongType, .WrongName, .NoFlags, .ConflictingFlags] {
         for allow in [false, true] {
@@ -265,6 +273,15 @@ priv fn standard_answer(kind: StandardCase, allow: bool, code: u8, cap: u64) -> 
     .Single(if code == 39 { 39 } else { 0x20ac })
 }
 
+// §§7.3.10, 9.6.4, 9.8.1. Only equal, nonempty name objects supply
+// identity. A subset tag belongs to both names. WinAnsi 0200 maps to euro.
+priv fn identity_answer(source: NameSource) -> PageAnswer {
+    match source {
+        .Base | .Descriptor | .Shared => .Single(0x20ac),
+        .Mismatch | .Empty | .String | .Null | .Stale | .Cycle => .Rejected,
+    }
+}
+
 // Table 122 requires Type. The local exception concerns only its omission.
 // A symbolic encoding defines B at 65 and supplies no meaning at 67.
 priv fn descriptor_answer(kind: DescriptorCase, allow: bool, code: u8, cap: u64) -> PageAnswer {
@@ -319,6 +336,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         }
         if a is .Standard(kind, allow, _, code, cap) {
             return .Some(.Done(a, standard_answer(kind, allow || m.force_standard, code, cap)))
+        }
+        if a is .FontNames(source, _) {
+            let effective = if m.strip_subset && source == .Mismatch { NameSource.Base } else { source }
+            return .Some(.Done(a, identity_answer(effective)))
         }
         if a is .Descriptor(kind, allow, _, code, cap) {
             return .Some(.Done(a, descriptor_answer(kind, allow || m.force_descriptor, code, cap)))
@@ -383,6 +404,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ => .Missing,
             }
             obligation(answer == expected, "standard-policy", mut broken)
+        }
+        if s is .Done(.FontNames(source, _), answer) {
+            let equal = source == .Base || source == .Descriptor || source == .Shared
+            obligation(answer == (if equal { PageAnswer.Single(8364) } else { .Rejected }), "font-identity", mut broken)
         }
         if s is .Done(.Descriptor(kind, allow, _, code, cap), answer) {
             let expected: PageAnswer = match (kind, allow, code, cap) {
@@ -667,6 +692,20 @@ test "model page text requires named replacement" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("skip-named")
             assert steps == [ReadText.Tagged(.Named, 1, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects stripping a subset prefix" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { strip_subset: true })
+        let bad = spec.try_explore(name: "strip-subset", deadlock: true, max_states: .Some(50000))
+        witness("strip-subset", bad.verdict)
+        verify.breaks("strip-subset", bad.verdict, op: .Some("font-identity"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("strip-subset")
+            assert steps == [ReadText.FontNames(.Mismatch, false)]
         } else { assert false }
     }
 }

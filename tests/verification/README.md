@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,150 | 2,298 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,168 | 2,334 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -83,7 +83,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 373 | 744 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **68,554** | **181,839** | |
+| **Model totals** | | **68,572** | **181,875** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -467,6 +467,14 @@ explicit encoding with both option settings, both APIs,
 byte 39 or 128 and a scalar budget of zero or one. Check the mapping choice,
 source and output or the first exhausted scalar.
 
+Eighteen font identity reads cross both page APIs with an indirect base
+name, descriptor name or shared name, a mismatched subset prefix, an empty
+name, a string, null, a stale generation or a cycle. A matching name with
+explicit WinAnsi and flags 32 maps byte `80` to U+20AC. The adapter checks
+the map, source and scalar spans or the specific selection error. Each
+transaction ends after one read without fairness. Longer aliases and
+embedded programs are [concrete tests](../specification/font_names_tests.blood).
+
 The local descriptor option adds 96 tagged reads. Cross typed, omitted,
 wrong type, mismatched name, missing flags and contradictory flags with the
 option off or on, a direct or indirect dictionary, bytes 65 and 67 decimal,
@@ -624,7 +632,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 1,149 edges and zero stutter.
+The snapshot and projection are Ready, with 1,167 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1206,6 +1214,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter loses the show after a mask | Width 9, two rows, four bytes, ordinary | `read-text` / `conform.output` |
 | Always use the standard font option | Bare Latin, strict, ordinary, byte 39, capacity 0 | `standard-policy` |
 | Ignore the standard font option | Bare Latin, enabled, ordinary, byte 39, capacity 0 | `read-text` / `conform.output` |
+| Strip a subset tag from only the base name | Mismatched names, ordinary extraction | `font-identity` |
+| Adapter rejects indirect names | Indirect base name, ordinary extraction | `read-text` / `conform.output` |
 | Enable descriptor compatibility unconditionally | Omitted type, strict, direct, byte 65 decimal, capacity 0 | `descriptor-policy` |
 | Adapter ignores descriptor compatibility | Omitted type, enabled, direct, byte 65 decimal, capacity 0 | `read-text` / `conform.output` |
 | Substitute ordinary space for visible space | Built-in, code 21 hex, capacity 1 | `program-slot` |

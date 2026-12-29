@@ -1,0 +1,11 @@
+namespace visceral.page_text_cases
+
+// Original, redistributable §7.3.10 example. Object 6 can be shared by
+// the font and its inline descriptor, or referenced by either one alone.
+pub fn font_names(base: str, declared: str, target: str) -> Vec<u8> {
+    let descriptor = "<</Type/FontDescriptor/FontName $declared/Flags 32>>"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont $base/Encoding/WinAnsiEncoding/FontDescriptor$descriptor>>"
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", b"BT /F 9 Tf <80> Tj ET", b"", "",
+        "<</Font<</F$font>>>>", .Some(target.clone()))
+    move pdf.bytes
+}

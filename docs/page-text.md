@@ -155,9 +155,9 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
    rules below. A dictionary's optional direct `Type` must be the name `Encoding`.
 3. [Type 3 Differences](#type-3-differences) use the resolved subtype alone.
-   Other encoding fallbacks require direct subtype and nonempty base font names.
-   A descriptor must have type `FontDescriptor`, a matching `FontName` and integer
-   `Flags` in the unsigned 32-bit range. These fields are direct. A Latin base
+   Other encoding fallbacks require a direct subtype and a nonempty `BaseFont`.
+   A descriptor must have direct type `FontDescriptor`, a matching `FontName`
+   and direct integer `Flags` in the unsigned 32-bit range. A Latin base
    requires Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
    only exact Latin standard Type 1 names qualify (§9.6.2.2). Symbol and
    ZapfDingbats never qualify. By default a standard font name alone supplies no encoding.
@@ -172,7 +172,7 @@ remain errors. Unavailable optional program data leaves the map missing.
 Set `visceral.page_text.Limits.allow_standard_type1` to `true` to use the
 built-in StandardEncoding for the twelve Latin faces of Courier, Helvetica and
 Times (§§9.6.2.2, 9.6.6.2 and Annex D.2). Both page readers require a direct
-`/Type1` subtype, an exact direct base name and an absent descriptor.
+`/Type1` subtype, an exact base name and an absent descriptor.
 Direct null and indirect references ending in null count as absent.
 A stale, missing or cyclic target cannot establish absence.
 A subset prefix, alias, Symbol or ZapfDingbats cannot qualify. ToUnicode,
@@ -181,6 +181,25 @@ an explicit encoding and embedded program evidence retain priority.
 The reader reports `Mapping.Standard`. Bytes 27, 60 and AE in hexadecimal
 map to U+2019, U+2018 and U+FB01. An undefined slot such as 80 remains
 `Unmapped` with its source range and fails whole-document coverage.
+
+## Indirect font names
+
+ISO 32000-1 §§7.3.5, 7.3.10, 9.6.2, 9.6.4 and 9.8.1 permit name objects
+to be indirect. For encoding fallback and embedded Type 1 programs, resolve
+`BaseFont` and the descriptor’s `FontName` independently under the existing
+font loader limits. Each lookup includes aliases and any object stream owner.
+Compare the complete decoded names, including the subset tag. A mismatched
+tag, missing name, null, empty name, stream or wrong object type fails
+explicit encoding selection with `Metadata`. Stale references and cycles
+retain the loader error. Failed optional program lookup leaves a missing map.
+A selected ToUnicode map bypasses these lookups.
+
+In the [original synthetic example](../fixtures/synthetic/font_names.blood)
+both entries point to object 6, `/Helvet#69ca`. With explicit WinAnsi and
+flags 32, `BT /F 9 Tf <80> Tj ET` ends at byte 21. The string at [11, 15)
+supplies byte `80` and maps to U+20AC at [0, 1). The
+[reference check](../tests/differential/reference.py) resolves the same
+escaped name using pypdf.
 
 ## Missing descriptor Type
 

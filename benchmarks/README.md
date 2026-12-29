@@ -99,6 +99,11 @@ It counts the full file once and checks the inherited font and both scalars.
 from an open page with nested `BX` and `EX` sections. It checks all three shows
 and the middle string range. Throughput counts the 62 decoded bytes once.
 The document operations workload does not run the page text stage.
+[`bench_indirect_font_names`](features/font_names.blood) opens a complete
+synthetic PDF and extracts tagged text with a shared indirect name in
+the font and its descriptor. It checks WinAnsi selection, the original
+code and string range and the euro scalar. Throughput counts the file
+once. The separate document operations stage stops before font selection.
 
 [`bench_inline_mask`](features/inline_image.blood) extracts tagged page text
 from an open reader. It checks both shows and the source range after two

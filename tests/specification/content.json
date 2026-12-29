@@ -26,6 +26,12 @@
     ]
   },
   {
+    "id": "indirect-font-names",
+    "clause": "7.3.10",
+    "stream": "BT /F 9 Tf <80> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "80"}]], ["ET", []]]
+  },
+  {
     "id": "omitted-descriptor-type",
     "clause": "9.8.1",
     "stream": "BT /F 9 Tf <4142> Tj ET",

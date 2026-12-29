@@ -262,6 +262,10 @@ codespace** links to the original string.
 **Use StandardEncoding for standard Latin Type 1 fonts** enables the
 [standard font option](../docs/page-text.md#standard-latin-type-1-fonts).
 Undefined positions still appear as unmapped codes.
+The inspector resolves [indirect font names](../docs/page-text.md#indirect-font-names)
+automatically. With WinAnsi and matching names, the link for `<80>` in
+`BT /F 9 Tf <80> Tj ET` selects decoded bytes [11, 15) for **€**.
+A mismatched subset name leaves the text and links empty.
 
 **Allow a missing font descriptor Type** enables the
 [descriptor exception](../docs/page-text.md#missing-descriptor-type)

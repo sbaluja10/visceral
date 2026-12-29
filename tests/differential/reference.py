@@ -63,6 +63,7 @@ REQUIRED_CASES = {
     "inline-mask": ("8.9.7", (
         b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
     )),
+    "indirect-font-names": ("7.3.10", b"BT /F 9 Tf <80> Tj ET"),
     "omitted-descriptor-type": ("9.8.1", b"BT /F 9 Tf <4142> Tj ET"),
     "wide-simple-codespace": ("9.10.3", (
         b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
@@ -531,6 +532,18 @@ class ReferenceTests(unittest.TestCase):
         for row in rows.decode("ascii").splitlines():
             name, codes = row.split(";")
             self.assertEqual(adobe_glyphs["/" + name], "".join(chr(int(c, 16)) for c in codes.split()), name)
+
+    def test_indirect_font_names(self):
+        pdf = pypdf.PdfWriter()
+        name = pdf._add_object(read_object(BytesIO(b"/Helvet#69ca"), pdf))
+        ref = f"{name.idnum} 0 R".encode()
+        source = (b"<</Type/Font/Subtype/Type1/BaseFont " + ref + b"/Encoding/WinAnsiEncoding"
+                  b"/FontDescriptor<</Type/FontDescriptor/FontName " + ref + b"/Flags 32>>>>")
+        font = read_object(BytesIO(source), pdf)
+        self.assertEqual(font["/BaseFont"], "/Helvetica")
+        self.assertEqual(font["/FontDescriptor"]["/FontName"], font["/BaseFont"])
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["indirect-font-names"][1])[2][1][0]["bytes"])
+        self.assertEqual("".join(_cmap._parse_encoding(font)[code] for code in codes), "€")
 
     def test_omitted_descriptor_type(self):
         source = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[65/B/fi]>>"

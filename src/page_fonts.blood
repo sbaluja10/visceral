@@ -320,7 +320,8 @@ priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver
         at: u64, mut fonts: visceral.fonts.Fonts) -> Program {
     let .Ok(subtype) = try field(tree, root, "Subtype", at) else { return .{} }
     if subtype != b"Type1" { return .{} }
-    let .Ok(base) = try field(tree, root, "BaseFont", at) else { return .{} }
+    let .Ok(identity) = try font_name(reader, tree, root, "BaseFont", fonts.limits.load, at) else { return .{} }
+    let base = name_bytes(identity, tree)
     let .Some(i) = entry(tree, root, "FontDescriptor") else { return .{ standard: latin_standard(base) } }
     if tree.nodes[i].value is .Reference { object, generation } {
         let .Ok(target) = try load(reader, .{ object: object.to_u64(), generation: generation.to_u64() },
@@ -333,7 +334,7 @@ priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver
 
 priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
         base: [u8], at: u64, mut fonts: visceral.fonts.Fonts) -> Option<Changes> {
-    if (try descriptor(tree, root, base, at)).is_err() || entry(tree, root, "FontFile2").is_some() { return .None }
+    if (try descriptor(reader, tree, root, fonts.limits.load, base, at)).is_err() || entry(tree, root, "FontFile2").is_some() { return .None }
     let .Some(f) = entry(tree, root, "Flags") else { return .None }
     let .Number(.Integer(flags)) = tree.nodes[f].value else { return .None }
     if (flags & 36) != 4 && (flags & 36) != 32 { return .None }
