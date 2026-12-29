@@ -228,7 +228,8 @@ test "shading paint requires exactly one name at page level" {
     extended_error("BT /S sh ET", .Operator(.{ start: 6, end: 8 }, .TextScope))
     extended_error("0 0 m /S sh", .Operator(.{ start: 9, end: 11 }, .PathScope))
     extended_error("/S sh BT(A)Tj", .Operator(.{ start: 11, end: 13 }, .MissingFont))
-    extended_error("/S sh BX", .Operator(.{ start: 6, end: 8 }, .Unsupported))
+    extended_error("/S sh BX", .Incomplete(8))
+    extended_error("/S sh ZZ", .Operator(.{ start: 6, end: 8 }, .Unsupported))
     extended_error("/S shx", .Operator(.{ start: 3, end: 6 }, .Unsupported))
     let scratch = [0u8]
     assert decoded_with_profile("1 0 0 rg 0 1 0 0 K /S sh 0 0 1 sc 0 0 0 1 SC", .Extended, mut scratch).is_ok()
