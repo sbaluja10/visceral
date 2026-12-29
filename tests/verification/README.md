@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,020 | 2,038 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,100 | 2,198 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -83,7 +83,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 353 | 704 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **68,404** | **181,539** | |
+| **Model totals** | | **68,484** | **181,699** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -493,12 +493,17 @@ The implementation check catches skipping the program. All three witnesses
 use 21 with capacity one. Header syntax and stream lengths have separate
 parser tests outside this finite relation.
 
-For Type1C, 64 one-step reads cover a code range, a list with implicit
-Differences, a symbolic WinAnsi base with Differences and a duplicate code.
+For Type1C, 96 one-step reads cover a code range, a list with implicit
+Differences, a symbolic WinAnsi base with Differences, a duplicate code
+and explicit symbolic WinAnsi without Differences in strict and opt-in modes.
 Each crosses codes 65–68, capacities zero and one and both page APIs. The
 same terminal policy applies without fairness. The model catches emitting
 GID 1 at code 65 and the adapter catches dropping the custom epsilon at 66,
-both in the range case, untagged with capacity one. Refinement checks
+both in the range case, untagged with capacity one. Strict explicit WinAnsi
+rejects selection. The local option confirms only code 67. Its model fault
+accepts code 65 and its adapter fault loses code 67, both untagged with
+capacity one. The adapter checks mask membership against the record.
+Refinement checks
 the projected record, source, code and scalar outcome. Arbitrary DICT and
 INDEX layouts, offsets and termination inside a call remain outside the model.
 
@@ -545,16 +550,20 @@ reversal and leaves a replacement spanning the surrounding shows intact.
 The adapter checks record counts and run IDs to detect a spurious text run.
 These are one-step calls with the same terminal policy.
 
-For Type 1 Differences, 96 further one-step reads cross both page entry
-points, capacities 0 and 1, and four codes (decimal 65, 66, 2 and 39)
-with six environments. The relation assigns afii10017.alt (U+0410), an unknown
-glyph and uniFB01 (U+FB01) to the first three codes. Only 39 inherits a base. It selects U+2019 for the
+For Type 1 Differences, 144 further one-step reads cross both page entry
+points, capacities 0 and 1 and six codes with six environments. The relation
+assigns afii10017.alt (U+0410), an unknown glyph and uniFB01 (U+FB01)
+to decimal 65, 66 and 2. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
-font program. A ToUnicode map replaces the relation with 65 → X and three
-gaps. Overlap and overflow reject selection. Concrete tests cover additional
-names, MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
+font program. CMEX uniontext.alt and parenrightbigg at 89 and 90 emit
+U+22C3 and U+0029. A ToUnicode map replaces the relation with 65 → X
+and five gaps. Overlap and overflow reject selection. The model catches
+binary union at 89. Refinement catches dropping the delimiter at 90.
+Both witnesses use the implicit base, ordinary extraction and capacity one.
+No fairness is required. Concrete tests cover the other CMEX names,
+MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
 
-For Type 3 Differences, 32 more reads cross the same four codes, both APIs
+For Type 3 Differences, 32 more reads cross codes 65, 66, 2 and 39, both APIs
 and both capacities, with or without a ToUnicode map. Without the map,
 65 selects B, 66 names an unknown `a66`, 2 selects zero and 39 has no
 mapping even with WinAnsi as the declared base. With the map, only 65
@@ -604,7 +613,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 1,019 edges and zero stutter.
+The snapshot and projection are Ready, with 1,099 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.

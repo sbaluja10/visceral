@@ -110,6 +110,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
   },
   {
+    "id": "type1-cmex",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf (WXYZ) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "5758595a"}]], ["ET", []]]
+  },
+  {
     "id": "type1-tex-glyphs",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCDE) Tj ET",
@@ -120,6 +126,12 @@
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCDEF) Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243444546"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-winansi",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf (ABCD) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
     "id": "type1c-zero",

@@ -353,6 +353,11 @@
             Allow a missing font descriptor Type
             <small>Requires a matching font name, valid flags and an explicit encoding. Applies to this file.</small>
           </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowConfirmedWinAnsi" autocomplete="off" disabled>
+            Allow Type1C-confirmed WinAnsi
+            <small>For symbolic Type 1 fonts, use only codes where the embedded program agrees with explicit WinAnsi. Applies to this file.</small>
+          </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>
             <button class="quiet" id="inspectPage" disabled>Inspect page 1</button>

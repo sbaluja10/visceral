@@ -1747,6 +1747,24 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+        resources = resources.replace(b"/FontDescriptor<<", b"/Encoding/WinAnsiEncoding/FontDescriptor<<")
+        pdf = split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources)
+        self.open_for_inspection(pdf)
+        option = self.get("#allowConfirmedWinAnsi")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("Unsupported or unverified font encoding")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("C")
+        expect(self.get("#pageTextStatus")).to_contain_text("2 unmapped codes omitted")
+        self.page.click("#pageTextSummary")
+        expect(link.nth(0)).to_contain_text("Missing map")
+        expect(link.nth(1)).to_have_text("Type1C-confirmed WinAnsi · Decoded [11, 16) → scalars [0, 1)")
+        link.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        self.open_for_inspection(pdf)
+        expect(option).not_to_be_checked()
+
     def test_type1_embedded_program_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (AB) Tj\n"
@@ -1772,6 +1790,19 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_have_text("␣𐐌")
         self.page.click("#pageTextSummary")
         expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
+
+    def test_type1_cmex_differences_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (WXYZ) Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[87/parenleftbigg/summationdisplay/uniontext.alt/parenrightbigg]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("(∑⋃)")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 4)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
 
     def test_type1_macroman_currency_hole_and_sources(self):
         self.page.click('[data-view="explore"]')

@@ -55,3 +55,28 @@ test "Type 3 generated explicit and numeric slots" (seed: u64, mut t: std.Tape) 
     if numeric { assert out.text.records[0].outcome == .Unmapped && out.text.scalars.is_empty() }
     else { assert out.text.records[0].outcome == .Mapped && out.text.scalars == [66u32] }
 }
+
+test "Type 1 generated CMEX overrides shadow the base even on a miss" (seed: u64, mut t: std.Tape) {
+    let slot = 65 + t.pick(26)
+    let choice = t.pick(6)
+    let name = match choice {
+        0 => "uniontext", 1 => "uniondisplay", 2 => "union#74ext",
+        3 => "unionText", 4 => "uniontextX", _ => "uniontext_union",
+    }
+    let suffix = match t.pick(3) { 0 => "", 1 => ".alt", _ => "#2Ealt.2" }
+    let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[$slot/$name$suffix]>>"
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
+    bytes.push(slot.to_u8())
+    bytes.push_bytes(b")Tj ET")
+    let file = visceral.page_text_cases.metadata(fields, "null", bytes)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    let .Differences(.WinAnsi, mask) = out.fonts[0].mapping else { assert false; return }
+    assert mask.contains(slot.to_u8()) && out.codes == [slot.to_u8()]
+    if choice < 3 {
+        assert out.text.scalars == [0x22c3u32] && out.text.records[0].outcome == .Mapped
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}

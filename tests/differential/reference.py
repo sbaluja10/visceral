@@ -89,8 +89,10 @@ REQUIRED_CASES = {
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
+    "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
+    "type1c-winansi": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
     "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
@@ -420,6 +422,13 @@ class ReferenceTests(unittest.TestCase):
         names = [fonts[0].Encoding[code] for code in b"ABC"]
         self.assertEqual("".join(adobe_glyphs["/" + name] for name in names), "ZεC")
 
+        # The symbolic Type1C example confirms only the WinAnsi C slot.
+        from pypdf._codecs import charset_encoding
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1c-winansi"][1])[2][1][0]["bytes"])
+        win = charset_encoding["/WinAnsiEncoding"]
+        self.assertEqual([fonts[0].Encoding[c] for c in codes], ["Z", "epsilon", "C", ".notdef"])
+        self.assertEqual([c for c in codes if adobe_glyphs.get("/" + fonts[0].Encoding[c]) == win[c]], [67])
+
         # TN 5176 §12 permits code zero. FontTools 4.69.1 skips it
         # in format 0, even though the GID and charset agree on minus.
         zero = data[:43] + bytes.fromhex("00020042 0000a6") + data[50:]
@@ -438,6 +447,19 @@ class ReferenceTests(unittest.TestCase):
         mapping, codes = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual(codes, [65, 66])
         self.assertEqual("".join(mapping[chr(code)] for code in b"AB"), "Zε")
+
+    def test_type1_cmex(self):
+        # Original assignments, independent of the positions in CMEX10.
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-cmex"][1])[2][1][0]["bytes"])
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 87 /parenleftbigg put\ndup 88 /summationdisplay put\n"
+                 b"dup 89 /uniontext put\ndup 90 /parenrightbigg put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual(slots, list(codes))
+        self.assertEqual("".join(mapping[chr(c)] for c in slots), "(∑⋃)")
 
     def test_type1_tex_glyphs(self):
         # pypdf agrees on visible space and prime. For the two combining

@@ -252,7 +252,9 @@ For a Type 1 font, the [CFF reader](../src/cff.blood) accepts an indirect
 `FontFile3` stream with direct subtype `Type1C` (§9.9, Table 126). It shares the
 font byte budgets above. The PDF font name must agree with the CFF name,
 allowing a six-capital-letter subset tag followed by `+` on the PDF side
-(§9.6.4). No prefix is removed from a glyph name.
+(§9.6.4). No prefix is removed from a glyph name. Section 9.9 excludes
+`Length1`, `Length2` and `Length3` from CFF streams. The reader tolerates
+these redundant keys and uses the stream length and CFF table boundaries.
 
 [Adobe Technical Note 5176](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf)
 §§4–14 and appendices A–C define the following relations.
@@ -266,7 +268,9 @@ allowing a six-capital-letter subset tag followed by `+` on the PDF side
   zero. Only the resulting name can supply a scalar. GID zero is unencoded.
 - Local bounds are one font, CFF 1.0, at most 4,096 entries per String,
   Global Subr and CharStrings INDEX, 48 DICT operands and 127 bytes per
-  referenced glyph name. INDEX offsets must start at one, remain monotone
+  referenced glyph name. Custom glyph names must consist of ASCII letters,
+  digits, period, underscore, hyphen or plus. Any other character in a
+  referenced name prevents binding the program. INDEX offsets must start at one, remain monotone
   and stay in the stream. The referenced tables must be disjoint. The reader
   checks CharStrings boundaries and never executes outlines or subroutines.
   Expert encodings and charsets, CID and synthetic fonts, duplicate slots,
@@ -281,6 +285,18 @@ duplicate-space and hyphen rules. A conflict or missing slot stays
 explicit base or ToUnicode needs no program lookup. The `Type1C` and
 `ConfirmedWinAnsi` base masks mark inherited slots separately from the
 Differences mask. Overrides always win, including unknown names.
+
+Without Differences, a symbolic descriptor and explicit WinAnsi normally
+produce an encoding error. Set `visceral.page_text.Limits.allow_confirmed_winansi`
+to `true` to apply the same per-code check to a Type 1 font with a named
+WinAnsi encoding or a direct WinAnsi base in an encoding dictionary. This
+requires a typed descriptor with the Symbolic flag set, Nonsymbolic clear,
+no reserved bits and a valid embedded Type1C encoding. An invalid program
+or exhausted program budget still fails selection. The
+`Mapping.ConfirmedWinAnsi` mask records exactly the corroborated slots.
+Conflicting, unknown and absent slots retain their original bytes and a
+`MissingMap` record. ToUnicode owns even its misses. The option does not
+change how Differences are resolved.
 
 ## Type 1 MacRoman
 
@@ -375,6 +391,16 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   `circlecopyrt` and `negationslash` select combining U+20DD and U+0338
   [as in pdfTeX](specification.md#tex-and-unicode-glyph-names).
   Neither a font family nor a code position implies an assignment.
+- The [CMEX lookup](../src/latin_glyphs.blood) adds 94 exact whole-glyph
+  names from the American Mathematical Society's
+  [Computer Modern extension metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmex10.afm)
+  version 003.002 (SHA-256 `daa0daa9f898a2ad99e6fa1cfd9122e02c1439ccbc1c675f9ec996a3f5b16bf4`).
+  The 60 sized delimiters and radicals, 28 operators and six wide accents
+  agree with the [pypdf 6.21.4 glyph dictionary](https://github.com/py-pdf/pypdf/blob/6.21.4/pypdf/_codecs/adobe_glyphs.py).
+  Size and style have no general stripping rule. For example, `uniontext`
+  and `uniondisplay` select U+22C3 while `union` keeps U+222A.
+  The wide hat and tilde select U+02C6 and U+007E. Pieces such as
+  `parenlefttp`, `braceex` and `radicalbt` remain unmapped.
 - Adobe step 3 also specifies Unicode production names. Accept exactly
   four uppercase hexadecimal digits after `uni`, or four to six after `u`.
   For example, `uni2423` and `u1040C.alt` give U+2423 and U+1040C.

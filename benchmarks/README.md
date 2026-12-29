@@ -178,6 +178,11 @@ checks all three codes, scalars and the decoded string span. Throughput
 counts the encoded file once. The document operations stage stops before
 font mapping.
 
+[`bench_type1c_confirmed_winansi`](features/confirmed_winansi.blood) opens and
+extracts a symbolic Type 1 page with explicit WinAnsi. It checks one confirmed
+code, two conflicts, one hole and the original source span. Throughput counts
+the encoded PDF once. The document operations stage stops before font mapping.
+
 [`bench_type1_program`](features/type1_program.blood) opens a synthetic PDF and
 extracts a tagged page through a clear-text font program. It checks the
 original codes, Z and epsilon scalars and the decoded source span. Each
@@ -197,6 +202,11 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 [`bench_type1_math_glyphs`](features/math_glyphs.blood) opens an in-memory
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
+
+[`bench_type1_cmex`](features/cmex.blood) opens an in-memory PDF and
+checks the four [CMEX slots](../docs/specification.md#cmex-math-names),
+tagged text `(∑⋃)` and the decoded string span. Throughput counts the
+encoded file once.
 
 [`bench_type1_tex_glyphs`](features/tex_glyphs.blood) opens an in-memory PDF
 and extracts tagged text through a Type 1 program with FontInfo metadata.
