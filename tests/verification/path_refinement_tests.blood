@@ -11,7 +11,7 @@ priv struct PathReader {
     output: Option<visceral.instructions.Instruction> = .None,
     invalid_span: bool = false,
     swap: bool = false,
-    omit_discard: bool = false,
+    omit: Option<PathEvent> = .None,
     discard_stroke: bool = false,
 }
 
@@ -22,12 +22,22 @@ priv fn path_count(args: visceral.instructions.Operands) -> u8 {
     }
 }
 
+priv fn path_ink(space: visceral.instructions.ColourSpace) -> PathInk {
+    match space {
+        .DeviceGray => .Gray, .DeviceRGB => .Rgb, .DeviceCMYK => .Cmyk, _ => .Other,
+    }
+}
+
 priv fn project_path(c: PathSnapshot) -> PathState {
     let mode: PathMode = match c.state.path {
         .Empty => if c.state.in_text { .Text } else { .Page },
         .Building => .Construct, .Nonzero => .Wind, .EvenOdd => .Even,
+        .AwaitNonzero => .NeedWind, .AwaitEvenOdd => .NeedEven,
+        .BuildingNonzero => .DrawWind, .BuildingEvenOdd => .DrawEven,
     }
-    PathState { mode, count: path_count(c.state.operands), status: c.status }
+    PathState { recover: c.state.allow_path_recovery,
+                fill: path_ink(c.state.spaces.fill), stroke: path_ink(c.state.spaces.stroke),
+                mode, count: path_count(c.state.operands), status: c.status }
 }
 
 // Disjoint spans inside each instruction, including a seventh number.
@@ -45,6 +55,9 @@ priv fn path_word(a: PathEvent) -> Option<(visceral.instructions.Operator, u64, 
         .ClosedEvenBoth => .Some((.CloseFillStrokeEvenOdd, 54, 56)),
         .BeginText => .Some((.BT, 57, 59)), .EndText => .Some((.ET, 60, 62)),
         .Width => .Some((.Width, 63, 64)),
+        .Gray => .Some((.FillGray, 65, 66)), .StrokeGray => .Some((.StrokeGray, 67, 68)),
+        .Rgb => .Some((.FillRGB, 69, 71)), .StrokeRgb => .Some((.StrokeRGB, 72, 74)),
+        .Cmyk => .Some((.FillCMYK, 75, 76)), .StrokeCmyk => .Some((.StrokeCMYK, 77, 78)),
         _ => .None,
     }
 }
@@ -55,8 +68,9 @@ impl verify.Sut<PathSnapshot, PathEvent> for PathReader {
     fn apply(mut sut: Self, a: PathEvent) fails { verify.Refused } {
         sut.output = .None
         sut.invalid_span = false
-        let source = b"0 1 2 3 4 5 6 m l c v y h re W W* n S s f F f* B B* b b* BT ET w"
+        let source = b"0 1 0 1 4 5 6 m l c v y h re W W* n S s f F f* B B* b b* BT ET w g G rg RG k K"
         let token: visceral.instructions.Token = match a {
+            .Enable => { sut.cursor.state.allow_path_recovery = true; return },
             .Idle => return,
             .End => {
                 sut.cursor.status = if visceral.instructions.complete(sut.cursor.state) { .Done } else { .Failed }
@@ -71,6 +85,7 @@ impl verify.Sut<PathSnapshot, PathEvent> for PathReader {
                 .{ kind: .Word, start, end }
             },
         }
+        let path = sut.cursor.state.path
         match try visceral.instructions.step(mut sut.cursor.state, source, token) {
             .Ok(out) => sut.output = out,
             .Err(e) => { sut.invalid_span = e == .InvalidSpan; sut.cursor.status = .Failed },
@@ -78,8 +93,10 @@ impl verify.Sut<PathSnapshot, PathEvent> for PathReader {
         if sut.discard_stroke && a == .Stroke && sut.output is .Some(i) {
             sut.output = .Some(.{ operator: .EndPath, ..i })
         }
-        if sut.omit_discard && a == .Discard { sut.output = .None }
-        if sut.swap && sut.output is .Some(i) && i.operands is .Four(x, y, w, h) {
+        if sut.omit == .Some(a) && ((a == .Rgb && path == .Building) || (a != .Rgb && path == .Empty)) {
+            sut.output = .None
+        }
+        if sut.swap && a == .Rect && sut.output is .Some(i) && i.operands is .Four(x, y, w, h) {
             sut.output = .Some(.{ operands: .Four(x, y, h, w), ..i })
         }
     }
@@ -111,11 +128,21 @@ priv fn path_match(s: PathState, a: PathEvent, sut: PathReader) -> bool {
     let t = path_rule(Paths {}, s, a)
     let actual = sut.cursor.state
     if sut.invalid_span || actual.profile != .Extended || actual.operands != path_args(t.count) ||
-       actual.font || actual.clipping || actual.depth != 0 || actual.saved != 0 ||
+       actual.font || actual.clipping || actual.depth != 0 || actual.compatibility != 0 || actual.saved != 0 ||
+       actual.saved_spaces != [visceral.instructions.ColourSpaces {}; 32] ||
        actual.in_text != (t.mode == .Text) { return false }
     if t.status != .Reading { return sut.output is .None }
     let .Some((op, start, end)) = path_word(a) else { return sut.output is .None }
     sut.output == .Some(.{ operator: op, word: graphic_token(.Word, start, end), operands: path_args(s.count) })
+}
+
+priv fn path_output_fault(name: str, proof: verify.Proof<PathEvent>, trace: Vec<PathEvent>)
+        needs { std.sys.Stdio, std.test.Asserts } {
+    witness(name, proof)
+    verify.breaks(name, proof, op: .Some("path-step"), kind: .Some(.ConformOutput)).assert_caught()
+    if proof is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+        assert id.suite_name() == .Some(name.clone()) && steps == trace && stutters.len() == 0
+    } else { assert false }
 }
 
 @tag("verification")
@@ -132,35 +159,25 @@ test "refinement paths" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 71 && edges == 876
+            assert states == 1782 && edges == 27361
             std.sys.Stdio.eprintln("REFINEMENT paths states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let discard = PathReader { discard_stroke: true }
         let wrong = sp.try_refine_out(walk.space, mut discard, .{ name: "discard-stroke" }, project_path, path_match)
-        witness("discard-stroke", wrong)
-        verify.breaks("discard-stroke", wrong, op: .Some("path-step"), kind: .Some(.ConformOutput)).assert_caught()
-        if wrong is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
-            assert id.suite_name() == .Some("discard-stroke")
-            let trace: Vec<PathEvent> = [.Stroke]
-            assert steps == trace && stutters.len() == 0
-        } else { assert false }
-        let silent = PathReader { omit_discard: true }
-        let lost = sp.try_refine_out(walk.space, mut silent, .{ name: "omit-discard" }, project_path, path_match)
-        witness("omit-discard", lost)
-        verify.breaks("omit-discard", lost, op: .Some("path-step"), kind: .Some(.ConformOutput)).assert_caught()
-        if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
-            assert id.suite_name() == .Some("omit-discard")
-            let trace: Vec<PathEvent> = [.Discard]
-            assert steps == trace && stutters.len() == 0
-        } else { assert false }
+        path_output_fault("discard-stroke", wrong, [.Stroke])
         let mutant = PathReader { swap: true }
         let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "swap-dimensions" }, project_path, path_match)
-        witness("swap-dimensions", bad)
-        verify.breaks("swap-dimensions", bad, op: .Some("path-step"), kind: .Some(.ConformOutput)).assert_caught()
-        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
-            assert id.suite_name() == .Some("swap-dimensions")
-            let trace: Vec<PathEvent> = [.Number, .Number, .Number, .Number, .Rect]
-            assert steps == trace && stutters.len() == 0
-        } else { assert false }
+        path_output_fault("swap-dimensions", bad, [.Number, .Number, .Number, .Number, .Rect])
+        let probes: Vec<(str, PathEvent, Vec<PathEvent>)> = [
+            ("omit-discard", .Discard, [.Discard]),
+            ("omit-empty-fill", .Both, [.Enable, .Both]),
+            ("omit-leading-clip", .Winding, [.Enable, .Winding]),
+            ("omit-path-colour", .Rgb, [.Enable, .Number, .Number, .Move, .Number, .Number, .Number, .Rgb]),
+        ]
+        for (name, event, trace) in probes {
+            let silent = PathReader { omit: .Some(event) }
+            let lost = sp.try_refine_out(walk.space, mut silent, .{ name: name.clone() }, project_path, path_match)
+            path_output_fault(name, lost, trace)
+        }
     }
 }

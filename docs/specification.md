@@ -24,9 +24,11 @@
 | 7.4.4.4 [PNG prediction](#png-prediction) | [Xref rows, selectors, geometry and budgets](../tests/specification/png_tests.blood) | [Two rows, six selectors and two caps](../tests/verification/png_model_tests.blood) | [768 complete calls](../tests/verification/README.md#png-refinement) |
 | 7.4.3 [ASCII85Decode](#ascii85decode) | [Groups, budgets, markers, exhaustive pairs and composition](../tests/specification/ascii85_tests.blood) | [Single groups](../tests/verification/ascii85_tests.blood) | [2,425 bounded calls](../tests/verification/ascii85_refinement_tests.blood) |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | [Four short zlib members](../tests/verification/stream_refinement_tests.blood), no DEFLATE proof |
+| F.3.3–4, F.3.11 [Linearized classic tables](document.md#linearized-classic-tables) | [Two tables, hint extent, page identity and optional first-row spelling](../tests/specification/linearized_tests.blood) | [Split ranges, row budget, exact offsets and identity](../tests/verification/document_model_tests.blood) | [48 loads](../tests/verification/README.md#document-refinement) |
+| F.3.1, F.3.4, F.3.6, F.3.11 [Linearized streams](document.md#linearized-streams) | [Self entries, budgets, packed slots, hints and trailer agreement](../tests/specification/linearized_tests.blood) | [Paired unfiltered sections, heads, budgets and self entries](../tests/verification/document_model_tests.blood) | [72 loads](../tests/verification/README.md#document-refinement). Packed slots and repeated metadata have concrete tests. |
 | 7.5.2–6 [Classic documents](document.md) | [Headers, trailers, updates, identity and limits](../tests/specification/document_tests.blood) | [Newest rows across two revisions](../tests/verification/document_model_tests.blood) | [105 complete loads](../tests/verification/README.md#document-refinement) |
 | 7.5.4–5, 7.5.8 [Stream-indexed documents](document.md#cross-reference-streams) | [Flate, identity, updates and limits](../tests/specification/document_stream_tests.blood), [compact free head through page text](../tests/specification/compact_reader_tests.blood) | [Version, budgets, free links across updates, self-entry and root](../tests/verification/document_stream_model_tests.blood) | [1,536 single sections and 72 linked histories](../tests/verification/README.md#document-refinement) |
-| 7.5.7–8 [Object streams](object-streams.md) | [Type 2 lookups, typed values, spans and limits](../tests/specification/object_stream_tests.blood) | [Two members](../tests/verification/object_stream_model_tests.blood) | [960 selections](../tests/verification/README.md#object-stream-refinement) |
+| 7.5.7–8 [Object streams](object-streams.md) | [Type 2 lookups, typed values, spans and limits](../tests/specification/object_stream_tests.blood) | [Two members with a separator](../tests/verification/object_stream_model_tests.blood) | [960 selections including leading space](../tests/verification/README.md#object-stream-refinement) |
 | 7.5.6–8 [Compressed lookup](indexed-objects.md#compressed-members) | [Catalog to page bytes](../tests/specification/packed_tests.blood), [owner and length errors](../tests/specification/packed_resolver_tests.blood), [number reuse](document.md#reusing-object-numbers) | [Current rows and free-list history](../tests/verification/packed_model_tests.blood) | [120 document and member reads](../tests/verification/README.md#compressed-lookup-refinement) |
 | 7.5.4–5, 7.5.8 [Cross-reference streams](xref-streams.md) and [compact head compatibility](xref-streams.md#compact-object-zero) | [Sparse sections, defaults, locations, bounds and resolver bridge](../tests/specification/xref_stream_tests.blood) | [Two-row sections and object zero](../tests/verification/xref_stream_model_tests.blood) | [832 complete reads](../tests/verification/README.md#cross-reference-stream-refinement) |
 | 7.3.8, 7.4.4, 7.5, 7.7–8 [File to page](file-reader.md) | [Order, provenance and limits](../tests/specification/reader_tests.blood), [counted Flate EOL compatibility](../tests/specification/flate_eol_tests.blood) | [Two pages and Flate boundaries](../tests/verification/reader_model_tests.blood) | [144 page selections and 192 Flate cases](../tests/verification/README.md#file-reader-refinement) |
@@ -40,11 +42,11 @@
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 8.2, 8.7.4.2, 14.6.3 [Shading paint](#shading-paint) | [Name and scope](../tests/specification/extended_pipeline_tests.blood), [Form calls](../tests/specification/invocation_tests.blood) and [clip membership](../tests/specification/marked_clip_tests.blood) | [Graphics state and pending operands](../tests/verification/graphics_model_tests.blood), [visibility in all eight text modes](../tests/verification/page_text_model_tests.blood) | [Typed transitions](../tests/verification/README.md#graphics-refinement) and [16 page reads](../tests/verification/README.md#page-text-refinement) |
 | 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
-| 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, empty strokes and discards](../tests/specification/path_tests.blood) | [All path words, empty strokes and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, stroke output and EOF](../tests/verification/README.md#path-refinement) |
+| 8.2, 8.5, 8.6.8 [Paths](#path-instructions) | [Construction and painting](../tests/specification/path_tests.blood), [opt-in recovery](../tests/specification/marked_clip_tests.blood) | [Placement, device colours and both recovery settings](../tests/verification/path_model_tests.blood) | [State, spans, output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
-| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 29 forms](../tests/verification/tounicode_tests.blood) | [1,887 complete calls](../tests/verification/README.md#tounicode-refinement) |
-| 7.3.8, 7.4.4, 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood), [counted Flate separators](../tests/specification/flate_eol_tests.blood) | [Contexts, widths and Flate boundaries](../tests/verification/font_model_tests.blood) | [372 transactions](../tests/verification/README.md#page-font-refinement) |
+| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 36 forms](../tests/verification/tounicode_tests.blood) | [2,391 complete calls](../tests/verification/README.md#tounicode-refinement) |
+| 7.3.8, 7.4.4, 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood), [counted Flate separators](../tests/specification/flate_eol_tests.blood) | [Contexts, widths and Flate boundaries](../tests/verification/font_model_tests.blood) | [384 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 9.6.6, 9.10.2, D.2 [WinAnsi](winansi.md) | [Price, map priority and unsupported fonts](../tests/specification/winansi_tests.blood) | [One byte](../tests/verification/winansi_model_tests.blood) | [All 256 codes](../tests/verification/README.md#winansi-refinement) |
@@ -62,10 +64,13 @@
 | 9.6.6.2, 9.10.2, D.6 [Dingbats](page-text.md#dingbats) | [Exact face and slots](../tests/specification/dingbat_tests.blood) | [Two program identities](../tests/verification/page_text_model_tests.blood) | [18 program reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Four program environments](../tests/verification/page_text_model_tests.blood) | [36 program reads](../tests/verification/README.md#page-text-refinement) |
 | 7.3.10, 7.4.4, 9.6.6.2, 9.8.1, 9.9, 9.10.2, D.2 [Type 1 declarations and TeX symbols](#type-1-fontfile-declarations) | [Framing, names and disputed slots](../tests/specification/pfa_tests.blood) | [Nine additional environments](../tests/verification/page_text_model_tests.blood) | [81 page calls](../tests/verification/README.md#page-text-refinement) |
+| 9.6.3, 9.6.6.4, 9.10.2, D.2 [TrueType MacRoman](page-text.md#truetype-macroman) | [Named encoding, indirect descriptor and 256 slots](../tests/specification/macroman_tests.blood) | [Four codes at two capacities](../tests/verification/page_text_model_tests.blood) | [16 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 MacRoman](page-text.md#type-1-macroman) | [Names, bases, evidence, limits and sources](../tests/specification/macroman_tests.blood), [all 256 codes](../tests/specification/macroman.py) | [Six font environments and four bytes](../tests/verification/page_text_model_tests.blood) | [96 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.5, 9.6.6.3, 9.10.2 [Type 3 Differences](page-text.md#type-3-differences) | [Explicit names, numeric misses, indirect entries and errors](../tests/specification/differences_tests.blood) | [Named, unknown and absent codes with and without ToUnicode](../tests/verification/page_text_model_tests.blood) | [32 page reads across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.5, 9.6.6.3, 9.10.2 [pdfTeX TS1](page-text.md#pdftex-ts1) | [Exact masks, gaps, conflicts, budgets and priority](../tests/specification/ts1_tests.blood) | [Six environments and a one-bit fault](../tests/verification/page_text_model_tests.blood) | [48 single-byte reads across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.5, 9.6.6.3, 9.10.2 [PSTricks bullet](page-text.md#pstricks-bullet) | [Alias, conflicting metrics and limits](../tests/specification/differences_tests.blood) | [Seven font environments and both option settings](../tests/verification/page_text_model_tests.blood) | [56 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
-| 9.6.6, 9.10.2, D.2 [Type 1 Differences](page-text.md#type-1-differences) | [Overrides, bases, source links, scope and limits](../tests/specification/differences_tests.blood) | [Six encoding cases and thirteen code queries](../tests/verification/page_text_model_tests.blood) | [312 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6, 9.10.2, D.2 [Type 1 Differences](page-text.md#type-1-differences) | [Overrides, bases, source links, scope and limits](../tests/specification/differences_tests.blood) | [Six encoding cases and seventeen code queries](../tests/verification/page_text_model_tests.blood) | [408 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6.2, 9.10.2 [TeX relations and marks](#tex-relations-and-marks) | [Program and source spans](../tests/specification/type1_program_tests.blood), [52 pairs](../tests/specification/adobe_glyph_tests.blood) | [Congruence, mapsto stub, turnstile and tie](../tests/verification/page_text_model_tests.blood) | [96 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2 [CMEX delimiter components](#cmex-delimiter-components) | [Embedded pieces](../tests/specification/type1_program_tests.blood) and [all 19 names](../tests/specification/adobe_glyph_tests.blood) | [Left upper hook and extension](../tests/verification/page_text_model_tests.blood) | [48 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2 [CMEX math names](#cmex-math-names) | [Embedded slots](../tests/specification/type1_program_tests.blood) and [all 94 names](../tests/specification/adobe_glyph_tests.blood) | [N-ary union and right parenthesis](../tests/verification/page_text_model_tests.blood) | [48 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2 [TeX and Unicode glyph names](#tex-and-unicode-glyph-names) | [Program declarations](../tests/specification/type1_program_tests.blood) and [production names](../tests/specification/differences_tests.blood) | [Visible space, multi-scalar miss and uniFB01](../tests/verification/page_text_model_tests.blood) | [Page refinement](../tests/verification/README.md#page-text-refinement) and [204 TeX assignments](../tests/specification/adobe_glyph_tests.blood) |
@@ -597,6 +602,38 @@ complete at EOF. The text rendering flag `State.clipping` remains independent.
 The path fragments in [content.json](../tests/specification/content.json) are original
 synthetic inputs distributed with this repository.
 
+### Path recovery
+
+Section 8.2 Figure 9 and §§8.5.2–4 require construction before painting and
+place a clip after the last construction operator. For text extraction from
+files that depart from this order, set `page_text.Limits.allow_path_recovery`
+or start the Extended assembler with `instructions.State.allow_path_recovery`
+set to `true`. Keep the choice fixed for the source. Both default to `false`.
+This local compatibility rule preserves each instruction and its byte spans
+in input order. It makes no claim about rendering a nonconforming file.
+
+| Input outside text | Opt-in interpretation |
+| --- | --- |
+| `f F f* B B*` with no current path | Emit the operand-free fill or fill and stroke. With no subpath there is no painted member in a marked sequence. The close variants `s b b*` still need a current point. |
+| `g G rg RG k K w` during ordinary construction | Validate the numbers and ranges as usual (§8.4.4 Table 57, §8.6.8 Table 74). Preserve the current path and apply the usual channel selection. A pending clip still forbids parameter changes. |
+| `W` or `W*` before geometry | Remember the rule in `AwaitNonzero` or `AwaitEvenOdd`. Require `m` or `re`, then retain `BuildingNonzero` or `BuildingEvenOdd` across construction. Only `n` may finish this clip. It counts as clipping in marked content (§14.6.3). |
+
+No path may cross a mark, text object, save, restore, transformation or
+Form call. Missing current points, a second clip and a bare `W n` still fail
+with `PathScope`. Open paths fail at EOF. The existing operand, graphics
+stack, marked depth and output limits still apply. TextOnly rejects path words.
+
+The original, redistributable [examples](../tests/specification/content.json)
+each produce one WinAnsi `A` (raw byte `41`). The [reference runner](../tests/differential/reference.py)
+checks the separate operators and operands against pypdf. The [page tests](../tests/specification/marked_clip_tests.blood)
+also check scope, offsets, colour restoration across a Form and clipping membership.
+
+| Stream | Default error byte | String range | Final cursor with recovery |
+| --- | ---: | --- | ---: |
+| `/F 9 Tf B f BT (A) Tj ET` | 8 | [15,18) | 24 |
+| `/F 9 Tf q 0 0 m 1 0 0 rg 0 w 2 3 l B Q BT (A) Tj ET` | 22 | [42,45) | 51 |
+| `/F 9 Tf W 0 0 m 1 1 l h n BT (A) Tj ET` | 8 | [29,32) | 38 |
+
 ### Device colours
 
 In `Extended`, lowercase `g rg k` select the nonstroking (fill) colour space and value.
@@ -897,7 +934,7 @@ The input bytes `00 22` select the second value, U+03B2 (β). A single `22` is o
 The [pypdf check](../tests/differential/reference.py) independently reads all six mappings and the
 mapping in the original, redistributable 160-byte example `tounicode-empty-blocks`.
 It also checks the one-byte mappings of the provider's
-[wide codespace and zero-padding examples](page-fonts.md#wide-simple-font-codespace). This
+[wide, unused and zero-padded codespace examples](page-fonts.md#wide-simple-font-codespace). This
 standalone reader always enforces declared widths. The [Blood tests](../tests/specification/tounicode_tests.blood)
 cover mixed widths, malformed input, exact limits and truncation. The [generated property](../tests/fuzz/tounicode_tests.blood)
 compares independently encoded Unicode values with equivalent `bfchar`, sequential and array declarations
@@ -1001,6 +1038,46 @@ preserves all 345 input bytes. The mapping `<0022> <03A9>` occupies [259, 272).
 The [pypdf reference](../tests/differential/reference.py) also reads `00 22` as
 U+03A9 (Ω). Code `00 23` is unmapped and the one-byte `22` is outside the codespace.
 
+### Legacy CMap wrappers
+
+ISO 32000-1 §9.10.3, example 1, shows a single resource name and the single
+operator `defineresource`. Adobe Technical Note 5014 §5 describes the name
+and registration separately from the mapping declarations. Some producers
+leave delimiters or spaces in the name or write `define resource`. Strict
+mode rejects these spellings as `Malformed`.
+
+With `allow_legacy_cmap_wrapper: true`, only the paired CIDInit wrapper may
+use these local exceptions. The initial declarations must be `/CMapName`
+with the value and `def`, `/CMapType 2 def`, then
+`/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def`
+for either of the following names. The value after the leading slash is at
+most 127 bytes and must end before whitespace.
+
+- A horizontal identifier consists of an ASCII letter followed by letters,
+  digits or hyphens, then `/H/65536/0/0,000-UTF16`. The identifier excludes
+  `UseCMap` and `usecmap`.
+- A path starts with `/`, or uses hyphens as directory separators and starts
+  with `-` or a drive letter and `:-`. It includes a `Fonts`, `fonts` or
+  `.fonts` directory and ends in `.otf,000-UTF16` or `.ttf,000-UTF16`.
+  Directory components and the file stem are nonempty. The same directory
+  exclusions as for [font paths](#font-paths-in-cmapname) apply. Components
+  use ASCII letters, digits, underscores, periods and hyphens. At least one
+  space is required. Each space must follow a letter or digit and precede
+  an uppercase letter or digit.
+
+Independently, the last registration may read
+`CMapName currentdict /CMap define resource pop end end` with exactly one
+ASCII space between `define` and `resource`. The reader never executes either
+word. Failed name probes leave the normal cursor unchanged. All decoded
+bytes still count against the budget and every entry must pass validation.
+
+In the original redistributable [example](../tests/specification/content.json)
+`tounicode-legacy-wrapper`, the resource name is
+`/-Library-Fonts-Demo Bold.ttf,000-UTF16`. The reader consumes 358 bytes and
+maps `00 22` to Ω (U+03A9), matching [pypdf](../tests/differential/reference.py).
+The declaration spans [272, 285). Code `00 23` remains unmapped and `22`
+is outside the codespace.
+
 ### Supported syntax and limits
 
 - The [grammar](../src/cmap_syntax.blood) accepts `begincmap` through `endcmap`, optionally inside the
@@ -1087,7 +1164,7 @@ whose ten encoded bytes are `A endobj B`. These are file syntax fragments, outsi
 
 A successful result contains the rows in physical order. Each has an absolute source position, object number, generation and either an in-use byte offset or the next free object number. The latter can exceed the file length. Numbering restarts at each subsection and duplicate object numbers in one section fail. Object 0, when present, must be free with generation 65535. Retired generations cannot be reused.
 
-**Local policies.** Use LF, CR or CRLF for line breaks. Require separate unpadded `startxref`, unsigned decimal offset and `%%EOF` lines with at most one final line break. The xref line and subsection headers permit trailing spaces. For indirect stream candidates, reject an earlier percent sign on the same line. Without parsing the preceding object, it could start a comment that hides the header (§7.2.3). This conservative rule can also reject a percent sign inside earlier data on that line. Separate the two unsigned header numbers with a single space. Rows are exactly 20 bytes with SP CR, SP LF or CR LF endings. Require positive counts except for the single `0 0` header in an empty hybrid section (§7.5.8.4 example 2). Offsets of live objects must be positive and precede the section. Linearized layouts with forward offsets and repair of damaged files are outside this reader.
+**Local policies.** Use LF, CR or CRLF for line breaks. Require separate unpadded `startxref`, unsigned decimal offset and `%%EOF` lines with at most one final line break. The xref line and subsection headers permit trailing spaces. For indirect stream candidates, reject an earlier percent sign on the same line. Without parsing the preceding object, it could start a comment that hides the header (§7.2.3). This conservative rule can also reject a percent sign inside earlier data on that line. Separate the two unsigned header numbers with a single space. Rows are exactly 20 bytes with SP CR, SP LF or CR LF endings. Require positive counts except for the single `0 0` header in an empty hybrid section (§7.5.8.4 example 2). Offsets of live objects must be positive and precede the section. Forward addresses require the [separate first-page reader](document.md#linearized-classic-tables). The strict section reader does no repair.
 
 After the last complete row, PDF whitespace and comments may precede the exact `trailer` token (§§7.2.2–3, 7.5.4–5). A CRLF is one line ending, so SP CR LF would make a 21-byte row. A further subsection must start immediately. The [one-row example](../tests/specification/xref_tests.blood) places an extra LF at byte 38. The row stays at byte 18, the dictionary moves to 47 and the footer to 61. [Strict pypdf](../tests/differential/reference.py) also reads the free entry and trailer.
 
@@ -1145,7 +1222,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 102 streams, including ten decoded ToUnicode CMaps. Ninety-nine agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 110 streams, including eleven decoded ToUnicode CMaps. 107 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1437,6 +1514,23 @@ cover a mismatched slot and loss of an overlay. The
 [table check](../tests/specification/adobe_glyph_tests.blood) covers all 17
 pairs, the generic policy and adjacent codes.
 
+### TeX relations and marks
+
+The original, redistributable `type1-tex-relations` example shows
+`BT /F 9 Tf <611B7F0A17BE37> Tj ET`. Its token at [11,27) contains
+hex 61 1B 7F 0A 17 BE 37. The Type 1 program assigns `turnstileright`,
+`simequal`, `tie`, `harpoonleftright`, `cwm`, `arrowhorizex` and `mapsto`.
+Both readers finish at byte 33 with U+22A3 U+2245 U+0361 U+21CC U+200C
+U+23AF. The last record is `Unmapped` with scalar range [6,6). It still
+counts as a miss. An unsupported override shadows its base.
+
+The [pypdf check](../tests/differential/reference.py) confirms the bytes.
+Version 6.21.4 gives U+22A2, no assignment, U+2040, U+21CB, U+200B,
+U+F8E7 and U+21A6. The [source encodings](page-text.md#additional-tex-pairs)
+resolve these differences. The proof checks four representative codes
+through Differences. The other assignments and the embedded program
+are covered by concrete tests.
+
 ### TeX and Unicode glyph names
 
 In the original synthetic `type1-tex-symbols` case, `BT /F 9 Tf (KLMN) Tj ET`
@@ -1488,4 +1582,4 @@ Each instruction is an operator followed by an array of operands. Names retain t
 
 Use the [reference runner](../tests/differential/reference.py) to compare the hand-written answer with pypdf. For a disagreement, check the clause and raw input. Record [both results and the rule that resolves the difference](#reference-checks).
 
-For file-level examples, use one page unless the case requires multiple pages. Put the synthetic PDF in [fixtures/synthetic](../fixtures/synthetic/) and name it in the case's `pdfs` list. Record the expected dictionary, encoded bytes and file digest in `REQUIRED_PDFS`. The checks cover object 5 in the greeting and mapped-font fixtures and shared object 6 in the [three-page XObject example](xobjects.md#examples). Extend the file-to-case mapping and layout checks when adding another document. The suite also checks the decoded stream. The [Blood tests](../tests/specification/stream_tests.blood) also pin the known 44-byte payload and its independently compressed form.
+For file-level examples, use one page unless the case requires multiple pages. Put the synthetic PDF in [fixtures/synthetic](../fixtures/synthetic/) and name it in the case's `pdfs` list. Record the expected dictionary, encoded bytes and file digest in `REQUIRED_PDFS`. The checks cover object 7 in the two linearized greetings, object 5 in the other greetings and mapped-font fixture, and shared object 6 in the [three-page XObject example](xobjects.md#examples). Extend the file-to-case mapping and layout checks when adding another document. The suite also checks the decoded stream. The [Blood tests](../tests/specification/stream_tests.blood) also pin the known 44-byte payload and its independently compressed form.

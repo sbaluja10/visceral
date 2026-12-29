@@ -2,16 +2,18 @@ namespace visceral.macroman_tests
 
 // Export the actual page records, including holes. No direct call to the
 // lookup helper would check the binding, code segmentation or miss policy.
-priv fn all_codes(tagged: bool) -> Vec<u32> fails { visceral.reader.Error } {
+priv fn all_codes(tagged: bool, tt: bool = false) -> Vec<u32> fails { visceral.reader.Error } {
     let digits = b"0123456789abcdef"
-    let bytes = std.bytes.of_str("BT/M 9 Tf<")
+    let bytes = std.bytes.of_str("BT/F 9 Tf<")
     for code in 0u64..256 {
         bytes.push(digits[code / 16])
         bytes.push(digits[code % 16])
     }
     bytes.push_bytes(b">Tj ET")
-    let font = "/M<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/MacRomanEncoding>>"
-    let reader = visceral.reader.open(visceral.page_text_cases.build(font, bytes, b""), .{})?
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/MacRomanEncoding>>"
+    let file = if tt { visceral.page_text_cases.tt_roman(bytes) }
+               else { visceral.page_text_cases.build(font, bytes, b"") }
+    let reader = visceral.reader.open(move file, .{})?
     let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{ scalars: 208 })? }
                else { visceral.page_text.extract(reader, 0, .{ scalars: 208 })? }
     let .Ok(out) = page.extraction else { assert false; return [] }
@@ -44,6 +46,7 @@ test "export PDF MacRoman through both page APIs" {
     provide { std.sys.Host } {
         let values = all_codes(false)?
         assert values == all_codes(true)?
+        assert values == all_codes(false, true)? && values == all_codes(true, true)?
         for i in 0u64..256 { std.sys.Stdio.eprintln("MAC $i ${values[i]}") }
     }
 }

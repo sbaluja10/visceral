@@ -1,0 +1,26 @@
+namespace visceral.benchmarks
+
+pub fn bench_member_space(mut b: std.perf.Bencher) -> u64 {
+    let source = b"<</Type/ObjStm/N 2/First 8>>"
+    let data = b"8 0 7 7 (Blood) <</Title(A\\053B)/Subject 8 0 R>>"
+    let dict = Vec.filled<visceral.objects.Node>(7, .{})
+    let names = Vec.filled<u8>(24, 0)
+    let at = 0u64
+    let parsed = try visceral.objects.read(source, mut at, mut dict, mut names, visceral.objects.Full {})
+    let .Ok(_) = parsed else { assert false; return 0 }
+    let nodes = Vec.filled<visceral.objects.Node>(6, .{})
+    let bytes = Vec.filled<u8>(20, 0)
+    let row = visceral.xref_streams.Row { object: 7, location: .Compressed { stream: 6, index: 1 } }
+    b.set_bytes_per_iter(data.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.object_streams.read(dict, names, 0, .{ object: 6, generation: 0 },
+                                                     data, 2u64.black_box(), mut nodes, mut bytes)
+        let .Ok(table) = result else { assert false; return 0 }
+        let .Ok(m) = try table.lookup(.{ object: 7, generation: 0 }, row) else { assert false; return 0 }
+        assert m.pair.offset == 7 && m.source == .{ start: 16, end: 48 }
+        assert std.bytes.eq(bytes[10..13], b"A+B")
+        total = total.wrapping_add(m.source.start + m.source.end)
+    }
+    total
+}

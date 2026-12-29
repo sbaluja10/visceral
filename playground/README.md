@@ -75,6 +75,9 @@ The reader marks `<0022> <03C0>` at [242, 255) and shows π. Code `0023` remains
 
 Switch **Font path** from strict to compatibility to read Ω from `<0022> <03A9>`
 at [259, 272). The path is part of the sample name. The browser opens no font file.
+**Spaced font name** shows the same mapping at [272, 285) after the longer
+resource name. The strict reader rejects its embedded space. Only this
+sample enables legacy CMap wrapper handling in compatibility mode.
 The [offline check](test_browser.py) covers these settings, a sequential interval, an explicit array,
 a surrogate pair and missing or invalid codes.
 
@@ -108,7 +111,9 @@ Expand **Read a compressed object** to select either member of the
 [Blood bridge](bridge/object_streams.blood) uses its known xref address,
 loads both streams, decodes Flate, and reads both type 2 rows against one
 [object stream table](../docs/object-streams.md). Choose 7 0 R for a dictionary
-or 8 0 R for its subject string. The highlighted bytes belong to the decoded
+or 8 0 R for its subject string. **7 0 R · offset before space** changes the
+second decoded offset from 8 to 7. The member now starts with a space at
+byte 15 and the dictionary still starts at byte 16. The highlighted bytes belong to the decoded
 stream. The offline lesson uses ASCII for these literals, a 64-byte decoded
 limit and two ten-byte previews. Uploaded PDFs use a separate path.
 
@@ -257,11 +262,23 @@ the stream link to see the greeting at file byte 144. The option applies to all 
 an active read, clears cached page data and returns to the original bytes.
 Uncheck it, replace the file or return to the sample to restore strict mode.
 
+Open the [linearized greeting](../fixtures/synthetic/hello-linearized.pdf).
+Check **Allow linearized indexes** and inspect page 1 to see
+`Hello, Blood!` linked to object 7 at [926, 970). The variant with
+`/T 1055` requires **Allow /T at the first row** too. The
+[paired stream greeting](../fixtures/synthetic/hello-linearized-stream.pdf)
+needs **Allow linearized indexes** and **Allow compact object zero**.
+Blood reports **Object 0 free, generation 0** and links to [836, 880).
+Uploading the file again restores strict mode.
+See the [supported subset](../docs/document.md#linearized-classic-tables).
+
 **Allow a wide ToUnicode codespace** separately enables
 [simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
 for this file. One 0000–FFFF declaration may cover one-byte sources,
 a final padded space after one-byte characters, or sequential ranges
-with consistently zero-padded endpoints. Repaired hits have **ToUnicode · repaired
+with consistently zero-padded endpoints. For Type 1, MMType1 and TrueType,
+a second F000–FFFF range after 00–EF may be discarded if no mapping uses it.
+F0–FF stay outside even with gap recovery. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string.
 
 The **Type 1 program** source includes [Dingbats](../docs/page-text.md#dingbats)
@@ -318,6 +335,11 @@ The [program example](../docs/specification.md#embedded-program-gaps)
 shows `fiεε`. Its **Type 1 program** link covers scalars [2,4) and
 selects byte 11, the start of the original string.
 
+**Recognise pdfTeX TS1 symbols** enables the
+[exact subset check](../docs/page-text.md#pdftex-ts1). A matching
+`<88>` shows a bullet linked to the original four decoded bytes.
+Changing files clears the option.
+
 **Recognise the PSTricks Type 3 bullet** enables the
 [PSTricks alias](../docs/page-text.md#pstricks-bullet). A matching
 glyph produces • with a **Type 3 Differences** link to the decoded
@@ -328,6 +350,11 @@ encodings](../docs/page-text.md#adobe-cid-maps). For example, the bytes
 `41 81 41` in 90ms-RKSJ-H produce A、 in the Adobe-Japan1 collection.
 The source link selects the original showing string. The setting clears
 on a new upload, and an embedded ToUnicode still takes priority.
+
+**Recover text around nonstandard paths** enables [path recovery](../docs/specification.md#path-recovery)
+for the current file. Select it and inspect the page again. For example, in
+`/F 9 Tf B f BT (A) Tj ET` the text link selects decoded bytes [15,18).
+Uploading the file again restores strict placement checks.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
@@ -364,6 +391,13 @@ the [FontTools notice](../docs/fonttools.md) for the CFF tables.
 For example, `/visiblespace` and `/u1040C.alt` show ␣ and 𐐌 with one
 scalar per code, including the supplementary character.
 
+To inspect the [TeX relations](../docs/specification.md#tex-relations-and-marks),
+open a Type 1 PDF with Differences
+`[97/turnstileright 27/simequal 127/tie 10/harpoonleftright 23/cwm 190/arrowhorizex]`
+and `BT /F 9 Tf <611B7F0A17BE> Tj ET`. Select the source link for [11,25).
+The six scalars include the combining tie and the invisible non-joiner.
+The first visible symbol is ⊣ and the harpoons have the right arrow on top.
+
 The [TeX slot example](../docs/specification.md#tex-slot-pairs) links
 six scalars, including a combining mark, to the hex string at [11,25).
 
@@ -377,7 +411,7 @@ shows `(∑⋃)` and links the four scalars back to `(WXYZ)`.
 The [component example](../docs/specification.md#cmex-delimiter-components)
 shows `⎛⎜⎝⎪` with four separate scalars linked to `(ABCD)`.
 
-**MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
+**MacRoman** links also identify [Type 1](../docs/page-text.md#type-1-macroman) and [TrueType MacRoman](../docs/page-text.md#truetype-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains
 links to the original string even when no scalar was emitted for a byte.
 [Type 3 Differences](../docs/page-text.md#type-3-differences) links identify

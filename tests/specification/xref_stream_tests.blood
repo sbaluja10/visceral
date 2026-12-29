@@ -271,3 +271,32 @@ test "linked compact head checks sparse links and preserves encoded rows" {
         assert section_mode(source, broken, true, mut rows)? == .Err(.Entry)
     }
 }
+
+test "linearized main stream keeps the all-zero free head local to complete low ranges" {
+    let nodes = Vec.filled<visceral.objects.Node>(32, .{})
+    let names = Vec.filled<u8>(64, 0)
+    let rows = Vec.filled<Row>(2, .{})
+    for field in 1u64..5 {
+        for last in 0u64..3 {
+            let dict = "<</Type/XRef/Size 2/W[1 $field $last]>>"
+            let at = 0u64
+            let parsed = visceral.objects.read(std.bytes.of_str(dict), mut at, mut nodes, mut names, visceral.objects.Bare {})?
+            let width = 1 + field + last
+            let data = Vec.filled<u8>(2 * width, 0)
+            data[width] = 1
+            data[width + field] = 42
+            let tree = nodes[..parsed.count]
+            let bytes = names[..parsed.written]
+            assert (try read_with_compact_object_zero(tree, bytes, 0, data, mut rows)) == .Err(.Entry)
+            let result = try read_linearized_main(tree, bytes, 0, data, mut rows)
+            if (field == 2 || field == 3) && last <= 1 {
+                assert result == .Ok(.{ size: 2, count: 2, width })
+                assert rows[0].location == .Free { next: 0, generation: 0 }
+                assert rows[1].location == .InUse { offset: 42, generation: 0 }
+                data[width] = 0
+                data[width + field] = 0
+                assert (try read_linearized_main(tree, bytes, 0, data, mut rows)) == .Err(.Entry)
+            } else { assert result == .Err(.Entry) }
+        }
+    }
+}

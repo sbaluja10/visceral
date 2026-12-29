@@ -6,3 +6,12 @@ pub fn macroman() -> Vec<u8> {
     let font = "/M<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding/MacRomanEncoding>>"
     build(font, b"BT /M 12 Tf <80DBCAADDE> Tj ET", b"")
 }
+
+// §§9.6.3 and 9.6.6.4. Object 6 supplies Table 111's indirect descriptor.
+pub fn tt_roman(content: [u8], flags: u64 = 32, name: str = "/MacRomanEncoding") -> Vec<u8> {
+    let fonts = "/F<</Type/Font/Subtype/TrueType/BaseFont/Sample/FontDescriptor 6 0 R/Encoding$name>>"
+    let descriptor = "<</Type/FontDescriptor/FontName/Sample/Flags $flags>>"
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, b"", "",
+        "<</Font<<${fonts}>>>>", .Some(descriptor))
+    move pdf.bytes
+}

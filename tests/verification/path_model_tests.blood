@@ -4,16 +4,23 @@ namespace visceral.proofs
 // Geometry is immaterial to placement, including after closing a subpath.
 @derive(Copy, Eq, Hash, Show)
 pub enum PathEvent {
+    Enable, Gray, StrokeGray, Rgb, StrokeRgb, Cmyk, StrokeCmyk,
     Number, Move, Line, Cubic, FirstImplicit, SecondImplicit, Close, Rect,
     Winding, Parity, Discard, Stroke, ClosedStroke, Fill, Legacy, EvenFill,
     Both, EvenBoth, ClosedBoth, ClosedEvenBoth, BeginText, EndText, Width, End, Idle,
 }
 
 @derive(Copy, Eq, Hash)
-pub enum PathMode { Page, Text, Construct, Wind, Even }
+pub enum PathMode { Page, Text, Construct, Wind, Even, NeedWind, NeedEven, DrawWind, DrawEven }
+
+@derive(Copy, Eq, Hash)
+pub enum PathInk { Gray, Rgb, Cmyk, Other }
 
 @derive(Copy, Eq, Hash)
 pub struct PathState {
+    pub recover: bool = false,
+    pub fill: PathInk = .Gray,
+    pub stroke: PathInk = .Gray,
     pub mode: PathMode = .Page,
     pub count: u8 = 0,
     pub status: GraphicsOutcome = .Reading,
@@ -21,6 +28,9 @@ pub struct PathState {
 
 @derive(Copy)
 pub struct Paths {
+    pub drop_path: bool = false,
+    pub empty_close: bool = false,
+    pub clip_without_geometry: bool = false,
     pub premature: bool = false,
     pub discard_in_text: bool = false,
     pub reject_empty_stroke: bool = false,
@@ -28,31 +38,50 @@ pub struct Paths {
 
 priv fn path_rule(m: Paths, s: PathState, a: PathEvent) -> PathState {
     let bad = PathState { status: .Failed, ..s }
-    let build = PathState { mode: .Construct }
+    let same = PathState { count: 0, ..s }
+    let page = PathState { mode: .Page, ..same }
     let empty = s.count == 0
-    let start = s.mode == .Page || s.mode == .Construct
+    let build = s.mode is .Construct | .DrawWind | .DrawEven
+    let normal_paint = s.mode is .Construct | .Wind | .Even
+    let style = (s.mode is .Page | .Text) || (s.recover && s.mode == .Construct)
+    let start: PathMode = match s.mode {
+        .NeedWind => PathMode.DrawWind, .NeedEven => .DrawEven,
+        .Page => .Construct, _ => s.mode,
+    }
     match a {
+        .Enable => PathState { recover: true },
         .Idle => s,
         .End if empty && (s.mode == .Page || (m.premature && s.mode == .Even)) =>
             PathState { status: .Done, ..s },
         .Number if s.count < 6 => PathState { count: s.count + 1, ..s },
-        .BeginText if empty && s.mode == .Page => PathState { mode: .Text },
-        .EndText if empty && s.mode == .Text => PathState {},
-        .Width if s.count == 1 && (s.mode is .Page | .Text) => PathState { mode: s.mode },
-        .Move if start && s.count == 2 => build,
-        .Rect if start && s.count == 4 => build,
-        .Line if s.mode == .Construct && s.count == 2 => build,
-        .Cubic if s.mode == .Construct && s.count == 6 => build,
-        .FirstImplicit | .SecondImplicit if s.mode == .Construct && s.count == 4 => build,
-        .Close if s.mode == .Construct && empty => build,
-        .Winding if s.mode == .Construct && empty => PathState { mode: .Wind },
-        .Parity if s.mode == .Construct && empty => PathState { mode: .Even },
-        .Discard if empty && (s.mode != .Text || m.discard_in_text) => PathState {},
-        // Table 60 stroke, plus the page-level compatibility case with no segments.
-        .Stroke if empty && s.mode != .Text && !(m.reject_empty_stroke && s.mode == .Page) => PathState {},
-        .ClosedStroke | .Fill | .Legacy | .EvenFill |
-        .Both | .EvenBoth | .ClosedBoth | .ClosedEvenBoth
-            if empty && !(s.mode is .Page | .Text) => PathState {},
+        .BeginText if empty && s.mode == .Page => PathState { mode: .Text, ..same },
+        .EndText if empty && s.mode == .Text => page,
+        .Width if style && s.count == 1 => same,
+        .Gray if style && s.count == 1 => PathState { fill: .Gray, ..same },
+        .StrokeGray if style && s.count == 1 => PathState { stroke: .Gray, ..same },
+        .Rgb if style && s.count == 3 => PathState { fill: .Rgb,
+            mode: if m.drop_path && s.mode == .Construct { .Page } else { s.mode }, ..same },
+        .StrokeRgb if style && s.count == 3 => PathState { stroke: .Rgb, ..same },
+        .Cmyk if style && s.count == 4 => PathState { fill: .Cmyk, ..same },
+        .StrokeCmyk if style && s.count == 4 => PathState { stroke: .Cmyk, ..same },
+        .Move | .Rect if (start is .Construct | .DrawWind | .DrawEven) &&
+            s.count == (if a == .Move { 2u8 } else { 4u8 }) => PathState { mode: start, ..same },
+        .Line if build && s.count == 2 => same,
+        .Cubic if build && s.count == 6 => same,
+        .FirstImplicit | .SecondImplicit if build && s.count == 4 => same,
+        .Close if build && empty => same,
+        .Winding if s.mode == .Construct && empty => PathState { mode: .Wind, ..same },
+        .Parity if s.mode == .Construct && empty => PathState { mode: .Even, ..same },
+        // A leading clip must acquire geometry, then end with n alone.
+        .Winding if s.recover && s.mode == .Page && empty => PathState { mode: .NeedWind, ..same },
+        .Parity if s.recover && s.mode == .Page && empty => PathState { mode: .NeedEven, ..same },
+        .Discard if empty && (normal_paint || build || s.mode == .Page ||
+            (m.clip_without_geometry && s.mode == .NeedWind) || (m.discard_in_text && s.mode == .Text)) => page,
+        .Stroke if empty && (normal_paint || (s.mode == .Page && !m.reject_empty_stroke)) => page,
+        .Fill | .Legacy | .EvenFill | .Both | .EvenBoth
+            if empty && (normal_paint || (s.mode == .Page && s.recover)) => page,
+        .ClosedStroke | .ClosedBoth | .ClosedEvenBoth
+            if empty && (normal_paint || (s.mode == .Page && s.recover && m.empty_close)) => page,
         _ => bad,
     }
 }
@@ -61,7 +90,10 @@ impl verify.Model<PathState, PathEvent> for Paths {
     fn init(_m: Self, mut out: Vec<PathState>) { out.push(.{}) }
     fn actions(_m: Self, s: PathState, mut out: Vec<PathEvent>) {
         if s.status != .Reading { out.push(.Idle); return }
-        for a in [PathEvent.Number, .Move, .Line, .Cubic, .FirstImplicit, .SecondImplicit,
+        // At the default boundary the caller may start an opt-in source.
+        if (s == PathState {}) { out.push(.Enable) }
+        for a in [PathEvent.Number, .Gray, .StrokeGray, .Rgb, .StrokeRgb, .Cmyk, .StrokeCmyk,
+                  .Move, .Line, .Cubic, .FirstImplicit, .SecondImplicit,
                   .Close, .Rect, .Winding, .Parity, .Discard, .Stroke, .ClosedStroke, .Fill,
                   .Legacy, .EvenFill, .Both, .EvenBoth, .ClosedBoth, .ClosedEvenBoth,
                   .BeginText, .EndText, .Width, .End] { out.push(a) }
@@ -71,14 +103,24 @@ impl verify.Model<PathState, PathEvent> for Paths {
     }
     fn check(m: Self, s: PathState, mut broken: Vec<verify.FailureId>) {
         if s.status != .Reading { return }
-        obligation((path_rule(m, s, .End).status == .Done) == (s == PathState {}),
-                   "path-eof", mut broken)
+        let page = PathState { mode: .Page, count: 0, ..s }
+        obligation((path_rule(m, s, .End).status == .Done) == (s == page), "path-eof", mut broken)
         let discard = path_rule(m, s, .Discard)
-        obligation(if s.count == 0 && s.mode != .Text { discard == PathState {} }
+        obligation(if s.count == 0 && !(s.mode is .Text | .NeedWind | .NeedEven) { discard == page }
                    else { discard.status == .Failed }, "discard-scope", mut broken)
         let stroke = path_rule(m, s, .Stroke)
-        obligation(if s.count == 0 && s.mode != .Text { stroke == PathState {} }
+        obligation(if s.count == 0 && (s.mode is .Page | .Construct | .Wind | .Even) { stroke == page }
                    else { stroke.status == .Failed }, "stroke-scope", mut broken)
+        if s.mode == .Page {
+            for a in [PathEvent.Fill, .Legacy, .EvenFill, .Both, .EvenBoth] {
+                let t = path_rule(m, s, a)
+                obligation(if s.recover && s.count == 0 { t == page } else { t.status == .Failed },
+                           "empty-paint", mut broken)
+            }
+            for a in [PathEvent.ClosedStroke, .ClosedBoth, .ClosedEvenBoth] {
+                obligation(path_rule(m, s, a).status == .Failed, "empty-close", mut broken)
+            }
+        }
         let actions: Vec<PathEvent> = []
         verify.Model.actions(m, s, mut actions)
         for a in actions {
@@ -88,10 +130,20 @@ impl verify.Model<PathState, PathEvent> for Paths {
             } else if a != .Number {
                 obligation(t.count == 0, "path-consumes", mut broken)
                 if s.mode is .Wind | .Even {
-                    obligation(t == PathState {}, "clip-terminates", mut broken)
+                    obligation(t == page, "clip-terminates", mut broken)
                 }
                 if a is .Winding | .Parity {
-                    obligation(s.mode == .Construct && (t.mode is .Wind | .Even), "clip-order", mut broken)
+                    obligation((s.mode == .Construct && (t.mode is .Wind | .Even)) ||
+                               (s.recover && s.mode == .Page && (t.mode is .NeedWind | .NeedEven)),
+                               "clip-order", mut broken)
+                }
+                if s.mode is .NeedWind | .DrawWind | .NeedEven | .DrawEven {
+                    let drawing: PathMode = if s.mode is .NeedWind | .DrawWind { .DrawWind } else { .DrawEven }
+                    obligation(if a == .Discard { t == page } else { t.mode == drawing },
+                               "prefix-clip", mut broken)
+                }
+                if a is .Gray | .StrokeGray | .Rgb | .StrokeRgb | .Cmyk | .StrokeCmyk | .Width {
+                    obligation(t.mode == s.mode, "style-preserves-path", mut broken)
                 }
             }
         }
@@ -112,37 +164,27 @@ impl verify.Temporal<PathState, PathEvent, Goal, Law> for Paths {
     }
 }
 
+priv fn path_fault(name: str, mutant: Paths, rule: str, trace: Vec<PathEvent>)
+        needs { std.sys.Stdio, std.test.Asserts } {
+    let sp = verify.spec<Paths, PathState, PathEvent>(mutant)
+    let bad = sp.try_explore(name: name.clone(), deadlock: true, max_states: .Some(50000))
+    witness(name, bad.verdict)
+    verify.breaks(name, bad.verdict, op: .Some(rule.clone()), kind: .Some(.Custom("safety"))).assert_caught()
+    if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+        assert id.suite_name() == .Some(name.clone()) && steps == trace
+    } else { assert false }
+}
+
 @tag("verification")
 test "model paths" {
     provide { std.sys.Host } {
         verify_model<Paths, PathState, PathEvent>("paths", Paths {})
-        let strict = verify.spec<Paths, PathState, PathEvent>(Paths { reject_empty_stroke: true })
-        let rejected = strict.try_explore(name: "reject-empty-stroke", deadlock: true, max_states: .Some(50000))
-        witness("reject-empty-stroke", rejected.verdict)
-        verify.breaks("reject-empty-stroke", rejected.verdict, op: .Some("stroke-scope"),
-                      kind: .Some(.Custom("safety"))).assert_caught()
-        if rejected.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
-            assert id.suite_name() == .Some("reject-empty-stroke") && steps.len() == 0
-        } else { assert false }
-        let loose = verify.spec<Paths, PathState, PathEvent>(Paths { discard_in_text: true })
-        let wrong = loose.try_explore(name: "discard-in-text", deadlock: true, max_states: .Some(50000))
-        witness("discard-in-text", wrong.verdict)
-        verify.breaks("discard-in-text", wrong.verdict, op: .Some("discard-scope"),
-                      kind: .Some(.Custom("safety"))).assert_caught()
-        if wrong.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
-            assert id.suite_name() == .Some("discard-in-text")
-            let trace: Vec<PathEvent> = [.BeginText]
-            assert steps == trace
-        } else { assert false }
-        let sp = verify.spec<Paths, PathState, PathEvent>(Paths { premature: true })
-        let bad = sp.try_explore(name: "accept-pending-clip", deadlock: true, max_states: .Some(50000))
-        witness("accept-pending-clip", bad.verdict)
-        verify.breaks("accept-pending-clip", bad.verdict, op: .Some("path-eof"),
-                      kind: .Some(.Custom("safety"))).assert_caught()
-        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
-            assert id.suite_name() == .Some("accept-pending-clip")
-            let trace: Vec<PathEvent> = [.Number, .Number, .Move, .Parity]
-            assert steps == trace
-        } else { assert false }
+        path_fault("close-empty-path", .{ empty_close: true }, "empty-close", [.Enable])
+        path_fault("colour-ends-path", .{ drop_path: true }, "style-preserves-path",
+                   [.Enable, .Number, .Number, .Move, .Number, .Number, .Number])
+        path_fault("discard-leading-clip", .{ clip_without_geometry: true }, "discard-scope", [.Enable, .Winding])
+        path_fault("reject-empty-stroke", .{ reject_empty_stroke: true }, "stroke-scope", [])
+        path_fault("discard-in-text", .{ discard_in_text: true }, "discard-scope", [.BeginText])
+        path_fault("accept-pending-clip", .{ premature: true }, "path-eof", [.Number, .Number, .Move, .Parity])
     }
 }

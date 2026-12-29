@@ -7,6 +7,7 @@ test "object streams generated member positions, identities and truncation" (see
     let selected = t.pick(count)
     let header = ""
     let body = ""
+    let declared = 0u64
     let start = 0u64
     let end = 0u64
     let value = 0u64
@@ -15,9 +16,13 @@ test "object streams generated member positions, identities and truncation" (see
         if i != 0 { body.push(if t.pick(2) == 0 { "% gap\r" } else { " " }) }
         let offset = body.len()
         header.push("$object $offset\n")
+        if i != 0 {
+            body.push(["", " ", "\r\n", "% member\n", "\x00\t"][t.pick(5)])
+        }
+        if i == selected { declared = offset; start = body.len() }
         let n = t.pick(100000000)
         body.push("[$n 1 2 R]")
-        if i == selected { start = offset; end = body.len(); value = n }
+        if i == selected { end = body.len(); value = n }
     }
     let first = header.len()
     let source = "<</Type/ObjStm/N $count/First $first>>"
@@ -29,7 +34,7 @@ test "object streams generated member positions, identities and truncation" (see
     let row = visceral.xref_streams.Row { object: id.object, location: .Compressed { stream: 6, index: selected } }
     let member = table.lookup(id, row)?
     assert member.source == .{ start: first + start, end: first + end }
-    assert member.pair == .{ object: id.object, offset: start }
+    assert member.pair == .{ object: id.object, offset: declared }
     assert member.nodes == .{ start: 3 * selected, end: 3 * selected + 3 }
     assert nodes[member.nodes.start + 1].value == .Number(.Integer(value.to_i64()))
     assert nodes[member.nodes.start + 2].value == .Reference { object: 1, generation: 2 }

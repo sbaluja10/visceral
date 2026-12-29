@@ -46,3 +46,45 @@ test "marked graphics generated path interruptions and nested recovery" (seed: u
     }
     assert rejected
 }
+
+// Vary the same parameter group before and after each kind of clip. A
+// rejected group must not consume its operands or commit the channel change.
+test "path recovery keeps marked state across validated style changes" (seed: u64, mut t: std.Tape) {
+    let setup = ["0 0 m", "0 0 m W", "0 0 m W*", "W", "W*", "W 1 1 m", "W* 1 1 2 2 re"][t.pick(7)]
+    let (parameter, width, channels) = [
+        ("1 g", 1u64, visceral.instructions.ColourSpaces {}),
+        ("0 G", 1, .{}),
+        ("0 1 .5 rg", 2, .{ fill: .DeviceRGB }), ("0 .5 1 RG", 2, .{ stroke: .DeviceRGB }),
+        ("0 1 0 .2 k", 1, .{ fill: .DeviceCMYK }), ("0 1 1 0 K", 1, .{ stroke: .DeviceCMYK }),
+        ("0 w", 1, .{}),
+    ][t.pick(7)]
+    let invalid = t.pick(2) == 0
+    let gap = if t.pick(2) == 0 { " % n Q EMC\r" } else { "\x00" }
+    let start = "/P BMC /F 9 Tf 7 Tr q $setup"
+    let text = "$start$gap"
+    if invalid {
+        // Replace zero as well as one so that every bad component is negative.
+        text.push("-2")
+        text.push(parameter[1..])
+    } else { text.push(parameter) }
+    let input = "$text n Q EMC"
+    let scratch = [0u8; 8]
+    let nodes = [visceral.objects.Node {}; 1]
+    let state = State { instructions: .{ allow_path_recovery: true } }
+    let at = 0u64
+    while at < start.len() { assert next(input, mut at, mut state, mut scratch, mut nodes, 1)? is .Some(_) }
+    let before = state.clone()
+    let result = try next(input, mut at, mut state, mut scratch, mut nodes, 1)
+    if setup == "0 0 m" && !invalid {
+        assert result is .Ok(.Some(.Ordinary(op))) && op.group.word == .{ start: text.len() - width, end: text.len() }
+        assert at == text.len()
+        assert state.instructions == visceral.instructions.State { spaces: channels, ..before.instructions }
+        assert state.depth == before.depth && state.text_base == before.text_base
+        while next(input, mut at, mut state, mut scratch, mut nodes, 1)? is .Some(_) {}
+        assert state == State { instructions: .{ allow_path_recovery: true, font: true, clipping: true } }
+    } else {
+        let error: visceral.instructions.Error = if setup == "0 0 m" { .Operands } else { .PathScope }
+        assert result == .Err(.{ at: text.len() - width, reason: .Operator(error) })
+        assert at == start.len() && state == before
+    }
+}

@@ -6,13 +6,15 @@ namespace visceral.playground
 @export("inspect_page")
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32,
                     wide_simple_codespace: u32, eol: u32, missing_descriptor_type: u32, standard_type1: u32,
-                    confirmed_winansi: u32, tounicode_gaps: u32, pstricks_bullet: u32, adobe_cid: u32, standard_symbolic: u32, glyph_sequences: u32) -> u32 {
+                    confirmed_winansi: u32, tounicode_gaps: u32, pstricks_bullet: u32, adobe_cid: u32, standard_symbolic: u32, glyph_sequences: u32,
+                    linearized: u32, row_start: u32, ts1: u32, path_recovery: u32) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
     let header = 6u64 + 6 * 64 + 1
     if input.len() > 8388608 || info.len() < header + 3 + 32768 + 4 * (16384 + 4096) || output.len() < 1048576 { return 1 }
     let opened = try visceral.reader.open(input.to_vec(), .{
-        document: .{ revisions: 32, entries: 4096, allow_compact_object_zero: compact == 1 },
+        document: .{ revisions: 32, entries: 4096, allow_linearized: linearized == 1,
+                     allow_linearized_row_start: row_start == 1, allow_compact_object_zero: compact == 1 },
         tree: .{ nodes: 4096, streams: 4096 },
         object: .{ nodes: 16384, hops: 32 }, lookups: 16384,
     })
@@ -39,8 +41,10 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
         allow_standard_type1: standard_type1 == 1,
         allow_standard_symbolic: standard_symbolic == 1,
         allow_tounicode_gaps: tounicode_gaps == 1,
+        allow_ts1: ts1 == 1,
         allow_adobe_cid: adobe_cid == 1,
         allow_glyph_sequences: glyph_sequences == 1,
+        allow_path_recovery: path_recovery == 1,
         allow_confirmed_winansi: confirmed_winansi == 1,
         allow_pstricks_bullet: pstricks_bullet == 1,
         allow_missing_descriptor_type: missing_descriptor_type == 1,

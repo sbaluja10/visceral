@@ -1,0 +1,145 @@
+namespace visceral.ts1_tests
+
+test "Type 3 TS1 exact bullet needs opt-in" {
+    let glyph = visceral.ts1_cases.bullet()
+    assert glyph.len() == 217
+    let reader = visceral.reader.open(visceral.ts1_cases.file(glyph), .{})?
+    for tagged in [false, true] {
+        for allow in [false, true] {
+            let limits = visceral.page_text.Limits { allow_ts1: allow }
+            let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                       else { visceral.page_text.extract(reader, 0, limits)? }
+            assert page.decoded.bytes == b"BT /F 9 Tf <88> Tj ET" && page.decoded.sources[0].end == 21
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert out.codes == [136u8] && out.text.records.len() == 1 && out.fonts[0].info.type3
+            assert out.fonts[0].info.identity.owner == .{ object: 4, generation: 0 }
+            let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { assert false; return }
+            assert mask.contains(136) && !mask.contains(137)
+            let r = out.text.records[0]
+            assert r.piece.source == .{ start: 11, end: 15 } && r.piece.font == 1
+            assert r.piece.item == .Code(.{ start: 0, end: 1 })
+            let expected: Vec<u32> = if allow { [0x2022] } else { [] }
+            std.test.assert_eq("TS1 allow=$allow expected=$expected got=${out.text.scalars}", out.text.scalars, expected)
+            assert r.scalars == .{ start: 0, end: expected.len() }
+            assert r.outcome == (if allow { visceral.extraction.Outcome.Mapped } else { .Unmapped })
+        }
+    }
+}
+
+priv fn extract(move file: Vec<u8>, budget: visceral.fonts.Limits = .{})
+        -> visceral.page_text.Output fails { visceral.reader.Error, visceral.page_text.Error } {
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{
+        allow_ts1: true, allow_tounicode_gaps: true, fonts: budget.clone(),
+    })?
+    match move page.extraction { .Ok(out) => move out, .Err(e) => fail e }
+}
+
+test "Type 3 TS1 requires exact metadata, label and full program" {
+    let glyph = visceral.ts1_cases.bullet()
+    for f in [
+        visceral.ts1_cases.Face { changes: "136/a0136" },
+        .{ changes: "136/a167", procs: "/a167 9 0 R" },
+        .{ changes: "136/x88", procs: "/x88 9 0 R" },
+        .{ procs: "/a136 9 0 R/a137 9 0 R" },
+        .{ encoding: "/BaseEncoding/WinAnsiEncoding" },
+        .{ extra: "/BaseFont/tcrm1000" },
+        .{ extra: "/FontDescriptor<<>>" },
+        .{ extra: "/ToUnicode null" },
+        .{ matrix: ".01204001 0 0 .01204 0 0" },
+        .{ matrix: ".01204 0 0 .01204 0 1" },
+        .{ widths: "41.5201" }, .{ widths: "41.52 0" },
+        .{ widths: "9223372036854775807" }, .{ bounds: "5 5 35 37" },
+        .{ filter: "/F(external)" }, .{ filter: "/Filter/ASCII85Decode" },
+        .{ length: .Some(218) }, .{ length: .Some(215) },
+    ] {
+        let out = extract(visceral.ts1_cases.file(glyph, f))?
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+    let absent = extract(visceral.ts1_cases.file(glyph, .{ changes: "135/a136" }))?
+    assert absent.text.scalars.is_empty() && absent.text.records[0].outcome == .MissingMap
+    for at in [0u64, 19, 26, 45, 78, 83, 84, 86, 210, 216] {
+        let damaged = glyph.clone()
+        damaged[at] = damaged[at] ^ 1
+        assert extract(visceral.ts1_cases.file(damaged))?.text.records[0].outcome == .Unmapped
+    }
+    glyph.push(32)
+    assert extract(visceral.ts1_cases.file(glyph))?.text.records[0].outcome == .Unmapped
+}
+
+// Both glyphs must have a face in common, irrespective of show order.
+test "Type 3 TS1 validates gaps and siblings before assigning a subset" {
+    let glyph = visceral.ts1_cases.bullet()
+    let grave = visceral.ts1_cases.grave(false)
+    let bytes = b"BT /F 9 Tf <886061> Tj ET"
+    let gap = ""
+    for _ in 97u64..136 { gap.push(" 0") }
+    let face = visceral.ts1_cases.Face {
+        first: 96, bounds: "5 5 36 58", widths: "41.52$gap 41.52",
+        changes: "96/a96 97/.notdef 136/a136", procs: "/a96 9 0 R/a136 11 0 R",
+    }
+    let file = visceral.ts1_cases.file(grave, face, bytes, glyph)
+    let out = extract(file.clone(), .{ total_decoded: 338 })?
+    assert out.text.scalars == [0x2022u32, 96] && out.text.records[2].outcome == .Unmapped
+    assert extract(move file, .{ total_decoded: 337 })?.text.scalars.is_empty()
+    for change in 0u64..6 {
+        let f = face.clone()
+        let other = grave.clone()
+        match change {
+            0 => f.widths = "41.52 1${gap[2..gap.len()]} 41.52",
+            1 => f.changes = "96/a96 136/a136",
+            2 => f.procs = "/a96 9 0 R/a136 9 0 R",
+            3 => f.changes = "96/a96 97/.notdef 136/x88",
+            4 => other[90] = other[90] ^ 1,
+            _ => {
+                other = visceral.ts1_cases.grave(true)
+                f.widths = "43.59$gap 41.52"
+                f.bounds = "5 5 36 51"
+            },
+        }
+        let failed = extract(visceral.ts1_cases.file(other, f, bytes, glyph))?
+        assert failed.text.scalars.is_empty() && failed.text.records.len() == 3
+        assert failed.text.records[0].outcome == .Unmapped && failed.text.records[1].outcome == .Unmapped
+        let hole: visceral.extraction.Outcome = if change == 1 { .MissingMap } else { .Unmapped }
+        assert failed.text.records[2].outcome == hole
+    }
+}
+
+test "Type 3 TS1 retains ToUnicode hits and gaps and ActualText" {
+    let glyph = visceral.ts1_cases.bullet()
+    for hit in [true, false] {
+        let f = visceral.ts1_cases.Face { extra: "/ToUnicode 10 0 R", map_code: if hit { "88" } else { "89" } }
+        let out = extract(visceral.ts1_cases.file(glyph, f))?
+        assert out.fonts[0].mapping == .ToUnicode
+        if hit { assert out.text.scalars == [88u32] }
+        else { assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped }
+    }
+    let bytes = b"/Span<</ActualText(Y)>>BDC BT /F 9 Tf <88> Tj ET EMC"
+    let replaced = extract(visceral.ts1_cases.file(glyph, .{}, bytes))?
+    assert replaced.text.scalars == [89u32] && replaced.text.records[0].outcome == .Covered
+    assert replaced.replacements[0].records == .{ start: 0, end: 1 }
+}
+
+test "Type 3 TS1 enforces strict Flate limits and charges failed attempts" {
+    let z = visceral.ts1_cases.compressed()
+    let f = visceral.ts1_cases.Face { filter: "/Filter/FlateDecode" }
+    let file = visceral.ts1_cases.file(z, f)
+    let exact = visceral.fonts.Limits { encoded: z.len(), total_decoded: 217, decode: .{ filters: 1, intermediate: 217, output: 217 } }
+    assert extract(file.clone(), exact)?.text.scalars == [0x2022u32]
+    for budget in [visceral.fonts.Limits { encoded: z.len() - 1 }, .{ total_decoded: 216 },
+                   .{ decode: .{ filters: 1, intermediate: 217, output: 216 } }, .{ decode: .{ filters: 0, intermediate: 217, output: 217 } }] {
+        assert extract(file.clone(), budget)?.text.records[0].outcome == .Unmapped
+    }
+    z.push(10)
+    assert extract(visceral.ts1_cases.file(z, f))?.text.records[0].outcome == .Unmapped
+
+    // The first optional program spends its full 2048 allowance on failure.
+    // A separate exact font uses the same widths and encoding but object 11.
+    let bytes = b"BT /F 9 Tf <88> Tj /G 9 Tf <88> Tj ET"
+    f.second = "/G<</Type/Font/Subtype/Type3/Name/F2/Resources<</ProcSet[/PDF/ImageB]>>/FontMatrix[.01204 0 0 .01204 0 0]/FontBBox[5 5 36 37]/FirstChar 136/LastChar 136/Widths 6 0 R/Encoding 7 0 R/CharProcs 12 0 R>>"
+    let pair = visceral.ts1_cases.file(z, f, bytes, visceral.ts1_cases.bullet())
+    for short in [1u64, 0] {
+        let out = extract(pair.clone(), .{ total_decoded: 2048 + 217 - short })?
+        assert out.text.records[0].outcome == .Unmapped && out.text.scalars.len() == 1 - short
+    }
+}

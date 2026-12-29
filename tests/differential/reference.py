@@ -70,6 +70,13 @@ REQUIRED_CASES = {
         b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n"
         b"<0022> <03A9>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
     )),
+    "tounicode-legacy-wrapper": ("9.10.3", (
+        b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+        b"/CMapName /-Library-Fonts-Demo Bold.ttf,000-UTF16 def\n/CMapType 2 def\n"
+        b"/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n"
+        b"<0022> <03A9>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+    )),
     "tounicode-inline": ("9.10.3", (
         b"begincmap\n/CIDSystemInfo << /Registry (A) def /Ordering (UCS) def /Supplement 0 def >> def\n"
         b"1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n"
@@ -92,6 +99,11 @@ REQUIRED_CASES = {
         b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
         b"1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n"
         b"<80> <81> <03B1>\nendbfrange\nendcmap\n"
+    )),
+    "tounicode-unused-codespace": ("9.10.3", (
+        b"begincmap\n2 begincodespacerange\n<00> <EF>\n<F000> <FFFF>\nendcodespacerange\n"
+        b"1 beginbfchar\n<41> <00660069>\nendbfchar\n1 beginbfrange\n"
+        b"<EE> <EF> <03B1>\nendbfrange\nendcmap\n"
     )),
     "tounicode-padded-space": ("9.10.3", (
         b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
@@ -121,9 +133,11 @@ REQUIRED_CASES = {
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
+    "type1-tex-relations": ("9.10.2", b"BT /F 9 Tf <611B7F0A17BE37> Tj ET"),
     "type1-tex-slots": ("9.10.2", b"BT /F 9 Tf <0C1120313F74> Tj ET"),
     "type1-tex-symbols": ("9.10.2", b"BT /F 9 Tf (KLMN) Tj ET"),
     "type1-components": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
+    "type3-ts1-bullet": ("9.6.5", b"BT /F 9 Tf <88> Tj ET"),
     "type3-pstricks-bullet": ("9.6.6.3", b"BT /F 9 Tf (b) Tj ET"),
     "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
@@ -136,6 +150,7 @@ REQUIRED_CASES = {
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
+    "truetype-macroman": ("9.6.6.4", b"BT /F 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
     "named-properties": ("14.6.2", b"/OC /L BDC BT /F 9 Tf (A) Tj /Span /P#31 BDC (B) Tj EMC ET EMC"),
@@ -186,6 +201,9 @@ REQUIRED_CASES = {
         b"q 0 1 -1 0 +12 .75 cm /F#31 9 Tf BT 1 0 0 1 8 4 Tm 4 Tr (A)' 2 .25 <42>\" [(C)-20<44>]TJ ET Q%end"
     )),
     "empty-stroke": ("8.5.3.2", b"/F1 9 Tf S S BT (A) Tj ET"),
+    "empty-fill": ("8.5.3", b"/F 9 Tf B f BT (A) Tj ET"),
+    "path-style": ("8.2", b"/F 9 Tf q 0 0 m 1 0 0 rg 0 w 2 3 l B Q BT (A) Tj ET"),
+    "leading-clip": ("8.5.4", b"/F 9 Tf W 0 0 m 1 1 l h n BT (A) Tj ET"),
     "empty-end-path": ("8.5.3", b"/F1 9 Tf n n BT (A) Tj ET"),
     "rectangle-clip": ("8.5.4", b"0 -.5 40 20 re W* n"),
     "clipped-matrices": ("8.5.4", b"q 2 0 0 3 17 9 cm 0 0 40 20 re W n BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
@@ -242,6 +260,14 @@ REQUIRED_PDFS = {
         b"<< /Length 44 >>",
         HELLO,
         "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
+    ),
+    "hello-linearized-stream.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "eb8b42e916eaf128c3be50d6b20ad6d9d7a446eada7c0bc99432ac6ac71a9390",
+    ),
+    "hello-linearized.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "1e00e43494ed13dd59d8737a458f4ce6f50accffa4ab9ad50b9a016628ceee08",
     ),
     "hello-reuse.pdf": (
         b"<< /Length 44 >>", HELLO,
@@ -340,6 +366,17 @@ class ReferenceTests(unittest.TestCase):
         subject = info.raw_get("/Subject")
         self.assertEqual((subject.idnum, subject.generation), (8, 0))
         self.assertEqual(subject.get_object().original_bytes, b"Blood")
+
+    def test_member_offset_before_whitespace(self):
+        reader = PdfReader(PDFS / "hello-objects.pdf", strict=True)
+        stream = reader.get_object(6)
+        data = rb"8 0 7 7 (Blood) <</Title(A\053B)/Subject 8 0 R>>"
+        self.assertEqual((stream["/First"], reader.xref_objStm[7]), (8, (6, 1)))
+        self.assertEqual(data[15:17], b" <")
+        with patch.object(stream, "get_data", return_value=data):
+            info = reader.get_object(7)
+            self.assertEqual(info["/Title"].original_bytes, b"A+B")
+            self.assertEqual(info["/Subject"].original_bytes, b"Blood")
 
     def test_xref_stream_rows(self):
         # Feed independent section fragments to pypdf's binary xref reader.
@@ -641,6 +678,20 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(slots, [65, 66])
         self.assertEqual("".join(mapping[chr(code)] for code in codes), "Zε")
 
+    def test_type1_tex_relations(self):
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-tex-relations"][1])[2][1][0]["bytes"])
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 97 /turnstileright put\ndup 27 /simequal put\ndup 127 /tie put\n"
+                 b"dup 10 /harpoonleftright put\ndup 23 /cwm put\ndup 190 /arrowhorizex put\n"
+                 b"dup 55 /mapsto put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual(codes, bytes([97, 27, 127, 10, 23, 190, 55]))
+        # Generic glyphs differ from the TeX slot assignments. See docs/page-text.md.
+        self.assertEqual(slots, [97, 127, 10, 23, 190, 55])
+        self.assertEqual("".join(mapping[chr(c)] for c in slots), "⊢⁀⇋\u200b\uf8e7↦")
+
     def test_type1_tex_slots(self):
         # The TeX tables supply the standard scalars for the private
         # assignments. pypdf omits suppress and treats the bottom as a root.
@@ -711,6 +762,20 @@ class ReferenceTests(unittest.TestCase):
         mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual(slots, list(codes[:4]))
         self.assertEqual("".join(mapping[chr(c)] for c in slots), "␣′©⁄")
+
+    def test_truetype_macroman(self):
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["truetype-macroman"][1])[2][1][0]["bytes"])
+        pdf = pypdf.PdfWriter()
+        descriptor = pdf._add_object(read_object(BytesIO(b"<</Type/FontDescriptor/FontName/Sample/Flags 32>>"), pdf))
+        src = (b"<</Type/Font/Subtype/TrueType/BaseFont/Sample/FontDescriptor "
+               + f"{descriptor.idnum} 0 R/Encoding/MacRomanEncoding>>".encode())
+        font = read_object(BytesIO(src), pdf)
+        self.assertEqual(font["/FontDescriptor"]["/Flags"], 32)
+        encoding = _cmap._parse_encoding(font)
+        self.assertEqual("".join(encoding[c] for c in codes), "Ä€\u00a0≠ﬁ")
+        # Annex D.2 uses currency at DB and leaves AD unassigned.
+        roman = {**encoding, 0xDB: "¤", 0xAD: ""}
+        self.assertEqual("".join(roman[c] for c in codes), "Ä¤\u00a0ﬁ")
 
     def test_type1_macroman(self):
         ops = instructions(REQUIRED_CASES["type1-macroman"][1])
@@ -821,6 +886,20 @@ class ReferenceTests(unittest.TestCase):
         encoding = _cmap._parse_encoding(font)
         self.assertEqual("".join(encoding[code] for code in codes), "BA")
 
+    def test_type3_ts1_bullet(self):
+        from pypdf._codecs import adobe_glyphs
+
+        data = REQUIRED_CASES["type3-ts1-bullet"][1]
+        self.assertEqual((len(data), data[11:15]), (21, b"<88>"))
+        code, = bytes.fromhex(instructions(data)[2][1][0]["bytes"])
+        source = (b"<</Type/Font/Subtype/Type3/FontMatrix[.01204 0 0 .01204 0 0]"
+                  b"/FirstChar 136/LastChar 136/Widths[41.52]/Encoding<</Differences[136/a136]>>>>")
+        font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+        self.assertEqual(font["/Encoding"]["/Differences"], [code, "/a136"])
+        # The label alone has no TS1 semantics. ts1enc.def declares textbullet.
+        self.assertEqual(_cmap._parse_encoding(font)[code], chr(0x88))
+        self.assertEqual(adobe_glyphs["/bullet"], "•")
+
     def test_type3_pstricks_bullet(self):
         from pypdf._codecs import adobe_glyphs
 
@@ -898,7 +977,8 @@ class ReferenceTests(unittest.TestCase):
                 data = case["stream"].encode("latin-1")
                 if case["id"].startswith("tounicode") or case["id"] == "wide-simple-codespace":
                     # pypdf keys follow mapping source widths, even for a bad codespace.
-                    simple = case["id"] == "wide-simple-codespace" or case["id"].startswith("tounicode-padded-")
+                    simple = (case["id"] in {"wide-simple-codespace", "tounicode-unused-codespace"}
+                              or case["id"].startswith("tounicode-padded-"))
                     encoding = "latin-1" if simple else "utf-16-be"
                     stream = DecodedStreamObject()
                     stream.set_data(data)
@@ -1205,13 +1285,14 @@ class ReferenceTests(unittest.TestCase):
         # pypdf removes /Length when reading a stream and can decode a stream
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
-        number = 6 if name == "xobjects.pdf" else 5
+        number = {"xobjects.pdf": 6, "hello-linearized.pdf": 7, "hello-linearized-stream.pdf": 7}.get(name, 5)
         header = b"%d 0 obj\n" % number + dictionary + b"\nstream\n"
-        offset = {"xobjects.pdf": 366, "mapped.pdf": 323, "hello-packed.pdf": 112, "hello-compact.pdf": 112}.get(name, 347)
+        offset = {"hello-linearized-stream.pdf": 804, "hello-linearized.pdf": 894, "xobjects.pdf": 366, "mapped.pdf": 323, "hello-packed.pdf": 112, "hello-compact.pdf": 112}.get(name, 347)
         start = offset + len(header)
         self.assertEqual(pdf[offset:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
-        self.assertTrue(pdf.startswith(b"\nendstream\nendobj\n", start + len(encoded)), name)
+        separator = b"" if name in ("hello-linearized.pdf", "hello-linearized-stream.pdf") else b"\n"
+        self.assertTrue(pdf.startswith(separator + b"endstream\nendobj\n", start + len(encoded)), name)
         self.assertEqual(sha256(pdf).hexdigest(), digest, f"{name} file identity")
 
     def check_pdf_inventory(self, cases, filenames):
@@ -1219,10 +1300,42 @@ class ReferenceTests(unittest.TestCase):
         self.assertCountEqual(links, [
             ("mapped", "mapped.pdf"), ("hello", "hello.pdf"), ("hello", "hello-flate.pdf"),
             ("hello", "hello-xref.pdf"), ("hello", "hello-objects.pdf"), ("hello", "hello-packed.pdf"), ("hello", "hello-compact.pdf"),
-            ("hello", "hello-reuse.pdf"),
+            ("hello", "hello-reuse.pdf"), ("hello", "hello-linearized.pdf"),
+            ("hello", "hello-linearized-stream.pdf"),
             ("named-xobject", "xobjects.pdf"),
         ])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_linearized_streams(self):
+        pdf = (PDFS / "hello-linearized-stream.pdf").read_bytes()
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 216)
+        self.assertEqual(reader.xref, {0: {1: 1112, 2: 15, 3: 216, 4: 506, 5: 555, 6: 675, 7: 804, 8: 897}})
+        self.assertEqual(reader.xref_objStm, {9: (8, 0), 10: (8, 1)})
+        self.assertEqual(reader.get_object(2)["/T"], 1111)
+        self.assertEqual(reader.get_object(3)["/Prev"], 1112)
+        self.assertEqual(reader.get_object(1).get_data(), bytes.fromhex("00000000 01045800"))
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 4)
+        self.assertEqual(reader.pages[0].indirect_reference.idnum, 6)
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+
+    def test_linearized_row_start(self):
+        raw = (PDFS / "hello-linearized.pdf").read_bytes()
+        self.assertEqual(raw[1046:1055], b"xref\n0 2\n")
+        self.assertEqual(raw[1055:1075], b"0000000000 65535 f \n")
+        alternate = raw.replace(b"/T 1054", b"/T 1055")
+        reader = PdfReader(BytesIO(alternate), strict=True)
+        self.assertEqual(reader.get_object(2)["/T"], 1055)
+        self.assertEqual(reader._startxref, 216)
+        self.assertEqual(reader.xref[0], {1: 987, 2: 15, 3: 500, 4: 549, 5: 669, 6: 797, 7: 894})
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+
+    def test_linearized_tables(self):
+        reader = PdfReader(PDFS / "hello-linearized.pdf", strict=True)
+        self.assertEqual(reader._startxref, 216)
+        self.assertEqual(reader.xref[0], {1: 987, 2: 15, 3: 500, 4: 549, 5: 669, 6: 797, 7: 894})
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 3)
+        self.assertEqual(reader.pages[0].indirect_reference.idnum, 5)
 
     def test_reused_length_and_live_object_stream_updates(self):
         pdf = (PDFS / "hello-reuse.pdf").read_bytes()

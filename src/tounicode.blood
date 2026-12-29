@@ -268,6 +268,8 @@ pub struct Options {
     pub allow_font_path_cmap_name: bool = false,
     /// Accept wrapper dictionary capacities up to 256 without allocating a dictionary.
     pub allow_large_cmap_dict: bool = false,
+    /// Recognise bounded producer spellings of CMapName and defineresource.
+    pub allow_legacy_cmap_wrapper: bool = false,
 }
 
 /// Read one complete decoded ToUnicode stream, including trailing trivia.
@@ -290,6 +292,10 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
         let probe = at
         if (try font_path_header(input, mut probe)) is .Ok(_) { at = probe }
     }
+    if wrapped && options.allow_legacy_cmap_wrapper && at == header {
+        let probe = at
+        if (try legacy_font_header(input, mut probe)) is .Ok(_) { at = probe }
+    }
     let map = CMap { end: input.len() }
     let bytes: Vec<u8> = []
     let mappings_started = false
@@ -304,7 +310,7 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
                   allow_wide_simple_codespace, mut padding, options)?
         }
     }
-    epilogue(input, mut at, wrapped)?
+    epilogue(input, mut at, wrapped, options.allow_legacy_cmap_wrapper)?
     if map.entries.len() == 0 { fail .Missing }
     map.entries.sort_unstable_by({ a, b => std.num.by_key(a, b, { e => e.low }) })
     for i in 1u64..map.entries.len() {
@@ -337,6 +343,18 @@ pub fn lookup(map: CMap, code: [u8]) -> Lookup {
     if contains_code(map, value) { .Unmapped } else { .OutsideCodespace }
 }
 
+// Only after complete validation. Entries are nonempty, sorted and disjoint,
+// so the final high key bounds every source, including expanded arrays.
+// The width sentinel puts even 0000 above EF. Keep the first space verbatim.
+priv fn discard_unused_wide_space(mut map: CMap) {
+    if map.spaces.len() == 2 && map.spaces[0].low == 0x100 && map.spaces[0].high == 0x1ef &&
+       map.spaces[1].low == 0x1f000 && map.spaces[1].high == 0x1ffff &&
+       map.entries[map.entries.len() - 1].high <= 0x1ef {
+        map.spaces.truncate(1)
+        map.repaired_codespace = true
+    }
+}
+
 /// §9.10.3 requires one-byte codespaces for simple fonts.
 pub fn CMap.single_byte(map: CMap) -> bool {
     for space in map.spaces { if width(space.low) != 1 { return false } }
@@ -351,6 +369,7 @@ priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
     let options = visceral.tounicode.Options {
         allow_legacy_cid_info: limits.allow_legacy_cid_info,
         allow_large_cmap_dict: limits.allow_large_cmap_dict,
+        allow_legacy_cmap_wrapper: limits.allow_legacy_cmap_wrapper,
         allow_font_path_cmap_name: limits.allow_font_path_cmap_name,
         allow_empty_cmap_blocks: limits.allow_empty_cmap_blocks,
         allow_bmp_identity_holes: info.composite && limits.allow_bmp_identity_holes,
@@ -360,6 +379,7 @@ priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
         .Err(e) => fail .CMap(e),
         .Ok(parsed) => move parsed,
     }
+    if wide && !info.type3 { visceral.tounicode.discard_unused_wide_space(mut map) }
     if !info.composite && !map.single_byte() { fail .SimpleCodespace }
     info.repaired_codespace = map.repaired_codespace
     move map

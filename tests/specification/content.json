@@ -173,6 +173,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
   },
   {
+    "id": "type1-tex-relations",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <611B7F0A17BE37> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "611b7f0a17be37"}]], ["ET", []]]
+  },
+  {
     "id": "type1-tex-slots",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <0C1120313F74> Tj ET",
@@ -189,6 +195,12 @@
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCD) Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
+  },
+  {
+    "id": "type3-ts1-bullet",
+    "clause": "9.6.5",
+    "stream": "BT /F 9 Tf <88> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "88"}]], ["ET", []]]
   },
   {
     "id": "type3-pstricks-bullet",
@@ -261,6 +273,12 @@
     "clause": "9.10.2",
     "stream": "BT /M 12 Tf <80DBCAADDE> Tj ET",
     "expect": [["BT", []], ["Tf", ["/M", 12]], ["Tj", [{"bytes": "80dbcaadde"}]], ["ET", []]]
+  },
+  {
+    "id": "truetype-macroman",
+    "clause": "9.6.6.4",
+    "stream": "BT /F 12 Tf <80DBCAADDE> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 12]], ["Tj", [{"bytes": "80dbcaadde"}]], ["ET", []]]
   },
   {
     "id": "type1-differences",
@@ -534,6 +552,26 @@
     "expect": [["Tf", ["/F1", 9]], ["S", []], ["S", []], ["BT", []], ["Tj", [{"bytes": "41"}]], ["ET", []]]
   },
   {
+    "id": "empty-fill",
+    "clause": "8.5.3",
+    "stream": "/F 9 Tf B f BT (A) Tj ET",
+    "expect": [["Tf", ["/F", 9]], ["B", []], ["f", []], ["BT", []], ["Tj", [{"bytes": "41"}]], ["ET", []]]
+  },
+  {
+    "id": "path-style",
+    "clause": "8.2",
+    "stream": "/F 9 Tf q 0 0 m 1 0 0 rg 0 w 2 3 l B Q BT (A) Tj ET",
+    "expect": [["Tf", ["/F", 9]], ["q", []], ["m", [0, 0]], ["rg", [1, 0, 0]], ["w", [0]],
+               ["l", [2, 3]], ["B", []], ["Q", []], ["BT", []], ["Tj", [{"bytes": "41"}]], ["ET", []]]
+  },
+  {
+    "id": "leading-clip",
+    "clause": "8.5.4",
+    "stream": "/F 9 Tf W 0 0 m 1 1 l h n BT (A) Tj ET",
+    "expect": [["Tf", ["/F", 9]], ["W", []], ["m", [0, 0]], ["l", [1, 1]], ["h", []],
+               ["n", []], ["BT", []], ["Tj", [{"bytes": "41"}]], ["ET", []]]
+  },
+  {
     "id": "rectangle-clip",
     "clause": "8.5.4",
     "stream": "0 -.5 40 20 re W* n",
@@ -642,7 +680,7 @@
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",
-    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf", "hello-compact.pdf", "hello-reuse.pdf"],
+    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf", "hello-compact.pdf", "hello-reuse.pdf", "hello-linearized.pdf", "hello-linearized-stream.pdf"],
     "expect": [
       ["BT", []],
       ["Tf", ["/F1", 18]],
@@ -656,6 +694,12 @@
     "clause": "9.10.3",
     "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n<80> <81> <03B1>\nendbfrange\nendcmap\n",
     "expect": {"20": "fi", "80": "α", "81": "β"}
+  },
+  {
+    "id": "tounicode-unused-codespace",
+    "clause": "9.10.3",
+    "stream": "begincmap\n2 begincodespacerange\n<00> <EF>\n<F000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<41> <00660069>\nendbfchar\n1 beginbfrange\n<EE> <EF> <03B1>\nendbfrange\nendcmap\n",
+    "expect": {"41": "fi", "ee": "α", "ef": "β"}
   },
   {
     "id": "tounicode-padded-space",
@@ -691,6 +735,12 @@
     "id": "tounicode-font-path",
     "clause": "9.10.3",
     "stream": "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName //fonts/demo.otf,000-UTF16 def\n/CMapType 2 def\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<0022> <03A9>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n",
+    "expect": {"0022": "Ω"}
+  },
+  {
+    "id": "tounicode-legacy-wrapper",
+    "clause": "9.10.3",
+    "stream": "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /-Library-Fonts-Demo Bold.ttf,000-UTF16 def\n/CMapType 2 def\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<0022> <03A9>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n",
     "expect": {"0022": "Ω"}
   },
   {

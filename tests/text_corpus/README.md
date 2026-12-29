@@ -36,11 +36,14 @@ must match its SHA-256. Missing, changed or oversized inputs fail the run.
 Changing the panel requires reviewing the new hashes and updating the
 membership test. Keep comparisons on identical inputs.
 
-The 30 separate controls use three existing synthetic PDFs, four original
+The 34 separate controls use five existing synthetic PDFs, four original
 redistributable greeting variants from the Visceral compressed-reader tests
 at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
-two in-memory variations of the Flate greeting, a malformed byte string and
-twenty original, redistributable two-page cases generated in memory.
+two in-memory variations of the Flate greeting, a linearized first-row
+variation, a malformed byte string and 21 original, redistributable
+two-page cases generated in memory. All three linearized inputs must
+yield `Hello, Blood!` in tagged mode. Changing colour and line width
+inside a path must preserve `A B` on page one and `C` on page two.
 The tagged candidate must recover `Hello, Blood!` with a counted CR.
 Both readers must reject a counted space as a Flate error. Every reader must return `A B` on page one and `second`
 on page two of the page-order control. The after-error control inserts an
@@ -100,18 +103,23 @@ and earns credit for those two pages only. Controls never enter either total.
 Both readers are built from source in release mode. The adapter uses the
 standard reader before tagged extraction exists, then opts into compact
 cross-reference offsets and tagged extraction on every page. Tagged candidates
-also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
+also opt in to [linearized tables and the exact first-row spelling](../../docs/document.md#linearized-classic-tables),
+[linearized streams](../../docs/document.md#linearized-streams),
+[wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
 [built-in Symbol and ZapfDingbats encodings](../../docs/page-text.md#standard-symbolic-type-1-fonts),
 [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
 [two legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
 [wrapper capacities through 256](../../docs/specification.md#cmap-wrapper-capacity),
+[legacy CMap wrappers](../../docs/specification.md#legacy-cmap-wrappers),
 [font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
 [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
 [explicit PDF or embedded Type 1 encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
 [Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
+[path recovery](../../docs/specification.md#path-recovery),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
+[exact pdfTeX TS1 subsets](../../docs/page-text.md#pdftex-ts1),
 [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
 [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)

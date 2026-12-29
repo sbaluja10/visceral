@@ -150,3 +150,27 @@ test "program gaps reopen the inline font in a repeatedly invoked Form" {
         assert r.scalars == .{ start: 3 * i, end: 3 * i + 1 }
     }
 }
+
+test "F000 split keeps all high bytes outside every gap source" {
+    let map = "begincmap 2 begincodespacerange <00><ef> <f000><ffff> endcodespacerange 1 beginbfchar <41><00660069> endbfchar endcmap"
+    let show = "BT /F 9 Tf <42f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff> Tj ET"
+    for (encoding, source) in [
+        ("", visceral.extraction.GapSource.Type1Program),
+        ("/Encoding/WinAnsiEncoding", .WinAnsi),
+        ("/Encoding/MacRomanEncoding", .MacRoman),
+        ("/Encoding<</Differences[66/X 240/Y 255/Z]>>", .Differences),
+    ] {
+        let result = page(show, false, .{
+            map: map.clone(), encoding: encoding.clone(),
+            entries: "dup 66 /epsilon put\ndup 240 /X put\ndup 255 /Y put\n",
+            descriptor: "/Type/FontDescriptor/FontName/Sample/Flags 32",
+        })?
+        let .Ok(out) = result else { assert false; return }
+        assert out.text.records.len() == 17 && out.text.scalars.len() == 1
+        assert out.text.records[0].gap_source == .Some(source)
+        for i in 1u64..17 {
+            let record = out.text.records[i]
+            assert record.outcome == .OutsideCodespace && record.gap_source.is_none()
+        }
+    }
+}

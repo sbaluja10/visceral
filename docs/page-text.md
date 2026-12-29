@@ -9,6 +9,11 @@ dash patterns and colour instructions without painting. Named colour spaces rece
 For [marked content](specification.md#marked-content)
 and composite fonts, use [`extract_tagged`](#tagged-page-text) with the same arguments.
 
+Both calls accept `.{ allow_path_recovery: true }` for [empty fills, device colour
+and line width changes during construction, and leading clips](specification.md#path-recovery).
+The option follows each Form call. Each Form still has its own path and
+graphics stack. The default rejects these placements at the offending word.
+
 ```blood
 let reader = visceral.reader.open(move file, .{})?
 let page = visceral.page_text.extract(reader, index, .{})?
@@ -152,7 +157,7 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    standard font option, the code yields `MissingMap`. The simple
    [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
    with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
-   A nonsymbolic Type 1 font also supports [MacRoman](#type-1-macroman).
+   Nonsymbolic [Type 1](#type-1-macroman) and [TrueType](#truetype-macroman) fonts also support MacRoman.
    A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
    rules below. A dictionary's optional direct `Type` must be the name `Encoding`.
 3. [Type 3 Differences](#type-3-differences) use the resolved subtype alone.
@@ -179,7 +184,7 @@ entire sequence. The option cannot repair a map, widen a range or change
 
 For a non-Type 3 simple font, the reader validates a secondary encoding once
 per selected font using the same metadata and resolver limits. It accepts
-explicit nonsymbolic WinAnsi, Type 1 MacRoman and Type 1 Differences.
+explicit nonsymbolic WinAnsi, Type 1 or TrueType MacRoman and Type 1 Differences.
 An untouched slot needs an explicit supported base. An unknown override
 shadows that base. The [exact glyph assignments](#type-1-differences)
 include Adobe production names and independently documented TeX and CMEX
@@ -539,6 +544,19 @@ sign at octal 333 (hex DB) under note 1. Python's `mac_roman` codec and pypdf
 [page records from both APIs](../tests/specification/macroman_table_tests.blood)
 against all 256 expected results.
 
+## TrueType MacRoman
+
+For TrueType, §§9.6.3, 9.6.6.4 and 9.10.2 permit a named
+`/MacRomanEncoding`. Both APIs require an indirect FontDescriptor
+(Table 111), an explicit descriptor type, matching decoded names and
+unambiguous nonsymbolic flags. A dictionary base alone is insufficient.
+The reader uses the same Annex D.2 assignments and source ranges as
+[Type 1](#type-1-macroman), without interpreting TrueType outlines.
+The example `BT /F 12 Tf <80DBCAADDE> Tj ET` ends at byte 30. The
+string at [12,24) emits Ä, currency, nonbreaking space, one unmapped
+record and ﬁ. ToUnicode retains precedence. Only the existing gap
+option can consult this encoding after an in-range miss.
+
 ## Type 3 Differences
 
 Under §9.6.5 Table 112 and §9.6.6.3 the Differences array defines the
@@ -558,6 +576,78 @@ provides no Unicode value. It produces an `Unmapped` record. An unassigned
 code produces `MissingMap` even with a BaseEncoding. The extractor does
 not execute CharProcs. [Generated cases](../tests/fuzz/differences_tests.blood)
 vary the assigned byte, name, base declaration and dictionary location.
+
+### pdfTeX TS1
+
+Set `visceral.page_text.Limits.allow_ts1` on either reader to recognise a
+small set of exact pdfTeX bitmap subsets. This local policy defaults off.
+ISO 32000-1 §9.6.5 Table 112 and §9.6.6.3 identify the glyph. They supply
+no Unicode assignment for a positional name. ActualText and ToUnicode
+take priority (§§14.9.4 and 9.10.2), including a miss in a declared map.
+A deliberately re-encoded identical drawing cannot be distinguished.
+
+The original [example](../tests/specification/content.json)
+`BT /F 9 Tf <88> Tj ET` ends at decoded byte 21. The string at [11,15)
+contains one byte, hex 88. With `[136 /a136]` alone the ordinary result is
+`Unmapped`. [pypdf 6.21.4](../tests/differential/reference.py) returns
+U+0088 for the bare encoding. The numeric label does not establish that
+control character. With the option enabled, the [synthetic page](../fixtures/synthetic/ts1.blood)
+gives U+2022. Its diagonal .01204 matrix, width 41.52, bounds [5 5 36 37]
+and entire 217-byte procedure agree with both 10 pt Roman and sans.
+The same slot in EC Roman has a different advance and program.
+
+[The reader](../src/ts1.blood) requires the pdfTeX `writet3.c` layout,
+including a numeric F resource label, PDF and ImageB ProcSet, exact
+matrix, first and last slots, bounding box union, indirect Widths,
+Encoding and CharProcs, and direct Differences without BaseEncoding.
+Each `/a` label must spell its decimal slot. Every gap begins with a
+reset to `/.notdef` and has zero widths. The next run starts with a reset.
+There can be at most six distinct procedures. For each, match slot,
+matrix, width and length, then compare every decoded byte, including
+d1, image placement, decode direction, row padding and trailer.
+Intersect matching faces across the subset. Any mismatch leaves the
+ordinary binding unchanged, including the override mask and gaps.
+[Stream reads](../src/page_fonts.blood) accept only raw bytes or one
+strict FlateDecode with direct length. Encoded and decoded caps are
+2,048 bytes each, subject to smaller caller limits. A failed decode
+charges the remaining per-call allowance against the page font budget.
+The independent PSTricks cap remains 1,024 bytes.
+
+The [catalogue](../src/ts1_data.blood) covers 600 dpi design sizes
+7, 8, 10 and 12 pt in Roman, sans and bold extended, and 8, 10 and
+12 pt in typewriter. These are the only six assignments.
+
+| Decimal code | TS1 command | Unicode |
+| --- | --- | --- |
+| 39 | textquotesingle | U+0027 |
+| 96 | textasciigrave | U+0060 |
+| 136 | textbullet | U+2022 |
+| 167 | textsection | U+00A7 |
+| 169 | textcopyright | U+00A9 |
+| 174 | textregistered | U+00AE |
+
+[LaTeX](https://mirrors.ctan.org/systems/texlive/tlnet/archive/latex.tar.xz)
+`ts1enc.def` assigns these slots. `ts1enc.dfu` confirms the last four.
+The [EC source](https://mirrors.ctan.org/fonts/ec/src/txsymbol.mf)
+identifies the straight quote and ASCII grave. The corresponding
+[Unicode declarations](https://mirrors.ctan.org/systems/texlive/tlnet/archive/pdftex.tar.xz)
+in `glyphtounicode.tex` are quotesingle, grave, bullet, section,
+copyright and registered. Slot 42 is excluded because the LaTeX input
+assignment and the glyph list disagree.
+
+With TeX Live 2023 and the [reference dependencies](../tests/requirements.txt),
+run [`python tests/differential/ts1.py`](../tests/differential/ts1.py)
+from the repository root to regenerate the 87 distinct programs. The
+generator builds fresh METAFONT ljfour bitmaps, converts them with
+gftopk and reads pdfTeX output. Its digest pins the independently
+checked set. No user or corpus document supplies catalogue data.
+The catalogue and test glyphs are generated output from EC fonts
+© 1990–2012 Norbert Schwarz and Jörg Knappen. They include no package
+files, font source code or modified font. See the
+[distribution notice](https://mirrors.ctan.org/fonts/ec/src/copyrite.txt)
+and [file list](https://mirrors.ctan.org/fonts/ec/src/00files.txt).
+Report problems with these generated data to Visceral. Do not
+redistribute them under names from the original package.
 
 ### PSTricks bullet
 
@@ -732,6 +822,81 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   code records before treating a result as complete. The [inspector](../playground/README.md#inspect-bytes)
   labels each source and shows the omitted count. Name resolution happens
   once per font identity. The usual scalar, run, binding and font limits apply.
+
+### Additional TeX pairs
+
+The [slot table](../src/latin_glyphs.blood) adds 52 exact Type 1 pairs
+under the same local rule. Positions below are decimal. A code alone,
+a similar name or a suffix gives no new assignment. These pairs do not
+apply to Type 3 or to the internal Type1C charset. CMEX10 in Type1C
+has a separate allowlist because slot 116 can also name a St Mary's
+Road bracket. The [table test](../tests/specification/adobe_glyph_tests.blood)
+checks all 256 positions for each additional name.
+
+- In the [AMS metrics](https://mirrors.ctan.org/systems/texlive/tlnet/archive/amsfonts.tar.xz)
+  `cmsy10.afm` assigns `turnstileright` at 97. Both pdfTeX and
+  [mmap](https://mirrors.ctan.org/systems/texlive/tlnet/archive/mmap.tar.xz)
+  `oms.cmap` give U+22A3 LEFT TACK. The upright is on the right.
+  `turnstileleft` retains U+22A2. The unspecific `turnstile` has no entry.
+- For `msam10.afm` and `msbm10.afm`, join the slots to `umsa.cmap` and
+  `umsb.cmap`. The AMSa black lozenge `diamondsolid` (7, 168) is U+29EB.
+  Its command is `\blacklozenge` in `amssymb.sty`. The generic pdfTeX
+  U+2666 is the card suit. The harpoon pairs `harpoonleftright` (10, 173)
+  and `harpoonrightleft` (11, 174) are U+21CC and U+21CB respectively,
+  also confirmed by pdfTeX. AMSb `Digamma` at 122 is the lowercase
+  `\digamma` U+03DD, distinct from Adobe `Digammagreek` U+03DC.
+- [TX Fonts](https://mirrors.ctan.org/systems/texlive/tlnet/archive/txfonts.tar.xz)
+  `txsyc.afm` and `txfonts.sty` bind `simequal` at 27 to `\cong`
+  (U+2245) and `colonequal` at 66 to `\coloneqq` (U+2254).
+  See [unicode-math](https://mirrors.ctan.org/systems/texlive/tlnet/archive/unicode-math.tar.xz)
+  `unicode-math-table.tex` and its `\coloneqq` alias for `\coloneq`.
+  The existing `similarequal` remains U+2243.
+- The [LaTeX encoding declarations](https://mirrors.ctan.org/systems/texlive/tlnet/archive/latex.tar.xz)
+  in `omlenc.def` and `ts1enc.def` identify the CMMI10 `tie` (127 and
+  its metric duplicate 196) and TS1 `tieaccentlowercase` (26) as `\t`.
+  [xunicode](https://mirrors.ctan.org/systems/texlive/tlnet/archive/xunicode.tar.xz)
+  explicitly assigns U+0361 to that accent and to `\capitaltie`
+  (`tieaccentcapital`, 27). The source `italms.mf` calls it a tie accent.
+  We preserve the combining mark in source order. The U+2040 in
+  `glyphtounicode-cmex.tex` and `oml.cmap` denotes a spacing character tie.
+- Join [Latin Modern](https://mirrors.ctan.org/systems/texlive/tlnet/archive/lm.tar.xz)
+  `lm-ec.enc` and `lm-ts1.enc` through LaTeX's `t1enc.def`, `ts1enc.def`
+  and `tuenc.def`. T1 `cwm` at 23 is the compound word mark U+200C.
+  TS1 gives `bigcircle` (79, U+25EF), `ohm` (87, U+2126), `tildelow`
+  (126, U+02F7), `peso` (145, U+20B1) and `permyriad` (152, U+2031).
+  For `lm-qx.enc` positions 247 and 248 the same family's
+  `lmroman10-regular.otf` Unicode cmap assigns `anglearc` U+2222
+  (spherical angle) and `diameter` U+2300.
+- [Old Arrows](https://mirrors.ctan.org/systems/texlive/tlnet/archive/old-arrows.tar.xz)
+  `oasy10.afm` and `old-arrows.sty` declare the four complete short arrows
+  at 32–35 as left, right, up and down. `oms.cmap` gives U+2190, U+2192,
+  U+2191 and U+2193. [St Mary's Road](https://mirrors.ctan.org/systems/texlive/tlnet/archive/stmaryrd.tar.xz)
+  `stmary10.afm` and `stmaryrd.sty` assign the two horizontal arrows at
+  0–1, `boxast` and `boxbar` at 24–25, and `llbracket` and `rrbracket`
+  at 74–75. [LaTeXML's bindings](https://github.com/brucemiller/LaTeXML/blob/0db6f47ea859391f9099e6e25e7405afad8467bf/lib/LaTeXML/Package/stmaryrd.sty.ltxml)
+  give U+2190, U+2192, U+29C6, U+25EB, U+27E6 and U+27E7.
+  The `stmarych.mf` size chains also give four complete brackets on each
+  side (113–116 and 121–124). The following assembly pieces stay unmapped.
+- [WASY metrics](https://mirrors.ctan.org/systems/texlive/tlnet/archive/wasy-type1.tar.xz)
+  `wasy10.afm`, [wasysym.sty](https://mirrors.ctan.org/systems/texlive/tlnet/archive/wasysym.tar.xz)
+  2.4 and [LaTeXML's WASY bindings](https://github.com/brucemiller/LaTeXML/blob/0db6f47ea859391f9099e6e25e7405afad8467bf/lib/LaTeXML/Package/wasysym.sty.ltxml)
+  agree on the command identities at 11, 17, 31, 36–37, 44–45, 47 and
+  49–51. These select the eighth note (metric spelling `eigthnote`,
+  U+1D160), filled right triangle, diameter, two moons, three faces,
+  bowtie, square and diamond. At 190 the Adobe Symbol name `arrowhorizex`
+  and Apple Symbol assignment give the horizontal extension U+23AF.
+
+Some published text fallbacks represent a whole object or an approximation.
+The [Computer Modern source](https://mirrors.ctan.org/systems/texlive/tlnet/archive/cm.tar.xz)
+in `symbol.mf` calls the zero-width `mapsto` at 55 a bar stub. LaTeX
+`fontmath.ltx` adds a separate arrow and similarly joins the `romms.mf`
+hooks at 44 and 45 to arrows. We leave these three names unmapped.
+The four `bracehtip` pieces at 122–125 cannot each denote a whole overbrace
+or underbrace. The `bigdel.mf` double extension `vextenddouble` (13, 176)
+is neither a combining stroke overlay nor a complete double bar.
+In particular we do not use the whole arrows, brackets or U+20E6 from
+`glyphtounicode-cmex.tex` for these parts. Explicit ToUnicode entries
+retain their usual priority.
 
 ## Tagged page text
 

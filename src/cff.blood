@@ -193,7 +193,7 @@ priv fn cff_symbol(face: CffFace, code: u64, name: [u8]) -> Option<u32> {
     let .Ok(glyph) = try std.text.from_utf8_slice(name) else { return .None }
     if face == .Dingbats { return dingbat_scalar(code, glyph) }
     if face == .Cmex {
-        if code == 12 || code == 175 || code == 63 || code == 116 { return tex_slot(code, name) }
+        if cmex_slot(code, name) is .Some(value) { return .Some(value) }
         return delimiter_piece(glyph, .Some(code))
     }
     .None

@@ -1,0 +1,44 @@
+namespace visceral.benchmarks
+
+pub fn bench_linearized(mut b: std.perf.Bencher) -> u64 {
+    classic_pair(mut b, false)
+}
+
+pub fn bench_linearized_row_start(mut b: std.perf.Bencher) -> u64 {
+    classic_pair(mut b, true)
+}
+
+priv fn classic_pair(mut b: std.perf.Bencher, row_start: bool) -> u64 {
+    let file = visceral.linear_cases.file()
+    if row_start { file[67] = '9' }
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.document.load(file, visceral.objects.Bare {},
+            .{ allow_linearized: true, allow_linearized_row_start: row_start, entries: 6u64.black_box() })
+        let .Ok(doc) = result else { assert false; return 0 }
+        assert doc.index.len() == 6 && doc.trailer_end == 206
+        let .Some(one) = doc.index.lookup(1) else { assert false; return 0 }
+        let .Some(root) = doc.index.lookup(doc.root.object) else { assert false; return 0 }
+        assert one.location == .InUse { offset: 399 } && root.location == .InUse { offset: 225 }
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}
+
+pub fn bench_linearized_streams(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.linear_cases.streams(true)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.document.load(file, visceral.objects.Bare {},
+            .{ allow_linearized: true, entries: 7u64.black_box() })
+        let .Ok(doc) = result else { assert false; return 0 }
+        assert doc.index.len() == 7 && doc.trailer_end == 157
+        let .Some(first) = doc.index.lookup(3) else { assert false; return 0 }
+        let .Some(main) = doc.index.lookup(1) else { assert false; return 0 }
+        assert first.location == .InUse { offset: 78 } && main.location == .InUse { offset: 300 }
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}

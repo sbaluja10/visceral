@@ -173,7 +173,8 @@ function inspectedText(words, length) {
 }
 
 function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCodespace, flateEol,
-                          allowMissingDescriptorType, allowStandardType1, allowConfirmedWinAnsi, allowToUnicodeGaps, allowPstricksBullet, allowAdobeCid, allowStandardSymbolic, allowGlyphSequences) {
+                          allowMissingDescriptorType, allowStandardType1, allowConfirmedWinAnsi, allowToUnicodeGaps, allowPstricksBullet, allowAdobeCid, allowStandardSymbolic, allowGlyphSequences,
+                          allowLinearized, allowLinearizedRowStart, allowTs1, allowPathRecovery) {
   const header = 6 + 6 * 64 + 1, words = header + 3 + 32768 + 4 * (16384 + 4096), capacity = 1024 * 1024;
   const size = words * 4 + capacity + raw.length;
   const p = api.blood_alloc(size, 16) >>> 0;
@@ -185,7 +186,8 @@ function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCod
       allowCompactObjectZero === true ? 1 : 0, allowWideSimpleCodespace === true ? 1 : 0,
       flateEol === "lines" ? 1 : flateEol === "all" ? 2 : 0, allowMissingDescriptorType === true ? 1 : 0,
       allowStandardType1 === true ? 1 : 0,
-      allowConfirmedWinAnsi === true ? 1 : 0, allowToUnicodeGaps === true ? 1 : 0, allowPstricksBullet === true ? 1 : 0, allowAdobeCid === true ? 1 : 0, allowStandardSymbolic === true ? 1 : 0, allowGlyphSequences === true ? 1 : 0);
+      allowConfirmedWinAnsi === true ? 1 : 0, allowToUnicodeGaps === true ? 1 : 0, allowPstricksBullet === true ? 1 : 0, allowAdobeCid === true ? 1 : 0, allowStandardSymbolic === true ? 1 : 0, allowGlyphSequences === true ? 1 : 0,
+      allowLinearized === true ? 1 : 0, allowLinearizedRowStart === true ? 1 : 0, allowTs1 === true ? 1 : 0, allowPathRecovery === true ? 1 : 0);
     // Opening and decoding can grow memory. Read both views afterwards.
     const info = new Uint32Array(api.memory.buffer, p, words);
     const [count, object, generation, length, parts, zeroGeneration] = info;
@@ -203,7 +205,9 @@ function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCod
     const contents = info[header - 1];
     if (index >= count || !object || length > capacity || parts > 64 || contents > parts)
       throw Error("Invalid page metadata.");
-    if (zeroGeneration !== 65535 && !(allowCompactObjectZero === true && zeroGeneration === 255))
+    const compactHead = allowCompactObjectZero === true &&
+      (zeroGeneration === 255 || (allowLinearized === true && zeroGeneration === 0));
+    if (zeroGeneration !== 65535 && !compactHead)
       throw Error("Invalid generation for object zero.");
     const sources = [];
     let cursor = 0;
@@ -420,7 +424,8 @@ self.onmessage = async ({ data }) => {
     } else if (action === "inspect") {
       load(data.wasm);
       const page = inspectPageBytes(data.raw, data.index, data.allowCompactObjectZero, data.allowWideSimpleCodespace, data.flateEol,
-        data.allowMissingDescriptorType, data.allowStandardType1, data.allowConfirmedWinAnsi, data.allowToUnicodeGaps, data.allowPstricksBullet, data.allowAdobeCid, data.allowStandardSymbolic, data.allowGlyphSequences);
+        data.allowMissingDescriptorType, data.allowStandardType1, data.allowConfirmedWinAnsi, data.allowToUnicodeGaps, data.allowPstricksBullet, data.allowAdobeCid, data.allowStandardSymbolic, data.allowGlyphSequences,
+        data.allowLinearized, data.allowLinearizedRowStart, data.allowTs1, data.allowPathRecovery);
       self.postMessage(page, page.bytes ? [page.bytes.buffer, page.preview.spans.buffer] : []);
     } else if (action === "literal") {
       self.postMessage({ action, id, start: data.start, result: readLiteral(bytes, data.start) });

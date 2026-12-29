@@ -20,10 +20,14 @@ pub struct Limits {
     pub allow_tounicode_gaps: bool = false,
     /// Accept the documented PSTricks Type 3 Bullet alias with matching glyph metrics.
     pub allow_pstricks_bullet: bool = false,
+    /// Recognise exact pdfTeX TS1 bitmap subsets with no declared Unicode map.
+    pub allow_ts1: bool = false,
     /// Allow predefined Adobe GB1 and Japan1 maps in tagged extraction.
     pub allow_adobe_cid: bool = false,
     /// Expand underscore-separated Adobe glyph names in simple fonts without ToUnicode.
     pub allow_glyph_sequences: bool = false,
+    /// Recover selected out-of-order path operators during text extraction.
+    pub allow_path_recovery: bool = false,
     pub marked_depth: u64 = 64,
     pub properties: PropertyLimits = .{},
     pub property_nodes: u64 = 256,
@@ -101,6 +105,7 @@ priv struct Maps {
     allow_standard_symbolic: bool,
     allow_confirmed_winansi: bool,
     allow_pstricks_bullet: bool,
+    allow_ts1: bool,
     allow_tounicode_gaps: bool,
     allow_glyph_sequences: bool,
     bindings: Vec<Binding> = [],
@@ -233,7 +238,7 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
+priv struct Evidence { tt_roman: bool = false, exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
 
 priv fn descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
                    limits: visceral.resolver.LoadLimits, base: [u8], at: u64, allow_missing_type: bool = false) -> Evidence fails { Error } {
@@ -270,7 +275,11 @@ priv fn font_evidence(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
     if tree.nodes[i].value is .Reference { object, generation } {
         let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
         if target.nodes[0].value == .Null { return standard }
-        return descriptor(reader, target, 0, limits, base, at, allow_missing_type)?
+        let result = descriptor(reader, target, 0, limits, base, at, allow_missing_type)?
+        // §§9.6.3, 9.6.6.4 and Table 111. Require the indirect descriptor
+        // and its explicit type even in missing-Type compatibility mode.
+        result.tt_roman = subtype == b"TrueType" && entry(target, 0, "Type").is_some()
+        return result
     }
     descriptor(reader, tree, i, limits, base, at, allow_missing_type)?
 }
@@ -294,7 +303,9 @@ priv fn bind(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, i: 
         return bind_macroman(evidence, at)?
     }
     let base = name(tree, index, at)?
-    if subtype == b"Type1" && base == b"MacRomanEncoding" { return bind_macroman(evidence, at)? }
+    if base == b"MacRomanEncoding" && (subtype == b"Type1" || (!dict && evidence.tt_roman)) {
+        return bind_macroman(evidence, at)?
+    }
     if evidence.symbolic_compact && subtype == b"Type1" && base == b"WinAnsiEncoding" {
         // No PDF overrides. The program must still validate before binding.
         return .Slots(.{ base: .ConfirmedWinAnsi(.{}) })
@@ -374,6 +385,13 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         fonts.push(.{ info, mapping: .ToUnicode, encoding })
         maps.bindings.push(.{ encoding: move secondary, secondary: true, pending })
         return
+    }
+    if maps.allow_ts1 && info.type3 && bound is .Slots(d) && d.base == .Unresolved {
+        if ts1_subset(reader, tree, root, d, mut maps.embedded) is .Some(slots) {
+            let .Slots(changes) = move bound else { fail .Metadata(at) }
+            for code in slots { changes.values[code] = ts1_glyph(code) }
+            bound = .Slots(move changes)
+        }
     }
     if maps.allow_pstricks_bullet && info.type3 && bound is .Slots(d) && d.dot_candidate {
         if confirmed_dot(reader, tree, root, mut maps.embedded) {
@@ -478,7 +496,8 @@ priv fn enter(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64,
     .Some(.{ id: .Some(form.id), resources, cursor: start, end: decoded.bytes.len(),
              base_depth: caller.base_depth + caller.state.depth, graphics: .{ current: caller.graphics.current },
              state: .{ instructions: .{ font: caller.state.instructions.font, clipping: caller.state.instructions.clipping,
-                                         spaces: caller.state.instructions.spaces } },
+                                         spaces: caller.state.instructions.spaces,
+                                         allow_path_recovery: limits.allow_path_recovery } },
              runs: visceral.runs.Cursor.new(caller.runs.selected) })
 }
 
@@ -528,12 +547,14 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         allow_standard_symbolic: limits.allow_standard_symbolic,
         allow_tounicode_gaps: limits.allow_tounicode_gaps,
         allow_pstricks_bullet: limits.allow_pstricks_bullet,
+        allow_ts1: limits.allow_ts1,
         allow_adobe_cid: limits.allow_adobe_cid,
         allow_glyph_sequences: limits.allow_glyph_sequences,
         allow_missing_descriptor_type: limits.allow_missing_descriptor_type,
         allow_confirmed_winansi: limits.allow_confirmed_winansi } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
     let frame = Frame { runs: visceral.runs.Cursor.new(), resources: reader.pages()[index].resources, end: decoded.bytes.len() }
+    frame.state.instructions.allow_path_recovery = limits.allow_path_recovery
     let stack: Vec<Frame> = []
     let calls = 0u64
     let count = 0u64
