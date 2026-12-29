@@ -2692,6 +2692,7 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_have_text("→")
         expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code")
         option.check()
+        self.page.click("#inspectPage")
         expect(self.get("#pageTextValue")).to_have_text("↦")
         expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 1 scalar")
         self.page.click("#pageTextSummary")
