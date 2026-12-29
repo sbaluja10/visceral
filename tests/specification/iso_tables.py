@@ -75,6 +75,7 @@ def classifiers():
 
 
 if __name__ == "__main__":
+    import macroman
     import winansi
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -83,6 +84,7 @@ if __name__ == "__main__":
         logging.getLogger("pypdf").setLevel(logging.ERROR)  # Optional CFF glyph warnings.
         pdf = standard()
         winansi.published(pdf)
+        macroman.published(pdf)
         actual = published_tables(pdf)
         if actual != TABLES:
             raise ValueError(f"Published ISO tables differ from reviewed data. Extracted {actual}")
@@ -90,3 +92,4 @@ if __name__ == "__main__":
     else:
         classifiers()
         winansi.check_blood(blood)
+        macroman.check_blood(blood)

@@ -115,6 +115,7 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    code yields `MissingMap`. The simple
    [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
    with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
+   A nonsymbolic Type 1 font also supports [MacRoman](#type-1-macroman).
    A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
    rules below. A dictionary's optional direct `Type` must be the name `Encoding`.
 3. The page fallback requires direct subtype and nonempty base font names.
@@ -159,6 +160,37 @@ Dynamic definitions, CFF, alternate layouts and invalid streams leave
 the map missing. An unsupported glyph name yields `Unmapped`. A slot with
 no explicit assignment stays `MissingMap`. Original codes and decoded
 string spans are preserved. The inspector labels mapped records **Type 1 program**.
+
+## Type 1 MacRoman
+
+With no ToUnicode map, both page APIs accept an explicit
+`/Encoding /MacRomanEncoding` on a nonsymbolic Type 1 font. The same evidence
+rules apply with and without an embedded font program. The reader also accepts
+`/Encoding << /BaseEncoding /MacRomanEncoding >>` with absent or null
+`Differences` (§9.6.6, Table 114). The encoding name, dictionary and MacRoman
+base name can be indirect. Escapes are decoded before an exact name comparison.
+Without Differences, a missing or null dictionary base fails as `Metadata`.
+An absent or null `Encoding` on the font still allows the embedded Type 1
+program to supply code assignments. A non-null Differences array still
+goes through the [override rules](#type-1-differences).
+The WinAnsi provider and other font subtypes retain their prior requirements.
+
+`Mapping.MacRoman` identifies a whole-font selection in `out.fonts`. Each byte
+uses the [PDF MAC column](../src/latin_glyphs.blood) of Annex D.2. It has
+208 assigned codes and 48 holes. A hole produces an `Unmapped` record with
+an empty scalar range. The content stream in the [synthetic PDF](../fixtures/synthetic/macroman.blood)
+ends at byte 30. Its string `<80DBCAADDE>` occupies [12,24). The five code
+records retain that span and emit U+00C4, U+00A4, U+00A0, nothing, then U+FB01.
+
+The [independent check](../tests/specification/macroman.py) reads 207 primary
+assignments on printed pages 653–656 of the digest-pinned standard, looks up
+the names in the Adobe Glyph List and adds the duplicate space at octal 312
+(hex CA) with nonbreaking semantics under note 6. PDF retains the currency
+sign at octal 333 (hex DB) under note 1. Python's `mac_roman` codec and pypdf
+6.21.4 use the euro there and return characters for the 48 holes, including
+≠ at AD. `make iso-tables` checks these 49 differences and compares the
+[page records from both APIs](../tests/specification/macroman_table_tests.blood)
+against all 256 expected results.
 
 ## Type 1 Differences
 
@@ -360,7 +392,7 @@ restores the caller's resources. Only bindings for the same resource owner
 and name are reused across invocations. The [nested example](../tests/specification/form_font_tests.blood)
 selects three different fonts named `/F` and a fourth named `/G` after the
 inner form returns. Repeating the outer call still uses four bindings.
-Each new font uses its validated dictionary for WinAnsi or Identity-H checks.
+Each new font uses its validated dictionary for encoding checks.
 Indirect fonts, encodings and descriptors still have their own bounded lookups. Tagged extraction defaults to
 64 nested marks, 256 nodes per inline dictionary and 4,096 replacements.
 Each call starts fresh.

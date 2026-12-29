@@ -68,7 +68,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 588 | 1,174 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 684 | 1,366 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **67,269** | **178,167** | |
+| **Model totals** | | **67,365** | **178,359** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -477,6 +477,18 @@ font program. A ToUnicode map replaces the relation with 65 → X and three
 gaps. Overlap and overflow reject selection. Concrete tests cover additional
 names, MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
 
+For explicit Type 1 MacRoman, 96 more one-step reads cross both APIs,
+scalar limits 0–1 and bytes 80, AD, CA and DB (hex) with a direct name,
+an indirect name, a dictionary base, a nonsymbolic font with an embedded
+program, a symbolic font and a ToUnicode map. In each of the first four
+environments, 80 maps to Ä, AD is unmapped, CA is a nonbreaking space
+and DB is the currency sign when capacity permits. The embedded program
+assigns Z to the selected byte, including AD. The explicit encoding must
+win on every byte. The symbolic font must be rejected.
+ToUnicode assigns X to 80 and leaves the rest unmapped. The adapter also
+checks the returned mapping policy. No fairness is needed. All 256 codes
+have an independent [concrete table check](../specification/macroman.py).
+
 The [adapter](page_text_refinement_tests.blood) builds and opens a fresh PDF,
 then runs a whole selection. It checks decoded input, code, page, font ID,
 source and scalar ranges, exact output or the specific error. The call retains
@@ -493,7 +505,7 @@ The [Type 3 form case](../specification/type3_form_tests.blood) checks inherited
 and shadowed fonts across saves, restores and repeated invocations.
 The five show variants check record counts and run IDs, pair order, full
 replacement coverage or the specific disjoint error at byte 19.
-The snapshot and projection are Ready, with 587 edges and zero stutter.
+The snapshot and projection are Ready, with 683 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1038,6 +1050,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter drops covered Type 3 text | Modes 7 and 0 in ActualText | `read-text` / `conform.output` |
 | Reverse a whole scope | Split after code 1, two Tj, capacity 4 | `within-string` |
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
+| Substitute the modern euro | Named MacRoman, DB hex, ordinary, capacity 1 | `pdf-macroman` |
+| Adapter inserts ≠ in a PDF MAC hole | Named MacRoman, AD hex, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |
 | Adapter ignores an assigned glyph | Implicit base, byte 65 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |

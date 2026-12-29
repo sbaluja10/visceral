@@ -138,6 +138,7 @@ priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.I
     match font.mapping {
         .ToUnicode => if font.info.composite { 10 } else { 1 },
         .WinAnsi => 2,
+        .MacRoman => 13,
         .Differences(base, mask) => {
             let .Code(span) = item else { return 0 }
             if mask.contains(codes[span.start]) { return 11 }

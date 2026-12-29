@@ -261,6 +261,10 @@ character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 **Type 1 program** links show the original string span for codes resolved
 from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs).
+
+**MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
+The inspector shows PDF currency at DB, counts holes such as AD and retains
+links to the original string even when no scalar was emitted for a byte.
 [Type 1 Differences](../docs/page-text.md#type-1-differences) links distinguish
 an explicit glyph override from a byte inherited from StandardEncoding,
 WinAnsi or MacRoman. Greek and math overrides such as `/epsilon` and

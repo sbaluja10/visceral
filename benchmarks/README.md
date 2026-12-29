@@ -145,6 +145,12 @@ extracts a tagged page through a clear-text font program. It checks the
 original codes, Z and epsilon scalars and the decoded source span. Each
 iteration counts the encoded PDF bytes once.
 
+[`bench_type1_macroman`](features/macroman.blood) copies and opens a complete
+in-memory PDF and extracts tagged text with an explicit Type 1 MacRoman name.
+It checks the selected encoding, four scalars, one miss and the string span.
+Throughput counts the encoded file once per iteration. The document harness
+stops before Unicode mapping.
+
 [`bench_type1_differences`](features/differences.blood) copies and opens an
 in-memory PDF, binds a Type 1 encoding dictionary with two overrides and no
 explicit base, and runs tagged page extraction. It checks raw `AB`, extracted

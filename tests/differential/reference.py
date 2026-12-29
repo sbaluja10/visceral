@@ -57,6 +57,7 @@ REQUIRED_CASES = {
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
+    "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
     "tagged-page-text": ("14.9.4", (
@@ -344,6 +345,19 @@ class ReferenceTests(unittest.TestCase):
         mapping, codes = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual(codes, [65, 66])
         self.assertEqual("".join(mapping[chr(code)] for code in b"AB"), "Zε")
+
+    def test_type1_macroman(self):
+        ops = instructions(REQUIRED_CASES["type1-macroman"][1])
+        codes = bytes.fromhex(ops[2][1][0]["bytes"])
+        for declaration in [b"/MacRomanEncoding", b"<</BaseEncoding/MacRomanEncoding>>"]:
+            source = b"<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding" + declaration + b">>"
+            font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+            encoding = _cmap._parse_encoding(font)
+            # pypdf follows the newer system codec. ISO D.2 retains currency
+            # at octal 333 and has no assignment at octal 255 in MAC.
+            self.assertEqual("".join(encoding[c] for c in codes), "Ä€\u00a0≠ﬁ")
+            pdf = {**encoding, 0xDB: "¤", 0xAD: ""}
+            self.assertEqual("".join(pdf[c] for c in codes), "Ä¤\u00a0ﬁ")
 
     def test_type1_differences(self):
         for changes, codes, expected in [

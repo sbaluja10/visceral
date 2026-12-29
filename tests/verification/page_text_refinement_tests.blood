@@ -84,14 +84,42 @@ priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<P
     bytes.push_bytes(b")Tj ET")
     let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><0058> endbfchar endcmap"
     let file = visceral.page_text_cases.build(fonts, bytes, map)
+    read_single_code(move file, bytes, code, tagged, cap, .None)
+}
+
+priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
+    bytes.push(code)
+    bytes.push_bytes(b")Tj ET")
+    let enc = "/Encoding/MacRomanEncoding"
+    let fields = match kind {
+        .Named | .Indirect => "/BaseFont/Helvetica$enc",
+        .Dictionary => "/BaseFont/Helvetica/Encoding<</BaseEncoding/Mac#52omanEncoding>>",
+        .Program => "",
+        .Symbolic => "/BaseFont/Symbol$enc",
+        .Unicode => "/BaseFont/Helvetica$enc/ToUnicode 6 0 R",
+    }
+    let fonts = "/F<</Type/Font/Subtype/Type1$fields>>"
+    let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <80><0058> endbfchar endcmap"
+    let file = match kind {
+        .Indirect => visceral.page_text_cases.metadata("Encoding 6 0 R", "/MacRomanEncoding", bytes),
+        .Program => visceral.type1_cases.file(visceral.type1_cases.header("dup $code /Z put\n"), bytes, enc, 4, 32),
+        _ => visceral.page_text_cases.build(fonts, bytes, map),
+    }
+    read_single_code(move file, bytes, code, tagged, cap, .Some(kind))
+}
+
+priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool, cap: u64,
+                         roman: Option<RomanCase>) -> Option<PageAnswer> {
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
     let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, .{ scalars: cap }) }
                  else { try visceral.page_text.extract(reader, 0, .{ scalars: cap }) }
     let .Ok(page) = result else { return .None }
-    if page.decoded.bytes != bytes { return .None }
+    if !std.bytes.eq(page.decoded.bytes, bytes) { return .None }
     if page.extraction is .Err(e) {
         return match e {
-            .Encoding(1, .Differences) => .Some(.Rejected),
+            .Encoding(1, .Differences) if roman.is_none() => .Some(.Rejected),
+            .Encoding(1, .Symbolic) if roman == .Some(.Symbolic) => .Some(.Rejected),
             .Extraction(err) if err.at == 0 && err.reason == .ScalarLimit => .Some(.Limit),
             _ => .None,
         }
@@ -99,6 +127,10 @@ priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<P
     let .Ok(out) = page.extraction else { return .None }
     if out.codes != [code] || out.text.records.len() != 1 || out.fonts.len() != 1 ||
        out.fonts[0].info.composite || !out.replacements.is_empty() { return .None }
+    if roman is .Some(kind) {
+        let expected: visceral.page_text.Mapping = if kind == .Unicode { .ToUnicode } else { .MacRoman }
+        if out.fonts[0].mapping != expected { return .None }
+    }
     let r = out.text.records[0]
     let text = out.text.scalars
     if r.piece.font != 1 || r.piece.page != 0 || r.piece.source != .{ start: 9, end: 12 } ||
@@ -315,6 +347,7 @@ pub struct PageTextReader {
     pub discard: bool = false,
     pub ignore_order: bool = false,
     pub skip_program: bool = false,
+    pub fill_mac_hole: bool = false,
     pub ignore_changes: bool = false,
     pub cover_all: bool = false,
     pub drop_type3: bool = false,
@@ -333,6 +366,13 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         if action is .Type3(left, right, replace) {
             sut.output = read_membership(left, right, replace, true)
             if sut.drop_type3 && left == 7 && replace { sut.output = .Some(.Members(false, true)) }
+            return
+        }
+        if action is .Roman(kind, code, tagged, cap) {
+            sut.output = read_roman(kind, code, tagged, cap)
+            if sut.fill_mac_hole && code == 0xad && cap == 1 && sut.output == .Some(.Gap) {
+                sut.output = .Some(.Single(0x2260))
+            }
             return
         }
         if action is .Changes(kind, code, tagged, cap) {
@@ -370,6 +410,7 @@ impl verify.Snapshot<Ready> for PageTextReader {
 priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> bool {
     if action is .Probe(form, mode, replace) { return sut.output == .Some(probe_answer(form, mode, replace)) }
     if action is .Type3(left, right, _) { return sut.output == .Some(type3_answer(left, right)) }
+    if action is .Roman(kind, code, _, cap) { return sut.output == .Some(roman_answer(kind, code, cap, false)) }
     if action is .Changes(kind, code, _, cap) { return sut.output == .Some(changed_answer(kind, code, cap, false)) }
     if action is .Clipping(left, right, _) { return sut.output == .Some(clip_answer(left, right)) }
     if action is .Reverse(split, _, cap) { return sut.output == .Some(reverse_answer(split, cap, false)) }
@@ -393,7 +434,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 587
+            assert states == 1 && edges == 683
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -467,6 +508,15 @@ test "refinement page text" {
         if omitted is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("skip-program")
             assert steps == [ReadText.Read(.BuiltIn, 33, 1)] && stutters.len() == 0
+        } else { assert false }
+        let mac = PageTextReader { fill_mac_hole: true }
+        let filled = spec.try_refine_out(graph.space, mut mac, .{ name: "mac-not-equal" },
+                                         { state: Ready => state }, matches_page_text)
+        witness("mac-not-equal", filled)
+        verify.breaks("mac-not-equal", filled, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if filled is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("mac-not-equal")
+            assert steps == [ReadText.Roman(.Named, 0xad, false, 1)] && stutters.len() == 0
         } else { assert false }
     }
 }

@@ -1499,6 +1499,39 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type1_macroman_currency_hole_and_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /M 12 Tf <80DBCAADDE> Tj\n"
+
+        def inspect(declaration, target=b"null"):
+            resources = (b"<</Font<</M<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                         + declaration + b">>>>>>")
+            self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first,
+                                                sixth=target, resources=resources))
+
+        for declaration, target in [(b"/MacRomanEncoding", b"null"), (b" 6 0 R", b"/Mac#52omanEncoding"),
+                                    (b"<</BaseEncoding 6 0 R>>", b"/MacRomanEncoding")]:
+            inspect(declaration, target)
+            expect(self.get("#pageTextStatus")).to_contain_text("4 scalars · 1 unmapped code omitted")
+            self.assertEqual(self.get("#pageTextValue").text_content(), "Ä¤\u00a0ﬁ")
+            self.page.click("#pageTextSummary")
+            links = self.get("#pageTextLinks button")
+            expect(links).to_have_text([
+                "MacRoman · Decoded [12, 24) → scalars [0, 3)",
+                "Unmapped · Decoded [12, 24) → scalars [3, 3)",
+                "MacRoman · Decoded [12, 24) → scalars [3, 4)",
+            ])
+            links.nth(1).click()
+            expect(self.get("#position")).to_have_text("Byte 12")
+            expect(self.get("#glyph")).to_have_text("<")
+        inspect(b" 6 0 R")
+        expect(self.get("#pageTextStatus")).to_contain_text("5 unmapped codes omitted")
+        expect(self.get("#pageTextLinks button")).to_contain_text("Missing map")
+        inspect(b" 6 0 R", b"(MacRomanEncoding)")
+        expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#pageTextLinks button")).to_have_count(0)
+
     def test_type1_differences_sources_misses_and_invalid_runs(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (AB) Tj <0203274380> Tj\n"

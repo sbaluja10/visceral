@@ -1,0 +1,49 @@
+namespace visceral.macroman_tests
+
+// Export the actual page records, including holes. No direct call to the
+// lookup helper would check the binding, code segmentation or miss policy.
+priv fn all_codes(tagged: bool) -> Vec<u32> fails { visceral.reader.Error } {
+    let digits = b"0123456789abcdef"
+    let bytes = std.bytes.of_str("BT/M 9 Tf<")
+    for code in 0u64..256 {
+        bytes.push(digits[code / 16])
+        bytes.push(digits[code % 16])
+    }
+    bytes.push_bytes(b">Tj ET")
+    let font = "/M<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/MacRomanEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, bytes, b""), .{})?
+    let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{ scalars: 208 })? }
+               else { visceral.page_text.extract(reader, 0, .{ scalars: 208 })? }
+    let .Ok(out) = page.extraction else { assert false; return [] }
+    assert page.decoded.bytes == bytes && out.fonts.len() == 1 && out.fonts[0].mapping == .MacRoman
+    assert out.codes.len() == 256 && out.text.records.len() == 256 && out.text.scalars.len() == 208
+    let result: Vec<u32> = []
+    let cursor = 0u64
+    for i in 0u64..256 {
+        let record = out.text.records[i]
+        assert out.codes[i] == i.to_u8() && record.piece.font == 1
+        assert record.piece.source == .{ start: 9, end: 523 } && record.piece.item == .Code(.{ start: i, end: i + 1 })
+        assert record.scalars.start == cursor
+        if record.outcome == .Mapped {
+            let scalar = out.text.scalars[cursor]
+            assert scalar != 0
+            result.push(scalar)
+            cursor = cursor + 1
+        } else {
+            assert record.outcome == .Unmapped
+            result.push(0)
+        }
+        assert record.scalars.end == cursor
+    }
+    assert cursor == 208
+    move result
+}
+
+@tag("assurance")
+test "export PDF MacRoman through both page APIs" {
+    provide { std.sys.Host } {
+        let values = all_codes(false)?
+        assert values == all_codes(true)?
+        for i in 0u64..256 { std.sys.Stdio.eprintln("MAC $i ${values[i]}") }
+    }
+}

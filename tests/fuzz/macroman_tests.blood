@@ -1,0 +1,41 @@
+namespace visceral.macroman_tests
+
+// Sample controls, assignment boundaries and PDF-specific meanings. Move
+// the same declaration through the name and dictionary resolution paths.
+test "generated PDF MacRoman byte runs" (seed: u64, mut t: std.Tape) {
+    let name = if t.pick(2) == 0 { "/MacRomanEncoding" } else { "/M#61cRomanEncod#69ng" }
+    let dict = "<</BaseEncoding$name>>"
+    let mode = t.pick(5)
+    let fields = match mode {
+        0 => "Encoding$name", 1 => "Encoding$dict", 2 => "Encoding<</BaseEncoding 6 0 R>>", _ => "Encoding 6 0 R",
+    }
+    let target = if mode == 4 { dict } else { name }
+    let input = [0u8, 31, 32, 65, 126, 127, 128, 173, 202, 219, 222, 223, 240, 255]
+    let output = [0u32, 0, 32, 65, 126, 0, 196, 0, 160, 164, 0xfb01, 0xfb02, 0, 0x2c7]
+    let codes: Vec<u8> = []
+    let ends: Vec<u64> = [0]
+    let scalars: Vec<u32> = []
+    let source = "BT/F 9 Tf("
+    for _ in 0u64..1 + t.pick(10) {
+        let i = t.pick(input.len())
+        let byte = input[i]
+        source.push("\\${byte / 64}${(byte / 8) % 8}${byte % 8}")
+        codes.push(byte)
+        if output[i] != 0 { scalars.push(output[i]) }
+        ends.push(scalars.len())
+    }
+    source.push(")Tj ET")
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, target, source), .{})?
+    let limit = visceral.page_text.Limits { scalars: scalars.len() }
+    let page = if t.pick(2) == 0 { visceral.page_text.extract(reader, 0, limit)? }
+               else { visceral.page_text.extract_tagged(reader, 0, limit)? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == codes && out.text.scalars == scalars && out.fonts[0].mapping == .MacRoman
+    assert out.text.records.len() == codes.len()
+    for i in 0u64..codes.len() {
+        let r = out.text.records[i]
+        assert r.piece.source == .{ start: 9, end: 11 + 4 * codes.len() }
+        assert r.scalars == .{ start: ends[i], end: ends[i + 1] }
+        assert r.outcome == (if ends[i] == ends[i + 1] { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+    }
+}
