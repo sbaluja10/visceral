@@ -234,15 +234,6 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
     bind(reader, tree, i, limits, id, subtype, evidence, at)?
 }
 
-// §§9.6.2.2 and 9.6.6.2. A descriptor can supply an embedded font
-// with a different built-in encoding, even for an exact standard name.
-priv fn bare_standard(tree: visceral.resolver.Loaded, root: u64, at: u64) -> bool {
-    if entry(tree, root, "FontDescriptor").is_some() { return false }
-    let .Ok(subtype) = try field(tree, root, "Subtype", at) else { return false }
-    let .Ok(base) = try field(tree, root, "BaseFont", at) else { return false }
-    subtype == b"Type1" && latin_standard(base)
-}
-
 // Use the same validated dictionary node for encoding evidence as for
 // ToUnicode. Its source offset may be relative to a decoded object stream.
 priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64, id: u64,
@@ -257,17 +248,18 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         fallback(reader, tree, root, limits, id, at, info.type3, maps)?
     }
     if info.to_unicode.is_none() && bound is .None {
-        if program_encoding(reader, tree, root, at, mut maps.embedded) is .Some(changes) {
+        let program = program_encoding(reader, tree, root, at, mut maps.embedded)
+        if program.changes is .Some(changes) {
             bound = .Type1Program(move changes)
-        } else if maps.allow_standard_type1 && bare_standard(tree, root, at) {
+        } else if maps.allow_standard_type1 && program.standard {
             bound = .Standard
         }
     }
     if bound is .Slots(d) && d.base is .Type1C(_) | .ConfirmedWinAnsi(_) {
         let program = program_encoding(reader, tree, root, at, mut maps.embedded)
         let .Slots(changes) = move bound else { fail .Metadata(at) }
-        if changes.overrides == .{} && program.is_none() { fail .Encoding(at, .Symbolic) }
-        bound = .Slots(inherit_compact(move changes, move program))
+        if changes.overrides == .{} && program.changes.is_none() { fail .Encoding(at, .Symbolic) }
+        bound = .Slots(inherit_compact(move changes, move program.changes))
     }
     let mapping: Mapping = match bound {
         .Type1Program(_) => .Type1Program,

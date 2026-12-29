@@ -6,7 +6,7 @@ namespace visceral.proofs
 pub enum PageFont { Embedded, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum StandardCase { Latin, Subset, Explicit }
+pub enum StandardCase { Latin, Subset, Explicit, IndirectNull, Descriptor }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum DescriptorCase { Typed, Omitted, WrongType, WrongName, NoFlags, ConflictingFlags }
@@ -82,7 +82,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
         }
     }
-    for kind in [StandardCase.Latin, .Subset, .Explicit] {
+    for kind in [StandardCase.Latin, .Subset, .Explicit, .IndirectNull, .Descriptor] {
         for allow in [false, true] {
             for tagged in [false, true] {
                 for code in [39u8, 128] {
@@ -253,10 +253,11 @@ priv fn tagged_answer(kind: MarkedCase, shows: u64, capacity: u64, repeat: bool)
 
 // ISO 32000-1 §§9.6.2.2, 9.6.6.2 and D.2. The explicit case is WinAnsi.
 priv fn standard_answer(kind: StandardCase, allow: bool, code: u8, cap: u64) -> PageAnswer {
-    if kind == .Subset || (kind == .Latin && !allow) { return .Missing }
-    if kind == .Latin && code == 128 { return .Gap }
+    let bare = kind == .Latin || kind == .IndirectNull
+    if kind == .Subset || kind == .Descriptor || (bare && !allow) { return .Missing }
+    if bare && code == 128 { return .Gap }
     if cap == 0 { return .Limit }
-    if kind == .Latin { return .Single(0x2019) }
+    if bare { return .Single(0x2019) }
     .Single(if code == 39 { 39 } else { 0x20ac })
 }
 
@@ -366,9 +367,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         }
         if s is .Done(.Standard(kind, allow, _, code, cap), answer) {
             let expected: PageAnswer = match (kind, allow, code, cap) {
-                (.Latin, true, 128, _) => .Gap,
-                (.Latin, true, _, 0) | (.Explicit, _, _, 0) => .Limit,
-                (.Latin, true, _, _) => .Single(8217),
+                (.Latin, true, 128, _) | (.IndirectNull, true, 128, _) => .Gap,
+                (.Latin, true, _, 0) | (.IndirectNull, true, _, 0) | (.Explicit, _, _, 0) => .Limit,
+                (.Latin, true, _, _) | (.IndirectNull, true, _, _) => .Single(8217),
                 (.Explicit, _, 39, _) => .Single(39),
                 (.Explicit, _, _, _) => .Single(8364),
                 _ => .Missing,

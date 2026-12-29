@@ -1564,10 +1564,14 @@ class PlaygroundTests(unittest.TestCase):
         expect(link).to_have_text("StandardEncoding · Decoded [11, 19) → scalars [0, 3)")
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
-        objects[4] = objects[4].replace(b"Times-Roman", b"Courier")
+        objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Courier/FontDescriptor 6 0 R>>"
+        objects.extend([b"7 0 R", b"null"])
         self.open_for_inspection(classic_pdf(objects))
         expect(option).not_to_be_checked()
         expect(self.get("#pageTextValue")).to_be_empty()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("’‘ﬁ")
 
     def test_missing_descriptor_type_is_scoped_to_the_current_file(self):
         self.page.set_viewport_size({"width": 360, "height": 800})

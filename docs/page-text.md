@@ -172,7 +172,9 @@ remain errors. Unavailable optional program data leaves the map missing.
 Set `visceral.page_text.Limits.allow_standard_type1` to `true` to use the
 built-in StandardEncoding for the twelve Latin faces of Courier, Helvetica and
 Times (§§9.6.2.2, 9.6.6.2 and Annex D.2). Both page readers require a direct
-`/Type1` subtype, an exact direct base name and no descriptor entry.
+`/Type1` subtype, an exact direct base name and an absent descriptor.
+Direct null and indirect references ending in null count as absent.
+A stale, missing or cyclic target cannot establish absence.
 A subset prefix, alias, Symbol or ZapfDingbats cannot qualify. ToUnicode,
 an explicit encoding and embedded program evidence retain priority.
 

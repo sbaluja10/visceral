@@ -388,6 +388,12 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(names, ["quoteright", "quoteleft", "fi", ".notdef"])
         self.assertEqual("".join(map(toUnicode, names)), "’‘ﬁ")
 
+        reader = PdfReader(PDFS / "hello.pdf", strict=True)
+        reader.cache_indirect_object(0, 107, read_object(BytesIO(b"null"), reader))
+        for value in (b"null", b"107 0 R"):
+            font = read_object(BytesIO(b"<</FontDescriptor " + value + b">>"), reader)
+            self.assertIsInstance(font["/FontDescriptor"], NullObject)
+
     def test_type1c_tables(self):
         from fontTools.cffLib import cffStandardStrings, cffISOAdobeStrings
         from fontTools.encodings.StandardEncoding import StandardEncoding

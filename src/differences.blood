@@ -65,6 +65,8 @@ priv fn base_name(tree: visceral.resolver.Loaded, i: u64, evidence: Evidence, at
                      else if value == b"MacExpertEncoding" { .Unresolved }
                      else { fail .Encoding(at, .Encoding) }
     if evidence.latin { return base }
+    // Inherited Differences slots use the existing compact-program rule.
+    // The symbolic_compact option applies only to standalone WinAnsi.
     if evidence.compact && base == .WinAnsi { return .ConfirmedWinAnsi(.{}) }
     .Unresolved
 }
