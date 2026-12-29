@@ -57,6 +57,9 @@ REQUIRED_CASES = {
         b"1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n"
         b"<0022> <00660069>\nendbfchar\nendcmap\n"
     )),
+    "compatibility-sections": ("7.8.2", (
+        b"BT /F 9 Tf BX (A) Tj BX 1 (EX) ZZ EX /N XY (B) Tj EX (C) Tj ET"
+    )),
     "inline-mask": ("8.9.7", (
         b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
     )),
@@ -143,6 +146,7 @@ REQUIRED_CASES = {
     "pipeline-extended": ("7.8.2", (
         b"q 0 1 -1 0 +12 .75 cm /F#31 9 Tf BT 1 0 0 1 8 4 Tm 4 Tr (A)' 2 .25 <42>\" [(C)-20<44>]TJ ET Q%end"
     )),
+    "empty-stroke": ("8.5.3.2", b"/F1 9 Tf S S BT (A) Tj ET"),
     "empty-end-path": ("8.5.3", b"/F1 9 Tf n n BT (A) Tj ET"),
     "rectangle-clip": ("8.5.4", b"0 -.5 40 20 re W* n"),
     "clipped-matrices": ("8.5.4", b"q 2 0 0 3 17 9 cm 0 0 40 20 re W n BT 1 0 0 1 8 4 Tm 14 TL ET Q"),
@@ -156,6 +160,7 @@ REQUIRED_CASES = {
     "quarter-turn": ("8.4.4", b"0 1 -1 0 +12 .75 cm"),
     "quote-lines": ("9.4.3", b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"),
     "opacity-after-font": ("8.4.5", b"BT /F 9 Tf /a#30 gs (A) Tj ET"),
+    "shading-paint": ("8.7.4.2", b"/F 9 Tf /S#31 sh BT(A)Tj ET"),
     "named-graphics-state": ("8.4.5", b"/A 9 Tf q /a#30 gs Q BT(x)Tj ET"),
     "saved-parameters": ("9.3.1", b"q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q"),
     "hello": ("7.8.2", HELLO),

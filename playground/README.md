@@ -138,7 +138,8 @@ reads [two simple fonts](../docs/text-runs.md#example) or
 and extractor. Select the ligature to see both bytes of `0001`, or select `s` and `h` to see two
 codes from the same hex string. Adjustments and empty strings have their own source ranges.
 Select **Text after an empty path** to see why two consecutive `n` operators
-leave the earlier font selection in effect. The highlighted `(A)` maps to α.
+leave the earlier font selection in effect. **Text after an empty stroke** shows
+the same selection across two bare `S` operators. The highlighted `(A)` maps to α.
 This lesson supplies synthetic font bindings and maps. Its fixed interface accepts at most 128 source
 bytes, ten decoded bytes, seven pieces and two scalars per piece. Run numbers start at one in the browser.
 
@@ -206,6 +207,15 @@ Results reflect repeated scans on this device and cannot predict full-document p
 Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
 
 ## Inspect bytes
+
+The page inspector executes known instructions inside nested `BX` and `EX`
+sections. In the synthetic [compatibility example](../tests/specification/content.json)
+the decoded stream contains `(EX) ZZ`. Select the middle letter of `ABC` in
+the source links to find `(B)` at [43, 46). Only the unknown groups have
+no effect on the text. The same unknown word after the final `EX` prevents
+extraction and clears the links. The Wasm page reader uses the native
+[compatibility limits](../docs/specification.md#compatibility-sections).
+
 
 Select **Marked content · ActualText** to see the decoded string bytes. Select the tag, string or
 either operator to jump to its first source byte. This [Wasm example](bridge/marked.blood) accepts
@@ -407,6 +417,9 @@ Choose **Text moves · operand groups** or **Text shows · operand groups** for 
 that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
 mixed array. Both use the two-slot text profile. Choose **Extended graphics and text · operand groups**
 to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array between `q` and `Q`.
+Choose **Shading paint · operand groups** to locate `/S#31 sh` at [8,16).
+The name decodes to S1. The inspector leaves the shading unresolved and shows the
+following text group with its original source range.
 Choose **Named graphics state · operand groups** to locate `/a#30 gs` at [10,18).
 The Extended profile leaves the resource unresolved. The following `Q` restores the saved
 font selection before `Tj`. The browser shows the original spelling of the name.

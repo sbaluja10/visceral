@@ -124,7 +124,7 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             marks.shows.push(.{ clip: effective == .Clip, reverse: marks.reverse })
             effective
         },
-        .Do => Paint.Visible,
+        .Do | .Shading => Paint.Visible,
         .EndPath if path == .Empty => return,
         .EndPath => if path == .Building { Paint.Invisible } else { Paint.Clip },
         _ if ended => Paint.Visible,

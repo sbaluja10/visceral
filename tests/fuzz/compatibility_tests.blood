@@ -1,0 +1,21 @@
+namespace visceral.page_text_tests
+
+test "compatibility generated nesting preserves shows and rejects cuts" (seed: u64, mut t: std.Tape) {
+    let depth = 1 + t.pick(32)
+    let gap = [" ", "%EX\r", "\x00", "\n"][t.pick(4)]
+    let source = "BT /F 9 Tf "
+    for _ in 0u64..depth { source.push("BX$gap") }
+    let arg = ["1", "/EX", "(EX)", "<4258>", "[(EX) 0]"][t.pick(5)]
+    source.push("$arg ZZ$gap")
+    let start = source.len()
+    source.push("(A)Tj ")
+    for _ in 0u64..depth { source.push("EX$gap") }
+    let tagged = t.pick(2) == 0
+    let result = compatibility_page("${source}ET", tagged)?
+    let .Ok(out) = result else { assert false; return }
+    assert out.codes == [65] && out.text.scalars == [65] && out.text.records.len() == 1
+    assert out.text.records[0].piece.source == .{ start, end: start + 3 }
+    let cut = start + 6 + (2 + gap.len()) * t.pick(depth)
+    assert compatibility_page("${source[..cut]}ET", tagged)? is .Err(_)
+    assert compatibility_page("${source}ZZ ET", tagged)? is .Err(_)
+}

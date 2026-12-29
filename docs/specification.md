@@ -38,8 +38,9 @@
 | 7.8.3, 8.2, 8.8–10 [Execute Do](page-text.md#executing-do) | [Image, repeated forms, scopes, cycles and limits](../tests/specification/invocation_tests.blood) | [Seven targets, call budgets and marked forms](../tests/verification/invocation_model_tests.blood) | [74 full selections](../tests/verification/README.md#form-invocation-refinement) |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
+| 8.2, 8.7.4.2, 14.6.3 [Shading paint](#shading-paint) | [Name and scope](../tests/specification/extended_pipeline_tests.blood), [Form calls](../tests/specification/invocation_tests.blood) and [clip membership](../tests/specification/marked_clip_tests.blood) | [Graphics state and pending operands](../tests/verification/graphics_model_tests.blood), [visibility in all eight text modes](../tests/verification/page_text_model_tests.blood) | [Typed transitions](../tests/verification/README.md#graphics-refinement) and [16 page reads](../tests/verification/README.md#page-text-refinement) |
 | 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
-| 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, redundant discards and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
+| 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, empty strokes and discards](../tests/specification/path_tests.blood) | [All path words, empty strokes and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, stroke output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 21 forms](../tests/verification/tounicode_tests.blood) | [1,311 complete calls](../tests/verification/README.md#tounicode-refinement) |
@@ -64,6 +65,7 @@
 | 14.6.3 [Marked clipping](page-text.md#tagged-page-text) | [Nested marks, paths, rendering modes and replacement coverage](../tests/specification/marked_clip_tests.blood) | [Two text objects and five showing operands in all eight rendering modes](../tests/verification/page_text_model_tests.blood) | [128 pairs and 80 checks for glyph presence](../tests/verification/README.md#page-text-refinement) |
 | 9.3.6, 14.6.3 [Type 3 rendering](page-text.md#tagged-page-text) | [Painted glyphs, saved fonts, aliases and coverage](../tests/specification/type3_marked_tests.blood) | [Type 3 followed by Type 1 in all mode pairs](../tests/verification/page_text_model_tests.blood) | [128 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.8.2.3.3 [Reverse-order show strings](page-text.md#tagged-page-text) | [Simple and Identity-H strings, replacements and ranges](../tests/specification/reversed_tests.blood) | [Two string boundaries, two show forms and five scalar limits](../tests/verification/page_text_model_tests.blood) | [20 additional selections](../tests/verification/README.md#page-text-refinement) |
+| 7.8.2 [Compatibility sections](#compatibility-sections) | [Nested sections, text, errors and forms](../tests/specification/compatibility_tests.blood) | [All 33 depths inside and outside text](../tests/verification/compatibility_model_tests.blood) | [133 states and 727 transitions](../tests/verification/README.md#compatibility-refinement) |
 | 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood), [paths and colours](../tests/specification/marked_graphics_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
@@ -207,10 +209,10 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [60 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [63 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
-  Unsupported words such as `sh` and `BI` fail explicitly. There is no compatibility handling, text
+  Unsupported words such as `MP` and `BI` fail explicitly. There is no text
   layout, character mapping, resource lookup, stream concatenation, object or page resolution here.
 
 In the original, redistributable [`pipeline-extended` example](../tests/specification/content.json),
@@ -424,9 +426,11 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 
 | Word | Operands in source order | Allowed context |
 | --- | --- | --- |
+| [`BX` / `EX`](#compatibility-sections) | None | Either, balanced within each source |
 | `q` / `Q` | None | Outside text, save / restore |
 | `cm` | Six numbers | Outside text |
 | `Do` | Name | Outside text, Extended only |
+| [`sh`](#shading-paint) | Name | Outside text and paths, Extended only |
 | `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
 | `d` | [Dash array, numeric phase](#line-dash-patterns) | Either |
 | `ri` | Name | Either |
@@ -446,7 +450,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `"` | Number, Number, Bytes | Inside text with a selected font |
 | `TJ` | TextArray | Inside text with a selected font |
 
-ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 74, 87, 105–109 govern these signatures. The assembler rereads
+ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 74, 77, 87, 105–109 govern these signatures. The assembler rereads
 only constrained numeric parameters with the [exact number reader](#numeric-objects). It requires
 integer `J` and `j` in 0–2, integer `Tr` in 0–7, nonnegative `w` and `i` in 0–100 inclusive. This
 strict input policy rejects out-of-range values before rendering and sets a local minimum of 1 for
@@ -462,9 +466,8 @@ context and stack failures. At the end of all fragments require `complete(state)
 succeeds. Pending operands, open text, unfinished paths or unmatched saves fail.
 
 Extended also accepts the [path operators](#path-instructions).
-Every other spelling returns `Unsupported`, including
-other colour, inline image, marked-content and compatibility
-operators. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
+Outside [compatibility sections](#compatibility-sections) every other spelling returns
+`Unsupported`, including inline image and marked-content operators at this layer. `State { profile: .TextOnly }` retains the original two slots and six words `BT ET Tf Td Tj TJ`.
 Choose the profile once. Downstream consumers matching enums exhaustively must handle the new
 operators, errors and `Three` through `Six` variants. All operand counts through six can be emitted.
 
@@ -520,6 +523,21 @@ The word spans [16,18). Resume at 18. The restore at [19,20) makes the earlier f
 available for byte `78` and the stream ends at 31. In `/A 9 Tf BT /a0 gs (x)Tj ET`
 the show fails at [21,23) and the pipeline returns no instructions.
 
+### Shading paint
+
+ISO 32000-1 §8.7.4.2 Table 77 and §8.2 Figure 9 allow `sh` at page level.
+Extended emits `Shading` with one name. It consumes the operand and preserves
+the font, colours, clipping and saved frames. A wrong signature fails with
+`Operands` before scope checks. An open text object gives `TextScope` and
+an unfinished path gives `PathScope`. TextOnly reports `Unsupported`.
+
+In the original, redistributable [example](../tests/specification/content.json)
+`/F 9 Tf /S#31 sh BT(A)Tj ET`, [8,13) decodes to name bytes `53 31`.
+The word spans [14,16). Resume at 16. The string at [19,22) yields byte
+`41` and the final cursor is 27. A renderer would look up S1 in the current
+`/Shading` resources. [Page and Form text extraction](page-text.md#tagged-page-text)
+leaves the resource unresolved and counts the paint for marked membership.
+
 ### Path instructions
 
 The Extended profile follows §8.2 Figure 9 and §8.5 Tables 59–61. Use the same
@@ -545,10 +563,22 @@ accepts a redundant `n` at page level when there is no path to discard. It emits
 `EndPath` with no operands and leaves the graphics state and font unchanged.
 In `/F1 9 Tf n n BT (A) Tj ET` the two words occupy [9,10) and [11,12).
 The string occupies [16,19) and the final cursor is 25. TextOnly rejects `n`.
+
+Section 8.5.2 requires construction before painting. As a compatibility rule,
+Extended accepts an operand-free `S` at page level with no current path.
+There are no segments or subpaths to stroke (§8.5.3.2, Table 60). This differs
+from a constructed zero-length subpath, which may paint with round caps.
+The assembler emits `Stroke` with its original span, leaves the path empty and
+preserves the font and graphics state. In the original, redistributable
+[empty-stroke example](../tests/specification/path_pipeline_tests.blood)
+`/F1 9 Tf S S BT (A) Tj ET`, the strokes occupy [9,10) and [11,12).
+The string at [16,19) yields byte `41` and the final cursor is 25.
+TextOnly rejects `S`. Extra operands fail with `Operands`.
+
 After signature checks, path operators inside text fail with `TextScope`.
-`PathScope` rejects continuation, clipping or painting without a path, unrelated
-operators during construction and any operator other than termination after a clip.
-Unknown words still fail with `Unsupported`. Operand tokens buffer as usual until
+`PathScope` rejects continuation, clipping or other painting without a path, unrelated
+graphics operators during construction and further graphics operations before termination after a clip.
+Compatibility markers and ignored extensions preserve the current path. Operand tokens buffer as usual until
 the word or the six-slot bound. Neither `Building`, `Nonzero` nor `EvenOdd` is
 complete at EOF. The text rendering flag `State.clipping` remains independent.
 [Generated checks](../tests/fuzz/path_tests.blood) vary the coordinate types and spans.
@@ -611,6 +641,31 @@ also split that input between two streams in the original synthetic reader fixtu
 [Generated cases](../tests/fuzz/colour_space_tests.blood) vary the operands and restore both channels
 through all 32 frames.
 
+## Compatibility sections
+
+ISO 32000-1 §7.8.2 Table 32 allows nested `BX` and `EX` pairs. The [Extended
+assembler](../src/instructions.blood) counts open sections independently of text,
+paths, marked content and graphics saves. Both markers require empty operands.
+Each form starts at zero and must balance its own sections. An unmatched `EX`
+reports `Underflow`, an open section at EOF reports incomplete input and the
+33rd simultaneous `BX` reports `StackLimit`. The bound is local policy.
+
+Within a section, an unknown printable ASCII keyword consumes just its own
+group and emits `Extension` for source inspection. It does no work during text
+extraction. The ordinary six-slot bound, token grammar and array restrictions
+still apply. Malformed operands and structural keywords such as `R` fail.
+Known operators keep their validation and effects. In particular, the assembler
+does not classify Annex A shading, Type 3, marked-content or inline image words
+as extensions. The tagged and image readers retain their existing contracts.
+Outside the section an unknown word reports `Unsupported`.
+
+The original, redistributable [compatibility-sections example](../tests/specification/content.json)
+uses `BT /F 9 Tf BX (A) Tj BX 1 (EX) ZZ EX /N XY (B) Tj EX (C) Tj ET`.
+The string bytes `45 58` belong to `ZZ`. The outer section still covers `XY`.
+The final cursor is 62. Both page APIs extract `41 42 43` from [14,17),
+[43,46) and [53,56). [Generated cases](../tests/fuzz/compatibility_tests.blood)
+vary nesting, separators, operands and truncation.
+
 ## Marked content
 
 For decoded content, start at byte zero with `visceral.marked.State {}`. Call
@@ -628,7 +683,7 @@ Each successful call returns one event with absolute half-open ranges and owned 
   The event reader leaves the bytes undecoded.
 - `End` gives the `EMC` span. Use a caller stack to associate each end with the innermost begin.
   Marks can enclose text objects or nest inside them. Crossing a `BT` or `ET` boundary fails.
-- `Ordinary` carries a validated [extended instruction](#text-instructions). Unknown words fail.
+- `Ordinary` carries a validated [extended instruction](#text-instructions). Unknown words fail outside compatibility sections.
   Choose the ordinary instruction profile once, with `Extended` as the default. Both profiles of the
   standalone pipeline reject marked content. Only the marked reader handles these boundaries.
 
@@ -1034,7 +1089,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 78 streams, including six decoded ToUnicode CMaps. Seventy-five agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 81 streams, including six decoded ToUnicode CMaps. Seventy-eight agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

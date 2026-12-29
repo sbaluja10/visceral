@@ -1,0 +1,18 @@
+namespace visceral.benchmarks
+
+pub fn bench_compatibility(mut b: std.perf.Bencher) -> u64 {
+    let source = b"BT /F 9 Tf BX (A) Tj BX 1 (EX) ZZ EX /N XY (B) Tj EX (C) Tj ET"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65, 66, 67] && out.codes == [65, 66, 67] && out.text.records.len() == 3
+        assert out.text.records[1].piece.source == .{ start: 43, end: 46 }
+        total = total.wrapping_add(out.text.records[1].piece.source.end + out.text.scalars[2].to_u64())
+    }
+    total
+}

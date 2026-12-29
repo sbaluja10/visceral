@@ -175,7 +175,7 @@ function classify(input, index = 0) {
   if (ready) requestClasses();
 }
 
-const groupProfiles = { moves: "text", shows: "text", extended: "extended", extgstate: "extended", dashes: "extended", colourSpaces: "extended" };
+const groupProfiles = { moves: "text", shows: "text", extended: "extended", extgstate: "extended", shading: "extended", dashes: "extended", colourSpaces: "extended" };
 
 function requestClasses() {
   const sample = $("examples").value;
@@ -212,6 +212,8 @@ function showContent(spans, preview = null) {
       "Showing the first " + spans.length / 3 + " tokens. The next starts at byte " + preview.stop + ".",
       "Blood stopped at byte " + preview.stop + " on unsupported or malformed syntax. You can still inspect every byte.",
     ][preview.status];
+  } else if (sample === "shading") {
+    $("spanHint").textContent = "Select /S#31 sh to find the shading name S1. Blood checks the group without drawing the gradient. The following Tj still uses font F.";
   } else if (sample === "extgstate") {
     $("spanHint").textContent = "Select /a#30 gs to find the resource name and operator. This fragment leaves the resource unresolved, so Q restores the font before Tj. In a PDF, the page inspector checks whether the state sets /Font.";
   } else if (sample === "dashes") {

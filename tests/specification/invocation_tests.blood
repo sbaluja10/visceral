@@ -266,7 +266,7 @@ test "tagged Do stops on invalid graphics or text after a successful show" {
     for (args, word, reason) in [
         ("[0] 0 ", "d", visceral.instructions.Error.Operands),
         ("0 ", "sc", .Operands), ("q .5 g Q 0 ", "scn", .Operands),
-        ("/Sh ", "sh", .Unsupported), ("BT (X) ", "TJx", .Unsupported),
+        ("/Sh ", "SH", .Unsupported), ("2 ", "sh", .Operands), ("BT /Sh ", "sh", .TextScope), ("BT (X) ", "TJx", .Unsupported),
         ("/G gs BT (X) ", "Tj", .MissingFont),
     ] {
         let form = "$args$word"
@@ -279,4 +279,19 @@ test "tagged Do stops on invalid graphics or text after a successful show" {
     let reader = visceral.reader.open(visceral.invocations.build(source, "0 1 0 sc /Y Do", "", .{ fields: "/Resources<<>>" }), .{})?
     let page = visceral.page_text.extract_tagged(reader, 0, .{})?
     assert page.extraction is .Err(.XObject(_, .Missing)) && page.decoded.sources.len() == 2
+}
+
+test "shading paint preserves inherited fonts in form and page text" {
+    let source = "/F 9 Tf /S sh /X Do BT(B)Tj ET"
+    let form = "/S#31 sh BT(A)Tj ET"
+    let reader = visceral.reader.open(visceral.invocations.build(source, form, ""), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars == [65u32, 66] && std.bytes.eq(out.codes, "AB")
+        assert out.fonts.len() == 1 && out.text.records.len() == 2
+        assert out.text.records[0].piece.source == .{ start: source.len() + 11, end: source.len() + 14 }
+        assert out.text.records[1].piece.source == .{ start: 22, end: 25 }
+    }
 }

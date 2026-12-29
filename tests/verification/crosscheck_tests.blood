@@ -131,6 +131,10 @@ test "independent graph traversal" {
             { s => s.status != .Reading },
             { a => if a == .End { "end" } else { "step" } },
             { s => s })?
+        export_graph<Compatibility, CompatState, CompatAction>("compatibility", Compatibility {},
+            { s => s.status != .Reading },
+            { a => if a == .End { "end" } else { "step" } },
+            { s => s })?
         export_graph<Marks, MarkState, MarkAction>("marked", Marks {},
             { s => s.status != .Reading },
             { a => if a == .End { "end" } else { "step" } },

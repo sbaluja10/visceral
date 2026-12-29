@@ -443,7 +443,8 @@ containing a clipping object and no visible object includes its clips and
 forbids `q` and `Q` inside it. With visible content, ordinary `7 Tr` text and paths ending
 in `W n` or `W* n` fall outside the sequence. Excluded text still maps normally.
 Invisible `3 Tr` text and constructed paths ending in plain `n` always belong.
-A redundant `n` with no current path contributes no graphics object and leaves
+A redundant `n` or [bare `S`](specification.md#path-instructions) with no current
+path contributes no graphics object and leaves
 the replacement range and clipping membership unchanged. Modes 4–6
 paint as well as clip and count as visible, as do painted paths. The rendering
 mode and selected font persist across text objects. Each `q` saves both for `Q`.
@@ -480,6 +481,9 @@ the tag with inline `ActualText` of `X` covers records [0,4). If both
 fonts use mode 7, only the second show clips, giving `BACD` or `XCD`.
 
 A form inherits both the selected font and its rendering mode. Returning restores both.
+A [shading paint](specification.md#shading-paint) counts as visible in pages and
+Forms, regardless of text rendering mode. It emits no text or run. Neither
+page reader resolves the shading dictionary or draws the gradient.
 Every `Do` counts as visible in the enclosing sequence, including an image
 or an empty form. A [mark inside the form](../tests/specification/form_clip_tests.blood)
 uses only the objects executed inside that mark. Instruction order determines

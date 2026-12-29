@@ -89,6 +89,17 @@ one named override, one numeric name and one missing slot. Throughput
 counts the 22 decoded content bytes. The document harness has no page
 text stage.
 
+[`bench_pipeline_shading`](features/shading.blood) counts all 27 decoded bytes
+of the escaped shading name and surrounding font selection and text.
+[`bench_page_shading`](features/shading.blood) copies and opens a synthetic PDF,
+then extracts tagged text from a page and a Form that each paint a shading.
+It counts the full file once and checks the inherited font and both scalars.
+
+[`bench_compatibility`](features/compatibility.blood) checks tagged extraction
+from an open page with nested `BX` and `EX` sections. It checks all three shows
+and the middle string range. Throughput counts the 62 decoded bytes once.
+The document operations workload does not run the page text stage.
+
 [`bench_inline_mask`](features/inline_image.blood) extracts tagged page text
 from an open reader. It checks both shows and the source range after two
 padded mask rows containing a false `EI`. Throughput counts the full decoded
@@ -364,6 +375,10 @@ bytes. `bench_pipeline_paths` checks the same geometry inside a saved state with
 all 44 decoded bytes, including tokenization and owned operands.
 `bench_pipeline_empty_paths` counts all 25 bytes of `/F1 9 Tf n n BT (A) Tj ET`.
 It checks both redundant discards and the following string and source range.
+[`bench_pipeline_empty_stroke`](features/empty_stroke.blood) counts the 25 bytes
+of `/F1 9 Tf S S BT (A) Tj ET` and checks both strokes and the following string.
+`bench_page_empty_stroke` counts the full in-memory PDF once, opens it and
+checks tagged extraction of page one, including Unicode and the source span.
 
 [`bench_device_colour`](features/device_colour.blood) assembles `0 .25 1 rg 1 0 .5 .75 K .5 g`
 from typed ranges. Each iteration checks numeric ranges, operator order, a weighted offset

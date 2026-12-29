@@ -39,5 +39,22 @@ test "empty path leaves text and offsets intact" {
     extended_error("BT n ET", .Operator(.{ start: 3, end: 4 }, .TextScope))
     extended_error("1 n", .Operator(.{ start: 2, end: 3 }, .Operands))
     extended_error("n W", .Operator(.{ start: 2, end: 3 }, .PathScope))
-    extended_error("n S", .Operator(.{ start: 2, end: 3 }, .PathScope))
+    extended_error("n S h", .Operator(.{ start: 4, end: 5 }, .PathScope))
+}
+
+test "empty stroke preserves the font and following text spans" {
+    let input = b"/F1 9 Tf S S BT (A) Tj ET"
+    let scratch = [0u8, 0]
+    let want: Vec<Instruction> = [
+        op(.Tf, 6, 8, [arg(0, 3, .Name([70, 49])), arg(4, 5, .Number(.Integer(9)))]),
+        op(.Stroke, 9, 10, []), op(.Stroke, 11, 12, []), op(.BT, 13, 15, []),
+        op(.Tj, 20, 22, [arg(16, 19, .Bytes([65]))]), op(.ET, 23, 25, []),
+    ]
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    std.test.assert_eq("repeated S", result, .Ok(want))
+    rejects("S", .Operator(.{ start: 0, end: 1 }, .Unsupported))
+    extended_error("BT S ET", .Operator(.{ start: 3, end: 4 }, .TextScope))
+    extended_error("1 S", .Operator(.{ start: 2, end: 3 }, .Operands))
+    extended_error("S W", .Operator(.{ start: 2, end: 3 }, .PathScope))
+    extended_error("S s", .Operator(.{ start: 2, end: 3 }, .PathScope))
 }

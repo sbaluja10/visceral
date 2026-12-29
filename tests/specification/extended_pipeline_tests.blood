@@ -143,6 +143,20 @@ test "pipeline gs validates the single name and preserves text clipping" {
     assert decoded_with_profile("BT /X gs /B 1 Tf (x)Tj ET", .Extended, mut scratch).is_ok()
 }
 
+test "shading paint retains the selected font" {
+    let input = b"/F 9 Tf /S#31 sh BT(A)Tj ET"
+    let scratch = [0u8, 0u8]
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    let want: Vec<Instruction> = [
+        op(.Tf, 5, 7, [arg(0, 2, .Name([70])), arg(3, 4, .Number(.Integer(9)))]),
+        op(.Shading, 14, 16, [arg(8, 13, .Name([83, 49]))]),
+        op(.BT, 17, 19, []),
+        op(.Tj, 22, 24, [arg(19, 22, .Bytes([65]))]),
+        op(.ET, 25, 27, []),
+    ]
+    std.test.assert_eq("shading paint, got $result", result, .Ok(want))
+}
+
 test "Do accepts one decoded name in page context only" {
     let input = b"/A#2fB Do"
     let scratch = [0u8, 0, 0]
@@ -203,4 +217,20 @@ test "pipeline batch and resumable cursor agree on both profiles at every byte" 
             }
         }
     }
+}
+
+test "shading paint requires exactly one name at page level" {
+    rejects("/S sh", .Operator(.{ start: 3, end: 5 }, .Unsupported))
+    for prefix in ["", "1 ", "(S) ", "[] ", "/S /T ", "BT 1 "] {
+        extended_error("${prefix}sh", .Operator(.{ start: prefix.len(), end: prefix.len() + 2 }, .Operands))
+    }
+    extended_error("/#00 sh", .Syntax(.{ at: 0, reason: .Token(.Reader(.Name, .Malformed)) }))
+    extended_error("BT /S sh ET", .Operator(.{ start: 6, end: 8 }, .TextScope))
+    extended_error("0 0 m /S sh", .Operator(.{ start: 9, end: 11 }, .PathScope))
+    extended_error("/S sh BT(A)Tj", .Operator(.{ start: 11, end: 13 }, .MissingFont))
+    extended_error("/S sh BX", .Incomplete(8))
+    extended_error("/S sh ZZ", .Operator(.{ start: 6, end: 8 }, .Unsupported))
+    extended_error("/S shx", .Operator(.{ start: 3, end: 6 }, .Unsupported))
+    let scratch = [0u8]
+    assert decoded_with_profile("1 0 0 rg 0 1 0 0 K /S sh 0 0 1 sc 0 0 0 1 SC", .Extended, mut scratch).is_ok()
 }

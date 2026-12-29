@@ -587,6 +587,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("unsupported extended instructions")
         expect(self.get("#contentLesson")).to_be_hidden()
 
+    def test_shading_paint_keeps_the_following_text_group(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "shading")
+        groups = self.get("#contentTokens button")
+        expect(groups).to_have_count(5)
+        shade = groups.nth(1)
+        expect(shade).to_contain_text("/S#31 sh")
+        expect(shade.locator("small")).to_have_text("1 operand [8, 16)")
+        shade.click()
+        expect(self.get("#position")).to_have_text("Byte 8")
+        self.page.click('[data-index="15"]')
+        expect(shade).to_have_attribute("aria-pressed", "true")
+        expect(groups.nth(3)).to_contain_text("(A)Tj")
+        expect(groups.nth(3).locator("small")).to_have_text("1 operand [19, 24)")
+
     def test_named_graphics_state_requires_a_known_font(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "extgstate")
@@ -763,6 +778,14 @@ class PlaygroundTests(unittest.TestCase):
         self.get("#runExample").select_option("emptyPathRuns")
         expect(self.get("#runText")).to_have_text("α")
         expect(self.get("#runSource")).to_have_text("/F1 9 Tf n n BT (A) Tj ET")
+        expect(self.get("#runSource mark")).to_have_text("(A)")
+        expect(self.get("#runDetail")).to_have_text("Run 1 · Font 7 · Code 41 · Bytes [16, 19)")
+
+    def test_text_after_empty_stroke(self):
+        self.get("#textRuns summary").click()
+        self.get("#runExample").select_option("emptyStrokeRuns")
+        expect(self.get("#runText")).to_have_text("α")
+        expect(self.get("#runSource")).to_have_text("/F1 9 Tf S S BT (A) Tj ET")
         expect(self.get("#runSource mark")).to_have_text("(A)")
         expect(self.get("#runDetail")).to_have_text("Run 1 · Font 7 · Code 41 · Bytes [16, 19)")
 
@@ -1303,6 +1326,32 @@ class PlaygroundTests(unittest.TestCase):
         links.nth(1).click()
         expect(self.get("#position")).to_have_text("Byte 19")
         inspect(actual.replace(b"7 Tr", b"(EF) Tj 7 Tr"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+
+    def test_compatibility_sections_keep_text_and_offsets(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "compatibility-sections").encode("ascii")
+
+        def inspect(source):
+            objects = identity_objects(source, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+
+        inspect(stream)
+        expect(self.get("#pageTextValue")).to_have_text("ABC")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [14, 17) → scalars [0, 1)",
+            "WinAnsi · Decoded [43, 46) → scalars [1, 2)",
+            "WinAnsi · Decoded [53, 56) → scalars [2, 3)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 43")
+        inspect(stream + b" ZZ")
         expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(links).to_have_count(0)
