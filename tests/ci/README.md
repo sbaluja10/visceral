@@ -86,6 +86,9 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
   [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
   [legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
+  [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
+  [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
+  [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
   [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
   [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
