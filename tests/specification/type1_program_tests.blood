@@ -330,3 +330,24 @@ test "Type 1 math arrows and dotless j require their declared slots" {
         }
     }
 }
+
+test "Type 1 OMS radical distinguishes the complete sign from an extension" {
+    let header = visceral.type1_cases.header("dup 112 /radicallow put\ndup 113 /radicallow put\ndup 118 /radicaltp put\n")
+    let file = visceral.type1_cases.file(header, b"BT /F 9 Tf <707176> Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 25
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("OMS radical: ${std.text.show(out.text.scalars)}", out.text.scalars, [0x221au32])
+        assert out.codes == [112, 113, 118] && out.text.records.len() == 3
+        assert out.fonts[0].mapping == .Type1Program
+        for i in 0u64..3 {
+            let record = out.text.records[i]
+            assert record.piece.source == .{ start: 11, end: 19 }
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+            if i == 0 { assert record.outcome == .Mapped } else { assert record.outcome == .Unmapped }
+        }
+    }
+}

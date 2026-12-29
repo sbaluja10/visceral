@@ -7,7 +7,7 @@ namespace visceral.playground
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32,
                     wide_simple_codespace: u32, eol: u32, missing_descriptor_type: u32, standard_type1: u32,
                     confirmed_winansi: u32, tounicode_gaps: u32, pstricks_bullet: u32, adobe_cid: u32, standard_symbolic: u32, glyph_sequences: u32,
-                    linearized: u32, row_start: u32, ts1: u32, ec_typewriter: u32, path_recovery: u32, hybrid: u32) -> u32 {
+                    linearized: u32, row_start: u32, ts1: u32, ec_typewriter: u32, path_recovery: u32, hybrid: u32, short_mapsto: u32) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
     let header = 6u64 + 6 * 64 + 1
@@ -42,6 +42,7 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
         allow_standard_symbolic: standard_symbolic == 1,
         allow_tounicode_gaps: tounicode_gaps == 1,
         allow_ts1: ts1 == 1,
+        allow_short_mapsto: short_mapsto == 1,
         allow_ec_typewriter: ec_typewriter == 1,
         allow_adobe_cid: adobe_cid == 1,
         allow_glyph_sequences: glyph_sequences == 1,
@@ -147,6 +148,9 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
             .Mapped => mapped_source(out.fonts[record.piece.font - 1], record.piece.item, out.codes),
             .MissingMap => 3, .OutsideCodespace => 4, .Unmapped => 5,
             .Adjustment => 6, .EmptyString => 7, .Covered => 9,
+            // Both pieces share the whole string and scalar end.
+            // The inspector groups adjacent records with the same source.
+            .Composed => 32,
         }
     }
 }

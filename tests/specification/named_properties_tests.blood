@@ -181,3 +181,15 @@ test "page resource regression treats indirect null lists as absent" {
         std.test.assert_eq("null property target", error, .Some(.ActualText(6, .NamedProperties)))
     }
 }
+
+test "marked points validate named properties and reject replacement strings" {
+    let resources = "<</Properties<</P 6 0 R>>>>"
+    let point = "/Span /P DP"
+    assert property_page(resources, "<</K 1>>", point)? is .Ok(out) && out.replacements.is_empty()
+    assert property_page(resources, "<</K 1>>", point, .{ properties: .{ lookups: 1 } })?
+        is .Err(.ActualText(6, .PropertyLimit))
+    assert property_page(resources, "42", point)? is .Err(.ActualText(6, .MalformedProperty))
+    assert property_page(resources, "<<>>", "/Span /Missing DP")? is .Err(.ActualText(6, .NamedProperties))
+    assert property_page(resources, "<</ActualText(A)>>", point)? is .Err(.ActualText(6, .Point))
+    assert property_page(resources, "<<>>", "/Span<</ActualText(A)>>DP")? is .Err(.ActualText(18, .Point))
+}

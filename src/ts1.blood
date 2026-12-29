@@ -77,13 +77,6 @@ priv fn pdftex_layout(tree: visceral.resolver.Loaded, root: u64) -> bool {
     pdftex_named(tree, p, "PDF") && pdftex_named(tree, p+1, "ImageB")
 }
 
-priv fn pdftex_slot(tree: visceral.resolver.Loaded, root: u64, key: [u8]) -> Option<u64> {
-    let .Some(i) = entry(tree, root, key) else { return .None }
-    let .Number(.Integer(n)) = tree.nodes[i].value else { return .None }
-    if n < 0 || n > 255 { return .None }
-    .Some(n.to_u64())
-}
-
 @derive(Copy)
 priv struct PdftexSlot { code: u64, scalar: u32 }
 
@@ -93,8 +86,8 @@ priv fn pdftex_subset(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
                       changes: Changes, allow_ts1: bool, allow_cork: bool,
                       mut fonts: visceral.fonts.Fonts) -> Option<Vec<PdftexSlot>> {
     if !pdftex_layout(tree, root) { return .None }
-    let .Some(first) = pdftex_slot(tree, root, "FirstChar") else { return .None }
-    let .Some(last) = pdftex_slot(tree, root, "LastChar") else { return .None }
+    let .Some(first) = byte_slot(tree, root, "FirstChar") else { return .None }
+    let .Some(last) = byte_slot(tree, root, "LastChar") else { return .None }
     if first > last { return .None }
     let ts = allow_ts1 && ts1_scalar(first).is_some() && ts1_scalar(last).is_some()
     if !ts && (!allow_cork || first < 33 || last > 126 || first == last) { return .None }

@@ -520,6 +520,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#literalSpan")).to_have_text("Unfinished string starting at byte 0.")
         expect(self.get("#literalBytes")).to_be_empty()
 
+    def test_marked_points_keep_both_text_shows(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "points")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "Instruction [0, 7)", "Instruction [8, 10)", "Instruction [11, 17)",
+            "Point [18, 26)", "Point with properties [27, 49)",
+            "Instruction [50, 56)", "Instruction [57, 59)",
+        ])
+        self.get("#contentTokens button").nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 27")
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "marked-points").encode("ascii")
+        objects = identity_objects(stream, b"")[:5]
+        objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextValue")).to_have_text("AB")
+        self.page.click("#pageTextSummary")
+        expect(self.get("#pageTextLinks button")).to_have_text([
+            "WinAnsi · Decoded [11, 14) → scalars [0, 1)",
+            "WinAnsi · Decoded [50, 53) → scalars [1, 2)",
+        ])
+
     def test_marked_content_ranges(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "marked")
@@ -758,6 +780,40 @@ class PlaygroundTests(unittest.TestCase):
         expect(mark).to_have_text("<0022> <03A9>")
         self.assertEqual(stream, self.get("#cmapData").text_content())
         self.page.fill("#cmapCode", "0023")
+        expect(result).to_have_text("Unmapped")
+        expect(mark).to_have_count(0)
+
+    def test_tounicode_empty_pair(self):
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        self.page.fill("#cmapCode", "41")
+        for mode in ("pairStrict", "pairBlocks"):
+            self.page.select_option("#cmapMode", mode)
+            expect(result).to_have_text("CMap rejected")
+            expect(mark).to_have_count(0)
+        stream = self.get("#cmapData").text_content()
+        self.assertIn("0 beginbfrange\nendbfrange\n0 beginbfchar\nendbfchar", stream)
+        self.page.select_option("#cmapMode", "pair")
+        expect(result).to_have_text("Unmapped")
+        expect(mark).to_have_count(0)
+        self.assertEqual(stream, self.get("#cmapData").text_content())
+        self.page.fill("#cmapCode", "0141")
+        expect(result).to_have_text("Outside codespace")
+        expect(mark).to_have_count(0)
+
+    def test_tounicode_supplementary_carry(self):
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        self.page.fill("#cmapCode", "43")
+        self.page.select_option("#cmapMode", "carryStrict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        self.page.select_option("#cmapMode", "carry")
+        expect(result).to_have_text("𝜀 · U+1D700 · bytes [75, 95)")
+        expect(mark).to_have_text("<41> <43> <D835DEFE>")
+        self.page.fill("#cmapCode", "44")
         expect(result).to_have_text("Unmapped")
         expect(mark).to_have_count(0)
 
@@ -2394,6 +2450,66 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_fourier_warning_links_to_the_original_code(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <42> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+fourier-orns/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+fourier-orns/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: fourier-orns 000.001\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /ABCDEF+fourier-orns def\n/FontInfo 14 dict dup begin\n/version (000.001) readonly def\n"
+                 b"/FamilyName (fourier-orns) readonly def\n/FullName (fourier-orns) readonly def\n"
+                 b"/Weight (Regular) readonly def\nend readonly def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 66 /beware put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        stream = (b"<</Length %d/Length1 %d/Length2 4/Length3 0>>\nstream\n"
+                  % (len(clear) + 4, len(clear))) + clear + b"xxxx\nendstream"
+        pdf = split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources)
+        self.open_for_inspection(pdf)
+        expect(self.get("#pageTextValue")).to_have_text("⚠")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
+    def test_ts1_grave_and_em_space_preserve_scalars_and_span(self):
+        self.page.click('[data-view="explore"]')
+        objects = identity_objects(b"BT /F 9 Tf <601260> Tj ET", b"")
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 18/LastChar 96"
+                      b"/Widths[1000 " + b"500 " * 78 + b"]/Encoding<</Differences[18/emspace 96/asciigrave.Var]>>>>")
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 3 scalars")
+        self.assertEqual(self.get("#pageTextValue").text_content(), "`\u2003`")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 19) → scalars [0, 3)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
+    def test_marvosym_turns_and_letter_preserve_byte_spans(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <262742> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+MarVoSym/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+MarVoSym/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: MarVoSym Martin Vogel's Symbols\n11 dict begin\n"
+                 b"/FontName /ABCDEF+MarVoSym def\n/FontType 1 def\n/FontMatrix [0.001 0 0 0.001 0 0] def\n"
+                 b"/FontInfo 5 dict dup begin\n/version (TeX version of August 2011, "
+                 b"based on original Version 3.10 November 04, 2007) readonly def\n"
+                 b"/FamilyName (MarVoSym with TeX support) readonly def\n"
+                 b"/FullName (MarVoSym with TeX support) readonly def\n/Weight (Regular) readonly def\n"
+                 b"end readonly def\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 38 /LeftTorque put\ndup 39 /RightTorque put\ndup 66 /Letter put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        stream = (b"<</Length %d/Length1 %d/Length2 4/Length3 0>>\nstream\n"
+                  % (len(clear) + 4, len(clear))) + clear + b"xxxx\nendstream"
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("\u2939\u2938\U0001f582")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 19) → scalars [0, 3)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_picture_symbols_keep_supplementary_heads_and_source_bytes(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <1B362D3F0040> Tj\n"
@@ -2559,6 +2675,50 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#pageTextSummary")
         link = self.get("#pageTextLinks button")
         expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
+    def test_short_mapsto_pair_links_both_original_codes(self):
+        self.page.click('[data-view="explore"]')
+        objects = identity_objects(b"BT /F 9 Tf [(7!)] TJ ET", b"")
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+CMSY10/FontDescriptor"
+                      b"<</Type/FontDescriptor/FontName/ABCDEF+CMSY10/Flags 4/FontFile 6 0 R>>"
+                      b"/FirstChar 33/LastChar 55/Widths 7 0 R"
+                      b"/Encoding<</Differences[33/arrowright 55/mapsto]>>>>")
+        objects.append(b"[1000 " + b"0 " * 22 + b"]")
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowShortMapsto")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("→")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("↦")
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 1 scalar")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("TeX mapsto pair · Decoded [12, 16) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 12")
+        objects[5] = b"null"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextValue")).to_have_text("→")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("→")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code")
+
+    def test_type1_oms_radical_source(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <70> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[112/radicallow]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("√")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 15) → scalars [0, 1)")
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 

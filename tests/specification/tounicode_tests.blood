@@ -513,3 +513,54 @@ test "ToUnicode legacy wrapper charges original bytes and leaves gaps unmapped" 
     limits.fonts.total_decoded = 357
     assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(1, .Filter(_)))
 }
+
+priv fn supplementary_range() -> str {
+    "begincmap\n1 begincodespacerange\n<00> <ff>\nendcodespacerange\n1 beginbfrange\n<41> <43> <D835DEFE>\nendbfrange\nendcmap\n"
+}
+
+test "ToUnicode supplementary carry stays in one trailing surrogate" {
+    let data = supplementary_range()
+    rejected(data, .Overflow)
+    let parsed = try visceral.tounicode.read(data, allow_supplementary_carry: true)
+    if parsed is .Err(e) { std.test.assert_eq("expected a map, got $e", std.text.show(e), "success"); return }
+    let .Ok(map) = parsed else { assert false; return }
+    assert map.end == 115
+    hit(map, b"A", [0x1d6fe])
+    hit(map, b"B", [0x1d6ff])
+    assert visceral.tounicode.lookup(map, b"C") == .Mapped { scalars: [0x1d700], start: 75, end: 95 }
+    assert visceral.tounicode.lookup(map, b"D") == .Unmapped
+    assert visceral.tounicode.lookup(map, b"\x00C") == .OutsideCodespace
+}
+
+test "ToUnicode supplementary carry requires a single valid pair throughout" {
+    let data = supplementary_range()
+    let opt = visceral.tounicode.Options { allow_supplementary_carry: true }
+    for dest in ["00FE", "004100FE", "0041D835DEFE", "D835DEFE00FE", "D835DFFE", "DBFFDFFF"] {
+        assert (try visceral.tounicode.read(data.replace("D835DEFE", dest), opt)) is .Err(.Overflow)
+    }
+    for dest in ["", "D835", "DEFE", "D83500FE", "D835D8FE", "D835DEFE00"] {
+        assert (try visceral.tounicode.read(data.replace("D835DEFE", dest), opt)) is .Err(.Utf16)
+    }
+    let max = visceral.tounicode.read(data.replace("D835DEFE", "DBFFDFFD"), opt)?
+    hit(max, b"C", [0x10ffff])
+    assert (try visceral.tounicode.read(data.replace("<ff>", "<42>"), opt)) is .Err(.Range)
+    assert (try visceral.tounicode.read(data.replace("<43>", "<0143>"), opt)) is .Err(.Range)
+    let extra = "1 beginbfchar <42><0041> endbfchar endcmap"
+    assert (try visceral.tounicode.read(data.replace("endcmap", extra), opt)) is .Err(.Overlap)
+    let bad = "1 beginbfchar <45><D800> endbfchar endcmap"
+    assert (try visceral.tounicode.read(data.replace("endcmap", bad), opt)) is .Err(.Utf16)
+}
+
+test "ToUnicode supplementary carry extraction preserves gaps and byte limits" {
+    let font = "/F<</Type/Font/Subtype/TrueType/ToUnicode 6 0 R>>"
+    let file = visceral.page_text_cases.build(font, b"BT /F 9 Tf (ACD) Tj ET", supplementary_range())
+    let reader = visceral.reader.open(move file, .{})?
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Font(1, .CMap(.Overflow)))
+    let limits = visceral.page_text.Limits { fonts: .{ allow_supplementary_carry: true, total_decoded: 115 } }
+    let .Ok(out) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+    assert out.codes == [65, 67, 68] && out.text.scalars == [0x1d6fe, 0x1d700] && out.text.records.len() == 3
+    assert out.text.records[1].piece.source == .{ start: 11, end: 16 }
+    assert out.text.records[2].outcome == .Unmapped
+    limits.fonts.total_decoded = 114
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(1, .Filter(_)))
+}

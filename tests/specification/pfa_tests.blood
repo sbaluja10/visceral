@@ -139,7 +139,7 @@ test "PFA boundaries require a complete stream and valid indirect integers" {
 test "PFA boundaries preserve disputed, mismatched and absent symbol slots" {
     for bb in [false, true] {
         let slots = if bb { "dup 33 /enc-33 put\ndup 34 /enc-33 put\ndup 17 /enc-17 put\n" }
-                    else { "dup 84 /Telefon put\ndup 85 /Telefon put\ndup 66 /Letter put\n" }
+                    else { "dup 84 /Telefon put\ndup 85 /Telefon put\ndup 66 /Letter.alt put\n" }
         let source = if bb { "BT /F 9 Tf <21221180> Tj ET" } else { "BT /F 9 Tf <54554280> Tj ET" }
         let out = extract(visceral.type1_cases.symbols(source, slots, bb))?
         assert out.text.records.len() == 4 && out.codes.len() == 4 && out.text.scalars.len() == 1
@@ -172,5 +172,135 @@ test "font review ambiguous symbol T stays unmapped across flags and gaps" {
                 assert out.text.records[0].outcome == .Unmapped && out.text.records[0].gap_source.is_none()
             }
         }
+    }
+}
+
+test "Exact private slots in MarVoSym preserve direction and case" {
+    let slots = "dup 38 /LeftTorque put\ndup 39 /RightTorque put\ndup 66 /Letter put\ndup 75 /Coffeecup put\ndup 105 /Info put\ndup 117 /FAX put\ndup 118 /Fax put\n"
+    let file = visceral.type1_cases.symbols(b"BT /F 9 Tf <2627424B697576> Tj ET", slots, false)
+    for tagged in [false, true] {
+        let out = extract(file, .{}, tagged)?
+        std.test.assert_eq("arcs, closed envelope, coffee, information and fax machine", out.text.scalars,
+            [0x2939u32, 0x2938, 0x1f582, 0x2615, 0x2139, 0x1f4e0])
+        assert out.codes == [38, 39, 66, 75, 105, 117, 118] && out.fonts[0].mapping == .Type1Program
+        assert out.text.records.len() == 7 && out.text.records[5].outcome == .Unmapped
+        for record in out.text.records { assert record.piece.source == .{ start: 11, end: 27 } }
+    }
+}
+
+test "Exact private slots in Mathematica1 require both assignments" {
+    let extra = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[45/Minus 97/Alpha]>>"
+    let content = b"BT /F 9 Tf <2D61> Tj ET"
+    let data = visceral.cff_cases.mathematica1()
+    let file = visceral.cff_cases.file(data, extra, content, "ABCDEF+Mathematica1")
+    for tagged in [false, true] {
+        let out = extract(file, .{}, tagged)?
+        std.test.assert_eq("minus sign and lowercase alpha", out.text.scalars, [0x2212u32, 0x3b1])
+        assert out.codes == [45, 97] && out.fonts[0].mapping is .Differences(.ConfirmedWinAnsi(_), _)
+        for record in out.text.records { assert record.piece.source == .{ start: 11, end: 17 } }
+    }
+}
+
+test "Exact private slots in Mathematica2 select whole delimiters" {
+    let extra = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[64/LBracket1 72/LParen1]>>"
+    let file = visceral.cff_cases.file(visceral.cff_cases.mathematica2(), extra, b"BT /F 9 Tf <4048> Tj ET", "ABCDEF+Mathematica2")
+    for tagged in [false, true] {
+        let out = extract(file, .{}, tagged)?
+        std.test.assert_eq("left bracket and left parenthesis", out.text.scalars, [91u32, 40])
+        assert out.codes == [64, 72] && out.fonts[0].mapping is .Differences(.ConfirmedWinAnsi(_), _)
+        for record in out.text.records { assert record.piece.source == .{ start: 11, end: 17 } }
+    }
+}
+
+test "Private symbol boundaries require matching metadata, code and name" {
+    let extra = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[45/Minus]>>"
+    let content = b"BT /F 9 Tf (-) Tj ET"
+    let base = "ABCDEF+Mathematica1"
+    let data = visceral.cff_cases.mathematica1()
+    for wrong in ["Mathematica1", "ABCDEf+Mathematica1", "ABCDEF+Mathematica2"] {
+        assert extract(visceral.cff_cases.file(data, extra, content, wrong))?.text.scalars.is_empty()
+    }
+    for flags in [6u64, 32] {
+        assert extract(visceral.cff_cases.file(data, extra, content, base, flags))?.text.scalars.is_empty()
+    }
+    // Name INDEX, FullName SID, FamilyName SID, UID, custom string, encoding and charset.
+    for offset in [20u64, 27, 30, 36, 66, 80, 84] {
+        let changed = data.clone()
+        changed[offset] = changed[offset] ^ 1
+        let out = extract(visceral.cff_cases.file(changed, extra, content, base))?
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+    for other in ["Minus.alt", "MINUS", "LBracket1"] {
+        let encoding = extra.replace("Minus", other)
+        assert extract(visceral.cff_cases.file(data, encoding, content, base))?.text.scalars.is_empty()
+    }
+    let override = extra.replace("Minus", "A")
+    assert extract(visceral.cff_cases.file(data, override, content, base))?.text.scalars == [65u32]
+    let wrong = "dup 38 /RightTorque put\ndup 39 /LeftTorque put\ndup 65 /Letter put\ndup 66 /B put\n"
+    let file = visceral.type1_cases.symbols(b"BT /F 9 Tf <26274142> Tj ET", wrong, false)
+    assert extract(file)?.text.scalars.is_empty()
+}
+
+test "Private symbol boundaries keep declared ToUnicode hits and recover only confirmed misses" {
+    // ASCII85 of cff_cases.mathematica1(), with empty outlines.
+    let data = r#"!<<6'!!**$%8C8QBOu$hFD55n0`V4T!>bGL!r*]:*<8gLfaZaJfb!-TMsM&V!s&E3&f48NFD,6&@<?3n@51JjDKU"dCiF&r!!!!#/R\V[L]N>4!s&E(!sB)D%K~>"#
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <61><0058> endbfchar endcmap"
+    let content = "BT /F 9 Tf <612D2D2E> Tj ET"
+    let descriptor = "<</Type/FontDescriptor/FontName/ABCDEF+Mathematica1/Flags 4/FontFile3 7 0 R>>"
+    let encoding = "<</BaseEncoding/WinAnsiEncoding/Differences[45/Minus/Minus 97/Alpha]>>"
+    let file = visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 99 99]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+Mathematica1/ToUnicode 6 0 R/FontDescriptor$descriptor/Encoding$encoding>>",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Subtype/Type1C/Filter/ASCII85Decode/Length ${data.len()}>>\nstream\n$data\nendstream", "null",
+    ])
+    assert extract(file)?.text.scalars == [88u32]
+    let limits = visceral.page_text.Limits { allow_tounicode_gaps: true }
+    let out = extract(file, limits)?
+    assert out.text.scalars == [88u32, 0x2212, 0x2212] && out.fonts[0].mapping == .ToUnicode
+    assert out.text.records[0].gap_source.is_none() && out.text.records[3].outcome == .Unmapped
+    for i in 1u64..3 { assert out.text.records[i].gap_source == .Some(.Differences) }
+    limits.fonts.total_decoded = cmap.len()
+    assert extract(file, limits)?.text.scalars == [88u32]
+}
+
+test "Evidence boundary for a Mathematica gap keeps unconfirmed Alpha unmapped" {
+    // ASCII85 of cff_cases.mathematica1(), with empty outlines.
+    let data = r#"!<<6'!!**$%8C8QBOu$hFD55n0`V4T!>bGL!r*]:*<8gLfaZaJfb!-TMsM&V!s&E3&f48NFD,6&@<?3n@51JjDKU"dCiF&r!!!!#/R\V[L]N>4!s&E(!sB)D%K~>"#
+    let cmap = "begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n0 beginbfrange\nendbfrange\n0 beginbfchar\nendbfchar\nendcmap\n"
+    let content = "BT /F 9 Tf <61> Tj ET"
+    let descriptor = "<</Type/FontDescriptor/FontName/ABCDEF+Mathematica1/Flags 4/FontFile3 7 0 R>>"
+    let encoding = "<</BaseEncoding/WinAnsiEncoding/Differences[45/Minus/Minus 97/Alpha]>>"
+    let file = visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 99 99]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+Mathematica1/ToUnicode 6 0 R/FontDescriptor$descriptor/Encoding$encoding>>",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Subtype/Type1C/Filter/ASCII85Decode/Length ${data.len()}>>\nstream\n$data\nendstream", "null",
+    ])
+    let limits = visceral.page_text.Limits { allow_tounicode_gaps: true,
+        fonts: .{ allow_empty_cmap_blocks: true, allow_empty_cmap_pair: true } }
+    let confirmed = extract(file, limits)?
+    assert confirmed.text.scalars == [0x3b1u32] && confirmed.text.records[0].gap_source == .Some(.Differences)
+    limits.fonts.total_decoded = cmap.len()
+    let out = extract(file, limits)?
+    std.test.assert_eq("unconfirmed gap", out.text.scalars, [])
+    assert out.text.records[0].outcome == .Unmapped && out.text.records[0].gap_source.is_none()
+}
+
+test "Evidence boundary for Mathematica Differences blocks unconfirmed Alpha only" {
+    let extra = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/A 97/Alpha]>>"
+    let data = visceral.cff_cases.mathematica1()
+    let file = visceral.cff_cases.file(data, extra, b"BT /F 9 Tf <4161> Tj ET", "ABCDEF+Mathematica1")
+    for tagged in [true, false] {
+        assert extract(file, .{}, tagged)?.text.scalars == [65u32, 0x3b1]
+        let out = extract(file, .{ fonts: .{ total_decoded: 0 } }, tagged)?
+        std.test.assert_eq("ordinary unconfirmed", out.text.scalars, [65u32])
+        assert out.text.records[1].outcome == .Unmapped
     }
 }

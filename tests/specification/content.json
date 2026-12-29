@@ -27,6 +27,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
+    "id": "pfa-fourier-warning",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <424380> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "424380"}]], ["ET", []]]
+  },
+  {
     "id": "pfa-manfnt",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf <7F7E80> Tj ET",
@@ -73,6 +79,30 @@
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf (Tbj) Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "54626a"}]], ["ET", []]]
+  },
+  {
+    "id": "pfa-marvo-letters",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <2627424B697576> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "2627424b697576"}]], ["ET", []]]
+  },
+  {
+    "id": "short-mapsto",
+    "clause": "9.4.3",
+    "stream": "BT /F 9 Tf [(7!)] TJ ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["TJ", [[{"bytes": "3721"}]]], ["ET", []]]
+  },
+  {
+    "id": "mathematica1",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <2D61> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "2d61"}]], ["ET", []]]
+  },
+  {
+    "id": "mathematica2",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <4048> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4048"}]], ["ET", []]]
   },
   {
     "id": "dingbat-slots",
@@ -219,6 +249,24 @@
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <783F797E7FC47C> Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "783f797e7fc47c"}]], ["ET", []]]
+  },
+  {
+    "id": "type1-oms-radical",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <707176> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "707176"}]], ["ET", []]]
+  },
+  {
+    "id": "em-space-width",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <11121314> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "11121314"}]], ["ET", []]]
+  },
+  {
+    "id": "ts1-grave",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <276061> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "276061"}]], ["ET", []]]
   },
   {
     "id": "type1-ts1-signs",
@@ -559,6 +607,13 @@
     "expect": [["BDC", ["/Span", {"/ActualText": {"bytes": "feff0041"}}]], ["EMC", []]]
   },
   {
+    "id": "marked-points",
+    "clause": "14.6.1",
+    "stream": "/F 9 Tf BT (A) Tj /Edit MP /Attr<</Show false>>DP (B) Tj ET",
+    "expect": [["Tf", ["/F", 9]], ["BT", []], ["Tj", [{"bytes": "41"}]], ["MP", ["/Edit"]],
+               ["DP", ["/Attr", {"/Show": false}]], ["Tj", [{"bytes": "42"}]], ["ET", []]]
+  },
+  {
     "id": "marked-named",
     "clause": "14.6.2",
     "stream": "/P BMC /Span/P1 BDC EMC EMC",
@@ -784,6 +839,18 @@
     "clause": "9.10.3",
     "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n2 beginbfrange\n<0041> <0042> <03B1>\n<00FF> <00FF> <D83DDE80>\nendbfrange\nendcmap\n",
     "expect": {"41": "α", "42": "β", "ff": "🚀"}
+  },
+  {
+    "id": "tounicode-supplementary-carry",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<00> <ff>\nendcodespacerange\n1 beginbfrange\n<41> <43> <D835DEFE>\nendbfrange\nendcmap\n",
+    "expect": {"41": "𝛾", "42": "𝛿", "43": "𝜀"}
+  },
+  {
+    "id": "tounicode-empty-pair",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n0 beginbfrange\nendbfrange\n0 beginbfchar\nendbfchar\nendcmap\n",
+    "expect": {}
   },
   {
     "id": "tounicode-empty-blocks",

@@ -78,6 +78,13 @@ at [259, 272). The path is part of the sample name. The browser opens no font fi
 **Spaced font name** shows the same mapping at [272, 285) after the longer
 resource name. The strict reader rejects its embedded space. Only this
 sample enables legacy CMap wrapper handling in compatibility mode.
+Choose **Empty pair** and enter `41`. Strict mode and the empty-block option
+alone reject the [empty map](../docs/specification.md#empty-one-byte-mapping-pair).
+Compatibility mode reports **Unmapped** for `41` and **Outside codespace**
+for `0141`. Neither lookup highlights a mapping.
+Choose **Supplementary carry** and enter `43` to compare strict rejection
+with the [opt-in result](../docs/specification.md#supplementary-range-carry)
+U+1D700 and the source row at [75,95).
 The [offline check](test_browser.py) covers these settings, a sequential interval, an explicit array,
 a surrogate pair and missing or invalid codes.
 
@@ -227,6 +234,11 @@ extraction and clears the links. The Wasm page reader uses the native
 [compatibility limits](../docs/specification.md#compatibility-sections).
 
 
+Select **Marked content · Points** to see the [marked reader](bridge/marked.blood)
+return seven groups. Select `/Edit MP` or `/Attr<</Show false>>DP` to jump to byte 18
+or 27 between two text shows. This example accepts 255 bytes, 16 object nodes
+and no open sequences. The page inspector uses normal tagged extraction.
+
 Select **Marked content · ActualText** to see the decoded string bytes. Select the tag, string or
 either operator to jump to its first source byte. This [Wasm example](bridge/marked.blood) accepts
 one inline pair, at most 255 input bytes and 16 object nodes. It leaves replacement to the caller.
@@ -375,6 +387,11 @@ also accepts one counted LF followed by one outside LF or CRLF. It leaves
 font programs unchanged. Changing modes clears the page cache
 and cancels any active read. A new file or sample resets the mode. Comparisons
 and raw decoding always use the original bytes and strict rules.
+
+**Join short TeX arrows** enables [short mapsto](../docs/page-text.md#short-mapsto)
+for the selected file. The two original codes share one **TeX mapsto pair**
+link from the string to the single ↦ scalar. With the option off, the
+unmapped bar and the right arrow are reported separately.
 
 **Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
 **ActualText · property name** links to the name in decoded content when

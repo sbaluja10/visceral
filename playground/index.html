@@ -104,6 +104,11 @@
                 <option value="bare">CIDSystemInfo · bare key</option>
                 <option value="capacityStrict">256 dict · strict</option>
                 <option value="capacity">256 dict · compatibility</option>
+                <option value="pairStrict">Empty pair · strict</option>
+                <option value="pairBlocks">Empty pair · empty blocks only</option>
+                <option value="pair">Empty pair · compatibility</option>
+                <option value="carryStrict">Supplementary carry · strict</option>
+                <option value="carry">Supplementary carry · compatibility</option>
                 <option value="wrapperStrict">Spaced font name · strict</option>
                 <option value="wrapper">Spaced font name · compatibility</option>
                 <option value="pathStrict">Font path · strict</option>
@@ -287,6 +292,7 @@
             <option value="literal">Literal with CRLF</option>
             <option value="hexString">Hex string · odd digit</option>
             <option value="tj">TJ text array</option>
+            <option value="points">Marked content · Points</option>
             <option value="marked">Marked content · ActualText</option>
             <option value="shows">Text shows · operand groups</option>
             <option value="moves">Text moves · operand groups</option>
@@ -400,6 +406,11 @@
             <input type="checkbox" id="allowTs1" autocomplete="off" disabled>
             Recognise pdfTeX TS1 symbols
             <small>Read six Type 3 symbols only when every glyph matches a registered bitmap font. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowShortMapsto" autocomplete="off" disabled>
+            Join short TeX arrows
+            <small>Read a verified bar and arrow together as ↦ in one string without ToUnicode. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowEcTypewriter" autocomplete="off" disabled>

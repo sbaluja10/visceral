@@ -45,6 +45,7 @@ pub fn dingbats(content: [u8], entries: str, face: str = "ABCDEF+Dingbats",
 // Original synthetic declarations. No encrypted font data or outlines.
 pub fn tex_header(name: str, entries: str) -> str {
     let (release, version, family, weight, count, id) = match name {
+        "fourier-orns" => ("000.001", "000.001", "fourier-orns", "Regular", 14u64, ""),
         "manfnt" => ("1.0", "1.0", "manfnt", "Medium", 14u64, ""),
         "wasy10" => ("001.001", "001.001", "wasy", "Regular", 10u64, ""),
         "LASY6" => ("003.002", "003.002", "LaTeX", "Medium", 7u64, "/UniqueID 5011945 def\n"),

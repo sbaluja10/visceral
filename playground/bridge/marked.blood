@@ -24,3 +24,36 @@ pub fn marked_spans(input: [u8], mut output: [u8]) -> u32 {
     for i in 0u64..text.data.len() { output[12 + i] = text.data[i] }
     (12 + text.data.len()).to_u32()
 }
+
+// Emit one (kind, start, end) record per point or ordinary instruction.
+// Depth zero excludes sequence boundaries in this standalone example.
+@export("pointSpans")
+pub fn point_spans(input: [u8], mut output: [u8]) -> u32 {
+    if input.len() > 255 { return 0 }
+    let at = 0u64
+    let used = 0u64
+    let state = visceral.marked.State {}
+    let nodes = Vec.filled<visceral.objects.Node>(16, .{})
+    let scratch = Vec.filled(input.len(), 0u8)
+    loop {
+        let result = try visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 0)
+        let .Ok(event) = result else { return 0 }
+        let .Some(item) = event else { return used.to_u32() }
+        if used + 3 > output.len() { return 0 }
+        match item {
+            .Point { tag, properties, .. } => {
+                output[used] = if properties.is_some() { 2 } else { 1 }
+                output[used + 1] = tag.source.start.to_u8()
+            },
+            .Ordinary(i) => {
+                let group = i.group
+                output[used] = 0
+                output[used + 1] = if group.operands.is_empty() { group.word.start.to_u8() }
+                                    else { group.operands[0].source.start.to_u8() }
+            },
+            _ => return 0,
+        }
+        output[used + 2] = at.to_u8()
+        used = used + 3
+    }
+}

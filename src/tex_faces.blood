@@ -9,6 +9,8 @@ priv fn tex_subset_face(lines: [str], font: str, symbolic: bool) -> SymbolFace {
     }
     let name = font[7..font.len()]
     match lines[0] {
+        "%!PS-AdobeFont-1.0: fourier-orns 000.001" if name == "fourier-orns" =>
+            symbol_info(lines, .Fourier, name, .{ family: "fourier-orns", weight: "Regular", version: "000.001", fields: 14 }),
         "%!PS-AdobeFont-1.0: manfnt 1.0" if name == "manfnt" =>
             symbol_info(lines, .Manfnt, name, .{ family: "manfnt", weight: "Medium", version: "1.0", fields: 14 }),
         "%!PS-AdobeFont-1.0: wasy10 001.000" if name == "wasy10" =>

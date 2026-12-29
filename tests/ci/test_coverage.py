@@ -342,7 +342,9 @@ class Coverage(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, wide_simple_codespace="false"))
             for option, label in (("bmp_identity_holes", "unmapped surrogate rows"),
+                                  ("empty_cmap_pair", "empty one-byte CMap pair"),
                                   ("allow_ec_typewriter", "EC Typewriter"),
+                                  ("allow_short_mapsto", "short mapsto"),
                                   ("allow_ts1", "pdfTeX TS1"),
                                   ("allow_pstricks_bullet", "PSTricks bullet"),
                                   ("allow_glyph_sequences", "Adobe glyph sequences"),
@@ -351,6 +353,7 @@ class Coverage(unittest.TestCase):
                                   ("allow_flate_lf_before_eol", "Flate LF before LF/CRLF"),
                                   ("large_cmap_dict", "CMap wrapper capacities through 256"),
                                   ("legacy_cmap_wrapper", "legacy CMap wrappers"),
+                                  ("supplementary_carry", "supplementary range carry"),
                                   ("legacy_cid_info", "legacy CIDSystemInfo headers")):
                 enabled = dict(new, **{option: True})
                 self.assertIn(label, publish.report_md(enabled, new))

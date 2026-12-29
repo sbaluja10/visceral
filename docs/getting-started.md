@@ -19,7 +19,7 @@ For decoded bytes, opt into all 63 operators, including [compatibility sections]
 `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`.
 The default `decoded` and `read_stream` calls retain the six text operators.
 The opt-in [marked-content reader](specification.md#marked-content) interleaves these instructions
-with nested scopes and preserves inline `ActualText` bytes.
+with marked points and nested scopes and preserves inline `ActualText` bytes.
 Visceral can [decode chains of ASCII85 and Flate filters](specification.md#filter-chains),
 [reverse PNG prediction](specification.md#png-prediction) and
 [map a character code to Unicode](specification.md#tounicode-cmaps) using a decoded ToUnicode CMap.
@@ -86,6 +86,8 @@ Given simple, Identity-H/V or supported RKSJ font bindings, Visceral can [assemb
 Both page extractors support [embedded Type 1 encodings](page-text.md#embedded-type-1-programs),
 [embedded Type1C](page-text.md#type1c), [Type 1 and TrueType MacRoman](page-text.md#type-1-macroman)
 and [Type 1 Differences](page-text.md#type-1-differences) with per-code misses and source links.
+Tagged extraction can also [compose a short TeX mapsto](page-text.md#short-mapsto)
+while retaining both code records. The option defaults off.
 An [Adobe glyph sequence option](page-text.md#adobe-glyph-sequences)
 expands names such as `f_f_i` to ordered letters without a ToUnicode map.
 With a resolved [WinAnsi simple font](winansi.md) or other font maps and code boundaries, it can [extract Unicode text in supplied order](specification.md#unicode-extraction).
@@ -159,9 +161,9 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 122 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, twelve PDFs including a hybrid index and both linearized layouts, a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](specification.md#reference-checks), [generations](document.md#initial-generation) and [index bounds](xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make reference` | Checks 133 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, twelve PDFs including a hybrid index and both linearized layouts, a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](specification.md#reference-checks), [generations](document.md#initial-generation) and [index bounds](xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi and Type 1 and TrueType MacRoman results match Annex D.2 and the glyph list. |
-| `make verify` | Checks 42 finite models and 42 implementation refinements. Independent checks cover termination, 45,579 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks 42 finite models and 42 implementation refinements. Independent checks cover termination, 45,879 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
 | `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi, Type 1 and TrueType MacRoman, Type 1 Differences, embedded Type 1 and Type1C encoding arrays and extraction. The [document harness](../benchmarks/documents/README.md) tracks separate whole-file workloads. |
 

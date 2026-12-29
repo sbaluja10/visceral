@@ -83,6 +83,17 @@ remain independent.
 
 ## Workloads
 
+[`bench_short_mapsto`](features/mapsto.blood) copies and opens a full synthetic
+PDF, extracts the tagged page with composition enabled and checks both
+codes, their shared range and U+21A6. Throughput counts the PDF once.
+The document harness stops before text.
+
+[`bench_marvo_letter` and `bench_mathematica_differences`](features/private_symbols.blood)
+each copy and open a synthetic PDF and extract one tagged page. The first
+checks both torque directions and the closed envelope. The second checks
+minus, lowercase alpha and a misplaced private name. Throughput counts
+the entire file once. The document harness stops before text.
+
 [`bench_picture_differences`](features/picture.blood) copies and opens one
 synthetic PDF. It extracts tagged text with a LINE10 program and PDF
 Differences, checks both heads, one repeated assignment and one unresolved
@@ -417,6 +428,11 @@ This isolates dispatch with whitespace, regular words and numeric conversion. No
 collection and EOF. The timed loop checks four word ends, a range checksum and the final cursor.
 No stream decoder or operator validator runs.
 
+[`bench_marked_points`](features/marked_points.blood) extracts a complete tagged page
+from an open reader. It checks both WinAnsi shows around `MP` and an inline `DP`,
+including the two source records and absence of replacements. Throughput counts
+the 59 decoded content bytes.
+
 [`bench_marked`](features/marked.blood) reads all 42 decoded bytes of `marked-actual-text` through
 EOF with reusable scratch and node storage. It includes owned output allocation and checks the tag,
 replacement bytes, ranges, depth and final cursor. There is no file, font or layout work.
@@ -540,6 +556,12 @@ three hits and a miss per iteration. It includes allocation, sorting and disposa
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
 font selection, filter decoding or whole-document traversal.
 
+[`bench_tounicode_carry`](features/cmap_carry.blood) counts 115 decoded bytes,
+enables supplementary carry and checks the last scalar and declaration span.
+`bench_tounicode_carry_page` counts the entire synthetic PDF once, including
+opening the file and extracting three tagged characters with the same option.
+The document harness stops before text extraction.
+
 [`bench_tounicode_bmp`](features/cmap_compat.blood) reads all 5,529 decoded bytes of
 a BMP identity table, then checks a mapped span and a surrogate miss.
 `bench_tounicode_legacy_page` counts the complete in-memory Identity-H file once,
@@ -564,6 +586,11 @@ decoded stream with a space in the resource name. It checks the cursor, Ω and
 and checks tagged text and the source of the shown string after copying and
 opening it. Both construct the input before timing and enable only the legacy
 wrapper option.
+
+[`bench_empty_cmap_pair`](features/empty_cmap_pair.blood) reads the 118-byte
+one-byte map and checks a miss and the final cursor. `bench_empty_cmap_pair_page`
+counts the whole synthetic PDF once per tagged extraction, including the copy
+and open. It checks two recovered Type 1 slots and one remaining gap.
 
 [`bench_empty_cmap_blocks`](features/empty_cmap.blood) enables empty mapping blocks and checks
 one lookup, its span and full consumption of the 160-byte decoded stream. `bench_empty_cmap_page`
@@ -706,6 +733,11 @@ check terminal identities, payload ranges and image or form metadata.
   Tile on all three pages. The name is supplied directly. This measures
   opening through resource lookup without operator dispatch or rendering.
 
+The [Type 1 grave and em space workload](features/encoding_spaces.blood)
+measures the complete synthetic PDF in bytes. Every iteration opens it,
+extracts tagged text through an indirect encoding and checks the TS1 grave,
+one full em advance, a shorter unmapped override and the source span.
+
 ## Whole-file Wasm classification
 
 Build the full offline playground with `make playground`. Use the
@@ -747,3 +779,8 @@ The full-page workloads [TrueType overrides](features/tt_changes.blood),
 open the file and extract tagged text on every iteration. They check the
 MacRoman override table, an absent WASY code and exact Type 1 slots respectively,
 including the original string spans.
+[Fourier warning](features/fourier_warning.blood) uses the same page path.
+It checks a mapped warning, the same name in a different slot and an absent
+byte in a single string. Each iteration counts the entire file once.
+[OMS radical](features/oms_radical.blood) opens the synthetic Type 1 file
+and extracts a whole root and a wrong-slot miss. It counts the file once.

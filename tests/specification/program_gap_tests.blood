@@ -217,3 +217,23 @@ test "Type 1 TS1 recipe and inverted interrobang fill only declared gaps" {
     }
     assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Ok(strict) && strict.text.scalars == [88]
 }
+
+test "OMS radical fallback requires an in-range gap and preserves explicit text" {
+    let bytes = b"BT /F 9 Tf <7071> Tj ET"
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding<</Differences[112/radicallow/radicallow]>>/ToUnicode 6 0 R>>"
+    let limits = visceral.page_text.Limits { allow_tounicode_gaps: true }
+    for hit in [false, true] {
+        let pair = if hit { "<70><0058>" } else { "<71><0059>" }
+        let map = "begincmap 1 begincodespacerange <70><71> endcodespacerange 1 beginbfchar $pair endbfchar endcmap"
+        let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, bytes, map), .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if hit {
+            assert out.text.scalars == [88] && out.text.records[0].gap_source.is_none()
+            assert out.text.records[1].outcome == .Unmapped
+        } else {
+            assert out.text.scalars == [0x221a, 89] && out.text.records[0].gap_source == .Some(.Differences)
+            assert out.text.records[1].gap_source.is_none()
+        }
+    }
+}

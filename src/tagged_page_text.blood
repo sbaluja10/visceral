@@ -3,7 +3,7 @@ namespace visceral.page_text
 @derive(Copy, Eq, Show)
 pub enum ReplacementError {
     NamedProperties, MalformedProperty, PropertyLimit, PropertyLoad(visceral.resolver.LoadError),
-    WrongTag, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit, Disjoint,
+    WrongTag, Point, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit, Disjoint,
 }
 
 /// Opt in to marked content and explicitly encoded composite fonts.
@@ -26,7 +26,7 @@ priv struct Scope {
 }
 
 @derive(Copy)
-priv struct ShowMark { clip: bool, reverse: u64 }
+priv struct ShowMark { clip: bool, reverse: u64, can_join: bool = false }
 
 // A caller resumes at a smaller source offset after a form. Compare
 // one-based instruction positions across calls, reserving zero for unseen.
@@ -53,7 +53,10 @@ priv enum Paint { Visible, Invisible, Clip }
 priv struct Mark { start: u64, reverse: u64, actual: bool }
 
 @derive(Copy)
-priv struct GraphicsSnapshot { mode: Paint = .Visible, type3: bool = false }
+priv struct GraphicsSnapshot {
+    mode: Paint = .Visible, type3: bool = false,
+    zero_char: bool = true, zero_word: bool = true,
+}
 
 // A form inherits the selected subtype and Tr with a fresh save stack.
 priv struct Graphics {
@@ -91,6 +94,11 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
         },
         // The page executor resolves Tf and decides whether gs invalidates it.
         .Tf => { g.current.type3 = false; return },
+        .Tc | .Tw => {
+            let zero = zero_spacing(op.group.operands[0].value)
+            if op.operator == .Tc { g.current.zero_char = zero } else { g.current.zero_word = zero }
+            return
+        },
         .Tr => {
             // The instruction reader has already checked the integer and range.
             g.current.mode = match op.group.operands[0].value {
@@ -102,6 +110,12 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             // All four validated operators carry the show in the last operand.
             // Keep the run ID and provenance without starting a graphics object.
             let args = op.group.operands
+            // Double quote sets both parameters before showing. BT and
+            // ET preserve them, as do the other three show operators.
+            if op.operator == .DoubleQuote {
+                g.current.zero_word = zero_spacing(args[0].value)
+                g.current.zero_char = zero_spacing(args[1].value)
+            }
             if !shows_codes(args[args.len() - 1].value) {
                 marks.shows.push(.{ clip: false, reverse: marks.reverse })
                 return
@@ -109,7 +123,8 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             // §9.3.6. Only mode 3 affects Type 3 glyphs. Keep the raw Tr
             // so switching back to an ordinary font restores clip-only shows.
             let effective = if g.current.type3 && g.current.mode == .Clip { Paint.Visible } else { g.current.mode }
-            marks.shows.push(.{ clip: effective == .Clip, reverse: marks.reverse })
+            let can_join = effective == .Visible && g.current.zero_char && g.current.zero_word && marks.reverse == 0
+            marks.shows.push(.{ clip: effective == .Clip, reverse: marks.reverse, can_join })
             effective
         },
         .Do | .Shading => Paint.Visible,
@@ -144,13 +159,14 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
                                  limits.marked_depth - frame.base_depth)?
         } catch { e => fail .Marked(e) }
         let .Some(item) = event else { return .None }
+        let point = item is .Point { .. }
         match move item {
             .Ordinary(op) => {
                 let ended = path != .Empty && frame.state.instructions.path == .Empty
                 observe(mut frame.graphics, op, path, ended, order, mut marks)?
                 return .Some(move op)
             },
-            .Begin { tag, properties, .. } => {
+            .Point { tag, properties, .. } | .Begin { tag, properties, .. } => {
                 let actual: Option<Scope> = match move properties {
                     .Some(.Named(key)) => {
                         let operand = key.source
@@ -164,6 +180,12 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
                     .Some(.Inline { actual_text: .Some(value), .. }) =>
                         .Some(.{ source: value.source, value: .Inline(move value.data), start: marks.shows.len() }),
                     _ => .None,
+                }
+                // §14.6.1 points have no members. Validate the property list
+                // but never turn a point into a §14.9.4 replacement sequence.
+                if point {
+                    if actual is .Some(scope) { fail .ActualText(scope.source.start, .Point) }
+                    continue
                 }
                 if actual is .Some(scope) {
                     let at = scope.source.start

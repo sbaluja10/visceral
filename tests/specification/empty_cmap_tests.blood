@@ -104,3 +104,92 @@ test "ToUnicode empty blocks and wide simple codespaces need separate opt ins" {
     let .Ok(out) = page.extraction else { assert false; return }
     assert out.fonts[0].info.repaired_codespace && out.text.scalars == [1491] && out.codes == [34]
 }
+
+priv fn empty_pair() -> str {
+    "begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n0 beginbfrange\nendbfrange\n0 beginbfchar\nendbfchar\nendcmap\n"
+}
+
+test "ToUnicode empty pair recovers only proven slots" {
+    let input = empty_pair()
+    let parsed = try visceral.tounicode.read(input, allow_empty_cmap_blocks: true, allow_empty_cmap_pair: true)
+    if parsed is .Err(e) { std.test.assert_eq("expected a 118-byte map with no assignments, got $e", false, true); return }
+    let .Ok(map) = parsed else { assert false; return }
+    assert map.end == 118 && map.single_byte()
+    assert visceral.tounicode.lookup(map, b"B") == .Unmapped
+    assert visceral.tounicode.lookup(map, b"\x00B") == .OutsideCodespace
+    let source = "BT /F 9 Tf <414243> Tj ET"
+    let bytes = visceral.program_gap_cases.file(source, false, .{ map: input.clone() })
+    let reader = visceral.reader.open(move bytes, .{})?
+    let limits = visceral.page_text.Limits { allow_tounicode_gaps: true,
+        fonts: .{ allow_empty_cmap_blocks: true, allow_empty_cmap_pair: true } }
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                   else { visceral.page_text.extract(reader, 0, limits)? }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert page.decoded.sources[0].end == 25 && out.codes == [65, 66, 67]
+        assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [90, 949]
+        assert out.text.records.len() == 3
+        for i in 0u64..3 {
+            let r = out.text.records[i]
+            assert r.piece.source == .{ start: 11, end: 19 }
+            if i == 2 { assert r.outcome == .Unmapped && r.gap_source.is_none() }
+            else { assert r.outcome == .Mapped && r.gap_source == .Some(.Type1Program) }
+        }
+    }
+}
+
+test "ToUnicode empty pair needs both options and the complete one-byte shape" {
+    let input = empty_pair()
+    rejected(input, .Malformed)
+    empty_block_error(input, .Missing)
+    assert (try visceral.tounicode.read(input, allow_empty_cmap_pair: true)) is .Err(.Malformed)
+    let options = visceral.tounicode.Options { allow_empty_cmap_blocks: true, allow_empty_cmap_pair: true }
+    let ranges = "0 beginbfrange endbfrange"
+    let chars = "0 beginbfchar endbfchar"
+    let start = "begincmap 1 begincodespacerange <00><ff> endcodespacerange"
+    for body in ["", ranges.clone(), chars.clone(), "$chars $ranges", "$ranges $chars $chars", "0 beginbfrange endbfrange 00 beginbfchar endbfchar",
+                 "$ranges /CMapType 2 def $chars"] {
+        assert (try visceral.tounicode.read("$start $body endcmap", options)) is .Err(.Missing)
+    }
+    for space in ["<01><ff>", "<00><fe>", "<0000><ffff>"] {
+        assert (try visceral.tounicode.read(input.replace("<00> <FF>", space), options)) is .Err(.Missing)
+    }
+    for body in ["0 beginbfrange endbfchar", "$ranges 0 beginbfchar <41><0041> endbfchar", "$ranges 1 beginbfchar endbfchar"] {
+        assert (try visceral.tounicode.read("$start $body endcmap", options)) is .Err(.Malformed)
+    }
+    assert (try visceral.tounicode.read("$input junk", options)) is .Err(.Unsupported)
+    assert (try visceral.tounicode.read("$start $ranges $chars 101 beginbfchar endbfchar endcmap", options)) is .Err(.Limit)
+    assert (try visceral.tounicode.read("$start $ranges $chars 1 beginbfchar <01><D800> endbfchar endcmap", options)) is .Err(.Utf16)
+    let mapped = visceral.tounicode.read("$start $ranges $chars 1 beginbfchar <41><03B1> endbfchar endcmap", options)?
+    hit(mapped, b"A", [945])
+}
+
+test "ToUnicode empty pair preserves the gap switch, byte charges and explicit declarations" {
+    let input = empty_pair()
+    let content = "BT /F 9 Tf (A) Tj ET"
+    let reader = visceral.reader.open(visceral.program_gap_cases.file(content, false, .{ map: input.clone() }), .{})?
+    let limits = visceral.page_text.Limits { fonts: .{ allow_empty_cmap_blocks: true, allow_wide_simple_codespace: true } }
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(1, .CMap(.Missing)))
+    limits.fonts.allow_empty_cmap_pair = true
+    let .Ok(no_gap) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+    assert no_gap.text.scalars.is_empty() && no_gap.text.records[0].outcome == .Unmapped
+    limits.allow_tounicode_gaps = true
+    limits.fonts.total_decoded = input.len() - 1
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(1, .Filter(.OutputLimit)))
+    limits.fonts.total_decoded = input.len() + visceral.type1_cases.header().len() + 3
+    let .Ok(short) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+    assert short.text.scalars.is_empty() && short.text.records[0].gap_source.is_none()
+    limits.fonts.total_decoded = limits.fonts.total_decoded + 1
+    let .Ok(exact) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+    assert exact.text.scalars == [90] && exact.text.records[0].gap_source == .Some(.Type1Program)
+    let explicit = input.replace("endcmap", "1 beginbfchar <41><03B1> endbfchar endcmap")
+    let other = visceral.reader.open(visceral.program_gap_cases.file(content, false, .{ map: explicit }), .{})?
+    let .Ok(hit) = visceral.page_text.extract_tagged(other, 0, limits)?.extraction else { assert false; return }
+    assert hit.text.scalars == [945] && hit.text.records[0].gap_source.is_none()
+    for subtype in ["Type0/Encoding/Identity-H", "Type3"] {
+        let font = "/F<</Type/Font/Subtype/$subtype/ToUnicode 6 0 R>>"
+        let file = visceral.page_text_cases.build(font, content, input)
+        let wrong = visceral.reader.open(move file, .{})?
+        assert visceral.page_text.extract_tagged(wrong, 0, limits)?.extraction is .Err(.Font(1, .CMap(.Missing)))
+    }
+}

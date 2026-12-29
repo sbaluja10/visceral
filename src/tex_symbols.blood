@@ -1,7 +1,7 @@
 namespace visceral.page_text
 
 @derive(Copy, Eq)
-priv enum SymbolFace { Other, Picture(Picture), Dingbats, Bbding, Marvo, Manfnt, Wasy, Lasy, UnknownSymbols }
+priv enum SymbolFace { Other, Picture(Picture), Dingbats, Bbding, Marvo, Fourier, Manfnt, Wasy, Lasy, UnknownSymbols }
 
 // Keep private names out of generic lookup even when the flags conflict.
 // Numeric enc-* names are private to a face. Older MarVoSym subsets also
@@ -11,6 +11,8 @@ priv fn symbol_face(lines: [str], font: str, symbolic: bool) -> SymbolFace {
         return picture_program(lines, font[7..font.len()], face)
     }
     if symbolic && dingbat_face(lines, font) { return .Dingbats }
+    if font == "fourier-orns" { return .UnknownSymbols }
+    if font.ends_with("+fourier-orns") { return tex_subset_face(lines, font, symbolic) }
     if font.ends_with("+manfnt") || font.ends_with("+wasy10") || font.ends_with("+LASY10") || font.ends_with("+LASY6") {
         return tex_subset_face(lines, font, symbolic)
     }
@@ -94,6 +96,7 @@ priv fn symbol_info(lines: [str], face: SymbolFace, name: str, expected: SymbolI
 // TeX4ht and LaTeXML agree on these bbding slots. For MarVoSym, require
 // the TeX font metrics' exact code and glyph name. See docs/page-text.md.
 priv fn tex_symbol(face: SymbolFace, code: u64, glyph: str) -> Option<u32> {
+    if face == .Fourier && code == 66 && glyph == "beware" { return .Some(0x26a0) }
     if face == .Manfnt { return manfnt_symbol(code, glyph) }
     if face == .Lasy { return lasy_symbol(code, glyph) }
     if face == .Wasy { return wasy_symbol(code, glyph) }
@@ -108,14 +111,20 @@ priv fn tex_symbol(face: SymbolFace, code: u64, glyph: str) -> Option<u32> {
     }
     if face != .Marvo { return .None }
     match code {
+        38 if glyph == "LeftTorque" => .Some(0x2939),
+        39 if glyph == "RightTorque" => .Some(0x2938),
+        66 if glyph == "Letter" => .Some(0x1f582),
         72 if glyph == "Mobilefone" => .Some(0x1f4f1),
+        75 if glyph == "Coffeecup" => .Some(0x2615),
         84 if glyph == "Telefon" => .Some(0x260e),
         98 if glyph == "WritingHand" => .Some(0x270d),
         99 if glyph == "EurHv" => .Some(0x20ac),
+        105 if glyph == "Info" => .Some(0x2139),
         106 if glyph == "Radioactivity" => .Some(0x2622),
         107 if glyph == "EMail" => .Some(0x1f584),
         109 if glyph == "Mundus" => .Some(0x1f30d),
         111 if glyph == "Football" => .Some(0x26bd),
+        118 if glyph == "Fax" => .Some(0x1f4e0),
         119 if glyph == "Wheelchair" => .Some(0x267f),
         123 if glyph == "Neutral" => .Some(0x26ac),
         164 if glyph == "EUR" => .Some(0x20ac),

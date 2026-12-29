@@ -48,6 +48,9 @@ Font IDs are local to one selection. Missing maps, unmapped codes and codes outs
 a map's codespace have distinct records and emit no scalars. Empty strings and
 numeric adjustments also have records. No layout, spaces or line breaks are inferred.
 
+For [short mapsto](#short-mapsto), read the shared output span from
+`out.compositions` when the outcome is `Composed`.
+
 ## Inline image masks
 
 Both page readers handle [unfiltered stencil masks](../src/inline_image.blood)
@@ -191,7 +194,10 @@ An untouched slot needs an explicit supported base. An unknown override
 shadows that base. The [exact glyph assignments](#type-1-differences)
 include Adobe production names and independently documented TeX and CMEX
 names. This local compatibility policy extends beyond the Latin and Symbol
-name sets in §9.10.2. Suffixed names and [glyph sequences](#adobe-glyph-sequences) are ineligible on this path.
+name sets in §9.10.2. Generic suffix stripping and [glyph sequences](#adobe-glyph-sequences)
+are ineligible on this path. An exact full name can contain a period.
+For example, `asciigrave.Var` at byte 96 is itself the published Type 1
+assignment. The same name at 97 stays unmapped.
 
 The reader can use [embedded program assignments](#embedded-type-1-programs)
 only when the font has a direct `/Subtype /Type1` and its PDF `Encoding`
@@ -412,14 +418,60 @@ never enable ordinary Latin glyph lookup. In particular, the old MarVoSym slot n
   (`unicode/public/bbding.htf`) and [LaTeXML's ding map](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/ding.fontmap.ltxml).
   Slots 17, 18, 57 and 119 have conflicting scalars and stay unmapped.
 - For the August 2011 [MarVoSym](https://ctan.org/pkg/marvosym) TeX face,
-  the AFM and package definitions identify each of 13 code/name pairs.
+  the AFM and package definitions identify the 19 supported byte/name pairs.
   [LaTeXML](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/marvosym.sty.ltxml)
-  supplies the single Unicode values. TeX4ht's `unicode/marvosym/fmvr8x.htf`
-  agrees where it assigns those slots. Torque directions, `Letter` and
-  `ClockLogo` have conflicting readings. They remain unmapped.
+  supplies the Unicode readings for the envelope, coffee, fax machine and
+  information symbol. The frame around `Info` is decoration. Byte 118
+  `Fax` is the machine, while 116 `fax` and 117 `FAX` show the word and
+  remain unmapped. `ClockLogo` also remains unresolved.
+
+Two disagreements are resolved by comparing the outlines in CTAN's
+`marvosym.pfb` with the Unicode character names. To reproduce, draw the
+named CharStrings with FontTools `T1Font.getGlyphSet()` and `SVGPathPen`
+with positive Y pointing up. The flap and two diagonal seams in `Letter`
+show the back of a closed envelope. LaTeXML's U+1F582 BACK OF ENVELOPE
+preserves that detail. TeX4ht's `unicode/marvosym/fmvr8x.htf` gives
+the more general U+2709 ENVELOPE. For `LeftTorque` the arc lies on
+the left and ends at the lower right, following U+2939 LEFT-SIDE ARC
+ANTICLOCKWISE ARROW. `RightTorque` is its mirror, U+2938 RIGHT-SIDE
+ARC CLOCKWISE ARROW. These two match TeX4ht. LaTeXML reverses them.
 
 The [examples and controls](../tests/specification/pfa_tests.blood) retain
 each code and its original string span, including unresolved assignments.
+
+### Mathematica Type1C symbols
+
+The [private assignments](../src/mathematica.blood) require flags 4,
+the exact six-capital PDF subset prefix and matching descriptor, an
+untagged CFF name, matching FullName and FamilyName, explicit charset
+and encoding, and UniqueID 5095641 for Mathematica1 or 5095653 for
+Mathematica2. These subsets omit version, weight and BaseFontName.
+For a PDF Differences entry, both PDF and program must give the same
+canonical name at that byte. A declared ToUnicode hit always wins.
+The existing gap option defers program validation until a real miss.
+When the Adobe reading conflicts with the private assignment, the slot
+stays unmapped until the program confirms it. This applies to ordinary
+Differences and gap recovery, including an exhausted stream budget.
+
+The independent encoding vectors are in the Wolfram 2.00 FontFile
+headers in public PDF SHA-256
+`1c1ddecc328b004dcccebcc6aa6a168efb5743f716ba9d302fec18f2fed47a1f`.
+Read the decimal `dup n/name put` pairs between Encoding and eexec.
+The parser does not accept these full programs. To check the compact
+subsets, read the FontFile3 streams with FontTools `CFFFontSet`, look
+up each byte in Encoding and draw the corresponding CharString.
+For example, PDF `3e0cb17630ed968ee023c4791dd63df686c75b138a0e0546fb7f887ad8e8d529`
+has the minus bar, lowercase Greek letters and complete brackets,
+parentheses and slash. No radical extension gets a character.
+
+Mathematica1 distinguishes `CapAlpha` from `Alpha` at 65 and 97.
+The latter is lowercase despite Adobe's uppercase reading. Wolfram's
+[Epsilon](https://reference.wolfram.com/language/ref/character/Epsilon.html)
+and [Phi](https://reference.wolfram.com/language/ref/character/Phi.html)
+are U+03F5 and U+03D5, distinct from the curly forms.
+The [reference check](../tests/differential/reference.py) compares all
+21 and five assignments and independently decodes the two invented
+CFFs. No original outlines are distributed.
 
 ### TeX manual and mathematical symbols
 
@@ -432,6 +484,7 @@ face and release, plus the indicated dictionary size and fields.
 
 | Face | Title release | FontInfo size | version | FamilyName | Weight | UniqueID |
 | --- | --- | ---: | --- | --- | --- | --- |
+| fourier-orns | 000.001 | 14 | 000.001 | fourier-orns | Regular | absent |
 | manfnt | 1.0 | 14 | 1.0 | manfnt | Medium | absent |
 | wasy10 | 001.000 | 14 | 001.002 | wasy10 | Normal | absent |
 | wasy10 | 001.001 | 10 | 001.001 | wasy | Regular | absent |
@@ -444,6 +497,17 @@ for these faces. A recognized suffix with conflicting metadata yields
 unmapped assignments, even for ordinary names. The existing PDF encoding
 and ToUnicode selection rules still apply.
 
+- Historical Fourier subsets declare `dup 66 /beware put`. The
+  [Fourier package](https://ctan.org/pkg/fourier) includes the older
+  `fourier-orns.afm` with `beware` at width 1184, bounds [45, −239, 1133, 699].
+  Its default code is 34. The explicit embedded encoding selects 66 here.
+  In three public subsets, FontTools found the four contours of the current
+  Type 1 program’s `warning` glyph in reverse contour order. Multiplying the
+  old coordinates by 0.94 put all 53 points within one design unit per axis.
+  This is the exclamation mark in a triangle, [U+26A0 WARNING SIGN](https://www.unicode.org/charts/PDF/U2600.pdf).
+  The parser uses the identified declaration, without reading encrypted
+  outlines. Neither `caution` nor the current font’s assignment at 17 is
+  covered. The name alone has no Adobe Glyph List mapping.
 - [Knuth's manfnt.mf](https://ctan.org/pkg/knuth-lib) lines 408–438 and
   [manfnt.sty](https://ctan.org/pkg/manfnt) distinguish the dangerous bend
   at 127 from the reflected sign at 126 and the inverse at 0.
@@ -896,6 +960,53 @@ span. The scalar limit applies to the entire sequence. Reversing a string
 keeps each expansion in order and ActualText still replaces covered codes.
 See the [six-code example](specification.md#adobe-glyph-sequences).
 
+## Short mapsto
+
+`extract_tagged` accepts `allow_short_mapsto: true`. The default is false.
+ISO 32000-1 §§9.3.2–3 and 9.4.3 define spacing and advancement.
+§§9.6.6.2 and 9.10.2 govern font selection and mapping. Joining the two
+pieces is a local convention. Computer Modern’s `symbol.mf` draws octal
+067 as a zero-width bar stub. LaTeX’s
+[fontdef.dtx](https://github.com/latex3/latex2e/blob/main/base/fontdef.dtx)
+combines symbol slots 37 and 21 hex for the short arrow.
+[Unicode math](https://github.com/latex3/unicode-math/blob/master/unicode-math-table.tex)
+identifies the result as U+21A6 RIGHTWARDS ARROW FROM BAR.
+
+The [reader](../src/mapsto.blood) requires a simple Type 1 font without
+ToUnicode. The PDF BaseFont and descriptor FontName must agree including
+the six-uppercase-letter subset prefix. Require Flags 4, a FontFile
+reference resolving to a stream and no other program format. For PDF
+Differences the reader checks the target under the object limits without
+decoding it. A null, absent, stale, cyclic or non-stream target leaves
+the ordinary result intact. The descriptor Type check follows
+the separate [missing Type option](#missing-descriptor-type).
+
+* For CMSY10 or LMMathSymbols10-Regular, PDF Differences must explicitly
+  declare both `55 /mapsto` and `33 /arrowright`. These PDF declarations
+  govern the slots independently of the embedded program’s own encoding.
+* Without a PDF encoding, require both literal assignments in a validated
+  CMSY10 Type 1 header, version 003.002, Computer Modern family, Medium
+  weight, matching full name, nine-entry FontInfo declaration and UniqueID
+  5096651 in the definition or subsetter check.
+* Require an indirect, complete numeric Widths array with exact advances
+  0 and 1000. Character and word spacing must both be zero. The reader
+  follows `Tc`, `Tw`, double quote, saves, restores and Form inheritance.
+* The complete decoded string must be `37 21` hex in a single show in a visible text rendering mode,
+  outside ReversedChars and ActualText replacement coverage. The two
+  consecutive codes share their page, text object, run, font and spelling.
+  An ordinary miss followed by exactly U+2192 is required. Other misses
+  remain visible. Split strings, aliases and long forms do not qualify.
+
+In the original redistributable [synthetic PDF](../fixtures/synthetic/mapsto.blood),
+`BT /F 9 Tf [(7!)] TJ ET` ends at byte 23. The spelling at [12, 16)
+supplies code spans [0, 1) and [1, 2). Both records become `Composed` with
+empty scalar spans at 1. One composition links records [0, 2) to scalars
+[0, 1). The disabled result is `Unmapped` and `Mapped` with U+2192.
+The ordinary scalar pass runs first, so capacity zero still fails at
+piece 1. The [reference](../tests/differential/reference.py) checks pypdf
+bytes, Adobe glyph assignments and the Unicode name independently.
+[Generated cases](../tests/fuzz/mapsto_tests.blood) vary slots and spacing.
+
 ## Type 1 Differences
 
 Both page entry points apply §9.6.6, Table 114 and §9.10.2 on a selected
@@ -1009,11 +1120,19 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
 
 ### TeX math slots
 
-Six more [Type 1 pairs](specification.md#tex-math-slots) use the same
+Seven more [Type 1 pairs](specification.md#tex-math-slots) use the same
 exact name and decimal code rule for Differences and clear-text program
 assignments, including eligible ToUnicode gaps. No Type1C charset or
 generic glyph assignment changes.
 
+- At 112, `radicallow` is the ordinary radical in
+  [Fourier](https://ctan.org/pkg/fourier) (`fourier-ms.afm`) and
+  [MathDesign](https://ctan.org/pkg/mathdesign) (`md-chr7y.pfb`).
+  Both Type 1 programs declare that exact name in the symbols encoding.
+  LaTeX’s `fontmath.ltx` assigns `\surd` and the small `\sqrtsign` to
+  hex 70. The [Unicode math table](https://ctan.org/pkg/unicode-math)
+  assigns U+221A to both commands’ root sign. The top and connecting
+  pieces of a larger radical do not qualify.
 - [CMEX10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmex10.afm)
   give `arrowtp` at 120, `arrowbt` at 121, `arrowdbltp` at 126 and
   `arrowdblbt` at 127 and 196. [LaTeX](https://mirrors.ctan.org/systems/texlive/tlnet/archive/latex.tar.xz)
@@ -1105,7 +1224,8 @@ Some published text fallbacks represent a whole object or an approximation.
 The [Computer Modern source](https://mirrors.ctan.org/systems/texlive/tlnet/archive/cm.tar.xz)
 in `symbol.mf` calls the zero-width `mapsto` at 55 a bar stub. LaTeX
 `fontmath.ltx` adds a separate arrow and similarly joins the `romms.mf`
-hooks at 44 and 45 to arrows. We leave these three names unmapped.
+hooks at 44 and 45 to arrows. All three names stay unmapped individually.
+The [short mapsto option](#short-mapsto) requires a complete two-code string.
 The four `bracehtip` pieces at 122–125 cannot each denote a whole overbrace
 or underbrace. The `bigdel.mf` double extension `vextenddouble` (13, 176)
 is neither a combining stroke overlay nor a complete double bar.
@@ -1122,6 +1242,30 @@ Its `tuenc.def` gives U+211E and U+2E18. The same exact [Type 1 slot policy](#ad
 applies in a validated program or explicit Differences. A declared
 ToUnicode hit still wins in the [example](specification.md#tex-math-slots).
 
+The [TeX Live 2014 Inconsolata archive](https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2014/tlnet-final/archive/inconsolata.tar.xz)
+binds `Inconsolata-zi4r` to `i4-ts1.enc` in `zi4.map`. Its slot 96 is
+`asciigrave.Var`. LaTeX binds TS1 96 to `textasciigrave`, U+0060 in
+`tuenc.def`. Require that full name, including the suffix, and code 96.
+The ordinary AGL rule already handles `quotesingle.Var` at 39.
+TS1 108 (`leaf`) has no Unicode declaration in `tuenc.def`. Latin Modern
+Roman 12 assigns it private-use U+EB40. It stays unmapped.
+
+### Type 1 em space
+
+[GlyphsInfo](https://github.com/schriftgestalt/GlyphsInfo/blob/master/GlyphData.xml)
+lists `emspace` with production name `uni2003` (EM SPACE). Require the exact
+name in a Type 1 Differences override and an advance of 1000 in the font's
+direct Widths array (§9.6.2, Table 111). Check the byte range and all entries
+before using any width. Indirect, malformed or missing metrics contribute
+no assignment. The encoding itself can be indirect. A valid ToUnicode
+hit takes precedence. The [example](specification.md#ts1-grave-and-em-space)
+retains U+2003 without folding it to ASCII space.
+
+The code is local to the encoding. In the examined Gotham-Book subsets
+it is 18. The embedded CFF charstring ends without drawing, with nominal
+width 706 plus 294 under a 0.001 scale. Neither the font name nor that code
+is a lookup key.
+
 ## Tagged page text
 
 [`visceral.page_text.extract_tagged(reader, index, limits)`](../src/tagged_page_text.blood)
@@ -1129,6 +1273,11 @@ consumes [marked events](specification.md#marked-content) through EOF and sends 
 ordinary instruction to the same [run assembler](text-runs.md). A mark cannot interrupt
 a path or cross a text object boundary. All font, string and graphics checks still
 apply inside replacement text.
+
+An `MP` or `DP` point has no members. It preserves the current font, show order,
+clipping membership and enclosing marks. A point cannot start a replacement.
+An inline or resolved `ActualText` string on `DP` fails explicitly with
+`ReplacementError.Point` at the string or property name.
 
 By default, a Type 0 font requires an embedded ToUnicode map and an explicit
 `/Encoding /Identity-H` on the resolved dictionary. The name may be indirect.
@@ -1239,7 +1388,7 @@ the clause to pypdf's raw operands. [Parser tests](../tests/specification/revers
 and [generated arrays](../tests/fuzz/reversed_tests.blood) check provenance,
 limits and order.
 
-For a named `BDC`, [resolve](../src/named_properties.blood) the decoded
+For a named `BDC` or `DP`, [resolve](../src/named_properties.blood) the decoded
 name in `/Resources/Properties` (§§7.8.3, 14.6.2). Use the effective page
 resources, including inheritance. A form with its own resources uses only
 those bindings. A form without resources uses the page resources. Direct
@@ -1255,7 +1404,7 @@ load failure including cycles (`PropertyLoad`), or named-property budget
 failure (`PropertyLimit`). A dangling string reference fails even though an
 explicit null string field is absent (§7.3.9). Extraction fails atomically.
 
-A `/Span` with inline or named `/ActualText` emits its text once (§14.9.4). This includes
+A `/Span` sequence with inline or named `/ActualText` emits its text once (§14.9.4). This includes
 graphic-only scopes. An empty value suppresses the covered text. Adjacent
 replacements concatenate directly. The [text string decoder](../src/actual_text.blood)
 uses UTF-16BE after an initial `FE FF`, including surrogate pairs, and PDFDocEncoding

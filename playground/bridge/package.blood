@@ -8,7 +8,7 @@ Package {
             "read_stream", "assemble", "tj_sample", "contentSpans",
             "ascii85", "inspect_object", "tounicode", "resolveNumber", "xrefRows", "xrefDocument", "packedPage", "xobject",
             "objectMembers", "page_tree", "extract_sample", "sample_runs", "winansi_sample",
-            "filter_chain", "groupSpans", "markedSpans", "xref", "inspect_page"
+            "filter_chain", "groupSpans", "markedSpans", "pointSpans", "xref", "inspect_page"
         ]
         common: Link { ld_flags: ["--export-memory"] }
     }

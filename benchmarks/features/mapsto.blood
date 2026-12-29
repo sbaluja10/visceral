@@ -1,0 +1,17 @@
+namespace visceral.benchmarks
+
+pub fn bench_short_mapsto(mut b: std.perf.Bencher) -> u64 {
+    let pdf = visceral.mapsto_cases.file(.{})
+    b.set_bytes_per_iter(pdf.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(pdf.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{ allow_short_mapsto: true })
+            else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x21a6] && out.codes == [55, 33]
+        assert out.compositions.len() == 1 && out.compositions[0].records == .{ start: 0, end: 2 }
+        total = total.wrapping_add(out.text.scalars[0].to_u64())
+    }
+    total
+}

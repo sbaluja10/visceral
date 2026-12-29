@@ -1,0 +1,30 @@
+namespace visceral.mapsto_fuzz
+
+test "generated short mapsto requires both exact slots and zero spacing" (seed: u64, mut t: std.Tape) {
+    let q = visceral.mapsto_cases.Case { differences: t.pick(2) == 1, unicode: t.pick(5) == 0 }
+    let enabled = t.pick(4) != 0
+    let fault = t.pick(10)
+    match fault {
+        1 => q.stub = "mapsto.alt",
+        2 => q.arrow = "arrowright.alt",
+        3 => q.width = "0.00${t.pick(9) + 1}",
+        4 => q.advance = "999",
+        5 => q.face = "AbCDEF+CMSY10",
+        6 => q.flags = 32,
+        7 => q.content = "BT /F 9 Tf ${t.pick(20) + 1} Tc (7!) Tj ET",
+        8 => q.content = "BT /F 9 Tf [(7)${t.pick(20)}(!)] TJ ET",
+        _ => {},
+    }
+    let reader = visceral.reader.open(visceral.mapsto_cases.file(q), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{
+        allow_short_mapsto: enabled, allow_tounicode_gaps: t.pick(2) == 1,
+    })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [55, 33]
+    if enabled && !q.unicode && (fault == 0 || fault == 9) {
+        assert out.text.scalars == [0x21a6] && out.compositions.len() == 1
+    } else {
+        assert out.compositions.is_empty() && out.text.records[0].outcome == .Unmapped
+        assert out.text.scalars == [0x2192]
+    }
+}

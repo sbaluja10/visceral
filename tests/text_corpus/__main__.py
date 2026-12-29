@@ -31,6 +31,7 @@ def base_options(source, tagged):
                 tounicode_gaps="allow_tounicode_gaps: bool" in page,
                 pstricks_bullet="allow_pstricks_bullet: bool" in page,
                 ts1="allow_ts1: bool" in page,
+                short_mapsto="allow_short_mapsto: bool" in page,
                 ec_typewriter="allow_ec_typewriter: bool" in page,
                 adobe_cid="allow_adobe_cid: bool" in page,
                 path_recovery="allow_path_recovery: bool" in page,
@@ -41,24 +42,28 @@ def base_options(source, tagged):
                 legacy_info="allow_legacy_cid_info: bool" in fonts,
                 font_path="allow_font_path_cmap_name: bool" in fonts,
                 large_dict="allow_large_cmap_dict: bool" in fonts,
+                supplementary_carry="allow_supplementary_carry: bool" in fonts,
                 legacy_wrapper="allow_legacy_cmap_wrapper: bool" in fonts,
                 identity_holes="allow_bmp_identity_holes: bool" in fonts,
                 wide="allow_wide_simple_codespace: bool" in fonts,
+                empty_pair="allow_empty_cmap_pair: bool" in fonts,
                 empty_blocks="allow_empty_cmap_blocks: bool" in fonts)
 
 
-def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False,
-            font_path=False, large_dict=False, legacy_wrapper=False,
+def profile(tagged, *, wide=False, empty_blocks=False, empty_pair=False, identity_holes=False, legacy_info=False,
+            font_path=False, large_dict=False, legacy_wrapper=False, supplementary_carry=False,
             counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-            tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False):
+            tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, short_mapsto=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
             + (" + empty ToUnicode blocks" if empty_blocks else "")
+            + (" + empty one-byte CMap pair" if empty_pair else "")
             + (" + BMP identity holes" if identity_holes else "")
             + (" + legacy CIDSystemInfo" if legacy_info else "")
             + (" + font path CMapName" if font_path else "")
             + (" + large CMap wrapper" if large_dict else "")
+            + (" + supplementary range carry" if supplementary_carry else "")
             + (" + legacy CMap wrapper" if legacy_wrapper else "")
             + (" + counted Flate LF/CRLF/CR" if counted_flate else "")
             + (" + Flate LF before LF/CRLF" if counted_flate and flate_lf_before_eol else "")
@@ -69,6 +74,7 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + explicit encoding for ToUnicode gaps" if tounicode_gaps else "")
             + (" + PSTricks bullet" if pstricks_bullet else "")
             + (" + pdfTeX TS1" if ts1 else "")
+            + (" + short mapsto" if short_mapsto else "")
             + (" + EC Typewriter" if ec_typewriter else "")
             + (" + Adobe CID maps" if adobe_cid else "")
             + (" + Adobe glyph sequences" if glyph_sequences else "")

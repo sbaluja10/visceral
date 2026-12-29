@@ -10,6 +10,8 @@
       original: ["tounicode", 0], strict: ["emptyBlocks", 0], allow: ["emptyBlocks", 1],
       bmpStrict: ["bmp", 0], bmp: ["bmp", 2], inline: ["inline", 3], bare: ["bare", 3],
       capacityStrict: ["capacity", 0], capacity: ["capacity", 5],
+      pairStrict: ["emptyPair", 0], pairBlocks: ["emptyPair", 1], pair: ["emptyPair", 8],
+      carryStrict: ["carry", 0], carry: ["carry", 7],
       wrapperStrict: ["legacyWrapper", 0], wrapper: ["legacyWrapper", 6],
       pathStrict: ["fontPath", 0], path: ["fontPath", 4],
     }[mode.value];

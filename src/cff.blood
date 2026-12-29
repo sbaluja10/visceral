@@ -65,6 +65,7 @@ priv struct CffTop {
     charset: u64 = 0, encoding: u64 = 0, outlines: u64 = 0,
     private_start: u64 = 0, private_size: u64 = 0,
     uid: Option<u64> = .None,
+    has_style: bool = false,
     base_name: Option<u64> = .None,
     version: u64 = 0, full: u64 = 0, family: u64 = 0, weight: u64 = 0,
 }
@@ -107,6 +108,7 @@ priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
             0 | 2 | 3 | 4 => {
                 if args.len() != 1 { fail .Invalid }
                 // Unusable optional metadata cannot qualify a face.
+                if op == 0 || op == 4 { top.has_style = true }
                 let sid = args[0] ?? 0
                 if op == 0 { top.version = sid }
                 if op == 2 { top.full = sid }
@@ -174,7 +176,7 @@ priv fn cff_charset(data: [u8], mut at: u64, glyphs: u64, strings: [u64]) -> Vec
 // TN 5176 Table 9. Match the referenced metadata, never an arbitrary
 // String INDEX entry. Missing and out-of-range SIDs leave the generic map.
 @derive(Copy, Eq)
-priv enum CffFace { Other, Cmex, Dingbats, Dots, Picture(Picture) }
+priv enum CffFace { Other, Cmex, Dingbats, Dots, Picture(Picture), Wolfram(Mathematica) }
 
 priv fn cff_label(data: [u8], strings: [u64], sid: u64, expected: str) -> bool {
     if sid < 391 { return cff_standard_string(sid) == expected }
@@ -206,6 +208,12 @@ priv fn cff_symbol(face: CffFace, code: u64, name: [u8]) -> Option<u32> {
 
 priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, sid: u64, face: CffFace, exact: bool) fails { CffError } {
     if slots.overrides.contains(code.to_u8()) { fail .Invalid }
+    if face is .Wolfram(math) {
+        let value: Option<u32> = if sid < 391 { .None }
+            else { mathematica_scalar(math, code, data[strings[sid - 391]..strings[sid - 390]]) }
+        assign_private(mut slots, code, value)
+        return
+    }
     if face is .Picture(picture) {
         if sid < 391 { assign_symbol(mut slots, code, .None) }
         else { assign_picture(mut slots, picture, code, data[strings[sid - 391]..strings[sid - 390]]) }
@@ -297,6 +305,15 @@ priv fn cff_slots(data: [u8], base: [u8], flags: i64, gap: bool) -> Program fail
               cff_label(data, strings, top.full, "PSTricks Dots") &&
               cff_label(data, strings, top.family, "PSTricksDotFont") {
         face = .Dots
+    }
+    // These subsets omit the PDF prefix in the Name INDEX. cff_font_name
+    // already checked the suffix. Both Top DICT names and the UID must agree.
+    if flags == 4 && top.encoding > 1 && top.charset > 2 && top.base_name.is_none() &&
+       !top.has_style && names[1] - names[0] == 12 && mathematica_face(base) is .Some(math) {
+        let label = if math == .One { "Mathematica1" } else { "Mathematica2" }
+        let uid = if math == .One { 5095641u64 } else { 5095653 }
+        if top.uid == .Some(uid) && cff_label(data, strings, top.full, label) &&
+           cff_label(data, strings, top.family, label) { face = .Wolfram(math) }
     }
     let slots = cff_encoding(data, mut encoding_end, sids, strings, face, gap)?
     let starts = [top.outlines, top.charset, top.encoding, top.private_start]

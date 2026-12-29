@@ -253,3 +253,26 @@ test "path recovery reaches forms without leaking colour or changing caller text
     assert std.bytes.eq(a.codes, b"AB") && a.text.scalars == [65u32, 66] && a.text == b.text && b.codes == a.codes
     assert a.text.records[0].piece.source.start > source.len() && a.text.records[1].piece.source.start < source.len()
 }
+
+// Original, redistributable example. §14.6.1, Table 320.
+test "marked points preserve both shows without opening a sequence" {
+    let source = b"/F 9 Tf BT (A) Tj /Edit MP /Attr<</Show false>>DP (B) Tj ET"
+    let result = clip_text(source, .{ marked_depth: 0 })?
+    let error: Option<visceral.page_text.Error> = if result is .Err(e) { .Some(e) } else { .None }
+    std.test.assert_eq("expected AB, got $error", error, .None)
+    let .Ok(out) = result else { assert false; return }
+    assert out.codes == [65, 66] && out.text.scalars == [65u32, 66]
+    assert out.replacements.is_empty() && out.text.records.len() == 2
+    assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+    assert out.text.records[1].piece.source == .{ start: 50, end: 53 }
+    assert out.text.records[1].scalars == .{ start: 1, end: 2 }
+}
+
+test "marked points never replace or reverse adjacent shows" {
+    let source = "BT /F 9 Tf /ReversedChars MP (AB) Tj /Span<</ActualText(X)>>BDC "
+    source.push("(C) Tj /ReversedChars<<>>DP (D) Tj EMC (EF) Tj ET")
+    let .Ok(out) = clip_text(source, .{ marked_depth: 1, replacements: 1 })? else { assert false; return }
+    assert std.bytes.eq(out.codes, "ABCDEF") && out.text.scalars == [65u32, 66, 88, 69, 70]
+    assert out.replacements.len() == 1 && out.replacements[0].records == .{ start: 2, end: 4 }
+    assert clip_text("BT /T MP (X) Tj ET")? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+}

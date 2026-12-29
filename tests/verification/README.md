@@ -55,7 +55,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Compatibility sections](compatibility_model_tests.blood) | 7.8.2 | 133 | 727 | [Decoded groups](#compatibility-refinement) |
-| [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
+| [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 127 | [Marked content refinement](#marked-content-refinement) |
 | [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 8.6.8, 8.7.4.2, 9.3–4 | 1,290 | 13,886 | [Graphics refinement](#graphics-refinement) |
 | [Paths](path_model_tests.blood) | 8.2, 8.5, 8.6.8 and local recovery | 1,782 | 27,361 | [Path refinement](#path-refinement) |
 | [Colour spaces](colour_space_model_tests.blood) | 8.4.2, 8.6.8 | 2,625 | 40,375 | [Typed selections and colour settings](#colour-space-refinement) |
@@ -65,11 +65,11 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [PNG prediction](png_model_tests.blood) | 7.4.4.4 and local budget policy | 769 | 1,536 | [Two tagged rows](#png-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
-| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 2,412 | 4,802 | [Read and look up](#tounicode-refinement) |
+| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 2,715 | 5,405 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,569 | 5,136 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.2–3, 9.3.6, 9.4.3, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,792 | 5,582 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Flate LF before EOL](flate_lf_model_tests.blood) | 7.3.8, 7.4.4 and local producer exception | 577 | 1,152 | [Framed page reads](#flate-lf-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
@@ -84,7 +84,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **73,577** | **214,945** | |
+| **Model totals** | | **74,103** | **216,030** | |
 
 These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -329,20 +329,22 @@ cross-group extraction, paths, form isolation and tagged replacement text.
 
 The [model](marked_model_tests.blood) counts marks outside and inside a text object separately.
 Its local cap of two admits three states outside text and six inside. Each offers `BMC`, named or
-inline `BDC`, `EMC`, `BT`, `ET`, a string tag, an unknown word and EOF. Each rejection preserves
+inline `BDC`, `MP`, named or inline `DP`, `DP` without properties, `EMC`, `BT`, `ET`, a string tag,
+an unknown word and EOF. Points preserve both counts at every depth. Each rejection preserves
 both counts. Nine failed states and one successful terminal state loop on idle. The model checks
 balanced EOF, inverse push/pop, nesting and the cap. Strongly fair EOF forces termination.
 Accepting EOF with an open mark violates `marked-eof` after `Plain`.
+Popping an outer mark on a point violates `marked-point` in that same state.
 
 The [adapter](marked_refinement_tests.blood) calls the actual reader once per complete fragment from
 offset zero, retaining the full parser state between calls. It projects depth and the depth at `BT`
 to the two counts. It checks cursor, exact events, bytes, ranges, errors and instruction state with
-zero stutter across **19 states and 91 transitions**. Dropping the first inline event gives
-`ConformOutput` after `Inline`. Calls are assumed to return. The proof excludes arbitrary spellings,
+zero stutter across **19 states and 127 transitions**. Dropping the inline begin or point gives
+`ConformOutput` after `Inline` or `InlinePoint` respectively. Calls are assumed to return. The proof excludes arbitrary spellings,
 cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
 
-The [combined tests](../specification/marked_graphics_tests.blood) separately check all 60 pairs
-of three unfinished path states and 20 interruptions (four boundary forms, `gs`, `d`, `Do`, `sh`, six device
+The [combined tests](../specification/marked_graphics_tests.blood) separately check all 69 pairs
+of three unfinished path states and 23 interruptions (four boundary forms, three point forms, `gs`, `d`, `Do`, `sh`, six device
 words and six colour space words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
 paths and graphics remain separate. Their totals do not include this cross-check.
 
@@ -521,8 +523,9 @@ fairness. The finite proof excludes other CIDs and font program contents.
 The [independent reference](../differential/reference.py) checks table
 assignments and [fuzzing](../fuzz/adobe_cid_tests.blood) varies code bytes.
 
-Four [TeX programs](../../docs/page-text.md#tex-manual-and-mathematical-symbols)
-add 42 single calls with capacities 0–2. Each has an absent byte 128.
+Five [TeX environments](../../docs/page-text.md#tex-manual-and-mathematical-symbols)
+add 51 single calls with capacities 0–2. Each has an absent byte 128.
+For fourier-orns, only 66 maps to U+26A0 even when 67 has the same name.
 For manfnt compare 127 with reflected 126. For LASY6 compare square 50
 with extension 58. For wasy10 bind kreuz at 54 and 55 under flags 4 and
 6. Only 54 with flags 4 maps in this pair. Also check female and male at 25 and 26 under flags 4. Check the program source, code, spans,
@@ -543,15 +546,24 @@ loop in the model. No fairness assumption applies. Concrete tests cover
 the other codes, font versions and malformed metadata.
 
 Nine [Type 1 FontFile environments](../../fixtures/synthetic/pfa.blood)
-add 81 ordinary page calls. Each crosses three byte values with scalar
+add 90 ordinary page calls. Cross each selected byte with scalar
 capacities 0–2. Bytes 33, 34 and 128 exercise StandardEncoding, a damaged
 XUID, a second encoding, bbding and a counted LF with and without the
-Flate option. MarVoSym uses 84, 106 and 128. The untyped descriptor with
+Flate option. MarVoSym uses 38, 39, 66, 84, 106 and 128. The untyped descriptor with
 indirect lengths uses 33, 34 and 35 with and without compatibility.
 Check the program source, byte, span, scalar or precise miss, and capacity.
 The model assumes these header forms and one returning call per input,
 with terminal idle and no fairness condition. General syntax and the
 remaining glyphs have concrete checks.
+
+Another 18 ordinary calls use Mathematica1 codes 45, 46 and 97 or
+Mathematica2 codes 64, 65 and 72 under the same scalar caps and terminal
+policy. Assume a typed subset with an explicit WinAnsi base and Differences.
+A repeated private name at 46 or 65 remains Unmapped. The adapter requires
+the confirmed base, code, spans and exact answer. Three further calls
+with no program budget require an unresolved base and no output for
+Mathematica1 code 97 at all three scalar caps. Metadata mutations,
+deferred recovery and other assignments have separate concrete checks.
 
 The standard Latin Type 1 option adds 80 calls. Cross a bare standard name,
 an indirect null descriptor, a non-null descriptor, a subset name and an
@@ -698,8 +710,8 @@ reversal and leaves a replacement spanning the surrounding shows intact.
 The adapter checks record counts and run IDs to detect a spurious text run.
 These are one-step calls with the same terminal policy.
 
-For Type 1 Differences, 528 further one-step reads cross both page entry
-points, capacities 0 and 1 and twenty-two codes with six environments. The relation
+For Type 1 Differences, 624 further one-step reads cross both page entry
+points, capacities 0 and 1 and twenty-six codes with six environments. The relation
 assigns afii10017.alt (U+0410), an unknown glyph and uniFB01 (U+FB01)
 to decimal 65, 66 and 2. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
@@ -708,7 +720,10 @@ U+23D0. Codes 32 and 49 select the overlay U+0337 and digit one.
 Code 75 names planckover2pi1 (U+210F). CMEX parenlefttp and parenleftex at 87 and 88 select
 U+239B and U+239C. The names uniontext.alt and parenrightbigg at 89 and 90 emit
 U+22C3 and U+0029. A ToUnicode map replaces the relation with 65 → X
-and twenty-one gaps. TS1 147 and 149 give U+211E and U+2E18 without the map. The four additional codes select congruence at 27
+and twenty-five gaps. Without the map, OMS 112 gives U+221A. TS1 code 96 gives U+0060. The em space at 18
+has a 1000-unit advance, while its neighbour at 19 has only 999 and
+stays unmapped. Other metrics have concrete and generated tests.
+TS1 147 and 149 give U+211E and U+2E18 without the map. The four additional codes select congruence at 27
 (U+2245), an incomplete arrow at 55 (gap), a reverse turnstile at 97
 (U+22A3) and a tie accent at 127 (U+0361). Overlap and overflow reject selection. The model catches
 an extension at 14, a plain h at 75, a whole parenthesis at 87 and binary union at 89. Refinement catches
@@ -817,7 +832,17 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 2,568 edges and zero stutter.
+For [short mapsto](../../docs/page-text.md#short-mapsto) the additional
+88 actions combine both readers, both option values, scalar caps 0 and 1,
+and eleven cases. Two exact declarations compete with changed width, spacing,
+string boundary, either glyph name, face, flags, a null FontFile target or a declared map.
+A single page call terminates without fairness assumptions. The projection
+checks the scalar or limit index, both code spans, spelling, ownership,
+and outcomes. Joining a spaced pair fails on `Mapsto(Spaced,true,true,1)`.
+Disabling the option fails refinement on `Mapsto(Program,true,true,1)`.
+Saves, double quote, marks and multiple pairs have concrete tests.
+
+The snapshot and projection are Ready, with 2,791 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1036,9 +1061,11 @@ whitespace and damaged framing. See the [concrete checks](../../docs/specificati
 
 The [model](tounicode_tests.blood) offers a complete map and a query. Both codespaces
 (`10`–`15` and `0010`–`0015`) are available. It crosses two source widths, three starts (17–19),
-two query widths, six query values (16–21) and thirty-three forms. Eight cover a singleton, three consecutive
+two query widths, six query values (16–21) and thirty-seven forms. Eight cover a singleton, three consecutive
 BMP values, three supplementary values, a three-item array including a sequence, a short array, a
-last-byte overflow, an unpaired surrogate and reversed bounds. Four put an empty range before
+last-byte overflow, an unpaired surrogate and reversed bounds. Four more cover a carry within a single
+trailing surrogate in strict and compatibility modes, overflow past DFFF and a BMP
+carry with the option enabled. Four put an empty range before
 a singleton or an empty character block after it, in strict and compatibility modes. Two
 check a mismatched terminator and an empty map. Four cover two legacy CIDSystemInfo
 spellings, a missing field and a bare key in strict mode. Four cover the local
@@ -1050,16 +1077,19 @@ Seven cover [legacy resource wrappers](../../docs/specification.md#legacy-cmap-w
 Three use a flattened font path, a directory with a space or a horizontal
 identifier. One splits the registration operator. The remaining three
 check strict rejection and doubled spaces in a name or registration.
+Twelve further requests query 00, 7F and FF against empty range and character
+blocks over 00–FF. The enabled pair has no assignments. Disabling the pair
+option, reversing the blocks or ending the codespace at FE rejects the map.
 Separately, 15 requests
 query 03B2, D7FF, D800, DFFF and E000 against the complete BMP identity map in both
 modes and a map with a changed final row in compatibility mode.
 An invariant enumerates expected values and checks exact rejection, width and membership
 independently of the model's offset arithmetic. After one observation, Release must retain the
-result. Each of the 20 terminal results idles. No fairness assumption is needed.
-The graph has 1 + 2,391 + 20 states and 2,391 + 2,391 + 20 edges.
+result. Each of the 23 terminal results idles. No fairness assumption is needed.
+The graph has 1 + 2,691 + 23 states and 2,691 + 2,691 + 23 edges.
 
 The [adapter](tounicode_refinement_tests.blood) serializes each request, calls the actual reader and,
-on success, looks up the original code bytes. A single Ready state has 2,391 self-loops. Snapshots
+on success, looks up the original code bytes. A single Ready state has 2,691 self-loops. Snapshots
 have no retained input or cursor. The output checks complete consumption, exact errors, misses and
 all scalar values. Release and Idle are model bookkeeping. No stutter is allowed. Two negative
 controls use code `11` queried as `0011`. The model forgets width and the adapter strips the
@@ -1069,9 +1099,14 @@ fault emits D800 while its adapter control disables identity handling at 03B2.
 One pair accepts incomplete CIDSystemInfo or ignores the header option. Another
 pair joins a split font path or forces path handling in strict mode. Both pairs
 query code 10 against 11. Another pair widens a mapping block or accepts capacity 256
-in strict mode, also querying 10 against 11. The last pair accepts a double
+in strict mode, also querying 10 against 11. Another pair accepts a double
 space in `define  resource` or disables the legacy wrapper option for a
-flattened path. All fourteen controls must fail on their exact first requests.
+flattened path. The carry controls query 10 against 11–13. The model permits
+D800 DFFE to advance beyond DFFF and the adapter ignores the option for D800 DCFE.
+Both must fail even when the query misses the range. The empty-pair controls query
+00. The model accepts reversed blocks and the adapter disables the option
+on an eligible map. All eighteen controls
+must fail on their exact first requests.
 These checks assume each call returns. They exclude mapping spans, arbitrary syntax and
 lengths, other metadata, other resource limits and Wasm.
 
@@ -1346,7 +1381,7 @@ For lexical boundaries, plain tokens, literals, operators, graphics, paths, colo
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 45,579 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 45,879 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
@@ -1474,9 +1509,17 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
 | Ignore a declared Euro | TrueTypeOverride, DB hex, ordinary, capacity 1 | `pdf-macroman` |
 | Drop the declared Euro | TrueTypeOverride, DB hex, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Move Fourier warning | Fourier, byte 67 decimal, capacity 1 | `tex-face-slot` |
+| Drop Fourier warning | Fourier, byte 66 decimal, capacity 1 | `read-text` / `conform.output` |
 | Swap WASY signs | Wasy, byte 25 decimal, capacity 1 | `tex-face-slot` |
 | Drop WASY male | Wasy, byte 26 decimal, capacity 1 | `read-text` / `conform.output` |
+| Substitute a left quote for the grave | Implicit, byte 96 decimal, ordinary, capacity 1 | `named-glyph` |
+| Drop the grave | Implicit, byte 96 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Trust the narrow em space | Implicit, byte 19 decimal, ordinary, capacity 1 | `space-width` |
+| Collapse an em space to ASCII | Implicit, byte 18 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Flip the TS1 inverted interrobang | Implicit, byte 149 decimal, ordinary, capacity 1 | `named-glyph` |
+| Substitute a radical bottom | Implicit, byte 112 decimal, ordinary, capacity 1 | `named-glyph` |
+| Drop the whole radical | Implicit, byte 112 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Drop the TS1 prescription sign | Implicit, byte 147 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Reject a valid TrueType declaration | TrueType MacRoman, 80 hex, ordinary, capacity 0 | `pdf-macroman` |
 | Drop the TrueType Ä | TrueType MacRoman, 80 hex, ordinary, capacity 1 | `read-text` / `conform.output` |
@@ -1500,6 +1543,10 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter shortens `f_f_i` to `fi` | Type 1 Differences, enabled, ordinary API, code 66, cap 3 | `read-text` / `conform.output` |
 | Add a shaft to a triangle head | Head, decimal 27, capacity 1 | `picture-slot` |
 | Adapter swaps lower and upper right arcs | Arc, decimal 33, capacity 1 | `read-text` / `conform.output` |
+| Reverse the left torque arrow | Marvo, decimal 38, capacity 1 | `pfa-declaration` |
+| Adapter drops the closed envelope | Marvo, decimal 66, capacity 1 | `read-text` / `conform.output` |
+| Read Mathematica Alpha as uppercase | MathOne, decimal 97, capacity 1 | `mathematica-slot` |
+| Adapter drops the minus sign | MathOne, decimal 45, capacity 1 | `read-text` / `conform.output` |
 | Accept a second built-in encoding | TwoEncodings, code 21 hex, capacity 1 | `pfa-declaration` |
 | Adapter drops the bbding check | BbCheck, code 21 hex, capacity 1 | `read-text` / `conform.output` |
 | Substitute a sine wave for a LASY extension | Lasy, byte 58 decimal, capacity 1 | `tex-face-slot` |
@@ -1525,6 +1572,10 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Reverse filter declarations | Same two-stage request | `decode-chain` / `conform.output` |
 | Ignore the ASCII85 output cap | `Decode("z", 0)` | `group-budget` |
 | Decoder adapter undercounts written bytes | `Decode("z", 4)` | `decode-group` / `conform.output` |
+| Accept reversed empty blocks | ReversePair, query 00 | `empty-pair-shape` |
+| Adapter ignores empty pair | EmptyPair, query 00 | `read-cmap` / `conform.output` |
+| Carry past the trailing surrogate | PastTrail, 11–13, query 10 | `trail-bound` |
+| Adapter ignores supplementary carry | TrailCarry, 11–13, query 10 | `read-cmap` / `conform.output` |
 | CMap model accepts two spaces in registration | BrokenResource, singleton 11, query 10 | `exact-wrapper` |
 | CMap adapter ignores the wrapper option | FlatName, singleton 11, query 10 | `read-cmap` / `conform.output` |
 | CMap model ignores source width | singleton 11, query 0011 | `width-and-value` |
@@ -1621,6 +1672,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Reverse a clip alongside shading | clip, mode 0, `sh` under ReversedChars | `read-text` / `conform.output` |
 | Accept EOF in a compatibility section | `BX` | `compat-eof` |
 | Drop a show inside a compatibility section | `BX BT (A) Tj` | `compat-step` / `conform.output` |
+| Pop a mark on a point | `BMC` | `marked-point` |
+| Drop an inline point | inline `DP` | `marked-step` / `conform.output` |
 | Accept EOF with an open mark | `BMC` | `marked-eof` |
 | Drop an inline begin event | inline `BDC` | `marked-step` / `conform.output` |
 | Reject a bare stroke | initial state (invariant probes `S`) | `stroke-scope` |

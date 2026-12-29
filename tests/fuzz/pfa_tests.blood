@@ -20,3 +20,43 @@ test "PFA generated XUID integers and symbol identity" (seed: u64, mut t: std.Ta
     if code == 33 && face { assert symbol.text.scalars == [0x2713u32] }
     else { assert symbol.text.scalars.is_empty() && symbol.text.records[0].outcome == .Unmapped }
 }
+
+test "Private symbol generated slot and UID mutations" (seed: u64, mut t: std.Tape) {
+    let program = visceral.cff_cases.mathematica1()
+    let uid = t.pick(2) == 0
+    if !uid { program[36] = t.pick(217).to_u8() }
+    let code = if t.pick(2) == 0 { 45u64 } else { t.pick(256) }
+    let extra = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[$code/Minus]>>"
+    let text = std.bytes.of_str("BT /F 9 Tf <")
+    let digits = b"0123456789ABCDEF"
+    text.push(digits[code / 16])
+    text.push(digits[code % 16])
+    text.push_bytes(b"> Tj ET")
+    let out = extract(visceral.cff_cases.file(program, extra, text, "ABCDEF+Mathematica1"))?
+    if uid && code == 45 { assert out.text.scalars == [0x2212u32] }
+    else { assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped }
+    let name = if t.pick(2) == 0 { "Letter" } else { "Letter.alt" }
+    let entry = "dup $code /$name put\n"
+    let symbol = extract(visceral.type1_cases.symbols(text, entry, false))?
+    if name == "Letter" && code == 66 { assert symbol.text.scalars == [0x1f582u32] }
+    else { assert symbol.text.scalars.is_empty() }
+}
+
+test "Fourier warning generated private encodings" (seed: u64, mut tape: std.Tape) {
+    let code = if tape.pick(2) == 0 { 66u64 } else { tape.pick(256) }
+    let glyph = if tape.pick(2) == 0 { "beware" } else { "caution" }
+    let entries = "dup $code /$glyph put\n"
+    let file = visceral.type1_cases.tex_file(b"BT /F 9 Tf (B) Tj ET", "fourier-orns", entries)
+    let out = extract(file)?
+    if code == 66 && glyph == "beware" { assert out.text.scalars == [0x26a0u32] }
+    else { assert out.text.scalars.is_empty() }
+}
+
+test "Generated OMS root code and spelling" (seed: u64, mut tape: std.Tape) {
+    let code = if tape.pick(2) == 0 { 112u64 } else { tape.pick(256) }
+    let name = if tape.pick(2) == 0 { "radicallow" } else { "radicallow.alt" }
+    let clear = visceral.type1_cases.header("dup $code /$name put\n")
+    let out = extract(visceral.type1_cases.file(clear, b"BT /F 9 Tf (p) Tj ET"))?
+    if code == 112 && name == "radicallow" { assert out.text.scalars == [0x221au32] }
+    else { assert out.text.scalars.is_empty() }
+}

@@ -94,7 +94,15 @@ All font, width, UTF-16 and byte limits still apply. The option leaves Type 1 fa
 unchanged. Check `page.extraction` for success. A page can retain decoded bytes after a font
 error without returning any extracted text.
 
-The same limits expose four further independent, default-off ToUnicode options.
+For simple fonts other than Type 3, adding
+[`allow_empty_cmap_pair`](specification.md#empty-one-byte-mapping-pair)
+to the empty-block option also accepts an empty range block followed by
+an empty character block over 00–FF. The font retains its ToUnicode identity.
+Only a separately enabled [gap source](page-text.md#tounicode-gaps) can supply text.
+
+The same limits expose further independent, default-off ToUnicode options.
+[`allow_supplementary_carry`](specification.md#supplementary-range-carry) permits
+a carry within the trailing surrogate of a single supplementary destination.
 [`allow_bmp_identity_holes`](specification.md#complete-bmp-identity-maps) applies only
 to composite fonts. Surrogate codes have outcome `Unmapped`. Callers requiring complete
 text must check every record. [`allow_legacy_cid_info`](specification.md#legacy-cidsysteminfo-headers)
