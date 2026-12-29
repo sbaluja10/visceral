@@ -1794,6 +1794,25 @@ class PlaygroundTests(unittest.TestCase):
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
 
+    def test_bookmaster_pointer_source(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <02> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/BookMaster"
+                     b"/Encoding<</Differences[2/SM590000]>>/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/BookMaster/Flags 6/FontFile3 6 0 R>>>>>>>>")
+        data = bytes.fromhex(
+            "01000401 000101010b 426f6f6b4d6173746572 000101010e f81c0c16 cc0f ca10 cf11 8bd712 "
+            "000201010913 534d353930303030 426f6f6b4d6173746572 0000 0000 000187 000201010203 0e0e"
+        )
+        stream = payload(zlib.compress(data), b"/Subtype/Type1C/Filter/FlateDecode")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("►")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 15) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1c_compressed_range_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (ABC) Tj\n"

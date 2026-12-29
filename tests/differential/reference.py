@@ -103,6 +103,7 @@ REQUIRED_CASES = {
     "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
+    "type1c-bookmaster": ("9.10.2", b"BT /F 9 Tf <02> Tj ET"),
     "type1c-winansi": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
     "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
@@ -438,6 +439,25 @@ class ReferenceTests(unittest.TestCase):
         expected = [i for i, name in enumerate(StandardEncoding) if name != ".notdef"]
         self.assertEqual(codes, expected)
         self.assertEqual([StandardEncoding[i] for i in codes], cffStandardStrings[1:150])
+
+    def test_type1c_bookmaster(self):
+        from fontTools.cffLib import CFFFontSet
+        from pypdf._codecs import adobe_glyphs
+
+        data = bytes.fromhex(
+            "01000401 000101010b 426f6f6b4d6173746572 000101010e f81c0c16 cc0f ca10 cf11 8bd712 "
+            "000201010913 534d353930303030 426f6f6b4d6173746572 0000 0000 000187 000201010203 0e0e"
+        )
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(data), None)
+        self.assertEqual(fonts.fontNames, ["BookMaster"])
+        self.assertEqual(fonts[0].BaseFontName, "BookMaster")
+        self.assertEqual(fonts[0].charset, [".notdef", "SM590000"])
+        code, = bytes.fromhex(instructions(REQUIRED_CASES["type1c-bookmaster"][1])[2][1][0]["bytes"])
+        self.assertEqual(fonts[0].Encoding[code], ".notdef")
+        # IBM OS/2 Universal Glyph List, row 016. See docs/page-text.md.
+        self.assertNotIn("/SM590000", adobe_glyphs)
+        self.assertEqual(adobe_glyphs["/triagrt"], "►")
 
     def test_type1c_range(self):
         from fontTools.cffLib import CFFFontSet

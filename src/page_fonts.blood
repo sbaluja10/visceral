@@ -313,11 +313,11 @@ namespace visceral.page_text
 
 // §§7.3.9–10 and 9.6.2.2. Only an absent or resolved null descriptor
 // permits a standard default. Failure to read a program is insufficient.
-priv struct Program { changes: Option<Changes> = .None, standard: bool = false }
+priv struct ProgramEvidence { program: Option<Program> = .None, standard: bool = false }
 
 // §§9.6.6.2, 9.9. Only consult a program after PDF mapping selection.
 priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-        at: u64, mut fonts: visceral.fonts.Fonts) -> Program {
+        at: u64, mut fonts: visceral.fonts.Fonts) -> ProgramEvidence {
     let .Ok(subtype) = try field(tree, root, "Subtype", at) else { return .{} }
     if subtype != b"Type1" { return .{} }
     let .Ok(identity) = try font_name(reader, tree, root, "BaseFont", fonts.limits.load, at) else { return .{} }
@@ -327,13 +327,13 @@ priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver
         let .Ok(target) = try load(reader, .{ object: object.to_u64(), generation: generation.to_u64() },
                                   fonts.limits.load, at) else { return .{} }
         if target.nodes[0].value == .Null { return .{ standard: latin_standard(base) } }
-        return .{ changes: program_descriptor(reader, target, 0, base, at, mut fonts) }
+        return .{ program: program_descriptor(reader, target, 0, base, at, mut fonts) }
     }
-    .{ changes: program_descriptor(reader, tree, i, base, at, mut fonts) }
+    .{ program: program_descriptor(reader, tree, i, base, at, mut fonts) }
 }
 
 priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-        base: [u8], at: u64, mut fonts: visceral.fonts.Fonts) -> Option<Changes> {
+        base: [u8], at: u64, mut fonts: visceral.fonts.Fonts) -> Option<Program> {
     if (try descriptor(reader, tree, root, fonts.limits.load, base, at)).is_err() || entry(tree, root, "FontFile2").is_some() { return .None }
     let .Some(f) = entry(tree, root, "Flags") else { return .None }
     let .Number(.Integer(flags)) = tree.nodes[f].value else { return .None }
@@ -342,13 +342,14 @@ priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolv
         if entry(tree, root, "FontFile").is_some() { return .None }
         let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
         let .Some(data) = visceral.fonts.compact_data(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
-        let result: Option<Changes> = try cff_slots(data, base)
+        let result: Option<Program> = try cff_slots(data, base)
         return move result
     }
     let .Some(j) = entry(tree, root, "FontFile") else { return .None }
     let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
     let .Some(clear) = visceral.fonts.type1_clear(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
-    type1_slots(clear, base, flags == 4)
+    let .Some(slots) = type1_slots(clear, base, flags == 4) else { return .None }
+    .Some(.Encoding(move slots))
 }
 
 // Cache both answers. Repeated saves, form calls and unresolved names

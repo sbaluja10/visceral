@@ -277,6 +277,10 @@ for declared encodings. A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
 result. Each new upload starts with all six unchecked.
 
+The [BookMaster pointer](../docs/page-text.md#bookmaster-pointer)
+appears as ► with a Type 1 Differences link to the original string.
+The example `<02>` selects the four source bytes at [11,15).
+
 **Allow Type1C-confirmed WinAnsi** enables the [per-code agreement
 check](../docs/page-text.md#type1c) for symbolic Type 1 fonts. A confirmed
 code links to its decoded string. Conflicts and holes have **Missing map**

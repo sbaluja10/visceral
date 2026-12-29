@@ -368,6 +368,26 @@ Conflicting, unknown and absent slots retain their original bytes and a
 `MissingMap` record. A declared ToUnicode map precludes program confirmation,
 even on misses. The option does not change how Differences are resolved.
 
+### BookMaster pointer
+
+As a local fallback under §9.10.2, an explicit Differences entry named
+`/SM590000` yields U+25BA (►) only with no ToUnicode or explicit base
+encoding and a matching embedded Type1C program. The PDF BaseFont and
+descriptor FontName, CFF Name INDEX and Top DICT BaseFontName (12 22,
+TN 5176 Table 9) must all name `BookMaster` exactly. The charset must
+select that exact glyph name. A suffix, a loose String INDEX entry,
+a subset prefix or a truncated program supplies no evidence. This
+additional DICT form supplies no inherited slots. The code number has
+no special meaning.
+
+The [OS/2 Universal Glyph List](https://www.borgendale.com/glyphs.htm)
+row 016 gives IBM CGID and PostScript name SM590000, Unicode U25BA
+and the alias triagrt. The [extraction of IBM conversion tables](https://gist.github.com/SonOfLilit/2a144d525b32978fd3ae1adddd27d621)
+and [Compart entry](https://www.compart.com/en/unicode/U+25BA) agree.
+In the examined IBM BookMaster programs the named outline is a filled
+right-pointing triangle. The table establishes which Unicode pointer
+it represents. The reader never executes the outline.
+
 ## Type 1 MacRoman
 
 With no ToUnicode map, both page APIs accept an explicit

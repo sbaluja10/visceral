@@ -325,18 +325,18 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
     }
     let bound = fallback(reader, tree, root, limits, id, at, info.type3, maps)?
     if bound is .None {
-        let program = program_encoding(reader, tree, root, at, mut maps.embedded)
-        if program.changes is .Some(changes) {
+        let evidence = program_encoding(reader, tree, root, at, mut maps.embedded)
+        if evidence.program is .Some(.Encoding(changes)) {
             bound = .Type1Program(move changes)
-        } else if maps.allow_standard_type1 && program.standard {
+        } else if maps.allow_standard_type1 && evidence.standard {
             bound = .Standard
         }
     }
     if bound is .Slots(d) && d.base is .Type1C(_) | .ConfirmedWinAnsi(_) {
-        let program = program_encoding(reader, tree, root, at, mut maps.embedded)
+        let evidence = program_encoding(reader, tree, root, at, mut maps.embedded)
         let .Slots(changes) = move bound else { fail .Metadata(at) }
-        if changes.overrides == .{} && program.changes.is_none() { fail .Encoding(at, .Symbolic) }
-        bound = .Slots(inherit_compact(move changes, move program.changes))
+        if changes.overrides == .{} && !(evidence.program is .Some(.Encoding(_))) { fail .Encoding(at, .Symbolic) }
+        bound = .Slots(inherit_compact(move changes, move evidence.program))
     }
     let mapping: Mapping = match bound {
         .Type1Program(_) => .Type1Program,

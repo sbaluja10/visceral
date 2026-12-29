@@ -24,6 +24,8 @@ priv fn Overrides.insert(mut o: Overrides, code: u8) {
 priv struct Changes {
     base: Base,
     overrides: Overrides = .{},
+    // Unresolved until a matching embedded charset confirms this GCGID.
+    pointer_codes: Overrides = .{},
     values: Vec<Option<u32>> = Vec.filled<Option<u32>>(256, .None),
 }
 
@@ -105,7 +107,9 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
             },
             .Bytes(.Name, span) => {
                 if code >= 256 || changes.overrides.contains(code.to_u8()) || span.end - span.start > 127 { fail bad }
-                assign_glyph(mut changes, code, tree.bytes[span.start..span.end], exact)
+                let glyph = tree.bytes[span.start..span.end]
+                assign_glyph(mut changes, code, glyph, exact)
+                if base is .Type1C(_) && glyph == b"SM590000" { changes.pointer_codes.insert(code.to_u8()) }
                 code = code + 1
                 needs_name = false
             },
@@ -131,12 +135,23 @@ priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Load
     .Some(parse_changes(tree, i, base, at, evidence.exact_names)?)
 }
 
+// BookMaster supplies evidence for a PDF name only, never an implicit
+// encoding. This keeps the additional Top DICT form out of other paths.
+priv enum Program { Encoding(Changes), BookMaster }
+
 // Keep the PDF override mask exact, even when the named glyph has no
 // scalar. An explicit base can only contribute its own text value.
-priv fn inherit_compact(move changes: Changes, move program: Option<Changes>) -> Changes {
+priv fn inherit_compact(move changes: Changes, move program: Option<Program>) -> Changes {
     let win = changes.base is .ConfirmedWinAnsi(_)
     changes.base = .Unresolved
-    let .Some(slots) = program else { return move changes }
+    if program is .Some(.BookMaster) {
+        // IBM OS/2 Universal Glyph List row 016. See docs/page-text.md.
+        for i in 0u64..256 {
+            if changes.pointer_codes.contains(i.to_u8()) { changes.values[i] = .Some(0x25ba) }
+        }
+        return move changes
+    }
+    let .Some(.Encoding(slots)) = program else { return move changes }
     let inherited = Overrides {}
     for i in 0u64..256 {
         let code = i.to_u8()

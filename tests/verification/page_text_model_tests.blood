@@ -27,7 +27,7 @@ pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow, Type3, Typ
 pub enum StateResource { Opacity, Font, Missing, WrongType }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Compact { Range, Overrides, Win, Duplicate, StrictWin, ExplicitWin }
+pub enum Compact { Range, Overrides, Win, Duplicate, StrictWin, ExplicitWin, BookMaster, Foreign }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
@@ -67,6 +67,7 @@ pub struct PageTextModel {
     pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
     pub pack_rows: bool = false,
     pub skip_named: bool = false,
+    pub global_pointer: bool = false,
     pub trust_win: bool = false,
     pub use_gid: bool = false,
     pub binary_union: bool = false,
@@ -143,7 +144,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
-    for kind in [Compact.Range, .Overrides, .Win, .Duplicate, .StrictWin, .ExplicitWin] {
+    for kind in [Compact.Range, .Overrides, .Win, .Duplicate, .StrictWin, .ExplicitWin, .BookMaster, .Foreign] {
         for code in [65u8, 66, 67, 68] {
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Cff(kind, code, tagged, cap)) }
@@ -169,6 +170,13 @@ priv fn state_answer(resource: StateResource, selected: bool, saved: bool) -> Pa
 // A repeated code invalidates the encoding. PDF Differences replace
 // epsilon with an unknown name. Symbolic WinAnsi agrees only at C.
 priv fn compact_answer(kind: Compact, code: u8, cap: u64, use_gid: bool) -> PageAnswer {
+    // A names the IBM pointer, B a suffixed variant, C a different
+    // GCGID and D no override. Both programs have an empty Encoding.
+    if kind == .BookMaster || kind == .Foreign {
+        if code == 68 { return .Missing }
+        if kind == .Foreign || code != 65 { return .Gap }
+        return if cap == 0 { .Limit } else { .Single(9658) }
+    }
     if kind == .StrictWin { return .Rejected }
     if kind == .ExplicitWin && code != 67 { return .Missing }
     if kind == .Duplicate || code == 68 || (kind == .Win && code == 65) { return .Missing }
@@ -331,6 +339,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
         if a is .Cff(kind, code, _, cap) {
+            if m.global_pointer && kind == .Foreign && code == 65 && cap == 1 {
+                return .Some(.Done(a, .Single(9658)))
+            }
             if m.trust_win && kind == .ExplicitWin && cap > 0 {
                 return .Some(.Done(a, .Single(code.to_u32())))
             }
@@ -441,6 +452,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         }
         if s is .Done(.Cff(kind, code, _, cap), result) {
             let expected: PageAnswer = match (kind, code) {
+                (.BookMaster, 65) if cap == 1 => .Single(0x25ba),
+                (.BookMaster, 65) => .Limit,
+                (.BookMaster, 68) | (.Foreign, 68) => .Missing,
+                (.BookMaster, _) | (.Foreign, _) => .Gap,
                 (.StrictWin, _) => .Rejected,
                 (.ExplicitWin, 65) | (.ExplicitWin, 66) => .Missing,
                 (.Duplicate, _) | (_, 68) | (.Win, 65) => .Missing,
@@ -906,6 +921,20 @@ test "model page text rejects overriding a declared sequence" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("overwrite-hit")
             assert steps == [ReadText.Read(.GapName, 33, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects a global IBM pointer assignment" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { global_pointer: true })
+        let bad = spec.try_explore(name: "global-pointer", deadlock: true, max_states: .Some(50000))
+        witness("global-pointer", bad.verdict)
+        verify.breaks("global-pointer", bad.verdict, op: .Some("resolve-charset"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("global-pointer")
+            assert steps == [ReadText.Cff(.Foreign, 65, false, 1)]
         } else { assert false }
     }
 }

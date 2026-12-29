@@ -146,6 +146,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243444546"}]], ["ET", []]]
   },
   {
+    "id": "type1c-bookmaster",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <02> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "02"}]], ["ET", []]]
+  },
+  {
     "id": "type1c-winansi",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCD) Tj ET",
