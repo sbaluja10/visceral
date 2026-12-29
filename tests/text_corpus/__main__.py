@@ -19,17 +19,20 @@ from .runner import FAILURES, ROOT, TAGGED_OPTIONS, build, counts, evaluate
 def base_options(source, tagged):
     fonts = (source / "src/page_fonts.blood").read_text() if tagged else ""
     reader = (source / "src/reader.blood").read_text() if tagged else ""
-    return dict(counted_flate="flate_eol: visceral.filters.FlateEol" in reader,
+    page = (source / "src/page_text.blood").read_text() if tagged else ""
+    return dict(missing_type="allow_missing_descriptor_type: bool" in page,
+                counted_flate="flate_eol: visceral.filters.FlateEol" in reader,
                 wide="allow_wide_simple_codespace: bool" in fonts,
                 empty_blocks="allow_empty_cmap_blocks: bool" in fonts)
 
 
-def profile(tagged, *, wide=False, empty_blocks=False, counted_flate=False):
+def profile(tagged, *, wide=False, empty_blocks=False, counted_flate=False, missing_type=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
             + (" + empty ToUnicode blocks" if empty_blocks else "")
-            + (" + counted Flate LF/CRLF/CR" if counted_flate else ""))
+            + (" + counted Flate LF/CRLF/CR" if counted_flate else "")
+            + (" + omitted descriptor Type" if missing_type else ""))
 
 
 def make_report(rows, checks, base, head, old_tagged, tagged, *, old_options=None):

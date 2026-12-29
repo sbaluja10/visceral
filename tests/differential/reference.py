@@ -15,6 +15,7 @@ import pypdf
 from pypdf import PdfReader, _cmap
 from pypdf.filters import ASCII85Decode
 from pypdf.generic import (
+    BooleanObject,
     ContentStream,
     DecodedStreamObject,
     DictionaryObject,
@@ -32,6 +33,10 @@ HELLO = b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET"
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "inline-mask": ("8.9.7", (
+        b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
+    )),
+    "omitted-descriptor-type": ("9.8.1", b"BT /F 9 Tf <4142> Tj ET"),
     "wide-simple-codespace": ("9.10.3", (
         b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
         b"1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n"
@@ -61,6 +66,7 @@ REQUIRED_CASES = {
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
+    "named-properties": ("14.6.2", b"/OC /L BDC BT /F 9 Tf (A) Tj /Span /P#31 BDC (B) Tj EMC ET EMC"),
     "tagged-page-text": ("14.9.4", (
         b"BT /F 9 Tf <0021> Tj /Span<</ActualText<FEFF00660069>>>BDC <0022> Tj <0021> Tj EMC <0021> Tj ET"
     )),
@@ -187,6 +193,8 @@ REQUIRED_PDFS = {
 
 
 def operand(value):
+    if isinstance(value, BooleanObject):
+        return value.value
     if isinstance(value, bytes):
         return {"bytes": value.hex()}
     if isinstance(value, dict):
@@ -373,6 +381,16 @@ class ReferenceTests(unittest.TestCase):
             name, codes = row.split(";")
             self.assertEqual(adobe_glyphs["/" + name], "".join(chr(int(c, 16)) for c in codes.split()), name)
 
+    def test_omitted_descriptor_type(self):
+        source = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[65/B/fi]>>"
+                  b"/FontDescriptor<</FontName/Helvetica/Flags 4>>>>")
+        font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+        self.assertNotIn("/Type", font["/FontDescriptor"])
+        self.assertEqual(font["/FontDescriptor"]["/FontName"], font["/BaseFont"])
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["omitted-descriptor-type"][1])[2][1][0]["bytes"])
+        encoding = _cmap._parse_encoding(font)
+        self.assertEqual("".join(encoding[code] for code in codes), "Bﬁ")
+
     def test_type1_differences(self):
         for changes, codes, expected in [
             (b"65/asteriskmath/angbracketleft/epsilon/angbracketright/angleleft/angleright",
@@ -508,6 +526,24 @@ class ReferenceTests(unittest.TestCase):
                     else:
                         pieces.append(item)
         self.assertEqual(pieces, [1, 115, 104, -25, "", 32, 0x8140])
+
+    def test_mask_endpoints(self):
+        source = REQUIRED_CASES["inline-mask"][1]
+        reference = instructions(source)
+        for spelling, expected in [(b"+0 +1", [0, 1]), (b"00 001", [0, 1]), (b"1.0 0.0", [1, 0])]:
+            ops = instructions(source.replace(b" ID ", b"/D[" + spelling + b"] ID "))
+            self.assertEqual(ops[4][1]["settings"].pop("/D"), expected)
+            self.assertEqual(ops, reference)
+
+    def test_named_properties(self):
+        # §14.6.2 resolves the decoded operand in the effective property map.
+        props = read_object(BytesIO(b"<</L<</Type/OCG/Name(Layer)>>/P1<</Actual#54ext<FEFF00660069>>>>>"), None)
+        ops = instructions(REQUIRED_CASES["named-properties"][1])
+        layer, span = [props[args[1]] for op, args in ops if op == "BDC"]
+        self.assertNotIn("/ActualText", layer)
+        self.assertEqual(span["/ActualText"].original_bytes.hex(), "feff00660069")
+        self.assertEqual([args[0]["bytes"] for op, args in ops if op == "Tj"], ["41", "42"])
+        self.assertEqual("A" + span["/ActualText"], "Afi")
 
     def test_type3_marked(self):
         # The two page programs differ only in F's resolved subtype. Both

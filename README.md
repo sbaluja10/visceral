@@ -40,7 +40,7 @@ decode a selected page's contents with stream identities and file ranges.
 Use [`visceral.page_text.extract`](docs/page-text.md) for Unicode in content order,
 including source ranges, unmapped codes and the selected simple fonts.
 Use [`visceral.page_text.extract_tagged`](docs/page-text.md#tagged-page-text) to include
-Identity-H fonts, apply inline `ActualText` and reverse codes within each
+Identity-H fonts, apply inline or named `ActualText` and reverse codes within each
 `ReversedChars` show string while retaining original code and source ranges.
 Both page calls follow [`Do` into nested forms](docs/page-text.md#executing-do) at each call site.
 Images contribute no characters.
@@ -48,7 +48,9 @@ The offline [page inspector](playground/README.md#inspect-bytes) uses this call 
 The reader and inspector default to strict cross-reference checks. For affected TeX and PyMuPDF files,
 [allow compact object zero](docs/file-reader.md#compact-object-zero) per file.
 For simple fonts with one-byte mappings in a full two-byte range, opt in to
-[codespace repair](docs/page-fonts.md#wide-simple-font-codespace).
+[codespace repair](docs/page-fonts.md#wide-simple-font-codespace). For a declared
+encoding whose descriptor omits its required type,
+[allow a missing descriptor Type](docs/page-text.md#missing-descriptor-type).
 The PDF coverage runs enable these options, accept
 [empty mapping blocks in populated ToUnicode maps](docs/specification.md#empty-mapping-blocks)
 and allow [a counted Flate line ending](docs/file-reader.md#counted-flate-line-endings)
@@ -141,7 +143,7 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 64 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make reference` | Checks 67 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, nine PDFs including a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings and NUL separators](docs/specification.md#reference-checks), [generations](docs/document.md#initial-generation) and [index bounds](docs/xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi and Type 1 MacRoman results match Annex D.2 and the glyph list. |
 | `make verify` | Checks 40 finite models and 40 implementation refinements. Independent checks cover termination, 44,196 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |

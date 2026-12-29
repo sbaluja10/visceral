@@ -83,6 +83,11 @@ remain independent.
 
 ## Workloads
 
+[`bench_inline_mask`](features/inline_image.blood) extracts tagged page text
+from an open reader. It checks both shows and the source range after two
+padded mask rows containing a false `EI`. Throughput counts the full decoded
+content once. The document operations benchmark has no page text stage.
+
 [`bench_object_stream_history`](features/reuse.blood) merges two seven-revision
 stream histories. Each has 21 rows, two ordinary replacements and two sparse gaps.
 The earlier owner is valid in one file and reuses a free number in the other.
@@ -110,6 +115,11 @@ reader is outside the loop.
 [`bench_reversed_chars`](features/reversed.blood) copies and opens a complete
 file and checks the tagged result for mixed `Tj` and `TJ` strings, a two-scalar
 mapping and a trailing unmarked string. Throughput counts the encoded file once.
+
+[`bench_named_properties`](features/named_properties.blood) copies and opens
+the entire encoded PDF per iteration. It selects an inherited layer and an
+indirect replacement, checks `Afi`, the covered code, the name span and the
+terminal object. Throughput counts file bytes once.
 
 [`bench_tagged_page_text`](features/tagged_page_text.blood) copies and opens
 an in-memory file, resolves a Type 0 Identity-H font, maps the page and
@@ -164,6 +174,12 @@ and the source span. Throughput counts the encoded file once.
 the [six-code example](../docs/specification.md#adobe-glyph-names), binds
 the font and checks tagged text, raw codes, an unmapped slot and the source
 span. Throughput counts the encoded file once.
+
+[`bench_omitted_descriptor_type`](features/descriptor.blood) opens a synthetic PDF
+and extracts tagged text through an indirect descriptor with the
+[missing Type option](../docs/page-text.md#missing-descriptor-type). It checks
+the two explicit assignments, original bytes and unresolved base. Throughput
+counts each encoded file byte once.
 
 [`bench_wide_simple_codespace`](features/wide_simple_codespace.blood) opens an in-memory
 PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).

@@ -338,6 +338,11 @@
             Allow a wide ToUnicode codespace
             <small>Only for simple fonts with a single 0000–FFFF range and one-byte source codes. Applies to this file.</small>
           </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowMissingDescriptorType" autocomplete="off" disabled>
+            Allow a missing font descriptor Type
+            <small>Requires a matching font name, valid flags and an explicit encoding. Applies to this file.</small>
+          </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>
             <button class="quiet" id="inspectPage" disabled>Inspect page 1</button>

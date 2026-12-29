@@ -1,0 +1,183 @@
+namespace visceral.page_text_tests
+
+// §§7.8.3, 14.6.2, 14.9.4. Preserve both shown codes, emit A then fi.
+test "named BDC resolves inherited property lists" {
+    let reader = visceral.reader.open(visceral.page_text_cases.named_properties(), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ scalars: 3 })?
+    assert page.decoded.bytes.len() == 62 && page.decoded.sources[0].end == 62
+    let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+    std.test.assert_eq("resolved named properties, got $error", error, .None)
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65, 102, 105] && out.codes == [65, 66]
+    assert out.text.records.len() == 2 && out.text.records[0].outcome == .Mapped
+    assert out.text.records[1].outcome == .Covered && out.text.records[1].piece.source == .{ start: 45, end: 48 }
+    assert out.replacements.len() == 1
+    let span = out.replacements[0]
+    assert span.source == .{ start: 35, end: 40 } && span.records == .{ start: 1, end: 2 }
+    assert span.scalars == .{ start: 1, end: 3 }
+}
+
+priv fn property_page(resources: str, target: str, content: str, limits: visceral.page_text.Limits = .{})
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, b"", "", resources, .Some(target.clone()))
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert std.bytes.eq(page.decoded.bytes, content)
+    move page.extraction
+}
+
+test "named BDC follows direct and indirect dictionaries and strings with explicit origins" {
+    let content = "/Span /P BDC EMC"
+    let dict = "<</ActualText(Hi)>>"
+    let group = "<</P$dict>>"
+    for (resources, target) in [(" 6 0 R", "<</Properties$group>>"), ("<</Properties 6 0 R>>", group),
+                                ("<</Properties<</P 6 0 R>>>>", dict),
+                                ("<</Properties<</P<</ActualText 6 0 R>>>>>>", "(Hi)")] {
+        let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, b"", "", resources, .Some(target.clone()))
+        let reader = visceral.reader.open(move file.bytes, .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars == [72, 105] && out.replacements.len() == 1
+        let r = out.replacements[0]
+        assert r.source == .{ start: 6, end: 8 } && r.records == .{ start: 0, end: 0 }
+        assert r.property == .Some(0) && out.property_sources.len() == 1
+        let named = out.property_sources[0]
+        assert named.owner == .{ object: 6, generation: 0 } && named.packed.is_none()
+        assert std.bytes.eq(reader.bytes()[named.spelling.start..named.spelling.end], b"(Hi)")
+    }
+}
+
+test "named BDC caches by active owner through repeated forms and restores page resources" {
+    let mark = "/Span /P BDC EMC"
+    let page = "$mark /X Do /X Do $mark"
+    let body = "<</Properties<</P<</ActualText(A)>>>>/XObject<</X 6 0 R>>>>"
+    let local = "/Resources<</Properties<</P<</ActualText(B)>>>>>>"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", page, b"", "", body,
+        .Some("<</Subtype/Form/BBox[0 0 1 1]$local/Length 16>>\nstream\n$mark\nendstream"))
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let result = visceral.page_text.extract_tagged(reader, 0, .{ properties: .{ lookups: 2, bytes: 2 } })?
+    let .Ok(out) = result.extraction else { assert false; return }
+    assert out.text.scalars == [65, 66, 66, 65] && out.replacements.len() == 4
+    let owners = [2u64, 6, 6, 2]
+    for i in 0u64..4 {
+        let r = out.replacements[i]
+        assert r.property is .Some(j) && out.property_sources[j].owner.object == owners[i]
+        assert std.bytes.eq(result.decoded.bytes[r.source.start..r.source.end], b"/P")
+    }
+    assert out.replacements[1].source.start == page.len() + 6
+    assert out.replacements[2].source.start == page.len() + 22
+}
+
+test "named BDC rejects missing lists, dangling references, cycles, streams and mistyped fields" {
+    let mark = "/Span /P BDC EMC"
+    for group in ["<<>>", "<</P null>>", "<</P 9 0 R>>", "<</P<</ActualText 6 1 R>>>>"] {
+        assert property_page("<</Properties$group>>", "(X)", mark)? is .Err(.ActualText(6, .NamedProperties))
+    }
+    for group in ["[]", "<</P 4>>", "<</P 5 0 R>>", "<</P<</ActualText/Name>>>>", "<</P<</ActualText 7 0 R>>>>"] {
+        assert property_page("<</Properties$group>>", "", mark)? is .Err(.ActualText(6, .MalformedProperty))
+    }
+    for target in ["6 0 R", "2 0 R"] {
+        assert property_page("<</Properties<</P 6 0 R>>>>", target, mark)? is .Err(.ActualText(6, .PropertyLoad(.Cycle)))
+    }
+    let resources = "<</Properties<</P<</ActualText 6 0 R>>>>>>"
+    assert property_page(resources, "null", mark)? is .Ok(out) && out.replacements.is_empty()
+    assert property_page(resources, "<FEFFD800>", mark)? is .Err(.ActualText(6, .Utf16))
+    assert property_page(resources, "(X)", "/P /P BDC EMC")? is .Err(.ActualText(3, .WrongTag))
+    assert property_page(resources, "(X)", "/Span<</ActualText(Y)>>BDC $mark EMC")? is .Err(.ActualText(_, .Nested))
+}
+
+test "named BDC charges bounded loads and retained bytes once and each emitted replacement" {
+    let mark = "/Span /P BDC EMC /Span /#50 BDC EMC"
+    let resources = "<</Properties<</P 6 0 R>>>>"
+    let target = "<</ActualText(X)>>"
+    let exact = visceral.page_text.Limits { properties: .{ lookups: 2, bytes: 1 }, property_nodes: 3, replacements: 2, scalars: 2 }
+    assert property_page(resources, target, mark, exact)? is .Ok(out) && out.text.scalars == [88u32, 88]
+    assert property_page(resources, target, mark, .{ properties: .{ bytes: 0 } })? is .Err(.ActualText(6, .PropertyLimit))
+    assert property_page(resources, target, mark, .{ properties: .{ lookups: 1 } })? is .Err(.ActualText(6, .PropertyLimit))
+    assert property_page(resources, target, mark, .{ property_nodes: 2 })? is .Err(.ActualText(6, .PropertyLimit))
+    assert property_page(resources, target, mark, .{ replacements: 1 })? is .Err(.ActualText(23, .ScopeLimit))
+    assert property_page(resources, target, mark, .{ scalars: 1 })? is .Err(.ActualText(23, .ScalarLimit))
+}
+
+test "named BDC uses the page for omitted form resources and never fills missing local bindings" {
+    let resources = "<</Properties<</P<</ActualText(A)>>>>/XObject<</X 6 0 R>>>>"
+    for local in ["", "/Resources<<>>", "/Resources<</Properties<<>>>>"] {
+        let form = "<</Subtype/Form/BBox[0 0 1 1]$local/Length 16>>\nstream\n/Span /P BDC EMC\nendstream"
+        let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", "/X Do", b"", "", resources, .Some(form))
+        let reader = visceral.reader.open(move file.bytes, .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+        if local.is_empty() { assert page.extraction is .Ok(out) && out.text.scalars == [65u32] }
+        else { assert page.extraction is .Err(.ActualText(11, .NamedProperties)) }
+    }
+}
+
+// Original redistributable xref stream. Object 6 occupies slot zero of
+// stream 5. The string at decoded [17,20) has no direct file-byte span.
+test "named BDC distinguishes packed string offsets from decoded content and file offsets" {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.7\n")
+    let offsets = Vec.new<u64>()
+    let packed = "6 0 <</ActualText(Z)>>"
+    for (id, body) in [(1u64, "<</Type/Catalog/Pages 2 0 R>>"), (2, "<</Type/Pages/Kids[3 0 R]/Count 1>>"),
+            (3, "<</Type/Page/Parent 2 0 R/MediaBox[0 0 1 1]/Resources<</Properties<</P 6 0 R>>>>/Contents 4 0 R>>"),
+            (4, "<</Length 16>>\nstream\n/Span /P BDC EMC\nendstream"),
+            (5, "<</Type/ObjStm/N 1/First 4/Length ${packed.len()}>>\nstream\n$packed\nendstream")] {
+        offsets.push(file.len())
+        file.push_str("$id 0 obj\n$body\nendobj\n")
+    }
+    let xref = file.len()
+    file.push_str("7 0 obj\n<</Type/XRef/Size 8/Root 1 0 R/W[1 2 2]/Length 40>>\nstream\n")
+    file.push_bytes([0u8, 0, 0, 255, 255])
+    for offset in offsets {
+        file.push_byte(1)
+        file.push_u16_be(offset.to_u16())
+        file.push_u16_be(0)
+    }
+    file.push_bytes([2u8, 0, 5, 0, 0, 1])
+    file.push_u16_be(xref.to_u16())
+    file.push_u16_be(0)
+    file.push_str("\nendstream\nendobj\nstartxref\n$xref\n%%EOF\n")
+    let reader = visceral.reader.open(std.bytes.Bytes.into_vec(move file), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [90] && out.replacements.len() == 1
+    assert out.replacements[0].property == .Some(0) && out.property_sources.len() == 1
+    let origin = out.property_sources[0]
+    assert out.replacements[0].source == .{ start: 6, end: 8 }
+    assert origin.owner.object == 6 && origin.spelling == .{ start: 17, end: 20 }
+    assert origin.packed is .Some(slot) && slot.owner.object == 5 && slot.index == 0
+}
+
+test "named BDC keeps ordinary reversal and distinguishes null from an empty replacement" {
+    let resources = "<</Properties<</R<</ActualText null>>/E<</ActualText()>>>>"
+    resources.push("/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>")
+    let content = "BT /F 9 Tf /ReversedChars /R BDC (AB) Tj EMC /Span /E BDC (C) Tj EMC ET"
+    let .Ok(out) = property_page(resources, "null", content)? else { assert false; return }
+    assert out.codes == [65, 66, 67] && out.text.scalars == [66, 65]
+    assert out.replacements.len() == 1 && out.replacements[0].records == .{ start: 2, end: 3 }
+    assert out.replacements[0].scalars == .{ start: 2, end: 2 } && out.text.records[2].outcome == .Covered
+}
+
+test "named BDC restores MacRoman after an inline mask and a covered show" {
+    let font = "/Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/MacRomanEncoding/FontDescriptor 6 0 R"
+    let resources = "<</Font<</F<<$font>>>>/Properties<</P<</ActualText(X)>>>>>>"
+    let target = "<</FontName/Helvetica/Flags 32>>"
+    let content = "/Span /P BDC BI/IM true/W 17/H 2 ID a EI b EI BT /F 9 Tf (A) Tj ET EMC BT <DB> Tj ET"
+    assert property_page(resources, target, content)? is .Err(.Metadata(2))
+    let result = property_page(resources, target, content, .{ allow_missing_descriptor_type: true })?
+    let .Ok(out) = result else { assert false; return }
+    assert out.codes == [65, 0xdb] && out.text.scalars == [88, 0xa4]
+    assert out.replacements.len() == 1 && out.replacements[0].property == .Some(0)
+    assert out.replacements[0].source == .{ start: 6, end: 8 }
+    assert out.replacements[0].records == .{ start: 0, end: 1 }
+    assert out.text.records[0].outcome == .Covered && out.text.records[1].outcome == .Mapped
+    assert out.text.records[1].piece.source == .{ start: 74, end: 78 }
+}
+
+test "page resource regression treats indirect null lists as absent" {
+    for resources in ["<</Properties<</P 6 0 R>>>>", "<</Properties 6 0 R>>"] {
+        let result = property_page(resources, "null", "/Span /P BDC EMC")?
+        let error: Option<visceral.page_text.Error> = if result is .Err(e) { .Some(e) } else { .None }
+        std.test.assert_eq("null property target", error, .Some(.ActualText(6, .NamedProperties)))
+    }
+}

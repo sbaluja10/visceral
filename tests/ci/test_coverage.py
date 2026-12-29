@@ -115,6 +115,12 @@ class Coverage(unittest.TestCase):
             self.assertNotIn("empty mapping blocks", publish.report_md(new))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, empty_cmap_blocks=1))
+            descriptor = dict(new, allow_missing_descriptor_type=True)
+            self.assertIn("omitted descriptor Type", publish.report_md(descriptor))
+            self.assertIn("profile changed", publish.report_md(descriptor, new))
+            self.assertNotIn("profile changed", publish.report_md(descriptor, descriptor))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, allow_missing_descriptor_type=1))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, wide_simple_codespace="false"))
             counted = dict(new, counted_flate_eol=True)

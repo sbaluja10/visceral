@@ -1,0 +1,21 @@
+namespace visceral.benchmarks
+
+// Count the whole encoded file, including the indirect descriptor.
+pub fn bench_omitted_descriptor_type(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.page_text_cases.metadata("Encoding<</Differences[65/B/fi]>>/FontDescriptor 6 0 R",
+        "<</FontName/Helvetica/Flags 4>>", b"BT /F 9 Tf <4142> Tj ET")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let result = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{
+            allow_missing_descriptor_type: true,
+        })
+        let .Ok(page) = result else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [66, 0xfb01] && out.codes == [65, 66]
+        assert out.fonts[0].mapping is .Differences(.Unresolved, _)
+        total = total.wrapping_add(out.text.records[1].piece.source.end + out.text.scalars[1].to_u64())
+    }
+    total
+}

@@ -68,7 +68,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 684 | 1,366 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 828 | 1,654 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **67,437** | **178,503** | |
+| **Model totals** | | **67,581** | **178,791** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -436,6 +436,16 @@ The map ends at 7F. Each read goes directly to an idle terminal state.
 Safety checks mapping priority, both kinds of miss, missing metadata, trusted
 encoding and atomic scalar exhaustion. Termination needs no fairness.
 
+The local descriptor option adds 96 tagged reads. Cross typed, omitted,
+wrong type, mismatched name, missing flags and contradictory flags with the
+option off or on, a direct or indirect dictionary, bytes 65 and 67 decimal,
+and scalar capacities zero and one. A symbolic Type 1 Differences entry
+maps 65 to B. The adapter checks the decoded bytes, metadata error at
+selection 1, scalar limit at piece zero, or the original code and source
+span with an unresolved base. Only the named slot may map. The model
+requires rejection of an omitted type in strict mode and permits recovery
+only for the otherwise valid case. These reads have no fairness assumption.
+
 Two additional Type 1 program environments add 18 reads at the same three
 codes and capacities. One program maps 21 to Z, explicitly names an unknown
 glyph at 22 and leaves 80 unassigned. The other repeats slot 21, so all
@@ -449,6 +459,15 @@ A plain mark emits one A per show. A single replacement emits `fi` once or
 suppresses both shows with an empty string. A vertical encoding, a truncated
 code and an intervening `gs` must each fail even inside a replacement.
 These reads use the same terminal state policy and require no fairness.
+
+Another 18 reads use the same shows and caps with three named bindings.
+A list without replacement text preserves each A, a list with `(fi)`
+replaces the whole sequence once, and a missing name fails at the operand.
+The adapter checks the name, file string, owner and record spans. Treating
+the replacing list as ordinary violates `once-per-scope` with one show and
+capacity one. Losing the replacement violates `read-text` / `conform.output`
+with one show and capacity two. These are inherited direct dictionaries.
+Indirect edges, form scoping, compression and load limits have concrete tests.
 
 For `ReversedChars`, 20 more reads split three distinct Identity-H codes after
 the first or second code, using two `Tj` operators or two strings in one `TJ`.
@@ -509,7 +528,20 @@ The [Type 3 form case](../specification/type3_form_tests.blood) checks inherited
 and shadowed fonts across saves, restores and repeated invocations.
 The five show variants check record counts and run IDs, pair order, full
 replacement coverage or the specific disjoint error at byte 19.
-The snapshot and projection are Ready, with 683 edges and zero stutter.
+
+For inline stencil masks, 30 additional one-step reads cross widths 9, 16
+and 17, two rows, 3–7 sample bytes and both page readers. Safety requires
+four bytes at widths 9 and 16 and six at 17. Each adapter call checks the
+decoded bytes and either the following A and its string range or the
+`InlineImage` error at zero. Packing across rows incorrectly accepts
+`Mask(9, 3, false)`. Dropping the following show fails on `Mask(9, 4, false)`.
+Each of the 30 actions runs the reader with omitted, signed, real and
+zero-padded Decode values. All four results must agree, including the
+following source span relative to the length of each header.
+Header aliases, marked membership and arbitrary pixel bytes have separate
+concrete and generated tests.
+
+The snapshot and projection are Ready, with 827 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1065,6 +1097,12 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
 | Substitute the modern euro | Named MacRoman, DB hex, ordinary, capacity 1 | `pdf-macroman` |
 | Adapter inserts ≠ in a PDF MAC hole | Named MacRoman, AD hex, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Ignore a named replacement | Named list, one show, capacity 1 | `once-per-scope` |
+| Adapter drops a named replacement | Named list, one show, capacity 2 | `read-text` / `conform.output` |
+| Pack stencil bits across rows | Width 9, two rows, three bytes, ordinary | `mask-rows` |
+| Adapter loses the show after a mask | Width 9, two rows, four bytes, ordinary | `read-text` / `conform.output` |
+| Enable descriptor compatibility unconditionally | Omitted type, strict, direct, byte 65 decimal, capacity 0 | `descriptor-policy` |
+| Adapter ignores descriptor compatibility | Omitted type, enabled, direct, byte 65 decimal, capacity 0 | `read-text` / `conform.output` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |
 | Adapter ignores an assigned glyph | Implicit base, byte 65 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Fill embedded map gaps with WinAnsi | Embedded, code 22 hex, capacity 0 | `keep-map-gap` |

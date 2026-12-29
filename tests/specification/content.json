@@ -1,5 +1,21 @@
 [
   {
+    "id": "inline-mask",
+    "clause": "8.9.7",
+    "stream": "BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["INLINE IMAGE", {"settings": {"/IM": true, "/W": 17, "/H": 2, "/BPC": 1}, "data": {"bytes": "612045492062"}}],
+      ["BT", []], ["Tj", [{"bytes": "42"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "omitted-descriptor-type",
+    "clause": "9.8.1",
+    "stream": "BT /F 9 Tf <4142> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
+  },
+  {
     "id": "invoke-form",
     "clause": "8.10",
     "stream": "BT/F 9 Tf(A)Tj ET /I Do /#58 Do /X Do BT(D)Tj ET",
@@ -103,6 +119,15 @@
       ["q", []], ["BT", []], ["Tf", ["/Z", 12]], ["Tj", [{"bytes": "212280"}]],
       ["Tf", ["/A", 10]], ["TJ", [[{"bytes": "80"}, -12, {"bytes": "e9"}]]],
       ["Tf", ["/Z", 7]], ["Tj", [{"bytes": "21"}]], ["ET", []], ["Q", []]
+    ]
+  },
+  {
+    "id": "named-properties",
+    "clause": "14.6.2",
+    "stream": "/OC /L BDC BT /F 9 Tf (A) Tj /Span /P#31 BDC (B) Tj EMC ET EMC",
+    "expect": [
+      ["BDC", ["/OC", "/L"]], ["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41"}]],
+      ["BDC", ["/Span", "/P1"]], ["Tj", [{"bytes": "42"}]], ["EMC", []], ["ET", []], ["EMC", []]
     ]
   },
   {

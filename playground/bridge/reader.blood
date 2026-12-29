@@ -5,7 +5,7 @@ namespace visceral.playground
 // Preserve the actual page count even if the selected payload cannot decode.
 @export("inspect_page")
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32,
-                    wide_simple_codespace: u32, eol: u32) -> u32 {
+                    wide_simple_codespace: u32, eol: u32, missing_descriptor_type: u32) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
     let header = 6u64 + 6 * 64 + 1
@@ -33,7 +33,9 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
     let decoded = try visceral.page_text.extract_tagged(reader, i, .{
         decode: .{ flate_eol, streams: 64, encoded: 8388608,
                    filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } },
+        properties: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 }, lookups: 1024, bytes: 131072 },
         invocations: 1024, xobjects: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 } },
+        allow_missing_descriptor_type: missing_descriptor_type == 1,
         fonts: .{ allow_wide_simple_codespace: wide_simple_codespace == 1,
             fonts: 64, load: .{ window: 8388608, nodes: 16384, hops: 32 },
             encoded: 1048576, decode: .{ filters: 8, intermediate: 1048576, output: 1048576 }, total_decoded: 1048576 },
@@ -80,7 +82,7 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
                 .Dictionary(.DepthLimit) | .Dictionary(.EntryLimit) => 5,
             .Marked(err) if err.reason == .ActualText => 8,
             .Content(_) | .Marked(_) => 1,
-            .ActualText(_, .ScalarLimit) | .ActualText(_, .ScopeLimit) => 5,
+            .ActualText(_, .ScalarLimit) | .ActualText(_, .ScopeLimit) | .ActualText(_, .PropertyLimit) => 5,
             .ActualText(_, _) => 8,
             .Cycle(_, _) => 9,
             .DepthLimit(_) | .InvocationLimit(_) | .XObject(_, .LookupLimit) | .XObject(_, .NameLimit) => 5,
@@ -114,7 +116,7 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
             words[at] = replacement.source.start.to_u32()
             words[at + 1] = replacement.source.end.to_u32()
             words[at + 2] = replacement.scalars.end.to_u32()
-            words[at + 3] = 8
+            words[at + 3] = if replacement.property.is_some() { 16 } else { 8 }
             j = j + 1
         }
         if i == out.text.records.len() { break }

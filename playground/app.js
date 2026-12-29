@@ -35,7 +35,7 @@ function describe(b) {
 }
 
 const PAGE = 48;
-const inspectionCheckboxes = [$("allowCompactObjectZero"), $("allowWideSimpleCodespace")];
+const inspectionCheckboxes = [$("allowCompactObjectZero"), $("allowWideSimpleCodespace"), $("allowMissingDescriptorType")];
 const inspectionOptions = [...inspectionCheckboxes, $("flateEol")];
 function resetInspectionOptions() {
   for (const option of inspectionCheckboxes) option.checked = false;
@@ -646,7 +646,7 @@ function inspectPage() {
     worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm),
       allowCompactObjectZero: $("allowCompactObjectZero").checked,
       allowWideSimpleCodespace: $("allowWideSimpleCodespace").checked,
-      flateEol: $("flateEol").value });
+      flateEol: $("flateEol").value, allowMissingDescriptorType: $("allowMissingDescriptorType").checked });
   } catch {
     cancelPage();
     error("Couldn’t start the Blood page reader.");

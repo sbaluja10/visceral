@@ -80,6 +80,7 @@ def workloads(root):
             (b"visceral.page_text_cases.reversed(", "fixtures/synthetic/reversed.blood"),
             (b"visceral.page_text_cases.many_fonts(", "fixtures/synthetic/font_resources.blood"),
             (b"visceral.page_text_cases.type3_marked(", "fixtures/synthetic/type3_marked.blood"),
+            (b"visceral.page_text_cases.named_properties(", "fixtures/synthetic/named_properties.blood"),
             (b"visceral.page_text_cases.tagged(", "fixtures/synthetic/tagged_page_text.blood"),
             (b"visceral.invocations.", "fixtures/synthetic/invocations.blood"),
             (b"visceral.page_text_cases.", "fixtures/synthetic/page_text.blood"),

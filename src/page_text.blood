@@ -8,7 +8,10 @@ pub struct Limits {
     pub fonts: visceral.fonts.Limits = .{},
     pub runs: visceral.runs.Limits = .{ source: 1048576, bindings: 256, bytes: 262144, pieces: 262144 },
     pub scalars: u64 = 1048576,
+    /// Permit a missing FontDescriptor Type only for explicit encoding fallback.
+    pub allow_missing_descriptor_type: bool = false,
     pub marked_depth: u64 = 64,
+    pub properties: PropertyLimits = .{},
     pub property_nodes: u64 = 256,
     pub replacements: u64 = 4096,
 }
@@ -28,10 +31,12 @@ pub enum Mapping { ToUnicode, WinAnsi, Missing, Type1Program, Differences(Base, 
 @derive(Copy, Eq, Show)
 pub struct Font { pub info: visceral.fonts.Info, pub mapping: Mapping }
 
-/// Half-open spans in decoded page bytes (the ActualText string, including
-/// delimiters), original records and output scalars, respectively.
+/// Half-open spans in decoded content, original records and output scalars.
+/// source selects the inline string or the name operand for a named list.
+/// Only named replacements have a separate string origin.
 @derive(Copy, Eq, Show)
 pub struct Replacement {
+    pub property: Option<u64> = .None, // Index in Output.property_sources.
     pub source: visceral.extraction.Span,
     pub records: visceral.extraction.Span,
     pub scalars: visceral.extraction.Span,
@@ -39,6 +44,7 @@ pub struct Replacement {
 
 pub struct Output {
     pub replacements: Vec<Replacement> = [],
+    pub property_sources: Vec<PropertySource> = [],
     pub codes: Vec<u8>,
     pub text: visceral.extraction.Text,
     // IDs in the records are one-based, local to this selection.
@@ -57,6 +63,7 @@ priv enum Fallback { None, WinAnsi(visceral.winansi.Font), Type1Program(Changes)
 
 priv struct Maps {
     embedded: visceral.fonts.Fonts,
+    allow_missing_descriptor_type: bool,
     fallback: Vec<Fallback> = [],
 }
 
@@ -118,33 +125,44 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { latin: bool, embedded: bool = false }
+priv struct Evidence { latin: bool, implicit_standard: bool }
 
-priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u64) -> Evidence fails { Error } {
-    if field(tree, root, "Type", at)? != b"FontDescriptor" || field(tree, root, "FontName", at)? != base {
-        fail .Metadata(at)
-    }
+priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u64,
+                   allow_missing_type: bool = false) -> Evidence fails { Error } {
+    // Table 122 requires Type. Only the selected font's explicit encoding
+    // path may opt in. A present type must still be the exact decoded name.
+    let kind = entry(tree, root, "Type")
+    if kind is .Some(i) {
+        if name(tree, i, at)? != b"FontDescriptor" { fail .Metadata(at) }
+    } else if !allow_missing_type { fail .Metadata(at) }
+    if field(tree, root, "FontName", at)? != base { fail .Metadata(at) }
     let .Some(i) = entry(tree, root, "Flags") else { fail .Metadata(at) }
     let .Number(.Integer(flags)) = tree.nodes[i].value else { fail .Metadata(at) }
     if flags < 0 || flags > 4294967295 { fail .Metadata(at) }
-    // §9.8.2, Table 123. Nonsymbolic set and Symbolic clear.
+    // §9.8.2, Table 123. For the exception require exactly one character
+    // class and only defined bits (1–4, 6–7 and 17–19).
+    let class = flags & 36
+    if kind.is_none() && ((class != 4 && class != 32) || (flags & 0x7006f) != flags) { fail .Metadata(at) }
+    let latin = class == 32 && base != b"Symbol" && base != b"ZapfDingbats"
     let embedded = entry(tree, root, "FontFile").is_some() || entry(tree, root, "FontFile2").is_some() ||
                    entry(tree, root, "FontFile3").is_some()
-    .{ latin: (flags & 36) == 32 && base != b"Symbol" && base != b"ZapfDingbats", embedded }
+    .{ latin, implicit_standard: latin && kind.is_some() && !embedded }
 }
 
 priv fn font_evidence(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-                      limits: visceral.resolver.LoadLimits, subtype: [u8], at: u64) -> Evidence fails { Error } {
+                      limits: visceral.resolver.LoadLimits, subtype: [u8], at: u64,
+                      allow_missing_type: bool) -> Evidence fails { Error } {
     let base = field(tree, root, "BaseFont", at)?
     if base.is_empty() { fail .Metadata(at) }
-    let standard = Evidence { latin: subtype == b"Type1" && latin_standard(base) }
+    let latin = subtype == b"Type1" && latin_standard(base)
+    let standard = Evidence { latin, implicit_standard: latin }
     let .Some(i) = entry(tree, root, "FontDescriptor") else { return standard }
     if tree.nodes[i].value is .Reference { object, generation } {
         let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
         if target.nodes[0].value == .Null { return standard }
-        return descriptor(target, 0, base, at)?
+        return descriptor(target, 0, base, at, allow_missing_type)?
     }
-    descriptor(tree, i, base, at)?
+    descriptor(tree, i, base, at, allow_missing_type)?
 }
 
 priv fn bind(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, i: u64, limits: visceral.resolver.LoadLimits,
@@ -179,7 +197,7 @@ priv fn bind_macroman(evidence: Evidence, at: u64) -> Fallback fails { Error } {
 }
 
 priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-                 limits: visceral.resolver.LoadLimits, id: u64, at: u64) -> Fallback fails { Error } {
+                 limits: visceral.resolver.LoadLimits, id: u64, at: u64, allow_missing_type: bool) -> Fallback fails { Error } {
     let .Some(i) = entry(tree, root, "Encoding") else { return .None }
     // §7.3.9. Resolve an indirect null before requiring any fallback metadata.
     let indirect: Option<visceral.resolver.Loaded> = .None
@@ -189,7 +207,7 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
         indirect = .Some(move target)
     }
     let subtype = field(tree, root, "Subtype", at)?
-    let evidence = font_evidence(reader, tree, root, limits, subtype, at)?
+    let evidence = font_evidence(reader, tree, root, limits, subtype, at, allow_missing_type)?
     if indirect is .Some(target) { return bind(reader, target, 0, limits, id, subtype, evidence, at)? }
     bind(reader, tree, i, limits, id, subtype, evidence, at)?
 }
@@ -204,7 +222,9 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         if !tagged || info.to_unicode.is_none() { fail .Composite(at) }
         require_identity_h(reader, tree, root, limits, at)?
     }
-    let bound: Fallback = if info.to_unicode.is_some() { .None } else { fallback(reader, tree, root, limits, id, at)? }
+    let bound: Fallback = if info.to_unicode.is_some() { .None } else {
+        fallback(reader, tree, root, limits, id, at, maps.allow_missing_descriptor_type)?
+    }
     if info.to_unicode.is_none() && bound is .None {
         if program_encoding(reader, tree, root, at, mut maps.embedded) is .Some(changes) {
             bound = .Type1Program(move changes)
@@ -291,13 +311,43 @@ priv fn next_plain(source: [u8], mut frame: Frame, mut scratch: [u8])
     catch { e => fail .Content(e) }
 }
 
+// Both readers leave their cursor at the failing group. Retry only an
+// InlineImage stop and require BI at the very first boundary of that group.
+// A pending operand, open path or text object cannot be crossed by an image.
+priv fn next_page_op(reader: visceral.reader.Reader, source: [u8], mut frame: Frame, mut marks: Membership, mut count: u64,
+                     limits: Limits, tagged: bool, mut scratch: [u8], mut nodes: [visceral.objects.Node])
+        -> Option<visceral.pipeline.Instruction> fails { Error } {
+    loop {
+        let result = if tagged {
+            try next_tagged(reader, source, mut frame, mut marks, count, limits, mut scratch, mut nodes)
+        } else {
+            try next_plain(source, mut frame, mut scratch)
+        }
+        let error = match move result {
+            .Ok(op) => return move op,
+            .Err(e) => e,
+        }
+        let image = match error {
+            .Content(.Syntax(e)) => e.reason == .Token(.InlineImage),
+            .Marked(e) => e.reason == .Syntax(.Token(.InlineImage)),
+            _ => false,
+        }
+        if !image || frame.state.instructions.in_text || frame.state.instructions.path != .Empty { fail error }
+        let .Ok(end) = try mask_end(source, frame.cursor) else { fail error }
+        frame.cursor = end
+        count = count + 1
+        if tagged { record_paint(.Visible, count, marks.shows.len(), mut marks) }
+    }
+}
+
 priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.reader.Decoded,
              mut decode: visceral.reader.DecodeLimits, limits: Limits, tagged: bool) -> Output fails { Error } {
     if decoded.bytes.len() > limits.runs.source { fail .Runs(.{ at: 0, reason: .SourceLimit }) }
     let scratch = Vec.filled(decoded.bytes.len(), 0u8)
-    let marks = Membership {}
+    let marks = Membership { properties: .{ budget: limits.properties.clone() } }
     let nodes = Vec.filled<visceral.objects.Node>(if tagged { std.num.min(limits.property_nodes, scratch.len()) } else { 0 }, .{})
-    let table = Table { maps: .{ embedded: visceral.fonts.Fonts.new(limits.fonts.clone()) } }
+    let table = Table { maps: .{ embedded: visceral.fonts.Fonts.new(limits.fonts.clone()),
+        allow_missing_descriptor_type: limits.allow_missing_descriptor_type } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
     let frame = Frame { runs: visceral.runs.Cursor.new(), resources: reader.pages()[index].resources, end: decoded.bytes.len() }
     let stack: Vec<Frame> = []
@@ -306,11 +356,8 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     loop {
         // Stop each stream at its own EOF, even after appending nested
         // sources. The absolute cursor keeps every operand span addressable.
-        let next = if tagged {
-            next_tagged(decoded.bytes[..frame.end], mut frame, mut marks, count, limits, mut scratch, mut nodes)?
-        } else {
-            next_plain(decoded.bytes[..frame.end], mut frame, mut scratch)?
-        }
+        let next = next_page_op(reader, decoded.bytes[..frame.end], mut frame, mut marks, mut count,
+                                limits, tagged, mut scratch, mut nodes)?
         let .Some(op) = next else {
             let .Ok(parent) = try stack.pop() else { break }
             frame = move parent
@@ -340,16 +387,12 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
             let id = try { select(reader, mut frame, name, mut table, limits, at, tagged)? }
             catch { error => {
                 // Give syntax and marked-content errors precedence within this
-                // stream. Stop at Do without resolving any new resources.
-                if tagged {
-                    while next_tagged(decoded.bytes[..frame.end], mut frame, mut marks, count,
-                                      limits, mut scratch, mut nodes)? is .Some(tail) {
+                // stream. Stop at Do before entering another frame.
+                if tagged || calls == 0 {
+                    while next_page_op(reader, decoded.bytes[..frame.end], mut frame, mut marks, mut count,
+                                       limits, tagged, mut scratch, mut nodes)? is .Some(tail) {
                         if tail.operator == .Do { break }
                         count = count + 1
-                    }
-                } else if calls == 0 {
-                    while next_plain(decoded.bytes[..frame.end], mut frame, mut scratch)? is .Some(tail) {
-                        if tail.operator == .Do { break }
                     }
                 }
                 fail error
@@ -367,7 +410,8 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     let text = if marks.scopes.is_empty() { mapped(run, table.maps, 0, run.pieces.len(), limits.scalars)? }
                else { substitute(run, table.maps, marks, limits.scalars, mut replacements)? }
     if !marks.include_clip.is_empty() { order_strings(mut text, marks) }
-    Output { codes: move run.bytes, text, fonts: move table.fonts, replacements }
+    Output { codes: move run.bytes, text, fonts: move table.fonts, replacements,
+             property_sources: move marks.properties.origins }
 }
 
 priv fn extract_page(reader: visceral.reader.Reader, index: u64, limits: Limits, tagged: bool)

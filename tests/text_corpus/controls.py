@@ -4,7 +4,7 @@ from ..corpus.generate import Document
 from .runner import COMPLETE, FATAL, HERE, ROOT, describe, worker
 
 
-def two_pages(operators, *, last_content="", wide=False, empty_blocks=False):
+def two_pages(operators, *, last_content="", wide=False, empty_blocks=False, descriptor=None):
     pdf = Document(1)
     catalog, pages, first, last = [pdf.add() for _ in range(4)]
 
@@ -19,7 +19,10 @@ def two_pages(operators, *, last_content="", wide=False, empty_blocks=False):
         cmap = stream(f"begincmap 1 begincodespacerange {space} endcodespacerange "
                       f"{before}3 beginbfchar <41><03B1> <20><0020> <42><03B2> endbfchar {after}endcmap")
         mapping = f" /ToUnicode {cmap}"
-    font = pdf.add(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding{mapping} >>")
+    encoding = "/WinAnsiEncoding"
+    if descriptor is not None:
+        encoding = f"<< /Differences [32 /space 65 /B /A] >> /FontDescriptor {pdf.add(descriptor)}"
+    font = pdf.add(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding {encoding}{mapping} >>")
     fonts = f"/Font << /F {font} >>"
     form = stream("BT /F 9 Tf (inside) Tj ET",
                   f"/Type /XObject /Subtype /Form /BBox [0 0 72 72] /Resources << {fonts} >>")
@@ -47,6 +50,7 @@ def cases():
         yield name, data, ["fi" if name == "mapped" else "Hello, Blood!"], True
     yield "flate-counted-cr", counted_greeting(b"\r"), ["Hello, Blood!"], True
     yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
+    yield "omitted-type", two_pages("", descriptor="<</FontName/Helvetica/Flags 4>>"), ["B A", ""], True
     yield "wide-simple", two_pages("", wide=True), ["α β", ""], True
     yield "empty-cmap-blocks", two_pages("", empty_blocks=True), ["α β", ""], True
     for name in ("hello-xref", "hello-objects", "hello-packed", "hello-compact"):
@@ -80,6 +84,15 @@ def controls(before, after, *, tagged):
     oracle = describe([{"status": "decode", "reason": "flate"}])
     results.append(dict(name="flate-padding", base=old["status"], head=new["status"],
                         failed=old != oracle or new != oracle))
+    # Compatibility cannot excuse a conflicting type, name or character class.
+    oracle = describe([{"status": "extract", "reason": "font_metadata"}, ""])
+    for name, descriptor in (
+        ("wrong-type", "<</Type/Font/FontName/Helvetica/Flags 4>>"),
+        ("wrong-name", "<</FontName/Courier/Flags 4>>"),
+        ("bad-flags", "<</FontName/Helvetica/Flags 36>>"),
+    ):
+        result = worker(after, two_pages("", descriptor=descriptor))
+        results.append(dict(name=name, head=result["status"], failed=result != oracle))
     invalid = worker(after, b"not a PDF")
     results.append(dict(name="malformed", head=invalid["status"], failed=invalid["status"] != "open"))
     return results

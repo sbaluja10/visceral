@@ -1,0 +1,35 @@
+namespace visceral.page_text_tests
+
+// Reuse a decoded key across differently spelled occurrences. Vary which
+// edge is indirect and keep an unrelated malformed sibling out of the path.
+test "named BDC generated property bindings preserve replacement boundaries" (seed: u64, mut t: std.Tape) {
+    let source = ""
+    let count = t.pick(6) + 1
+    let starts: Vec<u64> = []
+    let expected: Vec<u32> = []
+    let text = t.pick(3)
+    let value = match text { 0 => "()", 1 => "(a)", _ => "<FEFFD83DDE80>" }
+    for _ in 0u64..count {
+        source.push("/Span ")
+        starts.push(source.len())
+        source.push(if t.pick(2) == 0 { "/A" } else { "/#41" })
+        source.push(" BDC /OC /L BDC EMC EMC ")
+        if text != 0 { expected.push(if text == 1 { 97 } else { 0x1f680 }) }
+    }
+    let property = "<</ActualText$value>>"
+    let group = "<</L<</Other 9 0 R>>/A$property>>"
+    let (resources, target) = match t.pick(4) {
+        0 => (" 6 0 R", "<</Properties$group>>"),
+        1 => ("<</Properties 6 0 R>>", group),
+        2 => ("<</Properties<</L<<>>/A 6 0 R>>>>", property),
+        _ => ("<</Properties<</L<<>>/A<</ActualText 6 0 R>>>>>>", value),
+    }
+    let .Ok(out) = property_page(resources, target, source, .{ replacements: count, scalars: expected.len() })?
+        else { assert false; return }
+    assert out.text.scalars == expected && out.replacements.len() == count
+    for i in 0u64..count {
+        let r = out.replacements[i]
+        assert r.source.start == starts[i] && r.property == .Some(0) && out.property_sources[0].owner.object == 6
+        assert r.scalars.start == (if text == 0 { 0 } else { i })
+    }
+}

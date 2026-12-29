@@ -1,0 +1,98 @@
+namespace visceral.page_text_tests
+
+priv fn image_page(source: [u8], tagged: bool) -> Result<visceral.page_text.Output, visceral.page_text.Error>
+        fails { visceral.reader.Error } {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    assert std.bytes.eq(page.decoded.bytes, source)
+    move page.extraction
+}
+
+// §8.9.7. Each 17-bit row takes three bytes. The first spaced EI is data.
+test "inline mask resumes after both padded rows" {
+    let source = b"BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1 ID a EI b EI BT (B) Tj ET"
+    for tagged in [false, true] {
+        let result = image_page(source, tagged)?
+        let error: Option<visceral.page_text.Error> = if result is .Err(e) { .Some(e) } else { .None }
+        std.test.assert_eq("complete inline mask", error, .None)
+        let .Ok(out) = result else { assert false; return }
+        assert out.codes == [65, 66] && out.text.scalars == [65, 66]
+        assert out.text.records.len() == 2
+        assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+        assert out.text.records[1].piece.source == .{ start: 67, end: 70 }
+    }
+}
+
+test "inline mask accepts aliases and opaque separator bytes" {
+    let source = b"q% BI\n BI/ImageMask true/W#69dth 9/Height +2/BitsPerComponent 1/Decode[1 0]/I false ID\n \x00%\xff\rEI%Q\nQ"
+    for tagged in [false, true] {
+        assert image_page(source, tagged)? is .Ok(out) && out.text.records.is_empty()
+        assert image_page(b"BI/W 1/H 1/IM true ID \n EI BI/IM true/W 8/H 1/D[0 1] ID \x00 EI", tagged)? is .Ok(_)
+    }
+}
+
+test "inline mask rejects unsupported dictionaries and incorrect framing at BI" {
+    for tail in [
+        "/IM true/W 1/H 1/F/Fl ID x EI", "/IM true/W 1/H 1/CS/G ID x EI",
+        "/IM true/W 1/H 1/Length 1 ID x EI", "/IM true/W 1/H 1/BPC 8 ID x EI",
+        "/IM true/W 1/H 1/Width 1 ID x EI", "/IM true/W 1/H 1/I#4d true ID x EI",
+        "/IM true/W 1/H 1/D[0 0] ID x EI", "/IM true/W 1/H 1/D[0 1 2] ID x EI",
+        "/IM false/W 1/H 1 ID x EI", "/W 1/H 1 ID x EI", "/IM true/H 1 ID x EI",
+        "/IM true/W 1.0/H 1 ID x EI", "/IM true/W 0/H 1 ID x EI", "/IM true/W 1/H -1 ID x EI",
+        "/IM true/W 9223372036854775807/H 16 ID x EI", "/IM true/W 1/H 9223372036854775808 ID x EI",
+        "/IM true/W 1/H 1 ID", "/IM true/W 1/H 1 ID%x EI", "/IM true/W 1/H 1 ID xEI",
+        "/IM true/W 1/H 1 ID x EIx", "/IM true/W 1/H 1 ID xx EI", "/IM true/W 1/H 1 ID x",
+        "/IM true/W 1/H 1 ID x BT ET EI", "/IM true/W 1/H 1 ID x %wrong\nEI",
+    ] {
+        let source = "q BI$tail Q"
+        assert image_page(source, false)? is .Err(.Content(.Syntax(e))) && e.at == 2 && e.reason == .Token(.InlineImage)
+        assert image_page(source, true)? is .Err(.Marked(m)) && m.at == 2 && m.reason == .Syntax(.Token(.InlineImage))
+    }
+}
+
+test "inline mask preserves scope, instruction indexes and later failures" {
+    let mask = "BI/IM true/W 1/H 1 ID x EI"
+    for source in ["BT $mask ET", "1 $mask", "0 0 m $mask n", "0 0 m W $mask n", "ID x EI", "EI"] {
+        assert image_page(source, false)? is .Err(.Content(.Syntax(e))) && e.reason == .Token(.InlineImage)
+        assert image_page(source, true)? is .Err(.Marked(m)) && m.reason == .Syntax(.Token(.InlineImage))
+    }
+    for tagged in [false, true] {
+        assert image_page("$mask BT /Missing 9 Tf ET", tagged)? is .Err(.Font(2, .MissingFont))
+    }
+    assert image_page("$mask Q", true)? is .Err(.Marked(e)) && e.reason == .Operator(.Underflow)
+    assert image_page("$mask BT", false)? is .Err(.Content(.Incomplete(_)))
+}
+
+test "inline mask in a form is a visible marked member and cannot cross a source end" {
+    let mask = "BI/IM true/W 1/H 1 ID x EI"
+    let source = "/F 9 Tf /Span<</ActualText(X)>>BDC 7 Tr BT(AB)Tj ET $mask EMC"
+    let reader = visceral.reader.open(visceral.invocations.build("/X Do", source, ""), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65, 66, 88] && out.replacements[0].records == .{ start: 2, end: 2 }
+    let split = visceral.invocations.build("/X Do BI/IM true/W 17/H 1 ID x", " % EI", "")
+    let bad = visceral.reader.open(move split, .{})?
+    let result = visceral.page_text.extract_tagged(bad, 0, .{})?
+    assert result.extraction is .Err(.Marked(e)) && e.reason == .Syntax(.Token(.InlineImage))
+}
+
+test "page resource regression accepts numeric mask endpoints" {
+    for values in ["+0 +1", "00 001", "1.0 0.0", "-.0 +01.", "1.0000 -000", "0 % reverse\n 1"] {
+        let source = "BT /F 9 Tf (A) Tj ET BI /IM true /W 17 /H 2 /BPC 1/D[$values] ID a EI b EI BT (B) Tj ET"
+        for tagged in [false, true] {
+            let page = image_page(source, tagged)?
+            let accepted = if page is .Ok(_) { true } else { false }
+            std.test.assert_eq("numeric mask endpoints", accepted, true)
+            let .Ok(out) = page else { assert false; return }
+            assert out.text.scalars == [65, 66] && out.codes == [65, 66]
+            assert out.text.records[1].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
+        }
+    }
+    for values in ["0", "+1 01", "0 -0.0", "0 1.1", "-1 0", ".1 0", "10.0 0", "0 1e0", "0 +.", "0 1 0"] {
+        let source = "BI/IM true/W 1/H 1/D[$values] ID x EI"
+        assert image_page(source, false)? is .Err(.Content(.Syntax(e))) && e.at == 0 && e.reason == .Token(.InlineImage)
+        assert image_page(source, true)? is .Err(.Marked(e)) && e.at == 0 && e.reason == .Syntax(.Token(.InlineImage))
+    }
+}

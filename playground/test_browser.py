@@ -1202,6 +1202,24 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("Unsupported or malformed stream or filter")
         expect(self.get("#pageSources")).to_be_hidden()
 
+    def test_named_bdc_links_the_decoded_name(self):
+        self.page.click('[data-view="explore"]')
+        stream = b"/Span /P#31 BDC EMC"
+        resources = b"<</Properties<</P1 6 0 R>>>>"
+        raw = split_page(b"/Length 19", b"\n", stream, refs=b"4 0 R", resources=resources,
+                         sixth=b"<</ActualText(fi)>>")
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 2 scalars · 1 replacement")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("ActualText · property name · Decoded [6, 11) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 6")
+        self.open_for_inspection(raw.replace(b"/P1 6 0 R", b"/P1 9 0 R"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+
     def test_tagged_page_text_links_replacements_and_covered_codes(self):
         self.page.click('[data-view="explore"]')
         stream, objects = tagged_page_objects()
@@ -1263,6 +1281,35 @@ class PlaygroundTests(unittest.TestCase):
         links.nth(1).click()
         expect(self.get("#position")).to_have_text("Byte 19")
         inspect(actual.replace(b"7 Tr", b"(EF) Tj 7 Tr"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+
+    def test_inline_mask_skips_embedded_ei_and_links_both_strings(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "inline-mask").encode("ascii")
+
+        def inspect(source):
+            objects = identity_objects(source, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+
+        inspect(stream)
+        expect(self.get("#pageTextValue")).to_have_text("AB")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [11, 14) → scalars [0, 1)",
+            "WinAnsi · Decoded [67, 70) → scalars [1, 2)",
+        ])
+        links.last.click()
+        expect(self.get("#position")).to_have_text("Byte 67")
+        inspect(stream.replace(b" ID ", b"/D[+0 +1] ID "))
+        expect(self.get("#pageTextValue")).to_have_text("AB")
+        self.page.click("#pageTextSummary")
+        expect(links.last).to_have_text("WinAnsi · Decoded [76, 79) → scalars [1, 2)")
+        inspect(stream.replace(b"a EI b", b"a EI"))
         expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(links).to_have_count(0)
@@ -1437,6 +1484,37 @@ class PlaygroundTests(unittest.TestCase):
         ])
         links.nth(4).click()
         expect(self.get("#position")).to_have_text("Byte 62")
+
+    def test_missing_descriptor_type_is_scoped_to_the_current_file(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click('[data-view="explore"]')
+        objects = identity_objects(b"BT /F 9 Tf <4142> Tj ET", b"")
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[65/B/fi]>>"
+                      b"/FontDescriptor 6 0 R>>")
+        objects[5] = b"<</FontName/Helvetica/Flags 4>>"
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowMissingDescriptorType")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("Unsupported or unverified font encoding")
+        option.check()
+        expect(self.get("#allowWideSimpleCodespace")).not_to_be_checked()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Bﬁ")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        option.uncheck()
+        expect(link).to_have_count(0)
+        expect(self.get("#pageTextValue")).to_be_empty()
+        option.check()
+        objects[5] = b"<</Type/Page/FontName/Helvetica/Flags 4>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("Unsupported or unverified font encoding")
 
     def test_wide_simple_codespace_is_scoped_and_preserves_byte_links(self):
         self.page.set_viewport_size({"width": 360, "height": 800})

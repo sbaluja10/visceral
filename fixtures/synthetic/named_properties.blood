@@ -1,0 +1,12 @@
+namespace visceral.page_text_cases
+
+// Original redistributable exercise. Inherited resources, a layer without
+// replacement text and a Span whose property list lives in object 6.
+pub fn named_properties() -> Vec<u8> {
+    let content = "/OC /L BDC BT /F 9 Tf (A) Tj /Span /P#31 BDC (B) Tj EMC ET EMC"
+    let resources = "<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+    resources.push("/Properties<</L<</Type/OCG/Name(Layer)>>/P1 6 0 R>>>>")
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, b"", "", resources,
+        .Some("<</Actual#54ext<FEFF00660069>>>"))
+    move file.bytes
+}

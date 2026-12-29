@@ -243,8 +243,13 @@ Uncheck it, replace the file or return to the sample to restore strict mode.
 [one simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
 for this file. The only accepted mismatch is one 0000–FFFF range with
 exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
-codespace** links to the original string. Changing either checkbox clears
-the current result. Each new upload starts with both unchecked.
+codespace** links to the original string.
+
+**Allow a missing font descriptor Type** enables the
+[descriptor exception](../docs/page-text.md#missing-descriptor-type)
+for declared encodings. A conflicting type, mismatched name or invalid
+flags still prevent recovery. Changing any checkbox clears the current
+result. Each new upload starts with all three unchecked.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page or Form with a single Flate filter, allow
@@ -255,7 +260,9 @@ and cancels any active read. A new file or sample resets the mode. Comparisons
 and raw decoding always use the original bytes and strict rules.
 
 **Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
-Blood applies inline `ActualText` once per span and reads explicitly encoded
+**ActualText · property name** links to the name in decoded content when
+a replacement comes from the active resource dictionary.
+Blood applies inline or named `ActualText` once per span and reads explicitly encoded
 Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverses
 codes within each member string and preserves the order of strings and replacements.
 In a mixed sequence, clipping-only text keeps its own links and ordinary mapping.
@@ -280,6 +287,9 @@ code without a known base shows **Missing map**. Both count as omitted.
 Form XObjects run in invocation order. Each **Form** source links the decoded
 bytes of that call to its encoded stream, including repeated calls. The token
 preview covers the original page contents only. Images contribute no text.
+Unicode extraction continues past [unfiltered inline masks](../docs/page-text.md#inline-image-masks)
+even where the separate token preview stops at `BI`. Select a later text link
+to inspect its original position after the sample bytes.
 **Text sources** links up to
 128 groups to decoded bytes, with exclusive scalar ranges. Replacement strings
 and covered codes get priority. The links stay in content order. Missing or
@@ -287,7 +297,8 @@ unmapped codes are counted and omitted. Unsupported instructions, fonts and meta
 decoded bytes available. The text step allows 1,024 XObject calls, 32 nested
 forms, 64 KiB of decoded instructions including repeated forms,
 64 font names and fonts, 1 MiB of aggregate decoded maps, 16,384 code bytes
-and pieces, 4,096 replacements and 32,768 scalars. The worker converts the validated scalar values
+and pieces, 1,024 named property lookups, 128 KiB of retained property
+strings, 4,096 replacements and 32,768 scalars. The worker converts the validated scalar values
 to a browser string. It performs no PDF font decoding in JavaScript.
 
 Each selection has five seconds. Replacing the file, clearing it or leaving the explorer

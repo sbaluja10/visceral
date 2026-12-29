@@ -174,3 +174,68 @@ test "page text metadata treats indirect null FontDescriptor as absent" {
     assert metadata("$enc 6 1 R", "null")? is .Err(.Font(3, .Undefined(.Stale)))
     assert metadata("$enc 6 0 R", "42")? is .Err(.Metadata(3))
 }
+
+// Original, redistributable §9.8.1 example. The two names are explicit
+// assignments even on a symbolic font with an unknown built-in encoding.
+test "page text omitted descriptor type requires explicit compatibility" {
+    let source = b"BT /F 9 Tf <4142> Tj ET"
+    let file = visceral.page_text_cases.metadata("Encoding<</Differences[65/B/fi]>>/FontDescriptor 6 0 R",
+        "<</FontName/Helvetica/Flags 4>>", source)
+    let reader = visceral.reader.open(move file, .{})?
+    let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert strict.extraction is .Err(.Metadata(1)) && std.bytes.eq(strict.decoded.bytes, source)
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_missing_descriptor_type: true })?
+    assert std.bytes.eq(page.decoded.bytes, source) && page.decoded.sources[0].end == 23
+    let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+    std.test.assert_eq("explicit Differences with omitted descriptor Type", error, .None)
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [65, 66] && out.text.scalars == [66, 0xfb01]
+    assert out.fonts[0].mapping is .Differences(.Unresolved, _)
+    assert out.text.records.len() == 2
+    for record in out.text.records {
+        assert record.outcome == .Mapped && record.piece.source == .{ start: 11, end: 17 }
+    }
+}
+
+priv fn descriptor_result(fields: str) -> Result<visceral.page_text.Output, visceral.page_text.Error>
+        fails { visceral.reader.Error } {
+    let file = visceral.page_text_cases.build("/F<</Type/Font/$fields>>", b"BT /F 9 Tf <4143> Tj ET", b"bad map")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract(reader, 0, .{ allow_missing_descriptor_type: true })?
+    move page.extraction
+}
+
+test "page text omitted descriptor type preserves name and flag requirements" {
+    let font = "Subtype/TrueType/BaseFont/ABCDEF+Custom/Encoding/WinAnsiEncoding/FontDescriptor"
+    let good = "/FontName/ABCDEF+C#75stom/Flags 32"
+    for kind in ["", "/Type null", "/Ty#70e/Font#44escriptor"] {
+        let mapped = descriptor_result("$font<<$kind$good>>")?
+        assert mapped is .Ok(out) && out.fonts[0].mapping == .WinAnsi && out.text.scalars == [65u32, 67]
+    }
+    for kind in ["/Type/Font", "/Type/FontDescriptorX", "/Type(FontDescriptor)", "/Type 6 0 R"] {
+        assert descriptor_result("$font<<$kind$good>>")? is .Err(.Metadata(1))
+    }
+    for bad in ["", "/Flags 32", "/FontName/Custom/Flags 32", "/FontName(ABCDEF+Custom)/Flags 32",
+                "/FontName/ABCDEF+Custom", "/FontName/ABCDEF+Custom/Flags 32.0"] {
+        assert descriptor_result("$font<<$bad>>")? is .Err(.Metadata(1))
+    }
+    for flags in ["-1", "0", "36", "48", "160", "4294967296", "true", "6 0 R"] {
+        assert descriptor_result("$font<</FontName/ABCDEF+Custom/Flags $flags>>")? is .Err(.Metadata(1))
+    }
+    assert descriptor_result("$font<</FontName/ABCDEF+Custom/Flags 4>>")? is .Err(.Encoding(1, .Symbolic))
+    for base in ["", "/BaseFont/"] {
+        assert descriptor_result("Subtype/Type1$base/Encoding/WinAnsiEncoding/FontDescriptor<<$good>>")? is .Err(.Metadata(1))
+    }
+}
+
+test "page text omitted descriptor type never implies an encoding" {
+    let font = "Subtype/Type1/BaseFont/Helvetica/FontDescriptor<</FontName/Helvetica/Flags 32>>"
+    let bare = descriptor_result(font)?
+    assert bare is .Ok(out) && out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+    let partial = descriptor_result("$font/Encoding<</Differences[65/B]>>")?
+    let .Ok(text) = partial else { assert false; return }
+    assert text.text.scalars == [66u32] && text.text.records[1].outcome == .MissingMap
+    assert text.fonts[0].mapping is .Differences(.Unresolved, _)
+    assert descriptor_result("$font/Encoding/WinAnsiEncoding/ToUnicode 6 0 R")? is .Err(.Font(1, .CMap(_)))
+    assert descriptor_result("$font/Encoding<</Type/Page/Differences[65/B]>>")? is .Err(.Metadata(1))
+}

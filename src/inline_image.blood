@@ -1,0 +1,83 @@
+namespace visceral.page_text
+
+@derive(Copy)
+priv struct InvalidMask {}
+
+priv fn mask_token(source: [u8], mut at: u64) -> [u8] fails { InvalidMask } {
+    let .Some(token) = visceral.lexer.next_boundary(source, mut at) else { fail InvalidMask {} }
+    source[token.start..at]
+}
+
+priv fn dimension(source: [u8], mut at: u64) -> u64 fails { InvalidMask } {
+    let word = mask_token(source, mut at)?
+    let .Ok(.Integer(value)) = try visceral.numbers.read(word) else { fail InvalidMask {} }
+    if value <= 0 { fail InvalidMask {} }
+    value.to_u64()
+}
+
+// Table 89 takes numbers. Normalized real zero and one both have
+// exponent zero, so a fraction or power of ten cannot alias an endpoint.
+priv fn mask_bit(source: [u8], mut at: u64) -> bool fails { InvalidMask } {
+    let .Ok(number) = try visceral.numbers.read(mask_token(source, mut at)?) else { fail InvalidMask {} }
+    match number {
+        .Integer(0) | .Real { coefficient: 0, exponent: 0 } => false,
+        .Integer(1) | .Real { coefficient: 1, exponent: 0 } => true,
+        _ => fail InvalidMask {},
+    }
+}
+
+// ISO 32000-1 §§8.9.2, 8.9.6–7. Only direct, unfiltered stencil masks.
+// Accept each key once across long and short spellings. No resource lookup,
+// filter inference, declared length or search for a plausible end marker.
+priv fn mask_end(source: [u8], start: u64) -> u64 fails { InvalidMask } {
+    let at = start
+    if mask_token(source, mut at)? != b"BI" { fail InvalidMask {} }
+    let width = 0u64
+    let height = 0u64
+    let mask = false
+    let bits = false
+    let decode = false
+    let interpolate = false
+    loop {
+        let token = mask_token(source, mut at)?
+        if token == b"ID" { break }
+        if token != b"/" { fail InvalidMask {} }
+        let name = [0u8; 16]
+        let .Ok(key) = try visceral.names.read(source, at - 1, mut name) else { fail InvalidMask {} }
+        at = key.end
+        let k = name[..key.written]
+        if !mask && (k == b"IM" || k == b"ImageMask") {
+            if mask_token(source, mut at)? != b"true" { fail InvalidMask {} }
+            mask = true
+        } else if width == 0 && (k == b"W" || k == b"Width") {
+            width = dimension(source, mut at)?
+        } else if height == 0 && (k == b"H" || k == b"Height") {
+            height = dimension(source, mut at)?
+        } else if !bits && (k == b"BPC" || k == b"BitsPerComponent") {
+            if dimension(source, mut at)? != 1 { fail InvalidMask {} }
+            bits = true
+        } else if !decode && (k == b"D" || k == b"Decode") {
+            if mask_token(source, mut at)? != b"[" { fail InvalidMask {} }
+            let a = mask_bit(source, mut at)?
+            let b = mask_bit(source, mut at)?
+            if a == b || mask_token(source, mut at)? != b"]" { fail InvalidMask {} }
+            decode = true
+        } else if !interpolate && (k == b"I" || k == b"Interpolate") {
+            let value = mask_token(source, mut at)?
+            if value != b"true" && value != b"false" { fail InvalidMask {} }
+            interpolate = true
+        } else { fail InvalidMask {} }
+    }
+    if !mask || width == 0 || height == 0 || at == source.len() ||
+       !visceral.lexer.is_whitespace(source[at]) { fail InvalidMask {} }
+    // Consume exactly one separator. The next byte can itself be whitespace.
+    at = at + 1
+    let row = 1 + (width - 1) / 8
+    if height > (source.len() - at) / row { fail InvalidMask {} }
+    at = at + row * height
+    if at == source.len() || !visceral.lexer.is_whitespace(source[at]) { fail InvalidMask {} }
+    while at < source.len() && visceral.lexer.is_whitespace(source[at]) { at = at + 1 }
+    if source.len() - at < 2 || source[at..at + 2] != b"EI" ||
+       (at + 2 < source.len() && visceral.lexer.is_regular(source[at + 2])) { fail InvalidMask {} }
+    at + 2
+}

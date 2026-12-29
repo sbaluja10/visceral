@@ -10,6 +10,7 @@ from .full_inputs import MEMBERSHIP
 
 BRANCH = "refs/heads/pdf-coverage"
 PROFILE_OPTIONS = {
+    "allow_missing_descriptor_type": "support for omitted descriptor Type",
     "wide_simple_codespace": "wide simple-font codespace repair",
     "empty_cmap_blocks": "empty mapping blocks in populated ToUnicode maps",
     "counted_flate_eol": "counted Flate line endings (LF, CRLF or CR)",
@@ -17,7 +18,6 @@ PROFILE_OPTIONS = {
 ROWS = (("nonempty", "Complete with text"), ("blank", "Complete but blank"), ("failed", "Failed"),
         ("both_raw", "Agrees with both verbatim"), ("both_lines", "Agrees with both without CR/LF"),
         ("both_compact", "Agrees with both without whitespace"))
-
 
 def validate(report, *, historical=False):
     if not re.fullmatch("[0-9a-f]{40}", report["revision"]) or report["membership"] != MEMBERSHIP:
