@@ -23,7 +23,7 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
         .Bare => "Type1/BaseFont/Helvetica",
         .Symbolic => "Type1/BaseFont/Symbol/Encoding/WinAnsiEncoding",
         .Composite => "Type0/BaseFont/Composite/Encoding/Identity-H",
-        .Absent | .WrongType | .NullEncoding | .NullDescriptor | .BuiltIn | .Duplicate | .Commented | .Executable => "",
+        .Absent | .WrongType | .NullEncoding | .NullDescriptor | .BuiltIn | .Duplicate | .Commented | .Executable | .Dingbats | .OtherFace => "",
     }
     let fonts = if font == .Absent { "" } else { "/F<</Type/Font/Subtype/$fields>>" }
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
@@ -43,6 +43,8 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
             let header = clear.replace("11 dict begin", "\n% Créateur\n13 dict dup begin").replace("/Sample def", "/Sample  def")
             visceral.type1_cases.file(header.replace("/Encoding", "${info}/Encoding"), bytes)
         },
+        .Dingbats | .OtherFace => visceral.type1_cases.dingbats(bytes, "dup 33 /a1 put\ndup 34 /a1 put\n",
+            if font == .Dingbats { "ABCDEF+Dingbats" } else { "ABCDEF+LINE10" }),
         .Duplicate => visceral.type1_cases.file(visceral.type1_cases.header("dup 33 /Z put\ndup 33 /A put\n"), bytes),
         .WrongType => visceral.page_text_cases.metadata("Encoding 6 0 R", "<</Type/Page/BaseEncoding/WinAnsiEncoding>>", bytes),
         .NullEncoding => visceral.page_text_cases.metadata("Encoding 6 0 R", "null", bytes),
@@ -595,6 +597,7 @@ pub struct PageTextReader {
     pub ignore_gaps: bool = false,
     pub drop_confirmed: bool = false,
     pub lose_custom: bool = false,
+    pub skip_dingbat: bool = false,
     pub skip_commented: bool = false,
     pub skip_program: bool = false,
     pub fill_mac_hole: bool = false,
@@ -689,6 +692,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         let .Read(font, code, capacity) = action else { fail verify.Refused {} }
         let binding = if sut.ignore_gaps && font == .GapWin { PageFont.Embedded } else { font }
         sut.output = read_page_text(binding, code, capacity)
+        if sut.skip_dingbat && font == .Dingbats && sut.output == .Some(.Single(0x2701)) { sut.output = .Some(.Gap) }
         if sut.skip_commented && font == .Commented && sut.output == .Some(.Single(0x2423)) { sut.output = .Some(.Missing) }
         if sut.skip_program && font == .BuiltIn && sut.output == .Some(.Single(0x2423)) { sut.output = .Some(.Missing) }
         if sut.truncate && sut.output == .Some(.Pair) { sut.output = .Some(.Single(102)) }
@@ -739,7 +743,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1185
+            assert states == 1 && edges == 1203
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -903,6 +907,15 @@ test "refinement page text" {
         if ignored_header is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("skip-commented")
             assert steps == [ReadText.Read(.Commented, 33, 1)] && stutters.len() == 0
+        } else { assert false }
+        let dingbat = PageTextReader { skip_dingbat: true }
+        let missed_symbol = spec.try_refine_out(graph.space, mut dingbat, .{ name: "skip-dingbat" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("skip-dingbat", missed_symbol)
+        verify.breaks("skip-dingbat", missed_symbol, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if missed_symbol is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("skip-dingbat")
+            assert steps == [ReadText.Read(.Dingbats, 33, 1)] && stutters.len() == 0
         } else { assert false }
         let custom = PageTextReader { lose_custom: true }
         let lost = spec.try_refine_out(graph.space, mut custom, .{ name: "cff-string" },

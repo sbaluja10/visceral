@@ -6,6 +6,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
+    "id": "dingbat-slots",
+    "clause": "D.6",
+    "stream": "BT /F 9 Tf <212B49D5> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "212b49d5"}]], ["ET", []]]
+  },
+  {
     "id": "standard-latin-type1",
     "clause": "9.6.2.2",
     "stream": "BT /F 9 Tf <2760AE80> Tj ET",

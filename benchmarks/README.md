@@ -83,6 +83,10 @@ remain independent.
 
 ## Workloads
 
+[`bench_type1_dingbats`](features/dingbats.blood) opens the synthetic PDF,
+reads the embedded Type 1 array and checks four named symbols in tagged
+text. It counts the whole file once. Document operations stop before text.
+
 [`bench_tounicode_gaps`](features/tounicode_gaps.blood) extracts a tagged
 page from an open reader and checks the declared sequence, a Differences
 override, a WinAnsi slot and an outside code. Throughput counts 27 decoded
@@ -104,6 +108,7 @@ It counts the full file once and checks the inherited font and both scalars.
 from an open page with nested `BX` and `EX` sections. It checks all three shows
 and the middle string range. Throughput counts the 62 decoded bytes once.
 The document operations workload does not run the page text stage.
+
 [`bench_indirect_font_names`](features/font_names.blood) opens a complete
 synthetic PDF and extracts tagged text with a shared indirect name in
 the font and its descriptor. It checks WinAnsi selection, the original

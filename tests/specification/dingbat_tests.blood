@@ -1,0 +1,41 @@
+namespace visceral.dingbat_tests
+
+// ISO 32000-1 §§9.6.6.2, 9.10.2 and D.6. Octal 041, 053, 111, 325.
+test "Type 1 Dingbats requires matching names and slots" {
+    let entries = "dup 33 /a1 put\ndup 43 /a12 put\ndup 73 /a36 put\ndup 213 /a161 put\n"
+    let file = visceral.type1_cases.dingbats(b"BT /F 9 Tf <212B49D5> Tj ET", entries)
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert page.decoded.bytes.len() == 27 && out.codes == [33, 43, 73, 213]
+        assert out.fonts[0].mapping == .Type1Program
+        std.test.assert_eq("Dingbats exact slots", out.text.scalars, [0x2701u32, 0x261e, 0x2729, 0x2192])
+        for record in out.text.records {
+            assert record.piece.source == .{ start: 11, end: 21 } && record.outcome == .Mapped
+        }
+    }
+}
+
+test "Type 1 Dingbats numeric names never escape their face" {
+    let entries = "dup 33 /a1 put\ndup 34 /a1 put\ndup 35 /a202.alt put\ndup 36 /A put\n"
+    for face in ["ABCDEF+Dingbats", "ABCDEx+Dingbats", "Dingbats", "ABCDEF+LINE10", "ABCDEF+LCIRCLE10"] {
+        for flags in [4u64, 32] {
+            for family in ["Dingbats", "Other"] {
+                let pdf = visceral.type1_cases.dingbats(b"BT /F 9 Tf <2122232425> Tj ET", entries, face, flags, family)
+                let page = visceral.page_text.extract(visceral.reader.open(move pdf, .{})?, 0, .{})?
+                let .Ok(out) = page.extraction else { assert false; return }
+                let exact = face == "ABCDEF+Dingbats" && flags == 4 && family == "Dingbats"
+                if exact { assert out.text.scalars == [0x2701, 65] } else { assert out.text.scalars == [65] }
+                assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+                assert out.text.records[4].outcome == .MissingMap
+            }
+        }
+    }
+    let pdf = visceral.type1_cases.dingbats(b"BT /F 9 Tf (!) Tj ET", entries, "ABCDEF+Dingbats", 4,
+        "Dingbats", "/Encoding<</Differences[33/B]>>")
+    let page = visceral.page_text.extract_tagged(visceral.reader.open(move pdf, .{})?, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [66]
+}

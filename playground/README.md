@@ -259,9 +259,13 @@ a final padded space after one-byte characters, or sequential ranges
 with consistently zero-padded endpoints. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string.
 
+The **Type 1 program** source includes [Dingbats](../docs/page-text.md#dingbats)
+when the embedded font identity, glyph name and slot all agree.
+
 **Use StandardEncoding for standard Latin Type 1 fonts** enables the
 [standard font option](../docs/page-text.md#standard-latin-type-1-fonts).
 Undefined positions still appear as unmapped codes.
+
 The inspector resolves [indirect font names](../docs/page-text.md#indirect-font-names)
 automatically. With WinAnsi and matching names, the link for `<80>` in
 `BT /F 9 Tf <80> Tj ET` selects decoded bytes [11, 15) for **€**.

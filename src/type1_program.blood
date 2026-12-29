@@ -140,7 +140,7 @@ priv fn type1_header(lines: [str], base: str, encoding: u64, after: u64) -> bool
     named && typed && !info
 }
 
-priv fn type1_slots(clear: [u8], base: [u8]) -> Option<Changes> {
+priv fn type1_slots(clear: [u8], base: [u8], symbolic: bool) -> Option<Changes> {
     if clear.len() > 16384 || clear.is_empty() || clear[clear.len() - 1] != '\n' { return .None }
     // A UTF-8 credit may occur on a comment line. Reject CR even there:
     // it could end the comment before the next LF.
@@ -162,6 +162,7 @@ priv fn type1_slots(clear: [u8], base: [u8]) -> Option<Changes> {
     let end = i + 2
     while end < n - 2 && lines[end] != "readonly def" { end = end + 1 }
     if end == i + 2 || end >= n - 2 || !type1_header(lines[0..n - 2], font, i, end + 1) { return .None }
+    let dingbats = symbolic && dingbat_face(lines, font)
     let changes = Changes { base: .Unresolved }
     for j in i + 2..end {
         let words = lines[j].split(" ")
@@ -171,6 +172,9 @@ priv fn type1_slots(clear: [u8], base: [u8]) -> Option<Changes> {
         let glyph = words[2][1..words[2].len()]
         if !ps_name(glyph) { return .None }
         assign_glyph(mut changes, code, glyph)
+        if dingbats && changes.values[code].is_none() {
+            changes.values[code] = dingbat_scalar(code, glyph)
+        }
     }
     .Some(move changes)
 }

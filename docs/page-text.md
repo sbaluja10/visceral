@@ -218,7 +218,8 @@ Compare the complete decoded names, including the subset tag. A mismatched
 tag, missing name, null, empty name, stream or wrong object type fails
 explicit encoding selection with `Metadata`. Stale references and cycles
 retain the loader error. Failed optional program lookup leaves a missing map.
-A selected ToUnicode map bypasses these lookups.
+A selected ToUnicode map bypasses these lookups unless the optional
+[gap policy](#tounicode-gaps) checks an explicit secondary encoding.
 
 In the [original synthetic example](../fixtures/synthetic/font_names.blood)
 both entries point to object 6, `/Helvet#69ca`. With explicit WinAnsi and
@@ -299,6 +300,21 @@ the map missing. The [same glyph lookup](#type-1-differences) applies after
 program validation. An unsupported glyph name yields `Unmapped`. A slot with
 no explicit assignment stays `MissingMap`. Original codes and decoded
 string spans are preserved. The inspector labels mapped records **Type 1 program**.
+
+### Dingbats
+
+A symbolic Type 1 program can use the numeric glyph names in ISO 32000-1
+Annex D.6. The [lookup](../src/dingbats.blood) requires flags 4, a six-capital
+subset prefix followed by `+Dingbats`, the AdobeFont 1.0 header for Dingbats
+001.005 and one FontInfo dictionary with the exact family, full name
+(including its trailing space) and Regular weight. A numeric name must
+match its declared byte. Neither a name in another face nor a byte alone
+identifies a character. The 187 non-space assignments agree with FontTools
+in ZapfDingbats mode. The ordinary glyph list supplies space.
+
+In `BT /F 9 Tf <212B49D5> Tj ET` the hex string at [11, 21) yields
+U+2701, U+261E, U+2729 and U+2192 for a1, a12, a36 and a161. EOF is 27.
+An explicit PDF encoding still takes precedence.
 
 ## Type1C
 

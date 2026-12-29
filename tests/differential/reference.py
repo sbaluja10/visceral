@@ -46,6 +46,7 @@ def bmp_identity():
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
+    "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
     "standard-latin-type1": ("9.6.2.2", b"BT /F 9 Tf <2760AE80> Tj ET"),
     "tounicode-bmp": ("9.10.3", bmp_identity()),
     "tounicode-inline": ("9.10.3", (
@@ -392,6 +393,21 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(read_object(source, reader).get_data(), b"A endobj B")
         self.assertEqual(source.tell(), 49)
         self.assertEqual(source.read(), b"\nendobj%")
+
+    def test_dingbat_program_slots(self):
+        from fontTools.agl import toUnicode
+
+        ops = instructions(REQUIRED_CASES["dingbat-slots"][1])
+        self.assertEqual(ops[2][1][0]["bytes"], "212b49d5")
+        names = ["a1", "a12", "a36", "a161"]
+        self.assertEqual("".join(toUnicode(n, isZapfDingbats=True) for n in names), "✁☞✩→")
+        self.assertEqual("".join(toUnicode(n) for n in names), "")
+        source = (ROOT / "src/dingbats.blood").read_text()
+        rows = re.findall(r'(\d+) if glyph == "(a\d+)" => .Some\(0x([0-9a-f]+)\)', source)
+        self.assertEqual([int(c) for c, _, _ in rows], [*range(33, 127), *range(161, 240), *range(241, 255)])
+        self.assertEqual(len({n for _, n, _ in rows}), 187)
+        for code, name, scalar in rows:
+            self.assertEqual(chr(int(scalar, 16)), toUnicode(name, isZapfDingbats=True), code)
 
     def test_standard_latin_type1(self):
         from fontTools.agl import toUnicode

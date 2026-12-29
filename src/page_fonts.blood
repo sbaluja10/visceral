@@ -348,7 +348,7 @@ priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolv
     let .Some(j) = entry(tree, root, "FontFile") else { return .None }
     let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
     let .Some(clear) = visceral.fonts.type1_clear(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
-    type1_slots(clear, base)
+    type1_slots(clear, base, flags == 4)
 }
 
 // Cache both answers. Repeated saves, form calls and unresolved names
