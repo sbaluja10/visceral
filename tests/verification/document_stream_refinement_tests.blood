@@ -74,3 +74,38 @@ priv fn observe_stream(r: StreamRequest, drop_self: bool, ignore_compact: bool) 
     }
     .Some(.Original)
 }
+
+priv fn observe_links(q: Links) -> Option<DocOutcome> {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n")
+    let initial = file.len()
+    file.push_str("2 0 obj\n<</Type/XRef/Size 5/Root 1 0 R/W[1 2 1]/Length 20>>\nstream\n")
+    file.push_bytes([0u8, 0, q.head, 255, 1, 0, 9, 0, 1, 0, initial.to_u8(), 0])
+    file.push_bytes([0u8, 0, q.three, 0, 0, 0, q.four, 0])
+    file.push_str("\nendstream\nendobj\nstartxref\n$initial\n%%EOF\n")
+    let offset = file.len()
+    let pairs = if q.update.is_some() { "3 1 5 1" } else { "5 1" }
+    let length = if q.update.is_some() { 8u64 } else { 4 }
+    file.push_str("5 0 obj\n<</Type/XRef/Size 6/Root 1 0 R/W[1 2 1]/Index[$pairs]/Prev $initial/Length $length>>")
+    let end = file.len()
+    file.push_str("\nstream\n")
+    if q.update is .Some(next) { file.push_bytes([0u8, 0, next, 0]) }
+    file.push_byte(1)
+    file.push_u16_be(offset.to_u16())
+    file.push_str("\x00\nendstream\nendobj\nstartxref\n$offset\n%%EOF\n")
+    let result = try visceral.document.load(file, visceral.objects.Bare {}, .{ allow_compact_object_zero: true })
+    if result is .Err(.Malformed) { return .Some(.BadHead) }
+    let .Ok(doc) = result else { return .None }
+    if doc.size != 6 || doc.index.len() != 6 || doc.revisions != 2 || doc.header_minor != 7 ||
+       doc.trailer_end != end || doc.root != .{ object: 1, generation: 0 } { return .None }
+    for (object, address) in [(1u64, 9u64), (2, initial), (5, offset)] {
+        if doc.index.lookup(object) != .Some(.{ id: .{ object, generation: 0 }, location: .InUse { offset: address } }) {
+            return .None
+        }
+    }
+    for object in [0u64, 3, 4] {
+        let generation = if object == 0 { 255u64 } else { 0 }
+        if doc.index.lookup(object) != .Some(.{ id: .{ object, generation }, location: .Free }) { return .None }
+    }
+    .Some(.Original)
+}

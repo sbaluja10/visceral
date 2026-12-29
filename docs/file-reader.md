@@ -95,11 +95,21 @@ let reader = visceral.reader.open(move file, .{
 })?
 ```
 
-The exception requires a free object 0 with next 0 and generation 255.
+The exception requires a free object 0 with generation 255. Its link may
+be zero or start a [validated free list](document.md#cross-reference-streams).
 The only accepted compact layouts are `/W [1 2 1]`, `/W [1 3 1]` and `/W [1 4 1]`.
 The index keeps generation 255 and marks the object free. Classic tables,
 other entries, revision checks and budgets use the same rules in both modes.
 Omit the option on the next open to return to strict handling.
+
+The linked variant in the [reader test](../tests/specification/compact_reader_tests.blood)
+and [reference](../tests/differential/reference.py) changes the compact greeting
+to `/Size 10` and `/Length 60`. It replaces row 0 with `00 00000009 ff` and
+appends rows 8 and 9, `00 00000000 01 00 00000008 00`. The dictionary ends
+at 497 and the ten rows occupy [505,565). pypdf 6.21.4 returns the same
+stream bytes and extracts `Hello, Blood!` from page 3 0 R. Blood checks
+the 0 → 9 → 8 → 0 links, retains the three generations, and reports the
+same text from content bytes [144,188). Strict Blood returns `Document(Malformed)`.
 
 [hello-compact.pdf](../fixtures/synthetic/hello-compact.pdf) reuses the first
 437 bytes of the [packed greeting](../fixtures/synthetic/hello-packed.pdf).

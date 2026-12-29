@@ -1,0 +1,29 @@
+namespace visceral.benchmarks
+
+// Full document with a descending list 0 -> 127 -> ... -> 6 -> 0.
+// Keep the original five live offsets, including the xref stream itself.
+pub fn bench_linked_compact_reader(mut b: std.perf.Bencher) -> u64 {
+    let original = visceral.reader_cases.compact([0, 0, 0, 0, 127, 255])
+    let file = original[..247].to_vec()
+    file.push_bytes(b"5 0 obj\n<</Type/XRef/Size 128/Root 1 0 R/W[1 4 1]/Length 768>>\nstream\n")
+    file.push_bytes(original[314..350])
+    for object in 6u64..128 {
+        let next = if object == 6 { 0u8 } else { (object - 1).to_u8() }
+        file.push_bytes([0u8, 0, 0, 0, next, 0])
+    }
+    file.push_bytes(original[350..])
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let opened = try visceral.reader.open(file.clone(), .{ document: .{ allow_compact_object_zero: true } })
+        let .Ok(reader) = opened else { assert false; return 0 }
+        let doc = reader.document()
+        assert doc.index.len() == 128 && reader.pages()[0].id.number == 3
+        assert doc.index.lookup(0) == .Some(.{ id: .{ object: 0, generation: 255 }, location: .Free })
+        assert doc.index.lookup(6) == .Some(.{ id: .{ object: 6, generation: 0 }, location: .Free })
+        let .Ok(page) = try reader.contents(0u64.black_box(), .{}) else { assert false; return 0 }
+        assert std.bytes.eq(page.bytes, b"q Q")
+        total = total.wrapping_add(doc.index.len() + page.bytes.len())
+    }
+    total
+}

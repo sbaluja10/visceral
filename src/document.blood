@@ -15,7 +15,7 @@ pub struct Limits {
     pub header_bytes: u64 = 1024,
     pub encoded: u64 = 33554432,
     pub decoded: u64 = 33554432,
-    /// Accept a free head with /W [1 n 1] (n = 2, 3 or 4), next 0 and generation 255.
+    /// Accept a free head with /W [1 n 1] (n = 2, 3 or 4) and generation 255.
     pub allow_compact_object_zero: bool = false,
 }
 
@@ -251,6 +251,7 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
         roots: std.Map.new<u64, u64>(), changed: std.Map.new<u64, visceral.resolver.Entry>(),
         packed: Set.new<u64>(),
     }
+    let updates = Vec.new<Vec<LinkChange>>()
     while section.prev is .Some(prev) {
         if doc.revisions == limits.revisions { fail .Limit }
         let prefix = input[..section.offset]
@@ -263,6 +264,9 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
         if older.stream_end.is_some() != section.stream_end.is_some() { fail .UnsupportedHybrid }
         let start = historical_end(prefix, older)?
         merge_rows(input, section, start, older.size, limits.header_bytes, mut history, mut doc.index)?
+        if limits.allow_compact_object_zero && section.stream_end.is_some() {
+            remember_links(section, older.size, mut updates)
+        }
         section = move older
         doc.revisions = doc.revisions + 1
     }
@@ -272,5 +276,9 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
        section.rows[rows - 1].source - section.rows[0].source != 20 * (rows - 1)) { fail .Size }
     merge_rows(input, section, after_line(input, 8)?, 0, limits.header_bytes, mut history, mut doc.index)?
     if history.roots.len() != 0 { fail .Root }
+    // Coverage and generation checks imply a stable, present head.
+    if !updates.is_empty() && section.rows[0].generation == 255 {
+        check_link_history(section, mut updates)?
+    }
     doc
 }

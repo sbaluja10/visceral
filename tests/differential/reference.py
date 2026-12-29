@@ -708,6 +708,20 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(xref.get_data()[:6], bytes.fromhex("0000000000ff"))
         self.assertEqual(reader.pages[0].extract_text(), "Hello, Blood!")
 
+    def test_linked_compact_head(self):
+        original = (PDFS / "hello-compact.pdf").read_bytes()
+        rows = (bytes.fromhex("0000000009ff") + original[510:552]
+                + bytes.fromhex("000000000001 000000000800"))
+        pdf = (original[:437] + b"7 0 obj\n<</Type/XRef/Size 10/Root 1 0 R/W[1 4 1]/Length 60>>\nstream\n"
+               + rows + original[552:])
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 437)
+        self.assertEqual(reader.get_object(7).get_data(), pdf[505:565])
+        entries = list(struct.iter_unpack(">BIB", reader.get_object(7).get_data()))
+        self.assertEqual([entries[i] for i in (0, 9, 8)], [(0, 9, 255), (0, 8, 0), (0, 0, 1)])
+        self.assertEqual(reader.pages[0].indirect_reference.idnum, 3)
+        self.assertEqual(reader.pages[0].extract_text(), "Hello, Blood!")
+
     def test_complete_xref_stream(self):
         pdf = (PDFS / "hello-xref.pdf").read_bytes()
         header = (b"6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 2] "

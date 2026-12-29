@@ -358,6 +358,11 @@ counts the file once and includes the input copy. The native document harness
 retains its strict contract. The pypdf reference also reads the 590-byte
 [compact greeting](../fixtures/synthetic/hello-compact.pdf).
 
+[`bench_linked_compact_reader`](features/linked_compact.blood) opens a
+1,123-byte version of the same file with 122 reusable rows in descending
+order. The timed work includes copying the input, checking the chain,
+opening page 3 and decoding `q Q`. Throughput counts the whole file once.
+
 [`bench_compact_offsets_2` and `bench_compact_offsets_3`](features/compact_offsets.blood)
 repeat that open, page traversal and decode with two- and three-byte offsets.
 Setup rewrites only the final cross-reference stream before timing. Throughput

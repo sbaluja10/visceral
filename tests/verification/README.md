@@ -75,14 +75,14 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 1,642 | 3,282 | [Classic updates and stream sections](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 1,714 | 3,426 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **67,365** | **178,359** | |
+| **Model totals** | | **67,437** | **178,503** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -597,15 +597,24 @@ free), catalog before or after the stream, live or stale root and four budgets (
 byte short). Cross these choices with strict and opt-in handling and four free heads.
 The standard head has generation 65,535 with widths [1 1 2]. With [1 4 1],
 use (next, generation) pairs (0, 255), (1, 255) and (0, 254). Only the first
-pair qualifies for the local exception and only on explicit request.
+pair qualifies in these files since object 1 is the live catalog.
 Checks run in order of version, budgets, free head, identity and root.
 Each complete request has the same terminal and fairness rules as the classic domain.
 
+A further 72 requests exercise compact links with widths [1 2 1]. Object 0
+points to 3 or 4. Each of the two free rows points to 0, 3 or 4. A second
+revision omits the head and either inherits row 3 or sets its link to one
+of those three values. Only the two permutations ending at zero qualify
+in both revisions. The invariant checks that the first target names the other
+free entry, the second returns to zero and the update preserves that order.
+Retired entries, reuse and longer chains are outside this finite domain.
+
 The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
-adapters serialize 105 updates and 1,536 three-row unfiltered files. Each calls the Blood
+adapters serialize 105 classic updates, 1,536 three-row unfiltered files and
+72 two-revision histories. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-1,641 edges, zero stutter and no concrete idle call. The check assumes calls return.
+1,713 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.
@@ -734,7 +743,7 @@ and exact bytes. Cross both APIs, types 0–3, links 0 and 1, and generations
 0, 254 and 255 for widths `[1 n 1]` with n from 1 to 5, `[2 4 1]` and `[1 4 2]`.
 Include 65535 for the last layout. Require a free head with generation 65535
 except for [opt-in heads](../../docs/xref-streams.md#compact-object-zero)
-with n from 2 to 4, link 0 and generation 255.
+with n from 2 to 4, link 0 and generation 255. Link 1 has no target in these single-row sections.
 Acceptance and rejection both lead straight to idle. Neither family needs fairness.
 
 The [adapter](xref_stream_refinement_tests.blood) parses each dictionary
@@ -1102,13 +1111,15 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter accepts an inherited recycled owner | standard head, free 7, earlier owner, two sparse gaps | `check-origin` / `conform.output` |
 | Treat a compressed row as an offset | exact adjacent rows, type 2, stream 6, omitted last field | `xref-location` |
 | Adapter drops the object stream index | exact adjacent rows, type 2, stream 6, index 7 | `decode-xref` / `conform.output` |
-| Allow a linked compact head | opt-in, widths 1/4/1, object 0, free, next 1, generation 255 | `xref-head` |
+| Allow a compact link to an absent row | opt-in, widths 1/4/1, object 0, free, next 1, generation 255 | `xref-head` |
 | Adapter rewrites 255 to 65535 | opt-in, widths 1/4/1, object 0, free, next 0, generation 255 | `decode-xref` / `conform.output` |
 | Reuse a stale generation | request 2 0, live generation 1, valid header, numeric body, complete ending, full window | `undefined-is-null` |
 | Shorten the object span | request 2 0, live generation 0, same valid framing | `resolve` / `conform.output` |
 | Number model accepts a numeric prefix before `x` | `Read("0000x")` | `complete-number` |
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
+| Model checks only the final list | 0 → 3 → 0, 4 → 0, repair 3 → 4 in the update | `free-history` |
+| Adapter rejects a valid inherited list | 0 → 3 → 4 → 0, update omits both rows | `load-document` / `conform.output` |
 | Document model revives deleted object 2 | Delete, root 1 0, size 3, backward link, exact budget | `deletion-wins` |
 | Document model accepts the compact head by default | Strict, PDF 1.5, next 0, generation 255, exact budgets, valid catalog before stream | `stream-free-head` |
 | Adapter ignores the compact opt-in | Opt-in, same file and budgets | `load-document` / `conform.output` |

@@ -23,10 +23,11 @@ pub enum DocOutcome { Original, Replacement, Freed, BadGeneration, BadRoot, Hole
 pub enum DocState { Ready, Done(DocAction, DocOutcome) }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum DocAction { Load(DocUpdate), Stream(StreamRequest), Idle }
+pub enum DocAction { Load(DocUpdate), Stream(StreamRequest), Links(Links), Idle }
 
 priv fn document_updates(mut out: Vec<DocAction>) {
     stream_requests(mut out)
+    link_requests(mut out)
     for change in [DocChange.Keep, DocChange.Replace, DocChange.Delete] {
         for catalog in 1u64..3 {
             for generation in 0u64..2 {
@@ -49,7 +50,8 @@ priv fn document_updates(mut out: Vec<DocAction>) {
 }
 
 @derive(Copy)
-pub struct Documents { pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false }
+pub struct Documents { pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false,
+                       pub latest_only: bool = false }
 
 priv fn merge_update(u: DocUpdate, resurrect: bool) -> DocOutcome {
     if u.cycle { return .Cycle }
@@ -79,12 +81,27 @@ impl verify.Model<DocState, DocAction> for Documents {
     }
     fn step(m: Self, s: DocState, a: DocAction) -> Option<DocState> {
         match a {
+            .Links(q) => {
+                let first = chain(q.head, q.three, q.four)
+                let last = chain(q.head, q.update ?? q.three, q.four)
+                let valid = (first || m.latest_only) && last
+                .Some(.Done(a, if valid { .Original } else { .BadHead }))
+            },
             .Stream(r) => .Some(.Done(a, index_stream(r, m))),
             .Load(u) => .Some(.Done(a, merge_update(u, m.resurrect))),
             .Idle => .Some(s),
         }
     }
     fn check(_m: Self, s: DocState, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Links(q), result) {
+            // With exactly two reusable entries each must appear once.
+            let second = if q.head == 3 { 4u8 } else { 3u8 }
+            let a = if q.head == 3 { q.three } else { q.four }
+            let b = if second == 3 { q.three } else { q.four }
+            let valid = a == second && b == 0 && (q.update ?? q.three) == q.three
+            obligation(result == (if valid { DocOutcome.Original } else { .BadHead }), "free-history", mut broken)
+            return
+        }
         if s is .Done(.Stream(r), outcome) {
             stream_obligations(r, outcome, mut broken)
             return
@@ -131,6 +148,8 @@ impl verify.Temporal<DocState, DocAction, Goal, Law> for Documents {
 test "model document" {
     provide { std.sys.Host } {
         verify_model<Documents, DocState, DocAction>("document", Documents {})
+        assert_mutant<Documents, DocState, DocAction>("latest-links", Documents { latest_only: true },
+            "free-history", [.Links(.{ head: 3, three: 0, four: 0, update: .Some(4) })])
         assert_mutant<Documents, DocState, DocAction>("implicit-compact", Documents { auto_compact: true },
             "stream-free-head", [.Stream(.{ head: .Compact })])
         assert_mutant<Documents, DocState, DocAction>("trust-self", Documents { trust_self: true },
