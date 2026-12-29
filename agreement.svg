@@ -1,6 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="182" height="20" role="img" aria-label="PDF text agreement 3.60% at 47bb89c">
-<title>PDF text agreement 3.60% at 47bb89c</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="554" height="20" viewBox="0 0 554 20" role="img" aria-label="Whole PDF match 3.60%, PyMuPDF chars 99.75%, PDFium chars 99.01% at 95de896">
+<title>Whole PDF match 3.60%, PyMuPDF chars 99.75%, PDFium chars 99.01% at 95de896</title>
+<g transform="translate(0 0)">
 <rect width="182" height="20" rx="3" fill="#535960"/>
 <path fill="#086b73" d="M121 0h58q3 0 3 3v14q0 3-3 3h-58z"/>
 <g fill="white" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle">
-<text x="60" y="14">PDF text agreement</text><text x="151" y="14">3.60%</text></g></svg>
+<text x="60" y="14">Whole PDF match</text><text x="151" y="14">3.60%</text></g></g><g transform="translate(186 0)">
+<rect width="182" height="20" rx="3" fill="#535960"/>
+<path fill="#086b73" d="M121 0h58q3 0 3 3v14q0 3-3 3h-58z"/>
+<g fill="white" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle">
+<text x="60" y="14">PyMuPDF chars</text><text x="151" y="14">99.75%</text></g></g><g transform="translate(372 0)">
+<rect width="182" height="20" rx="3" fill="#535960"/>
+<path fill="#086b73" d="M121 0h58q3 0 3 3v14q0 3-3 3h-58z"/>
+<g fill="white" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle">
+<text x="60" y="14">PDFium chars</text><text x="151" y="14">99.01%</text></g></g></svg>

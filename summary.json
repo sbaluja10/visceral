@@ -1,5 +1,5 @@
 {
-  "revision": "47bb89cda577357bf5890a04fa051fbbfd9d0727",
+  "revision": "95de89613242359b3a073d50ae92cb34fa22fe11",
   "documents": {
     "total": 11597,
     "nonempty": 9241,
@@ -7,6 +7,7 @@
     "failed": 1721,
     "unopened": 258,
     "completed_pages": 105518,
+    "readers_agree": 790,
     "mupdf_compact": 7499,
     "mupdf_lines": 1589,
     "pdfium_compact": 3177,
@@ -24,8 +25,8 @@
     "mupdf_compact": 94393,
     "pdfium_compact": 44686,
     "both_compact": 44084,
-    "pdfium_lines": 1190,
     "mupdf_lines": 3261,
+    "pdfium_lines": 1190,
     "both_lines": 1179,
     "pdfium_raw": 207
   },
@@ -109,6 +110,61 @@
       "one_failed_page": 251
     }
   },
+  "characters": {
+    "mupdf": {
+      "pages": 105518,
+      "unavailable": 0,
+      "raw_reference": 189299575,
+      "raw_output": 161576258,
+      "raw_edits": 28502380,
+      "lines_reference": 182437339,
+      "lines_output": 161575359,
+      "lines_edits": 21658209,
+      "compact_reference": 159808281,
+      "compact_output": 160071628,
+      "compact_edits": 404154
+    },
+    "pdfium": {
+      "pages": 105507,
+      "unavailable": 11,
+      "raw_reference": 193866483,
+      "raw_output": 161573480,
+      "raw_edits": 34380045,
+      "lines_reference": 184644087,
+      "lines_output": 161572581,
+      "lines_edits": 25276287,
+      "compact_reference": 159922402,
+      "compact_output": 160068914,
+      "compact_edits": 1575705
+    }
+  },
+  "rapidfuzz": "4.0.1",
+  "known_text": {
+    "invoices": {
+      "cases": 1000,
+      "exact": 1000,
+      "missing": 0,
+      "reference": 7206447,
+      "output": 7206447,
+      "edits": 0
+    },
+    "layouts": {
+      "cases": 36,
+      "exact": 36,
+      "missing": 0,
+      "reference": 1392,
+      "output": 1392,
+      "edits": 0
+    },
+    "abstracts": {
+      "cases": 10,
+      "exact": 9,
+      "missing": 1,
+      "reference": 3481,
+      "output": 3058,
+      "edits": 423
+    }
+  },
   "membership": "c04597ca8b8fd077251a748e57cdf5fabf36ce4e70571cf97c57ca293d0b4130",
   "references": {
     "PyMuPDF": "1.26.7",
@@ -135,5 +191,5 @@
   "allow_ts1": true,
   "allow_pstricks_bullet": true,
   "allow_missing_descriptor_type": true,
-  "run": 52550194292
+  "run": 52555039143
 }
