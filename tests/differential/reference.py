@@ -124,6 +124,8 @@ REQUIRED_CASES = {
     "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
+    "type1c-cmex": ("9.10.2", b"BT /F 9 Tf <0c320e> Tj ET"),
+    "type1c-dingbats": ("9.10.2", b"BT /F 9 Tf <2b332c> Tj ET"),
     "type1c-bookmaster": ("9.10.2", b"BT /F 9 Tf <02> Tj ET"),
     "type1c-winansi": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
     "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
@@ -465,6 +467,42 @@ class ReferenceTests(unittest.TestCase):
         expected = [i for i, name in enumerate(StandardEncoding) if name != ".notdef"]
         self.assertEqual(codes, expected)
         self.assertEqual([StandardEncoding[i] for i in codes], cffStandardStrings[1:150])
+
+    def test_type1c_faces(self):
+        from fontTools.agl import toUnicode
+        from fontTools.cffLib import CFFFontSet
+        from pypdf._codecs import adobe_glyphs
+
+        def read(case, data):
+            fonts = CFFFontSet()
+            fonts.decompile(BytesIO(bytes.fromhex(data)), None)
+            codes = bytes.fromhex(instructions(REQUIRED_CASES[case][1])[2][1][0]["bytes"])
+            return fonts.fontNames, fonts[0], [fonts[0].Encoding[c] for c in codes]
+
+        names, face, glyphs = read("type1c-cmex",
+            "01000401 000101010e 4142434445462b434d45583130 "
+            "000101011e f81b00 f81c02 f81d03 f81704 1c00810f 1c007910 1c008611 8b1c009012 "
+            "00050101080e1d2a37 3030332e303032 434d45583130 436f6d7075746572204d6f6465726e "
+            "76657874656e6473696e676c65 627261636b65746c6566747470 0000 80020c32010e018a "
+            "00018a018b 000301010203040e0e0e")
+        self.assertEqual(names, ["ABCDEF+CMEX10"])
+        self.assertEqual((face.version, face.FullName, face.FamilyName, face.Weight),
+                         ("003.002", "CMEX10", "Computer Modern", "Medium"))
+        self.assertEqual(glyphs, ["vextendsingle", "bracketlefttp", "vextendsingle"])
+        self.assertEqual(adobe_glyphs["/vextendsingle"], "⏐")
+        # Apple Symbol maps the legacy Adobe private glyph to U+23A1.
+        self.assertEqual(toUnicode(glyphs[1]), "\uf8ee")
+
+        names, face, glyphs = read("type1c-dingbats",
+            "01000401 0001010110 4142434445462b44696e6762617473 "
+            "000101011e f81b00 f81c02 f81d03 f81804 1c006b0f 1c006310 1c007011 8b1c007a12 "
+            "000501010811191c1f 3030312e303035 44696e676261747320 44696e6762617473 613132 613139 "
+            "0000 80022b33012c018a 00018a018b 000301010203040e0e0e")
+        self.assertEqual(names, ["ABCDEF+Dingbats"])
+        self.assertEqual((face.version, face.FullName, face.FamilyName, face.Weight),
+                         ("001.005", "Dingbats ", "Dingbats", "Regular"))
+        self.assertEqual(glyphs, ["a12", "a19", "a12"])
+        self.assertEqual("".join(toUnicode(g, isZapfDingbats=True) for g in glyphs[:2]), "☞✓")
 
     def test_type1c_bookmaster(self):
         from fontTools.cffLib import CFFFontSet

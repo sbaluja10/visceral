@@ -35,7 +35,7 @@ pub enum DotCase { ZeroWidth, Legacy, OtherName, NoProc, Conflict, Unicode, MapG
 pub enum StateResource { Opacity, Font, Missing, WrongType }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Compact { Range, Overrides, Win, Duplicate, StrictWin, ExplicitWin, BookMaster, Foreign }
+pub enum Compact { Range, Overrides, Win, Duplicate, StrictWin, ExplicitWin, BookMaster, Foreign, Cmex, BadCmex, Symbols, BadSymbols }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
@@ -85,6 +85,7 @@ pub struct PageTextModel {
     pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
     pub pack_rows: bool = false,
     pub skip_named: bool = false,
+    pub trust_face: bool = false,
     pub global_pointer: bool = false,
     pub trust_win: bool = false,
     pub use_gid: bool = false,
@@ -178,6 +179,14 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
+    for kind in [Compact.Cmex, .BadCmex, .Symbols, .BadSymbols] {
+        let codes: [u8; 3] = if kind == .Cmex || kind == .BadCmex { [12, 50, 14] } else { [43, 51, 44] }
+        for code in codes {
+            for tagged in [false, true] {
+                for cap in 0u64..2 { out.push(.Cff(kind, code, tagged, cap)) }
+            }
+        }
+    }
     for kind in [Compact.Range, .Overrides, .Win, .Duplicate, .StrictWin, .ExplicitWin, .BookMaster, .Foreign] {
         for code in [65u8, 66, 67, 68] {
             for tagged in [false, true] {
@@ -250,6 +259,14 @@ priv fn state_answer(resource: StateResource, selected: bool, saved: bool) -> Pa
 // A repeated code invalidates the encoding. PDF Differences replace
 // epsilon with an unknown name. Symbolic WinAnsi agrees only at C.
 priv fn compact_answer(kind: Compact, code: u8, cap: u64, use_gid: bool) -> PageAnswer {
+    // CMEX10 metrics and Annex D.6. Reassigning the first glyph
+    // through a supplement or changing the version removes its evidence.
+    if kind == .BadCmex || kind == .BadSymbols { return .Gap }
+    if kind == .Cmex || kind == .Symbols {
+        if code == 14 || code == 44 { return .Gap }
+        if cap == 0 { return .Limit }
+        return .Single(match code { 12 => 9168, 50 => 9121, 43 => 9758, _ => 10003 })
+    }
     // A names the IBM pointer, B a suffixed variant, C a different
     // GCGID and D no override. Both programs have an empty Encoding.
     if kind == .BookMaster || kind == .Foreign {
@@ -434,6 +451,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, program_pair(enabled, spare, code, m.eager_program)))
         }
         if a is .Cff(kind, code, _, cap) {
+            if m.trust_face && kind == .BadSymbols {
+                return .Some(.Done(a, compact_answer(.Symbols, code, cap, false)))
+            }
             if m.global_pointer && kind == .Foreign && code == 65 && cap == 1 {
                 return .Some(.Done(a, .Single(9658)))
             }
@@ -584,6 +604,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         }
         if s is .Done(.Cff(kind, code, _, cap), result) {
             let expected: PageAnswer = match (kind, code) {
+                (.BadCmex, _) | (.BadSymbols, _) | (.Cmex, 14) | (.Symbols, 44) => .Gap,
+                (.Cmex, _) | (.Symbols, _) if cap == 0 => .Limit,
+                (.Cmex, 12) => .Single(0x23d0), (.Cmex, 50) => .Single(0x23a1),
+                (.Symbols, 43) => .Single(0x261e), (.Symbols, 51) => .Single(0x2713),
                 (.BookMaster, 65) if cap == 1 => .Single(0x25ba),
                 (.BookMaster, 65) => .Limit,
                 (.BookMaster, 68) | (.Foreign, 68) => .Missing,
@@ -1155,6 +1179,20 @@ test "model page text reserves the only program for a real miss" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("eager-program")
             assert steps == [ReadText.ProgramGap(false, false, true, true, 65)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects trusting a compact face without its version" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { trust_face: true })
+        let bad = spec.try_explore(name: "trust-cff-face", deadlock: true, max_states: .Some(50000))
+        witness("trust-cff-face", bad.verdict)
+        verify.breaks("trust-cff-face", bad.verdict, op: .Some("resolve-charset"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("trust-cff-face")
+            assert steps == [ReadText.Cff(.BadSymbols, 43, false, 0)]
         } else { assert false }
     }
 }

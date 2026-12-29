@@ -333,6 +333,15 @@ priv fn read_compact(kind: Compact, code: u8, tagged: bool, cap: u64) -> Option<
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
     bytes.push(code)
     bytes.push_bytes(b")Tj ET")
+    if kind is .Cmex | .BadCmex | .Symbols | .BadSymbols {
+        let cmex = kind == .Cmex || kind == .BadCmex
+        let program = if cmex { visceral.cff_cases.cmex() } else { visceral.cff_cases.dingbats() }
+        let base = if cmex { "ABCDEF+CMEX10" } else { "ABCDEF+Dingbats" }
+        if kind == .BadCmex { program[65] = '9' }
+        if kind == .BadSymbols { program[67] = '9' }
+        let file = visceral.cff_cases.file(program, "", bytes, base, 6)
+        return read_single_code(move file, bytes, code, tagged, cap, .None, false, false, .Some(kind))
+    }
     if kind == .BookMaster || kind == .Foreign {
         let program = visceral.cff_cases.bookmaster()
         let base = if kind == .BookMaster { "BookMaster" } else { "LookMaster" }
@@ -410,6 +419,9 @@ priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool
                 if !mask.contains(98) || mask.contains(99) { return .None }
             } else if !mask.contains(65) || !mask.contains(66) || !mask.contains(2) || mask.contains(39) { return .None }
         }
+    }
+    if compact is .Some(.Cmex) | .Some(.BadCmex) | .Some(.Symbols) | .Some(.BadSymbols) {
+        if out.fonts[0].mapping != .Type1Program { return .None }
     }
     if compact == .Some(.ExplicitWin) {
         let .ConfirmedWinAnsi(mask) = out.fonts[0].mapping else { return .None }
@@ -725,6 +737,7 @@ pub struct PageTextReader {
     pub ignore_descriptor_option: bool = false,
     pub ignore_gaps: bool = false,
     pub ignore_program_gap: bool = false,
+    pub drop_cmex: bool = false,
     pub drop_pointer: bool = false,
     pub drop_confirmed: bool = false,
     pub lose_custom: bool = false,
@@ -793,6 +806,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Cff(kind, code, tagged, cap) {
             sut.output = read_compact(kind, code, tagged, cap)
+            if sut.drop_cmex && kind == .Cmex && sut.output == .Some(.Single(0x23d0)) { sut.output = .Some(.Gap) }
             if sut.drop_pointer && sut.output == .Some(.Single(0x25ba)) { sut.output = .Some(.Gap) }
             if sut.drop_confirmed && kind == .ExplicitWin && sut.output is .Some(.Single(_)) {
                 sut.output = .Some(.Missing)
@@ -899,7 +913,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1591
+            assert states == 1 && edges == 1639
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -1144,6 +1158,15 @@ test "refinement page text" {
         if missed is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("ignore-gaps")
             assert steps == [ReadText.Read(.GapWin, 34, 0)] && stutters.len() == 0
+        } else { assert false }
+        let cmex = PageTextReader { drop_cmex: true }
+        let lost_cmex = spec.try_refine_out(graph.space, mut cmex, .{ name: "drop-cmex" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("drop-cmex", lost_cmex)
+        verify.breaks("drop-cmex", lost_cmex, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost_cmex is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-cmex")
+            assert steps == [ReadText.Cff(.Cmex, 12, false, 1)] && stutters.len() == 0
         } else { assert false }
         let pointer = PageTextReader { drop_pointer: true }
         let lost_pointer = spec.try_refine_out(graph.space, mut pointer, .{ name: "drop-pointer" },

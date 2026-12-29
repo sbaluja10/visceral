@@ -266,6 +266,9 @@ codespace** links to the original string.
 
 The **Type 1 program** source includes [Dingbats](../docs/page-text.md#dingbats)
 when the embedded font identity, glyph name and slot all agree.
+With the [Type1C symbol examples](../docs/specification.md#type1c-symbols),
+`<0c320e>` yields ⏐⎡ and `<2b332c>` yields ☞✓. The mapped pair and
+unmapped supplement both link to decoded bytes [11, 19).
 
 **Use StandardEncoding for standard Latin Type 1 fonts** enables the
 [standard font option](../docs/page-text.md#standard-latin-type-1-fonts).

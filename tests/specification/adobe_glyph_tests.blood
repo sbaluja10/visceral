@@ -136,6 +136,11 @@ test "Type 1 component names are exact and leave the generic AGL lookup strict" 
     let i = 0u64
     for scalar in "⎛⎞⎡⎤⎣⎦⎢⎥⎧⎫⎩⎭⎨⎬⎪⎝⎠⎜⎟".chars() {
         let name = names[i]
+        let code = if i < 15 { 48 + i } else { 49 + i }
+        assert cff_symbol(.Cmex, code, name) == .Some(scalar)
+        assert cff_symbol(.Cmex, code + 1, name).is_none()
+        assert cff_symbol(.Cmex, code, "$name.alt").is_none()
+        assert cff_symbol(.Dingbats, code, name).is_none()
         std.test.assert_eq(name, glyph_scalar(name, .{ type1: true }), .Some(scalar))
         assert glyph_scalar(name, .{ exact: true }).is_none()
         assert glyph_scalar(name).is_none() && glyph_scalar("$name.alt", .{ type1: true }).is_none()

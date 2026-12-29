@@ -61,11 +61,11 @@ priv fn cff_operand(data: [u8], mut at: u64, b: u64) -> Option<u64> fails { CffE
     .Some((b - 247) * 256 + tail + 108)
 }
 
-@derive(Copy)
 priv struct CffTop {
     charset: u64 = 0, encoding: u64 = 0, outlines: u64 = 0,
     private_start: u64 = 0, private_size: u64 = 0,
     base_name: Option<u64> = .None,
+    version: u64 = 0, full: u64 = 0, family: u64 = 0, weight: u64 = 0,
 }
 
 priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
@@ -103,7 +103,16 @@ priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
             5 => if args.len() != 4 { fail .Invalid },
             263 => if args.len() != 6 { fail .Invalid },
             14 => {},
-            0 | 1 | 2 | 3 | 4 | 13 | 256 | 257 | 258 | 259 | 260 | 261 | 264 =>
+            0 | 2 | 3 | 4 => {
+                if args.len() != 1 { fail .Invalid }
+                // Unusable optional metadata cannot qualify a face.
+                let sid = args[0] ?? 0
+                if op == 0 { top.version = sid }
+                if op == 2 { top.full = sid }
+                if op == 3 { top.family = sid }
+                if op == 4 { top.weight = sid }
+            },
+            1 | 13 | 256 | 257 | 258 | 259 | 260 | 261 | 264 =>
                 if args.len() != 1 { fail .Invalid },
             // Includes ROS, SyntheticBase and embedded PostScript.
             _ => fail .Invalid,
@@ -111,7 +120,7 @@ priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
         args.clear()
     }
     if !args.is_empty() || top.outlines == 0 { fail .Invalid }
-    top
+    move top
 }
 
 priv fn cff_font_name(name: [u8], base: [u8]) -> bool {
@@ -157,20 +166,59 @@ priv fn cff_charset(data: [u8], mut at: u64, glyphs: u64, strings: [u64]) -> Vec
     move sids
 }
 
-priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, sid: u64, exact: bool) fails { CffError } {
+// TN 5176 Table 9. Match the referenced metadata, never an arbitrary
+// String INDEX entry. Missing and out-of-range SIDs leave the generic map.
+@derive(Copy, Eq)
+priv enum CffFace { Other, Cmex, Dingbats }
+
+priv fn cff_label(data: [u8], strings: [u64], sid: u64, expected: str) -> bool {
+    if sid < 391 { return cff_standard_string(sid) == expected }
+    sid - 390 < strings.len() && std.bytes.eq(data[strings[sid - 391]..strings[sid - 390]], expected)
+}
+
+priv fn cff_face(data: [u8], strings: [u64], top: CffTop, name: [u8]) -> CffFace {
+    if name.len() < 8 || name[6] != '+' { return .Other }
+    for i in 0u64..6 { if name[i] < 'A' || name[i] > 'Z' { return .Other } }
+    let face = name[7..name.len()]
+    if face == b"CMEX10" && cff_label(data, strings, top.version, "003.002") &&
+       cff_label(data, strings, top.full, "CMEX10") && cff_label(data, strings, top.family, "Computer Modern") &&
+       cff_label(data, strings, top.weight, "Medium") { return .Cmex }
+    if face == b"Dingbats" && cff_label(data, strings, top.version, "001.005") &&
+       cff_label(data, strings, top.full, "Dingbats ") && cff_label(data, strings, top.family, "Dingbats") &&
+       cff_label(data, strings, top.weight, "Regular") { return .Dingbats }
+    .Other
+}
+
+priv fn cff_symbol(face: CffFace, code: u64, name: [u8]) -> Option<u32> {
+    let .Ok(glyph) = try std.text.from_utf8_slice(name) else { return .None }
+    if face == .Dingbats { return dingbat_scalar(code, glyph) }
+    if face == .Cmex {
+        if code == 12 || code == 175 || code == 63 || code == 116 { return tex_slot(code, name) }
+        return delimiter_piece(glyph, .Some(code))
+    }
+    .None
+}
+
+priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, sid: u64, face: CffFace, exact: bool) fails { CffError } {
     if slots.overrides.contains(code.to_u8()) { fail .Invalid }
     if sid < 391 { assign_glyph(mut slots, code, cff_standard_string(sid), .{ exact }) }
-    else { assign_glyph(mut slots, code, data[strings[sid - 391]..strings[sid - 390]], .{ exact }) }
+    else {
+        let name = data[strings[sid - 391]..strings[sid - 390]]
+        assign_glyph(mut slots, code, name, .{ exact })
+        if face != .Other && slots.values[code].is_none() {
+            slots.values[code] = cff_symbol(face, code, name)
+        }
+    }
 }
 
 // Custom encodings enumerate GIDs from one. Predefined encodings and
 // supplements use SIDs directly, but may only select an existing glyph.
-priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64], exact: bool) -> Changes fails { CffError } {
+priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64], face: CffFace, exact: bool) -> Changes fails { CffError } {
     let slots = Changes { base: .Unresolved }
     if at == 0 {
         for gid in 1u64..sids.len() {
             let sid = sids[gid]
-            if sid <= 149 { cff_assign(data, strings, mut slots, cff_standard_code(sid), sid, exact)? }
+            if sid <= 149 { cff_assign(data, strings, mut slots, cff_standard_code(sid), sid, face, exact)? }
         }
         return move slots
     }
@@ -184,7 +232,7 @@ priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64], exact
         let count = 1 + cff_uint(data, mut at, format % 128)?
         if first + count > 256 || gid + count > sids.len() { fail .Invalid }
         for code in first..first + count {
-            cff_assign(data, strings, mut slots, code, sids[gid], exact)?
+            cff_assign(data, strings, mut slots, code, sids[gid], face, exact)?
             gid = gid + 1
         }
     }
@@ -194,13 +242,13 @@ priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64], exact
             let code = cff_uint(data, mut at)?
             let sid = cff_uint(data, mut at, 2)?
             for encoded in sids[1..gid] { if encoded == sid { break } } else { fail .Invalid }
-            cff_assign(data, strings, mut slots, code, sid, exact)?
+            cff_assign(data, strings, mut slots, code, sid, face, exact)?
         }
     }
     move slots
 }
 
-priv fn cff_slots(data: [u8], base: [u8], gap: bool) -> Program fails { CffError } {
+priv fn cff_slots(data: [u8], base: [u8], symbolic_serif: bool, gap: bool) -> Program fails { CffError } {
     if data.len() < 4 || data[0] != 1 || data[1] != 0 || data[2] < 4 || data[3] < 1 || data[3] > 4 { fail .Invalid }
     let at = data[2].to_u64()
     let names = cff_index(data, mut at, 1)?
@@ -222,7 +270,10 @@ priv fn cff_slots(data: [u8], base: [u8], gap: bool) -> Program fails { CffError
     let charset_end = top.charset
     let encoding_end = top.encoding
     let sids = cff_charset(data, mut charset_end, offsets.len() - 1, strings)?
-    let slots = cff_encoding(data, mut encoding_end, sids, strings, gap)?
+    let face = if !gap && symbolic_serif && std.bytes.eq(data[names[0]..names[1]], base) {
+        cff_face(data, strings, top, base)
+    } else { CffFace.Other }
+    let slots = cff_encoding(data, mut encoding_end, sids, strings, face, gap)?
     let starts = [top.outlines, top.charset, top.encoding, top.private_start]
     let ends = [end, charset_end, encoding_end, top.private_start + top.private_size]
     for i in 0u64..4 {

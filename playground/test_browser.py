@@ -1937,6 +1937,38 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type1c_exact_symbol_sources(self):
+        self.page.click('[data-view="explore"]')
+        for name, codes, value, font in [
+            (b"CMEX10", b"0c320e", "⏐⎡",
+             "01000401 000101010e 4142434445462b434d45583130 "
+             "000101011e f81b00 f81c02 f81d03 f81704 1c00810f 1c007910 1c008611 8b1c009012 "
+             "00050101080e1d2a37 3030332e303032 434d45583130 436f6d7075746572204d6f6465726e "
+             "76657874656e6473696e676c65 627261636b65746c6566747470 0000 80020c32010e018a "
+             "00018a018b 000301010203040e0e0e"),
+            (b"Dingbats", b"2b332c", "☞✓",
+             "01000401 0001010110 4142434445462b44696e6762617473 "
+             "000101011e f81b00 f81c02 f81d03 f81804 1c006b0f 1c006310 1c007011 8b1c007a12 "
+             "000501010811191c1f 3030312e303035 44696e676261747320 44696e6762617473 613132 613139 "
+             "0000 80022b33012c018a 00018a018b 000301010203040e0e0e"),
+        ]:
+            first = b"BT /F 9 Tf <%s> Tj\n" % codes
+            resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+%s/FontDescriptor"
+                         b"<</Type/FontDescriptor/FontName/ABCDEF+%s/Flags 6/FontFile3 6 0 R>>>>>>>>" % (name, name))
+            stream = payload(zlib.compress(bytes.fromhex(font)), b"/Subtype/Type1C/Filter/FlateDecode")
+            self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+            expect(self.get("#pageTextValue")).to_have_text(value)
+            expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+            self.page.click("#pageTextSummary")
+            links = self.get("#pageTextLinks button")
+            expect(links).to_have_text([
+                "Type 1 program · Decoded [11, 19) → scalars [0, 2)",
+                "Unmapped · Decoded [11, 19) → scalars [2, 2)",
+            ])
+            links.first.click()
+            expect(self.get("#position")).to_have_text("Byte 11")
+            expect(self.get("#glyph")).to_have_text("<")
+
     def test_type1c_compressed_range_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (ABC) Tj\n"

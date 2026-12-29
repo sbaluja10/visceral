@@ -327,3 +327,64 @@ test "Type1C BookMaster never fills a ToUnicode gap or extends its codespace" {
     assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [88u32]
     assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .OutsideCodespace
 }
+
+test "Type1C exact face and slot assignments" {
+    for cmex in [true, false] {
+        let program = if cmex { visceral.cff_cases.cmex() } else { visceral.cff_cases.dingbats() }
+        let base = if cmex { "ABCDEF+CMEX10" } else { "ABCDEF+Dingbats" }
+        let source = if cmex { "BT /F 9 Tf <0c320e> Tj ET" } else { "BT /F 9 Tf <2b332c> Tj ET" }
+        let codes: Vec<u8> = if cmex { [12, 50, 14] } else { [43, 51, 44] }
+        let want: Vec<u32> = if cmex { [0x23d0, 0x23a1] } else { [0x261e, 0x2713] }
+        let reader = visceral.reader.open(visceral.cff_cases.file(program, "", source, base, 6), .{})?
+        for tagged in [false, true] {
+            let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                       else { visceral.page_text.extract(reader, 0, .{})? }
+            assert page.decoded.sources[0].end == 25
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert out.codes == codes && out.fonts[0].mapping == .Type1Program
+            std.test.assert_eq(base, out.text.scalars, want)
+            assert out.text.records.len() == 3
+            for i in 0u64..3 {
+                let r = out.text.records[i]
+                assert r.piece.item == .Code(.{ start: i, end: i + 1 }) && r.piece.source == .{ start: 11, end: 19 }
+                assert r.scalars == .{ start: i, end: if i == 2 { 2 } else { i + 1 } }
+                assert r.outcome == (if i == 2 { .Unmapped } else { .Mapped })
+            }
+        }
+    }
+}
+
+test "Type1C face evidence must agree before resolving symbolic slots" {
+    for cmex in [true, false] {
+        let program = if cmex { visceral.cff_cases.cmex() } else { visceral.cff_cases.dingbats() }
+        let base = if cmex { "ABCDEF+CMEX10" } else { "ABCDEF+Dingbats" }
+        let source = if cmex { "BT /F 9 Tf <0c32> Tj ET" } else { "BT /F 9 Tf <2b33> Tj ET" }
+        for flags in [4u64, 32, 70, 134] {
+            let out = extract(visceral.cff_cases.file(program, "", source, base, flags))?
+            assert out.text.scalars.is_empty() && out.fonts[0].mapping == .Type1Program
+        }
+        // Corrupt each metadata SID without corrupting the program.
+        let start = if cmex { 28u64 } else { 30u64 }
+        for i in [start, start + 3, start + 6, start + 9] {
+            let data = program.clone()
+            data[i] = 255
+            let out = extract(visceral.cff_cases.file(data, "", source, base, 6))?
+            assert out.text.scalars.is_empty() && out.fonts[0].mapping == .Type1Program
+        }
+        let other = if cmex { "aBCDEF+CMEX10" } else { "aBCDEF+Dingbats" }
+        let bad_tag = program.clone()
+        bad_tag[9] = 'a'
+        assert extract(visceral.cff_cases.file(bad_tag, "", source, other, 6))?.text.scalars.is_empty()
+        let swapped = program.clone()
+        let first = program.len() - 21
+        swapped[first] = program[first + 1]
+        swapped[first + 1] = program[first]
+        let out = extract(visceral.cff_cases.file(swapped, "", source, base, 6))?
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+        let extra = if cmex { "/Encoding<</Differences[12/unknown]>>" } else { "/Encoding<</Differences[43/unknown]>>" }
+        let masked = extract(visceral.cff_cases.file(program, extra, source, base, 6))?
+        assert masked.text.records[0].outcome == .Unmapped && masked.text.records[1].outcome == .Mapped
+        let short = extract(visceral.cff_cases.file(program, "", source, base, 6), program.len() - 1)?
+        assert short.fonts[0].mapping == .Missing && short.text.scalars.is_empty()
+    }
+}

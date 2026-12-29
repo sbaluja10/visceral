@@ -198,17 +198,18 @@ priv fn tex_slot(code: u64, name: [u8]) -> Option<u32> {
 
 // CMEX10 AFM names joined to TeX-MEX-0 1.002 (docs/page-text.md).
 // Only bare Type 1 names qualify. The AGL private-use rows stay excluded.
-priv fn delimiter_piece(name: str) -> Option<u32> {
-    let scalar: u32 = match name {
-        "parenlefttp" => 0x239b, "parenleftex" => 0x239c, "parenleftbt" => 0x239d,
-        "parenrighttp" => 0x239e, "parenrightex" => 0x239f, "parenrightbt" => 0x23a0,
-        "bracketlefttp" => 0x23a1, "bracketleftex" => 0x23a2, "bracketleftbt" => 0x23a3,
-        "bracketrighttp" => 0x23a4, "bracketrightex" => 0x23a5, "bracketrightbt" => 0x23a6,
-        "bracelefttp" => 0x23a7, "braceleftmid" => 0x23a8, "braceleftbt" => 0x23a9,
-        "braceex" => 0x23aa,
-        "bracerighttp" => 0x23ab, "bracerightmid" => 0x23ac, "bracerightbt" => 0x23ad,
+priv fn delimiter_piece(name: str, code: Option<u64> = .None) -> Option<u32> {
+    let (slot, scalar) = match name {
+        "parenlefttp" => (48u64, 0x239bu32), "parenleftex" => (66u64, 0x239cu32), "parenleftbt" => (64u64, 0x239du32),
+        "parenrighttp" => (49u64, 0x239eu32), "parenrightex" => (67u64, 0x239fu32), "parenrightbt" => (65u64, 0x23a0u32),
+        "bracketlefttp" => (50u64, 0x23a1u32), "bracketleftex" => (54u64, 0x23a2u32), "bracketleftbt" => (52u64, 0x23a3u32),
+        "bracketrighttp" => (51u64, 0x23a4u32), "bracketrightex" => (55u64, 0x23a5u32), "bracketrightbt" => (53u64, 0x23a6u32),
+        "bracelefttp" => (56u64, 0x23a7u32), "braceleftmid" => (60u64, 0x23a8u32), "braceleftbt" => (58u64, 0x23a9u32),
+        "braceex" => (62u64, 0x23aau32),
+        "bracerighttp" => (57u64, 0x23abu32), "bracerightmid" => (61u64, 0x23acu32), "bracerightbt" => (59u64, 0x23adu32),
         _ => return .None,
     }
+    if code is .Some(actual) && actual != slot { return .None }
     .Some(scalar)
 }
 

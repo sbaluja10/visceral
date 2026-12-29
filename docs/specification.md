@@ -56,6 +56,7 @@
 | 9.8.1–2 [Missing descriptor Type](page-text.md#missing-descriptor-type) | [Opt-in, explicit assignments and invalid fields](../tests/specification/page_text_tests.blood) | [Six descriptor cases in both modes](../tests/verification/page_text_model_tests.blood) | [96 direct and indirect selections](../tests/verification/README.md#page-text-refinement) |
 | 7.8.3, 8.4.5 [Named graphics state on pages](page-text.md#selecting-a-mapping) | [Indirect states, uncertainty and limits](../tests/specification/extgstate_tests.blood) | [Four states with optional selection and save](../tests/verification/page_text_model_tests.blood) | [32 whole-page calls across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.9, 9.10.2 [BookMaster pointer](#bookmaster-pointer) | [Named override, charset and precedence](../tests/specification/cff_tests.blood) | [Matching and foreign fonts](../tests/verification/page_text_model_tests.blood) | [32 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6.2, 9.9, 9.10.2, D.6 [Type1C symbols](#type1c-symbols) | [Identity, slots and supplements](../tests/specification/cff_tests.blood) | [Two faces and version mismatches](../tests/verification/page_text_model_tests.blood) | [48 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.9, 9.10.2 [Type1C](page-text.md#type1c) | [Encoding, charset, limits and precedence](../tests/specification/cff_tests.blood) | [Six compact font cases](../tests/verification/page_text_model_tests.blood) | [96 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2, D.6 [Dingbats](page-text.md#dingbats) | [Exact face and slots](../tests/specification/dingbat_tests.blood) | [Two program identities](../tests/verification/page_text_model_tests.blood) | [18 program reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Four program environments](../tests/verification/page_text_model_tests.blood) | [36 program reads](../tests/verification/README.md#page-text-refinement) |
@@ -1141,7 +1142,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 96 streams, including ten decoded ToUnicode CMaps. Ninety-three agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 98 streams, including ten decoded ToUnicode CMaps. Ninety-five agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1207,6 +1208,24 @@ instructions and the IBM table's triagrt alias. The IBM name itself is
 absent from pypdf's Adobe dictionary. Without the [required evidence](page-text.md#bookmaster-pointer)
 the override stays unmapped. A ToUnicode gap or outside code retains
 its original outcome.
+
+### Type1C symbols
+
+The two [original, redistributable CFFs](../fixtures/synthetic/cff.blood)
+use empty outlines and a format 0 Encoding with one supplement. Both
+`BT /F 9 Tf <0c320e> Tj ET` and `BT /F 9 Tf <2b332c> Tj ET` finish at
+byte 25. The tokens span [11,19). The CMEX10 bytes 0C 32 0E give
+U+23D0 U+23A1. The Dingbats bytes 2B 33 2C give U+261E U+2713.
+Both third codes select the first glyph again at an unsupported slot.
+Both APIs retain that byte with an `Unmapped` record and no scalar.
+
+[FontTools](../tests/differential/reference.py) verifies the Top DICT
+strings, names and all three assignments, including the repeated glyph.
+pypdf confirms `vextendsingle` and FontTools in ZapfDingbats mode
+confirms the two D.6 symbols. For `bracketlefttp`, FontTools returns
+the historical U+F8EE. The [CMEX10 component rule](page-text.md#type1c-symbols)
+uses the Unicode bracket piece from TeX-MEX-0 and Apple Symbol.
+Changing the version, flags, tag or code removes this additional evidence.
 
 ### Type1C range
 

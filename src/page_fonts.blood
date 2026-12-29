@@ -407,7 +407,7 @@ priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolv
         if entry(tree, root, "FontFile").is_some() { return .None }
         let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
         let .Some(data) = visceral.fonts.compact_data(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
-        let result: Option<Program> = try cff_slots(data, base, gap)
+        let result: Option<Program> = try cff_slots(data, base, flags == 6, gap)
         return move result
     }
     let .Some(j) = entry(tree, root, "FontFile") else { return .None }

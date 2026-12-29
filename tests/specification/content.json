@@ -188,6 +188,18 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243444546"}]], ["ET", []]]
   },
   {
+    "id": "type1c-cmex",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <0c320e> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0c320e"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-dingbats",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <2b332c> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "2b332c"}]], ["ET", []]]
+  },
+  {
     "id": "type1c-bookmaster",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <02> Tj ET",

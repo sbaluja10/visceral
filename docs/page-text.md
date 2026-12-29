@@ -319,7 +319,7 @@ string spans are preserved. The inspector labels mapped records **Type 1 program
 
 ### Dingbats
 
-A symbolic Type 1 program can use the numeric glyph names in ISO 32000-1
+A clear-text symbolic Type 1 program can use the numeric glyph names in ISO 32000-1
 Annex D.6. The [lookup](../src/dingbats.blood) requires flags 4, a six-capital
 subset prefix followed by `+Dingbats`, the AdobeFont 1.0 header for Dingbats
 001.005 and one FontInfo dictionary with the exact family, full name
@@ -383,6 +383,28 @@ or exhausted program budget still fails selection. The
 Conflicting, unknown and absent slots retain their original bytes and a
 `MissingMap` record. A declared ToUnicode map precludes program confirmation,
 even on misses. The option does not change how Differences are resolved.
+
+### Type1C symbols
+
+Two [compact font examples](specification.md#type1c-symbols) use
+additional evidence under §§9.6.6.2, 9.9 and 9.10.2. This local rule
+requires descriptor flags exactly 6 (Serif and Symbolic), the same
+six-capital subset tag and face in BaseFont, FontName and the CFF Name
+INDEX, and these Top DICT strings (TN 5176 Table 9).
+
+| Face | version | FullName | FamilyName | Weight |
+| --- | --- | --- | --- | --- |
+| CMEX10 | 003.002 | `CMEX10` | `Computer Modern` | Medium |
+| Dingbats | 001.005 | `Dingbats ` (one trailing space) | `Dingbats` | Regular |
+
+Only an otherwise unresolved encoded glyph qualifies. CMEX10 requires
+the exact [component names](specification.md#cmex-delimiter-components)
+at AFM slots 48–62 and 64–67, or [TeX pairs](specification.md#tex-slot-pairs)
+for `vextendsingle` (12 or 175), `arrowvertex` (63) and `radicalbt` (116).
+Dingbats uses the same [Annex D.6 pairs](#dingbats) as the clear program.
+Each assignment, including a supplement, must independently match the
+code and complete name. Missing or conflicting metadata leaves the
+generic lookup intact. PDF overrides and program limits still apply.
 
 ### BookMaster pointer
 
@@ -561,8 +583,8 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   family nor the PDF code determines a value. For example, `parenlefttp`
   emits U+239B and `braceex` emits U+23AA even when reassigned. The reader
   preserves each piece separately without assembling delimiters. Suffixed
-  pieces and `integralex` remain unmapped. Type 3 and CFF program names
-  retain the generic lookup.
+  pieces and `integralex` remain unmapped. Type 3 retains the generic lookup.
+  [Type1C symbols](#type1c-symbols) require additional face and slot evidence.
 - A further [17 Type 1 assignments](specification.md#tex-slot-pairs)
   require **both** the decoded name and the decimal code. A different
   code, a suffix or a similar name is insufficient. Only Differences and
