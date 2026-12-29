@@ -7,6 +7,7 @@ namespace visceral.proofs
 @derive(Copy, Eq, Hash, Show)
 pub enum Form {
     Single, Sequential, Explicit, Short, Carry, Surrogate, Reversed, Pair,
+    TrailCarry, StrictTrail, PastTrail, BmpCarry,
     EmptyBefore, EmptyAfter, StrictBefore, StrictAfter, Mismatched, OnlyEmpty,
     Identity, StrictIdentity, AlteredIdentity, Bare, Inline, StrictBare, MissingField,
     RootPath, DrivePath, StrictPath, SplitPath,
@@ -34,6 +35,7 @@ pub enum Request { Lookup(Query), Release, Idle }
 
 priv fn queries(mut out: Vec<Request>) {
     for form in [Form.Single, .Sequential, .Explicit, .Short, .Carry, .Surrogate, .Reversed, .Pair,
+                 .TrailCarry, .StrictTrail, .PastTrail, .BmpCarry,
                  .EmptyBefore, .EmptyAfter, .StrictBefore, .StrictAfter, .Mismatched, .OnlyEmpty,
                  .Bare, .Inline, .StrictBare, .MissingField, .RootPath, .DrivePath, .StrictPath, .SplitPath,
                  .FlatName, .SpacedName, .Horizontal, .SplitResource, .StrictFlat, .BrokenName, .BrokenResource,
@@ -64,7 +66,8 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
         .ExcessBlock => if !model.widen_block { return .Limit },
         .OnlyEmpty => return .Missing,
         .Mismatched => if !model.loose_end { return .CountError },
-        .Carry => return .Overflow,
+        .Carry | .StrictTrail | .BmpCarry => return .Overflow,
+        .PastTrail => if !model.cross_trail { return .Overflow },
         .Surrogate | .StrictIdentity | .AlteredIdentity => return .InvalidText,
         .Identity => return if !model.keep_surrogates && q.code >= 0xd800 && q.code <= 0xdfff {
             .Miss
@@ -83,12 +86,15 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
     match q.form {
         .Sequential => .Scalar(0x12fd + offset),
         .Pair => .Scalar(0x10000 + offset),
+        .TrailCarry => .Scalar(0x100fe + offset),
+        .PastTrail => .Scalar(0x103fe + offset),
         _ => if offset == 0 { .Scalar(0x3042) } else if offset == 1 { .Sequence } else { .Scalar(0x09ac) },
     }
 }
 
 @derive(Copy)
 pub struct CMaps {
+    pub cross_trail: bool = false,
     pub ignore_width: bool = false,
     pub loose_end: bool = false,
     pub keep_surrogates: bool = false,
@@ -151,7 +157,12 @@ impl verify.Model<CMapState, Request> for CMaps {
                 obligation(actual == .CountError, "array-length", mut broken)
                 return
             },
-            .Carry => {
+            .TrailCarry => [.Scalar(65790), .Scalar(65791), .Scalar(65792)],
+            .PastTrail => {
+                obligation(actual == .Overflow, "trail-bound", mut broken)
+                return
+            },
+            .Carry | .StrictTrail | .BmpCarry => {
                 obligation(actual == .Overflow, "no-carry", mut broken)
                 return
             },
@@ -212,6 +223,8 @@ test "model ToUnicode" {
             "exact-wrapper", [.Lookup(.{ form: .BrokenResource, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("large-block", CMaps { widen_block: true },
             "capacity-is-not-count", [.Lookup(.{ form: .ExcessBlock, wide: false, first: 17, query_wide: false, code: 16 })])
+        assert_mutant<CMaps, CMapState, Request>("cross-trail", CMaps { cross_trail: true },
+            "trail-bound", [.Lookup(.{ form: .PastTrail, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("erase-width", CMaps { ignore_width: true },
             "width-and-value", [.Lookup(.{ form: .Single, wide: false, first: 17, query_wide: true, code: 17 })])
     }

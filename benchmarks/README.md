@@ -540,6 +540,12 @@ three hits and a miss per iteration. It includes allocation, sorting and disposa
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
 font selection, filter decoding or whole-document traversal.
 
+[`bench_tounicode_carry`](features/cmap_carry.blood) counts 115 decoded bytes,
+enables supplementary carry and checks the last scalar and declaration span.
+`bench_tounicode_carry_page` counts the entire synthetic PDF once, including
+opening the file and extracting three tagged characters with the same option.
+The document harness stops before text extraction.
+
 [`bench_tounicode_bmp`](features/cmap_compat.blood) reads all 5,529 decoded bytes of
 a BMP identity table, then checks a mapped span and a surrogate miss.
 `bench_tounicode_legacy_page` counts the complete in-memory Identity-H file once,

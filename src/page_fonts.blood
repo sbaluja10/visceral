@@ -13,6 +13,8 @@ pub struct Limits {
     pub allow_empty_cmap_blocks: bool = false,
     /// Treat surrogate rows in complete composite BMP identity maps as unmapped.
     pub allow_bmp_identity_holes: bool = false,
+    /// Allow a sequential supplementary scalar to carry within its trailing surrogate.
+    pub allow_supplementary_carry: bool = false,
     /// Allow legacy CIDSystemInfo headers only in decoded ToUnicode streams.
     pub allow_legacy_cid_info: bool = false,
     /// Recognise a leading font path CMapName in wrapped ToUnicode streams.

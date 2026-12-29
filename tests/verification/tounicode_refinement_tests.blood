@@ -56,7 +56,9 @@ priv fn spelling(q: Query) -> str {
         .Pair => "1 beginbfrange $a$b<d800dc00> endbfrange",
         .Explicit => "1 beginbfrange $a$b[<3042><006e0303><09ac>] endbfrange",
         .Short => "1 beginbfrange $a$b[<3042><006e0303>] endbfrange",
-        .Carry => "1 beginbfrange $a$b<12fe> endbfrange",
+        .TrailCarry | .StrictTrail => "1 beginbfrange $a$b<d800dcfe> endbfrange",
+        .PastTrail => "1 beginbfrange $a$b<d800dffe> endbfrange",
+        .Carry | .BmpCarry => "1 beginbfrange $a$b<12fe> endbfrange",
         .Surrogate => "1 beginbfchar $a<d800> endbfchar",
         .Reversed => "1 beginbfrange $b$a<12fd> endbfrange",
     }
@@ -107,6 +109,7 @@ pub struct CMapReader {
     pub ignore_header: bool = false,
     pub force_capacity: bool = false,
     pub ignore_wrapper: bool = false,
+    pub ignore_carry: bool = false,
     pub force_path: bool = false,
 }
 
@@ -124,8 +127,10 @@ impl verify.Sut<Ready, Request> for CMapReader {
         let header = q.form is .Bare | .Inline | .MissingField
         let path = q.form is .RootPath | .DrivePath | .SplitPath
         let wrapper = q.form is .FlatName | .SpacedName | .Horizontal | .SplitResource | .BrokenName | .BrokenResource
+        let carry = q.form is .TrailCarry | .PastTrail | .BmpCarry
         let capacity = q.form is .LargeDict | .ExcessDict | .ExcessBlock
         let parsed = try visceral.tounicode.read(data, allow_empty_cmap_blocks: opt || sut.always_allow,
+                                                allow_supplementary_carry: carry && !sut.ignore_carry,
                                                 allow_legacy_cmap_wrapper: wrapper && !sut.ignore_wrapper,
                                                 allow_large_cmap_dict: capacity || sut.force_capacity,
                                                 allow_font_path_cmap_name: path || sut.force_path,
@@ -176,8 +181,19 @@ test "refinement ToUnicode" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 2391
+            assert states == 1 && edges == 2679
             std.sys.Stdio.eprintln("REFINEMENT tounicode states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let uncarried = CMapReader { ignore_carry: true }
+        let no_carry = sp.try_refine_out(walk.space, mut uncarried, .{ name: "ignore-carry" },
+                                     { state: Ready => state }, matches_cmap)
+        witness("ignore-carry", no_carry)
+        verify.breaks("ignore-carry", no_carry, op: .Some("read-cmap"), kind: .Some(.ConformOutput)).assert_caught()
+        if no_carry is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-carry")
+            assert steps == [Request.Lookup(.{ form: .TrailCarry, wide: false, first: 17, query_wide: false, code: 16 })]
+            assert stutters.len() == 0
         } else { assert false }
 
         let strict = CMapReader { ignore_identity: true }

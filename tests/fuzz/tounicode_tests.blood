@@ -221,3 +221,28 @@ test "ToUnicode generated legacy wrappers preserve every mapping byte" (seed: u6
     broken[change] = if form == 3 { '\t' } else { '{' }
     assert (try visceral.tounicode.read(broken, opts)).is_err()
 }
+
+// Generate a last-byte carry at one of the four trailing-surrogate pages.
+// Crossing DFFF must reject the whole range, even for an earlier query.
+test "ToUnicode supplementary carry validates every generated endpoint" (seed: u64, mut t: std.Tape) {
+    let lead = t.pick(1024)
+    let boundary = (1 + t.pick(4)) * 256
+    let delta = 1 + t.pick(255)
+    let trail = boundary - 1 - t.pick(delta)
+    let first = t.pick(256 - delta)
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap 1 begincodespacerange<00><ff>endcodespacerange 1 beginbfrange")
+    hex_code(mut data, first, 1)
+    hex_code(mut data, first + delta, 1)
+    hex_code(mut data, (0xd800 + lead) * 65536 + 0xdc00 + trail, 4)
+    data.push_str("endbfrange endcmap")
+    assert (try visceral.tounicode.read(data)) is .Err(.Overflow)
+    let parsed = try visceral.tounicode.read(data, allow_supplementary_carry: true)
+    if boundary == 1024 { assert parsed is .Err(.Overflow); return }
+    let .Ok(map) = parsed else { assert false; return }
+    assert map.end == data.len()
+    for i in 0u64..=delta {
+        let result = visceral.tounicode.lookup(map, [(first + i).to_u8()])
+        assert result is .Mapped { scalars, .. } && scalars == [(65536 + lead * 1024 + trail + i).to_u32()]
+    }
+}

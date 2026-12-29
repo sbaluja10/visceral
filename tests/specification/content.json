@@ -786,6 +786,12 @@
     "expect": {"41": "α", "42": "β", "ff": "🚀"}
   },
   {
+    "id": "tounicode-supplementary-carry",
+    "clause": "9.10.3",
+    "stream": "begincmap\n1 begincodespacerange\n<00> <ff>\nendcodespacerange\n1 beginbfrange\n<41> <43> <D835DEFE>\nendbfrange\nendcmap\n",
+    "expect": {"41": "𝛾", "42": "𝛿", "43": "𝜀"}
+  },
+  {
     "id": "tounicode-empty-blocks",
     "clause": "9.10.3",
     "stream": "begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n0 beginbfrange\nendbfrange\n1 beginbfchar\n<0022> <05D3>\nendbfchar\n0 beginbfchar\nendbfchar\nendcmap\n",

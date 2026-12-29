@@ -128,19 +128,25 @@ priv fn decode(bytes: [u8], mut scalars: Vec<u32>) fails { Error } {
 
 priv fn destination(input: [u8], mut at: u64, open: Token, mut bytes: Vec<u8>,
                     mut map: CMap, low: u64, high: u64, start: u64,
-                    allow_bmp_identity_holes: bool = false) fails { Error } {
+                    options: Options = .{}) fails { Error } {
     if map.entries.len() == 65536 { fail .Limit }
     hex_string(input, mut at, open, mut bytes, 512)?
     let first = map.scalars.len()
     // Keep the source interval for overlap checks, but never store a
     // surrogate as a scalar. Validate the entire table before publishing.
-    if allow_bmp_identity_holes && low >= 0x1d800 && low < 0x1e000 && low % 256 == 0 &&
+    if options.allow_bmp_identity_holes && low >= 0x1d800 && low < 0x1e000 && low % 256 == 0 &&
        high == low + 255 && bytes.len() == 2 && key(bytes) == low {
         map.identity_holes = true
     } else { decode(bytes, mut map.scalars)? }
-    // §9.10.3 forbids a carry. Only the low byte changes, so neither
-    // surrogate membership nor the number of scalars can change.
-    if bytes[bytes.len() - 1].to_u64() + (high - low) > 255 { fail .Overflow }
+    // §9.10.3 leaves a byte carry undefined. With explicit opt-in, accept
+    // only one decoded pair whose entire interval keeps the same lead.
+    let delta = high - low
+    if bytes[bytes.len() - 1].to_u64() + delta > 255 {
+        if !options.allow_supplementary_carry || bytes.len() != 4 ||
+           map.scalars[first] < 0x10000 || unit(bytes, 2).to_u64() + delta > 0xdfff {
+            fail .Overflow
+        }
+    }
     map.entries.push(.{ low, high, first, after: map.scalars.len(), start, end: at })
 }
 
@@ -247,7 +253,7 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
             }
             expect(input, mut at, "]")?
         } else {
-            destination(input, mut at, dest, mut bytes, mut map, low, high, start, options.allow_bmp_identity_holes)?
+            destination(input, mut at, dest, mut bytes, mut map, low, high, start, options)?
             if padding == .FinalSpace && !std.bytes.eq(bytes, b"\x00 ") { fail .Range }
         }
     }
@@ -262,6 +268,8 @@ pub struct Options {
     pub allow_empty_cmap_blocks: bool = false,
     /// Only for complete BMP identity ranges. Surrogate codes remain unmapped.
     pub allow_bmp_identity_holes: bool = false,
+    /// Allow a sequential supplementary scalar to carry within its trailing surrogate.
+    pub allow_supplementary_carry: bool = false,
     /// Accept two exact variants of a leading CIDSystemInfo dictionary.
     pub allow_legacy_cid_info: bool = false,
     /// Accept a wrapped ToUnicode header with a font path as its CMapName.
@@ -372,6 +380,7 @@ priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
         allow_legacy_cmap_wrapper: limits.allow_legacy_cmap_wrapper,
         allow_font_path_cmap_name: limits.allow_font_path_cmap_name,
         allow_empty_cmap_blocks: limits.allow_empty_cmap_blocks,
+        allow_supplementary_carry: limits.allow_supplementary_carry,
         allow_bmp_identity_holes: info.composite && limits.allow_bmp_identity_holes,
     }
     let wide = !info.composite && limits.allow_wide_simple_codespace

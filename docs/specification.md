@@ -47,7 +47,7 @@
 | 8.2, 8.5, 8.6.8 [Paths](#path-instructions) | [Construction and painting](../tests/specification/path_tests.blood), [opt-in recovery](../tests/specification/marked_clip_tests.blood) | [Placement, device colours and both recovery settings](../tests/verification/path_model_tests.blood) | [State, spans, output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
-| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 36 forms](../tests/verification/tounicode_tests.blood) | [2,391 complete calls](../tests/verification/README.md#tounicode-refinement) |
+| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 40 forms](../tests/verification/tounicode_tests.blood) | [2,679 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.3.8, 7.4.4, 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood), [counted Flate separators](../tests/specification/flate_eol_tests.blood) | [Contexts, widths and Flate boundaries](../tests/verification/font_model_tests.blood) | [384 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
@@ -963,6 +963,27 @@ the two empty blocks surround `<0022> <05D3>` at [104, 117). With the option ena
 maps to U+05D3 and the reader consumes all 160 bytes. See the [extraction tests](../tests/specification/empty_cmap_tests.blood)
 and [page font option](page-fonts.md#bounds-and-errors).
 
+### Supplementary range carry
+
+ISO 32000-1 §9.10.3 leaves the result of incrementing the final destination
+byte past 255 undefined. The default reader returns `Overflow`. Some TeX math
+fonts instead increment the trailing UTF-16 code unit. The independent option
+`allow_supplementary_carry: true` accepts this spelling only when the starting
+destination is exactly one valid surrogate pair and the last trailing unit
+is at most DFFF. Every intermediate trailing unit then lies in DC00–DFFF
+and the leading unit stays fixed. Incrementing the trailing unit by the source
+offset gives the same scalar as adding the offset to the decoded value.
+BMP strings, sequences and increments past DFFF still fail on carry.
+Source widths, row boundaries, codespace coverage and all limits are unchanged.
+
+The original redistributable [example](../tests/specification/content.json)
+`tounicode-supplementary-carry` contains `<41> <43> <D835DEFE>` at [75, 95).
+Bytes 41, 42 and 43 map to U+1D6FE, U+1D6FF and U+1D700. The reader consumes
+all 115 bytes. Byte 44 is unmapped. The [pypdf check](../tests/differential/reference.py)
+agrees on all three values, as do MuPDF and PDFium on a page showing those codes.
+The [generated test](../tests/fuzz/tounicode_tests.blood) checks each source
+position across byte boundaries and rejection at the end of the surrogate range.
+
 ### Complete BMP identity maps
 
 Section 9.10.3 requires UTF-16BE. A single surrogate is invalid, even inside a
@@ -1102,8 +1123,9 @@ is outside the codespace.
   per code. Literal-string mappings and other PostScript spellings are outside this subset.
 - Section 9.10.3 permits up to 512 destination bytes. Require a nonempty sequence of complete UTF-16BE
   scalars. Preserve NUL, U+FEFF, supplementary characters and combining sequences without normalization.
-  For a sequential destination, only its final byte increases. Reject the entire map if that byte would
-  exceed 255. This keeps surrogate pairing unchanged. A sequential interval stores one destination.
+  By default only the final byte of a sequential destination increases. An overflow rejects the map.
+  The [supplementary carry option](#supplementary-range-carry) also preserves surrogate pairing.
+  A sequential interval stores one destination.
 - Local resource policy caps input at 4 MiB, codespaces at 256, dictionary size operands at 100 by default and
   stored entries at 65,536 (one per singleton, sequential interval or explicit array element).
   Every stored scalar consumes at least four hex digits apart from a possible padded last digit per
@@ -1230,7 +1252,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 122 streams, including eleven decoded ToUnicode CMaps. 119 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 123 streams, including twelve decoded ToUnicode CMaps. 120 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
