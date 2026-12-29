@@ -55,7 +55,9 @@ For the twelve Latin standard Type 1 fonts without a descriptor or encoding,
 [enable StandardEncoding](docs/page-text.md#standard-latin-type-1-fonts).
 For a symbolic Type 1 font with explicit WinAnsi, opt in to
 [per-code confirmation from Type1C](docs/page-text.md#type1c).
-The PDF coverage runs enable these options, accept
+The PDF coverage runs enable these options, leave
+[surrogate rows unmapped in complete BMP identity maps](docs/specification.md#complete-bmp-identity-maps),
+accept [two legacy CIDSystemInfo headers](docs/specification.md#legacy-cidsysteminfo-headers) and
 [empty mapping blocks in populated ToUnicode maps](docs/specification.md#empty-mapping-blocks)
 and allow [a counted Flate line ending](docs/file-reader.md#counted-flate-line-endings)
 in page, Form and ToUnicode streams. The library defaults stay strict.

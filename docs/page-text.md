@@ -252,7 +252,9 @@ For a Type 1 font, the [CFF reader](../src/cff.blood) accepts an indirect
 `FontFile3` stream with direct subtype `Type1C` (§9.9, Table 126). It shares the
 font byte budgets above. The PDF font name must agree with the CFF name,
 allowing a six-capital-letter subset tag followed by `+` on the PDF side
-(§9.6.4). No prefix is removed from a glyph name.
+(§9.6.4). No prefix is removed from a glyph name. Section 9.9 excludes
+`Length1`, `Length2` and `Length3` from CFF streams. The reader tolerates
+these redundant keys and uses the stream length and CFF table boundaries.
 
 [Adobe Technical Note 5176](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf)
 §§4–14 and appendices A–C define the following relations.
@@ -266,7 +268,9 @@ allowing a six-capital-letter subset tag followed by `+` on the PDF side
   zero. Only the resulting name can supply a scalar. GID zero is unencoded.
 - Local bounds are one font, CFF 1.0, at most 4,096 entries per String,
   Global Subr and CharStrings INDEX, 48 DICT operands and 127 bytes per
-  referenced glyph name. INDEX offsets must start at one, remain monotone
+  referenced glyph name. Custom glyph names must consist of ASCII letters,
+  digits, period, underscore, hyphen or plus. Any other character in a
+  referenced name prevents binding the program. INDEX offsets must start at one, remain monotone
   and stay in the stream. The referenced tables must be disjoint. The reader
   checks CharStrings boundaries and never executes outlines or subroutines.
   Expert encodings and charsets, CID and synthetic fonts, duplicate slots,
