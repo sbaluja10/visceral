@@ -68,6 +68,7 @@
 | 9.6.6, 9.9, 9.10.2 [Type1C](page-text.md#type1c) | [Encoding, charset, limits and precedence](../tests/specification/cff_tests.blood) | [Six compact font cases](../tests/verification/page_text_model_tests.blood) | [96 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.8.1–2, 9.9, 9.10.2 [TeX program identities](page-text.md#tex-manual-and-mathematical-symbols) | [Fourier, manfnt, wasy10 and LASY](../tests/specification/tex_face_tests.blood) | [Five font environments](../tests/verification/page_text_model_tests.blood) | [51 page reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2, D.6 [Dingbats](page-text.md#dingbats) | [Exact face and slots](../tests/specification/dingbat_tests.blood) | [Two program identities](../tests/verification/page_text_model_tests.blood) | [18 program reads](../tests/verification/README.md#page-text-refinement) |
+| 9.3.2–3, 9.4.3, 9.6.6.2, 9.10.2 [Short mapsto](page-text.md#short-mapsto) | [Both slots, spacing and ownership](../tests/specification/mapsto_tests.blood) | [Ten environments and a spacing fault](../tests/verification/page_text_model_tests.blood) | [80 calls across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Four program environments](../tests/verification/page_text_model_tests.blood) | [36 program reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.4, 9.6.6.2, 9.8, 9.9, 9.10.2–3 [LaTeX picture symbols](#latex-picture-symbols) | [Four 256-byte domains and metadata controls](../tests/specification/picture_tests.blood) | [Six font environments](../tests/verification/page_text_model_tests.blood) | [54 page calls](../tests/verification/README.md#page-text-refinement) |
 | 7.3.10, 7.4.4, 9.6.6.2, 9.8.1, 9.9, 9.10.2, D.2 [Type 1 declarations and TeX symbols](#type-1-fontfile-declarations) | [Framing, names and disputed slots](../tests/specification/pfa_tests.blood) | [Nine additional environments](../tests/verification/page_text_model_tests.blood) | [90 page calls](../tests/verification/README.md#page-text-refinement) |
@@ -1286,7 +1287,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 128 streams, including thirteen decoded ToUnicode CMaps. 125 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 131 streams, including thirteen decoded ToUnicode CMaps. 128 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

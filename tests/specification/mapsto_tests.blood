@@ -1,0 +1,102 @@
+namespace visceral.mapsto_tests
+
+test "short mapsto owns one scalar and both source bytes" {
+    for differences in [false, true] {
+        let reader = visceral.reader.open(visceral.mapsto_cases.file(differences: differences), .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_short_mapsto: true, scalars: 1 })?
+        assert page.decoded.sources[0].end == 23
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("short mapsto", out.text.scalars, [0x21a6])
+        assert out.codes == [55, 33] && out.text.records.len() == 2
+        assert out.replacements.is_empty() && out.compositions.len() == 1
+        assert out.compositions[0].records == .{ start: 0, end: 2 }
+        assert out.compositions[0].scalars == .{ start: 0, end: 1 }
+        for i in 0u64..2 {
+            let r = out.text.records[i]
+            assert r.outcome == .Composed && r.gap_source.is_none()
+            assert r.scalars == .{ start: 1, end: 1 }
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.piece.source == .{ start: 12, end: 16 } && r.piece.font == 1
+        }
+    }
+}
+
+priv fn read(q: visceral.mapsto_cases.Case, limits: visceral.page_text.Limits = .{ allow_short_mapsto: true })
+        -> visceral.page_text.Output fails { visceral.reader.Error, visceral.page_text.Error } {
+    let reader = visceral.reader.open(visceral.mapsto_cases.file(q), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    match move page.extraction { .Ok(out) => move out, .Err(e) => fail e }
+}
+
+test "short mapsto excludes neighbours fragments adjustments and reversed strings" {
+    for content in ["BT /F 9 Tf (7) Tj (!) Tj ET", "BT /F 9 Tf [(7) 0 (!)] TJ ET",
+                    "BT /F 9 Tf [(7)(!)] TJ ET", "BT /F 9 Tf (77!) Tj ET", "BT /F 9 Tf (7!!) Tj ET",
+                    "BT /F 9 Tf (7) Tj ET BT /F 9 Tf (!) Tj ET", "BT /F 9 Tf (7) Tj ET",
+                    "BT /F 9 Tf 3 Tr (7!) Tj ET", "BT /F 9 Tf 7 Tr (7!) Tj ET",
+                    "/ReversedChars BMC BT /F 9 Tf (7!) Tj ET EMC"] {
+        let out = read(.{ content: content.clone() })?
+        assert out.compositions.is_empty()
+        for r in out.text.records {
+            if r.piece.item is .Code(span) && out.codes[span.start] == 55 { assert r.outcome == .Unmapped }
+        }
+    }
+}
+
+test "short mapsto preserves unrelated misses ActualText and scalar limits" {
+    let q = visceral.mapsto_cases.Case {
+        content: "BT /F 9 Tf (7) Tj /Span <</ActualText(X)>> BDC (7!) Tj EMC [(7!) -50 <3721>] TJ ET",
+    }
+    let out = read(q)?
+    assert out.text.scalars == [88, 0x21a6, 0x21a6]
+    assert out.text.records[0].outcome == .Unmapped && out.text.records[1].outcome == .Covered
+    assert out.replacements.len() == 1 && out.replacements[0].records == .{ start: 1, end: 3 }
+    assert out.compositions.len() == 2 && out.text.records[5].outcome == .Adjustment
+    assert out.compositions[0].records == .{ start: 3, end: 5 } && out.compositions[0].scalars == .{ start: 1, end: 2 }
+    assert out.compositions[1].records == .{ start: 6, end: 8 } && out.compositions[1].scalars == .{ start: 2, end: 3 }
+    let reader = visceral.reader.open(visceral.mapsto_cases.file(q), .{})?
+    for allow in [false, true] {
+        let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_short_mapsto: allow, scalars: 2 })?
+        assert page.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit && e.at == 7
+    }
+}
+
+test "short mapsto preserves declared arrow hits and absent stub mappings" {
+    for differences in [false, true] {
+        let strict = read(.{ differences }, .{})?
+        assert strict.compositions.is_empty() && strict.text.records[0].outcome == .Unmapped
+        assert strict.text.scalars == [0x2192]
+        for gaps in [false, true] {
+            let out = read(.{ differences, unicode: true }, .{ allow_short_mapsto: true, allow_tounicode_gaps: gaps })?
+            assert out.compositions.is_empty() && out.text.scalars == [0x2192]
+            assert out.text.records[0].outcome == .Unmapped && out.text.records[1].outcome == .Mapped
+            assert out.text.records[1].gap_source.is_none() && out.fonts[0].mapping == .ToUnicode
+        }
+    }
+}
+
+test "short mapsto tracks spacing across saves text objects and double quotes" {
+    for content in ["BT /F 9 Tf 0.001 Tc (7!) Tj ET", "BT /F 9 Tf -1 Tw (7!) Tj ET",
+                    "BT /F 9 Tf 2 Tc ET BT /F 9 Tf (7!) Tj ET", "BT /F 9 Tf 0 1 (7!) \" ET",
+                    "BT /F 9 Tf 1 0 () \" (7!) Tj ET", "2 Tc q 0 Tc Q BT /F 9 Tf (7!) Tj ET"] {
+        let out = read(.{ content: content.clone() })?
+        assert out.compositions.is_empty() && out.text.scalars == [0x2192]
+    }
+    for content in ["q 1 Tc 1 Tw Q BT /F 9 Tf (7!) Tj ET", "BT /F 9 Tf 2 Tc 0 0 (7!) \" ET",
+                    "BT /F 9 Tf -0.0 Tc 0.00 Tw <3721> Tj ET"] {
+        let out = read(.{ content: content.clone() })?
+        assert out.compositions.len() == 1 && out.text.scalars == [0x21a6]
+    }
+}
+
+test "short mapsto requires a validated descriptor and exact program identity" {
+    let wrong = read(.{ family: "Other" })?
+    assert wrong.compositions.is_empty() && wrong.text.records[0].outcome == .Unmapped
+    let q = visceral.mapsto_cases.Case { differences: true, descriptor_type: "" }
+    let reader = visceral.reader.open(visceral.mapsto_cases.file(q), .{})?
+    let strict = visceral.page_text.extract_tagged(reader, 0, .{ allow_short_mapsto: true })?
+    assert strict.extraction is .Err(.Metadata(_))
+    let out = read(q, .{ allow_short_mapsto: true, allow_missing_descriptor_type: true })?
+    assert out.text.scalars == [0x21a6]
+    let lm = read(.{ differences: true, face: "ABCDEF+LMMathSymbols10-Regular" })?
+    assert lm.text.scalars == [0x21a6]
+}

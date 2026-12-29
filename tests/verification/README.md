@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,629 | 5,256 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.2–3, 9.3.6, 9.4.3, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,709 | 5,416 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Flate LF before EOL](flate_lf_model_tests.blood) | 7.3.8, 7.4.4 and local producer exception | 577 | 1,152 | [Framed page reads](#flate-lf-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
@@ -84,7 +84,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **73,940** | **215,704** | |
+| **Model totals** | | **74,020** | **215,864** | |
 
 These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -827,7 +827,17 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 2,628 edges and zero stutter.
+For [short mapsto](../../docs/page-text.md#short-mapsto) the additional
+80 actions combine both readers, both option values, scalar caps 0 and 1,
+and ten cases. Two exact declarations compete with changed width, spacing,
+string boundary, either glyph name, face, flags or a declared map.
+A single page call terminates without fairness assumptions. The projection
+checks the scalar or limit index, both code spans, spelling, ownership,
+and outcomes. Joining a spaced pair fails on `Mapsto(Spaced,true,true,1)`.
+Disabling the option fails refinement on `Mapsto(Program,true,true,1)`.
+Saves, double quote, marks and multiple pairs have concrete tests.
+
+The snapshot and projection are Ready, with 2,708 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.

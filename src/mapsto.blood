@@ -1,0 +1,67 @@
+namespace visceral.page_text
+
+// §§9.3.2–3, 9.4.3, 9.6.6.2. Local policy for the two symbols
+// declarations in LaTeX fontdef.dtx. Neither fragment is a new glyph map.
+priv fn mapsto_subset(base: [u8]) -> bool {
+    if base.len() < 7 || base[6] != '+' { return false }
+    for i in 0u64..6 { if base[i] < 'A' || base[i] > 'Z' { return false } }
+    let face = base[7..base.len()]
+    face == b"CMSY10" || face == b"LMMathSymbols10-Regular"
+}
+
+priv fn mapsto_slots(bound: Fallback) -> bool {
+    match bound {
+        .Slots(d) | .Type1Program(d) => d.mapsto_face && d.mapsto_stub && d.mapsto_arrow &&
+            d.values[55] == .Unmapped && d.values[33] == .Scalar(0x2192),
+        _ => false,
+    }
+}
+
+priv fn zero_spacing(value: visceral.pipeline.Value) -> bool {
+    value is .Number(n) && dot_metric(n, 0)
+}
+
+// Verify the complete array before trusting either width. Optional
+// evidence never consumes any of the shared font stream decode budget.
+priv fn mapsto_metrics(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                       fonts: visceral.fonts.Fonts) -> bool {
+    let .Some(first) = pdftex_slot(tree, root, "FirstChar") else { return false }
+    let .Some(last) = pdftex_slot(tree, root, "LastChar") else { return false }
+    if first > 33 || last < 55 { return false }
+    let .Some(widths) = pdftex_object(reader, tree, root, "Widths", fonts) else { return false }
+    if widths.nodes[0].value != .Array || widths.nodes[0].next != last - first + 2 { return false }
+    for code in first..last+1 {
+        let .Number(n) = widths.nodes[1 + code - first].value else { return false }
+        if code == 55 && !dot_metric(n, 0) || code == 33 && !dot_metric(n, 1000) { return false }
+    }
+    true
+}
+
+// Only the complete two-code string can qualify. The arrow already
+// consumed exactly one scalar in ordinary mapping, so composition cannot
+// change a limit, failure index, replacement range or later scalar offset.
+priv fn compose_mapsto(bytes: [u8], maps: Maps, marks: Membership, mut text: visceral.extraction.Text,
+                       mut compositions: Vec<Composition>) {
+    for i in 0u64..text.records.len() {
+        if text.records[i].outcome != .Unmapped || i + 1 == text.records.len() { continue }
+        let a = text.records[i].piece
+        if !maps.bindings[a.font - 1].short_mapsto || !marks.shows[a.run].can_join { continue }
+        let b = text.records[i + 1].piece
+        if a.font != b.font || a.run != b.run || a.object != b.object || a.page != b.page || a.source != b.source { continue }
+        if i > 0 && text.records[i - 1].piece.source == a.source { continue }
+        if i + 2 < text.records.len() && text.records[i + 2].piece.source == a.source { continue }
+        let .Code(left) = a.item else { continue }
+        let .Code(right) = b.item else { continue }
+        if left.end != right.start || left.end != left.start + 1 || right.end != right.start + 1 ||
+           bytes[left.start] != 55 || bytes[right.start] != 33 { continue }
+        let span = text.records[i + 1].scalars
+        if text.records[i + 1].outcome != .Mapped || span.end != span.start + 1 ||
+           text.scalars[span.start] != 0x2192 { continue }
+        compositions.push(.{ records: .{ start: i, end: i + 2 }, scalars: span })
+        text.scalars[span.start] = 0x21a6
+        for j in i..i+2 {
+            text.records[j].outcome = .Composed
+            text.records[j].scalars = .{ start: span.end, end: span.end }
+        }
+    }
+}

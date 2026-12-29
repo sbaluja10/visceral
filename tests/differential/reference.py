@@ -45,6 +45,7 @@ def bmp_identity():
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "short-mapsto": ("9.4.3", b"BT /F 9 Tf [(7!)] TJ ET"),
     "embedded-program-gap": ("9.10.2", b"BT /F 9 Tf <41424243> Tj ET"),
     "standard-symbolic-type1": ("9.6.6.1", b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"),
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
@@ -562,6 +563,21 @@ class ReferenceTests(unittest.TestCase):
         named = re.findall(r'(\d+) if glyph == "(\w+)" => \.Some\(0x([0-9a-f]+)\)', source)
         self.assertEqual([(int(c), chr(int(u, 16))) for c, u in numeric], list(bbding.items()))
         self.assertEqual([(int(c), (g, chr(int(u, 16)))) for c, g, u in named], list(marvo.items()))
+
+    def test_short_mapsto(self):
+        import unicodedata
+        from fontTools.agl import toUnicode
+
+        # fontdef.dtx combines mapstochar with rightarrow. symbol.mf
+        # gives the former zero width. Neither AGL nor PDF joins them.
+        ops = instructions(REQUIRED_CASES["short-mapsto"][1])
+        codes = bytes.fromhex(ops[2][1][0][0]["bytes"])
+        slots = read_object(BytesIO(b"[33/arrowright 55/mapsto]"), SimpleNamespace(strict=True))
+        names = dict(zip(slots[::2], slots[1::2]))
+        self.assertEqual(codes, bytes([0o67, 0x21]))
+        self.assertEqual([names[c] for c in codes], ["/mapsto", "/arrowright"])
+        self.assertEqual([toUnicode(names[c][1:]) for c in codes], ["", "→"])
+        self.assertEqual(unicodedata.lookup("RIGHTWARDS ARROW FROM BAR"), "↦")
 
     def test_mathematica_slots(self):
         import ast

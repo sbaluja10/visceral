@@ -206,5 +206,13 @@ priv fn type1_slots(clear: [u8], base: [u8], symbolic: bool, exact: bool) -> Opt
             }
         }
     }
+    // The program-only path has no PDF Differences to declare the
+    // slots. Require the exact Computer Modern release and metadata.
+    if symbolic && changes.mapsto_stub && changes.mapsto_arrow && mapsto_subset(base) &&
+       font.ends_with("+CMSY10") && lines[0] == "%!PS-AdobeFont-1.0: CMSY10 003.002" {
+        changes.mapsto_face = symbol_info(lines, .Other, "CMSY10", .{
+            family: "Computer Modern", weight: "Medium", version: "003.002", fields: 9, uid: 5096651,
+        }) == .Other
+    }
     .Some(move changes)
 }

@@ -87,6 +87,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "2627424b697576"}]], ["ET", []]]
   },
   {
+    "id": "short-mapsto",
+    "clause": "9.4.3",
+    "stream": "BT /F 9 Tf [(7!)] TJ ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["TJ", [[{"bytes": "3721"}]]], ["ET", []]]
+  },
+  {
     "id": "mathematica1",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf <2D61> Tj ET",

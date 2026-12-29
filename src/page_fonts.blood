@@ -482,7 +482,7 @@ priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolv
         base: [u8], at: u64, mut fonts: visceral.fonts.Fonts, gap: bool, allow_missing_type: bool) -> Option<Program> {
     if entry(tree, root, "FontFile2").is_some() { return .None }
     let pfa = entry(tree, root, "FontFile")
-    if (try descriptor(reader, tree, root, fonts.limits.load, base, at, allow_missing_type && pfa.is_some())).is_err() { return .None }
+    let .Ok(identity) = try descriptor(reader, tree, root, fonts.limits.load, base, at, allow_missing_type && pfa.is_some()) else { return .None }
     let .Some(f) = entry(tree, root, "Flags") else { return .None }
     let .Number(.Integer(flags)) = tree.nodes[f].value else { return .None }
     if (flags & 36) != 4 && (flags & 36) != 32 { return .None }
@@ -497,6 +497,7 @@ priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolv
     let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
     let .Some(clear) = visceral.fonts.type1_clear(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
     let .Some(slots) = type1_slots(clear, base, flags == 4, gap) else { return .None }
+    slots.mapsto_face = slots.mapsto_face && identity.mapsto_face
     .Some(.Encoding(move slots))
 }
 

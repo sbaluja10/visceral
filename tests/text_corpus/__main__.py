@@ -31,6 +31,7 @@ def base_options(source, tagged):
                 tounicode_gaps="allow_tounicode_gaps: bool" in page,
                 pstricks_bullet="allow_pstricks_bullet: bool" in page,
                 ts1="allow_ts1: bool" in page,
+                short_mapsto="allow_short_mapsto: bool" in page,
                 ec_typewriter="allow_ec_typewriter: bool" in page,
                 adobe_cid="allow_adobe_cid: bool" in page,
                 path_recovery="allow_path_recovery: bool" in page,
@@ -52,7 +53,7 @@ def base_options(source, tagged):
 def profile(tagged, *, wide=False, empty_blocks=False, empty_pair=False, identity_holes=False, legacy_info=False,
             font_path=False, large_dict=False, legacy_wrapper=False, supplementary_carry=False,
             counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-            tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False):
+            tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, short_mapsto=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
@@ -73,6 +74,7 @@ def profile(tagged, *, wide=False, empty_blocks=False, empty_pair=False, identit
             + (" + explicit encoding for ToUnicode gaps" if tounicode_gaps else "")
             + (" + PSTricks bullet" if pstricks_bullet else "")
             + (" + pdfTeX TS1" if ts1 else "")
+            + (" + short mapsto" if short_mapsto else "")
             + (" + EC Typewriter" if ec_typewriter else "")
             + (" + Adobe CID maps" if adobe_cid else "")
             + (" + Adobe glyph sequences" if glyph_sequences else "")

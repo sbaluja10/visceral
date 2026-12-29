@@ -149,6 +149,7 @@ def main():
     summary["allow_path_recovery"] = runner.TAGGED_OPTIONS["path_recovery"]
     summary["allow_confirmed_winansi"] = runner.TAGGED_OPTIONS["confirmed_winansi"]
     summary["allow_ec_typewriter"] = runner.TAGGED_OPTIONS["ec_typewriter"]
+    summary["allow_short_mapsto"] = runner.TAGGED_OPTIONS["short_mapsto"]
     summary["allow_ts1"] = runner.TAGGED_OPTIONS["ts1"]
     summary["allow_pstricks_bullet"] = runner.TAGGED_OPTIONS["pstricks_bullet"]
     summary["allow_missing_descriptor_type"] = runner.TAGGED_OPTIONS["missing_type"]

@@ -28,8 +28,9 @@ pub trait FontMap {
 
 /// Covered is reserved for a code replaced by page_text.extract_tagged.
 /// Its scalars belong to the enclosing replacement instead of this record.
+/// Composed similarly delegates to an explicit page composition range.
 @derive(Copy, Eq, Show)
-pub enum Outcome { MissingMap, OutsideCodespace, Unmapped, Mapped, Adjustment, EmptyString, Covered }
+pub enum Outcome { MissingMap, OutsideCodespace, Unmapped, Mapped, Adjustment, EmptyString, Covered, Composed }
 
 /// Secondary PDF encoding or embedded Type 1 program that supplied a scalar after a ToUnicode miss.
 @derive(Copy, Eq, Show)

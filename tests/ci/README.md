@@ -103,6 +103,7 @@ They produce a downloadable artifact and leave the current report and badges unc
   [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
   [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
   [pdfTeX TS1](../../docs/page-text.md#pdftex-ts1),
+  [short TeX mapsto](../../docs/page-text.md#short-mapsto),
   [EC Typewriter](../../docs/page-text.md#ec-typewriter),
   [linearized tables including classic row starts](../../docs/document.md#linearized-classic-tables),
   [linearized streams](../../docs/document.md#linearized-streams),

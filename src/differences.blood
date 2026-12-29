@@ -35,6 +35,11 @@ priv struct Changes {
     private_codes: Overrides = .{},
     values: Vec<Glyph> = Vec.filled<Glyph>(256, .Unmapped),
     dot_candidate: bool = false,
+    // Keep literal names separate from the AGL result. Both tables
+    // reject duplicate slots before assigning them.
+    mapsto_face: bool = false,
+    mapsto_stub: bool = false,
+    mapsto_arrow: bool = false,
 }
 
 // A font-specific symbol encoding owns the slot even on a miss.
@@ -54,6 +59,8 @@ priv fn assign_private(mut changes: Changes, code: u64, scalar: Option<u32>) {
 
 priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], policy: GlyphPolicy = .{}) {
     changes.overrides.insert(code.to_u8())
+    if code == 55 { changes.mapsto_stub = glyph == b"mapsto" }
+    if code == 33 { changes.mapsto_arrow = glyph == b"arrowright" }
     if glyph_scalar(glyph, policy) is .Some(value) { changes.values[code] = .Scalar(value) }
     else if !policy.exact { changes.values[code] = glyph_sequence(glyph) }
     else { changes.values[code] = .Unmapped }
@@ -131,7 +138,7 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
     let bad = Error.Encoding(at, .Differences)
     let array = tree.nodes[root]
     if array.value != .Array || array.next > root + 513 { fail bad }
-    let changes = Changes { base }
+    let changes = Changes { base, mapsto_face: policy.type1 && evidence.mapsto_face }
     let code = 256u64
     let needs_name = false
     for i in root + 1..array.next {

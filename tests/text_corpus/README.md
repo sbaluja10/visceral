@@ -122,6 +122,7 @@ also opt in to [linearized tables and the exact first-row spelling](../../docs/d
 [Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
 [path recovery](../../docs/specification.md#path-recovery),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
+[short Type 1 mapsto composition](../../docs/page-text.md#short-mapsto),
 [exact EC Typewriter subsets](../../docs/page-text.md#ec-typewriter),
 [exact pdfTeX TS1 subsets](../../docs/page-text.md#pdftex-ts1),
 [the PSTricks bullet alias](../../docs/page-text.md#pstricks-bullet),

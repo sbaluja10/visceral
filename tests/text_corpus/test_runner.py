@@ -161,7 +161,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, empty_pair=False, identity_holes=False,
                     legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, supplementary_carry=False, counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-                    tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False))
+                    tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, short_mapsto=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
@@ -239,6 +239,22 @@ class TextGate(unittest.TestCase):
                 report = make_report([], [], "a", "b", True, True, old_options=options)
                 self.assertEqual("legacy CMap wrapper" in report["base_profile"], enabled)
                 self.assertIn("legacy CMap wrapper", report["head_profile"])
+
+    def test_short_mapsto_follows_the_reader_independently(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "src").mkdir()
+            for name in ("page_fonts", "instructions", "reader", "document"):
+                (source / f"src/{name}.blood").touch()
+            for enabled in (False, True):
+                (source / "src/page_text.blood").write_text("pub allow_short_mapsto: bool = false," * enabled)
+                options = base_options(source, True)
+                code = adapter_source(source, tagged=True, **options)
+                self.assertEqual("allow_short_mapsto: true" in code, enabled)
+                self.assertNotIn("allow_tounicode_gaps", code)
+                report = make_report([], [], "a", "b", True, True, old_options=options)
+                self.assertEqual("short mapsto" in report["base_profile"], enabled)
+                self.assertIn("short mapsto", report["head_profile"])
 
     def test_supplementary_carry_follows_the_reader_independently(self):
         with TemporaryDirectory() as tmp:

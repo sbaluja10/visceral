@@ -26,7 +26,7 @@ priv struct Scope {
 }
 
 @derive(Copy)
-priv struct ShowMark { clip: bool, reverse: u64 }
+priv struct ShowMark { clip: bool, reverse: u64, can_join: bool = false }
 
 // A caller resumes at a smaller source offset after a form. Compare
 // one-based instruction positions across calls, reserving zero for unseen.
@@ -53,7 +53,10 @@ priv enum Paint { Visible, Invisible, Clip }
 priv struct Mark { start: u64, reverse: u64, actual: bool }
 
 @derive(Copy)
-priv struct GraphicsSnapshot { mode: Paint = .Visible, type3: bool = false }
+priv struct GraphicsSnapshot {
+    mode: Paint = .Visible, type3: bool = false,
+    zero_char: bool = true, zero_word: bool = true,
+}
 
 // A form inherits the selected subtype and Tr with a fresh save stack.
 priv struct Graphics {
@@ -91,6 +94,11 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
         },
         // The page executor resolves Tf and decides whether gs invalidates it.
         .Tf => { g.current.type3 = false; return },
+        .Tc | .Tw => {
+            let zero = zero_spacing(op.group.operands[0].value)
+            if op.operator == .Tc { g.current.zero_char = zero } else { g.current.zero_word = zero }
+            return
+        },
         .Tr => {
             // The instruction reader has already checked the integer and range.
             g.current.mode = match op.group.operands[0].value {
@@ -102,6 +110,12 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             // All four validated operators carry the show in the last operand.
             // Keep the run ID and provenance without starting a graphics object.
             let args = op.group.operands
+            // Double quote sets both parameters before showing. BT and
+            // ET preserve them, as do the other three show operators.
+            if op.operator == .DoubleQuote {
+                g.current.zero_word = zero_spacing(args[0].value)
+                g.current.zero_char = zero_spacing(args[1].value)
+            }
             if !shows_codes(args[args.len() - 1].value) {
                 marks.shows.push(.{ clip: false, reverse: marks.reverse })
                 return
@@ -109,7 +123,8 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             // §9.3.6. Only mode 3 affects Type 3 glyphs. Keep the raw Tr
             // so switching back to an ordinary font restores clip-only shows.
             let effective = if g.current.type3 && g.current.mode == .Clip { Paint.Visible } else { g.current.mode }
-            marks.shows.push(.{ clip: effective == .Clip, reverse: marks.reverse })
+            let can_join = effective == .Visible && g.current.zero_char && g.current.zero_word && marks.reverse == 0
+            marks.shows.push(.{ clip: effective == .Clip, reverse: marks.reverse, can_join })
             effective
         },
         .Do | .Shading => Paint.Visible,

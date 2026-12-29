@@ -19,6 +19,7 @@ PROFILE_OPTIONS = {
     "allow_path_recovery": "path recovery for empty fills, device colours, line width and leading clips",
     "allow_confirmed_winansi": "Type1C-confirmed WinAnsi",
     "allow_ec_typewriter": "EC Typewriter",
+    "allow_short_mapsto": "short mapsto",
     "allow_ts1": "pdfTeX TS1",
     "allow_pstricks_bullet": "PSTricks bullet",
     "allow_hybrid": "hybrid indexes",

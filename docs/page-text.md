@@ -48,6 +48,9 @@ Font IDs are local to one selection. Missing maps, unmapped codes and codes outs
 a map's codespace have distinct records and emit no scalars. Empty strings and
 numeric adjustments also have records. No layout, spaces or line breaks are inferred.
 
+For [short mapsto](#short-mapsto), read the shared output span from
+`out.compositions` when the outcome is `Composed`.
+
 ## Inline image masks
 
 Both page readers handle [unfiltered stencil masks](../src/inline_image.blood)
@@ -951,6 +954,50 @@ span. The scalar limit applies to the entire sequence. Reversing a string
 keeps each expansion in order and ActualText still replaces covered codes.
 See the [six-code example](specification.md#adobe-glyph-sequences).
 
+## Short mapsto
+
+`extract_tagged` accepts `allow_short_mapsto: true`. The default is false.
+ISO 32000-1 §§9.3.2–3 and 9.4.3 define spacing and advancement.
+§§9.6.6.2 and 9.10.2 govern font selection and mapping. Joining the two
+pieces is a local convention. Computer Modern’s `symbol.mf` draws octal
+067 as a zero-width bar stub. LaTeX’s
+[fontdef.dtx](https://github.com/latex3/latex2e/blob/main/base/fontdef.dtx)
+combines symbol slots 37 and 21 hex for the short arrow.
+[Unicode math](https://github.com/latex3/unicode-math/blob/master/unicode-math-table.tex)
+identifies the result as U+21A6 RIGHTWARDS ARROW FROM BAR.
+
+The [reader](../src/mapsto.blood) requires a simple Type 1 font without
+ToUnicode. The PDF BaseFont and descriptor FontName must agree including
+the six-uppercase-letter subset prefix. Require Flags 4, a FontFile
+reference and no other program format. The descriptor Type check follows
+the separate [missing Type option](#missing-descriptor-type).
+
+* For CMSY10 or LMMathSymbols10-Regular, PDF Differences must explicitly
+  declare both `55 /mapsto` and `33 /arrowright`. These PDF declarations
+  govern the slots independently of the embedded program’s own encoding.
+* Without a PDF encoding, require both literal assignments in a validated
+  CMSY10 Type 1 header, version 003.002, Computer Modern family, Medium
+  weight, matching full name, nine-entry FontInfo declaration and UniqueID
+  5096651 in the definition or subsetter check.
+* Require an indirect, complete numeric Widths array with exact advances
+  0 and 1000. Character and word spacing must both be zero. The reader
+  follows `Tc`, `Tw`, double quote, saves, restores and Form inheritance.
+* The complete decoded string must be `37 21` hex in a single show in a visible text rendering mode,
+  outside ReversedChars and ActualText replacement coverage. The two
+  consecutive codes share their page, text object, run, font and spelling.
+  An ordinary miss followed by exactly U+2192 is required. Other misses
+  remain visible. Split strings, aliases and long forms do not qualify.
+
+In the original redistributable [synthetic PDF](../fixtures/synthetic/mapsto.blood),
+`BT /F 9 Tf [(7!)] TJ ET` ends at byte 23. The spelling at [12, 16)
+supplies code spans [0, 1) and [1, 2). Both records become `Composed` with
+empty scalar spans at 1. One composition links records [0, 2) to scalars
+[0, 1). The disabled result is `Unmapped` and `Mapped` with U+2192.
+The ordinary scalar pass runs first, so capacity zero still fails at
+piece 1. The [reference](../tests/differential/reference.py) checks pypdf
+bytes, Adobe glyph assignments and the Unicode name independently.
+[Generated cases](../tests/fuzz/mapsto_tests.blood) vary slots and spacing.
+
 ## Type 1 Differences
 
 Both page entry points apply §9.6.6, Table 114 and §9.10.2 on a selected
@@ -1168,7 +1215,8 @@ Some published text fallbacks represent a whole object or an approximation.
 The [Computer Modern source](https://mirrors.ctan.org/systems/texlive/tlnet/archive/cm.tar.xz)
 in `symbol.mf` calls the zero-width `mapsto` at 55 a bar stub. LaTeX
 `fontmath.ltx` adds a separate arrow and similarly joins the `romms.mf`
-hooks at 44 and 45 to arrows. We leave these three names unmapped.
+hooks at 44 and 45 to arrows. All three names stay unmapped individually.
+The [short mapsto option](#short-mapsto) requires a complete two-code string.
 The four `bracehtip` pieces at 122–125 cannot each denote a whole overbrace
 or underbrace. The `bigdel.mf` double extension `vextenddouble` (13, 176)
 is neither a combining stroke overlay nor a complete double bar.

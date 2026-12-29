@@ -83,6 +83,11 @@ remain independent.
 
 ## Workloads
 
+[`bench_short_mapsto`](features/mapsto.blood) copies and opens a full synthetic
+PDF, extracts the tagged page with composition enabled and checks both
+codes, their shared range and U+21A6. Throughput counts the PDF once.
+The document harness stops before text.
+
 [`bench_marvo_letter` and `bench_mathematica_differences`](features/private_symbols.blood)
 each copy and open a synthetic PDF and extract one tagged page. The first
 checks both torque directions and the closed envelope. The second checks

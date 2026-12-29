@@ -344,6 +344,7 @@ class Coverage(unittest.TestCase):
             for option, label in (("bmp_identity_holes", "unmapped surrogate rows"),
                                   ("empty_cmap_pair", "empty one-byte CMap pair"),
                                   ("allow_ec_typewriter", "EC Typewriter"),
+                                  ("allow_short_mapsto", "short mapsto"),
                                   ("allow_ts1", "pdfTeX TS1"),
                                   ("allow_pstricks_bullet", "PSTricks bullet"),
                                   ("allow_glyph_sequences", "Adobe glyph sequences"),

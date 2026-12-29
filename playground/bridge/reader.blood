@@ -147,6 +147,8 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
             .Mapped => mapped_source(out.fonts[record.piece.font - 1], record.piece.item, out.codes),
             .MissingMap => 3, .OutsideCodespace => 4, .Unmapped => 5,
             .Adjustment => 6, .EmptyString => 7, .Covered => 9,
+            // This bridge does not opt into composition ranges.
+            .Composed => { words[0] = 5; return },
         }
     }
 }

@@ -33,6 +33,9 @@ pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode, Shading }
 pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow, Type3, Type3Unicode }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum MapstoCase { Program, Differences, Width, Spaced, Split, StubAlias, ArrowAlias, Face, Flags, Unicode }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum CorkCase { Pair, Singleton, ChangedSibling, WrongWidth, Unicode, MapGap }
 
 @derive(Copy, Eq, Hash, Show)
@@ -58,6 +61,7 @@ pub enum ProgramResult { Declared, Recovered, Gap, Outside }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
+    Mapsto(MapstoCase, bool, bool, u64),
     Cork(CorkCase, bool, bool, u64),
     Ts(TsCase, bool, bool, u64),
     Dot(DotCase, bool, bool, u64),
@@ -76,6 +80,7 @@ pub enum ReadText {
 
 @derive(Copy, Eq, Hash, Show)
 pub enum PageAnswer {
+    Joined(u32), Unjoined(u32),
     ProgramPair(ProgramResult, bool),
     Pair, Triple, Single(u32), Gap, Outside, Missing, Rejected, Limit, DoubleA, Suppressed, Order(u8, u8, u8), Members(bool, bool), Reverses(bool),
 }
@@ -88,6 +93,7 @@ pub struct PageTextModel {
     pub eager_program: bool = false,
     pub collapse_pair: bool = false,
     pub overwrite_hit: bool = false,
+    pub join_spaced: bool = false,
     pub ignore_sibling: bool = false,
     pub ignore_pixel: bool = false,
     pub trust_dot_code: bool = false,
@@ -127,6 +133,13 @@ pub struct PageTextModel {
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
+    for kind in [MapstoCase.Program, .Differences, .Width, .Spaced, .Split, .StubAlias, .ArrowAlias, .Face, .Flags, .Unicode] {
+        for allow in [false, true] {
+            for tagged in [false, true] {
+                for cap in 0u64..2 { out.push(.Mapsto(kind, allow, tagged, cap)) }
+            }
+        }
+    }
     for kind in [CorkCase.Pair, .Singleton, .ChangedSibling, .WrongWidth, .Unicode, .MapGap] {
         for allow in [false, true] {
             for tagged in [false, true] {
@@ -319,6 +332,14 @@ priv fn glyph_answer(source: GlyphSource, allow: bool, code: u8, cap: u64) -> Pa
     let count = if code == 65 { 2u64 } else { 3 }
     if cap < count { return .Limit }
     if count == 2 { .Pair } else { .Triple }
+}
+
+// §§9.3.2, 9.4.3, 9.10.2. The second code always supplies one
+// scalar. LaTeX's short mapsto is a local interpretation of the pair.
+priv fn arrow_answer(kind: MapstoCase, allow: bool, tagged: bool, cap: u64) -> PageAnswer {
+    if cap == 0 { return .Limit }
+    let joined = allow && tagged && (kind == .Program || kind == .Differences)
+    if joined { .Joined(0x21a6) } else { .Unjoined(0x2192) }
 }
 
 // A valid pair of distinct letters must include its unshown sibling.
@@ -637,6 +658,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s == .Ready { page_actions(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
+        if a is .Mapsto(kind, allow, tagged, cap) {
+            let input = if m.join_spaced && kind == .Spaced { MapstoCase.Program } else { kind }
+            return .Some(.Done(a, arrow_answer(input, allow, tagged, cap)))
+        }
         if a is .Cork(kind, allow, _, cap) {
             let evidence = if m.ignore_sibling && kind == .ChangedSibling { CorkCase.Pair } else { kind }
             return .Some(.Done(a, cork_answer(evidence, allow, cap)))
@@ -786,6 +811,14 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Mapsto(kind, allow, tagged, cap), answer) {
+            let expected: PageAnswer = match (kind, allow, tagged, cap) {
+                (_, _, _, 0) => .Limit,
+                (.Program, true, true, _) | (.Differences, true, true, _) => .Joined(8614),
+                _ => .Unjoined(8594),
+            }
+            obligation(answer == expected, "mapsto-pair", mut broken)
+        }
         if s is .Done(.Cork(kind, allow, _, cap), answer) {
             let expected: PageAnswer = match (kind, allow, cap) {
                 (.Unicode, _, 0) | (.Pair, true, 0) => .Limit,
@@ -1509,6 +1542,20 @@ test "model page text rejects unconditional StandardEncoding" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("force-standard")
             assert steps == [ReadText.Standard(.Latin, false, false, 39, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects joining spaced mapsto components" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { join_spaced: true })
+        let bad = spec.try_explore(name: "join-spaced", deadlock: true, max_states: .Some(50000))
+        witness("join-spaced", bad.verdict)
+        verify.breaks("join-spaced", bad.verdict, op: .Some("mapsto-pair"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("join-spaced")
+            assert steps == [ReadText.Mapsto(.Spaced, true, true, 1)]
         } else { assert false }
     }
 }

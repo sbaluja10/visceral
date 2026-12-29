@@ -1,0 +1,38 @@
+namespace visceral.mapsto_cases
+
+// Original redistributable fixture. No font outlines. Only the clear
+// header, PDF metrics and declared glyph assignments carry meaning.
+pub struct Case {
+    pub content: str = "BT /F 9 Tf [(7!)] TJ ET",
+    pub differences: bool = false,
+    pub width: str = "0",
+    pub stub: str = "mapsto",
+    pub arrow: str = "arrowright",
+    pub face: str = "ABCDEF+CMSY10",
+    pub unicode: bool = false,
+    pub flags: u64 = 4,
+    pub advance: str = "1000",
+    pub descriptor_type: str = "/Type/FontDescriptor",
+    pub family: str = "Computer Modern",
+}
+
+pub fn file(q: Case) -> Vec<u8> {
+    let content = q.content
+    let slots = "dup 33 /${q.arrow} put\ndup 55 /${q.stub} put\n"
+    let metadata = "/UniqueID 5096651 def\n/FontInfo 9 dict dup begin\n/version (003.002) readonly def\n/FullName (CMSY10) readonly def\n/FamilyName (${q.family}) readonly def\n/Weight (Medium) readonly def\nend readonly def\n"
+    let clear = visceral.type1_cases.header(slots).replace("Sample 1.0", "CMSY10 003.002")
+        .replace("/Sample def", "/${q.face} def").replace("/Encoding", "${metadata}/Encoding")
+    let encoding = if q.differences { "/Encoding<</Differences[33/${q.arrow} 55/${q.stub}]>>" } else { "" }
+    let declared = if q.unicode { "/ToUnicode 8 0 R" } else { "" }
+    let cmap = "begincmap 1 begincodespacerange <00><FF> endcodespacerange 1 beginbfchar <21><2192> endbfchar endcmap"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/${q.face}/FontDescriptor<<${q.descriptor_type}/FontName/${q.face}/Flags ${q.flags}/FontFile 6 0 R>>/FirstChar 33/LastChar 55/Widths 7 0 R$encoding$declared>>",
+        "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream",
+        "[${q.advance} 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${q.width}]",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+    ])
+}
