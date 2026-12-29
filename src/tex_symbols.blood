@@ -1,7 +1,7 @@
 namespace visceral.page_text
 
 @derive(Copy, Eq)
-priv enum SymbolFace { Other, Picture(Picture), Dingbats, Bbding, Marvo, Manfnt, Wasy, Lasy, UnknownSymbols }
+priv enum SymbolFace { Other, Picture(Picture), Dingbats, Bbding, Marvo, Fourier, Manfnt, Wasy, Lasy, UnknownSymbols }
 
 // Keep private names out of generic lookup even when the flags conflict.
 // Numeric enc-* names are private to a face. Older MarVoSym subsets also
@@ -11,6 +11,8 @@ priv fn symbol_face(lines: [str], font: str, symbolic: bool) -> SymbolFace {
         return picture_program(lines, font[7..font.len()], face)
     }
     if symbolic && dingbat_face(lines, font) { return .Dingbats }
+    if font == "fourier-orns" { return .UnknownSymbols }
+    if font.ends_with("+fourier-orns") { return tex_subset_face(lines, font, symbolic) }
     if font.ends_with("+manfnt") || font.ends_with("+wasy10") || font.ends_with("+LASY10") || font.ends_with("+LASY6") {
         return tex_subset_face(lines, font, symbolic)
     }
@@ -94,6 +96,7 @@ priv fn symbol_info(lines: [str], face: SymbolFace, name: str, expected: SymbolI
 // TeX4ht and LaTeXML agree on these bbding slots. For MarVoSym, require
 // the TeX font metrics' exact code and glyph name. See docs/page-text.md.
 priv fn tex_symbol(face: SymbolFace, code: u64, glyph: str) -> Option<u32> {
+    if face == .Fourier && code == 66 && glyph == "beware" { return .Some(0x26a0) }
     if face == .Manfnt { return manfnt_symbol(code, glyph) }
     if face == .Lasy { return lasy_symbol(code, glyph) }
     if face == .Wasy { return wasy_symbol(code, glyph) }

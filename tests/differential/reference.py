@@ -49,6 +49,7 @@ REQUIRED_CASES = {
     "standard-symbolic-type1": ("9.6.6.1", b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"),
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
     "pfa-manfnt": ("9.6.6.2", b"BT /F 9 Tf <7F7E80> Tj ET"),
+    "pfa-fourier-warning": ("9.6.6.2", b"BT /F 9 Tf <424380> Tj ET"),
     "pfa-wasy-signs": ("9.6.6.2", b"BT /F 9 Tf <191A80> Tj ET"),
     "pfa-wasy10": ("9.6.6.2", b"BT /F 9 Tf <123680> Tj ET"),
     "pfa-lasy10": ("9.6.6.2", b"BT /F 9 Tf <323A80> Tj ET"),
@@ -589,6 +590,18 @@ class ReferenceTests(unittest.TestCase):
         result = re.findall(r'(\d+) if glyph == b"(\w+)" => \.Some\(0x([0-9a-f]+)\)', source)
         self.assertEqual([(int(c), g, chr(int(u, 16))) for c, g, u in result],
                          [(c, g, u) for rows in (one, two) for c, (g, u) in rows.items()])
+
+    def test_fourier_warning(self):
+        import unicodedata
+        from fontTools.agl import toUnicode
+
+        ops = instructions(REQUIRED_CASES["pfa-fourier-warning"][1])
+        self.assertEqual(ops[2][1][0]["bytes"], "424380")
+        self.assertEqual(toUnicode("beware"), "")
+        # Only the first assignment matches the historical Fourier program.
+        slots = {(66, "beware"): unicodedata.lookup("WARNING SIGN")}
+        self.assertEqual([slots.get(pair) for pair in [(66, "beware"), (67, "beware"), (128, None)]],
+                         ["⚠", None, None])
 
     def test_private_tex_program_slots(self):
         from fontTools.agl import toUnicode

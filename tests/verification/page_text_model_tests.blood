@@ -4,7 +4,7 @@ namespace visceral.proofs
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
 pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace,
-    Manfnt, Wasy, WrongFlags, Lasy, Arc, ArcDiff, ArcGap, ArcDiffGap, Head, HeadCff, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, MathOne, MathTwo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
+    Fourier, Manfnt, Wasy, WrongFlags, Lasy, Arc, ArcDiff, ArcGap, ArcDiffGap, Head, HeadCff, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, MathOne, MathTwo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum CidCase {
@@ -103,6 +103,7 @@ pub struct PageTextModel {
     pub capital_alpha: bool = false,
     pub add_shaft: bool = false,
     pub accept_second: bool = false,
+    pub move_warning: bool = false,
     pub swap_sign: bool = false, pub guess_extension: bool = false,
     pub guess_dingbat: bool = false,
     pub trust_comment: bool = false,
@@ -183,6 +184,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
     }
     for capacity in 0u64..3 {
         for code in [127u8, 126, 128] { out.push(.Read(.Manfnt, code, capacity)) }
+        for code in [66u8, 67, 128] { out.push(.Read(.Fourier, code, capacity)) }
         for code in [25u8, 26] { out.push(.Read(.Wasy, code, capacity)) }
         for code in [54u8, 55, 128] {
             out.push(.Read(.Wasy, code, capacity))
@@ -553,9 +555,10 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
             if code == 128 { return .Gap }
             return if capacity == 0 { .Limit } else { .Single(code.to_u32()) }
         },
-        .Manfnt | .Wasy | .WrongFlags | .Lasy => {
+        .Fourier | .Manfnt | .Wasy | .WrongFlags | .Lasy => {
             if code == 128 { return .Missing }
             let value: u32 = match font {
+                .Fourier if code == 66 => 0x26a0,
                 .Manfnt if code == 127 => 0x2621,
                 .Wasy if code == 25 => 0x2640,
                 .Wasy if code == 26 => 0x2642,
@@ -733,6 +736,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             }
             if m.accept_second && font == .TwoEncodings && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(33)))
+            }
+            if m.move_warning && font == .Fourier && code == 67 && capacity > 0 {
+                return .Some(.Done(a, .Single(0x26a0)))
             }
             if m.swap_sign && font == .Wasy && code == 25 && capacity > 0 {
                 return .Some(.Done(a, .Single(0x2642)))
@@ -989,11 +995,12 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             }
         }
         let .Done(.Read(font, code, capacity), result) = s else { return }
-        if font is .Manfnt | .Wasy | .WrongFlags | .Lasy {
+        if font is .Fourier | .Manfnt | .Wasy | .WrongFlags | .Lasy {
             let expected: PageAnswer = match (font, code) {
                 (_, 128) => .Missing,
-                (.WrongFlags, _) | (.Manfnt, 126) | (.Wasy, 55) | (.Lasy, 58) => .Gap,
+                (.Fourier, 67) | (.WrongFlags, _) | (.Manfnt, 126) | (.Wasy, 55) | (.Lasy, 58) => .Gap,
                 _ if capacity == 0 => .Limit,
+                (.Fourier, 66) => .Single(9888),
                 (.Manfnt, _) => .Single(9761),
                 (.Wasy, 25) => .Single(9792),
                 (.Wasy, 26) => .Single(9794),
@@ -1429,6 +1436,20 @@ test "model page text rejects swapped WASY signs" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("swap-sign")
             assert steps == [ReadText.Read(.Wasy, 25, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects a shifted Fourier warning" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { move_warning: true })
+        let bad = spec.try_explore(name: "move-warning", deadlock: true, max_states: .Some(50000))
+        witness("move-warning", bad.verdict)
+        verify.breaks("move-warning", bad.verdict, op: .Some("tex-face-slot"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("move-warning")
+            assert steps == [ReadText.Read(.Fourier, 67, 1)]
         } else { assert false }
     }
 }

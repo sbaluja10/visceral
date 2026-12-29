@@ -1,0 +1,18 @@
+namespace visceral.benchmarks
+
+pub fn bench_fourier_warning(mut b: std.perf.Bencher) -> u64 {
+    let slots = "dup 66 /beware put\ndup 67 /beware put\n"
+    let file = visceral.type1_cases.tex_file(b"BT /F 9 Tf <424380> Tj ET", "fourier-orns", slots)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x26a0] && out.codes == [66, 67, 128]
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .MissingMap
+        assert out.text.records[2].piece.source == .{ start: 11, end: 19 }
+        total = total.wrapping_add(out.text.scalars[0].to_u64())
+    }
+    total
+}

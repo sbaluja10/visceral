@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,596 | 5,190 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,605 | 5,208 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Flate LF before EOL](flate_lf_model_tests.blood) | 7.3.8, 7.4.4 and local producer exception | 577 | 1,152 | [Framed page reads](#flate-lf-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
@@ -84,7 +84,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **73,895** | **215,614** | |
+| **Model totals** | | **73,904** | **215,632** | |
 
 These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -523,8 +523,9 @@ fairness. The finite proof excludes other CIDs and font program contents.
 The [independent reference](../differential/reference.py) checks table
 assignments and [fuzzing](../fuzz/adobe_cid_tests.blood) varies code bytes.
 
-Four [TeX programs](../../docs/page-text.md#tex-manual-and-mathematical-symbols)
-add 42 single calls with capacities 0–2. Each has an absent byte 128.
+Five [TeX environments](../../docs/page-text.md#tex-manual-and-mathematical-symbols)
+add 51 single calls with capacities 0–2. Each has an absent byte 128.
+For fourier-orns, only 66 maps to U+26A0 even when 67 has the same name.
 For manfnt compare 127 with reflected 126. For LASY6 compare square 50
 with extension 58. For wasy10 bind kreuz at 54 and 55 under flags 4 and
 6. Only 54 with flags 4 maps in this pair. Also check female and male at 25 and 26 under flags 4. Check the program source, code, spans,
@@ -826,7 +827,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 2,595 edges and zero stutter.
+The snapshot and projection are Ready, with 2,604 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1488,6 +1489,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
 | Ignore a declared Euro | TrueTypeOverride, DB hex, ordinary, capacity 1 | `pdf-macroman` |
 | Drop the declared Euro | TrueTypeOverride, DB hex, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Move Fourier warning | Fourier, byte 67 decimal, capacity 1 | `tex-face-slot` |
+| Drop Fourier warning | Fourier, byte 66 decimal, capacity 1 | `read-text` / `conform.output` |
 | Swap WASY signs | Wasy, byte 25 decimal, capacity 1 | `tex-face-slot` |
 | Drop WASY male | Wasy, byte 26 decimal, capacity 1 | `read-text` / `conform.output` |
 | Flip the TS1 inverted interrobang | Implicit, byte 149 decimal, ordinary, capacity 1 | `named-glyph` |

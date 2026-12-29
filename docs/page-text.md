@@ -475,6 +475,7 @@ face and release, plus the indicated dictionary size and fields.
 
 | Face | Title release | FontInfo size | version | FamilyName | Weight | UniqueID |
 | --- | --- | ---: | --- | --- | --- | --- |
+| fourier-orns | 000.001 | 14 | 000.001 | fourier-orns | Regular | absent |
 | manfnt | 1.0 | 14 | 1.0 | manfnt | Medium | absent |
 | wasy10 | 001.000 | 14 | 001.002 | wasy10 | Normal | absent |
 | wasy10 | 001.001 | 10 | 001.001 | wasy | Regular | absent |
@@ -487,6 +488,17 @@ for these faces. A recognized suffix with conflicting metadata yields
 unmapped assignments, even for ordinary names. The existing PDF encoding
 and ToUnicode selection rules still apply.
 
+- Historical Fourier subsets declare `dup 66 /beware put`. The
+  [Fourier package](https://ctan.org/pkg/fourier) includes the older
+  `fourier-orns.afm` with `beware` at width 1184, bounds [45, −239, 1133, 699].
+  Its default code is 34. The explicit embedded encoding selects 66 here.
+  In three public subsets, FontTools found the four contours of the current
+  Type 1 program’s `warning` glyph in reverse contour order. Multiplying the
+  old coordinates by 0.94 put all 53 points within one design unit per axis.
+  This is the exclamation mark in a triangle, [U+26A0 WARNING SIGN](https://www.unicode.org/charts/PDF/U2600.pdf).
+  The parser uses the identified declaration, without reading encrypted
+  outlines. Neither `caution` nor the current font’s assignment at 17 is
+  covered. The name alone has no Adobe Glyph List mapping.
 - [Knuth's manfnt.mf](https://ctan.org/pkg/knuth-lib) lines 408–438 and
   [manfnt.sty](https://ctan.org/pkg/manfnt) distinguish the dangerous bend
   at 127 from the reflected sign at 126 and the inverse at 0.

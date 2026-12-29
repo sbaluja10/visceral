@@ -2431,6 +2431,28 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_fourier_warning_links_to_the_original_code(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <42> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+fourier-orns/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+fourier-orns/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: fourier-orns 000.001\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /ABCDEF+fourier-orns def\n/FontInfo 14 dict dup begin\n/version (000.001) readonly def\n"
+                 b"/FamilyName (fourier-orns) readonly def\n/FullName (fourier-orns) readonly def\n"
+                 b"/Weight (Regular) readonly def\nend readonly def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 66 /beware put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        stream = (b"<</Length %d/Length1 %d/Length2 4/Length3 0>>\nstream\n"
+                  % (len(clear) + 4, len(clear))) + clear + b"xxxx\nendstream"
+        pdf = split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources)
+        self.open_for_inspection(pdf)
+        expect(self.get("#pageTextValue")).to_have_text("⚠")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_marvosym_turns_and_letter_preserve_byte_spans(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <262742> Tj\n"

@@ -764,3 +764,6 @@ The full-page workloads [TrueType overrides](features/tt_changes.blood),
 open the file and extract tagged text on every iteration. They check the
 MacRoman override table, an absent WASY code and exact Type 1 slots respectively,
 including the original string spans.
+[Fourier warning](features/fourier_warning.blood) uses the same page path.
+It checks a mapped warning, the same name in a different slot and an absent
+byte in a single string. Each iteration counts the entire file once.

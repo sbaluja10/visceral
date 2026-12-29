@@ -27,6 +27,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
+    "id": "pfa-fourier-warning",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <424380> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "424380"}]], ["ET", []]]
+  },
+  {
     "id": "pfa-manfnt",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf <7F7E80> Tj ET",

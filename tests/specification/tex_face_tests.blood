@@ -22,6 +22,11 @@ priv fn check_slots(name: str, content: [u8], entries: str, codes: [u8], expecte
     }
 }
 
+test "TeX face slots Fourier warning needs its historical byte" {
+    check_slots("fourier-orns", b"BT /F 9 Tf <424380> Tj ET", "dup 66 /beware put\ndup 67 /beware put\n",
+                [66, 67, 128], [0x26a0])?
+}
+
 test "TeX face slots manfnt dangerous bend" {
     check_slots("manfnt", b"BT /F 9 Tf <7F7E80> Tj ET", "dup 127 /char7f put\ndup 126 /char7e put\n",
                 [127, 126, 128], [0x2621])?
@@ -114,4 +119,20 @@ test "TeX programs reject conflicting WASY profiles including known names" {
 test "TeX face slots wasy10 preserve female and male" {
     check_slots("wasy10", b"BT /F 9 Tf <191A80> Tj ET", "dup 25 /female put\ndup 26 /male put\n",
                 [25, 26, 128], [0x2640, 0x2642])?
+}
+
+test "Fourier warning rejects the wrong face, title, version, slot and name" {
+    let clear = visceral.type1_cases.tex_header("fourier-orns", "dup 66 /beware put\n")
+    let source = b"BT /F 9 Tf (B) Tj ET"
+    let face = "ABCDEF+fourier-orns"
+    for bad in [clear.replace(" 000.001", " 000.002"), clear.replace("(000.001)", "(000.002)"),
+                clear.replace("(fourier-orns)", "(other)"), clear.replace("14 dict", "13 dict"),
+                clear.replace("/beware ", "/caution "), clear.replace("/beware ", "/B ")] {
+        assert read(bad, face, source)?.text.records[0].outcome == .Unmapped
+    }
+    for name in ["fourier-orns", "ABCDef+fourier-orns", "ABCDEF+Unrelated"] {
+        assert read(clear.replace(face, name), name, source)?.text.scalars.is_empty()
+    }
+    for flags in [6u64, 32] { assert read(clear, face, source, flags)?.text.scalars.is_empty() }
+    assert read(clear, face, source, 4, "/Encoding<</Differences[66/Z]>>")?.text.scalars == [90]
 }
