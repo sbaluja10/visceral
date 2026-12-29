@@ -55,7 +55,7 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + Type1C-confirmed WinAnsi" if confirmed_winansi else "")
             + (" + explicit encoding for ToUnicode gaps" if tounicode_gaps else "")
             + (" + PSTricks Type 3 bullet" if pstricks_bullet else "")
-            + (" + Adobe CID maps" if adobe_cid else ""))
+            + (" + Adobe CID maps" if adobe_cid else "")
             + (" + Adobe glyph sequences" if glyph_sequences else ""))
 
 
