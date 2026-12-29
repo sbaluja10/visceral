@@ -115,3 +115,59 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
     }
     entries
 }
+
+// The merger runs newest first and resolver entries discard free links.
+// Keep only updates that can change the free list for forward replay.
+@derive(Copy)
+priv struct Link { next: u64, optional: bool }
+
+@derive(Copy)
+priv struct LinkChange { object: u64, link: Option<Link> }
+
+priv fn remember_links(section: Revision, previous_size: u64, mut updates: Vec<Vec<LinkChange>>) {
+    let changes = Vec.new<LinkChange>()
+    for row in section.rows {
+        if row.target is .Free { next } {
+            changes.push(.{ object: row.object, link: .Some(.{ next, optional: row.generation == 65535 && next == 0 }) })
+        } else if row.object < previous_size {
+            changes.push(.{ object: row.object, link: .None })
+        }
+    }
+    if !changes.is_empty() { updates.push(move changes) }
+}
+
+priv fn check_link_history(initial: Revision, mut updates: Vec<Vec<LinkChange>>) fails { Error } {
+    let free = Map.new<u64, Link>()
+    for row in initial.rows {
+        if row.target is .Free { next } { free.insert(row.object, .{ next, optional: false }) }
+    }
+    let .Some(head) = free.lookup(0) else { fail .Malformed }
+    let linked = head.next != 0
+    let optional = 0u64
+    while (try updates.pop()) is .Ok(changes) {
+        for change in changes {
+            if free.remove(change.object) is .Some(old) && old.optional { optional = optional - 1 }
+            if change.link is .Some(link) {
+                free.insert(change.object, link)
+                if link.optional { optional = optional + 1 }
+            }
+        }
+        let .Some(current) = free.lookup(0) else { fail .Malformed }
+        // Preserve the existing unlinked policy until a nonempty list
+        // appears. Once linked, clearing the head must also empty the list.
+        if !linked && current.next == 0 { continue }
+        linked = true
+        let remaining = free.len() - 1 - optional
+        let object = current.next
+        while object != 0 {
+            let .Some(link) = free.lookup(object) else { fail .Malformed }
+            // §7.5.4 allows retired rows pointing back to zero off-list.
+            if !link.optional {
+                if remaining == 0 { fail .Malformed }
+                remaining = remaining - 1
+            }
+            object = link.next
+        }
+        if remaining != 0 { fail .Malformed }
+    }
+}

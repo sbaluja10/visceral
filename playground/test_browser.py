@@ -1092,7 +1092,22 @@ class PlaygroundTests(unittest.TestCase):
                 self.get("#pageSources button").click()
                 expect(self.get("#position")).to_have_text("Byte 144")
 
-    def test_compact_object_zero_rejects_a_link_and_resets_on_clear(self):
+    def test_linked_compact_object_zero(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes()
+        rows = bytes.fromhex("0000000009ff") + raw[510:552] + bytes.fromhex("000000000001 000000000800")
+        pdf = (raw[:437] + b"7 0 obj\n<</Type/XRef/Size 10/Root 1 0 R/W[1 4 1]/Length 60>>\nstream\n"
+               + rows + raw[552:])
+        self.open_for_inspection(pdf)
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        self.get("#allowCompactObjectZero").check()
+        self.page.click("#inspectPage")
+        expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 255")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        self.get("#pageSources button").click()
+        expect(self.get("#position")).to_have_text("Byte 144")
+
+    def test_compact_object_zero_rejects_a_live_link_and_resets_on_clear(self):
         self.page.click('[data-view="explore"]')
         raw = bytearray((ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes())
         raw[508] = 1
