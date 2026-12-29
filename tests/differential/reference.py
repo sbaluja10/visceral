@@ -137,6 +137,7 @@ REQUIRED_CASES = {
     "type1-tex-slots": ("9.10.2", b"BT /F 9 Tf <0C1120313F74> Tj ET"),
     "type1-tex-symbols": ("9.10.2", b"BT /F 9 Tf (KLMN) Tj ET"),
     "type1-components": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
+    "type3-ec-typewriter": ("9.6.5", b"BT /F 9 Tf <49> Tj ET"),
     "type3-ts1-bullet": ("9.6.5", b"BT /F 9 Tf <88> Tj ET"),
     "type3-pstricks-bullet": ("9.6.6.3", b"BT /F 9 Tf (b) Tj ET"),
     "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
@@ -908,6 +909,20 @@ class ReferenceTests(unittest.TestCase):
         codes = bytes.fromhex(instructions(REQUIRED_CASES["type3-differences"][1])[2][1][0]["bytes"])
         encoding = _cmap._parse_encoding(font)
         self.assertEqual("".join(encoding[code] for code in codes), "BA")
+
+    def test_type3_ec_typewriter(self):
+        from pypdf._codecs import adobe_glyphs
+
+        data = REQUIRED_CASES["type3-ec-typewriter"][1]
+        self.assertEqual((len(data), data[11:15]), (21, b"<49>"))
+        code, = bytes.fromhex(instructions(data)[2][1][0]["bytes"])
+        source = (b"<</Type/Font/Subtype/Type3/FirstChar 73/LastChar 108"
+                  b"/Encoding<</Differences[73/a73 74/.notdef 108/a108]>>>>")
+        font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+        self.assertEqual(font["/Encoding"]["/Differences"], [code, "/a73", 74, "/.notdef", 108, "/a108"])
+        self.assertEqual(_cmap._parse_encoding(font)[code], "I")
+        # The Cork vector independently names these slots I and l.
+        self.assertEqual((adobe_glyphs["/I"], adobe_glyphs["/l"]), ("I", "l"))
 
     def test_type3_ts1_bullet(self):
         from pypdf._codecs import adobe_glyphs

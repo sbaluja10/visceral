@@ -409,6 +409,26 @@ priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<P
     read_single_code(move file, bytes, code, tagged, cap, .Changes(kind))
 }
 
+priv fn read_cork(kind: CorkCase, allow: bool, tagged: bool, cap: u64) -> Option<PageAnswer> {
+    let bytes = b"BT/F 9 Tf(I)Tj ET"
+    let face = visceral.cork_cases.face()
+    let sibling = visceral.cork_cases.lower()
+    if kind == .Singleton {
+        face.last = 73
+        face.bounds = "7 0 38 51"
+        face.widths = "43.59"
+        face.changes = "73/a73"
+        face.procs = "/a73 9 0 R"
+    }
+    if kind == .ChangedSibling { sibling[100] = sibling[100] ^ 1 }
+    if kind == .WrongWidth { face.widths = face.widths.replace("43.59", "43.58") }
+    let unicode = kind == .Unicode || kind == .MapGap
+    if unicode { face.extra = "/ToUnicode 10 0 R" }
+    if kind == .MapGap { face.map_code = "4a" }
+    let file = visceral.ts1_cases.file(visceral.cork_cases.capital(), face, bytes, sibling)
+    read_single_code(move file, bytes, 73, tagged, cap, .Cork(allow, unicode))
+}
+
 priv fn read_ts(kind: TsCase, allow: bool, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
     bytes.push(136)
@@ -514,12 +534,13 @@ priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<
 }
 
 @derive(Copy)
-priv enum SingleCase { Ts(bool, bool), Dot(bool, bool), Changes(Change), Compact(Compact), Roman(RomanCase), Symbolic(SymbolicCase, bool) }
+priv enum SingleCase { Cork(bool, bool), Ts(bool, bool), Dot(bool, bool), Changes(Change), Compact(Compact), Roman(RomanCase), Symbolic(SymbolicCase, bool) }
 
 priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool, cap: u64,
                          sample: SingleCase) -> Option<PageAnswer> {
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
     let limits = visceral.page_text.Limits { scalars: cap, allow_confirmed_winansi: sample is .Compact(.ExplicitWin),
+                                            allow_ec_typewriter: sample is .Cork(true, _),
                                             allow_ts1: sample is .Ts(true, _),
                                             allow_pstricks_bullet: sample is .Dot(true, _),
                                             allow_standard_symbolic: sample is .Symbolic(_, true) }
@@ -539,13 +560,15 @@ priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool
     let .Ok(out) = page.extraction else { return .None }
     if out.codes != [code] || out.text.records.len() != 1 || out.fonts.len() != 1 ||
        out.fonts[0].info.composite || !out.replacements.is_empty() { return .None }
-    if sample is .Changes(.Type3) | .Changes(.Type3Unicode) | .Dot(_, _) | .Ts(_, _) {
+    if sample is .Changes(.Type3) | .Changes(.Type3Unicode) | .Dot(_, _) | .Ts(_, _) | .Cork(_, _) {
         if !out.fonts[0].info.type3 { return .None }
-        if sample is .Changes(.Type3Unicode) | .Dot(_, true) | .Ts(_, true) {
+        if sample is .Changes(.Type3Unicode) | .Dot(_, true) | .Ts(_, true) | .Cork(_, true) {
             if out.fonts[0].mapping != .ToUnicode { return .None }
         } else {
             let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { return .None }
-            if sample is .Ts(_, _) {
+            if sample is .Cork(_, _) {
+                if !mask.contains(73) || mask.contains(72) { return .None }
+            } else if sample is .Ts(_, _) {
                 if !mask.contains(136) || mask.contains(135) { return .None }
             } else if sample is .Dot(_, _) {
                 if !mask.contains(98) || mask.contains(99) { return .None }
@@ -871,6 +894,7 @@ priv fn read_state(resource: StateResource, selected: bool, saved: bool, tagged:
 
 @derive(Copy)
 pub struct PageTextReader {
+    pub disable_cork: bool = false,
     pub disable_ts: bool = false,
     pub drop_dot: bool = false,
     pub output: Option<PageAnswer> = .None,
@@ -985,6 +1009,10 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
             }
             return
         }
+        if action is .Cork(kind, allow, tagged, cap) {
+            sut.output = read_cork(kind, allow && !sut.disable_cork, tagged, cap)
+            return
+        }
         if action is .Ts(kind, allow, tagged, cap) {
             sut.output = read_ts(kind, allow && !sut.disable_ts, tagged, cap)
             return
@@ -1065,6 +1093,7 @@ priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> b
     if action is .Type3(left, right, _) { return sut.output == .Some(type3_answer(left, right)) }
     if action is .Cff(kind, code, _, cap) { return sut.output == .Some(compact_answer(kind, code, cap, false)) }
     if action is .Roman(kind, code, _, cap) { return sut.output == .Some(roman_answer(kind, code, cap, false)) }
+    if action is .Cork(kind, allow, _, cap) { return sut.output == .Some(cork_answer(kind, allow, cap)) }
     if action is .Ts(kind, allow, _, cap) { return sut.output == .Some(ts_answer(kind, allow, cap)) }
     if action is .Dot(kind, allow, _, cap) { return sut.output == .Some(dot_answer(kind, allow, cap)) }
     if action is .Changes(kind, code, _, cap) { return sut.output == .Some(changed_answer(kind, code, cap, false)) }
@@ -1090,7 +1119,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 2272
+            assert states == 1 && edges == 2320
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let short = PageTextReader { shorten_triple: true }
@@ -1227,6 +1256,15 @@ test "refinement page text" {
         if ignored is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("ignore-differences")
             assert steps == [ReadText.Changes(.Implicit, 65, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let no_cork = PageTextReader { disable_cork: true }
+        let cork = spec.try_refine_out(graph.space, mut no_cork, .{ name: "drop-cork" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("drop-cork", cork)
+        verify.breaks("drop-cork", cork, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if cork is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-cork")
+            assert steps == [ReadText.Cork(.Pair, true, false, 0)] && stutters.len() == 0
         } else { assert false }
         let no_ts = PageTextReader { disable_ts: true }
         let ts = spec.try_refine_out(graph.space, mut no_ts, .{ name: "drop-ts" },

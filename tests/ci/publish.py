@@ -17,6 +17,7 @@ PROFILE_OPTIONS = {
     "allow_adobe_cid": "Adobe CID maps for GB1 and Japan1",
     "allow_path_recovery": "path recovery for empty fills, device colours, line width and leading clips",
     "allow_confirmed_winansi": "Type1C-confirmed WinAnsi",
+    "allow_ec_typewriter": "EC Typewriter",
     "allow_ts1": "pdfTeX TS1",
     "allow_pstricks_bullet": "PSTricks Type 3 bullet",
     "allow_hybrid": "hybrid indexes",

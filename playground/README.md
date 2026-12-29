@@ -340,6 +340,9 @@ The [program example](../docs/specification.md#embedded-program-gaps)
 shows `fiεε`. Its **Type 1 program** link covers scalars [2,4) and
 selects byte 11, the start of the original string.
 
+**Recognise EC Typewriter** enables [exact Cork subsets](../docs/page-text.md#ec-typewriter).
+The inspector checks unused glyphs too. Choosing another file clears the option.
+
 **Recognise pdfTeX TS1 symbols** enables the
 [exact subset check](../docs/page-text.md#pdftex-ts1). A matching
 `<88>` shows a bullet linked to the original four decoded bytes.

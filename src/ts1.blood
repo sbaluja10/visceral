@@ -15,17 +15,17 @@ priv fn ts1_equal(data: [u8], hex: str) -> bool {
 }
 
 // ts1enc.def and glyphtounicode.tex. All compatible instances agree.
-priv fn ts1_glyph(code: u64) -> Glyph {
+priv fn ts1_scalar(code: u64) -> Option<u32> {
     match code {
-        39 => .Scalar(0x27), 96 => .Scalar(0x60), 136 => .Scalar(0x2022),
-        167 => .Scalar(0xa7), 169 => .Scalar(0xa9), 174 => .Scalar(0xae),
-        _ => .Unmapped,
+        39 => .Some(0x27), 96 => .Some(0x60), 136 => .Some(0x2022),
+        167 => .Some(0xa7), 169 => .Some(0xa9), 174 => .Some(0xae),
+        _ => .None,
     }
 }
 
 // Registered widths have at most two decimal places. Compare exactly,
 // without rounding or multiplying an unbounded input coefficient.
-priv fn ts1_width(value: visceral.objects.Value) -> i64 {
+priv fn pdftex_width(value: visceral.objects.Value) -> i64 {
     match value {
         .Number(.Integer(n)) if n >= 0 && n <= 256 => n * 100,
         .Number(.Real { coefficient, exponent }) if coefficient >= 0 && coefficient <= 25600 => {
@@ -38,85 +38,100 @@ priv fn ts1_width(value: visceral.objects.Value) -> i64 {
     }
 }
 
-priv fn ts1_named(tree: visceral.resolver.Loaded, i: u64, expected: [u8]) -> bool {
+priv fn pdftex_named(tree: visceral.resolver.Loaded, i: u64, expected: [u8]) -> bool {
     let .Ok(bytes) = try name(tree, i, 0) else { return false }
     std.bytes.eq(bytes, expected)
 }
 
-priv fn ts1_array(tree: visceral.resolver.Loaded, root: u64, key: [u8], size: u64) -> Option<u64> {
+priv fn pdftex_array(tree: visceral.resolver.Loaded, root: u64, key: [u8], size: u64) -> Option<u64> {
     let .Some(i) = entry(tree, root, key) else { return .None }
     if tree.nodes[i].value != .Array || tree.nodes[i].next != i + 1 + size { return .None }
     .Some(i + 1)
 }
 
-priv fn ts1_scale(tree: visceral.resolver.Loaded, root: u64) -> Option<i64> {
-    let .Some(m) = ts1_array(tree, root, "FontMatrix", 6) else { return .None }
-    let .Number(.Real { coefficient, exponent: -5 }) = tree.nodes[m].value else { return .None }
+priv fn pdftex_scale(tree: visceral.resolver.Loaded, root: u64) -> Option<i64> {
+    let .Some(m) = pdftex_array(tree, root, "FontMatrix", 6) else { return .None }
+    let .Number(.Real { coefficient, exponent }) = tree.nodes[m].value else { return .None }
     if tree.nodes[m+3].value != tree.nodes[m].value { return .None }
     for i in [1u64, 2, 4, 5] {
         if tree.nodes[m+i].value != .Number(.Integer(0)) { return .None }
     }
+    // EC Typewriter 10.95 pt has .011, normalised to 11 × 10^-3.
+    if coefficient == 11 && exponent == -3 { return .Some(1100) }
+    if exponent != -5 { return .None }
     .Some(coefficient)
 }
 
 // Require the writer's full resource and font dictionaries. Every required
 // key must be present and the exact node counts exclude even null extras.
-priv fn ts1_layout(tree: visceral.resolver.Loaded, root: u64) -> bool {
+priv fn pdftex_layout(tree: visceral.resolver.Loaded, root: u64) -> bool {
     if tree.nodes[root].next != root + 37 { return false }
     let .Some(t) = entry(tree, root, "Type") else { return false }
     let .Some(s) = entry(tree, root, "Subtype") else { return false }
-    if !ts1_named(tree, t, "Font") || !ts1_named(tree, s, "Type3") { return false }
+    if !pdftex_named(tree, t, "Font") || !pdftex_named(tree, s, "Type3") { return false }
     let .Ok(label) = try field(tree, root, "Name", 0) else { return false }
     if label.len() < 2 || label[0] != 'F' { return false }
     for i in 1u64..label.len() { if label[i] < '0' || label[i] > '9' { return false } }
     let .Some(r) = entry(tree, root, "Resources") else { return false }
-    let .Some(p) = ts1_array(tree, r, "ProcSet", 2) else { return false }
-    ts1_named(tree, p, "PDF") && ts1_named(tree, p+1, "ImageB")
+    let .Some(p) = pdftex_array(tree, r, "ProcSet", 2) else { return false }
+    pdftex_named(tree, p, "PDF") && pdftex_named(tree, p+1, "ImageB")
 }
 
-priv fn ts1_slot(tree: visceral.resolver.Loaded, root: u64, key: [u8]) -> Option<u64> {
+priv fn pdftex_slot(tree: visceral.resolver.Loaded, root: u64, key: [u8]) -> Option<u64> {
     let .Some(i) = entry(tree, root, key) else { return .None }
     let .Number(.Integer(n)) = tree.nodes[i].value else { return .None }
-    if n < 0 || n > 255 || ts1_glyph(n.to_u64()) == .Unmapped { return .None }
+    if n < 0 || n > 255 { return .None }
     .Some(n.to_u64())
 }
 
+@derive(Copy)
+priv struct PdftexSlot { code: u64, scalar: u32 }
+
 // parse_changes already checked the array. Additionally require pdfTeX
 // order and the explicit reset to .notdef at the start of every gap.
-priv fn ts1_subset(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-                   changes: Changes, mut fonts: visceral.fonts.Fonts) -> Option<Vec<u64>> {
-    if !ts1_layout(tree, root) { return .None }
-    let .Some(first) = ts1_slot(tree, root, "FirstChar") else { return .None }
-    let .Some(last) = ts1_slot(tree, root, "LastChar") else { return .None }
+priv fn pdftex_subset(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                      changes: Changes, allow_ts1: bool, allow_cork: bool,
+                      mut fonts: visceral.fonts.Fonts) -> Option<Vec<PdftexSlot>> {
+    if !pdftex_layout(tree, root) { return .None }
+    let .Some(first) = pdftex_slot(tree, root, "FirstChar") else { return .None }
+    let .Some(last) = pdftex_slot(tree, root, "LastChar") else { return .None }
     if first > last { return .None }
-    let .Some(scale) = ts1_scale(tree, root) else { return .None }
-    let .Some(box) = ts1_array(tree, root, "FontBBox", 4) else { return .None }
-    let .Some(enc) = ts1_object(reader, tree, root, "Encoding", fonts) else { return .None }
+    let ts = allow_ts1 && ts1_scalar(first).is_some() && ts1_scalar(last).is_some()
+    if !ts && (!allow_cork || first < 33 || last > 126 || first == last) { return .None }
+    let .Some(scale) = pdftex_scale(tree, root) else { return .None }
+    let .Some(box) = pdftex_array(tree, root, "FontBBox", 4) else { return .None }
+    let .Some(enc) = pdftex_object(reader, tree, root, "Encoding", fonts) else { return .None }
     let .Some(t) = entry(enc, 0, "Type") else { return .None }
     let .Some(d) = entry(enc, 0, "Differences") else { return .None }
     let end = enc.nodes[d].next
-    if !ts1_named(enc, t, "Encoding") || enc.nodes[d].value != .Array ||
+    if !pdftex_named(enc, t, "Encoding") || enc.nodes[d].value != .Array ||
        enc.nodes[0].next != 4 + end - d { return .None }
-    let .Some(widths) = ts1_object(reader, tree, root, "Widths", fonts) else { return .None }
+    let .Some(widths) = pdftex_object(reader, tree, root, "Widths", fonts) else { return .None }
     if widths.nodes[0].value != .Array || widths.nodes[0].next != last - first + 2 { return .None }
-    let .Some(procs) = ts1_object(reader, tree, root, "CharProcs", fonts) else { return .None }
-    if procs.nodes[0].value != .Dictionary || procs.nodes[0].next > 13 { return .None }
+    let .Some(procs) = pdftex_object(reader, tree, root, "CharProcs", fonts) else { return .None }
+    let cork = allow_cork && cork_candidate(first, last, widths)
+    if !cork && !ts { return .None }
+    let maximum = 1 + 2 * (if cork { 94u64 } else { 6 })
+    if procs.nodes[0].value != .Dictionary || procs.nodes[0].next > maximum { return .None }
 
-    let slots = Vec.new<u64>()
+    let advance = pdftex_width(widths.nodes[1].value)
+    let rows = Vec.new<u8>()
+    let position = CorkCursor {}
+    let slots = Vec.new<PdftexSlot>()
     let faces = std.u64.MAX
     let bounds = [0i64, 0, 0, 0]
     let seen = Vec.new<visceral.resolver.Reference>()
     let cursor = d + 1
     let gap = true
     for code in first..last+1 {
-        let width = ts1_width(widths.nodes[1 + code - first].value)
+        let width = pdftex_width(widths.nodes[1 + code - first].value)
         if width < 0 { return .None }
         let hole = width == 0
         if gap != hole {
             if cursor >= end || enc.nodes[cursor].value != .Number(.Integer(code.to_i64())) { return .None }
             cursor = cursor + 1
             if hole {
-                if cursor >= end || !ts1_named(enc, cursor, ".notdef") { return .None }
+                if cursor >= end || !pdftex_named(enc, cursor, ".notdef") { return .None }
                 cursor = cursor + 1
             }
             gap = hole
@@ -125,21 +140,28 @@ priv fn ts1_subset(reader: visceral.reader.Reader, tree: visceral.resolver.Loade
             if code == first || code == last { return .None }
             continue
         }
-        if ts1_glyph(code) == .Unmapped || !changes.overrides.contains(code.to_u8()) ||
-           changes.values[code] != .Unmapped { return .None }
+        let .Some(scalar) = (if cork { cork_scalar(code) } else { ts1_scalar(code) }) else { return .None }
+        if !changes.overrides.contains(code.to_u8()) || changes.values[code] != .Unmapped { return .None }
+        if cork && width != advance { return .None }
         let label = "a$code"
-        if cursor >= end || !ts1_named(enc, cursor, label) { return .None }
+        if cursor >= end || !pdftex_named(enc, cursor, label) { return .None }
         cursor = cursor + 1
         let .Some(p) = entry(procs, 0, label) else { return .None }
-        let .Some(data) = ts1_program(reader, procs.nodes[p].value, mut seen, mut fonts) else { return .None }
-        let .Some(glyph) = ts1_match(code, scale, width, data) else { return .None }
+        let .Some(data) = pdftex_program(reader, procs.nodes[p].value, mut seen, mut fonts) else { return .None }
+        if cork && code == first {
+            let .Some(table) = cork_face(scale, advance) else { return .None }
+            rows = move table
+        }
+        let candidate = if cork { cork_match(rows, mut position, code, data) }
+                        else { ts1_match(code, scale, width, data) }
+        let .Some(glyph) = candidate else { return .None }
         faces = faces & glyph.faces
         if faces == 0 { return .None }
         for i in 0u64..4 {
             let edge = glyph.bounds[i]
             if code == first || (if i < 2 { edge < bounds[i] } else { edge > bounds[i] }) { bounds[i] = edge }
         }
-        slots.push(code)
+        slots.push(.{ code, scalar })
     }
     if cursor != end || procs.nodes[0].next != 1 + 2 * seen.len() { return .None }
     for i in 0u64..4 {

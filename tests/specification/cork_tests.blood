@@ -1,0 +1,83 @@
+namespace visceral.cork_tests
+
+test "Type 3 EC exact Cork pair needs opt-in" {
+    let reader = visceral.reader.open(visceral.cork_cases.file(), .{})?
+    for tagged in [false, true] {
+        for allow in [false, true] {
+            let limits = visceral.page_text.Limits { allow_ec_typewriter: allow, allow_ts1: true }
+            let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                       else { visceral.page_text.extract(reader, 0, limits)? }
+            assert page.decoded.bytes == b"BT /F 9 Tf <49> Tj ET" && page.decoded.sources[0].end == 21
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert out.codes == [73u8] && out.text.records.len() == 1 && out.fonts[0].info.type3
+            assert out.fonts[0].info.identity.owner == .{ object: 4, generation: 0 }
+            let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { assert false; return }
+            assert mask.contains(73) && mask.contains(74) && mask.contains(108) && !mask.contains(75)
+            let r = out.text.records[0]
+            assert r.piece.source == .{ start: 11, end: 15 } && r.piece.font == 1
+            assert r.piece.item == .Code(.{ start: 0, end: 1 })
+            let expected: Vec<u32> = if allow { [73] } else { [] }
+            std.test.assert_eq("Cork allow=$allow expected=$expected got=${out.text.scalars}", out.text.scalars, expected)
+            assert r.scalars == .{ start: 0, end: expected.len() }
+            assert r.outcome == (if allow { visceral.extraction.Outcome.Mapped } else { .Unmapped })
+        }
+    }
+}
+
+priv fn read(face: visceral.ts1_cases.Face, glyph: [u8], sibling: [u8],
+             content: [u8] = b"BT /F 9 Tf <496c4a4b> Tj ET", budget: u64 = 637)
+        -> visceral.page_text.Output fails { visceral.reader.Error, visceral.page_text.Error } {
+    let file = visceral.ts1_cases.file(glyph, face, content, sibling)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{
+        allow_ec_typewriter: true, allow_tounicode_gaps: true, fonts: .{ total_decoded: budget },
+    })?
+    match move page.extraction { .Ok(out) => move out, .Err(e) => fail e }
+}
+
+test "Type 3 EC rejects mismatched evidence atomically and keeps every gap" {
+    let capital = visceral.cork_cases.capital()
+    let lower = visceral.cork_cases.lower()
+    assert capital.len() == 293 && lower.len() == 344
+    let face = visceral.cork_cases.face()
+    let ok = read(face, capital, lower)?
+    assert ok.codes == [73, 108, 74, 75] && ok.text.scalars == [73u32, 108]
+    assert ok.text.records.len() == 4 && ok.text.records[2].outcome == .Unmapped
+    assert ok.text.records[3].outcome == .MissingMap
+    assert read(face, capital, lower, b"BT /F 9 Tf <49> Tj ET", 636)?.text.scalars.is_empty()
+    for change in 0u64..14 {
+        let f = face.clone()
+        let sibling = lower.clone()
+        match change {
+            0 => f.changes = "73/a073 74/.notdef 108/a108",
+            1 => f.changes = "73/a73 108/a108",
+            2 => f.procs = "/a73 9 0 R/a108 9 0 R",
+            3 => f.procs = "/a73 9 0 R/a108 11 0 R/a75 11 0 R",
+            4 => f.widths = "43.59 1${f.widths[7..f.widths.len()]}",
+            5 => f.widths = "${f.widths[0..f.widths.len()-1]}8",
+            6 => f.matrix = ".01204 0 0 .012041 0 0",
+            7 => f.bounds = "5 0 39 51",
+            8 => f.encoding = "/BaseEncoding/WinAnsiEncoding",
+            9 => f.extra = "/BaseFont/ectt1000",
+            10 => f.filter = "/F(external)",
+            11 => sibling[100] = sibling[100] ^ 1,
+            12 => sibling.push(32),
+            _ => sibling = visceral.ts1_cases.bullet(),
+        }
+        let out = read(f, capital, sibling)?
+        assert out.text.scalars.is_empty() && out.text.records.len() == 4
+        assert out.text.records[0].outcome == .Unmapped && out.text.records[1].outcome == .Unmapped
+    }
+}
+
+test "Type 3 EC gives ToUnicode and ActualText priority" {
+    let capital = visceral.cork_cases.capital()
+    let lower = visceral.cork_cases.lower()
+    let f = visceral.cork_cases.face()
+    let out = read(f, capital, lower, b"/Span<</ActualText(Y)>>BDC BT /F 9 Tf <49> Tj ET EMC")?
+    assert out.text.scalars == [89u32] && out.text.records[0].outcome == .Covered
+    f.extra = "/ToUnicode 10 0 R"
+    let mapped = read(f, capital, lower)?
+    assert mapped.fonts[0].mapping == .ToUnicode && mapped.text.scalars == [88u32]
+    assert mapped.text.records[1].outcome == .Unmapped
+}

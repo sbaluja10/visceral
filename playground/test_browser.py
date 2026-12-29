@@ -1581,6 +1581,45 @@ class PlaygroundTests(unittest.TestCase):
             link.click()
             expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type3_cork_pair_option_and_source(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "type3-ec-typewriter").encode("ascii")
+        objects = identity_objects(stream, type3_font_data()[0])
+        # EC Typewriter 10 pt by Knappen and Schwarz, see docs/page-text.md.
+        bar = "7ffffff8" + "fffffffc" * 3 + "7ffffff8"
+        capital = (b"43.59 0 7 0 38 51 d1\nq\n30 0 0 51 7 0 cm\nBI\n/W 30\n/H 51\n/IM true\n"
+                   b"/BPC 1\n/D [1 0]\nID " + bytes.fromhex(bar + "000fc000" * 41 + bar) + b"\nEI\nQ\n")
+        pixels = ("7fffe00000" + "fffff00000" * 3 + "7ffff00000" + "0003f00000" * 41
+                  + "7fffffff80" + "ffffffffc0" * 3 + "7fffffff80")
+        sibling = (b"43.59 0 5 0 40 51 d1\nq\n34 0 0 51 5 0 cm\nBI\n/W 34\n/H 51\n/IM true\n"
+                   b"/BPC 1\n/D [1 0]\nID " + bytes.fromhex(pixels) + b"\nEI\nQ\n")
+        objects[4] = (b"<</Type/Font/Subtype/Type3/Name/F51/Resources<</ProcSet[/PDF/ImageB]>>"
+                      b"/FontBBox[5 0 40 51]/FontMatrix[.01204 0 0 .01204 0 0]/FirstChar 73/LastChar 108"
+                      b"/Widths 7 0 R/Encoding 8 0 R/CharProcs 9 0 R>>")
+        objects.extend([b"[43.59" + b" 0" * 34 + b" 43.59]",
+                        b"<</Type/Encoding/Differences[73/a73 74/.notdef 108/a108]>>",
+                        b"<</a73 10 0 R/a108 11 0 R>>", payload(zlib.compress(capital), b"/Filter/FlateDecode"),
+                        payload(zlib.compress(sibling), b"/Filter/FlateDecode")])
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowEcTypewriter")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("I")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 3 Differences · Decoded [11, 15) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        objects[-1] = payload(zlib.compress(sibling + b" "), b"/Filter/FlateDecode")
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+
     def test_type3_ts1_bullet_option_and_source(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

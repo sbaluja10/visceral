@@ -657,6 +657,52 @@ and [file list](https://mirrors.ctan.org/fonts/ec/src/00files.txt).
 Report problems with these generated data to Visceral. Do not
 redistribute them under names from the original package.
 
+### EC Typewriter
+
+Set `visceral.page_text.Limits.allow_ec_typewriter` on either reader for
+pdfTeX EC Typewriter. This local policy defaults off and is independent of
+[TS1](#pdftex-ts1). The same [dictionary, stream and budget checks](../src/ts1.blood)
+apply, including the 2,048-byte per-program limit, strict filter processing
+and aggregate charges. ActualText and any declared ToUnicode retain
+priority (§§14.9.4 and 9.10.2). A ToUnicode miss stays unmapped.
+
+The [catalogue](../src/cork_data.blood) covers the regular EC Typewriter
+designs at 8, 9, 10, 10.95, 12, 14.4 and 17.28 pt, at 600 dpi. These are
+the consecutive design sizes for which all 94 printable programs fit in
+1 KiB each. The exact diagonal matrix and nonzero advance select a single
+monospaced design. The [reader](../src/cork.blood) unpacks one constant
+block of at most 65,536 decoded bytes and compares the complete program
+and metrics of every declared glyph, even those absent from the page text.
+The FontBBox must equal the union of those programs' bounds. Any mismatch
+rejects the entire subset.
+
+Require two distinct letters in A–Z or a–z. At these scales TC can share
+the exact program at slots 36, 42, 44, 46, 54 and 56. None of the letter
+programs coincided with a TC letter-slot program in the 555-design EC/TC
+comparison. ISO 32000-1 §§9.6.5 and 9.6.6.3 establish glyph selection.
+As with TS1, an identical drawing deliberately assigned other semantics
+is indistinguishable. The registered subset accepts only slots 33–126.
+The Cork vector `ec.enc`, `glyphtounicode.tex` and the public-domain
+`q-ec-uni.enc` Unicode vector agree on these assignments. Slots 39 and 96
+denote U+2019 and U+2018 respectively. Other accepted slots equal their
+ASCII values. A zero-width hole contributes no assignment.
+
+In the [synthetic case](../fixtures/synthetic/cork.blood) the stream
+`BT /F 9 Tf <49> Tj ET` ends at 21. The input byte 49 hex spans [11,15).
+The 10 pt design has matrix scale .01204, advances 43.59 and bounds
+[5 0 40 51]. Both the 293-byte /a73 and the unused 344-byte /a108 must
+match for U+0049. [pypdf 6.21.4](../tests/differential/reference.py)
+also gives I from the bare encoding. Visceral retains `Unmapped` without
+the option and the complete evidence.
+
+Run [`python tests/differential/cork.py`](../tests/differential/cork.py)
+with the TS1 generator dependencies to rebuild the 658 programs. The
+digest checks the decoded rows independently of compression. The data
+and test glyphs are pdfTeX output from EC fonts © 1990–2012 Norbert
+Schwarz and Jörg Knappen. The [distribution notice](https://mirrors.ctan.org/fonts/ec/src/copyrite.txt)
+and attribution above apply. No font package files or modified fonts
+are included. Report problems to Visceral.
+
 ### PSTricks bullet
 
 Set `visceral.page_text.Limits.allow_pstricks_bullet` to recognise one

@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,273 | 4,544 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,321 | 4,640 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -83,7 +83,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **72,641** | **213,075** | |
+| **Model totals** | | **72,689** | **213,171** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -706,6 +706,17 @@ on the Differences path, all four override bits. Each action ends in one
 step with no fairness assumption. The model excludes CharProcs execution
 and arbitrary glyph names.
 
+For [EC Typewriter](../../docs/page-text.md#ec-typewriter), 48 more
+actions cross an exact letter pair, singleton, altered unshown sibling,
+wrong width, ToUnicode hit and ToUnicode miss with both APIs, both option
+settings and scalar caps 0 and 1. Only the enabled pair supplies I.
+A declared map decides both hits and misses independently of the option.
+The adapter checks the input byte, Type 3 binding, source and scalar spans,
+outcome or scalar limit. Each action terminates assuming the reader
+returns, with no fairness condition. Catalogue membership is abstract.
+The complete design tables, other glyphs, gaps, aggregate byte budgets
+and ActualText priority have separate concrete checks.
+
 For [pdfTeX TS1](../../docs/page-text.md#pdftex-ts1), 48 one-step
 selections cross both APIs, option settings and scalar caps 0 and 1
 with an exact bullet, a one-bit mutation, wrong width, unsupported sibling,
@@ -773,7 +784,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 2,272 edges and zero stutter.
+The snapshot and projection are Ready, with 2,320 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1431,6 +1442,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter drops the commented program | Commented, code 21 hex, capacity 1 | `read-text` / `conform.output` |
 | Guess the scalar from a Type 3 name | Type 3, byte 66 decimal, ordinary, capacity 1 | `numeric-name` |
 | Adapter inherits a Type 3 base | Type 3, byte 39 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Ignore a changed Cork sibling | Changed sibling, enabled, ordinary, capacity 0 | `cork-evidence` |
+| Adapter disables EC Typewriter | Pair, enabled, ordinary, capacity 0 | `read-text` / `conform.output` |
 | Ignore one changed TS1 pixel | Bit flip, enabled, ordinary, capacity 0 | `ts1-evidence` |
 | Adapter disables TS1 | Exact, enabled, ordinary, capacity 0 | `read-text` / `conform.output` |
 | Trust a conflicting PSTricks declaration | Conflict, enabled, ordinary, capacity 0 | `dot-evidence` |

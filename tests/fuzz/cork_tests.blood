@@ -1,0 +1,29 @@
+namespace visceral.cork_fuzz
+
+test "generated Cork subset rejects a bit change in either program" (seed: u64, mut t: std.Tape) {
+    let main = visceral.cork_cases.capital()
+    let sibling = visceral.cork_cases.lower()
+    let allow = t.pick(4) != 0
+    let fault = t.pick(3)
+    if fault == 1 {
+        let i = t.pick(main.len())
+        main[i] = main[i] ^ (1u8 << t.pick(8).to_u8())
+    } else if fault == 2 {
+        let i = t.pick(sibling.len())
+        sibling[i] = sibling[i] ^ (1u8 << t.pick(8).to_u8())
+    }
+    let file = visceral.ts1_cases.file(main, visceral.cork_cases.face(), b"BT /F 9 Tf <49> Tj ET", sibling)
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.page_text.Limits { allow_ec_typewriter: allow, allow_ts1: t.pick(2) == 1 }
+    let page = if t.pick(2) == 1 { visceral.page_text.extract_tagged(reader, 0, limits)? }
+               else { visceral.page_text.extract(reader, 0, limits)? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [73] && out.text.records.len() == 1
+    let r = out.text.records[0]
+    assert r.piece.source == .{ start: 11, end: 15 }
+    if allow && fault == 0 {
+        assert r.outcome == .Mapped && out.text.scalars == [73u32]
+    } else {
+        assert r.outcome == .Unmapped && out.text.scalars.is_empty()
+    }
+}
