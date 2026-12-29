@@ -283,7 +283,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         .Extension => {},
         // During ordinary construction the opt-in runs these through their
         // normal parameter checks below. Neither a clip nor a mark can move.
-        _ if state.path != .Empty && !path_style(state, op) => state.path = continue_path(state.path, op)?,
+        _ if state.path != .Empty && !path_style(state.path, state.allow_path_recovery, op) => state.path = continue_path(state.path, op)?,
         .Save => {
             if state.in_text { fail .TextScope }
             if state.depth >= 32 { fail .StackLimit }
@@ -344,17 +344,17 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
             if state.in_text { fail .TextScope }
             state.path = .Building
         },
-        // Table 60. No subpaths to fill or stroke. The three close-and-paint
-        // words still require a current point, just like h itself.
-        .Fill | .FillCompat | .FillEvenOdd | .FillStroke | .FillStrokeEvenOdd if state.allow_path_recovery =>
-            if state.in_text { fail .TextScope },
-        .Clip | .ClipEvenOdd if state.allow_path_recovery => {
-            if state.in_text { fail .TextScope }
-            state.path = if op == .Clip { .AwaitNonzero } else { .AwaitEvenOdd }
-        },
         _ if ends_path(op) || (op is .LineTo | .CurveTo | .CurveV | .CurveY | .ClosePath | .Clip | .ClipEvenOdd) => {
             if state.in_text { fail .TextScope }
-            fail .PathScope
+            if !state.allow_path_recovery { fail .PathScope }
+            // Table 60. Empty fills have no subpaths. Close-and-paint
+            // still requires a current point, just like h itself.
+            match op {
+                .Fill | .FillCompat | .FillEvenOdd | .FillStroke | .FillStrokeEvenOdd => {},
+                .Clip => state.path = .AwaitNonzero,
+                .ClipEvenOdd => state.path = .AwaitEvenOdd,
+                _ => fail .PathScope,
+            }
         },
         _ => {},
     }
