@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from tests.text_corpus import diagnostics, runner
 from tests.text_corpus.controls import controls
-from . import full_inputs
+from . import full_characters, full_inputs, full_truth
 
 DOCUMENTS, PAGES = 11597, 116272
 VERSIONS = {"PyMuPDF": "1.26.7", "pypdfium2": "5.16.1"}
@@ -26,13 +26,18 @@ def limits():
 
 
 def measure(task):
+    from rapidfuzz.distance import Levenshtein
+
     directory, key, group = task
     data = (directory / key).read_bytes()
     if sha256(data).hexdigest() != key:
         raise ValueError(f"Changed PDF {key}")
-    refs = runner.references(data, record_unicode_errors=True)
-    result = runner.worker(directory / "worker", data, timeout=120, limits=limits)
-    return dict(sha256=key, corpus=group, head=result, **refs)
+    pages = []
+    result = runner.worker(directory / "worker", data, timeout=120, limits=limits, page_text=pages)
+    texts = runner.reference_pages(data, record_unicode_errors=True)
+    refs = {name: runner.describe(text) for name, text in texts.items()}
+    characters = full_characters.count(pages, texts, Levenshtein.distance) if pages else full_characters.empty()
+    return dict(sha256=key, corpus=group, head=result, characters=characters, **refs)
 
 
 def score(row, failures=None):
@@ -51,12 +56,18 @@ def score(row, failures=None):
         pages.append(page)
     if failures is not None:
         diagnostics.record(failures, head, [head] * n if head["status"] == "open" else head["page_results"])
-    return runner.counts([row], "head"), runner.counts(pages, "head")
+    documents = runner.counts([row], "head")
+    # Blank references cannot earn a whole-PDF match, even when their digests agree.
+    documents["readers_agree"] = int(
+        head["status"] == row["mupdf"]["status"] == row["pdfium"]["status"] == "nonempty"
+        and row["mupdf"]["lines"] == row["pdfium"]["lines"])
+    return documents, runner.counts(pages, "head")
 
 
 def verify_invoices(worker):
     """The separate generated corpus uses the same sequence as the archived run."""
     import pymupdf
+    counts = full_truth.empty()
     for i in range(INVOICES):
         pages = (1, 4, 12, 24)[i % 4]
         lines = (1, 8, 24, 36)[(i // 4) % 4]
@@ -73,23 +84,29 @@ def verify_invoices(worker):
         answer = runner.worker(worker, data)
         if answer.get("pages") != pages or answer.get("lines") != runner.text_result(expected)["lines"]:
             raise ValueError(f"Invoice {i} failed")
+        # The page-preserving digest above requires an exact match before credit.
+        size = sum(map(len, expected))
+        counts.update(cases=1, exact=1, reference=size, output=size)
+    return counts
 
 
 def main():
     versions = {p: version(p) for p in VERSIONS}
-    if versions != VERSIONS:
-        raise ValueError("Unexpected reference versions")
+    if versions != VERSIONS or version("RapidFuzz") != full_characters.VERSION:
+        raise ValueError("Unexpected reference or edit distance versions")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     REPORT.mkdir(parents=True, exist_ok=True)
     docs, pages, stops = Counter(), Counter(), Counter()
     failures = diagnostics.empty()
+    characters = full_characters.empty()
     with TemporaryDirectory() as temp:
         root = Path(temp)
         worker = runner.build(runner.ROOT, root, tagged=True, input_limit=full_inputs.MAX_PDF,
                               **runner.TAGGED_OPTIONS)
         if any(c["failed"] for c in controls(worker, worker, tagged=True)):
             raise ValueError("Text extraction controls failed")
-        verify_invoices(worker)
+        invoices = verify_invoices(worker)
+        known_text = dict(invoices=invoices, **full_truth.measure(worker, limits))
         files = full_inputs.prepare(root)
         tasks = [(root, key, files[key]) for key in sorted(files, key=lambda h: -(root / h).stat().st_size)]
         with gzip.open(REPORT / "digests.jsonl.gz", "wt", compresslevel=1) as output, \
@@ -98,6 +115,8 @@ def main():
                 documents, physical = score(row, failures)
                 docs.update(documents)
                 pages.update(physical)
+                for name, counts in characters.items():
+                    counts.update(row["characters"][name])
                 if row["head"]["status"] not in runner.COMPLETE:
                     stops[row["head"]["status"]] += 1
                 print(json.dumps(row, separators=(",", ":")), file=output)
@@ -106,6 +125,7 @@ def main():
     if (docs["total"], pages["total"]) != (DOCUMENTS, PAGES):
         raise ValueError("Incomplete corpus")
     summary = dict(revision=revision, documents=docs, pages=pages, first_errors=stops, failures=failures,
+                   characters=characters, rapidfuzz=full_characters.VERSION, known_text=known_text,
                    membership=full_inputs.MEMBERSHIP, references=versions, invoice_controls=INVOICES)
     summary["allow_hybrid"] = runner.TAGGED_OPTIONS["hybrid"]
     summary["allow_linearized"] = runner.TAGGED_OPTIONS["linearized"]

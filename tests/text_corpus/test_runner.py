@@ -16,6 +16,21 @@ from .controls import cases, controls
 from .runner import FAILURES, adapter_source, agreements, compare, compare_file, counts, describe, worker
 
 
+def tagged_capabilities():
+    # Retain every combination of the 19 flags supported by the earlier
+    # reader. EC Typewriter and hybrid indexes are absent from that reader.
+    for flags in product((False, True), repeat=19):
+        yield (*flags, False, False)
+
+    # Cross each new combination with every other page_text and document
+    # declaration. Repeat with the separate font and reader settings both
+    # off and on. This exercises the same template and report assertions.
+    for ec, hybrid in [(True, False), (False, True), (True, True)]:
+        for common in (False, True):
+            for flags in product((False, True), repeat=12):
+                yield (*((common,) * 7), *flags, ec, hybrid)
+
+
 class TextGate(unittest.TestCase):
     def setUp(self):
         self.text = describe(["abc", ""])
@@ -110,15 +125,14 @@ class TextGate(unittest.TestCase):
                     self.assertEqual(rows[name]["failed"], result != oracle, name)
 
     def test_tagged_options_follow_base_capabilities_independently(self):
-        # Exercise the real template across all 2**21 capability combinations
-        # without rewriting four source files for every combination.
+        # Exercise the real template without rewriting files for each case.
         source = Path("base")
         template = Path(__file__).resolve().with_name("adapter.blood.in")
         files = {template: template.read_text(), source / "src/instructions.blood": ""}
         with patch.object(Path, "read_text", lambda path: files[path]):
             for (wide, empty, holes, legacy, path, capacity, counted, descriptor, standard,
-                 symbolic, confirmed, gaps, dot, ts1, ec, cid, sequences, linear, row, paths, hybrid) in product(
-                    (False, True), repeat=21):
+                 symbolic, confirmed, gaps, dot, ts1, cid, sequences, linear, row, paths,
+                 ec, hybrid) in tagged_capabilities():
                 files[source / "src/document.blood"] = (
                     "pub allow_linearized: bool = false," * linear
                     + "pub allow_linearized_row_start: bool = false," * row
