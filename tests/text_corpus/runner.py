@@ -107,12 +107,20 @@ def build(source, directory, *, tagged, wide=False, empty_blocks=False, identity
     return directory / "worker"
 
 
+def without_lines(text):
+    return text.replace("\r", "").replace("\n", "")
+
+
+def without_whitespace(text):
+    return "".join(text.split())
+
+
 def text_result(pages):
     def digest(strings):
         return sha256(json.dumps(strings, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
-    compact = ["".join(p.split()) for p in pages]
-    lines = [p.replace("\r", "").replace("\n", "") for p in pages]
+    compact = [without_whitespace(p) for p in pages]
+    lines = [without_lines(p) for p in pages]
     return dict(status="nonempty" if any(compact) else "blank",
                 raw=digest(pages), lines=digest(lines), compact=digest(compact))
 
@@ -135,7 +143,8 @@ def decode_page(row):
     return "".join(map(chr, row))
 
 
-def worker(command, data, timeout=5, *, limits=child_limits):
+def worker(command, data, timeout=5, *, limits=child_limits, page_text=None):
+    """Optionally retain validated pages in the caller's list for in-memory scoring."""
     try:
         proc = subprocess.run([command], input=data, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, timeout=timeout, preexec_fn=limits)
@@ -146,7 +155,11 @@ def worker(command, data, timeout=5, *, limits=child_limits):
     try:
         if proc.stdout.startswith(b"["):
             rows = json.loads(proc.stdout)
-            return describe([decode_page(row) for row in rows])
+            pages = [decode_page(row) for row in rows]
+            result = describe(pages)
+            if page_text is not None:
+                page_text.extend(pages)
+            return result
         if proc.stdout == b"empty 0 0":
             return dict(status="empty", pages=0, done=0)
         reason = proc.stdout.decode("ascii")
@@ -157,12 +170,12 @@ def worker(command, data, timeout=5, *, limits=child_limits):
     return {"status": "protocol_error"}
 
 
-def references(data, *, record_unicode_errors=False):
+def reference_pages(data, *, record_unicode_errors=False):
     import pymupdf
     import pypdfium2
 
     with pymupdf.open(stream=data, filetype="pdf") as doc:
-        mupdf = describe([p.get_text("text", sort=False) for p in doc])
+        mupdf = [p.get_text("text", sort=False) for p in doc]
     strings = []
     with pypdfium2.PdfDocument(data) as doc:
         for page in doc:
@@ -178,7 +191,12 @@ def references(data, *, record_unicode_errors=False):
                     text.close()
             finally:
                 page.close()
-    return {"mupdf": mupdf, "pdfium": describe(strings)}
+    return {"mupdf": mupdf, "pdfium": strings}
+
+
+def references(data, *, record_unicode_errors=False):
+    pages = reference_pages(data, record_unicode_errors=record_unicode_errors)
+    return {name: describe(text) for name, text in pages.items()}
 
 
 def agreements(result, refs):

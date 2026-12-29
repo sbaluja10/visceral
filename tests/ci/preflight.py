@@ -44,10 +44,12 @@ def commands(paths):
             if path in {".github/workflows/review.yml", ".github/review-ruleset.json"}:
                 checks.add(("make", "test-review-gate"))
             if path.startswith(("tests/ci/full", "tests/ci/coverage_scope", "tests/ci/publish", "tests/ci/test_coverage",
-                                "tests/ci/packages", ".github/workflows/full-corpus")):
+                                "tests/ci/packages", "tests/ci/rfc_sources", ".github/workflows/full-corpus")):
                 suites.update(("tests.ci.test_coverage", "tests.text_corpus.test_runner"))
         elif path.startswith(("tests/text_corpus/", "tests/corpus/")):
             suites.add("tests.text_corpus.test_runner")
+            if path == "tests/text_corpus/runner.py":
+                suites.add("tests.ci.test_coverage")
         elif path.startswith(("benchmarks/", ".agents/skills/pdf-benchmark/")):
             suites.add("benchmarks.test_performance")
         elif path.startswith(("playground/", "examples/")):

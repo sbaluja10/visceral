@@ -15,7 +15,7 @@ class VerificationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sources = {
-            "summary": (ROOT / "README.md").read_text(encoding="utf-8"),
+            "summary": (ROOT / "docs/getting-started.md").read_text(encoding="utf-8"),
             "guide": (PROOFS / "README.md").read_text(encoding="utf-8"),
             "report": (PROOFS / "report.py").read_text(encoding="utf-8"),
             "crosscheck": (PROOFS / "crosscheck.py").read_text(encoding="utf-8"),

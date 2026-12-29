@@ -1,6 +1,6 @@
 # Validate a change
 
-Use the [project setup instructions](../README.md) for the pinned compiler and Python reference dependencies. On a fresh checkout, run `blood pkg fetch` from the repository root.
+Use the [project setup instructions](../docs/getting-started.md#run-the-checks) for the pinned compiler and Python reference dependencies. On a fresh checkout, run `blood pkg fetch` from the repository root.
 
 ## Establish a baseline or prepare a push
 

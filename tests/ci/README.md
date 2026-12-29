@@ -62,16 +62,20 @@ license changes skip measurement and publication. The [filter](coverage_scope.py
 both sides of renames and measures when the baseline is unavailable. Measurements run
 in order independently of merges. For a manual run select `main` and supply the full
 merged SHA or leave it blank for the tip. Manual runs always measure.
+Revisions from before character scoring use their original pinned reader dependencies.
+They produce a downloadable artifact and leave the current report and badges unchanged.
 
 - The [latest report](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
   links the measured commit and its Actions run. It gives changes since the last
   successful report. The [branch history](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
-  retains previous summaries. README numbers show the last verified run and can lag
-  the tip. The workflow badge shows run status. The numeric badges first appear
-  after the first successful run. The PDF and page badges count nonempty results
-  over all PDFs or pages. The agreement badge divides complete matches to both
+  retains previous summaries. The project README gives results for the linked parser
+  revision. The report and SVG badges on `pdf-coverage` update after each successful
+  measurement. The PDF and page badges count nonempty results
+  over all PDFs or pages. The whole PDF badge divides complete matches to both
   references, ignoring only CR and LF, by the number of nonempty PDFs. With no
   nonempty results, that percentage is undefined and the badge shows `n/a`.
+  The reference ceiling counts how many of those same PDFs yielded matching
+  nonempty text from both readers. Two blank results cannot earn a match.
 - A read-only job fetches [11 pinned Ubuntu TeX Live packages](packages.json)
   and 50 blocks of 100 pages from [DocLayNet 1.0.0](https://github.com/DS4SD/DocLayNet).
   It checks the SHA-256 of the sorted set of 11,597 document hashes (6,597 TeX Live,
@@ -96,7 +100,11 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
   [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
   [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
-  [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
+  [pdfTeX TS1](../../docs/page-text.md#pdftex-ts1),
+  [EC Typewriter](../../docs/page-text.md#ec-typewriter),
+  [linearized tables including classic row starts](../../docs/document.md#linearized-classic-tables),
+  [linearized streams](../../docs/document.md#linearized-streams),
+  [hybrid indexes](../../docs/document.md#hybrid-indexes),
   [path recovery](../../docs/specification.md#path-recovery),
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
   **Flate LF before LF/CRLF** records the separate opt-in for an inside LF
@@ -108,8 +116,22 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
 - A PDF counts as nonempty only if every page completes without a mapping miss and
   some text remains after whitespace removal. Each of 116,272 pages counts independently,
   including pages after a failure. Unopened files contribute no successful pages.
-  Document agreement keeps page boundaries. PDFium Unicode errors keep their page
-  in the denominator and cannot earn a match. The references can disagree.
+  Whole-document agreement keeps page boundaries. PDFium Unicode errors keep their page
+  in the exact-match denominator and cannot earn a match. The references can disagree.
+- **Character agreement** compares Visceral to PyMuPDF and PDFium separately. For
+  each completed page, [the scorer](full_characters.py) counts insertions, deletions
+  and substitutions of Unicode code points using Levenshtein distance. The character
+  error rate (CER) divides the sum of these edits by the sum of reference characters.
+  Agreement is 100% minus CER, floored at zero after summing. An empty denominator
+  gives `n/a`. For example, one substitution in 10,000 characters gives 99.99% agreement.
+  This measures consistency with each reader. Establishing accuracy requires verified text.
+- The report scores verbatim text, text without CR and LF, and text without any
+  whitespace (Python `str.split()`). The character badges use the last of these.
+  Completed pages include blanks and pages after an error. A blank page opposite
+  text still incurs edits. Extraction failures count against coverage and have no
+  character score. A PDFium Unicode error excludes that page only from the PDFium
+  character comparison. The report lists the number of pages compared per reader.
+  Each artifact row keeps the numeric totals for that PDF in `characters`.
 - **Why PDFs failed** gives each incomplete document one reason at its first
   failed page. Each failed page also counts under its own reason. Unopened PDFs
   contribute all their pages under the opening reason. An incomplete PDF can
@@ -127,6 +149,33 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
 
 Run offline tests with `python3 -m unittest tests.ci.test_preflight tests.ci.test_verify_merge tests.ci.test_coverage tests.text_corpus.test_runner`.
 To reproduce the full job on a Linux runner, install the pinned compiler, run
-`blood pkg fetch`, install [the reference engines](../../benchmarks/documents/requirements.txt)
-with hashes in Python 3.12 and run `python -m tests.ci.full_corpus`. Allow space for
+`blood pkg fetch`, then run `python -m pip install --require-hashes --only-binary=:all: -r tests/ci/full-requirements.txt`
+with Python 3.12 to install the readers and RapidFuzz. Run `python -m tests.ci.full_corpus`. Allow space for
 the public PDFs, one TeX package and a sparse DocLayNet ZIP.
+
+## Checks against known text
+
+These results are separate from the 11,597 public PDFs. The [invoice generator](full_corpus.py)
+checks each page against the exact input rows after removing CR and LF. All 1,000 invoices
+must still pass. The [other generated cases](full_truth.py) exercise tables drawn cell by
+cell, Greek and Cyrillic text, Latin ligatures and mathematical symbols. For each of six fonts,
+we save each layout with both PyMuPDF settings, `deflate=False` and `deflate=True`.
+Streams may already be compressed before saving. The original text and
+layouts are covered by the repository license. The embedded fonts supplied by PyMuPDF
+retain their upstream licenses. The generated PDFs and embedded fonts stay in memory.
+
+For [ten RFCs](rfc_sources.json), fetch the official HTML and PDF editions from the
+[RFC Editor](https://www.rfc-editor.org/). The documents retain their original rights
+and are never committed. Both files must match pinned SHA-256 digests. The expected text
+comes from HTML abstract paragraphs, excluding paragraph links. On the first PDF page,
+check the same words with PyMuPDF and require visible ink in each word box in a PDFium
+render at 144 dpi. This catches empty or clipped regions. It cannot verify glyph shapes.
+The expected text never comes from a PDF reader or a vision model.
+
+Compare the complete section between the Abstract heading and the following metadata
+(or the IESG Note in RFC 9239). Remove whitespace and expand Latin presentation ligatures
+such as ﬁ to fi on both sides. If Visceral cannot open the file, read the page or find
+both boundaries, every expected character counts as a deletion. A changed source, a failed
+render check or a worker crash stops publication. The report keeps aggregate counts only.
+Character accuracy uses the same edit rate as character agreement, with the known input
+text as the denominator. These samples cannot estimate accuracy across the public corpus.

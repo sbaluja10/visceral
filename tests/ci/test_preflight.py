@@ -10,6 +10,12 @@ from tests.ci import preflight
 
 
 class Preflight(unittest.TestCase):
+    def test_text_worker_also_exercises_character_measurement(self):
+        commands = preflight.commands(["tests/text_corpus/runner.py"])
+        suite, = [cmd for cmd in commands if "unittest" in cmd]
+        self.assertIn("tests.ci.test_coverage", suite)
+        self.assertIn("tests.text_corpus.test_runner", suite)
+
     def test_branch_index_worktree_and_untracked_are_independent(self):
         outputs = [b"abc\n", b"def\n", b"src/old.blood\0docs/new.md\0", b"src/new.blood\0",
                    b"docs/new.md\0", b"docs/two\nlines.md\0"]
