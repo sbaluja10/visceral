@@ -40,8 +40,8 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 17)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 17)
+        self.assertEqual(len(samples), 19)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 19)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
@@ -62,9 +62,21 @@ class TextGate(unittest.TestCase):
             with patch("tests.text_corpus.controls.worker",
                        side_effect=lambda cmd, data: self.blocked if cmd == "base" else result):
                 rows = controls("base", "head", tagged=True)
-                for name in ("wide-simple", "empty-cmap-blocks"):
+                for name in ("wide-simple", "empty-cmap-blocks", "padded-space"):
                     check = next(r for r in rows if r["name"] == name)
                     self.assertEqual(check["failed"], result != expected, name)
+
+    def test_named_gap_controls_require_the_exact_page_or_rejection(self):
+        expected = {
+            "named-gap": describe(["fi ∑", ""]),
+            "outside-gap": describe([{"status": "mapping", "reason": "outside_codespace"}, ""]),
+            "unknown-gap": describe([{"status": "mapping", "reason": "unmapped"}, ""]),
+        }
+        for result in (*expected.values(), self.blocked, describe(["X B", ""])):
+            with patch("tests.text_corpus.controls.worker", return_value=result):
+                rows = {row["name"]: row for row in controls("base", "head", tagged=True)}
+                for name, oracle in expected.items():
+                    self.assertEqual(rows[name]["failed"], result != oracle, name)
 
     def test_tagged_options_follow_base_capabilities_independently(self):
         with TemporaryDirectory() as tmp:

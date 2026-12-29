@@ -36,11 +36,11 @@ must match its SHA-256. Missing, changed or oversized inputs fail the run.
 Changing the panel requires reviewing the new hashes and updating the
 membership test. Keep comparisons on identical inputs.
 
-The 23 separate controls use three existing synthetic PDFs, four original
+The 27 separate controls use three existing synthetic PDFs, four original
 redistributable greeting variants from the Visceral compressed-reader tests
 at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
 two in-memory variations of the Flate greeting, a malformed byte string and
-thirteen original, redistributable two-page cases generated in memory.
+seventeen original, redistributable two-page cases generated in memory.
 The tagged candidate must recover `Hello, Blood!` with a counted CR.
 Both readers must reject a counted space as a Flate error. Every reader must return `A B` on page one and `second`
 on page two of the page-order control. The after-error control inserts an
@@ -51,6 +51,12 @@ ActualText and ReversedChars. The wide simple-font control requires the
 embedded map to turn `A B` into `α β` on page one with a blank second page.
 The empty-block control expects the same output with an empty `bfrange` before
 the mappings and an empty `bfchar` after them in a one-byte codespace.
+The padded-space control requires the same text with a legacy CID header
+and a final two-byte space declaration. The named-gap control expects `fi ∑`.
+The declared sequence wins over `/X`, WinAnsi supplies space and the explicit
+`/summationdisplay` override supplies the operator. Restricting the codespace
+to 00–41 must leave B outside. An unknown override must remain unmapped.
+Neither rejection may leak partial text or lose the blank second page.
 The bare Helvetica control maps the two quotes and fi to `A ’‘ﬁB` on the first page.
 The missing descriptor Type control uses a symbolic font with explicit
 Differences to map `A B` to `B A`. A wrong type, mismatched name or conflicting
