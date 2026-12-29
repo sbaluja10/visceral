@@ -122,15 +122,15 @@ def main():
         tmp = Path(tmp)
         source = args.base_dir or tmp / "source"
         base = args.base if args.base_dir else export_base(args.base, source)
-        # A queue dispatch runs on main but checks out the proposed merge.
+        # Record the exact checkout tested by the workflow.
         head = (subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
                 if os.environ.get("GITHUB_ACTIONS") else "working tree")
         # Allow an initial landing on pre-tagged main, but never silently
         # fall back to the legacy API once tagged extraction is available.
         old_tagged = (source / "src/tagged_page_text.blood").is_file()
         tagged = old_tagged or (ROOT / "src/tagged_page_text.blood").is_file()
-        # An older base can lack either option. Require both on the candidate so
-        # removing the option cannot silently downgrade the measured reader.
+        # Use only supported options on the base. Require the full tagged
+        # profile on the candidate so a removed setting fails the build.
         old_options = base_options(source, old_tagged)
         with ThreadPoolExecutor(max_workers=2) as pool:
             old = pool.submit(build, source, tmp / "old", tagged=old_tagged, **old_options)
