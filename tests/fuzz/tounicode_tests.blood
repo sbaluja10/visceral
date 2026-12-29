@@ -189,3 +189,35 @@ test "ToUnicode generated dictionary and block counts are independent" (seed: u6
     let bad = input.replace("1 beginbfchar", "$large beginbfchar")
     assert (try visceral.tounicode.read(bad, allow_large_cmap_dict: true)) is .Err(.Limit)
 }
+
+test "ToUnicode generated legacy wrappers preserve every mapping byte" (seed: u64, mut t: std.Tape) {
+    let data = std.bytes.Bytes.new()
+    data.push_str("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /")
+    let form = t.pick(4)
+    if form == 0 { data.push_str("-System-Fonts-") }
+    if form == 1 { data.push_str("/home/.fonts/") }
+    let change = data.len()
+    for _ in 0u64..1 + t.pick(80) { data.push_byte('A' + t.pick(26).to_u8()) }
+    if form == 0 { data.push_str(" Bold.ttf,000-UTF16") }
+    if form == 1 { data.push_str(" Bold/B.otf,000-UTF16") }
+    if form == 2 { data.push_str("/H/65536/0/0,000-UTF16") }
+    data.push_str(" def /CMapType 2 def /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def ")
+    data.push_str("1 begincodespacerange<00><ff>endcodespacerange 1 beginbfchar ")
+    let code = t.pick(256)
+    let value = t.pick(0xd800)
+    let start = data.len()
+    hex_code(mut data, code, 1)
+    hex_code(mut data, value, 2)
+    data.push_str("endbfchar endcmap CMapName currentdict /CMap define")
+    if form == 3 { change = data.len(); data.push_byte(' ') }
+    data.push_str("resource pop end end")
+    rejected(data, .Malformed)
+    let opts = visceral.tounicode.Options { allow_legacy_cmap_wrapper: true }
+    let map = visceral.tounicode.read(data, opts)?
+    assert map.end == data.len()
+    let result = visceral.tounicode.lookup(map, [code.to_u8()])
+    assert result == .Mapped { scalars: [value.to_u32()], start, end: start + 10 }
+    let broken = std.bytes.Bytes.into_vec(move data)
+    broken[change] = if form == 3 { '\t' } else { '{' }
+    assert (try visceral.tounicode.read(broken, opts)).is_err()
+}

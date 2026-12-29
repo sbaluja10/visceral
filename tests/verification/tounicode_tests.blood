@@ -10,6 +10,7 @@ pub enum Form {
     EmptyBefore, EmptyAfter, StrictBefore, StrictAfter, Mismatched, OnlyEmpty,
     Identity, StrictIdentity, AlteredIdentity, Bare, Inline, StrictBare, MissingField,
     RootPath, DrivePath, StrictPath, SplitPath,
+    FlatName, SpacedName, Horizontal, SplitResource, StrictFlat, BrokenName, BrokenResource,
     LargeDict, StrictDict, ExcessDict, ExcessBlock,
 }
 
@@ -35,6 +36,7 @@ priv fn queries(mut out: Vec<Request>) {
     for form in [Form.Single, .Sequential, .Explicit, .Short, .Carry, .Surrogate, .Reversed, .Pair,
                  .EmptyBefore, .EmptyAfter, .StrictBefore, .StrictAfter, .Mismatched, .OnlyEmpty,
                  .Bare, .Inline, .StrictBare, .MissingField, .RootPath, .DrivePath, .StrictPath, .SplitPath,
+                 .FlatName, .SpacedName, .Horizontal, .SplitResource, .StrictFlat, .BrokenName, .BrokenResource,
                  .LargeDict, .StrictDict, .ExcessDict, .ExcessBlock] {
         for wide in [false, true] {
             for first in 17u32..20 {
@@ -55,7 +57,8 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
     match q.form {
         .Short | .StrictBefore | .StrictAfter | .StrictBare => return .CountError,
         .MissingField => if !model.allow_partial { return .CountError },
-        .StrictPath => return .CountError,
+        .StrictPath | .StrictFlat | .BrokenName => return .CountError,
+        .BrokenResource => if !model.loose_resource { return .CountError },
         .SplitPath => if !model.join_path { return .CountError },
         .StrictDict | .ExcessDict => return .Limit,
         .ExcessBlock => if !model.widen_block { return .Limit },
@@ -71,6 +74,7 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
     }
     if !model.ignore_width && q.wide != q.query_wide { return .Miss }
     let single = q.form is .Single | .EmptyBefore | .EmptyAfter | .Mismatched | .Bare | .Inline | .MissingField |
+                          .FlatName | .SpacedName | .Horizontal | .SplitResource | .BrokenResource |
                           .RootPath | .DrivePath | .SplitPath | .LargeDict | .ExcessBlock
     let last = if single { q.first } else { q.first + 2 }
     if q.code < q.first || q.code > last { return .Miss }
@@ -90,6 +94,7 @@ pub struct CMaps {
     pub keep_surrogates: bool = false,
     pub allow_partial: bool = false,
     pub widen_block: bool = false,
+    pub loose_resource: bool = false,
     pub join_path: bool = false,
 }
 
@@ -114,7 +119,11 @@ impl verify.Model<CMapState, Request> for CMaps {
         // Independently enumerate the denotation of the whole declaration.
         let entries: Vec<Answer> = match q.form {
             .Single | .EmptyBefore | .EmptyAfter | .Bare | .Inline | .RootPath | .DrivePath |
-            .LargeDict => [.Scalar(1488)],
+            .FlatName | .SpacedName | .Horizontal | .SplitResource | .LargeDict => [.Scalar(1488)],
+            .StrictFlat | .BrokenName | .BrokenResource => {
+                obligation(actual == .CountError, "exact-wrapper", mut broken)
+                return
+            },
             .StrictDict | .ExcessDict | .ExcessBlock => {
                 obligation(actual == .Limit, "capacity-is-not-count", mut broken)
                 return
@@ -199,6 +208,8 @@ test "model ToUnicode" {
             "complete-cid-info", [.Lookup(.{ form: .MissingField, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("join-font-path", CMaps { join_path: true },
             "one-font-path", [.Lookup(.{ form: .SplitPath, wide: false, first: 17, query_wide: false, code: 16 })])
+        assert_mutant<CMaps, CMapState, Request>("loose-resource", CMaps { loose_resource: true },
+            "exact-wrapper", [.Lookup(.{ form: .BrokenResource, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("large-block", CMaps { widen_block: true },
             "capacity-is-not-count", [.Lookup(.{ form: .ExcessBlock, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("erase-width", CMaps { ignore_width: true },

@@ -98,6 +98,8 @@ text must check every record. [`allow_legacy_cid_info`](specification.md#legacy-
 accepts two leading dictionary spellings in the decoded CMap stream.
 [`allow_font_path_cmap_name`](specification.md#font-paths-in-cmapname) recognises a
 wrapped resource name containing an absolute font path.
+[`allow_legacy_cmap_wrapper`](specification.md#legacy-cmap-wrappers) recognises
+specific Adobe/UCS resource names and the split registration operator.
 [`allow_large_cmap_dict`](specification.md#cmap-wrapper-capacity) accepts an outer
 wrapper dictionary capacity up to 256. These options preserve font selection,
 fallback and all mapping counts.

@@ -124,7 +124,8 @@ class TextGate(unittest.TestCase):
                 options = base_options(source, True)
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
-                    legacy_info=False, font_path=False, large_dict=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
+                    legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False,
+                    counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
                     tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
@@ -159,6 +160,22 @@ class TextGate(unittest.TestCase):
                                        ("Adobe glyph sequences", sequences)):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
+
+    def test_legacy_wrapper_follows_the_reader_independently(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "src").mkdir()
+            for name in ("page_text", "instructions", "reader"):
+                (source / f"src/{name}.blood").touch()
+            for enabled in (False, True):
+                (source / "src/page_fonts.blood").write_text("pub allow_legacy_cmap_wrapper: bool = false," * enabled)
+                options = base_options(source, True)
+                code = adapter_source(source, tagged=True, **options)
+                self.assertEqual("allow_legacy_cmap_wrapper: true" in code, enabled)
+                self.assertNotIn("allow_font_path_cmap_name", code)
+                report = make_report([], [], "a", "b", True, True, old_options=options)
+                self.assertEqual("legacy CMap wrapper" in report["base_profile"], enabled)
+                self.assertIn("legacy CMap wrapper", report["head_profile"])
 
     def test_descriptor_control_failures(self):
         mapped = describe(["B A", ""])

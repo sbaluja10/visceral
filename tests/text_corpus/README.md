@@ -107,6 +107,7 @@ also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide
 [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
 [two legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
 [wrapper capacities through 256](../../docs/specification.md#cmap-wrapper-capacity),
+[legacy CMap wrappers](../../docs/specification.md#legacy-cmap-wrappers),
 [font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
 [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
 [explicit PDF or embedded Type 1 encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),

@@ -88,6 +88,7 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
   [legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
   [wrapper capacities through 256](../../docs/specification.md#cmap-wrapper-capacity),
+  [legacy CMap wrappers](../../docs/specification.md#legacy-cmap-wrappers),
   [font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
   [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
   [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),

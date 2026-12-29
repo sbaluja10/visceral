@@ -70,6 +70,13 @@ REQUIRED_CASES = {
         b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n"
         b"<0022> <03A9>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
     )),
+    "tounicode-legacy-wrapper": ("9.10.3", (
+        b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+        b"/CMapName /-Library-Fonts-Demo Bold.ttf,000-UTF16 def\n/CMapType 2 def\n"
+        b"/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n"
+        b"<0022> <03A9>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+    )),
     "tounicode-inline": ("9.10.3", (
         b"begincmap\n/CIDSystemInfo << /Registry (A) def /Ordering (UCS) def /Supplement 0 def >> def\n"
         b"1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n"

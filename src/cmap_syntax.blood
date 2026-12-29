@@ -68,12 +68,17 @@ priv fn prologue(input: [u8], mut at: u64, large_dict: bool) -> bool fails { Err
     true
 }
 
-priv fn epilogue(input: [u8], mut at: u64, wrapped: bool) fails { Error } {
+priv fn epilogue(input: [u8], mut at: u64, wrapped: bool, legacy: bool) fails { Error } {
     if wrapped {
         expect(input, mut at, "CMapName")?
         expect(input, mut at, "currentdict")?
         expect(input, mut at, "/CMap")?
-        expect(input, mut at, "defineresource")?
+        let op = token(input, mut at)?
+        if legacy && is_word(op, input, "define") {
+            let resource = token(input, mut at)?
+            if resource.start != op.end + 1 || input[op.end] != ' ' ||
+               !is_word(resource, input, "resource") { fail .Malformed }
+        } else if !is_word(op, input, "defineresource") { fail .Malformed }
         expect(input, mut at, "pop")?
         expect(input, mut at, "end")?
         expect(input, mut at, "end")?
@@ -207,4 +212,69 @@ priv fn font_path_header(input: [u8], mut at: u64) fails { Error } {
     expect(input, mut at, "/CMapType")?
     expect(input, mut at, "2")?
     expect(input, mut at, "def")?
+}
+
+// A few producers serialize a horizontal font identifier or a path with
+// literal spaces. Require the whole name and the matching Adobe/UCS header.
+// This is a bounded probe. No other name or token gains whitespace.
+priv fn legacy_font_name(name: [u8]) -> bool {
+    let horizontal = "/H/65536/0/0,000-UTF16"
+    if name.ends_with(horizontal) {
+        let stem = name[0..name.len() - horizontal.len()]
+        if stem.len() == 0 || !letter(stem[0]) || std.bytes.eq(stem, "UseCMap") || std.bytes.eq(stem, "usecmap") { return false }
+        for c in stem {
+            if !letter(c) && !(c >= '0' && c <= '9') && c != '-' { return false }
+        }
+        return true
+    }
+    if !name.ends_with(".otf,000-UTF16") && !name.ends_with(".ttf,000-UTF16") { return false }
+    let end = name.len() - ".otf,000-UTF16".len()
+    let root = if name[0] == '-' || name[0] == '/' { 1u64 }
+               else if letter(name[0]) && name[1] == ':' && name[2] == '-' { 3u64 }
+               else { return false }
+    let sep = name[root - 1]
+    let fonts = false
+    let spaced = false
+    let part = root
+    for i in root..end {
+        let c = name[i]
+        if c == sep {
+            let dir = name[part..i]
+            if part == i || std.bytes.eq(dir, ".") || std.bytes.eq(dir, "..") ||
+               std.bytes.eq(dir, "UseCMap") || std.bytes.eq(dir, "usecmap") { return false }
+            if std.bytes.eq(dir, ".fonts") || std.bytes.eq(dir, "Fonts") || std.bytes.eq(dir, "fonts") {
+                fonts = true
+            }
+            part = i + 1
+        } else if c == ' ' {
+            if i == part || i + 1 == end { return false }
+            let left = name[i - 1]
+            let right = name[i + 1]
+            if !letter(left) && !(left >= '0' && left <= '9') { return false }
+            if !(right >= 'A' && right <= 'Z') && !(right >= '0' && right <= '9') { return false }
+            spaced = true
+        } else if !letter(c) && !(c >= '0' && c <= '9') && c != '-' && c != '.' && c != '_' {
+            return false
+        }
+    }
+    fonts && spaced && part < end
+}
+
+priv fn legacy_font_header(input: [u8], mut at: u64) fails { Error } {
+    expect(input, mut at, "/CMapName")?
+    let .Some(slash) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
+    if input[slash.start] != '/' { fail .Malformed }
+    let start = at
+    while at < input.len() && input[at] != ',' {
+        if at - start == 127 { fail .Malformed }
+        at = at + 1
+    }
+    let end = at + ",000-UTF16".len()
+    if end >= input.len() || !visceral.lexer.is_whitespace(input[end]) || end - start > 127 { fail .Malformed }
+    if !legacy_font_name(input[start..end]) { fail .Malformed }
+    at = end
+    for word in ["def", "/CMapType", "2", "def", "/CIDSystemInfo", "<<", "/Registry", "(Adobe)",
+                 "/Ordering", "(UCS)", "/Supplement", "0", ">>", "def"] {
+        expect(input, mut at, word)?
+    }
 }

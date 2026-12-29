@@ -75,6 +75,9 @@ The reader marks `<0022> <03C0>` at [242, 255) and shows π. Code `0023` remains
 
 Switch **Font path** from strict to compatibility to read Ω from `<0022> <03A9>`
 at [259, 272). The path is part of the sample name. The browser opens no font file.
+**Spaced font name** shows the same mapping at [272, 285) after the longer
+resource name. The strict reader rejects its embedded space. Only this
+sample enables legacy CMap wrapper handling in compatibility mode.
 The [offline check](test_browser.py) covers these settings, a sequential interval, an explicit array,
 a surrogate pair and missing or invalid codes.
 

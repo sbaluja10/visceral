@@ -43,7 +43,7 @@
 | 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, empty strokes and discards](../tests/specification/path_tests.blood) | [All path words, empty strokes and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, stroke output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
-| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 29 forms](../tests/verification/tounicode_tests.blood) | [1,887 complete calls](../tests/verification/README.md#tounicode-refinement) |
+| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 36 forms](../tests/verification/tounicode_tests.blood) | [2,391 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.3.8, 7.4.4, 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood), [counted Flate separators](../tests/specification/flate_eol_tests.blood) | [Contexts, widths and Flate boundaries](../tests/verification/font_model_tests.blood) | [384 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
@@ -1003,6 +1003,46 @@ preserves all 345 input bytes. The mapping `<0022> <03A9>` occupies [259, 272).
 The [pypdf reference](../tests/differential/reference.py) also reads `00 22` as
 U+03A9 (Ω). Code `00 23` is unmapped and the one-byte `22` is outside the codespace.
 
+### Legacy CMap wrappers
+
+ISO 32000-1 §9.10.3, example 1, shows a single resource name and the single
+operator `defineresource`. Adobe Technical Note 5014 §5 describes the name
+and registration separately from the mapping declarations. Some producers
+leave delimiters or spaces in the name or write `define resource`. Strict
+mode rejects these spellings as `Malformed`.
+
+With `allow_legacy_cmap_wrapper: true`, only the paired CIDInit wrapper may
+use these local exceptions. The initial declarations must be `/CMapName`
+with the value and `def`, `/CMapType 2 def`, then
+`/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def`
+for either of the following names. The value after the leading slash is at
+most 127 bytes and must end before whitespace.
+
+- A horizontal identifier consists of an ASCII letter followed by letters,
+  digits or hyphens, then `/H/65536/0/0,000-UTF16`. The identifier excludes
+  `UseCMap` and `usecmap`.
+- A path starts with `/`, or uses hyphens as directory separators and starts
+  with `-` or a drive letter and `:-`. It includes a `Fonts`, `fonts` or
+  `.fonts` directory and ends in `.otf,000-UTF16` or `.ttf,000-UTF16`.
+  Directory components and the file stem are nonempty. The same directory
+  exclusions as for [font paths](#font-paths-in-cmapname) apply. Components
+  use ASCII letters, digits, underscores, periods and hyphens. At least one
+  space is required. Each space must follow a letter or digit and precede
+  an uppercase letter or digit.
+
+Independently, the last registration may read
+`CMapName currentdict /CMap define resource pop end end` with exactly one
+ASCII space between `define` and `resource`. The reader never executes either
+word. Failed name probes leave the normal cursor unchanged. All decoded
+bytes still count against the budget and every entry must pass validation.
+
+In the original redistributable [example](../tests/specification/content.json)
+`tounicode-legacy-wrapper`, the resource name is
+`/-Library-Fonts-Demo Bold.ttf,000-UTF16`. The reader consumes 358 bytes and
+maps `00 22` to Ω (U+03A9), matching [pypdf](../tests/differential/reference.py).
+The declaration spans [272, 285). Code `00 23` remains unmapped and `22`
+is outside the codespace.
+
 ### Supported syntax and limits
 
 - The [grammar](../src/cmap_syntax.blood) accepts `begincmap` through `endcmap`, optionally inside the
@@ -1147,7 +1187,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 105 streams, including ten decoded ToUnicode CMaps. 102 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 106 streams, including ten decoded ToUnicode CMaps. 103 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

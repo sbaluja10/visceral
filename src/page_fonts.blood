@@ -19,6 +19,8 @@ pub struct Limits {
     pub allow_font_path_cmap_name: bool = false,
     /// Accept wrapper dictionary capacities up to 256 without allocating a dictionary.
     pub allow_large_cmap_dict: bool = false,
+    /// Recognise bounded producer spellings of CMapName and defineresource.
+    pub allow_legacy_cmap_wrapper: bool = false,
 }
 
 @derive(Copy, Eq, Show)

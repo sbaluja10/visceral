@@ -18,13 +18,15 @@ REFERENCES = ("mupdf", "pdfium")
 MODES = ("raw", "lines", "compact")
 COMPLETE = {"nonempty", "blank"}
 TAGGED_OPTIONS = dict(wide=True, empty_blocks=True, identity_holes=True, legacy_info=True, font_path=True, large_dict=True,
+                      legacy_wrapper=True,
                       counted_flate=True, missing_type=True, standard_type1=True, standard_symbolic=True, confirmed_winansi=True,
                       tounicode_gaps=True, pstricks_bullet=True, adobe_cid=True, glyph_sequences=True)
 FATAL = {"timeout", "crash", "protocol_error"}
 
 
 def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_holes=False,
-                   legacy_info=False, font_path=False, large_dict=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
+                   legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False,
+                   counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
                    tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, input_limit=inputs.MAX_PDF):
     """Match only error variants available in the revision being measured."""
     code = (HERE / "adapter.blood.in").read_text()
@@ -49,6 +51,8 @@ def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_h
         options.append("allow_font_path_cmap_name: true")
     if large_dict:
         options.append("allow_large_cmap_dict: true")
+    if legacy_wrapper:
+        options.append("allow_legacy_cmap_wrapper: true")
     settings = ["fonts: .{ " + ", ".join(options) + " }"] if options else []
     if counted_flate:
         settings.append("decode: .{ flate_eol: .CountedEol }")
@@ -75,13 +79,15 @@ def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_h
 
 
 def build(source, directory, *, tagged, wide=False, empty_blocks=False, identity_holes=False,
-          legacy_info=False, font_path=False, large_dict=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
+          legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False,
+          counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
           tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, input_limit=inputs.MAX_PDF):
     shutil.copytree(source / "src", directory / "src")
     for name in ("package.blood", "package.lock"):
         shutil.copy(source / name, directory)
     code = adapter_source(source, tagged=tagged, wide=wide, empty_blocks=empty_blocks, identity_holes=identity_holes,
-                          legacy_info=legacy_info, font_path=font_path, large_dict=large_dict, counted_flate=counted_flate, missing_type=missing_type,
+                          legacy_info=legacy_info, font_path=font_path, large_dict=large_dict,
+                          legacy_wrapper=legacy_wrapper, counted_flate=counted_flate, missing_type=missing_type,
                           standard_type1=standard_type1, standard_symbolic=standard_symbolic, confirmed_winansi=confirmed_winansi,
                           tounicode_gaps=tounicode_gaps, pstricks_bullet=pstricks_bullet, adobe_cid=adobe_cid, glyph_sequences=glyph_sequences, input_limit=input_limit)
     (directory / "adapter.blood").write_text(code)

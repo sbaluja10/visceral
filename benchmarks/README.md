@@ -512,6 +512,13 @@ and its byte span. `bench_font_path_page` copies and opens an Identity-H PDF,
 extracts tagged text and checks Ω and its page source. Each iteration counts the
 decoded stream or entire PDF once. Both build their inputs before timing.
 
+[`bench_legacy_cmap_wrapper`](features/legacy_cmap_wrapper.blood) counts a 358-byte
+decoded stream with a space in the resource name. It checks the cursor, Ω and
+[272, 285). `bench_legacy_wrapper_page` counts the complete synthetic Identity-H PDF
+and checks tagged text and the source of the shown string after copying and
+opening it. Both construct the input before timing and enable only the legacy
+wrapper option.
+
 [`bench_empty_cmap_blocks`](features/empty_cmap.blood) enables empty mapping blocks and checks
 one lookup, its span and full consumption of the 160-byte decoded stream. `bench_empty_cmap_page`
 builds a synthetic Identity-H PDF before timing, then copies and opens it on each iteration,
