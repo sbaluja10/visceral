@@ -1,4 +1,4 @@
 interface:
-  display_name: "Visceral multi-model PR review"
-  short_description: "Check independent reviews with a Neon quota fallback"
-  default_prompt: "Use $pr-multi-model-review to obtain independent reviews of this Visceral PR and update its evidence."
+  display_name: "Visceral Astra PR review"
+  short_description: "Validate independent Astra approval and required CI"
+  default_prompt: "Use $pr-multi-model-review to obtain an independent Astra review of this Visceral PR and update its evidence."

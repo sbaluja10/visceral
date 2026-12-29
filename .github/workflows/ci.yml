@@ -1,30 +1,24 @@
 name: CI
-# Search hint only. The queue verifies the signed merge receipt below.
+# Search hint only. The main workflow verifies the signed receipt.
 run-name: >-
   ${{ github.event_name == 'pull_request' &&
       format('PR #{0} merge {1} on {2}', github.event.pull_request.number, github.sha, github.event.pull_request.base.sha)
       || '' }}
 on:
-  push:
-    branches: [main]
   pull_request:
-  merge_group:
-    types: [checks_requested]
   workflow_dispatch:
   workflow_call:
-    inputs:
-      candidate:
-        type: string
-        required: true
-      base:
-        type: string
-        required: true
+
+# Supersede only earlier runs of this PR. Keep independent main and manual runs.
+concurrency:
+  group: visceral-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 env:
-  BASE: ${{ inputs.base || github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+  BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
 
 jobs:
   unit:
@@ -35,7 +29,7 @@ jobs:
       - &checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ inputs.candidate || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - &python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -75,7 +69,7 @@ jobs:
       - &history
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ inputs.candidate || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - *python
@@ -184,7 +178,7 @@ jobs:
           success() && github.event_name == 'pull_request' &&
           github.event.pull_request.base.ref == 'main' &&
           github.event.pull_request.head.repo.id == github.event.repository.id &&
-          github.workflow_sha == github.sha && !inputs.candidate && !inputs.base
+          github.workflow_sha == github.sha
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -193,7 +187,7 @@ jobs:
             "$GITHUB_REF" "$GITHUB_SHA" "$PR_BASE" "$PR_HEAD" > visceral-ci.txt
       - name: Attest the tested PR merge
         if: steps.receipt.outcome == 'success'
-        # Signing is optional. Without a verified receipt the queue runs fresh CI.
+        # Signing is optional. Without a verified receipt main runs fresh CI.
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2

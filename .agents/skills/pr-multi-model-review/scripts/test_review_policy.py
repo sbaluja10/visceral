@@ -1,4 +1,4 @@
-"""The same evidence and independence rules apply to both panels."""
+"""A live approval must come from Astra for this PR, head and round."""
 
 import io
 import json
@@ -10,65 +10,83 @@ from pathlib import Path
 import check_review_gate as gate
 from test_check_review_gate import HEAD_SHA, OTHER_SHA, make_passing_panel, make_review
 
-
-def failure():
-    return {
-        "provider": "antigravity", "model": "gemini-4-neon", "status": "failed",
-        "reason": "quota_exhausted", "round": 1, "head_sha": HEAD_SHA,
-        "task_id": "private-task-id",
-    }
+PR = "https://github.com/sbaluja10/visceral/pull/3"
 
 
-def fallback():
-    return [make_review(*gate.ASTRA), make_review(*gate.SOL)]
+def evaluate(panel):
+    return gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
 
 
-def evaluate(panel, record=None):
-    return gate.evaluate_gate(panel, HEAD_SHA, round_num=1, neon_failure=record)
+def validate_report(payload, *, head=HEAD_SHA, current_round=1):
+    with tempfile.TemporaryDirectory() as directory:
+        report = Path(directory) / "round.json"
+        report.write_text(json.dumps(payload), encoding="utf-8")
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            code = gate.main(["--input", str(report), "--pr", PR, "--head-sha", head,
+                              "--round", str(current_round), "--json"])
+        return code, json.loads(out.getvalue()) if out.getvalue() else None, err.getvalue()
 
 
 class ReviewPolicyTests(unittest.TestCase):
-    def test_quota_only_and_same_head_and_round(self):
-        self.assertFalse(evaluate(fallback())["passed"])
-        for change in (
-            {"provider": "codex"}, {"model": "any"}, {"status": "completed"},
-            {"reason": "timeout"}, {"reason": "unavailable"}, {"reason": "changes_requested"},
-            {"round": True}, {"round": 2}, {"head_sha": OTHER_SHA}, {"task_id": " "},
-            {"verdict": "changes_requested"},
-        ):
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                evaluate(fallback(), failure() | change)
+    def test_rejects_other_models_alone_or_alongside_astra(self):
+        for provider, model in (("antigravity", "gemini-4-neon"), ("codex", "gpt-6.2-sol")):
+            other = make_review(provider, model, readiness=10.0)
+            for panel in ([other], [other, *make_passing_panel()], [*make_passing_panel(), other]):
+                with self.subTest(models=[review["model"] for review in panel]):
+                    result = evaluate(panel)
+                    self.assertFalse(result["passed"])
+                    self.assertTrue(any("Unexpected reviewer" in error for error in result["errors"]))
 
-    def test_no_substitution_of_a_returned_review_or_third_vote(self):
-        for panel in (make_passing_panel(), make_passing_panel() + [make_review(*gate.SOL)],
-                      fallback()[1:], [make_review(*gate.SOL)] * 2):
-            self.assertFalse(evaluate(panel, failure())["passed"])
+    def test_rejects_obsolete_quota_record(self):
+        for record in (None, {"reason": "quota_exhausted"}):
+            payload = {"pr": PR, "round": 1, "reviews": make_passing_panel(), "neon_failure": record}
+            code, result, err = validate_report(payload)
+            self.assertEqual(code, 2)
+            self.assertIsNone(result)
+            self.assertIn("neon_failure", err)
 
-    def test_both_must_pass_even_on_fallback(self):
-        for seat in (0, 1):
-            for field, value in (("head_sha", OTHER_SHA), ("readiness", 9.4),
-                                 ("confidence", "insufficient"), ("verdict", "changes_requested")):
-                panel = fallback()
-                panel[seat][field] = value
-                self.assertFalse(evaluate(panel, failure())["passed"])
-
-    def test_quota_disclosure_omits_task_metadata(self):
-        with tempfile.TemporaryDirectory() as directory:
-            report = Path(directory) / "round.json"
-            report.write_text(json.dumps({"round": 1, "reviews": fallback(), "neon_failure": failure()}))
-            with redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(gate.main(["--head-sha", HEAD_SHA, "--input", str(report)]), 0)
-            self.assertIn("gpt-6.2-sol", out.getvalue())
-            self.assertIn("quota", out.getvalue())
-            self.assertNotIn("private-task-id", out.getvalue())
+    def test_same_approval_can_be_rechecked_only_for_its_head_and_round(self):
+        panel = make_passing_panel()
+        panel[0]["round"] = 3
+        payload = {"pr": PR, "round": 3, "reviews": panel}
+        for _ in range(2):
+            code, result, err = validate_report(payload, current_round=3)
+            self.assertEqual(code, 0, err)
+            self.assertTrue(result["passed"])
+            self.assertEqual(result["head_sha"], HEAD_SHA)
+            self.assertEqual(result["round"], 3)
+        code, result, _ = validate_report(payload, head=OTHER_SHA, current_round=3)
+        self.assertEqual(code, 1)
+        self.assertFalse(result["passed"])
+        self.assertIn("stale head_sha", " ".join(result["errors"]))
 
     def test_rejects_replay_of_an_earlier_round(self):
-        with tempfile.TemporaryDirectory() as directory:
-            report = Path(directory) / "round.json"
-            report.write_text(json.dumps({"round": 1, "reviews": fallback(), "neon_failure": failure()}))
-            with redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(gate.main(["--head-sha", HEAD_SHA, "--input", str(report), "--round", "2"]), 2)
-            self.assertIn("does not match --round", err.getvalue())
+        payload = {"pr": PR, "round": 1, "reviews": make_passing_panel()}
+        code, result, err = validate_report(payload, current_round=2)
+        self.assertEqual(code, 2)
+        self.assertIsNone(result)
+        self.assertIn("does not match --round", err)
+
+    def test_markdown_cannot_relabel_a_validated_round(self):
+        result = evaluate(make_passing_panel())
+        self.assertIn("**Round**: `1 / 3`", gate.render_markdown(result))
+        with self.assertRaisesRegex(ValueError, "different review round"):
+            gate.render_markdown(result, round_num=2)
+
+    def test_rejects_conflicting_review_round(self):
+        for value in (True, None, 2, "1"):
+            with self.subTest(value=value):
+                panel = make_passing_panel()
+                panel[0]["round"] = value
+                self.assertFalse(evaluate(panel)["passed"])
+
+    def test_rejects_insufficient_evidence_even_with_a_high_score(self):
+        panel = make_passing_panel()
+        panel[0].update(verdict="insufficient_evidence", confidence="insufficient",
+                        readiness=10.0, residual_risks=["Missing regression results."])
+        result = evaluate(panel)
+        self.assertFalse(result["passed"])
+        self.assertIn("verdict is 'insufficient_evidence'", " ".join(result["errors"]))
 
     def test_legacy_numeric_confidence_is_never_readiness(self):
         panel = make_passing_panel()
@@ -91,7 +109,7 @@ class ReviewPolicyTests(unittest.TestCase):
                              ("verdict", "insufficient_evidence"), ("residual_risks", None),
                              ("residual_risks", [True])):
             with self.subTest(field=field, value=value):
-                self.assertFalse(evaluate([panel[0] | {field: value}, panel[1]])["passed"])
+                self.assertFalse(evaluate([panel[0] | {field: value}])["passed"])
 
     def test_blockers_need_a_demonstrated_consequence(self):
         finding = {
@@ -102,7 +120,7 @@ class ReviewPolicyTests(unittest.TestCase):
             "suggested_fix": "Resolve the reference before classification.",
         }
         panel = make_passing_panel()
-        panel[0].update(verdict="changes_requested", readiness=8.0, blocking_findings=[finding])
+        panel[0].update(verdict="changes_requested", readiness=10.0, blocking_findings=[finding])
         result = evaluate(panel)
         self.assertFalse(result["passed"])
         self.assertIn("Breaks a supported layout", gate.render_markdown(result))
@@ -115,3 +133,21 @@ class ReviewPolicyTests(unittest.TestCase):
             self.assertIn("critical, high or medium", " ".join(evaluate(panel)["errors"]))
         panel[0]["blocking_findings"] = []
         self.assertIn("requires an evidenced blocker", " ".join(evaluate(panel)["errors"]))
+
+    def test_require_complete_public_approval(self):
+        panel = make_passing_panel()
+        panel[0].update(readiness=10, confidence="moderate", non_blocking_notes=["A note."],
+                        residual_risks=["Hosted tests only."], task_id="private")
+        result = gate.evaluate_gate(panel, HEAD_SHA, round_num=3)
+        body = gate.render_markdown(result, pr_ref=PR).rstrip()
+        self.assertNotIn("private", body)
+        gate.require_public_approval(body, PR, HEAD_SHA)
+        for old, new in [("PASSED", "FAILED"), ("10.0 / 10 |", "9.4 / 10 |"), ("10.0 / 10 |", "10.1 / 10 |"),
+                         ("3 / 3", "4 / 3"), ("moderate", "insufficient"),
+                         ("approve", "changes_requested"), ("| 0 |", "| 1 |"), ("Checked:", "Note:"),
+                         ("gpt-6.3-astra", "other"), (HEAD_SHA, OTHER_SHA), (PR, PR + "0")]:
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                gate.require_public_approval(body.replace(old, new), PR, HEAD_SHA)
+        for invalid in ("quoted\n" + body, body + "\n" + body, body + "\n  - Blocking: defect"):
+            with self.assertRaises(ValueError):
+                gate.require_public_approval(invalid, PR, HEAD_SHA)

@@ -8,11 +8,10 @@
 
 ## Testing evidence
 
-<!-- Give the exact checks, observed results and links to CI for this commit. Identify failures, skipped work and remaining gaps. -->
+<!-- Give the exact checks and results, including `make preflight`, and link to CI for this commit. Identify failures, skipped work and remaining gaps. -->
 
 ## AI review evidence
 
-<!-- Name the reviewed commit. Replace pending entries with verdicts, readiness, confidence, blocking findings and a link to the review summary. If Neon exhausted its quota, name Sol and disclose the substitution. -->
+<!-- Name the reviewed commit and round. Give Astra's verdict, readiness out of 10, confidence, blocking finding count, residual risks and a link to the review summary. -->
 
 - Astra — pending
-- Neon — pending

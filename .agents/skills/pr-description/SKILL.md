@@ -1,6 +1,6 @@
 ---
 name: pr-description
-description: Write or refresh a Visceral pull request body for a draft, a new commit, or completed CI and AI reviews. Use when asked to draft a PR description or when publishing a Visceral PR.
+description: Write or refresh a Visceral pull request body for a draft, a new commit, or completed CI and Astra review. Use when asked to draft a PR description or when publishing a Visceral PR.
 ---
 
 # Visceral PR descriptions
@@ -21,8 +21,8 @@ Describe the observable change and the implementation choice that makes it work.
 
 For parser or model changes, include the applicable [feature evidence](../../../docs/feature-development.md#evidence-to-copy-into-a-feature-pr). If only the model changed, follow the [model-only instructions](../../../docs/feature-development.md#model-only-changes). For other changes, include a meaningful failure case when one was exercised.
 
-Pair each claim with a command or linked check, its observed outcome and what it covers. Separate local results from [GitHub Actions](https://github.com/sbaluja10/visceral/actions) and link the actual run for the current commit. Label skipped, failed or pending checks honestly. Distinguish model proofs from implementation checks and feature timings from whole-parser performance.
+Pair each claim with a command or linked check, its observed outcome and what it covers. Include the targeted `make preflight` results for the pushed revision. Separate local results from [GitHub Actions](https://github.com/sbaluja10/visceral/actions) and link the actual run for the current commit. Label skipped, failed or pending checks honestly. Distinguish model proofs from implementation checks and feature timings from whole-parser performance.
 
 ## AI review evidence
 
-Use the validator's output for the same PR and commit. Name the commit and round. Name both actual reviewers. Give each verdict, readiness out of 10, evidence confidence and blocking finding count. Disclose Sol replacing Neon for exhausted quota and any material unverified risks. Keep pending or unavailable reviews explicit. Green CI alone cannot establish approval. Summarize material findings, fixes and outstanding disagreements in your own words. Link the posted report when available. Omit local paths, private thread links, credentials and internal task identifiers.
+Use the validator's output for the same PR and commit. Name the commit and round. Report Astra's verdict, readiness out of 10, evidence confidence, blocking finding count and any material unverified risks. State when the review is pending or unavailable. Green CI alone cannot establish approval. Summarize material findings, fixes and outstanding disagreements in your own words. Link the posted report when available. Omit local paths, private thread links, credentials and internal task identifiers.

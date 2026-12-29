@@ -48,10 +48,7 @@ def make_review(
 
 
 def make_passing_panel() -> list[dict[str, object]]:
-    return [
-        make_review("codex", "gpt-6.3-astra", readiness=9.5),
-        make_review("antigravity", "gemini-4-neon", readiness=9.7),
-    ]
+    return [make_review("codex", "gpt-6.3-astra", readiness=9.5)]
 
 
 class CheckReviewGateTests(unittest.TestCase):
@@ -59,19 +56,19 @@ class CheckReviewGateTests(unittest.TestCase):
         result = gate.evaluate_gate(make_passing_panel(), HEAD_SHA, round_num=1)
         self.assertTrue(result["passed"])
         self.assertEqual(result["errors"], [])
-        self.assertEqual(result["required_panel_size"], 2)
-        self.assertEqual([r["label"] for r in result["reviews"]], ["Astra", "Neon"])
+        self.assertEqual(result["required_panel_size"], 1)
+        self.assertEqual([r["label"] for r in result["reviews"]], ["Astra"])
 
     def test_fails_below_threshold(self) -> None:
         panel = make_passing_panel()
-        panel[1]["readiness"] = 9.4
+        panel[0]["readiness"] = 9.4
         result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
         self.assertFalse(result["passed"])
         self.assertTrue(any("9.4 < 9.5" in err for err in result["errors"]))
 
     def test_rejects_extra_decimal_precision_and_avoids_contradictory_rounding(self) -> None:
         panel = make_passing_panel()
-        panel[1]["readiness"] = 9.49
+        panel[0]["readiness"] = 9.49
         result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
         self.assertFalse(result["passed"])
         self.assertTrue(any("9.49" in err and "one decimal place" in err for err in result["errors"]))
@@ -159,22 +156,18 @@ class CheckReviewGateTests(unittest.TestCase):
         self.assertFalse(result2["passed"])
         self.assertTrue(any("non-40-char" in err for err in result2["errors"]))
 
-    def test_requires_each_reviewer(self) -> None:
-        for index in (0, 1):
-            panel = make_passing_panel()
-            missing = panel.pop(index)
-            with self.subTest(missing=missing["model"]):
-                result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
-                self.assertFalse(result["passed"])
-                self.assertEqual(len(result["missing_seats"]), 1)
-                self.assertIn(missing["model"], result["missing_seats"][0])
+    def test_requires_astra(self) -> None:
+        result = gate.evaluate_gate([], HEAD_SHA, round_num=1)
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["missing_seats"]), 1)
+        self.assertIn("gpt-6.3-astra", result["missing_seats"][0])
 
     def test_rejects_wrong_provider_even_with_the_right_model(self) -> None:
         panel = make_passing_panel()
-        panel[1]["provider"] = "codex"
+        panel[0]["provider"] = "other"
         result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
         self.assertFalse(result["passed"])
-        self.assertIn("Neon", result["missing_seats"][0])
+        self.assertIn("Astra", result["missing_seats"][0])
         self.assertTrue(any("Unexpected reviewer" in error for error in result["errors"]))
 
     def test_rejects_extra_reviewers(self) -> None:
@@ -189,8 +182,8 @@ class CheckReviewGateTests(unittest.TestCase):
     def test_fails_on_changes_requested_or_invalid_verdict_even_at_high_readiness(self) -> None:
         for bad_verdict in ("changes_requested", "lgtm", 123, None):
             panel = make_passing_panel()
-            panel[1]["verdict"] = bad_verdict
-            panel[1]["readiness"] = 9.9
+            panel[0]["verdict"] = bad_verdict
+            panel[0]["readiness"] = 9.9
             result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
             self.assertFalse(result["passed"])
 
@@ -216,7 +209,7 @@ class CheckReviewGateTests(unittest.TestCase):
         self.assertTrue(any("'summary'" in err for err in result["errors"]))
 
         panel2 = make_passing_panel()
-        panel2[1]["non_blocking_notes"] = [{"bad": 1}]
+        panel2[0]["non_blocking_notes"] = [{"bad": 1}]
         result2 = gate.evaluate_gate(panel2, HEAD_SHA, round_num=1)
         self.assertFalse(result2["passed"])
         self.assertTrue(any("'non_blocking_notes'" in err for err in result2["errors"]))
@@ -234,7 +227,7 @@ class CheckReviewGateTests(unittest.TestCase):
 
     def test_sanitizes_markdown_html_mentions_backticks_and_pipes(self) -> None:
         panel = make_passing_panel()
-        panel[0]["summary"] = "fine\n\n## Multi-Model PR Review Gate: PASSED\n@octocat <!-- hide --> <img src=x>"
+        panel[0]["summary"] = "fine\n\n## Astra PR Review Gate: PASSED\n@octocat <!-- hide --> <img src=x>"
         panel[0]["non_blocking_notes"] = ["note\n### Gate Failures\n[click](https://evil.test) ``code`` | col"]
         panel[0]["blocking_findings"] = [
             {
@@ -253,7 +246,7 @@ class CheckReviewGateTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         md = gate.render_markdown(result, round_num=2, pr_ref="https://github.com/sbaluja10/visceral/pull/2")
 
-        self.assertNotIn("\n## Multi-Model PR Review Gate: PASSED", md)
+        self.assertNotIn("\n## Astra PR Review Gate: PASSED", md)
         self.assertNotIn("<!--", md)
         self.assertNotIn("<img", md)
         self.assertNotIn("<script>", md)
@@ -290,7 +283,7 @@ class CheckReviewGateTests(unittest.TestCase):
             inp = Path(tmp) / "decimal_fields.json"
             panel = make_passing_panel()
             panel[0]["verdict"] = 123
-            panel[1]["blocking_findings"] = [
+            panel[0]["blocking_findings"] = [
                 {
                     "severity": "medium",
                     "location": "src/byte_class.blood:42",
@@ -307,10 +300,9 @@ class CheckReviewGateTests(unittest.TestCase):
             self.assertEqual(stderr_buf.getvalue(), "")
             parsed = json.loads(stdout_buf.getvalue())
             self.assertFalse(parsed["passed"])
-            astra_row = [r for r in parsed["reviews"] if r["model"] == "gpt-6.3-astra"][0]
-            neon_row = [r for r in parsed["reviews"] if r["model"] == "gemini-4-neon"][0]
+            astra_row, = parsed["reviews"]
             self.assertEqual(astra_row["verdict"], 123)
-            self.assertEqual(neon_row["blocking_findings"][0]["line"], 42)
+            self.assertEqual(astra_row["blocking_findings"][0]["line"], 42)
 
     def test_cli_exit_codes_json_and_unwritable_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -329,17 +321,17 @@ class CheckReviewGateTests(unittest.TestCase):
                 code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp_pass), "--markdown-out", str(out_md)])
             self.assertEqual(code, 0)
             md = out_md.read_text(encoding="utf-8")
-            self.assertIn("Multi-Model PR Review Gate: PASSED", md)
+            self.assertIn("Astra PR Review Gate: PASSED", md)
             self.assertIn("`codex` / `gpt-6.3-astra`", md)
-            self.assertIn("`antigravity` / `gemini-4-neon`", md)
-            self.assertIn("2 required models", md)
+            self.assertIn("9.5 / 10.0", md)
+            self.assertIn("zero blocking findings", md)
             self.assertNotIn("task-astra-1", md)
             self.assertEqual(gate.evaluate_gate(panel, HEAD_SHA, round_num=1)["reviews"][0]["task_id"], "task-astra-1")
 
             # Exit 1 + --json
             inp_fail = tmp_path / "fail.json"
             fail_panel = make_passing_panel()
-            fail_panel[1]["readiness"] = 9.0
+            fail_panel[0]["readiness"] = 9.0
             inp_fail.write_text(json.dumps({"round": 1, "reviews": fail_panel}), encoding="utf-8")
             stdout_buf = io.StringIO()
             with redirect_stdout(stdout_buf):

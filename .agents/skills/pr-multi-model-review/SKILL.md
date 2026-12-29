@@ -1,44 +1,35 @@
 ---
 name: pr-multi-model-review
-description: Open or update a Visceral draft PR, obtain independent reviews with a Neon quota fallback, validate the exact commit, mark a PR ready or merge on explicit request.
+description: Open or update a Visceral draft PR, obtain an independent Astra review, validate the exact commit, mark a PR ready or merge it directly.
 ---
 
 # Visceral PR review and publication
 
-Keep the PR in draft until both reviewers independently approve the same live head at **9.5/10 readiness or higher** with zero blocking findings and all required CI checks passing. Apply the threshold to each review separately. For a review-only request, report the findings and leave publication and status changes to the PR owner.
+Keep the PR in draft until **Astra alone approves the live head at 9.5/10 readiness or higher**, with zero blocking findings and all required CI checks passing. For a review-only request, report the findings and leave publication and status changes to the PR owner.
 
 ## Prepare the draft
 
-1. Complete [validation](../../../tests/README.md) for the revision you intend to publish. For an existing ready PR, convert it back to draft and confirm that state **before pushing any new commits**.
-2. Push the tested branch. Open new PRs as drafts. Use the [description skill](../pr-description/SKILL.md) when opening a PR and after every push.
-3. Read the live PR URL, base and full head SHA. Fetch the base ref. Confirm `git status --porcelain` is empty and `git rev-parse HEAD` matches the pushed head. Use this exact commit throughout the round.
+1. Fetch the target base ref and run `make preflight` on the revision you intend to push. Set `BASE` to the target ref if it differs from `origin/main`. Follow the [validation guide](../../../tests/README.md) for targeted checks and record the revision, results, exit status and any gaps. Full hosted CI remains mandatory.
+2. For an existing ready PR, convert it back to draft and confirm that state **before pushing any new commits**. Push the tested branch. Open new PRs as drafts. Use the [description skill](../pr-description/SKILL.md) when opening a PR and after every push.
+3. Read the live PR URL, base and full head SHA. Confirm the target base. Confirm `git status --porcelain` is empty and `git rev-parse HEAD` matches the pushed head. Use this exact commit throughout the round.
 
-## Obtain independent reviews
+## Obtain an independent Astra review
 
-Check `orchestrator_capabilities` before the first delegation in the thread. Start both reviewers in parallel as fresh `delegate_task` calls with `role: "review"`, `mode: "async"`, `isolation: "shared"` and the following targets, even if the author used one of these models.
+If a passing report already covers the same PR, exact head and current round, [validate it again](#validate-the-report) before reuse. Waiting for CI or updating the PR body does not consume a round. Never carry approval across commits or relabel an earlier round.
 
-| Reviewer | providerInstanceId | model | options |
-| --- | --- | --- | --- |
-| Astra | `codex` | `gpt-6.3-astra` | `{"reasoningEffort":"high"}` |
-| Neon | `antigravity` | `gemini-4-neon` | `{"thought_level":"high"}` |
-
-Send the contents of the [independent reviewer brief](reviewer.md) with the original task, checkout path, PR URL, base, full head SHA, assigned provider and model, and round. Include the Mac and Boat rules from AGENTS.md. Do not give reviewers the cutoff, other reviews, expected scores or the coordinator's preferred outcome. On recheck include prior issues, fixes and contrary evidence without attribution or votes. Leave the shared checkout untouched.
-
-### Neon quota fallback
-
-If the Neon task fails **before returning a verdict** and the provider explicitly reports exhausted quota, automatically assign a fresh second review to `codex` / `gpt-6.2-sol` with `{"reasoningEffort":"high"}` in the same round. Keep Astra's independent review. Use the identical brief and SHA. Verify the actual failure against the task result and keep it locally. Tell the author about the substitution. Try Neon first on each new round.
-
-A timeout, generic rate limit, missing model, invalid response, low score or adverse verdict never permits substitution. Never drop a finding or request a third vote. If another required reviewer fails, including Sol, keep the draft and report the missing verdict. Follow each delegation's completion instructions and check the actual provider, executed model and SHA against every response.
-
-## Validate the results
-
-Save the two original JSON objects in `.reports/pr-<number>/review-round-<round>.json` using the shape `{"round": N, "pr": "PR_URL", "reviews": [ASTRA, NEON]}`. Keep numeric precision and duplicate keys intact for validation. Get `PR_URL`, `PR_NUMBER` and `HEAD_SHA` from the live PR independently of the report. Use the full HTTPS URL, the verified 40-character hash and the current `ROUND`. Historical confidence-only reports require fresh reviews.
-
-Only for the quota fallback, use `[ASTRA, SOL]` and include this top-level `neon_failure` record with the actual failed assignment. The validator checks the record against the round and SHA. The coordinator is responsible for verifying the provider failure. Never publish the raw report or private task metadata.
+For a new review, check `orchestrator_capabilities` before the first delegation in the thread. Start one fresh `delegate_task` with `role: "review"`, `mode: "async"`, `isolation: "shared"` and the following target, even if the author used Astra.
 
 ```json
-{"provider":"antigravity","model":"gemini-4-neon","status":"failed","reason":"quota_exhausted","task_id":"FAILED_TASK_ID","head_sha":"HEAD_SHA","round":1}
+{"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"high"}}
 ```
+
+Send the [independent reviewer brief](reviewer.md) with the original task, checkout path, PR URL, base, full head SHA, provider, model and round. Include the Mac and Boat rules from AGENTS.md. Withhold the cutoff, votes and preferred outcome. On recheck include prior issues, fixes and contrary evidence. Leave the shared checkout untouched.
+
+Follow the delegation's completion instructions. Check the actual provider, executed model, SHA and assignment round against the response. If Astra is unavailable or the verdict is missing, keep the draft and report the gap. Never substitute or add another reviewer.
+
+## Validate the report
+
+Save Astra's original JSON object in `.reports/pr-<number>/review-round-<round>.json` using the shape `{"round": N, "pr": "PR_URL", "reviews": [ASTRA]}`. Preserve numeric precision and duplicate keys for validation. Get `PR_URL`, `PR_NUMBER` and `HEAD_SHA` from the live PR and `ROUND` from the current assignment independently of the report. Use the full HTTPS URL and verified 40-character hash. Historical confidence-only reports require a fresh review. Never publish the raw report or private task metadata.
 
 ```sh
 report=".reports/pr-$PR_NUMBER/review-round-$ROUND"
@@ -46,22 +37,26 @@ python3 .agents/skills/pr-multi-model-review/scripts/check_review_gate.py \
   --pr "$PR_URL" --head-sha "$HEAD_SHA" --round "$ROUND" --input "$report.json" --markdown-out "$report.md" --json
 ```
 
-Only exit 0 passes. Exit 1 indicates failed review requirements. Exit 2 indicates a malformed report or command error. Never reuse old output after a failed command. Preserve the original verdicts and correct collection errors at their source.
+Only exit 0 passes. Exit 1 indicates failed review requirements. Exit 2 indicates a malformed report or command error. Never reuse old output after a failed command. Preserve the original verdict and correct collection errors at their source.
 
 ### Start a new round
 
-Compare conflicting judgements on the same input against the original contract. Reproduce the failure or trace it to a specific clause, test or invariant. Record the finding, evidence and decision locally. Fix valid issues or send a concrete rebuttal. Request missing evidence explicitly. Never average scores, edit a verdict, or ask for a higher score. Allow at most three rounds total, including rebuttals.
+Reproduce each disputed failure or trace it to a specific clause, test or invariant. Record the finding, evidence and decision locally. Fix valid issues, request missing evidence or send a concrete rebuttal. Never edit a verdict or ask for a higher score. Allow at most three rounds total, including rebuttals.
 
-- If the head changed, [prepare the draft](#prepare-the-draft) again and repeat both reviews.
-- For a rebuttal on the same commit, reuse a passing primary review and rerun the dissenting seat. A quota record expires after its round. When Sol reviewed, start the second seat with Neon again and give it any outstanding objections.
-- If the round limit is reached without consensus, keep the PR in draft, update the body, post the unresolved findings and ask the maintainer to decide.
+- If the head changed, [prepare the draft](#prepare-the-draft) again and request a fresh Astra review.
+- For a rebuttal on the same commit, request a fresh Astra review in the next round.
+- If another round would exceed the limit, keep the PR in draft, update the body, post unresolved findings and ask the maintainer to decide.
 
 ## Publish the evidence
 
-Read the live PR head and required checks before finalizing. If the head changed, [start a new round](#start-a-new-round). Confirm the report names the same PR, the SHA matches the validated result and Blood tests, Reference examples, Formal verification and any other required checks succeeded on it.
+Once the local gate passes, read the live PR head. If the head changed, [start a new round](#start-a-new-round). Confirm the report names the same PR and the SHA matches the validated result.
 
-Check the rendered Markdown for private details before posting it as a PR comment. Refresh the [PR description](../pr-description/SKILL.md) with the posted report and final results. Recheck the saved body, live head and CI immediately before marking the PR ready, then confirm the resulting state. If a push invalidates the evidence, return to draft. Merge only on explicit request.
+Check the rendered Markdown for private details. Post it verbatim as a new standalone comment from the repository owner. This triggers the Astra approval status. Wait for that status, Blood tests, Reference examples, Formal verification and all other required checks to pass for this revision. Refresh the [PR description](../pr-description/SKILL.md) with the posted report and final results. Recheck the saved body, live head and CI immediately before marking the PR ready, then confirm the resulting state. If a push invalidates the evidence, return to draft.
+
+## Merge directly
+
+For an authorized merge, recheck the approval, live head and required CI. [Merge directly](../../../tests/ci/README.md#merge-a-reviewed-pr) using a merge commit and the exact reviewed SHA as the expected head. Confirm the merged state. Never bypass a rule or merge other layers of a stack implicitly.
 
 ## Check review quality
 
-Use the [blind calibration and outcomes guide](../../../tests/review/README.md) when the models, rubric or reviewer instructions change. Record additional rounds and any confirmed defects found after merge. Keep exercise results separate from live approvals.
+Use the [blind calibration and outcomes guide](../../../tests/review/README.md) when the model, rubric or reviewer instructions change. Record additional rounds and any confirmed defects found after merge. Keep exercise results separate from live approvals.

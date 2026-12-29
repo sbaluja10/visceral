@@ -3,13 +3,14 @@ from contextlib import chdir
 from copy import deepcopy
 import json
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree
 
-from tests.ci import full_corpus, full_inputs, publish
+from tests.ci import coverage_scope, full_corpus, full_inputs, publish
 from tests.ci.publish import git
 from tests.text_corpus import diagnostics, runner
 
@@ -145,3 +146,28 @@ class Coverage(unittest.TestCase):
                     self.assertIn(second[:7], svg.get("aria-label"))
                     if file == "agreement.svg":
                         self.assertIn("10.00%", svg.get("aria-label"))
+
+
+class CoverageScope(unittest.TestCase):
+    def test_relevant_inputs_and_unrelated_changes(self):
+        for path in ("src/font.blood", "package.blood", "package.lock", "tests/text_corpus/adapter.blood.in",
+                     "fixtures/synthetic/hello.pdf", "tests/corpus/runner.py", "tests/corpus/generate.py",
+                     "tests/ci/packages.json", "tests/ci/full_corpus.py", "tests/ci/full_inputs.py",
+                     "tests/ci/publish.py", ".github/workflows/full-corpus.yml", ".github/actions/blood/action.yml",
+                     "benchmarks/documents/requirements.txt"):
+            self.assertTrue(coverage_scope.relevant(path), path)
+        for path in ("LICENSE", "README.md", "docs/specification.md", "tests/text_corpus/README.md",
+                     "playground/app.js", "tests/review/calibration.py", ".github/workflows/review.yml"):
+            self.assertFalse(coverage_scope.relevant(path), path)
+
+    def test_manual_missing_baseline_and_changes_beyond_file_limits(self):
+        with patch.object(coverage_scope.subprocess, "check_output") as diff:
+            self.assertTrue(coverage_scope.needs_measurement("tip", ""))
+            diff.assert_not_called()
+            diff.return_value = b"doc\nx.md\0" * 500
+            self.assertFalse(coverage_scope.needs_measurement("tip", "base"))
+            diff.return_value += b"src/parser.blood\0"
+            self.assertTrue(coverage_scope.needs_measurement("tip", "base"))
+            self.assertIn("--no-renames", diff.call_args.args[0])
+            diff.side_effect = subprocess.CalledProcessError(128, "git")
+            self.assertTrue(coverage_scope.needs_measurement("tip", "base"))

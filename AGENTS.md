@@ -6,9 +6,14 @@ Read and follow the linked instructions for every task that applies. Start with 
 
 - Keep T3 and Codex threads, edits and Git operations on the Macs. Use the MacBook for interactive work and quick tests. Prefer the Mac mini for new long-running threads and reviews when it has the required checkout and tools.
 - Use temporary Boat VMs for heavy builds, full CI, fuzzing, formal verification, benchmarks, browser suites and large PDF runs. Keep macOS-specific checks on a Mac. Pass these defaults to subagents.
+- Run `make preflight` before a push and follow the [validation guide](tests/README.md) for focused evidence. Full hosted checks remain mandatory. A push does not require a second full run on a Mac or Boat.
 - For full CI on HEAD, use `make boat-ci` when available. For other runs, send only the required files, including the edits under test. Create workers with `--no-env`. Keep credentials and private PDFs off Boat.
 - Reuse assigned workers across related runs. Set an auto-stop deadline and a command timeout long enough for the job. Balance parallel PDF batches by workload. Compare benchmarks on the same quiet VM.
 - Save the tested revision, logs, results and exit status locally. Release only workers you created once their jobs finish. If Boat is unavailable, run required checks on a Mac, preferably the mini, and report any blocked checks.
+
+## Review
+
+Use Astra alone. Require at least 9.5/10 readiness, no blockers and all required CI checks on the reviewed change. Skip Neon unless explicitly requested. Record the waiver if a legacy two-reviewer validator cannot apply.
 
 ## Task guides
 
