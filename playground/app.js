@@ -35,9 +35,9 @@ function describe(b) {
 }
 
 const PAGE = 48;
-const inspectionCheckboxes = [$("allowLinearized"), $("allowLinearizedRowStart"),
+const inspectionCheckboxes = [$("allowHybrid"), $("allowLinearized"), $("allowLinearizedRowStart"),
   $("allowCompactObjectZero"), $("allowWideSimpleCodespace"), $("allowMissingDescriptorType"),
-  $("allowStandardType1"), $("allowStandardSymbolic"), $("allowConfirmedWinAnsi"), $("allowToUnicodeGaps"), $("allowPstricksBullet"), $("allowTs1"), $("allowAdobeCid"), $("allowGlyphSequences"), $("allowPathRecovery")];
+  $("allowStandardType1"), $("allowStandardSymbolic"), $("allowConfirmedWinAnsi"), $("allowToUnicodeGaps"), $("allowPstricksBullet"), $("allowTs1"), $("allowEcTypewriter"), $("allowAdobeCid"), $("allowGlyphSequences"), $("allowPathRecovery")];
 const inspectionOptions = [...inspectionCheckboxes, $("flateEol")];
 function resetInspectionOptions() {
   for (const option of inspectionCheckboxes) option.checked = false;
@@ -649,6 +649,7 @@ function inspectPage() {
     worker.onerror = () => finish({ error: "The page worker stopped." });
     job.timer = setTimeout(() => finish({ note: "Reading took longer than five seconds." }), 5000);
     worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm),
+      allowHybrid: $("allowHybrid").checked,
       allowLinearized: $("allowLinearized").checked,
       allowLinearizedRowStart: $("allowLinearizedRowStart").checked,
       allowCompactObjectZero: $("allowCompactObjectZero").checked,
@@ -660,6 +661,7 @@ function inspectPage() {
       allowToUnicodeGaps: $("allowToUnicodeGaps").checked,
       allowPstricksBullet: $("allowPstricksBullet").checked,
       allowTs1: $("allowTs1").checked,
+      allowEcTypewriter: $("allowEcTypewriter").checked,
       allowAdobeCid: $("allowAdobeCid").checked,
       allowGlyphSequences: $("allowGlyphSequences").checked,
       allowPathRecovery: $("allowPathRecovery").checked });

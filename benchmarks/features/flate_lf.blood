@@ -1,0 +1,25 @@
+namespace visceral.benchmarks
+
+// Count the entire file, including LF inside and CRLF outside /Length.
+pub fn bench_flate_lf_before_eol(mut b: std.perf.Bencher) -> u64 {
+    let data: Vec<u8> = []
+    data.push_bytes(visceral.samples.compressed_hello())
+    data.push('\n')
+    let resources = "<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", data, b"", "/Filter/FlateDecode", resources, .None, "\r\n")
+    let limits = visceral.page_text.Limits { decode: .{ flate_eol: .CountedEol, allow_flate_lf_before_eol: true, encoded: 53 } }
+    b.set_bytes_per_iter(file.bytes.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.bytes.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), limits)
+            else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert std.bytes.eq(out.codes, b"Hello, Blood!") && out.text.scalars.len() == 13
+        assert page.decoded.sources.len() == 1 && page.decoded.bytes.len() == 44
+        let span = page.decoded.sources[0].encoded
+        assert span.start == file.first && span.end == file.first + 53 && span.next == span.end + 11
+        total = total.wrapping_add(span.next + out.text.scalars.len())
+    }
+    total
+}

@@ -1,0 +1,33 @@
+namespace visceral.benchmarks
+
+pub fn bench_hybrid(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.hybrid_cases.file()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.document.load(file, visceral.objects.Bare {},
+            .{ allow_hybrid: true, entries: 17u64.black_box() })
+        let .Ok(doc) = result else { assert false; return 0 }
+        assert doc.index.len() == 9 && doc.revisions == 2 && doc.trailer_end == 943
+        let .Some(member) = doc.index.lookup(7) else { assert false; return 0 }
+        assert member.location == .Compressed { stream: 6, index: 0 } && !member.reused
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}
+
+pub fn bench_hybrid_null_info(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.hybrid_cases.file("/Info null")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.document.load(file, visceral.objects.Bare {},
+            .{ allow_hybrid: true, entries: 17u64.black_box() })
+        let .Ok(doc) = result else { assert false; return 0 }
+        assert doc.index.len() == 9 && doc.revisions == 2 && doc.trailer_end == 953
+        let .Some(member) = doc.index.lookup(7) else { assert false; return 0 }
+        assert member.location == .Compressed { stream: 6, index: 0 } && !member.reused
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}

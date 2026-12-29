@@ -41,6 +41,7 @@ pub struct Info {
     pub identity: Identity,
     pub composite: bool,
     pub type3: bool = false,
+    pub truetype: bool = false,
     pub repaired_codespace: bool = false,
     pub to_unicode: Option<visceral.resolver.Reference>,
 }
@@ -50,6 +51,7 @@ priv struct Font { info: Info, map: Option<visceral.tounicode.CMap> }
 /// Keep one table per immutable document revision. IDs are one-based.
 pub struct Fonts {
     priv limits: Limits = .{},
+    priv allow_flate_lf_before_eol: bool = false,
     priv flate_eol: visceral.filters.FlateEol = .Strict,
     priv ids: Map<Identity, u64> = Map.new<Identity, u64>(),
     priv entries: Vec<Font> = [],
@@ -57,8 +59,9 @@ pub struct Fonts {
 }
 
 /// ToUnicode uses the selected policy. Type 1 allows only LF or CRLF when enabled.
-pub fn Fonts.new(move limits: Limits, flate_eol: visceral.filters.FlateEol = .Strict) -> Fonts {
-    Fonts { limits, flate_eol }
+pub fn Fonts.new(move limits: Limits, flate_eol: visceral.filters.FlateEol = .Strict,
+                 allow_flate_lf_before_eol: bool = false) -> Fonts {
+    Fonts { limits, flate_eol, allow_flate_lf_before_eol }
 }
 
 pub fn Fonts.info(fonts: Fonts, id: u64) -> Option<Info> {
@@ -107,7 +110,7 @@ priv fn dictionary(obj: Object, at: u64 = 0) fails { Error } {
 }
 
 @derive(Copy, Eq)
-priv enum Name { Font, ExtGState, Simple, Type3, Composite, Other }
+priv enum Name { Font, ExtGState, Simple, TrueType, Type3, Composite, Other }
 
 priv fn classify(tree: visceral.resolver.Loaded, at: u64) -> Name fails { Error } {
     let .Bytes(.Name, span) = tree.nodes[at].value else { fail .Malformed }
@@ -116,8 +119,8 @@ priv fn classify(tree: visceral.resolver.Loaded, at: u64) -> Name fails { Error 
     if std.bytes.eq(name, "ExtGState") { return .ExtGState }
     if std.bytes.eq(name, "Type0") { return .Composite }
     if std.bytes.eq(name, "Type3") { return .Type3 }
-    if std.bytes.eq(name, "Type1") || std.bytes.eq(name, "MMType1") ||
-       std.bytes.eq(name, "TrueType") { return .Simple }
+    if std.bytes.eq(name, "TrueType") { return .TrueType }
+    if std.bytes.eq(name, "Type1") || std.bytes.eq(name, "MMType1") { return .Simple }
     .Other
 }
 
@@ -148,7 +151,8 @@ priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, kind: StreamKind =
         .Type1 if fonts.flate_eol != .Strict => .CountedLfOrCrLf,
         _ => .Strict,
     }
-    let data = match try visceral.filters.decode_content(file, span, obj.tree.nodes, obj.tree.bytes, budget, eol) {
+    let allow_lf = kind == .ToUnicode && fonts.allow_flate_lf_before_eol
+    let data = match try visceral.filters.decode_content(file, span, obj.tree.nodes, obj.tree.bytes, budget, eol, allow_lf) {
         .Err(e) => fail .Filter(e),
         .Ok(bytes) => move bytes,
     }
@@ -301,9 +305,9 @@ priv fn register<I: visceral.resolver.Index>(file: [u8], index: I, obj: Object, 
     if field_name(file, index, obj, root, fonts.limits, "Type")? != .Font { fail .Malformed }
     let subtype = field_name(file, index, obj, root, fonts.limits, "Subtype")?
     let composite = match subtype {
-        .Composite => true, .Simple | .Type3 => false, _ => fail .Unsupported,
+        .Composite => true, .Simple | .TrueType | .Type3 => false, _ => fail .Unsupported,
     }
-    let info = Info { identity, composite, type3: subtype == .Type3, to_unicode: .None }
+    let info = Info { identity, composite, type3: subtype == .Type3, truetype: subtype == .TrueType, to_unicode: .None }
     let map: Option<visceral.tounicode.CMap> = .None
     if obj.entry("ToUnicode", root) is .Some(at) {
         let target = reference(obj.tree.nodes[at].value)?
@@ -350,7 +354,7 @@ priv fn dot_metric(n: visceral.numbers.Number, expected: i64) -> bool {
 
 // Optional pdfTeX evidence uses the same loader and cumulative budget as
 // embedded programs. Reject reference aliases and additional stream keys.
-priv fn ts1_object(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+priv fn pdftex_object(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
                    key: [u8], fonts: visceral.fonts.Fonts) -> Option<visceral.resolver.Loaded> {
     let .Some(i) = entry(tree, root, key) else { return .None }
     let .Ok(id) = try visceral.fonts.reference(tree.nodes[i].value) else { return .None }
@@ -359,7 +363,7 @@ priv fn ts1_object(reader: visceral.reader.Reader, tree: visceral.resolver.Loade
     .Some(move obj.tree)
 }
 
-priv fn ts1_program(reader: visceral.reader.Reader, value: visceral.objects.Value,
+priv fn pdftex_program(reader: visceral.reader.Reader, value: visceral.objects.Value,
                     mut seen: Vec<visceral.resolver.Reference>, mut fonts: visceral.fonts.Fonts) -> Option<Vec<u8>> {
     let .Ok(id) = try visceral.fonts.reference(value) else { return .None }
     if seen.contains(id) { return .None }
@@ -371,7 +375,7 @@ priv fn ts1_program(reader: visceral.reader.Reader, value: visceral.objects.Valu
     if n < 0 || n.to_u64() != span.length() { return .None }
     let end = obj.tree.nodes[0].next
     if obj.entry("Filter") is .Some(f) {
-        if end != 5 || !ts1_named(obj.tree, f, "FlateDecode") { return .None }
+        if end != 5 || !pdftex_named(obj.tree, f, "FlateDecode") { return .None }
     } else if end != 3 { return .None }
     seen.push(id)
     visceral.fonts.program_data(reader.bytes(), obj, mut fonts, .Type3, 2048)
@@ -482,7 +486,7 @@ priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolv
         if pfa.is_some() { return .None }
         let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
         let .Some(data) = visceral.fonts.compact_data(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
-        let result: Option<Program> = try cff_slots(data, base, flags == 6, gap)
+        let result: Option<Program> = try cff_slots(data, base, flags, gap)
         return move result
     }
     let .Some(j) = pfa else { return .None }

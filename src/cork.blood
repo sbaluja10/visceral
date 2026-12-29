@@ -1,0 +1,61 @@
+namespace visceral.page_text
+
+// Cork (ec.enc and q-ec-uni.enc). Only printable slots 33..126.
+// In particular these are the directional quotes, unlike TC 39 and 96.
+priv fn cork_scalar(code: u64) -> Option<u32> {
+    match code {
+        39 => .Some(0x2019),
+        96 => .Some(0x2018),
+        _ if code >= 33 && code <= 126 => .Some(code.to_u32()),
+        _ => .None,
+    }
+}
+
+// Require two distinct letters. Punctuation and even some digits have
+// identical EC and TC programs. No registered TS1 slot is a Latin letter.
+// Widths only select a candidate. Every positive slot must match below.
+priv fn cork_candidate(first: u64, last: u64, widths: visceral.resolver.Loaded) -> bool {
+    if first < 33 || last > 126 { return false }
+    let letters = 0u64
+    for code in first..last+1 {
+        if (code >= 65 && code <= 90) || (code >= 97 && code <= 122) {
+            if pdftex_width(widths.nodes[1 + code - first].value) > 0 { letters = letters + 1 }
+        }
+    }
+    letters >= 2
+}
+
+// Only generated constants enter this decoder. Each scale selects one
+// monospaced design. Unpack at most one block per candidate subset.
+priv fn cork_unpack(encoded: [u8]) -> Option<Vec<u8>> {
+    let compressed = Vec.filled<u8>(encoded.len(), 0)
+    let report = visceral.ascii85.decode(encoded, mut compressed)
+    if report.status != .Complete { return .None }
+    let .Ok(rows) = try std.compress.deflate.inflate_zlib(compressed[0..report.written], max_out: 65536)
+        else { return .None }
+    .Some(move rows)
+}
+
+// Rows are in slot order, each with a big-endian length and four bounds
+// biased by 64, followed by the entire program. Advance only forwards.
+@derive(Copy)
+priv struct CorkCursor { next: u64 = 33, offset: u64 = 0 }
+
+priv fn cork_match(rows: [u8], mut cursor: CorkCursor, code: u64, data: [u8]) -> Option<TsGlyph> {
+    while cursor.next <= code {
+        let at = cursor.offset
+        if at + 6 > rows.len() { return .None }
+        let size = rows[at].to_u64() * 256 + rows[at+1].to_u64()
+        let end = at + 6 + size
+        if end > rows.len() { return .None }
+        cursor.offset = end
+        cursor.next = cursor.next + 1
+        if cursor.next == code + 1 {
+            if !std.bytes.eq(rows[at+6..end], data) { return .None }
+            let bounds = [0i64, 0, 0, 0]
+            for i in 0u64..4 { bounds[i] = rows[at+2+i].to_i64() - 64 }
+            return .Some(.{ faces: 1, bounds })
+        }
+    }
+    .None
+}

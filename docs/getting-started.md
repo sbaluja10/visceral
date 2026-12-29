@@ -54,17 +54,20 @@ For a Type 3 PSTricks dot font, opt in to the
 For nonstandard path placement, use [path recovery](specification.md#path-recovery)
 to keep text and its source ranges on supported pages and Forms.
 For pdfTeX Type 3 fonts, opt in to
-[exact TS1 subset recognition](page-text.md#pdftex-ts1).
+[exact TS1 subset recognition](page-text.md#pdftex-ts1) or
+[EC Typewriter](page-text.md#ec-typewriter) independently.
 For one linearized revision, opt in to [paired tables](document.md#linearized-classic-tables)
 or [paired streams](document.md#linearized-streams). Classic tables with `/T` at the first row
-need the separate row-start option.
+need the separate row-start option. An independent [hybrid option](document.md#hybrid-indexes)
+checks a complete supplemental index in an empty classic update.
 The PDF coverage runs enable these options, leave
 [surrogate rows unmapped in complete BMP identity maps](specification.md#complete-bmp-identity-maps),
 accept [two legacy CIDSystemInfo headers](specification.md#legacy-cidsysteminfo-headers),
 [font paths in CMapName](specification.md#font-paths-in-cmapname) and
 [empty mapping blocks in populated ToUnicode maps](specification.md#empty-mapping-blocks)
 and allow [a counted Flate line ending](file-reader.md#counted-flate-line-endings)
-in page, Form and ToUnicode streams. Type 1 FontFile also accepts counted LF
+in page, Form and ToUnicode streams, including the separate opt-in for one
+counted LF before an outside LF or CRLF. Type 1 FontFile also accepts counted LF
 or CRLF under the selected compatibility option. The library defaults stay strict.
 
 The [object reader](specification.md#dictionaries-and-references) preserves nested values and indirect references.
@@ -156,9 +159,9 @@ make ci PYTHON=.venv/bin/python
 | `make test` | Blood checks, lint, scanner and reader tests, instruction assembly, the content pipeline, object lookup, page traversal, cross-reference sections, ToUnicode mappings, Unicode extraction, walkthroughs, fixture integrity, stream decoding and the PR review validator’s unit tests pass. |
 | `make fuzz` | Runs the exhaustive Flate check, 1,281 ASCII85 round trips with Python and 1,000 generated cases per fuzz test for readers, text and graphics instructions, streams, filter chains, object lookup, page trees, cross-reference sections and revisions, ToUnicode mappings and Unicode extraction. |
 | `make exhaustive` | Blood and Python zlib agree on successful output and the budget boundary for all 865,280 one-byte replacement and limit combinations on one stream. |
-| `make reference` | Checks 110 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, eleven PDFs including both linearized layouts, a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](specification.md#reference-checks), [generations](document.md#initial-generation) and [index bounds](xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
+| `make reference` | Checks 122 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, twelve PDFs including a hybrid index and both linearized layouts, a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](specification.md#reference-checks), [generations](document.md#initial-generation) and [index bounds](xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi and Type 1 and TrueType MacRoman results match Annex D.2 and the glyph list. |
-| `make verify` | Checks 41 finite models and 41 implementation refinements. Independent checks cover termination, 45,579 cleanup steps and 196,608 scanner replays. Includes the library tests. |
+| `make verify` | Checks 42 finite models and 42 implementation refinements. Independent checks cover termination, 45,579 cleanup steps and 196,608 scanner replays. Includes the library tests. |
 | `make verify-library` | All 299 self-tests of the locked verification library pass. |
 | `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi, Type 1 and TrueType MacRoman, Type 1 Differences, embedded Type 1 and Type1C encoding arrays and extraction. The [document harness](../benchmarks/documents/README.md) tracks separate whole-file workloads. |
 

@@ -64,6 +64,7 @@ priv fn cff_operand(data: [u8], mut at: u64, b: u64) -> Option<u64> fails { CffE
 priv struct CffTop {
     charset: u64 = 0, encoding: u64 = 0, outlines: u64 = 0,
     private_start: u64 = 0, private_size: u64 = 0,
+    uid: Option<u64> = .None,
     base_name: Option<u64> = .None,
     version: u64 = 0, full: u64 = 0, family: u64 = 0, weight: u64 = 0,
 }
@@ -112,7 +113,11 @@ priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
                 if op == 3 { top.family = sid }
                 if op == 4 { top.weight = sid }
             },
-            1 | 13 | 256 | 257 | 258 | 259 | 260 | 261 | 264 =>
+            13 => {
+                if args.len() != 1 { fail .Invalid }
+                top.uid = .Some(args[0] ?? 0)
+            },
+            1 | 256 | 257 | 258 | 259 | 260 | 261 | 264 =>
                 if args.len() != 1 { fail .Invalid },
             // Includes ROS, SyntheticBase and embedded PostScript.
             _ => fail .Invalid,
@@ -169,7 +174,7 @@ priv fn cff_charset(data: [u8], mut at: u64, glyphs: u64, strings: [u64]) -> Vec
 // TN 5176 Table 9. Match the referenced metadata, never an arbitrary
 // String INDEX entry. Missing and out-of-range SIDs leave the generic map.
 @derive(Copy, Eq)
-priv enum CffFace { Other, Cmex, Dingbats }
+priv enum CffFace { Other, Cmex, Dingbats, Dots, Picture(Picture) }
 
 priv fn cff_label(data: [u8], strings: [u64], sid: u64, expected: str) -> bool {
     if sid < 391 { return cff_standard_string(sid) == expected }
@@ -201,10 +206,16 @@ priv fn cff_symbol(face: CffFace, code: u64, name: [u8]) -> Option<u32> {
 
 priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, sid: u64, face: CffFace, exact: bool) fails { CffError } {
     if slots.overrides.contains(code.to_u8()) { fail .Invalid }
+    if face is .Picture(picture) {
+        if sid < 391 { assign_symbol(mut slots, code, .None) }
+        else { assign_picture(mut slots, picture, code, data[strings[sid - 391]..strings[sid - 390]]) }
+        return
+    }
     if sid < 391 { assign_glyph(mut slots, code, cff_standard_string(sid), .{ exact }) }
     else {
         let name = data[strings[sid - 391]..strings[sid - 390]]
         assign_glyph(mut slots, code, name, .{ exact })
+        if face == .Dots && code == 98 && name == b"Bullet" { slots.dot_candidate = true }
         if face != .Other && slots.values[code] == .Unmapped {
             if cff_symbol(face, code, name) is .Some(value) { slots.values[code] = .Scalar(value) }
         }
@@ -248,7 +259,7 @@ priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64], face:
     move slots
 }
 
-priv fn cff_slots(data: [u8], base: [u8], symbolic_serif: bool, gap: bool) -> Program fails { CffError } {
+priv fn cff_slots(data: [u8], base: [u8], flags: i64, gap: bool) -> Program fails { CffError } {
     if data.len() < 4 || data[0] != 1 || data[1] != 0 || data[2] < 4 || data[3] < 1 || data[3] > 4 { fail .Invalid }
     let at = data[2].to_u64()
     let names = cff_index(data, mut at, 1)?
@@ -270,9 +281,23 @@ priv fn cff_slots(data: [u8], base: [u8], symbolic_serif: bool, gap: bool) -> Pr
     let charset_end = top.charset
     let encoding_end = top.encoding
     let sids = cff_charset(data, mut charset_end, offsets.len() - 1, strings)?
-    let face = if !gap && symbolic_serif && std.bytes.eq(data[names[0]..names[1]], base) {
-        cff_face(data, strings, top, base)
-    } else { CffFace.Other }
+    let face = CffFace.Other
+    if (flags == 4 || flags == 6) && std.bytes.eq(data[names[0]..names[1]], base) {
+        if picture_face(base) is .Some(picture) {
+            let .Ok(label) = try std.text.from_utf8_slice(base[7..base.len()]) else { fail .Invalid }
+            let weight = if picture.bold { "Bold" } else { "Medium" }
+            if top.encoding > 1 && top.charset > 2 && (top.uid.is_none() || top.uid == .Some(picture_uid(picture))) &&
+               cff_label(data, strings, top.version, "003.002") && cff_label(data, strings, top.full, label) &&
+               cff_label(data, strings, top.family, "LaTeX") && cff_label(data, strings, top.weight, weight) {
+                face = .Picture(picture)
+            }
+        } else if !gap && flags == 6 { face = cff_face(data, strings, top, base) }
+    } else if !gap && flags == 4 && top.encoding > 1 && top.base_name.is_none() &&
+              base.len() == 22 && std.bytes.eq(data[names[0]..names[1]], b"PSTricksDotFont") &&
+              cff_label(data, strings, top.full, "PSTricks Dots") &&
+              cff_label(data, strings, top.family, "PSTricksDotFont") {
+        face = .Dots
+    }
     let slots = cff_encoding(data, mut encoding_end, sids, strings, face, gap)?
     let starts = [top.outlines, top.charset, top.encoding, top.private_start]
     let ends = [end, charset_end, encoding_end, top.private_start + top.private_size]
@@ -284,11 +309,21 @@ priv fn cff_slots(data: [u8], base: [u8], symbolic_serif: bool, gap: bool) -> Pr
             if starts[j] < ends[j] && starts[i] < ends[j] && starts[j] < ends[i] { fail .Invalid }
         }
     }
-    // TN 5176 Table 9, BaseFontName (12 22). Recognize only this
-    // producer-specific form. A String INDEX entry alone is not a glyph.
+    // TN 5176 Table 9. BaseFontName identifies the original face.
+    // It supplies no code assignments. A subset must carry the same
+    // tag in both names and a nonempty, explicit Encoding (§9.6.4).
     if top.base_name is .Some(sid) {
-        if base != b"BookMaster" || sid < 391 || sid - 390 >= strings.len() ||
-           data[strings[sid - 391]..strings[sid - 390]] != base { fail .Invalid }
+        if sid < 391 || sid - 390 >= strings.len() { fail .Invalid }
+        let original = data[strings[sid - 391]..strings[sid - 390]]
+        if base != b"BookMaster" {
+            if top.encoding <= 1 || data[top.encoding + 1] == 0 ||
+               !std.bytes.eq(data[names[0]..names[1]], base) ||
+               original.len() + 7 != base.len() || !cff_font_name(original, base) { fail .Invalid }
+            return .Encoding(move slots)
+        }
+        // The untagged IBM pointer still requires charset membership
+        // and a PDF override. Never inherit this program's slots.
+        if !std.bytes.eq(original, base) { fail .Invalid }
         for glyph in sids {
             if glyph >= 391 && data[strings[glyph - 391]..strings[glyph - 390]] == b"SM590000" {
                 return .BookMaster

@@ -57,6 +57,8 @@ test "independent graph traversal" {
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTextModel, PageTransaction, ReadText>("page-text", PageTextModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<FlateModel, FlateState, FlateAction>("flate-lf", FlateModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<FileModel, FileState, SelectAction>("file-reader", FileModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},

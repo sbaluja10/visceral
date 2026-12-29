@@ -1,0 +1,40 @@
+namespace visceral.cork_cases
+
+// Original fixture with 600 dpi pdfTeX output from EC Typewriter 10 pt.
+// © 1990–2012 Norbert Schwarz and Jörg Knappen. See docs/page-text.md.
+pub fn face() -> visceral.ts1_cases.Face {
+    let widths = "43.59"
+    for _ in 74u64..108 { widths.push(" 0") }
+    widths.push(" 43.59")
+    .{ first: 73, last: 108, widths, bounds: "5 0 40 51", changes: "73/a73 74/.notdef 108/a108",
+       procs: "/a73 9 0 R/a108 11 0 R", map_code: "49" }
+}
+
+pub fn capital() -> Vec<u8> {
+    let data = std.bytes.of_str("43.59 0 7 0 38 51 d1\nq\n30 0 0 51 7 0 cm\nBI\n/W 30\n/H 51\n/IM true\n/BPC 1\n/D [1 0]\nID ")
+    for row in 0u64..51 {
+        if row == 0 || row == 4 || row == 46 || row == 50 { data.push_bytes([127, 255, 255, 248]) }
+        else if row < 5 || row >= 46 { data.push_bytes([255, 255, 255, 252]) }
+        else { data.push_bytes([0, 15, 192, 0]) }
+    }
+    data.push_bytes(b"\nEI\nQ\n")
+    move data
+}
+
+pub fn lower() -> Vec<u8> {
+    let data = std.bytes.of_str("43.59 0 5 0 40 51 d1\nq\n34 0 0 51 5 0 cm\nBI\n/W 34\n/H 51\n/IM true\n/BPC 1\n/D [1 0]\nID ")
+    for row in 0u64..51 {
+        if row == 0 { data.push_bytes([127, 255, 224, 0, 0]) }
+        else if row == 4 { data.push_bytes([127, 255, 240, 0, 0]) }
+        else if row < 5 { data.push_bytes([255, 255, 240, 0, 0]) }
+        else if row == 46 || row == 50 { data.push_bytes([127, 255, 255, 255, 128]) }
+        else if row > 46 { data.push_bytes([255, 255, 255, 255, 192]) }
+        else { data.push_bytes([0, 3, 240, 0, 0]) }
+    }
+    data.push_bytes(b"\nEI\nQ\n")
+    move data
+}
+
+pub fn file() -> Vec<u8> {
+    visceral.ts1_cases.file(capital(), face(), b"BT /F 9 Tf <49> Tj ET", lower())
+}

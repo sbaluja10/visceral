@@ -1,0 +1,44 @@
+namespace visceral.tests
+
+test "hybrid overlay mutation preserves both authorities" (seed: u64, mut tape: std.Tape) {
+    let file = visceral.hybrid_cases.file()
+    let limits = visceral.document.Limits { allow_hybrid: true, entries: 17, revisions: 2 }
+    // Change one byte of a visible generation or address only in the stream.
+    let field = 590 + 5 * tape.pick(5) + 1 + tape.pick(4)
+    let original = file[field]
+    file[field] = tape.pick(256).to_u8()
+    let result = try visceral.document.load(file, visceral.objects.Full {}, limits)
+    assert (result is .Ok(_)) == (file[field] == original)
+    file[field] = original
+    let at = tape.pick(file.len())
+    file[at] = tape.pick(256).to_u8()
+    let .Ok(doc) = try visceral.document.load(file, visceral.objects.Full {}, limits) else { return }
+    assert doc.index.len() == doc.size && doc.root.object < doc.size
+    assert doc.index.get(doc.root.object)?.id == doc.root
+    assert doc.index.get(0)?.location == .Free
+    for n in 1u64..doc.size {
+        let entry = doc.index.get(n)?
+        assert entry.id.object == n
+        if entry.location is .InUse { offset } {
+            assert offset < file.len()
+            assert (try visceral.resolver.header_end(file, offset, entry.id, 1024)) is .Ok(_)
+        }
+        if entry.location is .Compressed { stream, index } {
+            assert stream == 6 && index == 0 && n == 7 && !entry.reused
+            assert doc.index.get(stream)?.location == .InUse { offset: 441 }
+        }
+    }
+}
+
+test "hybrid metadata agreement after null removal" (seed: u64, mut tape: std.Tape) {
+    let fields = ["", "/Info null", "/I#6efo null", "/Info 2 0 R", "/Info 4 0 R"]
+    let a = tape.pick(fields.len())
+    let b = tape.pick(fields.len())
+    let c = tape.pick(fields.len())
+    let file = visceral.hybrid_cases.file(fields[a], fields[b], fields[c])
+    let result = try visceral.document.load(file, visceral.objects.Full {}, .{ allow_hybrid: true })
+    if (a < 3 && b < 3 && c < 3) || (a == b && b == c) {
+        let .Ok(doc) = result else { assert false; return }
+        assert doc.index.len() == 9 && doc.trailer_end == file.len() - 21
+    } else { assert result is .Err(.Trailer) }
+}

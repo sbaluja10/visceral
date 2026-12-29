@@ -1,0 +1,161 @@
+namespace visceral.picture_tests
+
+priv fn extract(file: Vec<u8>, limits: visceral.page_text.Limits = .{})
+        -> visceral.page_text.Output fails { visceral.reader.Error, visceral.page_text.Error } {
+    let reader = visceral.reader.open(file.clone(), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    match move page.extraction { .Ok(out) => move out, .Err(e) => fail e }
+}
+
+test "LaTeX picture symbols preserve quadrant order and circle fill" {
+    let source = "BT /F 9 Tf <000102036070> Tj ET"
+    let entries = "dup 0 /a0 put\ndup 1 /a1 put\ndup 2 /a2 put\ndup 3 /a3 put\ndup 96 /a96 put\ndup 112 /a112 put\n"
+    for face in ["LCIRCLE10", "LCIRCLEW10"] {
+        let clear = visceral.picture_cases.header(face, entries)
+        let file = visceral.picture_cases.file(face, clear, source)
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract(reader, 0, .{})?
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("quadrants, circle and disc", out.text.scalars, [0x25ddu32, 0x25de, 0x25df, 0x25dc, 0x25cb, 0x25cf])
+        assert out.codes == [0, 1, 2, 3, 96, 112] && page.decoded.sources[0].end == 31
+        assert out.fonts[0].mapping == .Type1Program && out.text.records.len() == 6
+        for record in out.text.records { assert record.piece.source == .{ start: 11, end: 25 } }
+    }
+}
+
+test "LaTeX picture symbols preserve only cardinal triangle arrowheads" {
+    let source = "BT /F 9 Tf <1B362D3F0040> Tj ET"
+    let entries = "dup 27 /a27 put\ndup 54 /a54 put\ndup 45 /a45 put\ndup 63 /a63 put\ndup 0 /a0 put\ndup 64 /a64 put\n"
+    for face in ["LINE10", "LINEW10"] {
+        let clear = visceral.picture_cases.header(face, entries)
+        let out = extract(visceral.picture_cases.file(face, clear, source))?
+        std.test.assert_eq("heads without shafts", out.text.scalars, [0x1f890u32, 0x1f891, 0x1f892, 0x1f893])
+        assert out.codes == [27, 54, 45, 63, 0, 64] && out.text.records.len() == 6
+        assert out.text.records[4].outcome == .Unmapped && out.text.records[5].outcome == .Unmapped
+        for record in out.text.records { assert record.piece.source == .{ start: 11, end: 25 } }
+    }
+}
+
+test "LaTeX picture symbols fill only deferred ToUnicode holes" {
+    let clear = visceral.picture_cases.header("LCIRCLE10", "dup 33 /a33 put\ndup 34 /a34 put\n")
+    let file = visceral.picture_cases.file("LCIRCLE10", clear, "BT /F 9 Tf <21222223> Tj ET", .{ gap: true })
+    assert extract(file)?.text.scalars == [88]
+    let out = extract(file, .{ allow_tounicode_gaps: true })?
+    std.test.assert_eq("declared X then two lower left arcs", out.text.scalars, [88u32, 0x25df, 0x25df])
+    assert out.fonts[0].mapping == .ToUnicode && out.codes == [33, 34, 34, 35]
+    assert out.text.records[0].gap_source.is_none() && out.text.records[3].gap_source.is_none()
+    assert out.text.records[1].gap_source == .Some(.Type1Program) && out.text.records[2].gap_source == .Some(.Type1Program)
+}
+
+test "LaTeX picture symbols require matching PDF and program slots" {
+    let extra = "/Encoding<</Differences[8/a8/a9/a10/a11/Other]>>"
+    let entries = "dup 8 /a8 put\ndup 9 /a10 put\ndup 10 /a10 put\ndup 12 /a12 put\n"
+    let source = "BT /F 9 Tf <08090A0B0C> Tj ET"
+    for version in ["003.002", "1.001", "1.00"] {
+        let clear = visceral.picture_cases.header("LCIRCLEW10", entries, version)
+        let file = visceral.picture_cases.file("LCIRCLEW10", clear, source, .{ extra: extra.clone(), typed: false })
+        let out = extract(file, .{ allow_missing_descriptor_type: true })?
+        std.test.assert_eq("agreed overrides only", out.text.scalars, [0x25ddu32, 0x25df])
+        assert out.fonts[0].mapping is .Differences(.Unresolved, _)
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[3].outcome == .Unmapped
+        assert out.text.records[4].outcome == .Unmapped && out.codes == [8, 9, 10, 11, 12]
+    }
+}
+
+test "LaTeX picture symbols require Type1C metadata and charset" {
+    let bytes = visceral.picture_cases.compact()
+    for extra in ["", "/Encoding<</Differences[27/a27 45/a45]>>"] {
+        let file = visceral.cff_cases.file(bytes, extra, b"BT /F 9 Tf <1B2D> Tj ET", "ABCDEF+LINE10", 6)
+        let out = extract(file)?
+        std.test.assert_eq("verified compact heads", out.text.scalars, [0x1f890u32, 0x1f892])
+        assert out.codes == [27, 45] && out.text.records.len() == 2
+    }
+}
+
+test "LaTeX picture gap confirms only matching Differences after a real miss" {
+    let slots = "dup 33 /a33 put\ndup 34 /a34 put\ndup 35 /a35 put\ndup 36 /a36 put\n"
+    let clear = visceral.picture_cases.header("LCIRCLE10", slots)
+    let source = "BT /F 9 Tf <212423222225> Tj ET"
+    let extra = "/Encoding<</Differences[33/a33/a34/a35.alt 37/X]>>"
+    let file = visceral.picture_cases.file("LCIRCLE10", clear, source, .{ extra, gap: true })
+    let limits = visceral.page_text.Limits { allow_tounicode_gaps: true }
+    let out = extract(file, limits)?
+    std.test.assert_eq("only 34 has both witnesses and a gap", out.text.scalars, [88u32, 0x25df, 0x25df, 88])
+    assert out.text.records.len() == 6 && out.text.records[0].gap_source.is_none()
+    assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+    for i in 3u64..6 { assert out.text.records[i].gap_source == .Some(.Differences) }
+    limits.fonts.total_decoded = clear.len()
+    assert extract(file, limits)?.text.scalars == [88u32, 88]
+}
+
+test "picture metadata binds the exact header, FontInfo and both UniqueIDs" {
+    let slots = "dup 27 /a27 put\n"
+    let base = visceral.picture_cases.header("LINE10", slots)
+    let check = "FontDirectory/LINE10 known{/LINE10 findfont dup/UniqueID known{dup\n/UniqueID get 5011940 eq exch/FontType get 1 eq and}{pop false}ifelse\n{save true}{false}ifelse}{false}ifelse\n"
+    let clear = base.replace("11 dict", "${check}11 dict").replace("/Encoding", "/UniqueID 5011940 def\n/Encoding")
+    let source = "BT /F 9 Tf <1B> Tj ET"
+    assert extract(visceral.picture_cases.file("LINE10", clear, source))?.text.scalars == [0x1f890u32]
+    for bad in [clear.replace("get 5011940", "get 5011941"), clear.replace("5011940 def", "5011941 def"),
+                clear.replace("/Weight (Medium) readonly def", "% missing weight"), clear.replace("LINE10 known{/LINE10", "LINEW10 known{/LINEW10"),
+                clear.replace("/Encoding", "/UniqueID 5011940 def\n/Encoding"),
+                clear.replace("1.0: LINE10", "1.0: LINEW10"), clear.replace("003.002)", "003.001)"),
+                clear.replace("Medium", "Bold"), clear.replace("(LINE10)", "(Other)"), clear.replace("LaTeX", "Other"),
+                clear.replace("/Weight", "/Weight (Medium) readonly def\n/Weight"),
+                clear.replace("/Encoding", "/FontInfo 5 dict dup begin\nend readonly def\n/Encoding"),
+                clear.replace("/a27", "/a027"), clear.replace("/a27", "/a27.alt"), clear.replace("/a27", "/A")] {
+        let out = extract(visceral.picture_cases.file("LINE10", bad, source))?
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+    for flags in [6u64, 32, 36, 132] {
+        assert extract(visceral.picture_cases.file("LINE10", clear, source, .{ flags }))?.text.scalars.is_empty()
+    }
+    let file = visceral.picture_cases.file("LINE10", clear, source, .{ extra: "/Encoding<</Differences[27/a27]>>" })
+    assert extract(file, .{ fonts: .{ total_decoded: clear.len() + 3 } })?.text.scalars.is_empty()
+    assert extract(file, .{ fonts: .{ total_decoded: clear.len() + 4 } })?.text.scalars == [0x1f890u32]
+}
+
+test "picture compact declarations cannot be inferred from the String INDEX" {
+    let data = visceral.picture_cases.compact()
+    let source = b"BT /F 9 Tf <1B> Tj ET"
+    let extra = "/Encoding<</Differences[27/a27]>>"
+    for i in [10u64, 29, 35, 39, 58, 65, 71, 76, 85, 89] {
+        let bad = data.clone()
+        bad[i] = bad[i] + 1
+        let out = extract(visceral.cff_cases.file(bad, extra, source, "ABCDEF+LINE10", 6))?
+        std.test.assert_eq("changed CFF byte $i", out.text.scalars.len(), 0)
+    }
+    for flags in [32u64, 36, 132] {
+        let file = visceral.cff_cases.file(data, "", source, "ABCDEF+LINE10", flags)
+        assert extract(file)?.text.scalars.is_empty()
+    }
+    let win = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[27/a27]>>"
+    let out = extract(visceral.cff_cases.file(data, win, b"BT /F 9 Tf <1B2D> Tj ET", "ABCDEF+LINE10", 4))?
+    assert out.text.scalars == [0x1f890u32] && out.text.records[1].outcome == .MissingMap
+}
+
+test "picture assignments cover every byte without inferring slopes or extensions" {
+    let source = "BT /F 9 Tf ("
+    let entries = ""
+    for i in 0u64..256 {
+        source.push("\\${i / 64}${(i / 8) % 8}${i % 8}")
+        entries.push("dup $i /a$i put\n")
+    }
+    source.push(") Tj ET")
+    for face in ["LCIRCLE10", "LCIRCLEW10", "LINE10", "LINEW10"] {
+        let clear = visceral.picture_cases.header(face, entries)
+        let out = extract(visceral.picture_cases.file(face, clear, source))?
+        let expected = Vec.new<u32>()
+        if face.starts_with("LCIRCLE") {
+            for _ in 0u64..10 { for value in [9693u32, 9694, 9695, 9692] { expected.push(value) } }
+            for _ in 0u64..15 { expected.push(9675) }
+            for _ in 0u64..15 { expected.push(9679) }
+        } else { expected = [129168, 129170, 129169, 129171] }
+        assert out.text.scalars == expected && out.codes.len() == 256 && out.text.records.len() == 256
+        for i in 0u64..256 {
+            assert out.codes[i] == i.to_u8()
+            let mapped = if face.starts_with("LCIRCLE") { i < 40 || (i >= 96 && i != 111 && i < 127) }
+                         else { i == 27 || i == 45 || i == 54 || i == 63 }
+            assert out.text.records[i].outcome == (if mapped { visceral.extraction.Outcome.Mapped } else { .Unmapped })
+        }
+    }
+}

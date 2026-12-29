@@ -22,6 +22,8 @@ pub struct Limits {
     pub allow_linearized: bool = false,
     /// With allow_linearized, accept a classic /T naming the first row itself.
     pub allow_linearized_row_start: bool = false,
+    /// Accept a complete hybrid overlay in an empty classic update (§7.5.8.4).
+    pub allow_hybrid: bool = false,
 }
 
 pub struct Document {
@@ -266,6 +268,10 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
     if limits.allow_linearized && visceral.xref.row_count(latest).is_none() &&
        value(nodes, bytes, b"Prev") is .Number(.Integer(prev)) && prev > 0 && prev.to_u64() > latest.offset {
         return linearized_stream(input, latest, footer, end, reader, limits, mut nodes, mut bytes)?
+    }
+    if limits.allow_hybrid && visceral.xref.row_count(latest) == .Some(0) &&
+       value(nodes, bytes, b"XRefStm") != .Null {
+        return hybrid(input, latest, end, reader, limits, mut nodes, mut bytes)?
     }
     let section = revision(input, move latest, end, nodes, bytes, mut remaining)?
     let doc = Document {

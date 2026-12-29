@@ -7,13 +7,13 @@ namespace visceral.playground
 pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], compact: u32,
                     wide_simple_codespace: u32, eol: u32, missing_descriptor_type: u32, standard_type1: u32,
                     confirmed_winansi: u32, tounicode_gaps: u32, pstricks_bullet: u32, adobe_cid: u32, standard_symbolic: u32, glyph_sequences: u32,
-                    linearized: u32, row_start: u32, ts1: u32, path_recovery: u32) -> u32 {
+                    linearized: u32, row_start: u32, ts1: u32, ec_typewriter: u32, path_recovery: u32, hybrid: u32) -> u32 {
     if info.len() == 0 { return 1 }
     info[0] = 0
     let header = 6u64 + 6 * 64 + 1
     if input.len() > 8388608 || info.len() < header + 3 + 32768 + 4 * (16384 + 4096) || output.len() < 1048576 { return 1 }
     let opened = try visceral.reader.open(input.to_vec(), .{
-        document: .{ revisions: 32, entries: 4096, allow_linearized: linearized == 1,
+        document: .{ revisions: 32, entries: 4096, allow_hybrid: hybrid == 1, allow_linearized: linearized == 1,
                      allow_linearized_row_start: row_start == 1, allow_compact_object_zero: compact == 1 },
         tree: .{ nodes: 4096, streams: 4096 },
         object: .{ nodes: 16384, hops: 32 }, lookups: 16384,
@@ -31,10 +31,10 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
     let i = index.to_u64()
     if i >= pages.len() { return 4 }
     let flate_eol: visceral.filters.FlateEol = match eol {
-        1 => .CountedLfOrCrLf, 2 => .CountedEol, _ => .Strict,
+        1 => .CountedLfOrCrLf, 2 | 3 => .CountedEol, _ => .Strict,
     }
     let decoded = try visceral.page_text.extract_tagged(reader, i, .{
-        decode: .{ flate_eol, streams: 64, encoded: 8388608,
+        decode: .{ flate_eol, allow_flate_lf_before_eol: eol == 3, streams: 64, encoded: 8388608,
                    filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } },
         properties: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 }, lookups: 1024, bytes: 131072 },
         invocations: 1024, xobjects: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 } },
@@ -42,6 +42,7 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
         allow_standard_symbolic: standard_symbolic == 1,
         allow_tounicode_gaps: tounicode_gaps == 1,
         allow_ts1: ts1 == 1,
+        allow_ec_typewriter: ec_typewriter == 1,
         allow_adobe_cid: adobe_cid == 1,
         allow_glyph_sequences: glyph_sequences == 1,
         allow_path_recovery: path_recovery == 1,
@@ -140,7 +141,7 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
         words[at + 3] = match record.outcome {
             .Mapped if record.gap_source == .Some(.WinAnsi) => 19,
             .Mapped if record.gap_source == .Some(.MacRoman) => 20,
-            .Mapped if record.gap_source == .Some(.Differences) => 21,
+            .Mapped if record.gap_source == .Some(.Differences) => if out.fonts[record.piece.font - 1].info.truetype { 31 } else { 21 },
             .Mapped if record.gap_source == .Some(.Type1Program) => 27,
             .Mapped if out.fonts[record.piece.font - 1].info.repaired_codespace => 14,
             .Mapped => mapped_source(out.fonts[record.piece.font - 1], record.piece.item, out.codes),
@@ -166,7 +167,7 @@ priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.I
         .ZapfDingbats => 29,
         .Differences(base, mask) => {
             let .Code(span) = item else { return 0 }
-            if mask.contains(codes[span.start]) { return if font.info.type3 { 17 } else { 11 } }
+            if mask.contains(codes[span.start]) { return if font.info.type3 { 17 } else if font.info.truetype { 30 } else { 11 } }
             match base {
                 .Standard => 12, .WinAnsi | .ConfirmedWinAnsi(_) => 2, .MacRoman => 13,
                 .Type1C(_) => 15, .Unresolved => 0,

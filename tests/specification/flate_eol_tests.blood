@@ -207,3 +207,121 @@ test "counted Flate EOL rejects a bare CR on Type 1 font programs" {
         else { assert out.text.scalars == [90] }
     }
 }
+
+// Exchange two dictionary spaces for CRLF. The xref and endstream stay put.
+priv fn lf_before_crlf(file: [u8], length_digit: u64, digit: u8, end: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    out.push_bytes(file[..length_digit])
+    out.push(digit)
+    out.push_bytes(b"/Filter /FlateDecode>>\nstream\n")
+    out.push_bytes(file[length_digit + 33..end])
+    out.push_bytes(b"\r\n")
+    out.push_bytes(file[end..])
+    assert out.len() == file.len()
+    out
+}
+
+test "Flate LF before EOL greeting" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-flate.pdf")?
+        let reader = visceral.reader.open(lf_before_crlf(file, 367, '3', 453), .{})?
+        let limits = visceral.page_text.Limits { decode: .{ flate_eol: .CountedEol, encoded: 53,
+            streams: 1, filters: .{ filters: 1, intermediate: 0, output: 44 } } }
+        assert (try reader.contents(0, limits.decode)) is .Err(.Decode(_, .Flate(.Malformed)))
+        limits.decode.allow_flate_lf_before_eol = true
+        let result = try visceral.page_text.extract_tagged(reader, 0, limits)
+        if result is .Err(e) { std.sys.Stdio.eprintln("Expected the greeting, got $e") }
+        let .Ok(page) = result else { assert false; return }
+        assert page.decoded.sources.len() == 1 && page.decoded.sources[0] ==
+            .{ id: .{ number: 5 }, start: 0, end: 44, encoded: .{ start: 398, end: 451, next: 462 } }
+        assert std.bytes.eq(page.decoded.bytes, b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET")
+        assert page.extraction is .Ok(text) && std.bytes.eq(text.codes, b"Hello, Blood!")
+        limits.decode.encoded = 52
+        assert (try reader.contents(0, limits.decode)) is .Err(.EncodedLimit)
+    }
+}
+
+test "Flate LF before EOL preserves checksums and rejects extra bytes" {
+    let limits = visceral.reader.DecodeLimits { flate_eol: .CountedEol, allow_flate_lf_before_eol: true }
+    for gap in ["\n", "\r\n"] {
+        // The last Adler byte is CR, even for LF | LF framing.
+        let data = std.compress.deflate.deflate_zlib([12u8])
+        assert data[data.len() - 1] == '\r'
+        data.push('\n')
+        let reader = eol_reader(data, gap, "/Filter[/FlateDecode]/DecodeParms[null]")?
+        assert reader.contents(0, limits)?.bytes == [12u8]
+        for flate_eol in [visceral.filters.FlateEol.Strict, .CountedLfOrCrLf] {
+            assert (try reader.contents(0, .{ flate_eol, allow_flate_lf_before_eol: true }))
+                is .Err(.Decode(_, .Flate(.Malformed)))
+        }
+        let damaged = data.clone()
+        damaged[damaged.len() - 2] = '!'
+        assert (try eol_reader(damaged, gap)?.contents(0, limits)) is .Err(.Decode(_, .Flate(.ChecksumMismatch)))
+        let short = eol_reader(data[..data.len() - 2], gap)?
+        assert (try short.contents(0, limits)) is .Err(.Decode(_, .Flate(.Truncated)))
+        for tail in ["\r", "\r\n", "\n\n", " \n", "\n ", "\x00", "\x00\n", "\t", "\x0c", "!"] {
+            let padded = std.compress.deflate.deflate_zlib([12u8])
+            padded.push_bytes(tail)
+            let bad = eol_reader(padded, gap)?
+            assert (try bad.contents(0, limits)) is .Err(.Decode(_, .Flate(.Malformed)))
+        }
+        let pair = std.compress.deflate.deflate_zlib([12u8])
+        pair.push_bytes(data)
+        let joined = eol_reader(pair, gap)?
+        assert (try joined.contents(0, limits)) is .Err(.Decode(_, .Flate(.Malformed)))
+    }
+    for gap in ["\n\n", "\r\n\n", " ", "\n ", "\t\n", "\nendstreamX"] {
+        assert (try eol_reader(b"\x78\x9c\x8b\x00\x00\x00\x59\x00\x59\n", gap)) is .Err(.Object(_, _))
+    }
+}
+
+test "Flate LF before EOL excludes filter chains and font programs" {
+    let limits = visceral.reader.DecodeLimits { flate_eol: .CountedEol, allow_flate_lf_before_eol: true }
+    let data = std.compress.deflate.deflate_zlib(b"!!~>")
+    data.push('\n')
+    let outer = eol_reader(data, "\n", "/Filter[/FlateDecode/ASCII85Decode]")?
+    let inner = eol_reader(b"GasZl!!$.%=UG~>", "\r\n", "/Filter[/ASCII85Decode/FlateDecode]")?
+    assert (try outer.contents(0, limits)) is .Err(.Decode(_, .Flate(.Malformed)))
+    assert (try inner.contents(0, limits)) is .Err(.Decode(_, .Flate(.Malformed)))
+    let file = visceral.type1_cases.counted(b"BT /F 9 Tf (!) Tj ET", "\n", "\r\n")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ decode: limits })?
+    assert page.extraction is .Ok(out) && out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+}
+
+test "Flate LF before EOL charges repeated Forms" {
+    let content = b"BT /F 9 Tf ET /X Do /X Do"
+    let data = std.compress.deflate.deflate_zlib(b"BT(A)Tj ET")
+    data.push('\n')
+    let file = visceral.invocations.build(content, data, b"", .{ fields: "/Filter/FlateDecode" })
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.page_text.Limits { decode: .{ flate_eol: .CountedEol, streams: 3,
+        encoded: content.len() + 2 * data.len() } }
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Err(.Form(_, .Decode(_, .Flate(.Malformed))))
+    limits.decode.allow_flate_lf_before_eol = true
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert page.extraction is .Ok(out) && std.bytes.eq(out.codes, b"AA")
+    assert page.decoded.sources.len() == 3 && page.decoded.sources[1].id.number == 6
+    let span = page.decoded.sources[1].encoded
+    assert span == page.decoded.sources[2].encoded && span.length() == data.len() && span.next == span.end + 10
+    limits.decode.encoded = limits.decode.encoded - 1
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Form(_, .EncodedLimit))
+}
+
+test "Flate LF before EOL charges the ToUnicode map" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/mapped.pdf")?
+        let reader = visceral.reader.open(lf_before_crlf(file, 522, '4', 779), .{})?
+        let limits = visceral.page_text.Limits { decode: .{ flate_eol: .CountedEol },
+            fonts: .{ encoded: 224, total_decoded: 331 } }
+        let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+        assert strict.extraction is .Err(.Font(_, .Filter(.Flate(.Malformed))))
+        limits.decode.allow_flate_lf_before_eol = true
+        let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+        assert page.extraction is .Ok(out) && out.codes == [33] && out.text.scalars == [102, 105]
+        assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Ok(_)
+        limits.fonts.encoded = 223
+        assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(_, .EncodedLimit))
+    }
+}

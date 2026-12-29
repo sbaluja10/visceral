@@ -95,14 +95,20 @@ They produce a downloadable artifact and leave the current report and badges unc
   [legacy CMap wrappers](../../docs/specification.md#legacy-cmap-wrappers),
   [font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
   [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
-  [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
+  [the PSTricks bullet alias](../../docs/page-text.md#pstricks-bullet),
   [Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
   [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
   [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
   [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
-  [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
+  [pdfTeX TS1](../../docs/page-text.md#pdftex-ts1),
+  [EC Typewriter](../../docs/page-text.md#ec-typewriter),
+  [linearized tables including classic row starts](../../docs/document.md#linearized-classic-tables),
+  [linearized streams](../../docs/document.md#linearized-streams),
+  [hybrid indexes](../../docs/document.md#hybrid-indexes),
   [path recovery](../../docs/specification.md#path-recovery),
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
+  **Flate LF before LF/CRLF** records the separate opt-in for an inside LF
+  followed by an outside LF or CRLF in pages, Forms and ToUnicode maps.
   The report flags changes to these compatibility settings between runs. The full
   run allows a 64 MiB PDF, 1.5 GiB of worker address space and 120 seconds per PDF.
   It checks 34 small controls and 1,000 generated invoices separately. The full job

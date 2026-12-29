@@ -318,6 +318,11 @@ class Coverage(unittest.TestCase):
             self.assertIn("profile changed", publish.report_md(confirmed, new))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, allow_confirmed_winansi=1))
+            hybrid = dict(new, allow_hybrid=True)
+            self.assertIn("hybrid indexes", publish.report_md(hybrid))
+            self.assertIn("profile changed", publish.report_md(hybrid, new))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, allow_hybrid=1))
             linear = dict(new, allow_linearized=True)
             self.assertIn("linearized tables and streams", publish.report_md(linear))
             self.assertIn("profile changed", publish.report_md(linear, new))
@@ -337,11 +342,13 @@ class Coverage(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, wide_simple_codespace="false"))
             for option, label in (("bmp_identity_holes", "unmapped surrogate rows"),
+                                  ("allow_ec_typewriter", "EC Typewriter"),
                                   ("allow_ts1", "pdfTeX TS1"),
-                                  ("allow_pstricks_bullet", "PSTricks Type 3 bullet"),
+                                  ("allow_pstricks_bullet", "PSTricks bullet"),
                                   ("allow_glyph_sequences", "Adobe glyph sequences"),
                                   ("allow_adobe_cid", "Adobe CID maps"),
                                   ("font_path_cmap_name", "font path CMapName headers"),
+                                  ("allow_flate_lf_before_eol", "Flate LF before LF/CRLF"),
                                   ("large_cmap_dict", "CMap wrapper capacities through 256"),
                                   ("legacy_cmap_wrapper", "legacy CMap wrappers"),
                                   ("legacy_cid_info", "legacy CIDSystemInfo headers")):

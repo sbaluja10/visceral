@@ -174,3 +174,46 @@ test "F000 split keeps all high bytes outside every gap source" {
         }
     }
 }
+
+test "Type 1 math slots fill only explicit in-range gaps" {
+    let show = "BT /F 9 Tf <78797C7E> Tj ET"
+    let map = "begincmap 1 begincodespacerange <78><7C> endcodespacerange 1 beginbfchar <78><0058> endbfchar endcmap"
+    let entries = "dup 120 /arrowtp put\ndup 121 /arrowbt put\ndup 124 /dotlessj put\ndup 126 /arrowdbltp put\n"
+    for encoding in ["", "/Encoding<</Differences[120/arrowtp/arrowbt 124/dotlessj 126/arrowdbltp]>>"] {
+        let .Ok(out) = page(show, false, .{ entries: entries.clone(), map: map.clone(), encoding: encoding.clone() })? else { assert false; return }
+        assert out.text.scalars == [88u32, 0x2193, 0x1d6a5]
+        let records = out.text.records
+        assert records[0].gap_source.is_none() && records[3].gap_source.is_none()
+        assert records[3].outcome == .OutsideCodespace
+        for i in 1u64..3 {
+            if encoding.is_empty() { assert records[i].gap_source == .Some(.Type1Program) }
+            else { assert records[i].gap_source == .Some(.Differences) }
+        }
+    }
+    let mask = "/Encoding<</Differences[121/arrowbt.alt 124/unknown]>>"
+    let .Ok(miss) = page(show, false, .{ entries, map, encoding: mask })? else { assert false; return }
+    assert miss.text.scalars == [88u32] && miss.text.records[1].outcome == .Unmapped && miss.text.records[2].outcome == .Unmapped
+}
+
+test "Type 1 TS1 recipe and inverted interrobang fill only declared gaps" {
+    let bytes = b"BT /F 9 Tf <939495> Tj ET"
+    let map = "begincmap 1 begincodespacerange <93><95> endcodespacerange 1 beginbfchar <94><0058> endbfchar endcmap"
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding<</Differences[147/recipe/uni203D/gnaborretni]>>/ToUnicode 6 0 R>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, bytes, map), .{})?
+    for tagged in [false, true] {
+        let limits = visceral.page_text.Limits { allow_tounicode_gaps: true, scalars: 3 }
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                   else { visceral.page_text.extract(reader, 0, limits)? }
+        assert page.decoded.sources[0].end == 25
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("TS1 scalars ${std.text.show(out.text.scalars)}", out.text.scalars, [0x211e, 88, 0x2e18])
+        assert out.codes == [147, 148, 149] && out.text.records.len() == 3
+        for i in 0u64..3 {
+            let r = out.text.records[i]
+            assert r.piece.source == .{ start: 11, end: 19 } && r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.scalars == .{ start: i, end: i + 1 } && r.outcome == .Mapped
+            if i == 1 { assert r.gap_source.is_none() } else { assert r.gap_source == .Some(.Differences) }
+        }
+    }
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Ok(strict) && strict.text.scalars == [88]
+}

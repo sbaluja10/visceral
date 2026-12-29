@@ -240,10 +240,15 @@ always races the original file, even when you are viewing the decoded page.
 Choose **Inspect page 1** to run the [Blood file reader](../docs/file-reader.md)
 in a disposable offline worker. It reads classic tables or cross-reference streams,
 resolves compressed objects, walks the page tree and decodes the selected page.
-Hybrid files remain unsupported. Use **Page** to change pages in document order. The readout names
+Use **Page** to change pages in document order. The readout names
 Blood, the page and its object identity. Select a stream range to visit its encoded
 bytes in the original file. **Back to raw file** restores the previous raw position.
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
+
+Open [the hybrid greeting](../fixtures/synthetic/hello-hybrid.pdf) and
+check **Allow hybrid indexes**. The [empty update](../docs/document.md#hybrid-indexes)
+exposes a hidden member and preserves the visible page stream at [379, 423).
+Opening another file clears the option.
 
 Open [the incremental greeting](../fixtures/synthetic/hello-reuse.pdf) to see
 `Hello, Blood!` from [379,423). Changing the first revision to put its catalog
@@ -326,7 +331,7 @@ the original string bytes. Uploading a PDF clears the option.
 
 **Use explicit encoding for ToUnicode gaps** enables the
 [per-code option](../docs/page-text.md#tounicode-gaps). Inspect the page
-again to see links for WinAnsi, MacRoman, Type 1 Differences or an embedded
+again to see links for WinAnsi, MacRoman, Type 1 or TrueType Differences or an embedded
 Type 1 program labelled
 **ToUnicode gap**. In the [mixed example](../docs/specification.md#simple-font-tounicode-gaps),
 the links select decoded bytes [11,21) and identify separate scalar ranges
@@ -335,14 +340,17 @@ The [program example](../docs/specification.md#embedded-program-gaps)
 shows `fiεε`. Its **Type 1 program** link covers scalars [2,4) and
 selects byte 11, the start of the original string.
 
+**Recognise EC Typewriter** enables [exact Cork subsets](../docs/page-text.md#ec-typewriter).
+The inspector checks unused glyphs too. Choosing another file clears the option.
+
 **Recognise pdfTeX TS1 symbols** enables the
 [exact subset check](../docs/page-text.md#pdftex-ts1). A matching
 `<88>` shows a bullet linked to the original four decoded bytes.
 Changing files clears the option.
 
-**Recognise the PSTricks Type 3 bullet** enables the
+**Recognise the PSTricks bullet** enables the
 [PSTricks alias](../docs/page-text.md#pstricks-bullet). A matching
-glyph produces • with a **Type 3 Differences** link to the decoded
+glyph produces • with a **Type 3 Differences** or **Type 1 Differences** link to the decoded
 string. A ToUnicode gap still produces an unmapped code.
 
 **Use Adobe GB1 and Japan1 maps** enables [predefined Type 0
@@ -362,7 +370,9 @@ one counted LF or CRLF, or choose the mode that also accepts CR. A Type 1
 FontFile permits only LF or CRLF in either non-strict mode. Inspect the
 page again to see the text. Page and Form ranges include any counted ending.
 For a ToUnicode map the text link still selects the original code in the
-decoded page content. A second separator still fails. Changing modes clears the page cache
+decoded page content. Only **Allow LF, CRLF or CR plus LF before LF/CRLF**
+also accepts one counted LF followed by one outside LF or CRLF. It leaves
+font programs unchanged. Changing modes clears the page cache
 and cancels any active read. A new file or sample resets the mode. Comparisons
 and raw decoding always use the original bytes and strict rules.
 
@@ -380,9 +390,17 @@ A replacement that would need disjoint record ranges makes Unicode unavailable.
 The inspector accepts [embedded Type 1 headers](../docs/page-text.md#embedded-type-1-programs)
 with whole-line comments in FontInfo. A commented assignment leaves the
 declared slots and their source links intact. A literal StandardEncoding
-declaration uses the same program label. In the [TeX symbol example](../docs/page-text.md#tex-symbol-fonts),
+declaration uses the same program label. The [LINE10 example](../docs/specification.md#latex-picture-symbols)
+shows four supplementary-plane arrowheads and reports two unmapped strokes.
+Click the Type 1 program link to select decoded bytes [11, 25).
+
+In the [TeX symbol example](../docs/page-text.md#tex-symbol-fonts),
 enable the missing descriptor Type option and allow LF or CRLF. The bbding
 string `<0C1D21>` shows ✉✑✓ with a link to decoded bytes [11,19).
+
+With a verified [manfnt program](../docs/page-text.md#tex-manual-and-mathematical-symbols),
+`BT /F 9 Tf <7F> Tj ET` shows ☡. Its Type 1 program link selects decoded
+bytes [11,15). Reflected signs remain unmapped.
 
 **Type 1 program** links show the original string span for codes resolved
 from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs),
@@ -401,6 +419,10 @@ The first visible symbol is ⊣ and the harpoons have the right arrow on top.
 The [TeX slot example](../docs/specification.md#tex-slot-pairs) links
 six scalars, including a combining mark, to the hex string at [11,25).
 
+The [TeX math slots](../docs/specification.md#tex-math-slots) show
+`↑⏐↓⇑⇓⇓𝚥`. Select the run to see decoded bytes [11,27). The final
+mathematical dotless j occupies one scalar in the seven-code run.
+
 The [TeX symbol example](../docs/specification.md#tex-and-unicode-glyph-names)
 maps `KLMN` through Type 1 Differences. Selecting the ℏ≪≃⊖ run links its
 four scalars to decoded bytes [11,17).
@@ -410,6 +432,11 @@ run starting at 87 with `/parenleftbigg /summationdisplay /uniontext.alt /parenr
 shows `(∑⋃)` and links the four scalars back to `(WXYZ)`.
 The [component example](../docs/specification.md#cmex-delimiter-components)
 shows `⎛⎜⎝⎪` with four separate scalars linked to `(ABCD)`.
+
+**TrueType Differences** identifies an explicit override. With
+`[65/B 219/Euro]` the string `<4180DBCA>` alternates these links with
+**MacRoman**. Type 1 Differences can also identify [TS1 signs](../docs/page-text.md#ts1-type-1-names)
+and Type 1 program links include [WASY signs](../docs/page-text.md#tex-manual-and-mathematical-symbols).
 
 **MacRoman** links also identify [Type 1](../docs/page-text.md#type-1-macroman) and [TrueType MacRoman](../docs/page-text.md#truetype-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains

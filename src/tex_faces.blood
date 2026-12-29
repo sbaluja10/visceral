@@ -1,0 +1,69 @@
+namespace visceral.page_text
+
+// Require the observed title and FontInfo as a pair. The older WASY
+// conversion has different versions in these two fields.
+priv fn tex_subset_face(lines: [str], font: str, symbolic: bool) -> SymbolFace {
+    if !symbolic || font.len() < 8 || font.byte(6) != '+' { return .UnknownSymbols }
+    for i in 0u64..6 {
+        if font.byte(i) < 'A' || font.byte(i) > 'Z' { return .UnknownSymbols }
+    }
+    let name = font[7..font.len()]
+    match lines[0] {
+        "%!PS-AdobeFont-1.0: manfnt 1.0" if name == "manfnt" =>
+            symbol_info(lines, .Manfnt, name, .{ family: "manfnt", weight: "Medium", version: "1.0", fields: 14 }),
+        "%!PS-AdobeFont-1.0: wasy10 001.000" if name == "wasy10" =>
+            symbol_info(lines, .Wasy, name, .{ family: "wasy10", weight: "Normal", version: "001.002", fields: 14 }),
+        "%!PS-AdobeFont-1.0: wasy10 001.001" if name == "wasy10" =>
+            symbol_info(lines, .Wasy, name, .{ family: "wasy", weight: "Regular", version: "001.001", fields: 10 }),
+        "%!PS-AdobeFont-1.0: LASY6 003.002" if name == "LASY6" =>
+            symbol_info(lines, .Lasy, name, .{ family: "LaTeX", weight: "Medium", version: "003.002", fields: 7, uid: 5011945 }),
+        "%!PS-AdobeFont-1.0: LASY10 003.002" if name == "LASY10" =>
+            symbol_info(lines, .Lasy, name, .{ family: "LaTeX", weight: "Medium", version: "003.002", fields: 7, uid: 5011949 }),
+        _ => .UnknownSymbols,
+    }
+}
+
+// Knuth's manual font. Only the upright letter groups and the ordinary
+// dangerous bend. Reflected, reversed-video and errata signs are distinct.
+priv fn manfnt_symbol(code: u64, glyph: str) -> Option<u32> {
+    match code {
+        47 if glyph == "char2f" => .Some(0x4d),
+        48 if glyph == "char30" => .Some(0x45),
+        49 if glyph == "char31" => .Some(0x54),
+        50 if glyph == "char32" => .Some(0x41),
+        51 if glyph == "char33" => .Some(0x46),
+        52 if glyph == "char34" => .Some(0x4f),
+        53 if glyph == "char35" => .Some(0x4e),
+        65 if glyph == "char41" => .Some(0x41),
+        69 if glyph == "char45" => .Some(0x45),
+        70 if glyph == "char46" => .Some(0x46),
+        77 if glyph == "char4d" => .Some(0x4d),
+        78 if glyph == "char4e" => .Some(0x4e),
+        79 if glyph == "char4f" => .Some(0x4f),
+        84 if glyph == "char54" => .Some(0x54),
+        127 if glyph == "char7f" => .Some(0x2621),
+        _ => .None,
+    }
+}
+
+priv fn wasy_symbol(code: u64, glyph: str) -> Option<u32> {
+    match code {
+        18 if glyph == "lightning" => .Some(0x21af),
+        25 if glyph == "female" => .Some(0x2640),
+        26 if glyph == "male" => .Some(0x2642),
+        54 if glyph == "kreuz" => .Some(0x2720),
+        _ => wasy_slot(code, glyph),
+    }
+}
+
+// latexsym.sty and LASY metrics. The leadsto extension has no exact
+// Unicode character. Do not substitute a sine wave.
+priv fn lasy_symbol(code: u64, glyph: str) -> Option<u32> {
+    if glyph != "a$code" { return .None }
+    match code {
+        1 => .Some(0x22b2), 2 => .Some(0x22b4), 3 => .Some(0x22b3), 4 => .Some(0x22b5),
+        48 => .Some(0x2127), 50 => .Some(0x25a1), 51 => .Some(0x25c7),
+        60 => .Some(0x228f), 61 => .Some(0x2290),
+        _ => .None,
+    }
+}

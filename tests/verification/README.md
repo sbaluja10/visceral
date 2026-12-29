@@ -1,6 +1,6 @@
 # Formal verification
 
-**41 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**42 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, line dashes, text and graphics instructions, paths, device colours, colour spaces, marked content,
 streams, ASCII85, filter chains, PNG prediction,
@@ -69,23 +69,24 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,241 | 4,480 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,569 | 5,136 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
+| [Flate LF before EOL](flate_lf_model_tests.blood) | 7.3.8, 7.4.4 and local producer exception | 577 | 1,152 | [Framed page reads](#flate-lf-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,834 | 3,666 | [Classic updates and stream sections](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,937 | 3,872 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **72,569** | **212,931** | |
+| **Model totals** | | **73,577** | **214,945** | |
 
-These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -520,6 +521,27 @@ fairness. The finite proof excludes other CIDs and font program contents.
 The [independent reference](../differential/reference.py) checks table
 assignments and [fuzzing](../fuzz/adobe_cid_tests.blood) varies code bytes.
 
+Four [TeX programs](../../docs/page-text.md#tex-manual-and-mathematical-symbols)
+add 42 single calls with capacities 0–2. Each has an absent byte 128.
+For manfnt compare 127 with reflected 126. For LASY6 compare square 50
+with extension 58. For wasy10 bind kreuz at 54 and 55 under flags 4 and
+6. Only 54 with flags 4 maps in this pair. Also check female and male at 25 and 26 under flags 4. Check the program source, code, spans,
+scalar limit and distinction between absent and unsupported slots.
+The model assumes the specified clear headers and terminating calls,
+with terminal idle and no fairness condition. Header variants and other
+assignments have [concrete tests](../specification/tex_face_tests.blood).
+
+The [picture symbol cases](../../fixtures/synthetic/picture.blood) add
+54 ordinary reads. Cross scalar caps 0–2 with bytes 33–35 for LCIRCLE10
+(program, Differences, and both with declared ToUnicode plus gap recovery)
+or bytes 27, 45 and 46 for LINEW10 and compact LINE10. The declared X
+wins over an arc. Mismatched assignments, unassigned codes and slopes
+keep their respective miss kinds. Check the source, byte, decoded span,
+scalar range, gap attribution and exact scalar or capacity failure.
+Each read returns to Ready in the adapter and ends in a terminal idle
+loop in the model. No fairness assumption applies. Concrete tests cover
+the other codes, font versions and malformed metadata.
+
 Nine [Type 1 FontFile environments](../../fixtures/synthetic/pfa.blood)
 add 81 ordinary page calls. Each crosses three byte values with scalar
 capacities 0–2. Bytes 33, 34 and 128 exercise StandardEncoding, a damaged
@@ -591,6 +613,13 @@ operand, two spaces after the name and a literal FSType. One fault reads
 Z from the comment and the other discards the valid program. Each is
 caught at byte 21 hex with capacity one. This is a one-step model of
 metadata effects, with no fairness requirement or general PostScript grammar.
+
+For Type1C subsets, 32 one-step reads cross matching and conflicting
+original names, codes A through D, both page APIs and scalar caps zero
+and one. `trust-original` wrongly accepts a conflicting name on A at
+zero capacity. `drop-subset` loses the valid Z at capacity one. Both
+witnesses use the ordinary reader. These checks bound the chosen range
+and names, without modelling arbitrary CFF layout or outline programs.
 
 For the BookMaster fallback, 32 one-step reads cross both APIs and
 capacities zero and one with two fonts. Codes 65–68 select SM590000,
@@ -669,8 +698,8 @@ reversal and leaves a replacement spanning the surrounding shows intact.
 The adapter checks record counts and run IDs to detect a spurious text run.
 These are one-step calls with the same terminal policy.
 
-For Type 1 Differences, 408 further one-step reads cross both page entry
-points, capacities 0 and 1 and seventeen codes with six environments. The relation
+For Type 1 Differences, 528 further one-step reads cross both page entry
+points, capacities 0 and 1 and twenty-two codes with six environments. The relation
 assigns afii10017.alt (U+0410), an unknown glyph and uniFB01 (U+FB01)
 to decimal 65, 66 and 2. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
@@ -679,14 +708,17 @@ U+23D0. Codes 32 and 49 select the overlay U+0337 and digit one.
 Code 75 names planckover2pi1 (U+210F). CMEX parenlefttp and parenleftex at 87 and 88 select
 U+239B and U+239C. The names uniontext.alt and parenrightbigg at 89 and 90 emit
 U+22C3 and U+0029. A ToUnicode map replaces the relation with 65 → X
-and sixteen gaps. The four additional codes select congruence at 27
+and twenty-one gaps. TS1 147 and 149 give U+211E and U+2E18 without the map. The four additional codes select congruence at 27
 (U+2245), an incomplete arrow at 55 (gap), a reverse turnstile at 97
 (U+22A3) and a tie accent at 127 (U+0361). Overlap and overflow reject selection. The model catches
 an extension at 14, a plain h at 75, a whole parenthesis at 87 and binary union at 89. Refinement catches
 dropping the overlay at 32, the Planck symbol at 75, the extension at 88 or the delimiter at 90.
 The whole-arrow fault emits U+21A6 at 55 and violates `bar-stub`.
 The reverse-tack adapter emits U+22A2 at 97 and violates the output relation.
-All ten witnesses use the implicit base, ordinary extraction and capacity one.
+Codes 120 and 121 select U+2191 and U+2193, and 124 selects U+1D6A5.
+The model substitutes a bare U+2303 at 120 and violates `named-glyph`.
+The adapter substitutes U+0237 at 124 and violates `read-text`.
+All twelve witnesses use the implicit base, ordinary extraction and capacity one.
 No fairness is required. Concrete tests cover the other CMEX names,
 MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
 
@@ -699,6 +731,17 @@ on the Differences path, all four override bits. Each action ends in one
 step with no fairness assumption. The model excludes CharProcs execution
 and arbitrary glyph names.
 
+For [EC Typewriter](../../docs/page-text.md#ec-typewriter), 48 more
+actions cross an exact letter pair, singleton, altered unshown sibling,
+wrong width, ToUnicode hit and ToUnicode miss with both APIs, both option
+settings and scalar caps 0 and 1. Only the enabled pair supplies I.
+A declared map decides both hits and misses independently of the option.
+The adapter checks the input byte, Type 3 binding, source and scalar spans,
+outcome or scalar limit. Each action terminates assuming the reader
+returns, with no fairness condition. Catalogue membership is abstract.
+The complete design tables, other glyphs, gaps, aggregate byte budgets
+and ActualText priority have separate concrete checks.
+
 For [pdfTeX TS1](../../docs/page-text.md#pdftex-ts1), 48 one-step
 selections cross both APIs, option settings and scalar caps 0 and 1
 with an exact bullet, a one-bit mutation, wrong width, unsupported sibling,
@@ -709,6 +752,12 @@ mapping, override, input and scalar spans, and projects the outcome
 or scalar limit. Each action terminates without fairness, assuming
 the reader returns. This abstracts catalogue membership. Other faces,
 aggregate budgets and malformed procedures have concrete tests only.
+
+For Type1C PSTricks, 16 additional calls cross matching and shifted
+program slots, both APIs, both option settings and scalar caps 0 and 1.
+The model detects trusting code 99 at capacity zero. Refinement detects
+losing a confirmed code 98 at capacity one. The model abstracts face
+metadata, which the concrete checks vary separately.
 
 For the [PSTricks bullet](../../docs/page-text.md#pstricks-bullet), 56
 one-step selections vary zero or legacy advance, another name, missing
@@ -724,6 +773,8 @@ references. The proof does not cover arbitrary glyph programs.
 Sixteen TrueType reads use a named MacRoman encoding and an indirect
 nonsymbolic descriptor. They cross the same four codes, capacities and
 APIs as the direct Type 1 name and require the same assignments.
+Sixteen more repeat the cases with explicit Differences and check the
+override mask and the euro at DB.
 
 For explicit Type 1 MacRoman, 96 more one-step reads cross both APIs,
 scalar limits 0–1 and bytes 80, AD, CA and DB (hex) with a direct name,
@@ -766,7 +817,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 2,240 edges and zero stutter.
+The snapshot and projection are Ready, with 2,568 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -798,6 +849,26 @@ with 336 edges and zero stutter. This assumes atomic termination. The compressed
 cases use a fixed member and an indirect length. They exclude DEFLATE internals,
 other tree shapes, repeated calls on one reader and the Wasm bridge. Checksum
 damage, predictor stages and repeated Forms have [concrete tests](../specification/flate_eol_tests.blood).
+
+## Flate LF refinement
+
+The [local policy model](flate_lf_model_tests.blood) assumes one outer EOL
+and a single Flate filter. It crosses LF, CRLF or CR outside the declared
+extent with the file model's eight inside suffixes, three modes, the separate
+flag, valid or damaged Adler-32 and an encoded budget equal to the extent
+or one short. The budget applies first. Strict decoding rejects excess bytes
+before comparing the checksum. The opted-in consumer checks the checksum
+before accepting an empty suffix or one LF. Only CountedEol with the flag
+and an outside LF or CRLF can accept that LF. Each read terminates in a
+self-loop without fairness.
+
+The [adapter](flate_lf_refinement_tests.blood) opens a fresh classic file with
+an indirect length for each of 576 reads. It checks the typed error or the
+byte A, stream ID, both ranges and next offset. It replaces the prior result
+on every read. Snapshot and projection share one Ready state with no stutter.
+Calls are assumed to terminate. The graph excludes DEFLATE internals, invalid
+outer frames, other members, Forms, fonts and Wasm. The [concrete cases](../specification/flate_eol_tests.blood)
+cover malformed framing, Forms, maps and excluded font programs.
 
 ## Catalog refinement
 
@@ -848,6 +919,20 @@ loop. No fairness is required. Invariants check cycle rejection, the local budge
 root identity and precedence of the newest row. In this domain those errors take priority
 in that order, including a stale root combined with a coverage gap.
 
+Forty hybrid requests cross the opt-in with four budgets and five layouts.
+An empty update selects eight five-byte rows over a nine-row table. The
+table retires the hidden owner and its single packed member. Change the
+member to reusable, disagree on a visible address, change the owner or slot,
+or leave all intact. With the option enabled, charge both sections before
+comparing identities. Shorten the row, encoded or decoded allowance by one
+or supply the exact limits. The same terminal and fairness rules apply.
+Another 63 requests vary the three Info entries independently among omission,
+direct null and two references. The all-omitted case already occurs above.
+Only three effective absences or three identical references agree. Both the
+model and implementation faults reject a null in the supplemental stream
+when the other two dictionaries omit Info. Physical framing, other metadata
+and member values have separate concrete tests.
+
 Forty-eight Annex F classic requests cross the two opt-ins independently,
 six or five rows of budget and six cases. Four high and two low rows
 form the index. Leave it intact or change the total, low size, low object
@@ -890,11 +975,11 @@ free entry, the second returns to zero and the update preserves that order.
 Retired entries, reuse and longer chains are outside this finite domain.
 
 The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
-adapters serialize 105 classic updates, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files and
+adapters serialize 105 classic updates, 103 hybrid files, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files and
 72 two-revision histories. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-1,833 edges, zero stutter and no concrete idle call. The check assumes calls return.
+1,936 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.
@@ -1255,7 +1340,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators, graphics, paths, colour spaces, compatibility sections and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 32 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators, graphics, paths, colour spaces, compatibility sections and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 33 models require no fairness assumption.
 
 ## Independent checks
 
@@ -1387,6 +1472,12 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter drops covered Type 3 text | Modes 7 and 0 in ActualText | `read-text` / `conform.output` |
 | Reverse a whole scope | Split after code 1, two Tj, capacity 4 | `within-string` |
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
+| Ignore a declared Euro | TrueTypeOverride, DB hex, ordinary, capacity 1 | `pdf-macroman` |
+| Drop the declared Euro | TrueTypeOverride, DB hex, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Swap WASY signs | Wasy, byte 25 decimal, capacity 1 | `tex-face-slot` |
+| Drop WASY male | Wasy, byte 26 decimal, capacity 1 | `read-text` / `conform.output` |
+| Flip the TS1 inverted interrobang | Implicit, byte 149 decimal, ordinary, capacity 1 | `named-glyph` |
+| Drop the TS1 prescription sign | Implicit, byte 147 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Reject a valid TrueType declaration | TrueType MacRoman, 80 hex, ordinary, capacity 0 | `pdf-macroman` |
 | Drop the TrueType Ä | TrueType MacRoman, 80 hex, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Substitute the modern euro | Named MacRoman, DB hex, ordinary, capacity 1 | `pdf-macroman` |
@@ -1407,13 +1498,19 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Read Z from a Type 1 comment | Commented, code 21 hex, capacity 1 | `program-slot` |
 | Collapse `f_i` to U+FB01 | Type 1 Differences, enabled, ordinary API, code 65, cap 2 | `glyph-sequence` |
 | Adapter shortens `f_f_i` to `fi` | Type 1 Differences, enabled, ordinary API, code 66, cap 3 | `read-text` / `conform.output` |
+| Add a shaft to a triangle head | Head, decimal 27, capacity 1 | `picture-slot` |
+| Adapter swaps lower and upper right arcs | Arc, decimal 33, capacity 1 | `read-text` / `conform.output` |
 | Accept a second built-in encoding | TwoEncodings, code 21 hex, capacity 1 | `pfa-declaration` |
 | Adapter drops the bbding check | BbCheck, code 21 hex, capacity 1 | `read-text` / `conform.output` |
+| Substitute a sine wave for a LASY extension | Lasy, byte 58 decimal, capacity 1 | `tex-face-slot` |
+| Adapter drops the dangerous bend | Manfnt, byte 127 decimal, capacity 1 | `read-text` / `conform.output` |
 | Guess a Dingbats name in another face | OtherFace, code 21 hex, capacity 1 | `dingbat-identity` |
 | Adapter drops the Dingbats slot | Dingbats, code 21 hex, capacity 1 | `read-text` / `conform.output` |
 | Adapter drops the commented program | Commented, code 21 hex, capacity 1 | `read-text` / `conform.output` |
 | Guess the scalar from a Type 3 name | Type 3, byte 66 decimal, ordinary, capacity 1 | `numeric-name` |
 | Adapter inherits a Type 3 base | Type 3, byte 39 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Ignore a changed Cork sibling | Changed sibling, enabled, ordinary, capacity 0 | `cork-evidence` |
+| Adapter disables EC Typewriter | Pair, enabled, ordinary, capacity 0 | `read-text` / `conform.output` |
 | Ignore one changed TS1 pixel | Bit flip, enabled, ordinary, capacity 0 | `ts1-evidence` |
 | Adapter disables TS1 | Exact, enabled, ordinary, capacity 0 | `read-text` / `conform.output` |
 | Trust a conflicting PSTricks declaration | Conflict, enabled, ordinary, capacity 0 | `dot-evidence` |
@@ -1440,6 +1537,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | File adapter ignores an indirect file specification | External file on page 0, blank last, capacity 0 | `read-page` / `conform.output` |
 | File model ignores the separator outside the declared length | LF inside, LF outside, LF/CRLF mode, capacity 1 | `one-separator` |
 | File adapter also admits bare CR | CR inside, no outside separator, LF/CRLF mode, capacity 1 | `read-page` / `conform.output` |
+| Flate model accepts outside CR | CountedEol and flag on, LF inside, CR outside, valid checksum, exact budget | `lf-before-eol` |
+| Flate adapter omits the flag | CountedEol and flag on, LF inside and outside, valid checksum, exact budget | `read-flate` / `conform.output` |
 | File model resets the output budget | AB on page 0, blank last, capacity 1 | `page-budget` |
 | File adapter drops provenance | A on page 0, blank last, capacity 1 | `read-page` / `conform.output` |
 | Catalog model drops the array identity | Valid indirect array, original order and inherited fields | `array-origin` |
@@ -1478,6 +1577,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Cleanup changes real zero to integer zero | `Read("0000.")`, release | `release-preserves-state` |
 | Reader adapter collapses a real into an integer | `Read("0000.")` | `read-number` / `conform.output` |
 | Model checks only the final list | 0 → 3 → 0, 4 → 0, repair 3 → 4 in the update | `free-history` |
+| Model accepts a reusable hidden number | Hybrid enabled, exact budget, reusable member | `hidden-placeholder` |
+| Adapter loses the packed row to the old free entry | Hybrid enabled, exact budget, intact file | `load-document` / `conform.output` |
 | Adapter rejects a valid inherited list | 0 → 3 → 4 → 0, update omits both rows | `load-document` / `conform.output` |
 | Document model revives deleted object 2 | Delete, root 1 0, size 3, backward link, exact budget | `deletion-wins` |
 | Document model accepts the compact head by default | Strict, PDF 1.5, next 0, generation 255, exact budgets, valid catalog before stream | `stream-free-head` |

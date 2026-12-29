@@ -83,6 +83,11 @@ remain independent.
 
 ## Workloads
 
+[`bench_picture_differences`](features/picture.blood) copies and opens one
+synthetic PDF. It extracts tagged text with a LINE10 program and PDF
+Differences, checks both heads, one repeated assignment and one unresolved
+stroke, and counts the entire file once. The document harness stops before text.
+
 [`bench_embedded_program_gap` and `bench_embedded_program_hits`](features/program_gaps.blood)
 read 27 decoded content bytes from an open reader in tagged mode. Both
 enable gap recovery. The first checks a declared pair, two uses of one
@@ -106,6 +111,11 @@ three bbding symbols and the decoded string span. The second checks
 a Flate member with a counted LF and an explicit Z assignment.
 Throughput counts the full file once. Document operations stop before text.
 
+[`bench_pfa_manfnt`](features/manfnt.blood) opens a synthetic PDF and
+extracts a tagged page. It checks the dangerous bend, reflected-sign
+miss and absent slot along with their original string span. Throughput
+counts the full file once. Document operations stop before text.
+
 [`bench_type1_dingbats`](features/dingbats.blood) opens the synthetic PDF,
 reads the embedded Type 1 array and checks four named symbols in tagged
 text. It counts the whole file once. Document operations stop before text.
@@ -114,6 +124,12 @@ text. It counts the whole file once. Document operations stop before text.
 page from an open reader and checks the declared sequence, a Differences
 override, a WinAnsi slot and an outside code. Throughput counts 27 decoded
 content bytes. The document harness has no page text stage.
+
+[`bench_cork_pair`](features/cork.blood) measures all bytes in the
+[EC Typewriter PDF](../fixtures/synthetic/cork.blood). Each call copies
+and opens the file, reads tagged text, unpacks the design table and checks
+both programs, including the unused sibling. It checks the output scalar,
+code and source span.
 
 [`bench_ts1_bullet`](features/ts1.blood) measures the entire
 [synthetic PDF](../fixtures/synthetic/ts1.blood) in bytes, including copying,
@@ -235,6 +251,14 @@ CMEX10 page. It checks the two exact assignments, the unmapped supplement
 and its decoded span. Throughput counts the encoded file once per iteration.
 The whole-document operations stage stops before font mapping.
 
+[`bench_type1c_dots`](features/cff.blood) copies and opens a synthetic
+PSTricks file, confirms both declarations and checks the bullet and
+its source range through the tagged reader.
+
+[`bench_type1c_subset`](features/cff.blood) opens a tagged subset font
+and checks its original name, three encoded scalars and the source span
+through the tagged page API. The workload includes copying the full PDF.
+
 [`bench_type1c_bookmaster`](features/cff.blood) opens the synthetic PDF,
 checks the named pointer and its tagged source span, and counts the
 encoded file once per iteration. The document adapter has no text stage.
@@ -306,6 +330,11 @@ checks the four [CMEX slots](../docs/specification.md#cmex-math-names),
 tagged text `(∑⋃)` and the decoded string span. Throughput counts the
 encoded file once.
 
+[`bench_type1_math_slots`](features/math_slots.blood) opens the entire
+[synthetic page](../docs/specification.md#tex-math-slots), extracts tagged
+text and checks the arrow directions, extension, dotless j, raw codes and
+source span. Throughput counts the encoded PDF once.
+
 [`bench_type1_tex_glyphs`](features/tex_glyphs.blood) opens an in-memory PDF
 and extracts tagged text through a Type 1 program with FontInfo metadata.
 It checks two TeX names, two Unicode production names, an unknown name,
@@ -353,6 +382,11 @@ two-page file, reads the first page with `.CountedLfOrCrLf` and checks the
 tagged greeting, the 53-byte encoded extent and the cursor after `endstream`.
 Throughput counts the entire encoded file once. The whole-document adapter
 keeps strict mode.
+
+[`bench_flate_lf_before_eol`](features/flate_lf.blood) opens the two-page
+file and extracts the tagged greeting with one LF inside the 53-byte extent
+and CRLF outside. It checks the complete source range and next offset.
+Throughput counts the entire file once. The strict document adapter is unchanged.
 
 [`bench_counted_tounicode_eol`](features/tounicode_eol.blood) copies and opens
 a file with a counted CR in the selected ToUnicode map. It checks the original
@@ -634,6 +668,13 @@ bytes per iteration across both objects, excluding the 18 skipped payload bytes,
 inter-object LF and trailing percent. Index construction and filtering are outside
 the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
 
+[`bench_hybrid`](features/hybrid.blood) loads the 964-byte hybrid greeting,
+checks the nine-entry index, trailer end and hidden member location, and
+counts the entire file once. Fixture construction is outside the timed loop.
+[`bench_hybrid_null_info`](features/hybrid.blood) checks the corresponding
+974-byte greeting with an explicit null in the supplemental stream. It
+requires the same member in slot zero and trailer end 953.
+
 [`bench_linearized`](features/linearized.blood) loads both classic tables and
 checks the two bodies of a 538-byte Annex F exercise. Each iteration counts
 the entire file once and checks the catalog, low object address and trailer end.
@@ -700,3 +741,9 @@ python3 -c 'from pathlib import Path; from playground.build import build_wasm; P
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.
 
 Use the [document adapter contract](documents/README.md#visceral-integration) for whole-file work. Keep the microbenchmarks for detecting local cost changes. The comparison script discovers new feature workloads through `blood bench`.
+
+The full-page workloads [TrueType overrides](features/tt_changes.blood),
+[WASY signs](features/wasy_signs.blood) and [TS1 names](features/ts1_signs.blood)
+open the file and extract tagged text on every iteration. They check the
+MacRoman override table, an absent WASY code and exact Type 1 slots respectively,
+including the original string spans.

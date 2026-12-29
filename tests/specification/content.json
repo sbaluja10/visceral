@@ -27,6 +27,42 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
   },
   {
+    "id": "pfa-manfnt",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <7F7E80> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "7f7e80"}]], ["ET", []]]
+  },
+  {
+    "id": "pfa-wasy10",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <123680> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "123680"}]], ["ET", []]]
+  },
+  {
+    "id": "pfa-wasy-signs",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <191A80> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "191a80"}]], ["ET", []]]
+  },
+  {
+    "id": "pfa-lasy10",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <323A80> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "323a80"}]], ["ET", []]]
+  },
+  {
+    "id": "picture-lcircle",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <000102036070> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "000102036070"}]], ["ET", []]]
+  },
+  {
+    "id": "picture-line",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <1B362D3F0040> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "1b362d3f0040"}]], ["ET", []]]
+  },
+  {
     "id": "pfa-bbding",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf <0C1D21> Tj ET",
@@ -179,6 +215,18 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "611b7f0a17be37"}]], ["ET", []]]
   },
   {
+    "id": "type1-math-slots",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <783F797E7FC47C> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "783f797e7fc47c"}]], ["ET", []]]
+  },
+  {
+    "id": "type1-ts1-signs",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <939495> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "939495"}]], ["ET", []]]
+  },
+  {
     "id": "type1-tex-slots",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <0C1120313F74> Tj ET",
@@ -195,6 +243,12 @@
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCD) Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
+  },
+  {
+    "id": "type3-ec-typewriter",
+    "clause": "9.6.5",
+    "stream": "BT /F 9 Tf <49> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "49"}]], ["ET", []]]
   },
   {
     "id": "type3-ts1-bullet",
@@ -257,6 +311,18 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0042"}]], ["ET", []]]
   },
   {
+    "id": "type1c-subset",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <41424344> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-dots",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <62> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "62"}]], ["ET", []]]
+  },
+  {
     "id": "type1c-range",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf (ABC) Tj ET",
@@ -279,6 +345,12 @@
     "clause": "9.6.6.4",
     "stream": "BT /F 12 Tf <80DBCAADDE> Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 12]], ["Tj", [{"bytes": "80dbcaadde"}]], ["ET", []]]
+  },
+  {
+    "id": "truetype-macroman-differences",
+    "clause": "9.6.6.4",
+    "stream": "BT /F 12 Tf <4180DBCA> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 12]], ["Tj", [{"bytes": "4180dbca"}]], ["ET", []]]
   },
   {
     "id": "type1-differences",
@@ -680,7 +752,7 @@
     "id": "hello",
     "clause": "7.8.2",
     "stream": "BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET",
-    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf", "hello-compact.pdf", "hello-reuse.pdf", "hello-linearized.pdf", "hello-linearized-stream.pdf"],
+    "pdfs": ["hello.pdf", "hello-flate.pdf", "hello-xref.pdf", "hello-objects.pdf", "hello-packed.pdf", "hello-compact.pdf", "hello-reuse.pdf", "hello-linearized.pdf", "hello-linearized-stream.pdf", "hello-hybrid.pdf"],
     "expect": [
       ["BT", []],
       ["Tf", ["/F1", 18]],

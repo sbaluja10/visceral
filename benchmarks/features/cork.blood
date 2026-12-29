@@ -1,0 +1,20 @@
+namespace visceral.benchmarks
+
+// Copy and open the file, resolve the indirect tables and validate both Cork programs.
+pub fn bench_cork_pair(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.cork_cases.file()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{
+            allow_ec_typewriter: true,
+        }) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.codes == [73] && out.text.scalars == [73] && out.text.records.len() == 1
+        let record = out.text.records[0]
+        assert record.outcome == .Mapped && record.piece.source == .{ start: 11, end: 15 }
+        total = total.wrapping_add(record.piece.source.end + out.text.scalars[0].to_u64())
+    }
+    total
+}

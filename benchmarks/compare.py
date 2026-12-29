@@ -69,11 +69,15 @@ def workloads(root):
         source = path.read_bytes()
         digest = hashlib.sha256(source)
         for marker, fixture in (
+            (b"visceral.hybrid_cases.", "fixtures/synthetic/hybrid.blood"),
             (b"visceral.linear_cases.", "fixtures/synthetic/linearized.blood"),
             (b"visceral.reuse_cases.", "fixtures/synthetic/reuse.blood"),
             (b"visceral.xobject_example.", "tests/integration/xobject_pages.blood"),
             (b"xobjects.pdf", "fixtures/synthetic/xobjects.pdf"),
             (b"visceral.samples.", "fixtures/synthetic/streams.blood"),
+            (b"visceral.picture_cases.", "fixtures/synthetic/picture.blood"),
+            (b"visceral.picture_cases.", "fixtures/synthetic/type1_program.blood"),
+            (b"visceral.picture_cases.", "fixtures/synthetic/type3_marked.blood"),
             (b"visceral.program_gap_cases.", "fixtures/synthetic/program_gaps.blood"),
             (b"visceral.program_gap_cases.", "fixtures/synthetic/type3_marked.blood"),
             (b"visceral.program_gap_cases.", "fixtures/synthetic/type1_program.blood"),
@@ -89,6 +93,8 @@ def workloads(root):
             (b"visceral.page_text_cases.tt_roman(", "fixtures/synthetic/macroman.blood"),
             (b"visceral.page_text_cases.macroman(", "fixtures/synthetic/macroman.blood"),
             (b"visceral.page_text_cases.differences(", "fixtures/synthetic/differences.blood"),
+            (b"visceral.cork_cases.", "fixtures/synthetic/cork.blood"),
+            (b"visceral.cork_cases.", "fixtures/synthetic/ts1.blood"),
             (b"visceral.ts1_cases.", "fixtures/synthetic/ts1.blood"),
             (b"visceral.page_text_cases.pstricks(", "fixtures/synthetic/pstricks.blood"),
             (b"visceral.page_text_cases.reversed(", "fixtures/synthetic/reversed.blood"),

@@ -22,6 +22,8 @@ pub struct Limits {
 @derive(Copy)
 pub struct DecodeLimits {
     pub flate_eol: visceral.filters.FlateEol = .Strict,
+    /// Only with CountedEol, accept LF inside and LF or CRLF outside /Length.
+    pub allow_flate_lf_before_eol: bool = false,
     pub streams: u64 = 4096,
     pub encoded: u64 = 67108864,
     pub filters: visceral.filters.Limits = .{ filters: 8, intermediate: 16777216, output: 16777216 },
@@ -143,7 +145,7 @@ pub fn Reader.append_content(reader: Reader, id: visceral.pages.Ref, value: visc
     if span.length() > limits.encoded { fail .EncodedLimit }
     limits.encoded = limits.encoded - span.length()
     let data = match try visceral.filters.decode_content(reader.file, span, value.nodes, value.bytes,
-                                                        limits.filters, limits.flate_eol) {
+                                                        limits.filters, limits.flate_eol, limits.allow_flate_lf_before_eol) {
         .Err(e) => fail .Decode(id, e),
         .Ok(bytes) => move bytes,
     }

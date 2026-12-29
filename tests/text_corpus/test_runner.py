@@ -16,6 +16,21 @@ from .controls import cases, controls
 from .runner import FAILURES, adapter_source, agreements, compare, compare_file, counts, describe, worker
 
 
+def tagged_capabilities():
+    # Retain every combination of the 19 flags supported by the earlier
+    # reader. EC Typewriter and hybrid indexes are absent from that reader.
+    for flags in product((False, True), repeat=19):
+        yield (*flags, False, False)
+
+    # Cross each new combination with every other page_text and document
+    # declaration. Repeat with the separate font and reader settings both
+    # off and on. This exercises the same template and report assertions.
+    for ec, hybrid in [(True, False), (False, True), (True, True)]:
+        for common in (False, True):
+            for flags in product((False, True), repeat=12):
+                yield (*((common,) * 7), *flags, ec, hybrid)
+
+
 class TextGate(unittest.TestCase):
     def setUp(self):
         self.text = describe(["abc", ""])
@@ -110,18 +125,18 @@ class TextGate(unittest.TestCase):
                     self.assertEqual(rows[name]["failed"], result != oracle, name)
 
     def test_tagged_options_follow_base_capabilities_independently(self):
-        # Exercise the real template across all 2**19 capability combinations
-        # without rewriting four source files for every combination.
+        # Exercise the real template without rewriting files for each case.
         source = Path("base")
         template = Path(__file__).resolve().with_name("adapter.blood.in")
         files = {template: template.read_text(), source / "src/instructions.blood": ""}
         with patch.object(Path, "read_text", lambda path: files[path]):
             for (wide, empty, holes, legacy, path, capacity, counted, descriptor, standard,
-                 symbolic, confirmed, gaps, dot, ts1, cid, sequences, linear, row, paths) in product(
-                    (False, True), repeat=19):
+                 symbolic, confirmed, gaps, dot, ts1, cid, sequences, linear, row, paths,
+                 ec, hybrid) in tagged_capabilities():
                 files[source / "src/document.blood"] = (
                     "pub allow_linearized: bool = false," * linear
-                    + "pub allow_linearized_row_start: bool = false," * row)
+                    + "pub allow_linearized_row_start: bool = false," * row
+                    + "pub allow_hybrid: bool = false," * hybrid)
                 files[source / "src/page_text.blood"] = (
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard
@@ -130,6 +145,7 @@ class TextGate(unittest.TestCase):
                     + "pub allow_tounicode_gaps: bool = false," * gaps
                     + "pub allow_pstricks_bullet: bool = false," * dot
                     + "pub allow_ts1: bool = false," * ts1
+                    + "pub allow_ec_typewriter: bool = false," * ec
                     + "pub allow_adobe_cid: bool = false," * cid
                     + "pub allow_glyph_sequences: bool = false," * sequences
                     + "pub allow_path_recovery: bool = false," * paths)
@@ -144,8 +160,8 @@ class TextGate(unittest.TestCase):
                 options = base_options(source, True)
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
-                    legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-                    tounicode_gaps=False, pstricks_bullet=False, ts1=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False))
+                    legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
+                    tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
@@ -158,12 +174,14 @@ class TextGate(unittest.TestCase):
                 self.assertEqual("allow_standard_symbolic: true" in code, symbolic)
                 self.assertEqual("allow_missing_descriptor_type: true" in code, descriptor)
                 self.assertEqual("allow_ts1: true" in code, ts1)
+                self.assertEqual("allow_ec_typewriter: true" in code, ec)
                 self.assertEqual("allow_adobe_cid: true" in code, cid)
                 self.assertEqual("allow_confirmed_winansi: true" in code, confirmed)
                 self.assertEqual("allow_tounicode_gaps: true" in code, gaps)
                 self.assertEqual("allow_pstricks_bullet: true" in code, dot)
                 self.assertEqual("allow_glyph_sequences: true" in code, sequences)
                 self.assertEqual("allow_path_recovery: true" in code, paths)
+                self.assertEqual("allow_hybrid: true" in code, hybrid)
                 self.assertEqual("allow_linearized: true" in code, linear)
                 self.assertEqual("allow_linearized_row_start: true" in code, linear and row)
                 self.assertIn("allow_compact_object_zero: true", code)
@@ -178,13 +196,33 @@ class TextGate(unittest.TestCase):
                                        ("standard Latin Type 1", standard),
                                        ("standard Symbol and ZapfDingbats", symbolic),
                                        ("Type1C-confirmed WinAnsi", confirmed),
-                                       ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot),
-                                       ("path recovery", paths), ("pdfTeX TS1", ts1), ("Adobe CID maps", cid),
+                                       ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks bullet", dot),
+                                       ("path recovery", paths), ("pdfTeX TS1", ts1), ("EC Typewriter", ec), ("Adobe CID maps", cid),
                                        ("Adobe glyph sequences", sequences),
+                                       ("hybrid indexes", hybrid),
                                        ("linearized tables and streams", linear),
                                        ("classic /T at row start", linear and row)):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
+
+    def test_flate_lf_before_eol_requires_both_capabilities(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "src").mkdir()
+            for name in ("page_text", "instructions", "page_fonts", "document"):
+                (source / f"src/{name}.blood").touch()
+            for counted, flag in product((False, True), repeat=2):
+                (source / "src/reader.blood").write_text(
+                    "pub flate_eol: visceral.filters.FlateEol = .Strict,\n" * counted
+                    + "pub allow_flate_lf_before_eol: bool = false," * flag)
+                options = base_options(source, True)
+                code = adapter_source(source, tagged=True, **options)
+                self.assertEqual("flate_eol: .CountedEol" in code, counted)
+                self.assertEqual("allow_flate_lf_before_eol: true" in code, counted and flag)
+                self.assertNotIn("allow_flate_lf_before_eol", adapter_source(source, tagged=False, **options))
+                report = make_report([], [], "a", "b", True, True, old_options=options)
+                self.assertEqual("Flate LF before LF/CRLF" in report["base_profile"], counted and flag)
+                self.assertIn("Flate LF before LF/CRLF", report["head_profile"])
 
     def test_legacy_wrapper_follows_the_reader_independently(self):
         with TemporaryDirectory() as tmp:

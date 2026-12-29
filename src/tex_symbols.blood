@@ -1,13 +1,20 @@
 namespace visceral.page_text
 
 @derive(Copy, Eq)
-priv enum SymbolFace { Other, Dingbats, Bbding, Marvo, UnknownSymbols }
+priv enum SymbolFace { Other, Picture(Picture), Dingbats, Bbding, Marvo, Manfnt, Wasy, Lasy, UnknownSymbols }
 
 // Keep private names out of generic lookup even when the flags conflict.
 // Numeric enc-* names are private to a face. Older MarVoSym subsets also
 // use misleading Latin glyph names (e.g. T in the telephone position).
 priv fn symbol_face(lines: [str], font: str, symbolic: bool) -> SymbolFace {
+    if symbolic && picture_face(font) is .Some(face) {
+        return picture_program(lines, font[7..font.len()], face)
+    }
     if symbolic && dingbat_face(lines, font) { return .Dingbats }
+    if font.ends_with("+manfnt") || font.ends_with("+wasy10") || font.ends_with("+LASY10") || font.ends_with("+LASY6") {
+        return tex_subset_face(lines, font, symbolic)
+    }
+    if font == "manfnt" || font == "wasy10" || font == "LASY10" || font == "LASY6" { return .UnknownSymbols }
     if font == "bbding" || font == "MarVoSym" { return .UnknownSymbols }
     let bb = font.ends_with("+bbding")
     if !bb && !font.ends_with("+MarVoSym") { return .Other }
@@ -24,40 +31,72 @@ priv fn symbol_face(lines: [str], font: str, symbolic: bool) -> SymbolFace {
     let name = if bb { "bbding" } else { "MarVoSym with TeX support" }
     let weight = if bb { "Medium" } else { "Regular" }
     let version = if bb { "001.000" } else { "TeX version of August 2011, based on original Version 3.10 November 04, 2007" }
+    let face = if bb { SymbolFace.Bbding } else { SymbolFace.Marvo }
+    symbol_info(lines, face, name, .{ family: name.clone(), weight, version })
+}
+
+priv struct SymbolInfo {
+    family: str,
+    weight: str,
+    version: str,
+    fields: u64 = 0,
+    uid: u64 = 0,
+}
+
+// The clear-text grammar has already checked field placement and closure.
+priv fn symbol_info(lines: [str], face: SymbolFace, name: str, expected: SymbolInfo) -> SymbolFace {
+    let fields = expected.fields
+    let uid = expected.uid
     let info = false
     let family = false
     let full = false
     let weighted = false
     let dated = false
     let id = false
+    let checked = false
     for line in lines {
         if line.starts_with("/FontInfo ") {
-            if info { return .UnknownSymbols }
+            if info || (fields != 0 && line != "/FontInfo $fields dict dup begin") { return .UnknownSymbols }
             info = true
         } else if line.starts_with("/FamilyName ") {
-            if family || line != "/FamilyName ($name) readonly def" { return .UnknownSymbols }
+            if family || line != "/FamilyName (${expected.family}) readonly def" { return .UnknownSymbols }
             family = true
         } else if line.starts_with("/FullName ") {
             if full || line != "/FullName ($name) readonly def" { return .UnknownSymbols }
             full = true
         } else if line.starts_with("/Weight ") {
-            if weighted || line != "/Weight ($weight) readonly def" { return .UnknownSymbols }
+            if weighted || line != "/Weight (${expected.weight}) readonly def" { return .UnknownSymbols }
             weighted = true
         } else if line.starts_with("/version ") || line.starts_with("/Version ") {
-            if dated || line != "/version ($version) readonly def" { return .UnknownSymbols }
+            if dated || line != "/version (${expected.version}) readonly def" { return .UnknownSymbols }
             dated = true
         } else if line.starts_with("/XUID ") {
-            if !bb || line != "/XUID [1021 815 1457696305 14564588] def" { return .UnknownSymbols }
+            if face != .Bbding || line != "/XUID [1021 815 1457696305 14564588] def" { return .UnknownSymbols }
             id = true
+        } else if fields != 0 && line.starts_with("FontDirectory/") {
+            if uid == 0 || !line.starts_with("FontDirectory/$name ") { return .UnknownSymbols }
+        } else if fields != 0 && line.starts_with("/UniqueID ") {
+            if uid == 0 { return .UnknownSymbols }
+            if line.starts_with("/UniqueID get ") {
+                if !line.starts_with("/UniqueID get $uid ") { return .UnknownSymbols }
+                checked = true
+            } else {
+                if id || line != "/UniqueID $uid def" { return .UnknownSymbols }
+                id = true
+            }
         }
     }
-    if !info || !family || !full || !weighted || !dated || (bb && !id) { return .UnknownSymbols }
-    if bb { .Bbding } else { .Marvo }
+    if !info || !family || !full || !weighted || !dated || (face == .Bbding && !id) { return .UnknownSymbols }
+    if uid != 0 && !id && !checked { return .UnknownSymbols }
+    face
 }
 
 // TeX4ht and LaTeXML agree on these bbding slots. For MarVoSym, require
 // the TeX font metrics' exact code and glyph name. See docs/page-text.md.
 priv fn tex_symbol(face: SymbolFace, code: u64, glyph: str) -> Option<u32> {
+    if face == .Manfnt { return manfnt_symbol(code, glyph) }
+    if face == .Lasy { return lasy_symbol(code, glyph) }
+    if face == .Wasy { return wasy_symbol(code, glyph) }
     if face == .Bbding && glyph == "enc-$code" {
         return match code {
             1 => .Some(0x2702), 12 => .Some(0x2709), 29 => .Some(0x2711),

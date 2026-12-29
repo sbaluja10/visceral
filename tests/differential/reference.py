@@ -48,6 +48,12 @@ REQUIRED_CASES = {
     "embedded-program-gap": ("9.10.2", b"BT /F 9 Tf <41424243> Tj ET"),
     "standard-symbolic-type1": ("9.6.6.1", b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"),
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
+    "pfa-manfnt": ("9.6.6.2", b"BT /F 9 Tf <7F7E80> Tj ET"),
+    "pfa-wasy-signs": ("9.6.6.2", b"BT /F 9 Tf <191A80> Tj ET"),
+    "pfa-wasy10": ("9.6.6.2", b"BT /F 9 Tf <123680> Tj ET"),
+    "pfa-lasy10": ("9.6.6.2", b"BT /F 9 Tf <323A80> Tj ET"),
+    "picture-lcircle": ("9.6.6.2", b"BT /F 9 Tf <000102036070> Tj ET"),
+    "picture-line": ("9.6.6.2", b"BT /F 9 Tf <1B362D3F0040> Tj ET"),
     "pfa-bbding": ("9.6.6.2", b"BT /F 9 Tf <0C1D21> Tj ET"),
     "pfa-marvo": ("9.6.6.2", b"BT /F 9 Tf (Tbj) Tj ET"),
     "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
@@ -134,9 +140,12 @@ REQUIRED_CASES = {
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-tex-relations": ("9.10.2", b"BT /F 9 Tf <611B7F0A17BE37> Tj ET"),
+    "type1-ts1-signs": ("9.10.2", b"BT /F 9 Tf <939495> Tj ET"),
+    "type1-math-slots": ("9.10.2", b"BT /F 9 Tf <783F797E7FC47C> Tj ET"),
     "type1-tex-slots": ("9.10.2", b"BT /F 9 Tf <0C1120313F74> Tj ET"),
     "type1-tex-symbols": ("9.10.2", b"BT /F 9 Tf (KLMN) Tj ET"),
     "type1-components": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
+    "type3-ec-typewriter": ("9.6.5", b"BT /F 9 Tf <49> Tj ET"),
     "type3-ts1-bullet": ("9.6.5", b"BT /F 9 Tf <88> Tj ET"),
     "type3-pstricks-bullet": ("9.6.6.3", b"BT /F 9 Tf (b) Tj ET"),
     "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
@@ -147,9 +156,12 @@ REQUIRED_CASES = {
     "type1c-bookmaster": ("9.10.2", b"BT /F 9 Tf <02> Tj ET"),
     "type1c-winansi": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
     "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
+    "type1c-subset": ("9.6.6.2", b"BT /F 9 Tf <41424344> Tj ET"),
+    "type1c-dots": ("9.10.2", b"BT /F 9 Tf <62> Tj ET"),
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
+    "truetype-macroman-differences": ("9.6.6.4", b"BT /F 12 Tf <4180DBCA> Tj ET"),
     "truetype-macroman": ("9.6.6.4", b"BT /F 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
@@ -260,6 +272,10 @@ REQUIRED_PDFS = {
         b"<< /Length 44 >>",
         HELLO,
         "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
+    ),
+    "hello-hybrid.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "070867f3568f2d3b7bdee67bb87d7e31c034343a9666022202ba9698474137a4",
     ),
     "hello-linearized-stream.pdf": (
         b"<< /Length 44 >>", HELLO,
@@ -472,6 +488,42 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(list(map(toUnicode, glyphs)), ["ff", "fi", "ffi", "ﬁ", "f", "ffl"])
         self.assertEqual(toUnicode("longs_t"), "ſt")
 
+    def test_picture_slots(self):
+        import ast
+        import unicodedata
+        from fontTools.cffLib import CFFFontSet
+
+        # Transcribed from circle.mf and line.mf. Use the Unicode names
+        # independently of the parser's scalar table.
+        cases = {
+            "picture-lcircle": ([0, 1, 2, 3, 96, 112],
+                                [f"{side} QUADRANT CIRCULAR ARC" for side in
+                                 ("UPPER RIGHT", "LOWER RIGHT", "LOWER LEFT", "UPPER LEFT")]
+                                + ["WHITE CIRCLE", "BLACK CIRCLE"], "◝◞◟◜○●"),
+            "picture-line": ([27, 54, 45, 63, 0, 64],
+                             [f"{side} TRIANGLE ARROWHEAD" for side in
+                              ("LEFTWARDS", "UPWARDS", "RIGHTWARDS", "DOWNWARDS")],
+                             "\U0001f890\U0001f891\U0001f892\U0001f893"),
+        }
+        for case, (codes, names, text) in cases.items():
+            raw = instructions(REQUIRED_CASES[case][1])[2][1][0]["bytes"]
+            self.assertEqual(list(bytes.fromhex(raw)), codes)
+            self.assertEqual("".join(map(unicodedata.lookup, names)), text)
+
+        # Decode the synthetic program independently, including the four
+        # referenced metadata SIDs, the explicit encoding and the charset.
+        fixture = (PDFS / "picture.blood").read_text()
+        chunks = re.findall(r"data\.push_bytes\((b\"[^\"]+\")\)", fixture)
+        cff = CFFFontSet()
+        cff.decompile(BytesIO(b"".join(map(ast.literal_eval, chunks))), None)
+        self.assertEqual(cff.fontNames, ["ABCDEF+LINE10"])
+        face = cff[0]
+        self.assertEqual((face.version, face.FullName, face.FamilyName, face.Weight),
+                         ("003.002", "LINE10", "LaTeX", "Medium"))
+        self.assertEqual(face.charset, [".notdef", "a27", "a45"])
+        self.assertEqual([(i, g) for i, g in enumerate(face.Encoding) if g != ".notdef"],
+                         [(27, "a27"), (45, "a45")])
+
     def test_pfa_tex_symbols(self):
         # Independent transcriptions from TeX4ht bbding.htf and LaTeXML
         # ding.fontmap, plus marvosym.afm and LaTeXML marvosym.sty.
@@ -494,6 +546,31 @@ class ReferenceTests(unittest.TestCase):
         named = re.findall(r'(\d+) if glyph == "(\w+)" => \.Some\(0x([0-9a-f]+)\)', source)
         self.assertEqual([(int(c), chr(int(u, 16))) for c, u in numeric], list(bbding.items()))
         self.assertEqual([(int(c), (g, chr(int(u, 16)))) for c, g, u in named], list(marvo.items()))
+
+    def test_private_tex_program_slots(self):
+        from fontTools.agl import toUnicode
+
+        for name, codes in [("manfnt", "7f7e80"), ("wasy10", "123680"), ("wasy-signs", "191a80"), ("lasy10", "323a80")]:
+            ops = instructions(REQUIRED_CASES["pfa-" + name][1])
+            self.assertEqual(ops[2][1][0]["bytes"], codes)
+        self.assertEqual([toUnicode(n) for n in ("female", "male")], ["♀", "♂"])
+        # No default AGL interpretation for these private names. Compare
+        # with the independent source assignments in docs/page-text.md.
+        self.assertEqual([toUnicode(n) for n in ("char7f", "a50", "kreuz", "lightning")], [""] * 4)
+        source = (ROOT / "src/tex_faces.blood").read_text()
+        man, rest = source.split("priv fn wasy_symbol")
+        wasy, lasy = rest.split("priv fn lasy_symbol")
+        named = re.compile(r'(\d+) if glyph == "(\w+)" => \.Some\(0x([0-9a-f]+)\)')
+        logo = dict(enumerate("METAFON", 47))
+        logo.update((ord(letter), letter) for letter in "METAFON")
+        logo[127] = "☡"
+        self.assertEqual([(int(c), g, chr(int(u, 16))) for c, g, u in named.findall(man)],
+                         [(c, f"char{c:02x}", v) for c, v in sorted(logo.items())])
+        self.assertEqual([(int(c), g, chr(int(u, 16))) for c, g, u in named.findall(wasy)],
+                         [(18, "lightning", "↯"), (25, "female", "♀"), (26, "male", "♂"), (54, "kreuz", "✠")])
+        rows = re.findall(r'(\d+) => \.Some\(0x([0-9a-f]+)\)', lasy)
+        self.assertEqual([(int(c), chr(int(u, 16))) for c, u in rows],
+                         list(zip([1, 2, 3, 4, 48, 50, 51, 60, 61], "⊲⊴⊳⊵℧□◇⊏⊐")))
 
     def test_dingbat_program_slots(self):
         from fontTools.agl import toUnicode
@@ -618,6 +695,42 @@ class ReferenceTests(unittest.TestCase):
         self.assertNotIn("/SM590000", adobe_glyphs)
         self.assertEqual(adobe_glyphs["/triagrt"], "►")
 
+    def test_type1c_subset(self):
+        from fontTools.cffLib import CFFFontSet
+        from pypdf._codecs import adobe_glyphs
+
+        data = bytes.fromhex(
+            "01000401 000101010e 4142434445462b53616d706c65 000101010e f81c0c16 cc0fc810d3118bdf12 "
+            "00020101080e 657073696c6f6e 53616d706c65 0000 01014102 00003b01870024 "
+            "0004010102030405 0e0e0e0e"
+        )
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(data), None)
+        self.assertEqual(fonts.fontNames, ["ABCDEF+Sample"])
+        self.assertEqual(fonts[0].BaseFontName, "Sample")
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1c-subset"][1])[2][1][0]["bytes"])
+        names = [fonts[0].Encoding[code] for code in codes]
+        self.assertEqual(names, ["Z", "epsilon", "C", ".notdef"])
+        self.assertEqual("".join(adobe_glyphs["/" + name] for name in names[:3]), "ZεC")
+
+    def test_type1c_dots(self):
+        from fontTools.cffLib import CFFFontSet
+        from pypdf._codecs import adobe_glyphs
+
+        data = bytes.fromhex(
+            "01000401 0001010110 5053547269636b73446f74466f6e74 0001010110 f81c02 f81d03 e50fe210e8118bf012 "
+            "00030101071423 42756c6c6574 5053547269636b7320446f7473 5053547269636b73446f74466f6e74 "
+            "0000 000162 000187 0002010102030e0e"
+        )
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(data), None)
+        self.assertEqual(fonts.fontNames, ["PSTricksDotFont"])
+        self.assertEqual((fonts[0].FullName, fonts[0].FamilyName), ("PSTricks Dots", "PSTricksDotFont"))
+        code, = bytes.fromhex(instructions(REQUIRED_CASES["type1c-dots"][1])[2][1][0]["bytes"])
+        self.assertEqual((code, fonts[0].Encoding[code]), (98, "Bullet"))
+        self.assertNotIn("/Bullet", adobe_glyphs)
+        self.assertEqual(adobe_glyphs["/bullet"], "•")
+
     def test_type1c_range(self):
         from fontTools.cffLib import CFFFontSet
         from pypdf._codecs import adobe_glyphs
@@ -692,6 +805,31 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(slots, [97, 127, 10, 23, 190, 55])
         self.assertEqual("".join(mapping[chr(c)] for c in slots), "⊢⁀⇋\u200b\uf8e7↦")
 
+    def test_type1_math_slots(self):
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-math-slots"][1])[2][1][0]["bytes"])
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 120 /arrowtp put\ndup 63 /arrowvertex put\ndup 121 /arrowbt put\n"
+                 b"dup 126 /arrowdbltp put\ndup 127 /arrowdblbt put\ndup 196 /arrowdblbt put\n"
+                 b"dup 124 /dotlessj put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual(codes, bytes([120, 63, 121, 126, 127, 196, 124]))
+        self.assertEqual(slots, list(codes))
+        # The generic table uses private values for the stem and dotless j.
+        self.assertEqual("".join(mapping[chr(c)] for c in slots), "↑\uf8e6↓⇑⇓⇓\uf6be")
+
+    def test_type1_ts1_signs(self):
+        from fontTools.agl import toUnicode
+        from unicodedata import name
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-ts1-signs"][1])[2][1][0]["bytes"])
+        self.assertEqual(list(codes), [147, 148, 149])
+        self.assertEqual([toUnicode(g) for g in ("recipe", "gnaborretni")], ["", ""])
+        # CM Super TS1 names and LaTeX ts1enc.def joined to tuenc.def.
+        signs = {147: chr(0x211E), 149: chr(0x2E18)}
+        self.assertEqual([name(s) for s in signs.values()], ["PRESCRIPTION TAKE", "INVERTED INTERROBANG"])
+        self.assertEqual("".join({**signs, 148: "X"}[c] for c in codes), "℞X⸘")
+
     def test_type1_tex_slots(self):
         # The TeX tables supply the standard scalars for the private
         # assignments. pypdf omits suppress and treats the bottom as a root.
@@ -762,6 +900,17 @@ class ReferenceTests(unittest.TestCase):
         mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual(slots, list(codes[:4]))
         self.assertEqual("".join(mapping[chr(c)] for c in slots), "␣′©⁄")
+
+    def test_truetype_macroman_differences(self):
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["truetype-macroman-differences"][1])[2][1][0]["bytes"])
+        pdf = pypdf.PdfWriter()
+        descriptor = pdf._add_object(read_object(BytesIO(b"<</Type/FontDescriptor/FontName/Sample/Flags 32>>"), pdf))
+        src = (b"<</Type/Font/Subtype/TrueType/BaseFont/Sample/FontDescriptor "
+               + f"{descriptor.idnum} 0 R/Encoding<</BaseEncoding/MacRomanEncoding/Differences[65/B 219/Euro]>>>>".encode())
+        font = read_object(BytesIO(src), pdf)
+        self.assertEqual(font["/FontDescriptor"]["/Flags"], 32)
+        encoding = _cmap._parse_encoding(font)
+        self.assertEqual("".join(encoding[c] for c in codes), "BÄ€\u00a0")
 
     def test_truetype_macroman(self):
         codes = bytes.fromhex(instructions(REQUIRED_CASES["truetype-macroman"][1])[2][1][0]["bytes"])
@@ -885,6 +1034,20 @@ class ReferenceTests(unittest.TestCase):
         codes = bytes.fromhex(instructions(REQUIRED_CASES["type3-differences"][1])[2][1][0]["bytes"])
         encoding = _cmap._parse_encoding(font)
         self.assertEqual("".join(encoding[code] for code in codes), "BA")
+
+    def test_type3_ec_typewriter(self):
+        from pypdf._codecs import adobe_glyphs
+
+        data = REQUIRED_CASES["type3-ec-typewriter"][1]
+        self.assertEqual((len(data), data[11:15]), (21, b"<49>"))
+        code, = bytes.fromhex(instructions(data)[2][1][0]["bytes"])
+        source = (b"<</Type/Font/Subtype/Type3/FirstChar 73/LastChar 108"
+                  b"/Encoding<</Differences[73/a73 74/.notdef 108/a108]>>>>")
+        font = read_object(BytesIO(source), SimpleNamespace(strict=True))
+        self.assertEqual(font["/Encoding"]["/Differences"], [code, "/a73", 74, "/.notdef", 108, "/a108"])
+        self.assertEqual(_cmap._parse_encoding(font)[code], "I")
+        # The Cork vector independently names these slots I and l.
+        self.assertEqual((adobe_glyphs["/I"], adobe_glyphs["/l"]), ("I", "l"))
 
     def test_type3_ts1_bullet(self):
         from pypdf._codecs import adobe_glyphs
@@ -1301,10 +1464,34 @@ class ReferenceTests(unittest.TestCase):
             ("mapped", "mapped.pdf"), ("hello", "hello.pdf"), ("hello", "hello-flate.pdf"),
             ("hello", "hello-xref.pdf"), ("hello", "hello-objects.pdf"), ("hello", "hello-packed.pdf"), ("hello", "hello-compact.pdf"),
             ("hello", "hello-reuse.pdf"), ("hello", "hello-linearized.pdf"),
-            ("hello", "hello-linearized-stream.pdf"),
+            ("hello", "hello-linearized-stream.pdf"), ("hello", "hello-hybrid.pdf"),
             ("named-xobject", "xobjects.pdf"),
         ])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_hybrid_index(self):
+        pdf = (PDFS / "hello-hybrid.pdf").read_bytes()
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 883)
+        self.assertEqual(reader.trailer["/Prev"], 643)
+        self.assertEqual(reader.trailer["/XRefStm"], 518)
+        self.assertEqual(reader.xref[0], {1: 15, 2: 64, 3: 121, 4: 250, 5: 347, 6: 441, 8: 518})
+        self.assertEqual(reader.xref_objStm, {7: (6, 0)})
+        self.assertEqual(reader.get_object(7), 42)
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+
+    def test_hybrid_null_info(self):
+        original = (PDFS / "hello-hybrid.pdf").read_bytes()
+        data = original.replace(b"/Length 40>>", b"/Length 40/Info null>>")
+        data = data.replace(b"643", b"653").replace(b"883", b"893")
+        self.assertEqual(len(data), 974)
+        self.assertEqual(data[953:], b"\nstartxref\n893\n%%EOF\n")
+        reader = PdfReader(BytesIO(data), strict=True)
+        self.assertEqual(reader._startxref, 893)
+        self.assertEqual(reader.trailer["/Prev"], 653)
+        self.assertEqual(reader.trailer["/XRefStm"], 518)
+        self.assertEqual(reader.get_object(7), 42)
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
 
     def test_linearized_streams(self):
         pdf = (PDFS / "hello-linearized-stream.pdf").read_bytes()
@@ -1603,6 +1790,20 @@ class ReferenceTests(unittest.TestCase):
         stream = PdfReader(BytesIO(pdf), strict=True).pages[0]["/Contents"]
         self.assertEqual(stream._data, pdf[400:453])
         self.assertEqual(stream.get_data(), HELLO)
+
+    def test_flate_lf_before_eol(self):
+        # Trade two dictionary spaces for CRLF, keeping all xref offsets.
+        pdf = (PDFS / "hello-flate.pdf").read_bytes().replace(
+            b"/Length 52 /Filter /FlateDecode >>", b"/Length 53/Filter /FlateDecode>>"
+        ).replace(b"\nendstream", b"\n\r\nendstream")
+        self.assertEqual(pdf[450:462], b"\n\r\nendstream")
+        stream = PdfReader(BytesIO(pdf), strict=True).pages[0]["/Contents"]
+        self.assertEqual(stream._data, pdf[398:451])
+        self.assertEqual(stream.get_data(), HELLO)
+        member = zlib.decompressobj()
+        self.assertEqual(member.decompress(stream._data), HELLO)
+        self.assertTrue(member.eof)
+        self.assertEqual(member.unused_data, b"\n")
 
     def test_rejects_plain_pdf_as_flate(self):
         with self.assertRaisesRegex(AssertionError, "/Length and /Filter"):

@@ -14,7 +14,7 @@ class DocumentWorkloads(unittest.TestCase):
         cases = workloads()
         self.assertEqual([c.name for c in cases], [
             "hello", "hello-flate", "hello-xref", "hello-packed", "hello-reuse", "hello-linearized",
-            "hello-linearized-stream", "hello-linearized-row", "hello-packed-space", "hello-blank-line",
+            "hello-linearized-stream", "hello-hybrid", "hello-linearized-row", "hello-packed-space", "hello-blank-line",
             "ledger", "ledger-flate", "ledger-png",
         ])
         for case in cases:

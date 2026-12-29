@@ -24,12 +24,12 @@ def scaled(value, multiplier):
     return int(n)
 
 
-def render(face):
+def render(face, codes=CODES):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         source = (r"\pdfoutput=1\pdfpkresolution=600\pdfcompresslevel=0\pdfobjcompresslevel=0"
                   r"\pdfmapfile{}\pdfgentounicode=0" + "\n" + r"\font\sample=" + face + "\n"
-                  + r"\shipout\hbox{\sample" + "".join(r"\hbox{\char" + str(c) + "}" for c in CODES)
+                  + r"\shipout\hbox{\sample" + "".join(r"\hbox{\char" + str(c) + "}" for c in codes)
                   + r"}\end")
         (root / "sample.tex").write_text(source)
         for args in (["mf", "-interaction=nonstopmode", "-halt-on-error",
@@ -44,7 +44,7 @@ def render(face):
         font = font.get_object()
         matrix = font["/FontMatrix"]
         assert matrix == [matrix[0], 0, 0, matrix[0], 0, 0]
-        for code in CODES:
+        for code in codes:
             data = font["/CharProcs"][f"/a{code}"].get_data()
             width = scaled(font["/Widths"][code - font["/FirstChar"]], 100)
             advance, zero, *bounds, op = data.splitlines()[0].decode("ascii").split()

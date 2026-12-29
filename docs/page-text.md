@@ -149,7 +149,9 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
    By default this includes codes with no mapping. Invalid declared maps fail the selection's
    text step. The optional [wide codespace repair](page-fonts.md#wide-simple-font-codespace)
-   requires one full two-byte declaration and one-byte sources or one of two supported zero-padding patterns.
+   accepts a full two-byte declaration with one-byte sources or either supported
+   zero-padding pattern. It also accepts 00–EF followed by F000–FFFF on Type 1,
+   MMType1 and TrueType fonts if every mapping stays within 00–EF.
    The separate [gap option](#tounicode-gaps) applies only to an in-range miss.
 2. Without a map or an encoding, the reader checks for an
    [embedded Type 1 program](#embedded-type-1-programs). Without a program or an applicable
@@ -184,7 +186,7 @@ entire sequence. The option cannot repair a map, widen a range or change
 
 For a non-Type 3 simple font, the reader validates a secondary encoding once
 per selected font using the same metadata and resolver limits. It accepts
-explicit nonsymbolic WinAnsi, Type 1 or TrueType MacRoman and Type 1 Differences.
+explicit nonsymbolic WinAnsi, Type 1 or TrueType MacRoman and Type 1 or TrueType Differences.
 An untouched slot needs an explicit supported base. An unknown override
 shadows that base. The [exact glyph assignments](#type-1-differences)
 include Adobe production names and independently documented TeX and CMEX
@@ -199,6 +201,11 @@ glyph names. No implicit StandardEncoding applies. A malformed encoding,
 an unsupported base or a Differences dictionary blocks this program path,
 including untouched slots. Invalid or unavailable evidence preserves
 the original miss.
+
+A separate [picture symbol](#latex-picture-symbols) check can confirm
+a declared Differences name. Only an in-range miss at an eligible override
+can trigger that program read. It retains the Differences source and
+cannot inherit an untouched program slot.
 
 After all mandatory font selections, the first uncovered in-range miss
 reopens the same font dictionary under the original object limits. The
@@ -414,6 +421,112 @@ never enable ordinary Latin glyph lookup. In particular, the old MarVoSym slot n
 The [examples and controls](../tests/specification/pfa_tests.blood) retain
 each code and its original string span, including unresolved assignments.
 
+### TeX manual and mathematical symbols
+
+The [additional faces](../src/tex_faces.blood) use the same clear Type 1
+array and flags 4. BaseFont, descriptor FontName and the program FontName
+must agree, including the six uppercase subset letters. A single FontInfo
+must give the exact face as FullName. The following identities were observed
+in embedded programs. Each row requires the AdobeFont 1.0 title with that
+face and release, plus the indicated dictionary size and fields.
+
+| Face | Title release | FontInfo size | version | FamilyName | Weight | UniqueID |
+| --- | --- | ---: | --- | --- | --- | --- |
+| manfnt | 1.0 | 14 | 1.0 | manfnt | Medium | absent |
+| wasy10 | 001.000 | 14 | 001.002 | wasy10 | Normal | absent |
+| wasy10 | 001.001 | 10 | 001.001 | wasy | Regular | absent |
+| LASY6 | 003.002 | 7 | 003.002 | LaTeX | Medium | 5011945 |
+| LASY10 | 003.002 | 7 | 003.002 | LaTeX | Medium | 5011949 |
+
+For LASY require a matching FontDirectory check or UniqueID definition.
+If both occur, both must agree. Reject duplicate definitions and any XUID
+for these faces. A recognized suffix with conflicting metadata yields
+unmapped assignments, even for ordinary names. The existing PDF encoding
+and ToUnicode selection rules still apply.
+
+- [Knuth's manfnt.mf](https://ctan.org/pkg/knuth-lib) lines 408–438 and
+  [manfnt.sty](https://ctan.org/pkg/manfnt) distinguish the dangerous bend
+  at 127 from the reflected sign at 126 and the inverse at 0.
+  [unicode-math](https://ctan.org/pkg/unicode-math) identifies the ordinary
+  sign as U+2621. The upright logo declarations at lines 592–594 and
+  641–652 assign METAFON both to the corresponding capital letters and
+  to 47–53 in order. Require the matching lowercase two-digit hexadecimal
+  name prefixed by `char`. Neither the variants nor the errata arrow qualifies.
+- In addition to the existing [WASY pairs](#additional-tex-pairs),
+  [wasysym.sty](https://ctan.org/pkg/wasysym) assigns lightning and kreuz
+  to 18 and 54. [TeX4ht](https://ctan.org/pkg/tex4ht) `unicode/misc/wasy.htf`
+  and [LaTeXML](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/wasysym.sty.ltxml)
+  agree on U+21AF and U+2720. The [WASY metrics](#additional-tex-pairs) and wasysym also assign
+  `female` at 25 and `male` at 26. The Adobe Glyph List gives U+2640
+  and U+2642. With those two assignments, `BT /F 9 Tf <191A80> Tj ET`
+  emits ♀♂ and one missing record. The string spans [11,19) and EOF is 25.
+- [AMSFonts](https://ctan.org/pkg/amsfonts) `lasy6.afm` and `lasy10.afm`
+  provide the decimal `aN` names. Join the [latexsym.sty](https://ctan.org/pkg/latex-base)
+  declarations to [LaTeXML's math bindings](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Engine/math_common.pool.ltxml)
+  and TeX4ht `unicode/latex/lasy.htf`. Bytes 1–4 give U+22B2, U+22B4,
+  U+22B3 and U+22B5. Bytes 48, 50, 51, 60 and 61 give U+2127, U+25A1,
+  U+25C7, U+228F and U+2290. [lasy.mf](https://ctan.org/pkg/latex-fonts)
+  lines 259–278 describe 58 as a connecting piece. TeX4ht's U+223F is a
+  substitute. Leave it, the disputed join and the arrow unmapped.
+
+These are independently checked slot identities. The [synthetic examples](../fixtures/synthetic/type1_program.blood)
+are original and redistributable. They contain no copied font data or outlines.
+
+### LaTeX picture symbols
+
+This [local rule](../src/picture.blood) uses the Type 1 assignments in
+§§9.6.4, 9.6.6.2 and 9.9 as evidence beyond §9.10.2. Require identical
+six-capital subset names in BaseFont, descriptor and program. The family
+is `LaTeX`, FullName is the exact face without the prefix, and Weight is
+Medium or Bold for the W variants. Require an explicit slot N named
+`aN` in canonical decimal. A PDF Differences override with that exact
+code and name can use the verified program slot. Other overrides retain
+priority. None of these names gains a generic meaning.
+
+For a clear program require Flags 4, AdobeFont-1.0 version 003.002 and
+one matching FontInfo. A FontDirectory check must name the same face.
+Both its ID and any declared UniqueID must match 5011940 (LINE10),
+5011941 (LINEW10), 5011942 (LCIRCLE10) or 5011943 (LCIRCLEW10).
+For Type1C require Flags 4 or 6, the tagged Name INDEX entry, all four
+matching Top DICT strings for 003.002, any stated UniqueID, custom
+encoding and charset. Missing compact metadata cannot be inferred from
+a string elsewhere in the program.
+
+The [LaTeX fonts](https://ctan.org/pkg/latex-fonts) drivers share
+`circle.mf` and `line.mf` across weights. The [AMSFonts](https://ctan.org/pkg/amsfonts)
+003.002 AFMs in `latxfont` (lcircle1, lcirclew, line10 and linew10)
+bind the codes to names. Compare the [Unicode character names](https://www.unicode.org/Public/17.0.0/ucd/UnicodeData.txt)
+for the following shapes.
+
+- `circle.mf` lines 47–369 draw the four quadrant arcs in order from
+  upper right clockwise, at ten sizes. Codes 0–39 repeat U+25DD,
+  U+25DE, U+25DF and U+25DC. Lines 370 onward draw outline circles
+  (96–110, U+25CB) and filled discs (112–126, U+25CF). The LaTeX
+  kernel selects these bases separately in `\@circle` and `\@dot`.
+- `line.mf` lines 25–71 and 511–555 draw triangle heads. The kernel
+  supplies the shafts separately in its horizontal and vertical vector
+  macros. Left, up, right and down use codes 27, 54, 45 and 63 and
+  U+1F890 through U+1F893 respectively. Other slopes, strokes and
+  extensible pieces stay unmapped.
+
+For older AdobeFont-1.1 clear programs, FontTools 4.69.1 recorded each
+embedded Type 1 outline in the public subset with a RecordingPen.
+Require the same `aN` name and identical ordered drawing operations and
+coordinates as the corresponding 003.002 PFB. This offline comparison
+justifies only these additional slots. Runtime checks still require
+the exact version in both header and FontInfo.
+
+| Version | Face | Verified decimal codes |
+| --- | --- | --- |
+| 1.001 | LINE10, LINEW10 | 27, 45, 54, 63 |
+| 1.001 | LCIRCLE10 | 0–19, 24–27, 36–39, 99–101, 105, 110, 112–117, 119, 125–126 |
+| 1.001 | LCIRCLEW10 | 4–23, 36–39, 101–102, 114 |
+| 1.00 | LCIRCLE10 | 36–39 |
+| 1.00 | LCIRCLEW10 | 8–11, 102 |
+
+The examples redistribute no source fonts, glyph outlines or Unicode
+tables. See the [concrete cases](specification.md#latex-picture-symbols).
+
 ## Type1C
 
 For a Type 1 font, the [CFF reader](../src/cff.blood) accepts an indirect
@@ -443,6 +556,14 @@ these redundant keys and uses the stream length and CFF table boundaries.
   checks CharStrings boundaries and never executes outlines or subroutines.
   Expert encodings and charsets, CID and synthetic fonts, duplicate slots,
   invalid ranges and unavailable program data yield no program map.
+
+When Top DICT includes BaseFontName (12 22, TN 5176 Table 9), the
+subset must give the identical tagged name in the PDF and CFF Name INDEX.
+The SID must select a custom string matching the complete original name
+after the six capitals and plus. The reader requires a nonempty custom
+Encoding. The name supplies no inferred codes. BaseFontBlend and
+SyntheticBase remain unsupported. The separate [untagged BookMaster
+case](#bookmaster-pointer) never contributes an implicit encoding.
 
 With Differences and no base, Table 114 makes the program the implicit base.
 With a symbolic font and an explicit WinAnsi base, this reader conservatively
@@ -557,6 +678,15 @@ string at [12,24) emits Ä, currency, nonbreaking space, one unmapped
 record and ﬁ. ToUnicode retains precedence. Only the existing gap
 option can consult this encoding after an in-range miss.
 
+For a dictionary with explicit MacRoman base and Differences, §9.6.6.4
+describes updating the table for nonsymbolic fonts even though Table 114
+discourages this spelling. Apply the same descriptor checks and require
+exact glyph names. Unsupported overrides shadow their base entries. No
+implicit base, TeX slot inference or StandardEncoding fill applies.
+In `BT /F 12 Tf <4180DBCA> Tj ET` the string at [12,22) gives B, Ä, €
+and nonbreaking space with `[65/B 219/Euro]`. EOF is 28. The two unchanged
+codes keep their MacRoman provenance.
+
 ## Type 3 Differences
 
 Under §9.6.5 Table 112 and §9.6.6.3 the Differences array defines the
@@ -649,10 +779,56 @@ and [file list](https://mirrors.ctan.org/fonts/ec/src/00files.txt).
 Report problems with these generated data to Visceral. Do not
 redistribute them under names from the original package.
 
+### EC Typewriter
+
+Set `visceral.page_text.Limits.allow_ec_typewriter` on either reader for
+pdfTeX EC Typewriter. This local policy defaults off and is independent of
+[TS1](#pdftex-ts1). The same [dictionary, stream and budget checks](../src/ts1.blood)
+apply, including the 2,048-byte per-program limit, strict filter processing
+and aggregate charges. ActualText and any declared ToUnicode retain
+priority (§§14.9.4 and 9.10.2). A ToUnicode miss stays unmapped.
+
+The [catalogue](../src/cork_data.blood) covers the regular EC Typewriter
+designs at 8, 9, 10, 10.95, 12, 14.4 and 17.28 pt, at 600 dpi. These are
+the consecutive design sizes for which all 94 printable programs fit in
+1 KiB each. The exact diagonal matrix and nonzero advance select a single
+monospaced design. The [reader](../src/cork.blood) unpacks one constant
+block of at most 65,536 decoded bytes and compares the complete program
+and metrics of every declared glyph, even those absent from the page text.
+The FontBBox must equal the union of those programs' bounds. Any mismatch
+rejects the entire subset.
+
+Require two distinct letters in A–Z or a–z. At these scales TC can share
+the exact program at slots 36, 42, 44, 46, 54 and 56. None of the letter
+programs coincided with a TC letter-slot program in the 555-design EC/TC
+comparison. ISO 32000-1 §§9.6.5 and 9.6.6.3 establish glyph selection.
+As with TS1, an identical drawing deliberately assigned other semantics
+is indistinguishable. The registered subset accepts only slots 33–126.
+The Cork vector `ec.enc`, `glyphtounicode.tex` and the public-domain
+`q-ec-uni.enc` Unicode vector agree on these assignments. Slots 39 and 96
+denote U+2019 and U+2018 respectively. Other accepted slots equal their
+ASCII values. A zero-width hole contributes no assignment.
+
+In the [synthetic case](../fixtures/synthetic/cork.blood) the stream
+`BT /F 9 Tf <49> Tj ET` ends at 21. The input byte 49 hex spans [11,15).
+The 10 pt design has matrix scale .01204, advances 43.59 and bounds
+[5 0 40 51]. Both the 293-byte /a73 and the unused 344-byte /a108 must
+match for U+0049. [pypdf 6.21.4](../tests/differential/reference.py)
+also gives I from the bare encoding. Visceral retains `Unmapped` without
+the option and the complete evidence.
+
+Run [`python tests/differential/cork.py`](../tests/differential/cork.py)
+with the TS1 generator dependencies to rebuild the 658 programs. The
+digest checks the decoded rows independently of compression. The data
+and test glyphs are pdfTeX output from EC fonts © 1990–2012 Norbert
+Schwarz and Jörg Knappen. The [distribution notice](https://mirrors.ctan.org/fonts/ec/src/copyrite.txt)
+and attribution above apply. No font package files or modified fonts
+are included. Report problems to Visceral.
+
 ### PSTricks bullet
 
 Set `visceral.page_text.Limits.allow_pstricks_bullet` to recognise one
-documented Type 3 alias. ISO 32000-1 §§9.6.5 and 9.6.6.3 identify the
+documented alias in Type 3 and Type1C fonts. ISO 32000-1 §§9.6.5 and 9.6.6.3 identify the
 glyph through Differences and CharProcs. §9.10.2 gives ToUnicode priority,
 including gaps. The alias is a local extraction policy outside Annex D.
 
@@ -685,6 +861,14 @@ With the option, the exact assignment `98 /Bullet` needs the .001 diagonal
 font matrix, a matching width entry and a matching `d1` declaration in
 the named glyph stream. The result is one U+2022 at [0,1). Missing or
 conflicting evidence leaves the slot unmapped. No other name is inferred.
+
+For a Type 1 font with a Type1C program (§§9.6.4, 9.6.6.2 and 9.9),
+require a matching subset-tagged PDF BaseFont and descriptor FontName,
+Flags 4, the untagged CFF name and FamilyName `PSTricksDotFont`, and
+FullName `PSTricks Dots`. Both the custom CFF encoding and the PDF
+Differences without a base must assign exactly 98 to `Bullet`. The
+alias never applies to a program alone, a confirmed WinAnsi base or a
+ToUnicode gap. The Type 3 glyph procedure checks apply only to Type 3.
 
 ## Adobe glyph sequences
 
@@ -823,6 +1007,37 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   labels each source and shows the omitted count. Name resolution happens
   once per font identity. The usual scalar, run, binding and font limits apply.
 
+### TeX math slots
+
+Six more [Type 1 pairs](specification.md#tex-math-slots) use the same
+exact name and decimal code rule for Differences and clear-text program
+assignments, including eligible ToUnicode gaps. No Type1C charset or
+generic glyph assignment changes.
+
+- [CMEX10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmex10.afm)
+  give `arrowtp` at 120, `arrowbt` at 121, `arrowdbltp` at 126 and
+  `arrowdblbt` at 127 and 196. [LaTeX](https://mirrors.ctan.org/systems/texlive/tlnet/archive/latex.tar.xz)
+  declares the first four slots as the large forms of `\uparrow`,
+  `\downarrow`, `\Uparrow` and `\Downarrow` in `fontmath.ltx`.
+  Its `glyphtounicode-cmex.tex` and pypdf 6.21.4 agree on U+2191,
+  U+2193, U+21D1 and U+21D3. [Computer Modern](https://mirrors.ctan.org/systems/texlive/tlnet/archive/cm.tar.xz)
+  draws both the head and the stem or two bars in each glyph
+  (`bigdel.mf`, octal 170, 171, 176 and 177). The bare arrowheads
+  U+2303 and U+2304 in `omx.cmap` omit the stem. Keep adjacent extensions
+  separate, even when the printed result forms a two-ended arrow.
+- [CMMI10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmmi10.afm)
+  assign `dotlessj` to 124. LaTeX declares `\jmath` there and
+  [TeX-MI-H 1.002](https://mirrors.ctan.org/systems/texlive/tlnet/archive/mmap.tar.xz)
+  gives UTF-16BE D835 DEA5 in `oml.cmap`. The [Unicode names list](https://www.unicode.org/Public/18.0.0/ucd/NamesList.txt)
+  identifies U+1D6A5 MATHEMATICAL ITALIC SMALL DOTLESS J as `\jmath`.
+  The text slots 17 and 180 keep U+0237.
+
+Leave `radicaltp` (118) unmapped. The source draws the vertical stem
+and its horizontal link. LaTeX gives U+231C TOP LEFT CORNER and
+`omx.cmap` gives U+23AF HORIZONTAL LINE EXTENSION. Neither identifies
+that radical component. The [other incomplete pieces](#additional-tex-pairs)
+also stay unmapped.
+
 ### Additional TeX pairs
 
 The [slot table](../src/latin_glyphs.blood) adds 52 exact Type 1 pairs
@@ -897,6 +1112,15 @@ is neither a combining stroke overlay nor a complete double bar.
 In particular we do not use the whole arrows, brackets or U+20E6 from
 `glyphtounicode-cmex.tex` for these parts. Explicit ToUnicode entries
 retain their usual priority.
+
+### TS1 Type 1 names
+
+[CM Super](https://ctan.org/pkg/cm-super) in `cm-super-ts1.enc` assigns
+`recipe` and `gnaborretni` at 147 and 149. [LaTeX](https://ctan.org/pkg/latex-base)
+in `ts1enc.def` binds these positions to `textrecipe` and `textinterrobangdown`.
+Its `tuenc.def` gives U+211E and U+2E18. The same exact [Type 1 slot policy](#additional-tex-pairs)
+applies in a validated program or explicit Differences. A declared
+ToUnicode hit still wins in the [example](specification.md#tex-math-slots).
 
 ## Tagged page text
 

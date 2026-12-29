@@ -54,7 +54,9 @@ content and replaces the classic table with a Flate cross-reference stream.
 `hello-linearized-row` sets `/T` to the first digit of the main free row.
 `hello-linearized-stream` uses two cross-reference streams with packed
 objects and an all-zero free head. The Visceral benchmark enables
-linearization, the first-row spelling and compact heads at all three stages.
+linearization, the first-row spelling, hybrid indexes and compact heads at all three stages.
+`hello-hybrid` uses a complete supplemental stream over a classic table
+with retired placeholders for an object stream and its member.
 `hello-blank-line` inserts an LF at byte 570 before the uncompressed file’s trailer.
 
 Each generated ledger uses a classic table and has 24 pages

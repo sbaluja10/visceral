@@ -105,6 +105,7 @@ standard reader before tagged extraction exists, then opts into compact
 cross-reference offsets and tagged extraction on every page. Tagged candidates
 also opt in to [linearized tables and the exact first-row spelling](../../docs/document.md#linearized-classic-tables),
 [linearized streams](../../docs/document.md#linearized-streams),
+[hybrid indexes](../../docs/document.md#hybrid-indexes),
 [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
@@ -119,11 +120,14 @@ also opt in to [linearized tables and the exact first-row spelling](../../docs/d
 [Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
 [path recovery](../../docs/specification.md#path-recovery),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
+[exact EC Typewriter subsets](../../docs/page-text.md#ec-typewriter),
 [exact pdfTeX TS1 subsets](../../docs/page-text.md#pdftex-ts1),
-[the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
+[the PSTricks bullet alias](../../docs/page-text.md#pstricks-bullet),
 [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)
-(LF, CRLF or CR) in page, Form and ToUnicode streams. These are explicit coverage settings.
+(LF, CRLF or CR) in page, Form and ToUnicode streams. The tagged profile
+separately enables and reports **Flate LF before LF/CRLF** when the reader
+supports both settings.
 Reader defaults stay strict. Older bases use only the options they support.
 The report names both profiles. The candidate must support every listed option. The isolated worker has
 a five-second deadline per file and the existing corpus worker's 512 MiB

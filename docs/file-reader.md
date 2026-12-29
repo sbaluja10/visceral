@@ -27,7 +27,8 @@ and `pages()` refer to the same revision. Pages follow `Kids` order and retain a
 [page descriptors](page-tree.md#descriptors-and-failures), including attribute owners,
 exact coordinates, rotation, indirect identities and `Contents`. A bad page tree or
 stream frame anywhere in the walk fails opening. The loader rejects encrypted files,
-hybrid files and mixed histories. It resolves [type 2 rows](indexed-objects.md#compressed-members)
+mixed histories and, by default, hybrid files. Set `document.allow_hybrid` for
+[empty updates with a complete overlay](document.md#hybrid-indexes). It resolves [type 2 rows](indexed-objects.md#compressed-members)
 on demand, including catalog, page tree, resource and page dictionaries. There is no repair or external file access.
 
 `contents(index, limits)` uses a zero-based page index. It reloads each selected
@@ -69,9 +70,30 @@ let tagged = visceral.page_text.extract_tagged(reader, 0, .{
 This compatibility option applies to page contents, invoked Forms and ToUnicode maps with
 `/Filter /FlateDecode` or `/Filter [/FlateDecode]`, including PNG predictors.
 The inflater verifies Adler-32 before reporting the consumed length. A counted
-separator must touch `endstream`. Any outside separator, including the LF of a
-split CRLF, rules out a counted one. Repeated separators, padding, junk and
-concatenated members fail. An exact member can still have an uncounted separator.
+separator normally must touch `endstream`. An exact member can still have an
+uncounted separator. Padding, junk, split CRLF and concatenated members fail.
+
+A separate producer workaround allows exactly one unused LF inside `/Length`
+followed immediately by LF or CRLF outside it and then `endstream`. This is
+a local exception to §§7.3.8.1–2 and 7.4.4.1, disabled by default. It requires
+both settings below. With either other mode the flag has no effect.
+
+```blood
+let page = reader.contents(0, .{
+    flate_eol: .CountedEol, allow_flate_lf_before_eol: true,
+})?
+```
+
+The reader checks the existing frame and the exact suffix after the verified
+Adler-32. It never scans for the marker or shortens the member. For example,
+the synthetic greeting with two dictionary spaces removed has the member at
+`[398,450)`, LF at 450 and CRLF at `[451,453)`. The reader charges all 53
+encoded bytes, reports `next = 462` and returns the original 44 bytes.
+Without the flag, even `.CountedEol` returns `Flate(Malformed)`. The
+[reference check](../tests/differential/reference.py) confirms the same
+encoded extent and decoded bytes with pypdf and the one unused LF with zlib.
+The exception excludes font programs, metadata and structural streams.
+
 For [Type 1 FontFile](page-text.md#embedded-type-1-programs), either non-strict
 mode allows LF or CRLF only. Raw stream and filter APIs, chains of multiple
 filters, cross-reference streams, object streams and Type1C keep strict framing.

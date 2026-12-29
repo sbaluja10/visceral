@@ -337,8 +337,14 @@
               <option value="strict">Strict</option>
               <option value="lines">Allow LF or CRLF</option>
               <option value="all">Allow LF, CRLF or CR</option>
+              <option value="lf-before-eol">Allow LF, CRLF or CR plus LF before LF/CRLF</option>
             </select>
-            <small>One Flate filter immediately before endstream in pages, forms and ToUnicode maps. Type 1 FontFile accepts LF or CRLF only.</small>
+            <small>Pages, Forms and ToUnicode maps with one Flate filter. Only the last option allows one counted LF before an extra LF or CRLF outside /Length. Type 1 FontFile accepts adjacent LF or CRLF only.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowHybrid" autocomplete="off" disabled>
+            Allow hybrid indexes
+            <small>Check a complete cross-reference stream against the original table in an empty update.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowLinearized" autocomplete="off" disabled>
@@ -387,13 +393,18 @@
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowPstricksBullet" autocomplete="off" disabled>
-            Recognise the PSTricks Type 3 bullet
-            <small>Read the Bullet glyph as • when its encoding and metrics match PSTricks. Applies to this file.</small>
+            Recognise the PSTricks bullet
+            <small>Read the Bullet glyph as • when the PDF encoding agrees with Type 3 metrics or the Type1C program. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowTs1" autocomplete="off" disabled>
             Recognise pdfTeX TS1 symbols
             <small>Read six Type 3 symbols only when every glyph matches a registered bitmap font. Applies to this file.</small>
+          </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowEcTypewriter" autocomplete="off" disabled>
+            Recognise EC Typewriter
+            <small>Require two distinct letters and an exact pdfTeX match for every glyph. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowAdobeCid" autocomplete="off" disabled>

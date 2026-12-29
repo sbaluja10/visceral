@@ -103,3 +103,42 @@ test "Type1C face validation and supplement slots stay independent" (seed: u64, 
         assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
     }
 }
+
+test "Type1C subset generated assignments require matching names" (seed: u64, mut t: std.Tape) {
+    let data = visceral.cff_cases.subset()
+    let code = t.pick(256)
+    data[63] = code.to_u8()
+    let same = t.pick(2) == 0
+    if !same { data[53 + t.pick(6)] = 'X' }
+    let n = if t.pick(3) == 0 { t.pick(data.len()) } else { data.len() }
+    let source = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let file = visceral.cff_cases.file(data[0..n], "", source, "ABCDEF+Sample")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8()]
+    if same && n == data.len() && code <= 253 {
+        assert out.text.scalars == [90u32] && out.fonts[0].mapping == .Type1Program
+    } else {
+        assert out.fonts[0].mapping == .Missing && out.text.records[0].outcome == .MissingMap
+    }
+}
+
+test "Type1C generated PSTricks evidence includes the declared code" (seed: u64, mut t: std.Tape) {
+    let data = visceral.cff_cases.dots()
+    let code = if t.pick(2) == 0 { 98u64 } else { t.pick(256) }
+    data[89] = code.to_u8()
+    let same = t.pick(2) == 0
+    if !same { data[51 + t.pick(34)] = 'X' }
+    let n = if t.pick(3) == 0 { t.pick(data.len()) } else { data.len() }
+    let source = b"BT /F 9 Tf <62> Tj ET"
+    let file = visceral.cff_cases.file(data[0..n], "/Encoding<</Differences[98/Bullet]>>", source, "ABCDEF+PSTricksDotFont")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_pstricks_bullet: true })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    if same && n == data.len() && code == 98 {
+        assert out.text.scalars == [0x2022u32]
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}
