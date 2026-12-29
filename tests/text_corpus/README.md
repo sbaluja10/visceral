@@ -7,15 +7,14 @@ for document and page digests, failure stages and reasons, controls and revision
 There are no PDFs or extracted strings in the artifact.
 
 - Pull requests compare the PR base to GitHub's test merge.
-- Pushes to `main` compare the previous tip to the new tip. Each merged
-  improvement therefore becomes part of the next comparison.
+- A fresh run on `main` compares the previous tip to the new tip. An identical
+  merge can reuse [verified PR results](../ci/README.md#verify-the-merge).
 - A manual run compares the selected revision with its first parent.
 
 The existing [page-tree checks](../corpus/README.md) and native performance
 comparisons run independently. This job measures text coverage and agreement.
 It has no speed threshold. This workflow uses GitHub-hosted Ubuntu 24.04.
-The [merge queue](../ci/README.md) compares the current main tip to the exact proposed merge.
-A separate job runs the full public corpus after each merge.
+A separate job runs the full public corpus when [coverage inputs change](../ci/README.md#follow-coverage-after-each-merge).
 
 ## Inputs and coverage
 

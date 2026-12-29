@@ -74,6 +74,11 @@ endif
 
 ci: test fuzz reference corpus-smoke verify bench-smoke
 
+.PHONY: preflight
+preflight: export BASE = origin/main
+preflight:
+	$(PYTHON) -m tests.ci.preflight
+
 playground:
 	$(PYTHON) playground/build.py
 

@@ -18,6 +18,14 @@ Write a Blood test that calls the real parser with the example from step 1. For 
 
 Run the test before implementing the behaviour. It must fail on the intended mismatch. A build error, missing dependency, skipped test or empty selection gives no evidence. Save the failing run.
 
+Use one focused selector for the failing, passing and deliberate-fault runs. For example, the [literal string case](#worked-example-for-the-literal-string-reader) uses
+
+```sh
+BLOOD_NO_VERDICT_CACHE=1 blood --frozen test --engine native -k 'literal example · unescaped CRLF emits one LF'
+```
+
+Confirm the named test executed each time. Keep heavy builds, fuzzing, proofs, browser runs and benchmarks on temporary [Boat workers](../AGENTS.md#where-to-run-work) created with `--no-env`. Reuse a worker across related runs and transfer only the required files and edits.
+
 ## 3. Prove the model
 
 Where a meaningful finite abstraction exists, add or extend an independent model. Follow the [proof rules](../tests/verification/README.md#proof-rules), including the intentional fault and its exact counterexample. If a property needs a different method, document why and how you will check it.
@@ -44,7 +52,7 @@ Keep the reference and proof suites independent. Document any WebAssembly limita
 
 For a parser change, add a [focused benchmark](../benchmarks/README.md#adding-workloads) and include the feature in the whole-parser workload when available. Follow the [benchmark skill](../.agents/skills/pdf-benchmark/SKILL.md) for comparisons.
 
-For both parser and model changes, use the [PR review and publication workflow](../.agents/skills/pr-multi-model-review/SKILL.md) for final validation, the draft PR and independent reviews.
+For parser and model changes, run `make preflight` before each push. Follow the [validation guide](../tests/README.md) to reuse unchanged evidence and rerun affected checks. The [PR workflow](../.agents/skills/pr-multi-model-review/SKILL.md) requires an independent Astra review and full hosted checks before merge.
 
 ## Worked example for the literal string reader
 

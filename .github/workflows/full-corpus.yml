@@ -10,7 +10,7 @@ on:
         required: false
         type: string
 
-# Never hold the merge queue while measuring coverage.
+# Preserve coverage history independently of PR validation.
 concurrency:
   group: visceral-full-corpus
   queue: max
@@ -22,8 +22,28 @@ env:
   EXPECTED: ${{ inputs.revision || github.sha }}
 
 jobs:
-  measure:
+  scope:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      measure: ${{ steps.filter.outputs.measure }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$EXPECTED" "$GITHUB_SHA"
+          python3 -m tests.ci.coverage_scope
+
+  measure:
+    needs: scope
+    if: needs.scope.outputs.measure == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -31,13 +51,8 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 0
+          ref: ${{ env.EXPECTED }}
           persist-credentials: false
-      - name: Require a merged revision
-        run: |
-          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
-          git merge-base --is-ancestor "$EXPECTED" "$GITHUB_SHA"
-          git checkout --detach "$EXPECTED"
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'

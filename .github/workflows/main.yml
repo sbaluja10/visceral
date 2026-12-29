@@ -1,0 +1,39 @@
+name: Verify main
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      attestations: read
+    outputs:
+      verified: ${{ steps.check.outputs.verified }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m tests.ci.verify_merge
+
+  validate:
+    needs: receipt
+    if: >-
+      !cancelled() && (needs.receipt.result != 'success' || needs.receipt.outputs.verified == '')
+    permissions:
+      contents: read
+      # The reusable aggregate signs only PR receipts.
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/ci.yml

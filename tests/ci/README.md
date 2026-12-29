@@ -1,112 +1,67 @@
 # Release checks and PDF coverage
 
-## Submit a reviewed PR
+## Merge a reviewed PR
 
-Keep the [review policy](../../.agents/skills/pr-multi-model-review/SKILL.md) in force. A maintainer
-checks the evidence, marks the PR ready and submits the reviewed 40-character head SHA.
-Use **Actions → [Merge queue](https://github.com/sbaluja10/visceral/actions/workflows/merge-queue.yml) → Run workflow**
-on `main`. Enter the PR number and the commit from the review report. The equivalent CLI command is
+1. Run the [focused preflight](../README.md#establish-a-baseline-or-prepare-a-push) and open a draft.
+   GitHub tests the proposed merge and cancels older CI runs for the same PR.
+   Request the independent [Astra review](../../.agents/skills/pr-multi-model-review/SKILL.md)
+   in parallel. A new commit needs new evidence.
+2. The repository owner posts the validator's passing Markdown as a new, standalone PR comment.
+   The [review workflow](../../.github/workflows/review.yml) reads the latest owner report from GitHub.
+   It requires an unedited approval for this PR and head, a score of at least 9.5/10,
+   sufficient evidence and zero blockers. A report from a different author cannot pass.
+   The owner verifies the independent reviewer and keeps the private report locally.
+   GitHub checks the published decision. It cannot authenticate the model session itself.
+3. Confirm **Astra approval**, **Blood tests**, **Reference examples** and **Formal verification**
+   are green for the current head. Mark the PR ready and merge directly with a merge commit
+   and an expected head SHA. For stacked work, merge one reviewed PR against `main` at a time.
+   Recheck the next PR after GitHub updates its base. Never bypass branch rules.
 
-```sh
-gh workflow run merge-queue.yml --ref main -f pr=NUMBER -f reviewed_head=FULL_REVIEWED_SHA
-```
+The review workflow has permission to write commit statuses. It runs only the trusted base
+code, reads PR metadata and treats comments as data. It rechecks the live decision on a new
+head or changes to an owner report. Publish a new report to correct an invalid one.
+GitHub statuses are tied to commits. Keep one open PR per head against `main` and check
+the linked report's PR before merging. A workflow with repository write access is trusted.
 
-Submitting a PR authorizes a merge if validation passes. The queue relies on the maintainer
-to verify the AI reviews. GitHub still checks branch rules. No draft enters automatically.
-Only same-repository PRs against `main` are eligible. Cancel a waiting run in Actions to
-withdraw it. A new head requires a new review and submission.
+### Repository settings
 
-The [Actions concurrency group](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
-runs one entry at a time with up to 100 pending entries in order of arrival at the group.
-Each entry reads `refs/pull/NUMBER/merge` and verifies that its two parents are the
-current `main` and the reviewed head, in that order.
+Keep the three required CI checks in **Visceral CI**. Once the review workflow is on
+`main`, apply the separate [Astra ruleset](../../.github/review-ruleset.json) in repository
+settings. It requires a PR, a merge commit and the **Astra approval** status from GitHub
+Actions. It grants no bypass. When updating this rule, edit the existing ruleset.
+To roll back the new requirement, disable only **Visceral Astra review**.
 
-| What the queue finds | What happens |
-| --- | --- |
-| All nine jobs passed on one attempt and the signed receipt verifies | Recheck the receipt, run ID, attempt and jobs immediately before merge. Skip duplicate validation. |
-| New merge commit, no matching run, partial rerun, unverifiable receipt or a PR that edits `ci.yml` | Run the trusted eight jobs and their aggregate on the proposed merge. |
-| Matching run pending, failed, cancelled or missing a job | Stop. Finish or fix the PR checks before resubmitting. |
-| Reviewed head, preview, reused run or proof changes during validation | Stop. Check the new revision and resubmit. |
+## Verify the merge
 
-Two PRs can share one head commit. GitHub can associate a run with either PR
-even when the other triggered it. The title and PR association narrow the search
-to the newest matching run. The queue never falls back to an older green run.
-If `ci.yml` changed on `main` since dispatch, resubmit from current `main`.
+[CI](../../.github/workflows/ci.yml) runs eight jobs on the PR. **Blood tests** requires
+all eight to succeed, including the browser tests. For same-repository PRs targeting
+`main` the aggregate also signs a receipt with the repository ID, run ID, attempt,
+PR merge ref, test merge SHA and both parents. Only this job in CI can sign.
+It runs no PR code and has no checkout. GitHub's public attestation contains no source,
+PDF data or credentials.
 
-For a same-repository PR targeting `main`, **Blood tests** first requires all
-eight jobs to pass. It then writes a short receipt with the repository ID, run ID,
-attempt, PR merge ref, merge SHA and both parent SHAs. The aggregate runs no PR
-code and has no checkout. Only this job in CI can request an identity token and
-write a [GitHub artifact attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations).
-The reusable caller must allow these permissions, but the eight jobs that check
-out code retain only read access. Signing skips queue runs and forks. For public
-repositories, Sigstore records the signing event in its public transparency log.
-The receipt contains no source, PDF data or credentials.
+On a push to `main`, [Verify main](../../.github/workflows/main.yml) checks whether the
+actual merge has the same Git tree and ordered parents as the tested merge.
+The final commit SHA can differ because the commit message and timestamp can change.
+The [verifier](verify_merge.py) checks the previous tip, merged PR, unchanged CI definition,
+all nine successful jobs from one attempt and the signed receipt. GitHub can clear a run's
+PR list after merge. The commit API and signed PR ref must still identify that PR.
+The run title only helps find a candidate. The verifier never executes a PR artifact.
 
-The queue compares the CI definition with `main` and reconstructs the expected
-receipt locally. It uses `gh attestation verify` to require a GitHub-hosted runner,
-the exact PR merge ref, and the candidate SHA for both the source and signing
-workflow. It checks the certificate's repository ID, calling workflow path and
-revision, event, run ID and attempt. No PR artifact is executed. If signing or
-verification is unavailable, the queue runs fresh CI. If a previously verified
-receipt fails the final check, the queue stops before submitting a merge.
-
-Keep `CI_JOBS` in [the controller](merge_queue.py) in sync with the workflow when
-renaming or adding jobs. **Reference examples** and **Formal verification** remain
-separate required checks.
-
-The final job uses only the controller from `main`. It checks the PR, stack, base,
-parents and tree again, then asks GitHub to merge the exact reviewed head.
-For a [stack](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests-apis-and-webhooks#merge-api),
-submit only the bottom PR. GitHub's asynchronous endpoint also merges any open PRs
-below the target, so the queue rejects higher positions. Wait for GitHub to update
-the next PR and check its head again before submitting it separately.
-
-This Actions queue is opt-in. Avoid direct merges during a run. The merge API
-can require a head SHA but cannot lock the base SHA. The controller verifies the
-actual parents and tree after merging and signals a failure on any discrepancy.
-If the merge succeeded but the benchmark dispatch failed, run **Full PDF coverage**
-manually with the merged commit. Do not submit the merged PR again.
-
-The workflow files must reach `main` through the normal reviewed PR process before
-their manual triggers are available. No GitHub App, external worker or personal token is needed.
-
-### Recover an interrupted stack merge
-
-Before submitting an asynchronous merge, the writer creates the annotated tag
-`refs/tags/visceral-queue-pending` on the reviewed head. While it exists, **all**
-queue entries stop, including ordinary PRs and retries. The writer polls up to
-120 times at five-second intervals in a 15-minute job. It clears the tag only
-on a terminal `failed` response or after confirming the PR's merge SHA, checking
-the parents and tree, and dispatching coverage. Cancelling a run does not cancel
-GitHub's merge request. An immediate HTTP 400 with a terminal failure clears
-the tag. HTTP 409 reports the existing request UUID and keeps the tag, as
-does a timeout or lost response.
-
-If the tag remains, a maintainer should do the following.
-
-1. Wait for the writer to stop. Inspect `GET /repos/OWNER/REPO/git/ref/tags/visceral-queue-pending`
-   and look up its object SHA at `GET /repos/OWNER/REPO/git/tags/TAG_SHA`. The
-   tag points to the reviewed head and records the PR, base, tree, run and attempt.
-2. Check the run log for the request UUID and query
-   `GET /repos/OWNER/REPO/pulls/NUMBER/merge-async/UUID`. GitHub retains this
-   result for 24 hours after its last update. A later HTTP 404 cannot confirm
-   whether the request succeeded. Leave the tag in place
-   if the outcome is pending or unknown. An open PR alone cannot rule out a live
-   request. If the UUID was lost, obtain confirmation from GitHub before clearing it.
-3. Confirm terminal failure or verify the PR's merged commit on `main` against the
-   recorded parents and tree. Investigate any discrepancy. For a completed merge,
-   check whether **Full PDF coverage** started for that SHA and dispatch it if missing.
-4. Only once resolved, verify the tag still has the inspected object SHA and delete
-   that tag. Resubmit stopped entries individually after rechecking their heads.
+If the proof matches, the PR results cover the push. If the base changed, a receipt is
+unavailable, the workflow changed or any check is uncertain, GitHub runs full CI on
+the actual push. This fallback happens after merge. Investigate failures on `main`
+immediately. Keep `CI_JOBS` in sync with the workflow when changing jobs.
 
 ## Follow coverage after each merge
 
 [Full PDF coverage](https://github.com/sbaluja10/visceral/actions/workflows/full-corpus.yml)
-runs on pushes to `main`. A merge made with the Actions token suppresses the usual push
-event, so the queue explicitly dispatches the job for the merged SHA. Its separate
-concurrency group keeps measurements in order without delaying the next merge.
-For a manual retry select `main` and supply the full merged SHA or leave it blank for the tip.
+checks the complete Git diff on each push to `main`. It measures only changes to the parser,
+compiler, dependencies, fixtures, corpus tools or coverage workflow. Documentation and
+license changes skip measurement and publication. The [filter](coverage_scope.py) includes
+both sides of renames and measures when the baseline is unavailable. Measurements run
+in order independently of merges. For a manual run select `main` and supply the full
+merged SHA or leave it blank for the tip. Manual runs always measure.
 
 - The [latest report](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
   links the measured commit and its Actions run. It gives changes since the last
@@ -151,7 +106,7 @@ For a manual retry select `main` and supply the full merged SHA or leave it blan
   A failed run keeps the earlier numbers. A retry of a published revision or an
   older commit cannot replace a newer report. The writer never commits to `main`.
 
-Run offline tests with `python3 -m unittest tests.ci.test_queue tests.ci.test_coverage tests.text_corpus.test_runner`.
+Run offline tests with `python3 -m unittest tests.ci.test_preflight tests.ci.test_verify_merge tests.ci.test_coverage tests.text_corpus.test_runner`.
 To reproduce the full job on a Linux runner, install the pinned compiler, run
 `blood pkg fetch`, install [the reference engines](../../benchmarks/documents/requirements.txt)
 with hashes in Python 3.12 and run `python -m tests.ci.full_corpus`. Allow space for

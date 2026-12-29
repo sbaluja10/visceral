@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate Visceral's PR reviews and render a summary."""
+"""Validate Visceral's Astra PR review and render a summary."""
 
 from __future__ import annotations
 
@@ -27,8 +27,6 @@ MD_SPECIAL_RE = re.compile(r"([\\`*_\[\]()<>#|~])")
 BACKTICK_RUN_RE = re.compile(r"`+")
 
 ASTRA = ("codex", "gpt-6.3-astra")
-NEON = ("antigravity", "gemini-4-neon")
-SOL = ("codex", "gpt-6.2-sol")
 
 
 def _is_valid_sha40(value: Any) -> bool:
@@ -230,7 +228,7 @@ def _parse_round_value(round_raw: Any) -> int:
     raise ValueError("'round' must be a positive integer (1..3).")
 
 
-def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int, str | None, Any]:
+def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int, str | None]:
     raw = json.loads(
         path.read_text(encoding="utf-8"),
         object_pairs_hook=_reject_duplicate_keys,
@@ -241,6 +239,10 @@ def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int, str | None, An
     if not isinstance(raw, dict):
         raise ValueError("Input JSON must be an object with required 'round' and 'reviews' fields.")
 
+    unexpected = raw.keys() - {"pr", "round", "reviews"}
+    if unexpected:
+        raise ValueError(f"Unexpected report fields: {', '.join(sorted(unexpected))}.")
+
     round_num = _parse_round_value(raw.get("round"))
     pr_ref = _validate_pr_ref(raw.get("pr"))
     reviews = raw.get("reviews")
@@ -248,7 +250,7 @@ def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int, str | None, An
     if not isinstance(reviews, list) or not all(isinstance(r, dict) for r in reviews):
         raise ValueError("'reviews' must be a list of JSON objects.")
 
-    return reviews, round_num, pr_ref, raw.get("neon_failure")
+    return reviews, round_num, pr_ref
 
 
 def _text(value: Any) -> bool:
@@ -342,41 +344,20 @@ def review_fields(review: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     }, review_errors
 
 
-def _panel(neon_failure: Any, head: str, round_num: int) -> dict[tuple[str, str], str]:
-    """A failed Neon assignment may be replaced only for this head and round."""
-    if neon_failure is None:
-        return {ASTRA: "Astra", NEON: "Neon"}
-    expected = {
-        "provider": NEON[0], "model": NEON[1], "status": "failed",
-        "reason": "quota_exhausted", "head_sha": head, "round": round_num,
-    }
-    if (
-        not isinstance(neon_failure, dict)
-        or neon_failure.keys() != expected.keys() | {"task_id"}
-        or not _text(neon_failure.get("task_id"))
-        or isinstance(neon_failure.get("round"), bool)
-        or any(neon_failure.get(k) != v for k, v in expected.items())
-    ):
-        raise ValueError("Expected a failed Neon task with quota_exhausted for this head and round.")
-    return {ASTRA: "Astra", SOL: "Sol"}
-
-
 def evaluate_gate(
     reviews: list[dict[str, Any]],
     expected_head_sha: str,
     *,
     round_num: int,
-    neon_failure: Any = None,
 ) -> dict[str, Any]:
-    """Validate all reviewer verdicts against Visceral's PR review gate."""
+    """Require exactly one independent Astra approval for the live head."""
     if not _is_valid_sha40(expected_head_sha):
         raise ValueError(f"Expected a 40-character hex commit SHA for --head-sha, got: {expected_head_sha!r}")
 
     validated_round = _parse_round_value(round_num)
     target_sha = _normalize_sha(expected_head_sha)
-    panel = _panel(neon_failure, target_sha, validated_round)
     errors: list[str] = []
-    seen: dict[tuple[str, str], dict[str, Any]] = {}
+    seen: set[tuple[str, str]] = set()
     evaluated: list[dict[str, Any]] = []
 
     if validated_round > MAX_ROUNDS:
@@ -402,13 +383,15 @@ def evaluate_gate(
         if key in seen:
             errors.append(f"Duplicate review entry for {provider}/{model}.")
             continue
-        seen[key] = review
+        seen.add(key)
 
-        label = panel.get(key, f"{model} ({provider})")
+        label = "Astra" if key == ASTRA else "Unexpected reviewer"
         review_errors: list[str] = []
 
-        if key not in panel:
-            review_errors.append(f"Unexpected reviewer {provider}/{model}")
+        if key != ASTRA:
+            review_errors.append("only Astra may review")
+        if "round" in review and (isinstance(review["round"], bool) or review["round"] != validated_round):
+            review_errors.append(f"review round does not match report round {validated_round}")
 
         head_sha = review.get("head_sha")
         if not _is_valid_sha40(head_sha):
@@ -440,7 +423,7 @@ def evaluate_gate(
                 "label": label,
                 "provider": provider,
                 "model": model,
-                "required": key in panel,
+                "required": key == ASTRA,
                 "head_sha": _normalize_sha(head_sha) if _is_valid_sha40(head_sha) else str(head_sha),
                 **fields,
                 "task_id": task_id_clean,
@@ -448,34 +431,18 @@ def evaluate_gate(
             }
         )
 
-    missing_seats = [
-        f"{label} ({provider}/{model})"
-        for (provider, model), label in panel.items()
-        if (provider, model) not in seen
-    ]
-    for seat in missing_seats:
-        errors.append(f"Missing required reviewer: {seat}.")
-
-    panel_order = list(panel.keys())
-    evaluated.sort(
-        key=lambda r: (
-            0 if (r["provider"], r["model"]) in panel else 1,
-            panel_order.index((r["provider"], r["model"]))
-            if (r["provider"], r["model"]) in panel
-            else 999,
-            r["provider"],
-            r["model"],
-        )
-    )
+    missing_seats = []
+    if ASTRA not in seen:
+        missing_seats.append(f"Astra ({ASTRA[0]}/{ASTRA[1]})")
+        errors.append(f"Missing required reviewer: {missing_seats[0]}.")
 
     return {
         "passed": len(errors) == 0,
         "threshold": float(THRESHOLD),
-        "neon_quota_fallback": neon_failure is not None,
         "max_rounds": MAX_ROUNDS,
         "round": validated_round,
         "head_sha": target_sha,
-        "required_panel_size": len(panel),
+        "required_panel_size": 1,
         "reviews": evaluated,
         "missing_seats": missing_seats,
         "errors": errors,
@@ -489,27 +456,25 @@ def render_markdown(
     pr_ref: str | None = None,
 ) -> str:
     status_text = "PASSED" if result["passed"] else "FAILED"
-    effective_round = round_num if round_num is not None else result.get("round")
+    if round_num is not None and _parse_round_value(round_num) != result["round"]:
+        raise ValueError("Cannot render a different review round.")
     validated_pr = _validate_pr_ref(pr_ref) if pr_ref is not None else None
 
     lines: list[str] = [
-        f"## Multi-Model PR Review Gate: {status_text}",
+        f"## Astra PR Review Gate: {status_text}",
         "",
         f"- **Commit SHA**: {_md_code_span(str(result['head_sha']))}",
         f"- **Readiness threshold**: `{result['threshold']:.1f} / 10.0` "
-        f"({result['required_panel_size']} required models, zero blocking findings)",
+        "(zero blocking findings)",
+        f"- **Round**: `{result['round']} / {MAX_ROUNDS}`",
     ]
-    if result["neon_quota_fallback"]:
-        lines.append("- Neon exhausted its quota. Sol is the required second reviewer.")
-    if effective_round is not None:
-        lines.append(f"- **Round**: `{effective_round} / {MAX_ROUNDS}`")
     if validated_pr:
         lines.append(f"- **PR**: {_md_code_span(validated_pr)}")
 
     lines.extend(
         [
             "",
-            "| Seat | Provider / Model | Readiness | Confidence | Verdict | Blocking Findings | Status |",
+            "| Reviewer | Provider / Model | Readiness | Confidence | Verdict | Blocking Findings | Status |",
             "| --- | --- | ---: | --- | --- | ---: | --- |",
         ]
     )
@@ -572,9 +537,33 @@ def render_markdown(
     return "\n".join(lines) + "\n"
 
 
+def require_public_approval(body: str, pr_url: str, head: str) -> None:
+    """Check the owner's published decision, with no private reviewer metadata."""
+    # Keep the public format strict. A quoted table, a second vote or a failure
+    # appended to the report must not authorize a merge.
+    provider, model = map(re.escape, ASTRA)
+    match = re.fullmatch(
+        r"## Astra PR Review Gate: PASSED\n\n"
+        rf"- \*\*Commit SHA\*\*: `{re.escape(head)}`\n"
+        rf"- \*\*Readiness threshold\*\*: `{re.escape(str(THRESHOLD))} / 10\.0` \(zero blocking findings\)\n"
+        rf"- \*\*Round\*\*: `([1-9]) / {MAX_ROUNDS}`\n"
+        rf"- \*\*PR\*\*: `{re.escape(pr_url)}`\n\n"
+        r"\| Reviewer \| Provider / Model \| Readiness \| Confidence \| Verdict \| Blocking Findings \| Status \|\n"
+        r"\| --- \| --- \| ---: \| --- \| --- \| ---: \| --- \|\n"
+        rf"\| Astra \| `{provider}` / `{model}` \| ([0-9]{{1,2}}\.[0-9]) / 10 \| (?:high|moderate) "
+        r"\| `approve` \| 0 \| PASS \|\n\n### Reviewer Notes\n\n"
+        rf"- \*\*Astra\*\* \(`{provider}/{model}`\) — \S[^\n]*"
+        r"(?:\n  - Checked: \S[^\n]*)+"
+        r"(?:\n  - (?:Residual risk|Note): \S[^\n]*)*",
+        body,
+    )
+    if not match or int(match[1]) > MAX_ROUNDS or not THRESHOLD <= Decimal(match[2]) <= MAX_READINESS:
+        raise ValueError("Expected a passing Astra report for this PR and head")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Validate Visceral's two independent PR reviews."
+        description="Validate Visceral's independent Astra PR review."
     )
     parser.add_argument(
         "--head-sha",
@@ -594,7 +583,7 @@ def main(argv: list[str] | None = None) -> int:
         "--input",
         required=True,
         type=Path,
-        help="Path to JSON file containing reviewer outputs.",
+        help="Path to JSON file containing the Astra review.",
     )
     parser.add_argument(
         "--markdown-out",
@@ -610,13 +599,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        reviews, round_num, pr_ref, neon_failure = _load_payload(args.input)
+        reviews, round_num, pr_ref = _load_payload(args.input)
         if args.pr is not None and pr_ref != _validate_pr_ref(args.pr):
             raise ValueError("Review report is missing 'pr' or does not match --pr.")
         if args.round is not None and round_num != args.round:
             raise ValueError("Review report does not match --round.")
-        result = evaluate_gate(reviews, args.head_sha, round_num=round_num, neon_failure=neon_failure)
-        markdown = render_markdown(result, round_num=round_num, pr_ref=pr_ref)
+        result = evaluate_gate(reviews, args.head_sha, round_num=round_num)
+        markdown = render_markdown(result, pr_ref=pr_ref)
         if args.markdown_out is not None:
             args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
             args.markdown_out.write_text(markdown, encoding="utf-8")
