@@ -40,11 +40,20 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 19)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 19)
+        self.assertEqual(len(samples), 20)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 20)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
+
+    def test_mixed_fonts_requires_both_pages_and_restored_simple_font(self):
+        expected = describe(["ℏA、•⏐", "、"])
+        for result in (self.blocked, describe(["ℏA、•", "、"]), describe(["ℏA、•⏐", ""]), expected):
+            with patch("tests.text_corpus.controls.worker",
+                       side_effect=lambda cmd, data: self.blocked if cmd == "base" else result):
+                rows = controls("base", "head", tagged=True)
+                mixed = next(row for row in rows if row["name"] == "mixed-fonts")
+                self.assertEqual(mixed["failed"], result != expected)
 
     def test_counted_cr_requires_exact_greeting_and_padding_stays_invalid(self):
         rejected = describe([{"status": "decode", "reason": "flate"}])

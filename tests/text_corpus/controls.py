@@ -58,6 +58,34 @@ def gap_page(*, high="FF", name="summationdisplay"):
     return two_pages("", cmap_source=cmap, encoding=encoding)
 
 
+def mixed_fonts():
+    """One file switches between single-byte, mixed-width and Type 3 codes."""
+    pdf = Document(1)
+    root, pages, first, last = [pdf.add() for _ in range(4)]
+
+    def stream(data):
+        return pdf.add(f"<< /Length {len(data)} >>\nstream\n{data}\nendstream")
+
+    tex = pdf.add("<</Type/Font/Subtype/Type1/BaseFont/Helvetica"
+                  "/Encoding<</Differences[12/vextendsingle 75/planckover2pi1]>>>>")
+    cid = pdf.add("<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/90ms-RKSJ-H"
+                  "/DescendantFonts[<</Type/Font/Subtype/CIDFontType0/BaseFont/Test"
+                  "/CIDSystemInfo<</Registry(Adobe)/Ordering(Japan1)/Supplement 2>>>>]>>")
+    glyph = stream("0 0 -1000 -1000 1000 1000 d1\n500 0 m 500 276 276 500 0 500 c "
+                   "-276 500 -500 276 -500 0 c -500 -276 -276 -500 0 -500 c 276 -500 500 -276 500 0 c f")
+    dot = pdf.add("<</Type/Font/Subtype/Type3/FontBBox[-1000 -1000 1000 1000]"
+                  "/FontMatrix[.001 0 0 .001 0 0]/FirstChar 98/LastChar 98/Widths[0]"
+                  f"/CharProcs<</Bullet {glyph}>>/Encoding<</Differences[98/Bullet]>>>>")
+    a = stream("BT /S 9 Tf <4B> Tj /C 9 Tf <418141> Tj /D 9 Tf (b) Tj /S 9 Tf <0C> Tj ET")
+    b = stream("BT /C 9 Tf <8141> Tj ET")
+    pdf.bodies[root] = f"<</Type/Catalog/Pages {pages}>>"
+    pdf.bodies[pages] = (f"<</Type/Pages/Kids[{first} {last}]/Count 2/MediaBox[0 0 100 100]"
+                         f"/Resources<</Font<</S {tex}/C {cid}/D {dot}>>>>>>")
+    for page, content in ((first, a), (last, b)):
+        pdf.bodies[page] = f"<</Type/Page/Parent {pages}/Contents {content}>>"
+    return pdf.render(root, None)
+
+
 def cases():
     for name in ("hello", "hello-flate", "mapped"):
         data = (ROOT / "fixtures/synthetic" / (name + ".pdf")).read_bytes()
@@ -66,6 +94,7 @@ def cases():
     yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
     yield "omitted-type", two_pages("", descriptor="<</FontName/Helvetica/Flags 4>>"), ["B A", ""], True
     yield "standard-latin", two_pages("BT /F 9 Tf <2760AE> Tj ET", standard=True), ["A ’‘ﬁB", ""], True
+    yield "mixed-fonts", mixed_fonts(), ["ℏA、•⏐", "、"], True
     yield "named-gap", gap_page(), ["fi ∑", ""], True
     padded = ("begincmap /CIDSystemInfo << /Registry (A) def /Ordering (UCS) def /Supplement 0 def >> def "
               "1 begincodespacerange <0000><FFFF> endcodespacerange "
