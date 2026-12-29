@@ -1,0 +1,282 @@
+namespace visceral.invocation_tests
+
+// §§7.8.3, 8.8–10. The image is opaque. Each call repeats both strings.
+// The inner form inherits its caller's selected font, then the page resumes.
+test "Do executes nested forms in order and restores the caller" {
+    let reader = visceral.reader.open(visceral.invocations.nested(), .{})?
+    let page = visceral.page_text.extract(reader, 0, .{})?
+    if page.extraction is .Err(e) { dbg(e) }
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("invocation order", out.text.scalars, [65u32, 66, 67, 66, 67, 68])
+    assert std.bytes.eq(out.codes, b"ABCBCD")
+    assert page.decoded.bytes.len() == 116 && page.decoded.sources.len() == 5
+    let ids = [4u64, 6, 7, 6, 7]
+    let ends = [48u64, 72, 82, 106, 116]
+    for i in 0u64..5 {
+        assert page.decoded.sources[i].id.number == ids[i] && page.decoded.sources[i].end == ends[i]
+    }
+    let starts = [9u64, 58, 74, 92, 108, 40]
+    let fonts = [1u64, 2, 2, 2, 2, 1]
+    assert out.text.records.len() == 6 && out.fonts.len() == 2
+    for i in 0u64..6 {
+        let piece = out.text.records[i].piece
+        assert piece.source == .{ start: starts[i], end: starts[i] + 3 }
+        assert page.decoded.bytes[starts[i] + 1] == out.codes[i]
+        assert piece.font == fonts[i] && piece.page == 0 && piece.object == i && piece.run == i
+    }
+}
+
+priv fn execute(source: [u8], outer: [u8], inner: [u8], options: visceral.invocations.Options = .{})
+        -> visceral.page_text.Page fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(visceral.invocations.build(source, outer, inner, options), .{})?
+    visceral.page_text.extract(reader, 0, .{})?
+}
+
+test "Do classifies images without interpreting samples and rejects invalid targets" {
+    let page = execute("q /#49 Do Q", "", "", .{ image: "/Subtype/Image/Width 2/Height 1/Filter/JPXDecode" })?
+    assert page.contents == 1 && page.decoded.sources.len() == 1
+    assert page.extraction is .Ok(out) && out.codes.is_empty() && out.text.records.is_empty()
+    assert execute("/I Do", "", "", .{ image: "/Subtype/Image/Width 0/Height 1" })?.extraction is .Err(.XObject(0, .Malformed))
+    assert execute("/I Do", "", "", .{ image: "/Subtype/PS" })?.extraction is .Err(.XObject(0, .Unsupported))
+    assert execute("/A Do", "", "")?.extraction is .Err(.XObject(0, .Malformed))
+    assert execute("/M Do", "", "")?.extraction is .Err(.XObject(0, .Missing))
+    assert execute("/X Do", "", "", .{ fields: "/Ref<<>>" })?.extraction is .Err(.XObject(0, .Unsupported))
+    assert execute("/X Do", "", "", .{ fields: "/F(test)" })?.extraction is .Err(.XObject(0, .Unsupported))
+    let long = "/"
+    for _ in 0u64..128 { long.push("X") }
+    assert execute("$long Do", "", "")?.extraction is .Err(.XObject(0, .NameLimit))
+}
+
+test "Do resolves indirect form resources and legacy page inheritance without merging scopes" {
+    let resources = "<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>/XObject<</Y 7 0 R/I 7 0 R>>>>"
+    let page = execute("/X Do", "/F 7 Tf BT(B)Tj ET /Y Do", "/I Do BT/F 7 Tf(C)Tj ET",
+                       .{ fields: "/Resources 8 0 R", extra: resources })?
+    // The inner form omits Resources. Its /I is the page image, and
+    // its /F names the page's Courier, not its caller's Helvetica.
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [66u32, 67] && out.fonts.len() == 2
+    assert out.fonts[0].info.identity.owner.object == 8 && out.fonts[1].info.identity.owner.object == 2
+    assert execute("/X Do", "/I Do", "", .{ fields: "/Resources<<>>" })?.extraction is .Err(.XObject(1, .Missing))
+    assert execute("/X Do", "/F 7 Tf", "", .{ fields: "/Resources<<>>" })?.extraction is .Err(.Font(1, .MissingFont))
+    let alias = execute("/A Do /X Do", "BT/F 8 Tf(C)Tj ET", "", .{ extra: "6 0 R" })?
+    assert alias.extraction is .Ok(repeated) && repeated.text.scalars == [67u32, 67]
+}
+
+test "Do isolates text and graphics state and local EOF with exact failure spans" {
+    let saved = execute("q /F 7 Tf /X Do Q", "q BT(A)Tj ET Q", "")?
+    assert saved.extraction is .Ok(out) && out.codes == [65u8]
+    assert execute("q /X Do Q", "Q", "")?.extraction is .Err(.Content(.Operator(_, .Underflow)))
+    assert execute("/X Do", "q", "")?.extraction is .Err(.Content(.Incomplete(6)))
+    assert execute("/X Do", "BT", "")?.extraction is .Err(.Content(.Incomplete(7)))
+    assert execute("/X Do BT(A)Tj ET", "/F 7 Tf", "")?.extraction is .Err(.Content(.Operator(_, .MissingFont)))
+    assert execute("4 Tr /X Do", "BT 0 Tr ET", "")?.extraction is .Err(.Content(.Operator(_, .TextScope)))
+    assert execute("/X Do BT 0 Tr ET", "4 Tr", "")?.extraction is .Ok(_)
+    let bad = execute("BT/F 9 Tf(A)Tj ET /X Do", "/Y Do", "/G GS")?
+    let .Err(.Content(.Operator(span, .Unsupported))) = bad.extraction else { assert false; return }
+    assert std.bytes.eq(bad.decoded.bytes[span.start..span.end], "GS")
+    assert bad.decoded.sources.len() == 3 && bad.decoded.sources[2].start + 3 == span.start
+    let broken = execute("/X Do", "broken", "", .{ fields: "/Filter/FlateDecode" })?
+    assert broken.extraction is .Err(.Form(0, .Decode(_, .Flate(_)))) && broken.decoded.sources.len() == 1
+}
+
+test "Do detects active identity cycles through aliases and mutual calls" {
+    let alias = execute("/X Do", "/A Do", "", .{ extra: "6 0 R" })?
+    assert alias.extraction is .Err(.Cycle(1, a)) && a.number == 6
+    let mutual = execute("/X Do", "/Y Do", "/X Do")?
+    assert mutual.extraction is .Err(.Cycle(2, b)) && b.number == 6
+    assert mutual.decoded.sources.len() == 3
+}
+
+test "Do charges repeats against page-wide decode execution and output budgets" {
+    let reader = visceral.reader.open(visceral.invocations.nested(), .{})?
+    let exact = visceral.page_text.Limits {
+        invocations: 5, depth: 2, decode: .{ streams: 5, encoded: 132, filters: .{ filters: 1, intermediate: 0, output: 116 } },
+        runs: .{ source: 116, bindings: 2, pieces: 6, bytes: 6 }, scalars: 6,
+    }
+    assert visceral.page_text.extract(reader, 0, exact)?.extraction is .Ok(_)
+    let less = exact.clone()
+    less.invocations = 4
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.InvocationLimit(_))
+    less = exact.clone()
+    less.depth = 1
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.DepthLimit(_))
+    less = exact.clone()
+    less.decode.streams = 4
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.Form(_, .StreamLimit))
+    less = exact.clone()
+    less.decode.encoded = 131
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.Form(_, .EncodedLimit))
+    less = exact.clone()
+    less.decode.filters.output = 115
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.Form(_, .Decode(_, .OutputLimit)))
+    less = exact.clone()
+    less.runs.source = 115
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.Form(_, .Decode(_, .OutputLimit)))
+    less = exact.clone()
+    less.runs.bindings = 1
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.Runs(b)) && b.reason == .BindingLimit
+    less = exact.clone()
+    less.runs.bytes = 5
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.Runs(c)) && c.reason == .ByteLimit
+    less = exact.clone()
+    less.runs.pieces = 5
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.Runs(p)) && p.reason == .PieceLimit
+    less = exact.clone()
+    less.scalars = 5
+    assert visceral.page_text.extract(reader, 0, less)?.extraction is .Err(.Extraction(s)) && s.reason == .ScalarLimit
+}
+
+test "Do maps a form-local embedded font through chained filters and restores the page font" {
+    let cmap = "begincmap 1 begincodespacerange <00><7f> endcodespacerange 1 beginbfchar <41><03bb> endbfchar endcmap"
+    let data = "Garg^d<AMC<sVArLt6Ope2=Tf0sliJnPX<8!<?#I#!2~>"
+    let options = visceral.invocations.Options {
+        fields: "/Filter[/ASCII85Decode/FlateDecode]/Resources<</Font<</F<</Type/Font/Subtype/Type1/ToUnicode 8 0 R>>>>>>",
+        extra: "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+    }
+    let page = execute("/F 8 Tf /X Do BT(A)Tj ET", data, "", options)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [955u32, 955, 65] && out.text.records.len() == 4
+    assert out.text.records[1].piece.item == .Adjustment(.Integer(-1))
+    assert out.fonts[0].mapping == .WinAnsi && out.fonts[1].mapping == .ToUnicode
+    let start = page.decoded.sources[1].start
+    assert std.bytes.eq(page.decoded.bytes[start..], "BT/F 7 Tf [(A)-1<41>]TJ ET")
+}
+
+// §§8.10, 14.8.2.3.3 and 14.9.4. /F means Courier on the page and
+// Identity-H in /X. Caller bytes precede every appended form source.
+test "tagged Do preserves invocation order across returning marked spans" {
+    let source = "/F 9 Tf /X Do /Span<</ActualText(P)>>BDC /Y Do EMC /ReversedChars BMC BT(DC)Tj ET EMC /X Do BT(E)Tj ET"
+    let outer = "/F 8 Tf /ReversedChars BMC BT<00210022>Tj ET EMC /Span<</ActualText(!)>>BDC BT<0021>Tj ET EMC"
+    let cmap = "begincmap 1 begincodespacerange <0000><00ff> endcodespacerange 2 beginbfchar <0021><0041> <0022><0042> endbfchar endcmap"
+    let options = visceral.invocations.Options {
+        fields: "/Resources<</Font<</F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 8 0 R>>>>>>",
+        extra: "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+    }
+    let reader = visceral.reader.open(visceral.invocations.build(source, outer, "BT(Z)Tj ET", options), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    if page.extraction is .Err(e) { dbg(e) }
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("BA!PCDBA!E", out.text.scalars, [66u32, 65, 33, 80, 67, 68, 66, 65, 33, 69])
+    assert out.codes == [0u8, 33, 0, 34, 0, 33, 90, 68, 67, 0, 33, 0, 34, 0, 33, 69]
+    let ids = [4u64, 6, 7, 6]
+    let ends = [102u64, 195, 205, 298]
+    assert page.decoded.sources.len() == 4
+    for i in 0u64..4 {
+        assert page.decoded.sources[i].id.number == ids[i] && page.decoded.sources[i].end == ends[i]
+    }
+    assert out.fonts.len() == 2 && out.fonts[0].info.identity.owner.object == 2 && out.fonts[1].info.identity.owner.object == 6
+    let starts = [131u64, 131, 180, 197, 72, 72, 234, 234, 283, 94]
+    let fonts = [2u64, 2, 2, 1, 1, 1, 2, 2, 2, 1]
+    assert out.text.records.len() == 10
+    for i in 0u64..10 {
+        let piece = out.text.records[i].piece
+        assert piece.source.start == starts[i] && piece.font == fonts[i]
+    }
+    assert out.replacements.len() == 3
+    let spans = [169u64, 32, 272]
+    let covered = [2u64, 3, 8]
+    for i in 0u64..3 {
+        let replacement = out.replacements[i]
+        assert replacement.records == .{ start: covered[i], end: covered[i] + 1 }
+        assert replacement.scalars == replacement.records
+        assert replacement.source == .{ start: spans[i], end: spans[i] + 3 }
+    }
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Composite(2))
+}
+
+test "tagged Do bounds marked scopes across calls and keeps graphics state local" {
+    let source = "/F 9 Tf /ReversedChars BMC /X Do EMC BT(CD)Tj ET"
+    let outer = "/Span BMC q /G gs Q BT(BA)Tj ET /G gs EMC"
+    let reader = visceral.reader.open(visceral.invocations.build(source, outer, ""), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ marked_depth: 2 })?
+    assert page.extraction is .Ok(out) && out.text.scalars == [65u32, 66, 67, 68]
+    let shallow = visceral.page_text.extract_tagged(reader, 0, .{ marked_depth: 1 })?
+    assert shallow.extraction is .Err(.Marked(e)) && e.reason == .DepthLimit
+    let stale = visceral.reader.open(visceral.invocations.build(source, "/G gs BT(A)Tj ET", ""), .{})?
+    let missing = visceral.page_text.extract_tagged(stale, 0, .{})?
+    assert missing.extraction is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    let closing = visceral.reader.open(visceral.invocations.build(source, "EMC", ""), .{})?
+    let crossing = visceral.page_text.extract_tagged(closing, 0, .{})?
+    assert crossing.extraction is .Err(.Marked(e)) && e.reason == .Underflow
+    let span = "/Span<</ActualText(!)>>BDC"
+    let form = "$span BT(A)Tj ET EMC"
+    let nested = visceral.reader.open(visceral.invocations.build("/F 9 Tf $span /X Do EMC", form, ""), .{})?
+    assert visceral.page_text.extract_tagged(nested, 0, .{})?.extraction is .Err(.ActualText(_, .Nested))
+    let repeated = visceral.reader.open(visceral.invocations.build("/F 9 Tf /X Do /X Do", form, ""), .{})?
+    let short = visceral.page_text.extract_tagged(repeated, 0, .{ replacements: 1 })?
+    assert short.extraction is .Err(.ActualText(_, .ScopeLimit)) && short.decoded.sources.len() == 3
+}
+
+// §§8.4.3.6, 8.6.8, 8.10.4. Each Form starts with the caller's colour
+// spaces and its own graphics stack. The page and Form both name /F.
+test "tagged Do inherits colour spaces across dashed paths and restores the caller" {
+    let source = "/F 9 Tf BT(A)Tj ET [3 1] 0 d /DeviceRGB cs 0 1 1 0 K /X Do 0 0 1 sc 0 0 0 1 SC BT(D)Tj ET"
+    let outer = "1 0 0 sc 0 0 0 1 SC q .5 g 0 sc 1 G 1 SC Q 0 1 0 sc 0 0 1 0 SC [] 0 d 1 2 m 3 4 l S /F 8 Tf BT(B)Tj ET /Y Do 0 g 0 G"
+    let inner = "0 1 0 scn 1 0 0 0 SCN /Span<</ActualText(C)>>BDC BT(X)Tj ET EMC"
+    let options = visceral.invocations.Options {
+        fields: "/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>/XObject<</Y 7 0 R>>>>",
+        nested: "/Resources<<>>",
+    }
+    let reader = visceral.reader.open(visceral.invocations.build(source, outer, inner, options), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    if page.extraction is .Err(e) { dbg(e) }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65u32, 66, 67, 68] && std.bytes.eq(out.codes, "ABXD")
+    assert out.fonts.len() == 2 && out.fonts[0].info.identity.owner.object == 2 && out.fonts[1].info.identity.owner.object == 6
+    assert page.decoded.sources.len() == 3 && out.replacements.len() == 1
+    let ids = [4u64, 6, 7]
+    let bounds = [0u64, 89, 205, 268]
+    for i in 0u64..3 {
+        let stream = page.decoded.sources[i]
+        assert stream.id.number == ids[i] && stream.start == bounds[i] && stream.end == bounds[i + 1]
+    }
+    assert page.decoded.bytes.len() == 268 && out.text.records.len() == 4
+    let starts = [10u64, 183, 256, 81]
+    let fonts = [1u64, 2, 2, 1]
+    for i in 0u64..4 {
+        let piece = out.text.records[i].piece
+        assert piece.source == .{ start: starts[i], end: starts[i] + 3 } && piece.font == fonts[i]
+        assert page.decoded.bytes[starts[i] + 1] == out.codes[i]
+    }
+    let replacement = out.replacements[0]
+    assert replacement.source == .{ start: 245, end: 248 }
+    assert replacement.records == .{ start: 2, end: 3 } && replacement.scalars == replacement.records
+
+    let exact = visceral.page_text.Limits {
+        depth: 2, invocations: 2, replacements: 1, scalars: 4,
+        runs: .{ source: 268, bindings: 2, bytes: 4, pieces: 4 },
+    }
+    assert visceral.page_text.extract_tagged(reader, 0, exact)?.extraction is .Ok(_)
+    let less = exact.clone()
+    less.depth = 1
+    assert visceral.page_text.extract_tagged(reader, 0, less)?.extraction is .Err(.DepthLimit(_))
+    less = exact.clone()
+    less.invocations = 1
+    assert visceral.page_text.extract_tagged(reader, 0, less)?.extraction is .Err(.InvocationLimit(_))
+    less = exact.clone()
+    less.runs.source = 267
+    assert visceral.page_text.extract_tagged(reader, 0, less)?.extraction is .Err(.Form(_, .Decode(_, .OutputLimit)))
+    less = exact.clone()
+    less.replacements = 0
+    assert visceral.page_text.extract_tagged(reader, 0, less)?.extraction is .Err(.ActualText(_, .ScopeLimit))
+}
+
+test "tagged Do stops on invalid graphics or text after a successful show" {
+    let source = "/F 9 Tf BT(A)Tj ET [2] 0 d 0 0 1 rg /X Do"
+    for (args, word, reason) in [
+        ("[0] 0 ", "d", visceral.instructions.Error.Operands),
+        ("0 ", "sc", .Operands), ("q .5 g Q 0 ", "scn", .Operands),
+        ("/Sh ", "sh", .Unsupported), ("BT (X) ", "TJx", .Unsupported),
+        ("/G gs BT (X) ", "Tj", .MissingFont),
+    ] {
+        let form = "$args$word"
+        let reader = visceral.reader.open(visceral.invocations.build(source, form, ""), .{})?
+        let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+        let .Err(.Marked(e)) = page.extraction else { assert false; return }
+        assert e.reason == .Operator(reason) && e.at == source.len() + args.len()
+        assert page.decoded.sources.len() == 2 && std.bytes.eq(page.decoded.bytes[e.at..], word)
+    }
+    let reader = visceral.reader.open(visceral.invocations.build(source, "0 1 0 sc /Y Do", "", .{ fields: "/Resources<<>>" }), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert page.extraction is .Err(.XObject(_, .Missing)) && page.decoded.sources.len() == 2
+}

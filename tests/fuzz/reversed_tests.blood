@@ -1,0 +1,47 @@
+namespace visceral.page_text_tests
+
+// Generate logical codes first. Encode each marked string backwards, never
+// changing the order of TJ items. Include misses, expansions and plain marks.
+test "ReversedChars generated arrays preserve code identities" (seed: u64, mut t: std.Tape) {
+    let source = "BT /F 9 Tf"
+    let scalars: Vec<u32> = []
+    let logical: Vec<u8> = []
+    let spans: Vec<visceral.extraction.Span> = []
+    let offsets: Vec<u64> = []
+    for _ in 0u64..1 + t.pick(3) {
+        let reverse = t.pick(2) == 0
+        source.push(if reverse { " /ReversedChars BMC [" } else { " /P BMC [" })
+        for _ in 0u64..1 + t.pick(3) {
+            let size = 1 + t.pick(5)
+            let start = source.len()
+            let base = 2 * logical.len()
+            let hex = ""
+            for i in 0u64..size {
+                let code = 1 + t.pick(4)
+                match code {
+                    1 => scalars.push(65),
+                    2 => { scalars.push(102); scalars.push(105) },
+                    3 => scalars.push(66),
+                    _ => {},
+                }
+                logical.push((32 + code).to_u8())
+                spans.push(.{ start, end: start + 2 + 4 * size })
+                offsets.push(base + 2 * (if reverse { size - i - 1 } else { i }))
+                if reverse { hex = "002$code$hex" } else { hex.push("002$code") }
+            }
+            source.push("<$hex>")
+        }
+        source.push("] TJ EMC")
+    }
+    source.push(" ET")
+    let .Ok(out) = ordered(source, .{ scalars: scalars.len() })? else { assert false; return }
+    assert out.text.scalars == scalars && out.text.records.len() == logical.len()
+    assert out.codes.len() == logical.len() * 2
+    for i in 0u64..logical.len() {
+        let record = out.text.records[i]
+        let at = offsets[i]
+        assert record.piece.item == .Code(.{ start: at, end: at + 2 }) && record.piece.source == spans[i]
+        assert out.codes[at] == 0 && out.codes[at + 1] == logical[i]
+        assert record.outcome == (if logical[i] == 36 { visceral.extraction.Outcome.Unmapped } else { .Mapped })
+    }
+}

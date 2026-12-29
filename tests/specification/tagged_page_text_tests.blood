@@ -1,0 +1,135 @@
+namespace visceral.page_text_tests
+
+// §§7.9.2.2, 9.7.5.2, 9.10.2 and 14.9.4. A, fi (two shows), A.
+test "tagged page text replaces two Identity-H shows once" {
+    let reader = visceral.reader.open(visceral.page_text_cases.tagged(), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ scalars: 4 })?
+    assert page.decoded.bytes.len() == 95 && page.decoded.sources[0].end == 95
+    let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+    std.test.assert_eq("supported tagged page", error, .None)
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("AfiA", out.text.scalars, [65, 102, 105, 65])
+    assert out.codes == [0, 33, 0, 34, 0, 33, 0, 33] && out.text.records.len() == 4
+    let records = out.text.records
+    assert records[1].piece.source == .{ start: 59, end: 65 } && records[1].piece.item == .Code(.{ start: 2, end: 4 })
+    assert records[2].piece.source == .{ start: 69, end: 75 } && records[2].piece.run == 2
+    assert records[3].scalars == .{ start: 3, end: 4 }
+    assert out.replacements.len() == 1
+    let span = out.replacements[0]
+    assert span.source == .{ start: 39, end: 53 } && span.records == .{ start: 1, end: 3 }
+    assert span.scalars == .{ start: 1, end: 3 }
+}
+
+priv fn tagged(content: [u8], limits: visceral.page_text.Limits)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(visceral.page_text_cases.identity(content), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert std.bytes.eq(page.decoded.bytes, content)
+    move page.extraction
+}
+
+test "tagged page text decodes PDFDocEncoding and UTF16BE including graphic and empty scopes" {
+    let source = "/P BMC /Span<</ActualText(\\030\\200\\223\\240\\351)>>BDC 0 0 1 1 re f EMC "
+    source.push("/Sp#61n<</Actual#54ext<FEFFD83DDE80000A>>>BDC EMC EMC")
+    let .Ok(out) = tagged(source, .{ scalars: 7 })? else { assert false; return }
+    assert out.text.scalars == [0x2d8, 0x2022, 0xfb01, 0x20ac, 0xe9, 0x1f680, 10]
+    assert out.codes.is_empty() && out.text.records.is_empty() && out.replacements.len() == 2
+    assert out.replacements[1].records == .{ start: 0, end: 0 } && out.replacements[1].scalars == .{ start: 5, end: 7 }
+    let empty = "BT /F 9 Tf /Span<</ActualText<FEFF>>>BDC /X BMC [<> -4 <0021>] TJ EMC EMC ET"
+    let .Ok(blank) = tagged(empty, .{ scalars: 0 })? else { assert false; return }
+    assert blank.text.scalars.is_empty() && blank.codes == [0, 33]
+    assert blank.replacements[0].records == .{ start: 0, end: 3 }
+    assert blank.text.records[0].outcome == .EmptyString && blank.text.records[1].outcome == .Adjustment
+    assert blank.text.records[2].outcome == .Covered
+}
+
+test "tagged page text fails atomically on ambiguous properties or malformed text" {
+    for bad in ["FEFF00", "FEFFD800", "FEFFDC00", "FEFFD8000041"] {
+        assert tagged("/Span<</ActualText<$bad>>>BDC EMC", .{})? is .Err(.ActualText(18, .Utf16))
+    }
+    for bad in ["00", "17", "7f", "9f", "ad"] {
+        assert tagged("/Span<</ActualText<$bad>>>BDC EMC", .{})? is .Err(.ActualText(18, .UndefinedByte))
+    }
+    assert tagged("/Span<</ActualText<FEFF001B656E001B>>>BDC EMC", .{})? is .Err(.ActualText(18, .LanguageEscape))
+    assert tagged("/Span /P BDC EMC", .{})? is .Err(.ActualText(6, .NamedProperties))
+    assert tagged("/P<</ActualText(a)>>BDC EMC", .{})? is .Err(.ActualText(_, .WrongTag))
+    assert tagged("/Span<</ActualText(a)>>BDC /Span<</ActualText(b)>>BDC EMC EMC", .{})? is .Err(.ActualText(_, .Nested))
+    assert tagged("/Span<</ActualText(a)>>BDC", .{})? is .Err(.Marked(e)) && e.reason == .Incomplete
+}
+
+test "tagged page text checks every graphic state and show before replacement" {
+    let begin = "/Span<</ActualText(x)>>BDC"
+    for interrupted in ["0 0 m /Span BMC EMC n", "0 0 m W /G gs n", "0 0 m W* $begin EMC n"] {
+        assert tagged(interrupted, .{})? is .Err(.Marked(e)) && e.reason == .Operator(.PathScope)
+    }
+    let stale = "BT /F 9 Tf $begin /G gs <0021> Tj EMC ET"
+    assert tagged(stale, .{})? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    assert tagged("/F 9 Tf /G gs q /F 7 Tf Q BT <0021> Tj ET", .{})? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    let restored = "/F 9 Tf q /G gs Q 0 0 1 1 re W n 0 g BT <0021> Tj /G gs /F 8 Tf <0021> Tj ET"
+    assert tagged(restored, .{})? is .Ok(out) && out.text.scalars == [65u32, 65]
+    let split = "BT /F 9 Tf $begin [<00> <21>] TJ EMC ET"
+    assert tagged(split, .{})? is .Err(.Runs(e)) && e.at == 2 && e.reason == .OddCodeLength
+}
+
+test "tagged page text distinguishes composite evidence from ToUnicode and preserves simple extraction" {
+    let content = "BT /F 9 Tf <002100220100> Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.identity(content), .{})?
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Composite(1))
+    let .Ok(out) = tagged(content, .{})? else { assert false; return }
+    assert out.text.scalars == [65] && out.text.records.len() == 3
+    assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .OutsideCodespace
+    let simple = visceral.reader.open(visceral.page_text_cases.mixed(), .{})?
+    let a = visceral.page_text.extract(simple, 0, .{})?
+    let b = visceral.page_text.extract_tagged(simple, 0, .{})?
+    let .Ok(x) = a.extraction else { assert false; return }
+    let .Ok(y) = b.extraction else { assert false; return }
+    assert x.codes == y.codes && x.text == y.text && x.fonts == y.fonts && y.replacements.is_empty()
+    for fields in ["/Encoding/Identity-H", "/ToUnicode 6 0 R", "/Encoding/Identity-V/ToUnicode 6 0 R"] {
+        let fonts = "/F<</Type/Font/Subtype/Type0$fields>>"
+        let cmap = "begincmap 1 begincodespacerange <0000><00ff> endcodespacerange 1 beginbfchar <0021><0041> endbfchar endcmap"
+        let file = visceral.page_text_cases.build(fonts, content, cmap)
+        let bad = visceral.reader.open(move file, .{})?
+        assert visceral.page_text.extract_tagged(bad, 0, .{})?.extraction is .Err(.Composite(1))
+    }
+}
+
+test "tagged page text applies independent scope, node, byte and output caps" {
+    let content = "BT /F 9 Tf <0021> Tj /Span<</ActualText(xy)>>BDC <0021> Tj EMC <0021> Tj ET"
+    assert tagged(content, .{ marked_depth: 0 })? is .Err(.Marked(e)) && e.reason == .DepthLimit
+    assert tagged(content, .{ property_nodes: 2 })? is .Err(.Marked(e)) && e.reason == .Dictionary(.NodesFull)
+    assert tagged(content, .{ replacements: 0 })? is .Err(.ActualText(_, .ScopeLimit))
+    assert tagged(content, .{ scalars: 2 })? is .Err(.ActualText(_, .ScalarLimit))
+    assert tagged(content, .{ scalars: 3 })? is .Err(.Extraction(e)) && e.at == 2 && e.reason == .ScalarLimit
+    let limits = visceral.page_text.Limits { marked_depth: 1, property_nodes: 3, replacements: 1, scalars: 4 }
+    limits.runs.bytes = 3
+    assert tagged(content, limits)? is .Err(.Runs(e)) && e.reason == .ByteLimit
+    limits.runs.bytes = 6
+    limits.runs.pieces = 1
+    assert tagged(content, limits)? is .Err(.Runs(e)) && e.reason == .PieceLimit
+    limits.runs.pieces = 3
+    assert tagged(content, limits)? is .Ok(out) && out.text.scalars == [65u32, 120, 121, 65]
+}
+
+test "tagged page text restores Identity-H after a simple font in the same owner" {
+    let fonts = "/A<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+    fonts.push("/Z<</Type/Font/Subtype/Type0/Encoding/Identity#2dH/ToUnicode 6 0 R>>")
+    let cmap = "begincmap 1 begincodespacerange <0000><00ff> endcodespacerange 1 beginbfchar <0021><0041> endbfchar endcmap"
+    let content = "/Z 9 Tf q BT /A 9 Tf (!) Tj ET Q /P BMC BT <0021> Tj ET EMC"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, content, cmap), .{})?
+    let result = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = result.extraction else { assert false; return }
+    assert out.text.scalars == [33, 65] && out.codes == [33, 0, 33]
+    assert out.text.records[0].piece.font == 2 && out.text.records[1].piece.font == 1
+    assert out.text.records[1].piece.item == .Code(.{ start: 1, end: 3 })
+    assert out.fonts[0].info.composite && out.fonts[1].mapping == .WinAnsi
+}
+
+// Table D.2 in character order. Use Unicode literals as an independent
+// check on the numeric table in the text-string decoder.
+test "tagged page text handles the complete PDFDocEncoding special ranges" {
+    let content = "/Span<</ActualText<18191a1b1c1d1e1f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9ea0>>>BDC EMC"
+    let .Ok(out) = tagged(content, .{})? else { assert false; return }
+    let expected: Vec<u32> = []
+    for u in "˘ˇˆ˙˝˛˚˜•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž€".chars() { let scalar: u32 = u; expected.push(scalar) }
+    assert out.text.scalars == expected
+}

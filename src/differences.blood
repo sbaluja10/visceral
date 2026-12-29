@@ -1,0 +1,123 @@
+namespace visceral.page_text
+
+@derive(Copy, Eq, Show)
+pub enum Base { Standard, WinAnsi, MacRoman, Unresolved }
+
+// Preserve code provenance after dropping the bound glyph tables. An
+// unsupported name still shadows the base, independently of scalar lookup.
+@derive(Copy, Eq, Show)
+pub struct Overrides {
+    priv words: [u64; 4] = [0, 0, 0, 0],
+}
+
+pub fn Overrides.contains(o: Overrides, code: u8) -> bool {
+    let word = o.words[code.to_u64() / 64]
+    (word & (1u64 << (code.to_u64() % 64))) != 0
+}
+
+priv fn Overrides.insert(mut o: Overrides, code: u8) {
+    let bit = 1u64 << (code.to_u64() % 64)
+    let i = code.to_u64() / 64
+    o.words[i] = o.words[i] | bit
+}
+
+priv struct Changes {
+    base: Base,
+    overrides: Overrides = .{},
+    values: Vec<Option<u32>> = Vec.filled<Option<u32>>(256, .None),
+}
+
+priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8]) {
+    changes.overrides.insert(code.to_u8())
+    changes.values[code] = glyph_scalar(glyph)
+}
+
+priv fn decode_code(changes: Changes, bytes: [u8]) -> visceral.extraction.Mapping {
+    if bytes.len() != 1 { return .OutsideCodespace }
+    let code = bytes[0]
+    let scalar: Option<u32> = if changes.overrides.contains(code) {
+        changes.values[code.to_u64()]
+    } else {
+        match changes.base {
+            .Unresolved => return .MissingMap,
+            .Standard => standard(code),
+            .MacRoman => mac_roman(code),
+            .WinAnsi => {
+                let .Some(ch) = visceral.winansi.character(code) else { return .Unmapped }
+                .Some(ch.text)
+            },
+        }
+    }
+    let .Some(value) = scalar else { return .Unmapped }
+    .Mapped([value])
+}
+
+// Table 114. An explicit base must be one of the three predefined
+// names. No built-in font program or MacExpert charset is interpreted.
+priv fn base_name(tree: visceral.resolver.Loaded, i: u64, evidence: Evidence, at: u64) -> Base fails { Error } {
+    let value = name(tree, i, at)?
+    let base: Base = if value == b"WinAnsiEncoding" { .WinAnsi }
+                     else if value == b"MacRomanEncoding" { .MacRoman }
+                     else if value == b"MacExpertEncoding" { .Unresolved }
+                     else { fail .Encoding(at, .Encoding) }
+    if evidence.latin { base } else { .Unresolved }
+}
+
+priv fn implicit(evidence: Evidence) -> Base {
+    if evidence.latin && !evidence.embedded { .Standard } else { .Unresolved }
+}
+
+priv fn base_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                      limits: visceral.resolver.LoadLimits, evidence: Evidence, at: u64) -> Base fails { Error } {
+    let .Some(i) = entry(tree, root, "BaseEncoding") else { return implicit(evidence) }
+    if tree.nodes[i].value is .Reference { object, generation } {
+        let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
+        if target.nodes[0].value == .Null { return implicit(evidence) }
+        return base_name(target, 0, evidence, at)?
+    }
+    base_name(tree, i, evidence, at)?
+}
+
+// §9.6.6. Each run starts with a code and has at least one name.
+// No more than 256 names and 256 resets can occur without overlap.
+priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at: u64) -> Changes fails { Error } {
+    let bad = Error.Encoding(at, .Differences)
+    let array = tree.nodes[root]
+    if array.value != .Array || array.next > root + 513 { fail bad }
+    let changes = Changes { base }
+    let code = 256u64
+    let needs_name = false
+    for i in root + 1..array.next {
+        match tree.nodes[i].value {
+            .Number(.Integer(n)) => {
+                if needs_name || n < 0 || n > 255 { fail bad }
+                code = n.to_u64()
+                needs_name = true
+            },
+            .Bytes(.Name, span) => {
+                if code >= 256 || changes.overrides.contains(code.to_u8()) || span.end - span.start > 127 { fail bad }
+                assign_glyph(mut changes, code, tree.bytes[span.start..span.end])
+                code = code + 1
+                needs_name = false
+            },
+            _ => fail bad,
+        }
+    }
+    if needs_name || array.next == root + 1 { fail bad }
+    move changes
+}
+
+priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64, i: u64,
+                    limits: visceral.resolver.LoadLimits, subtype: [u8], evidence: Evidence, at: u64)
+        -> Option<Changes> fails { Error } {
+    let indirect: Option<visceral.resolver.Loaded> = .None
+    if tree.nodes[i].value is .Reference { object, generation } {
+        let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
+        if target.nodes[0].value == .Null { return .None }
+        indirect = .Some(move target)
+    }
+    if subtype != b"Type1" { fail .Encoding(at, .Differences) }
+    let base = base_encoding(reader, tree, root, limits, evidence, at)?
+    if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at)?) }
+    .Some(parse_changes(tree, i, base, at)?)
+}

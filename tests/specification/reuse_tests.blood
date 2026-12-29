@@ -1,0 +1,151 @@
+namespace visceral.tests
+
+test "object stream number reuse rejects a free catalog or owner" {
+    provide { std.sys.Host } {
+        let failures = 0u64
+        for role in [visceral.reuse_cases.Role.Member, .Owner] {
+            let file = visceral.reuse_cases.build(role, .{ free: true })
+            let result = try visceral.reader.open(move file, .{})
+            if result is .Ok(reader) {
+                let content = reader.contents(0, .{})?
+                assert std.bytes.eq(content.bytes, b"q Q")
+                std.sys.Stdio.eprintln("Reused free 7 as $role returned page 3 and q Q")
+            }
+            if !(result is .Err(.Document(.Identity))) { failures = failures + 1 }
+        }
+        assert failures == 0
+    }
+}
+
+test "object stream number reuse across sparse revisions and live replacements" {
+    for compact in [false, true] {
+        for role in [visceral.reuse_cases.Role.Member, .Owner, .EarlierOwner, .Ordinary] {
+            for free in [false, true] {
+                for replacements in [0u64, 2] {
+                    let file = visceral.reuse_cases.build(role, .{ free, compact, replacements, gaps: 2 })
+                    if compact {
+                        assert (try visceral.reader.open(file.clone(), .{})) is .Err(.Document(.Malformed))
+                    }
+                    let result = try visceral.reader.open(move file, .{ document: .{ allow_compact_object_zero: compact } })
+                    if free && role != .Ordinary {
+                        assert result is .Err(.Document(.Identity))
+                        continue
+                    }
+                    let .Ok(reader) = result else { assert false; return }
+                    assert reader.pages().len() == 1 && reader.pages()[0].id == .{ number: 3 }
+                    let doc = reader.document()
+                    let n = if role == .EarlierOwner { 5u64 } else { 4u64 }
+                    assert doc.revisions == n + replacements && doc.root.generation == 0
+                    let body = reader.contents(0, .{})?
+                    assert std.bytes.eq(body.bytes, b"q Q") && body.sources.len() == 1
+                    assert body.sources[0] == .{ id: .{ number: 4 }, start: 0, end: 3,
+                                                   encoded: .{ start: 226, end: 229, next: 239 } }
+                    assert visceral.resolver.load(reader.bytes(), doc.index, .{ object: 7, generation: 1 }, .{})?
+                        == .Null(.Stale)
+                }
+            }
+        }
+    }
+}
+
+test "object stream number reuse is checked on a direct physical read" {
+    for free in [false, true] {
+        let file = visceral.reuse_cases.build(.DetachedOwner, .{ free, replacements: 2, gaps: 1 })
+        let doc = visceral.document.load(file, visceral.objects.Full {}, .{})?
+        let id = visceral.resolver.Reference { object: 7, generation: 0 }
+        let result = try visceral.resolver.load(file, doc.index, id, .{})
+        if free { assert result is .Err(.Resolve(.InvalidEntry)) }
+        else { assert result is .Ok(.Found { value, .. }) && value.stream.is_some() }
+    }
+}
+
+test "object stream number reuse charges each historical row once" {
+    let file = visceral.reuse_cases.build(.EarlierOwner, .{ replacements: 2, gaps: 2 })
+    // Eight initial rows, three 3-row writes, two gaps, and two final rows.
+    let exact = visceral.document.Limits { entries: 21, encoded: 105, decoded: 105, revisions: 7 }
+    let doc = visceral.document.load(file, visceral.objects.Full {}, exact)?
+    assert doc.revisions == 7 && doc.root == .{ object: 13, generation: 0 }
+    let .Found { value, .. } = visceral.resolver.load(file, doc.index, doc.root, .{ hops: 2 })?
+        else { assert false; return }
+    assert value.packed is .Some(member) && member.owner.object == 7 && member.index == 0
+    assert value.nodes[0].source == .{ start: 5, end: 34 }
+    exact.entries = 20
+    assert (try visceral.document.load(file, visceral.objects.Full {}, exact)) is .Err(.Limit)
+}
+
+test "object stream number reuse permits the ordinary length and preserves file and member offsets" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-reuse.pdf")?
+        assert file.len() == 915 && std.bytes.eq(file[862..867], b"\x02\x00\x07\x00\x00")
+        let reader = visceral.reader.open(file.clone(), .{})?
+        let doc = reader.document()
+        assert doc.revisions == 2 && doc.root == .{ object: 8, generation: 0 }
+        assert doc.index.get(9)?.reused && !doc.index.get(7)?.reused
+        let .Found { start, end, value, .. } = visceral.resolver.load(file, doc.index, doc.root, .{ hops: 3 })?
+            else { assert false; return }
+        assert start == 633 && end == 740
+        assert value.packed == .Some(.{ owner: .{ object: 7, generation: 0 }, index: 0,
+                                       encoded: .{ start: 690, end: 723, next: 733 } })
+        assert value.nodes[0].source == .{ start: 4, end: 33 }
+        let page = reader.contents(0, .{})?
+        assert std.bytes.eq(page.bytes, visceral.samples.hello())
+        assert page.sources[0].encoded == .{ start: 379, end: 423, next: 433 }
+        // Change only the original revision. The current index stays byte-identical.
+        for (n, at) in [(7u64, 441u64), (8, 459)] {
+            let bad = file.clone()
+            for i in 0u64..18 { bad[at + i] = b"% unused number  \n"[i] }
+            bad[547] = n.to_u8()
+            for i in 0u64..5 { bad[545 + n * 5 + i] = b"\x00\x00\x09\x00\x00"[i] }
+            assert (try visceral.reader.open(move bad, .{})) is .Err(.Document(.Identity))
+        }
+    }
+}
+
+test "object stream number reuse checks public entries without changing ordinary generations" {
+    let id = visceral.resolver.Reference { object: 7, generation: 1 }
+    let physical = visceral.resolver.Entry { id, location: .InUse { offset: 0 }, reused: true }
+    let file = "7 1 obj <</Length 3>>stream\nq Q\nendstream endobj"
+    assert visceral.resolver.load(file, physical, id, .{})? is .Found { value, .. } && value.stream.is_some()
+    let stream = "7 1 obj <</Type/ObjStm/N 1/First 4/Length 5>>stream\n8 0 7\nendstream endobj"
+    assert (try visceral.resolver.load(stream, physical, id, .{})) is .Err(.Resolve(.InvalidEntry))
+    let member = visceral.resolver.Entry {
+        id: .{ object: 8, generation: 0 }, location: .Compressed { stream: 7, index: 0 }, reused: true,
+    }
+    assert (try visceral.resolver.load(stream, member, member.id, .{})) is .Err(.Resolve(.InvalidEntry))
+}
+
+test "object stream number reuse allows later deletion and ordinary reuse of both numbers" {
+    provide { std.sys.Host } {
+        let file = std.bytes.Bytes.new()
+        file.push_bytes(std.sys.Fs.read("fixtures/synthetic/hello-reuse.pdf")?)
+        // Retire both live bodies, link free numbers 7 and 8, restore root 1.
+        file.push_str("11 0 obj\n<</Type/XRef/Size 12/Root 1 0 R/W[1 2 2]/Index[0 1 7 2 11 1]/Prev 759/Length 20>>\nstream\n")
+        file.push_bytes([0u8,0,7,255,255, 0,0,8,0,1, 0,0,0,0,1, 1,3,147,0,0])
+        file.push_str("\nendstream\nendobj\nstartxref\n915\n%%EOF\n")
+        let seventh = file.len()
+        file.push_str("7 1 obj\n45\nendobj\n")
+        let eighth = file.len()
+        file.push_str("8 1 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n")
+        let last = file.len()
+        file.push_str("12 0 obj\n<</Type/XRef/Size 13/Root 8 1 R/W[1 2 2]/Index[0 1 7 2 12 1]/Prev 915/Length 20>>\nstream\n")
+        file.push_bytes([0u8,0,0,255,255])
+        for (at, gen) in [(seventh, 1u16), (eighth, 1), (last, 0)] {
+            file.push_byte(1)
+            file.push_u16_be(at.to_u16())
+            file.push_u16_be(gen)
+        }
+        file.push_str("\nendstream\nendobj\nstartxref\n$last\n%%EOF\n")
+        let raw = std.bytes.Bytes.into_vec(move file)
+        let reader = visceral.reader.open(raw.clone(), .{})?
+        assert reader.document().root == .{ object: 8, generation: 1 }
+        assert std.bytes.eq(reader.contents(0, .{})?.bytes, visceral.samples.hello())
+        for n in [7u64, 8] {
+            let id = visceral.resolver.Reference { object: n, generation: 0 }
+            assert visceral.resolver.load(raw, reader.document().index, id, .{})? == .Null(.Stale)
+        }
+        // Superseding the bad revision must not hide its free-to-packed transition.
+        raw[547] = 8
+        for i in 0u64..5 { raw[585 + i] = b"\x00\x00\x09\x00\x00"[i] }
+        assert (try visceral.reader.open(move raw, .{})) is .Err(.Document(.Identity))
+    }
+}

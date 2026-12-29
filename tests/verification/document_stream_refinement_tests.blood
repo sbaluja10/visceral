@@ -1,0 +1,76 @@
+namespace visceral.proofs
+
+priv fn live_row(mut file: std.bytes.Bytes, standard: bool, address: u64, generation: u8) {
+    file.push_byte(1)
+    if standard {
+        file.push_byte(address.to_u8())
+        file.push_u16_be(generation.to_u16())
+    } else {
+        file.push_u32_be(address.to_u32())
+        file.push_byte(generation)
+    }
+}
+
+priv fn observe_stream(r: StreamRequest, drop_self: bool, ignore_compact: bool) -> Option<DocOutcome> {
+    let file = std.bytes.Bytes.new()
+    let generation = if r.stale { 1u64 } else { 0 }
+    file.push_str("%PDF-1.")
+    file.push_byte('0' + r.minor)
+    file.push_byte('\n')
+    let catalog = "1 0 obj\n<<>>\nendobj\n"
+    if !r.after { file.push_str(catalog) }
+    let section = file.len()
+    file.push_str("2 0 obj\n")
+    let standard = r.head == .Standard
+    let widths = if standard { "1 1 2" } else { "1 4 1" }
+    let length = if standard { 12u64 } else { 18 }
+    file.push_str("<</Type/XRef/Size 3/Root 1 $generation R/W[$widths]/Length $length>>")
+    let end = file.len()
+    file.push_str("\nstream\n")
+    let closing = "\nendstream\nendobj\n"
+    let address = if r.after { file.len() + length + closing.len() } else { 9u64 }
+    match r.head {
+        .Standard => file.push_bytes([0u8, 0, 255, 255]),
+        .Compact => file.push_bytes([0u8, 0, 0, 0, 0, 255]),
+        .Linked => file.push_bytes([0u8, 0, 0, 0, 1, 255]),
+        .ShortGeneration => file.push_bytes([0u8, 0, 0, 0, 0, 254]),
+    }
+    live_row(mut file, standard, address, 0)
+    match r.own {
+        .Exact => live_row(mut file, standard, section, 0),
+        .OtherOffset => live_row(mut file, standard, section - 1, 0),
+        .OtherGeneration => live_row(mut file, standard, section, 1),
+        .Free => for _ in 0u64..(length / 3) { file.push_byte(0) },
+    }
+    file.push_str(closing)
+    if r.after { file.push_str(catalog) }
+    file.push_str("startxref\n$section\n%%EOF\n")
+    let limits = visceral.document.Limits {
+        allow_compact_object_zero: r.compatible && !ignore_compact,
+        entries: if r.budget == .ShortRows { 2 } else { 3 },
+        encoded: if r.budget == .ShortInput { length - 1 } else { length },
+        decoded: if r.budget == .ShortOutput { length - 1 } else { length },
+    }
+    let result = try visceral.document.load(file, visceral.objects.Bare {}, limits)
+    let doc = match result {
+        .Err(.UnsupportedStream) => return .Some(.Unsupported),
+        .Err(.Limit) => return .Some(.OverBudget),
+        .Err(.Malformed) => return .Some(.BadHead),
+        .Err(.Identity) => return .Some(.BadIdentity),
+        .Err(.Root) => return .Some(.BadRoot),
+        .Err(_) => return .None,
+        .Ok(indexed) => indexed,
+    }
+    let count = if drop_self && doc.index.contains(2) { doc.index.len() - 1 } else { doc.index.len() }
+    if doc.header_minor != r.minor || doc.revisions != 1 || doc.size != 3 ||
+       count != 3 || doc.trailer_end != end ||
+       doc.root != (visceral.resolver.Reference { object: 1, generation }) { return .None }
+    let .Some(zero) = doc.index.lookup(0) else { return .None }
+    let head_generation = if standard { 65535u64 } else { 255 }
+    if zero != .{ id: .{ object: 0, generation: head_generation }, location: .Free } { return .None }
+    for (object, offset) in [(1u64, address), (2, section)] {
+        let .Some(entry) = doc.index.lookup(object) else { return .None }
+        if entry != .{ id: .{ object, generation: 0 }, location: .InUse { offset } } { return .None }
+    }
+    .Some(.Original)
+}

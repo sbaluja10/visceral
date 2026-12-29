@@ -1,0 +1,46 @@
+namespace visceral.instructions
+
+// Generate exact thousandths independently of the parser's decimal model.
+// Vary the selected component, sign, zero padding, scope and direction.
+test "device colour checks the range of every slot" (seed: u64, mut t: std.Tape) {
+    let pairs = [("g", Operator.FillGray, 1u64), ("G", .StrokeGray, 1),
+                 ("rg", .FillRGB, 3), ("RG", .StrokeRGB, 3), ("k", .FillCMYK, 4), ("K", .StrokeCMYK, 4)]
+    let (op, expected, count) = pairs[t.pick(pairs.len())]
+    let slot = t.pick(count)
+    let n = t.pick(1501)
+    let negative = t.pick(4) == 0
+    let source = std.bytes.Bytes.new()
+    let initial = State { in_text: t.pick(2) == 0, font: t.pick(2) == 0, clipping: t.pick(2) == 0 }
+    let state = initial
+    let args: Vec<Token> = []
+    for i in 0u64..count {
+        let start = source.len()
+        if i == slot {
+            source.push_byte(if negative { '-' } else { '+' })
+            for _ in 0u64..t.pick(7) { source.push_byte('0') }
+            source.push_u64(n / 1000)
+            source.push_byte('.')
+            source.push_u64(n / 100 % 10)
+            source.push_u64(n / 10 % 10)
+            source.push_u64(n % 10)
+            for _ in 0u64..t.pick(7) { source.push_byte('0') }
+        } else { source.push_u64(t.pick(2)) }
+        let token = at(.Number, start, source.len())
+        args.push(token)
+        assert step(mut state, source, token)? == .None
+        source.push_byte(10)
+    }
+    let start = source.len()
+    source.push_str(op)
+    let word = at(.Word, start, source.len())
+    if n > 1000 || (negative && n != 0) { rejected(state, source, word, .Operands); return }
+    let operands: Operands = match count {
+        1 => .One(args[0]), 3 => .Three(args[0], args[1], args[2]),
+        _ => .Four(args[0], args[1], args[2], args[3]),
+    }
+    assert step(mut state, source, word)? == .Some(.{ operator: expected, word, operands })
+    let space: ColourSpace = match count { 1 => .DeviceGray, 3 => .DeviceRGB, _ => .DeviceCMYK }
+    let spaces = if op == "g" || op == "rg" || op == "k" { ColourSpaces { fill: space } }
+                 else { ColourSpaces { stroke: space } }
+    assert state == State { spaces, ..initial }
+}

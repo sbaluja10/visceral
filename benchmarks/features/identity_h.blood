@@ -1,0 +1,28 @@
+namespace visceral.benchmarks
+
+// Predecoded identity-h-runs. Count ten decoded string bytes across four shows.
+pub fn bench_identity_h_runs(mut b: std.perf.Bencher) -> u64 {
+    let source = b"BT /f-1-1 9 Tf <0001> Tj [<00 73 0068> -25 <>] TJ (\\000 ) ' 2 3 <8140> \" ET"
+    let scratch = Vec.filled(8, 0u8)
+    let .Ok(ops) = visceral.pipeline.decoded_with_profile(source, .Extended, mut scratch)
+        else { assert false; return 0 }
+    let fonts: Vec<visceral.runs.Binding> = [
+        .{ name: b"f-1-1".to_vec(), font: 11, encoding: .IdentityH },
+    ]
+    let limit = visceral.runs.Limits { source: 75, bindings: 1, bytes: 10, pieces: 7 }
+    b.set_bytes_per_iter(10)
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.runs.assemble(42, source, ops[..ops.len().black_box()], fonts, limit)
+        let .Ok(batch) = result else { assert false; return 0 }
+        assert batch.objects == 1 && batch.runs == 4 && batch.pieces.len() == 7
+        assert std.bytes.eq(batch.bytes, b"\x00\x01\x00s\x00h\x00 \x81\x40")
+        assert batch.pieces[0].item == .Code(.{ start: 0, end: 2 })
+        assert batch.pieces[1].source == batch.pieces[2].source
+        assert batch.pieces[3].item == .Adjustment(.Integer(-25))
+        assert batch.pieces[4].item == .EmptyString
+        assert batch.pieces[6].item == .Code(.{ start: 8, end: 10 })
+        total = total.wrapping_add(batch.pieces[6].source.end + batch.bytes[8].to_u64())
+    }
+    total
+}

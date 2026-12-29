@@ -3,6 +3,8 @@ namespace visceral.pipeline
 @derive(Copy, Eq, Show)
 pub struct Span { pub start: u64, pub end: u64 }
 
+/// Numeric entries are adjustments for TJ and lengths for d. The operator
+/// follows the array, so preserve the same exact values and spans for both.
 @derive(Eq, Show)
 pub enum Item { String(Vec<u8>), Adjustment(visceral.numbers.Number) }
 
@@ -70,7 +72,7 @@ pub fn next_group(input: [u8], mut at: u64, mut scratch: [u8],
             },
             .ArrayOpen => {
                 let elements: Vec<Element> = []
-                let end = match text_array(input, start, mut scratch[..], mut elements) {
+                let end = match array_operand(input, start, mut scratch[..], mut elements) {
                     .Ok(end) => end,
                     .Err(e) => fail Error { at: start, reason: .Array(e) },
                 }
@@ -98,7 +100,7 @@ priv fn string_element(input: [u8], at: u64, mut output: [u8]) -> Result<viscera
     }
 }
 
-priv fn text_array(input: [u8], at: u64, mut scratch: [u8], mut out: Vec<Element>) -> Result<u64, visceral.tj.Error> {
+priv fn array_operand(input: [u8], at: u64, mut scratch: [u8], mut out: Vec<Element>) -> Result<u64, visceral.tj.Error> {
     // Grow on demand. A fixed allocation based on all remaining input for
     // every short array would be quadratic in the number of instructions.
     let blank = visceral.tj.Element { source: .{ start: 0, end: 0 }, value: .Adjustment(.Integer(0)) }
@@ -133,8 +135,9 @@ pub struct Instruction { pub operator: visceral.instructions.Operator, pub group
 @derive(Copy, Eq, Show)
 pub enum Failure { Syntax(Error), Operator(Span, visceral.instructions.Error), Incomplete(u64) }
 
-// The instruction reader owns signatures, text scope, font state and EOF.
-priv fn accept(mut state: visceral.instructions.State, input: [u8], group: Group)
+/// Validate one group from next_group against the current profile.
+/// Commit the updated instruction state only on success.
+pub fn accept(mut state: visceral.instructions.State, input: [u8], group: Group)
     -> Result<visceral.instructions.Operator, visceral.instructions.Error> {
     let pending = state
     for operand in group.operands {
@@ -169,6 +172,8 @@ pub fn decoded(input: [u8], mut scratch: [u8]) -> Result<Vec<Instruction>, Failu
 
 /// Choose one instruction profile for the whole decoded buffer. All ranges
 /// index input. Return ordered, owned operands only after a successful EOF.
+/// Keep the operand bound outside the batch loop and append directly.
+/// The page executor uses next_instruction when it must suspend at Do.
 pub fn decoded_with_profile(input: [u8], profile: visceral.instructions.Profile,
                             mut scratch: [u8]) -> Result<Vec<Instruction>, Failure> {
     let state = visceral.instructions.State { profile }
@@ -188,6 +193,22 @@ pub fn decoded_with_profile(input: [u8], profile: visceral.instructions.Profile,
     }
     if !visceral.instructions.complete(state) { return .Err(.Incomplete(at)) }
     .Ok(out)
+}
+
+/// Consume one group, checking scope and EOF independently for each content
+/// stream. The page executor suspends this cursor while a form is active.
+pub fn next_instruction(input: [u8], mut at: u64, mut scratch: [u8], mut state: visceral.instructions.State)
+        -> Option<Instruction> fails { Failure } {
+    let limit = visceral.instructions.operand_limit(state.profile)
+    let next = try { next_group(input, mut at, mut scratch, limit)? } catch { e => fail .Syntax(e) }
+    let .Some(group) = next else {
+        if !visceral.instructions.complete(state) { fail .Incomplete(at) }
+        return .None
+    }
+    match accept(mut state, input, group) {
+        .Err(e) => fail .Operator(group.word, e),
+        .Ok(operator) => .Some(.{ operator, group }),
+    }
 }
 
 pub struct PageContent {

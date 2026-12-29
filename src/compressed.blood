@@ -1,0 +1,88 @@
+namespace visceral.resolver
+
+@derive(Copy, Eq, Show)
+pub struct Packed {
+    pub owner: Reference,
+    pub index: u64,
+    pub encoded: visceral.streams.Encoded,
+}
+
+priv fn is_object_stream(value: Loaded) -> bool {
+    let .Some(i) = visceral.objects.lookup(value.nodes, value.bytes, 0, "Type") else { return false }
+    let .Bytes(.Name, span) = value.nodes[i].value else { return false }
+    std.bytes.eq(value.bytes[span.start..span.end], "ObjStm")
+}
+
+priv fn copy_member(table: visceral.object_streams.Table, packed: Packed, id: Reference,
+                    nodes: Vec<visceral.objects.Node>, bytes: Vec<u8>)
+        -> Loaded fails { visceral.object_streams.Error } {
+    let row = visceral.xref_streams.Row {
+        object: id.object, location: .Compressed { stream: packed.owner.object, index: packed.index },
+    }
+    let member = table.lookup(id, row)?
+    Loaded {
+        nodes: nodes.slice(member.nodes.start, member.nodes.end),
+        bytes: bytes.slice(member.bytes.start, member.bytes.end),
+        packed: .Some(packed),
+    }
+}
+
+// The output limits cover the entire decoded table, not just the requested
+// slot. Grow scratch on demand, independently of the untrusted /N and /First.
+priv fn select_member(owner: Loaded, packed: Packed, id: Reference, data: [u8], limits: LoadLimits)
+        -> Loaded fails { LoadError } {
+    let max_nodes = std.num.min(limits.nodes, data.len())
+    let max_bytes = std.num.min(limits.bytes, data.len())
+    let nodes = Vec.filled<visceral.objects.Node>(std.num.min(max_nodes, 16), .{})
+    let bytes = Vec.filled<u8>(std.num.min(max_bytes, 64), 0)
+    loop {
+        let parsed = try visceral.object_streams.read(owner.nodes, owner.bytes, 0, packed.owner, data,
+                                                      limits.members, mut nodes, mut bytes)
+        match parsed {
+            .Err(.Object(.NodesFull)) if nodes.len() < max_nodes => {
+                nodes = Vec.filled<visceral.objects.Node>(std.num.min(max_nodes, nodes.len() * 2), .{})
+            },
+            .Err(.Object(.OutputTooSmall)) if bytes.len() < max_bytes => {
+                bytes = Vec.filled<u8>(std.num.min(max_bytes, bytes.len() * 2), 0)
+            },
+            .Err(e) => fail .ObjectStream(e),
+            .Ok(table) => match try copy_member(table, packed, id, nodes, bytes) {
+                .Ok(loaded) => return move loaded,
+                .Err(e) => fail .ObjectStream(e),
+            },
+        }
+    }
+}
+
+// §7.5.7. Only the current, generation-zero physical owner may supply
+// the bytes. Never search a different stream or fall back to another slot.
+priv fn compressed<I: Index>(file: [u8], index: I, id: Reference, stream: u64, slot: u64,
+                             limits: LoadLimits, mut path: Path) -> Resolution<Loaded> fails { LoadError } {
+    let owner = advance(mut path, stream.to_i64(), 0)?
+    let window = match try open_body(file, index, owner, limits.window) {
+        .Err(e) => fail .Resolve(e),
+        .Ok(.Null(reason)) => fail .MissingOwner(reason),
+        .Ok(.Compressed { .. }) => fail .ObjectStream(.Location),
+        .Ok(.Body(w)) => w,
+    }
+    let result = read_window(file, index, owner, window, limits, mut path, true)?
+    let .Found { start, body_start, body_end, end, value, .. } = result else { fail .ObjectStream(.Location) }
+    let .Some(encoded) = value.stream else { fail .ObjectStream(.Type) }
+    if encoded.length() > limits.encoded { fail .EncodedLimit }
+    // External data and object stream extension graphs are not supported.
+    for key in ["F", "FFilter", "FDecodeParms", "Extends"] {
+        if visceral.objects.lookup(value.nodes, value.bytes, 0, key).is_some() { fail .Resolve(.Unsupported) }
+    }
+    let filter = visceral.objects.lookup(value.nodes, value.bytes, 0, "Filter")
+    let parms = visceral.objects.lookup(value.nodes, value.bytes, 0, "DecodeParms")
+    let bounds = visceral.filters.Limits {
+        filters: limits.filters, intermediate: limits.decoded, output: limits.decoded,
+    }
+    let data = match try visceral.filters.decode(file[encoded.start..encoded.end], value.nodes,
+                                                value.bytes, filter, parms, bounds) {
+        .Ok(decoded) => move decoded,
+        .Err(e) => fail .Decode(e),
+    }
+    let member = select_member(value, .{ owner, index: slot, encoded }, id, data, limits)?
+    .Found { id, start, body_start, body_end, end, value: move member }
+}

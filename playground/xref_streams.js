@@ -3,6 +3,8 @@
 $("xrefStream").ontoggle = () => {
   const select = $("xrefObject"), result = $("xrefResult");
   if (!$("xrefStream").open || select.options.length) return;
+  showXrefDocument();
+  showPackedPage();
   $("xrefSize").textContent = $("xrefClip").checked ? "8" : "12";
   const source = new TextEncoder().encode($("xrefDict").textContent);
   const data = Uint8Array.of(0, 0, 0, 255, 255, 1, 18, 52, 0, 4, 2, 0, 3, 0, 2, 9, 0, 0, 0, 0);
@@ -49,3 +51,65 @@ $("xrefClip").onchange = () => {
   $("xrefBytes").replaceChildren();
   $("xrefStream").ontoggle();
 };
+
+// Feed the entire PDF, including the final footer, to document.load.
+function showXrefDocument() {
+  const source = $("xrefHeaders"), result = $("xrefDocumentResult");
+  source.replaceChildren();
+  const file = decode(samples.xrefFile);
+  if ($("xrefDamage").checked) file[571] ^= 1;
+  try {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(decode(wasm))).exports;
+    api.__wasm_call_ctors?.();
+    const size = file.length + 24;
+    const p = api.blood_alloc(size, 16) >>> 0;
+    if (!p) throw Error("Could not allocate the document.");
+    try {
+      new Uint8Array(api.memory.buffer, p + 24, file.length).set(file);
+      const count = api.xrefDocument(p + 24, file.length, p, 6);
+      if (!count) throw Error("Blood rejected the file. No index returned.");
+      const [start, stop, root, gen, offset, end] = new Uint32Array(api.memory.buffer, p, 6);
+      result.textContent = count + " entries · startxref " + start + " · Root " + root + " " + gen + " R";
+      const text = new TextDecoder();
+      const mark = document.createElement("mark");
+      mark.textContent = text.decode(file.subarray(offset, end));
+      source.append("[" + start + ", " + stop + ")\n", text.decode(file.subarray(start, stop)),
+        "\n\n[" + offset + ", " + end + ")\n", mark);
+    } finally {
+      api.blood_free(p, size);
+    }
+  } catch (error) {
+    result.textContent = error.message;
+  }
+}
+$("xrefDamage").onchange = showXrefDocument;
+
+function showPackedPage() {
+  const out = $("packedOutput"), result = $("packedResult");
+  out.replaceChildren();
+  const file = decode(samples.packedFile);
+  if ($("packedDamage").checked) file[513] = 0;
+  try {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(decode(wasm))).exports;
+    api.__wasm_call_ctors?.();
+    const size = 40 + 256 + file.length;
+    const p = api.blood_alloc(size, 16) >>> 0;
+    if (!p) throw Error("Could not allocate the document.");
+    try {
+      new Uint8Array(api.memory.buffer, p + 296, file.length).set(file);
+      const count = api.packedPage(p + 296, file.length, p, 10, p + 40, 256);
+      if (!count) throw Error("Blood rejected the file. No page returned.");
+      const [root, stream, slot, a, b, c, d, page, start, end] = new Uint32Array(api.memory.buffer, p, 10);
+      result.textContent = "Catalog " + root + " · object stream " + stream + " · slot " + slot + " · page " + page;
+      const mark = document.createElement("mark");
+      mark.textContent = new TextDecoder().decode(new Uint8Array(api.memory.buffer, p + 40, count));
+      out.append("File [" + a + ", " + b + ") · decoded catalog [" + c + ", " + d + ")\n",
+        "Content [" + start + ", " + end + ")\n", mark);
+    } finally {
+      api.blood_free(p, size);
+    }
+  } catch (error) {
+    result.textContent = error.message;
+  }
+}
+$("packedDamage").onchange = showPackedPage;

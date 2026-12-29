@@ -1,0 +1,16 @@
+namespace visceral.benchmarks
+
+pub fn bench_reversed_chars(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.page_text_cases.reversed()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [102, 105, 65, 65, 66, 66, 102, 105, 65, 102, 105]
+        assert out.text.records.len() == 10 && out.text.records[0].piece.item == .Code(.{ start: 2, end: 4 })
+        total = total.wrapping_add(out.text.records[7].scalars.end + out.codes.len())
+    }
+    total
+}

@@ -19,15 +19,41 @@ pub struct XrefCase {
 pub enum XrefAnswer { Free, Offset, Compressed, Null, Ignored, Truncated, Trailing, Full }
 
 @derive(Copy, Eq, Show)
-pub enum XrefStreamAction { Decode(XrefCase), Idle }
+pub enum XrefStreamAction { Decode(XrefCase), Head(XrefHead), Idle }
+
+// One free-list head candidate at object zero, /Size 2.
+@derive(Copy, Eq, Hash, Show)
+pub enum HeadLayout { Four, Three, Two, One, Five, WideType, WideGeneration }
+
+// The default record uses the four-byte offset layout.
+@derive(Copy, Eq, Hash, Show)
+pub struct XrefHead {
+    pub compatible: bool = true,
+    pub layout: HeadLayout = .Four,
+    pub kind: u8 = 0,
+    pub next: u8 = 0,
+    pub generation: u16 = 255,
+}
 
 @derive(Copy, Eq, Hash)
-pub enum XrefStreamState { Ready, Done(XrefCase, XrefAnswer) }
+pub enum XrefStreamState { Ready, Done(XrefCase, XrefAnswer), Head(XrefHead, bool) }
 
 @derive(Copy)
-pub struct XrefStreams { flatten: bool = false, retain: bool = false }
+pub struct XrefStreams { flatten: bool = false, retain: bool = false, allow_link: bool = false }
 
 priv fn xref_cases(mut out: Vec<XrefStreamAction>) {
+    for compatible in [false, true] {
+        for layout in [HeadLayout.Four, .Three, .Two, .One, .Five, .WideType, .WideGeneration] {
+            for kind in [0u8, 1u8, 2u8, 3u8] {
+                for next in [0u8, 1u8] {
+                    for generation in [0u16, 254u16, 255u16, 65535u16] {
+                        if generation == 65535 && layout != .WideGeneration { continue }
+                        out.push(.Head(.{ compatible, layout, kind, next, generation }))
+                    }
+                }
+            }
+        }
+    }
     for kind in [Option<u8>.None, .Some(0), .Some(1), .Some(2), .Some(3)] {
         for field in [6u64, 262u64] {
             for last in [Option<u8>.None, .Some(0), .Some(7)] {
@@ -49,6 +75,12 @@ impl verify.Model<XrefStreamState, XrefStreamAction> for XrefStreams {
         if s == .Ready { xref_cases(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: XrefStreamState, a: XrefStreamAction) -> Option<XrefStreamState> {
+        if a is .Head(h) {
+            let standard = h.kind == 0 && h.generation == 65535
+            let exception = h == XrefHead {} || h == XrefHead { layout: .Three } ||
+                            h == XrefHead { layout: .Two } || (m.allow_link && h == XrefHead { next: 1 })
+            return .Some(.Head(h, standard || exception))
+        }
         let .Decode(q) = a else { return .Some(s) }
         let answer: XrefAnswer = match q.extent {
             .Short => .Truncated, .Extra => .Trailing,
@@ -63,6 +95,13 @@ impl verify.Model<XrefStreamState, XrefStreamAction> for XrefStreams {
         .Some(.Done(q, answer))
     }
     fn check(_m: Self, s: XrefStreamState, mut broken: Vec<verify.FailureId>) {
+        if s is .Head(h, accepted) {
+            let compact = h.compatible && (h.layout is .Two | .Three | .Four) &&
+                          h.next == 0 && h.generation == 255
+            obligation(accepted == (h.kind == 0 && (h.generation == 65535 || compact)),
+                       "xref-head", mut broken)
+            return
+        }
         let .Done(q, r) = s else { return }
         obligation((r == .Truncated) == (q.extent == .Short) &&
                    (r == .Trailing) == (q.extent == .Extra) &&
@@ -90,6 +129,16 @@ impl verify.Temporal<XrefStreamState, XrefStreamAction, Goal, Law> for XrefStrea
 test "model xref streams" {
     provide { std.sys.Host } {
         verify_model<XrefStreams, XrefStreamState, XrefStreamAction>("xref-streams", XrefStreams {})
+        let links = verify.spec<XrefStreams, XrefStreamState, XrefStreamAction>(XrefStreams { allow_link: true })
+        let linked = links.try_explore(name: "compact-xref-link", deadlock: true, max_states: .Some(50000))
+        witness("compact-xref-link", linked.verdict)
+        verify.breaks("compact-xref-link", linked.verdict, op: .Some("xref-head"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if linked.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("compact-xref-link")
+            assert steps == [XrefStreamAction.Head(.{ next: 1 })]
+        } else { assert false }
+
         let sp = verify.spec<XrefStreams, XrefStreamState, XrefStreamAction>(XrefStreams { flatten: true })
         let bad = sp.try_explore(name: "flatten-xref", deadlock: true, max_states: .Some(50000))
         witness("flatten-xref", bad.verdict)

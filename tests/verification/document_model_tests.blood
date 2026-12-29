@@ -17,15 +17,16 @@ pub struct DocUpdate {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum DocOutcome { Original, Replacement, Freed, BadGeneration, BadRoot, Hole, Cycle, OverBudget }
+pub enum DocOutcome { Original, Replacement, Freed, BadGeneration, BadRoot, Hole, Cycle, OverBudget, BadHead, BadIdentity, Unsupported }
 
 @derive(Copy, Eq, Hash)
-pub enum DocState { Ready, Done(DocUpdate, DocOutcome) }
+pub enum DocState { Ready, Done(DocAction, DocOutcome) }
 
-@derive(Copy, Eq, Show)
-pub enum DocAction { Load(DocUpdate), Idle }
+@derive(Copy, Eq, Hash, Show)
+pub enum DocAction { Load(DocUpdate), Stream(StreamRequest), Idle }
 
 priv fn document_updates(mut out: Vec<DocAction>) {
+    stream_requests(mut out)
     for change in [DocChange.Keep, DocChange.Replace, DocChange.Delete] {
         for catalog in 1u64..3 {
             for generation in 0u64..2 {
@@ -48,7 +49,7 @@ priv fn document_updates(mut out: Vec<DocAction>) {
 }
 
 @derive(Copy)
-pub struct Documents { pub resurrect: bool = false }
+pub struct Documents { pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false }
 
 priv fn merge_update(u: DocUpdate, resurrect: bool) -> DocOutcome {
     if u.cycle { return .Cycle }
@@ -78,12 +79,17 @@ impl verify.Model<DocState, DocAction> for Documents {
     }
     fn step(m: Self, s: DocState, a: DocAction) -> Option<DocState> {
         match a {
-            .Load(u) => .Some(.Done(u, merge_update(u, m.resurrect))),
+            .Stream(r) => .Some(.Done(a, index_stream(r, m))),
+            .Load(u) => .Some(.Done(a, merge_update(u, m.resurrect))),
             .Idle => .Some(s),
         }
     }
     fn check(_m: Self, s: DocState, mut broken: Vec<verify.FailureId>) {
-        let .Done(u, result) = s else { return }
+        if s is .Done(.Stream(r), outcome) {
+            stream_obligations(r, outcome, mut broken)
+            return
+        }
+        let .Done(.Load(u), result) = s else { return }
         if u.change == .Add {
             obligation((u.generation == 0 && result == .Original) ||
                 (u.generation != 0 && result == .BadGeneration), "initial-generation", mut broken)
@@ -125,6 +131,10 @@ impl verify.Temporal<DocState, DocAction, Goal, Law> for Documents {
 test "model document" {
     provide { std.sys.Host } {
         verify_model<Documents, DocState, DocAction>("document", Documents {})
+        assert_mutant<Documents, DocState, DocAction>("implicit-compact", Documents { auto_compact: true },
+            "stream-free-head", [.Stream(.{ head: .Compact })])
+        assert_mutant<Documents, DocState, DocAction>("trust-self", Documents { trust_self: true },
+            "stream-identity", [.Stream(.{ own: .OtherOffset })])
         assert_mutant<Documents, DocState, DocAction>("resurrect", Documents { resurrect: true },
             "deletion-wins", [.Load(DocUpdate { change: .Delete })])
     }

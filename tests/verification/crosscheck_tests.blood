@@ -45,17 +45,23 @@ test "independent graph traversal" {
             { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
         export_graph<Profiles, ProfileState, ProfileAction>("profiles", Profiles {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<Dashes, DashState, DashAction>("dashes", Dashes {},
+            { s => s != .Ready }, { _a => "step" }, { s => s.clone() })?
         export_graph<ContentGrammar, ContentState, ContentAction>("content", ContentGrammar {},
             { s => s is .Stopped(_, _) }, { _a => "step" }, { s => s.clone() })?
         export_graph<ObjectGrammar, ObjectState, ObjectAction>("objects", ObjectGrammar {},
             { s => s is .Done(_, _) }, { _a => "step" }, { s => s })?
         export_graph<CatalogModel, CatalogState, CatalogAction>("page-objects", CatalogModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<InvocationModel, CallState, Call>("invocation", InvocationModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTextModel, PageTransaction, ReadText>("page-text", PageTextModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<FileModel, FileState, SelectAction>("file-reader", FileModel {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageTrees, TreeState, TreeAction>("page-tree", PageTrees {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<ObjectStreams, MemberState, MemberAction>("object-streams", ObjectStreams {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<XrefStreams, XrefStreamState, XrefStreamAction>("xref-streams", XrefStreams {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
@@ -77,6 +83,8 @@ test "independent graph traversal" {
             { s => (s.now.mode is .Closed | .TooDeep | .Truncated) && s.event is .None },
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
             { s => LiteralState { now: s.now } })?
+        export_graph<PngRows, PngState, PngAction>("png", PngRows {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Chains, ChainState, ChainAction>("filter-chains", Chains {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<Ascii85, GroupState, GroupAction>("ascii85", Ascii85 {},
@@ -87,9 +95,13 @@ test "independent graph traversal" {
             { s => s is .Done(_) },
             { a => if a == .Release { "release" } else { "step" } },
             { s => if s is .Observed(_, value) { CMapState.Done(value) } else { CMapState.Ready } })?
+        export_graph<PackedModel, PackedState, PackedAction>("packed-lookup", PackedModel {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<PageFonts, FontState, FontAction>("page-fonts", PageFonts {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<IndexedStreams, LoadState, LoadAction>("indexed-streams", IndexedStreams {},
+            { s => s != .Ready }, { _a => "step" }, { s => s })?
+        export_graph<XScopes, XState, XAction>("xobjects", XScopes {},
             { s => s != .Ready }, { _a => "step" }, { s => s })?
         export_graph<ResolutionModel, LookupState, LookupAction>("resolver", ResolutionModel {},
             { s => s is .Done(_) },
@@ -116,6 +128,18 @@ test "independent graph traversal" {
             { a => match a { .End => "end", .Release => "release", _ => "step" } },
             { s => Dispatch { now: s.now } })?
         export_graph<Graphics, GraphicsState, GraphicEvent>("graphics", Graphics {},
+            { s => s.status != .Reading },
+            { a => if a == .End { "end" } else { "step" } },
+            { s => s })?
+        export_graph<Marks, MarkState, MarkAction>("marked", Marks {},
+            { s => s.status != .Reading },
+            { a => if a == .End { "end" } else { "step" } },
+            { s => s })?
+        export_graph<Paths, PathState, PathEvent>("paths", Paths {},
+            { s => s.status != .Reading },
+            { a => if a == .End { "end" } else { "step" } },
+            { s => s })?
+        export_graph<Colours, ColourState, ColourEvent>("colour-spaces", Colours {},
             { s => s.status != .Reading },
             { a => if a == .End { "end" } else { "step" } },
             { s => s })?

@@ -1,0 +1,141 @@
+namespace visceral.page_text_tests
+
+// Original redistributable page programs. ISO 32000-1 §§9.3.6, 14.6.3.
+priv fn clip_text(source: [u8], limits: visceral.page_text.Limits = .{})
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert std.bytes.eq(page.decoded.bytes, source)
+    move page.extraction
+}
+
+test "marked clipping excludes a leading clip from ReversedChars" {
+    let source = "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
+    let .Ok(out) = clip_text(source)? else { assert false; return }
+    std.test.assert_eq("ABDC, got ${out.text.scalars}", out.text.scalars, [65u32, 66, 68, 67])
+    assert std.bytes.eq(out.codes, b"ABCD")
+    assert out.text.records[0].piece.source == .{ start: 35, end: 39 }
+    assert out.text.records[0].piece.item == .Code(.{ start: 0, end: 1 })
+    assert out.text.records[2].piece.source == .{ start: 54, end: 58 }
+    assert out.text.records[2].piece.item == .Code(.{ start: 3, end: 4 })
+}
+
+test "marked clipping excludes a leading clip from ActualText" {
+    let source = "/Span <</ActualText(X)>> BDC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
+    let .Ok(out) = clip_text(source)? else { assert false; return }
+    std.test.assert_eq("ABX, got ${out.text.scalars}", out.text.scalars, [65u32, 66, 88])
+    assert out.replacements.len() == 1 && out.replacements[0].source == .{ start: 19, end: 22 }
+    assert out.replacements[0].records == .{ start: 2, end: 4 } && out.replacements[0].scalars == .{ start: 2, end: 3 }
+    assert out.text.records[0].outcome == .Mapped && out.text.records[1].outcome == .Mapped
+    assert out.text.records[2].outcome == .Covered && out.text.records[3].outcome == .Covered
+    assert out.text.records[2].scalars == .{ start: 3, end: 3 }
+    assert clip_text(source, .{ scalars: 2 })? is .Err(.ActualText(19, .ScalarLimit))
+}
+
+test "marked clipping separates mixed and pure sequences across rendering modes" {
+    let begin = "/ReversedChars BMC /F 9 Tf"
+    for mode in [0u64, 1, 2, 4, 5, 6] {
+        let source = "$begin BT $mode Tr (AB) Tj 7 Tr (CD) Tj ET $mode Tr BT (EF) Tj ET 7 Tr BT (GH) Tj ET EMC"
+        assert clip_text(source)? is .Ok(out) && out.text.scalars == [66u32, 65, 67, 68, 70, 69, 71, 72]
+    }
+    for path in ["0 0 m W n", "0 0 m W* n", "0 0 m n"] {
+        let pure = "$begin BT 3 Tr (AB) Tj 7 Tr (CD) Tj ET $path EMC"
+        assert clip_text(pure)? is .Ok(out) && out.text.scalars == [66u32, 65, 68, 67]
+    }
+    for path in ["0 0 m f", "0 0 m W S", "0 0 m W* B*"] {
+        let source = "$begin BT 3 Tr (AB) Tj 7 Tr (CD) Tj ET $path EMC"
+        assert clip_text(source)? is .Ok(out) && out.text.scalars == [66u32, 65, 67, 68]
+    }
+}
+
+test "marked clipping restores Tr across saves and evaluates nested marks independently" {
+    let begin = "/ReversedChars BMC /F 9 Tf"
+    let saved = "$begin 7 Tr q 4 Tr BT (AB) Tj ET Q BT (CD) Tj ET BT (EF) Tj ET EMC"
+    assert clip_text(saved)? is .Ok(a) && a.text.scalars == [66u32, 65, 67, 68, 69, 70]
+    let inner = "$begin BT (AB) Tj 7 Tr /ReversedChars BMC (CD) Tj EMC (EF) Tj ET EMC"
+    assert clip_text(inner)? is .Ok(b) && b.text.scalars == [66u32, 65, 68, 67, 69, 70]
+    let inherited = "$begin BT (AB) Tj 7 Tr /P BMC (CD) Tj EMC (EF) Tj ET EMC"
+    assert clip_text(inherited)? is .Ok(c) && c.text.scalars == [66u32, 65, 67, 68, 69, 70]
+    for source in ["/P BMC q 0 0 m W n Q EMC", "q /P BMC 0 0 m W* n Q EMC",
+                   "$begin q BT 7 Tr (AB) Tj ET EMC Q", "$begin BT (AB) Tj ET /P BMC q 0 0 m W n Q EMC EMC"] {
+        assert clip_text(source)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    }
+    assert clip_text("q /P BMC 0 0 m W n EMC Q")? is .Ok(_)
+    assert clip_text("/P BMC q 0 0 m n Q EMC")? is .Ok(_)
+}
+
+test "marked clipping bounds replacement coverage and rejects disjoint records atomically" {
+    let begin = "/Span <</ActualText(X)>> BDC /F 9 Tf"
+    let trailing = "$begin BT (AB) Tj 7 Tr (CD) Tj ET EMC"
+    let .Ok(out) = clip_text(trailing)? else { assert false; return }
+    assert out.text.scalars == [88, 67, 68] && out.replacements[0].records == .{ start: 0, end: 2 }
+    assert out.text.records[2].outcome == .Mapped && out.text.records[2].scalars == .{ start: 1, end: 2 }
+    let hole = "$begin BT (AB) Tj 7 Tr (CD) Tj ET 0 Tr BT (EF) Tj ET EMC"
+    assert clip_text(hole)? is .Err(.ActualText(19, .Disjoint))
+    let clip = "BT 7 Tr (CD) Tj ET"
+    assert clip_text("$begin $clip EMC")? is .Ok(a) && a.text.scalars == [88u32] && a.replacements[0].records.end == 2
+    assert clip_text("$begin $clip 0 0 m f EMC")? is .Ok(b) && b.text.scalars == [67u32, 68, 88]
+    assert clip_text("$begin 0 0 m f $clip EMC")? is .Ok(c) && c.text.scalars == [88u32, 67, 68]
+    let nested = "$begin /ReversedChars BMC $clip EMC 0 Tr BT (AB) Tj ET EMC"
+    assert clip_text(nested)? is .Ok(d) && d.text.scalars == [68u32, 67, 88]
+    let hidden = "$begin $clip 3 Tr BT (AB) Tj ET 0 0 m f EMC"
+    assert clip_text(hidden)? is .Ok(e) && e.text.scalars == [67u32, 68, 88] && e.replacements[0].records.start == 2
+    assert clip_text(trailing, .{ scalars: 1 })? is .Err(.Extraction(f)) && f.at == 2 && f.reason == .ScalarLimit
+}
+
+test "glyphless shows cannot split an ActualText replacement" {
+    let source = "/Span <</ActualText(X)>> BDC BT /F 9 Tf (AB) Tj ET BT 7 Tr () Tj ET 0 Tr BT (CD) Tj ET EMC"
+    assert source.len() == 90
+    let .Ok(out) = clip_text(source)? else { assert false; return }
+    assert out.text.scalars == [88] && std.bytes.eq(out.codes, b"ABCD")
+    assert out.replacements[0].records == .{ start: 0, end: 5 }
+    let empty = out.text.records[2]
+    assert empty.piece.run == 1 && empty.piece.source == .{ start: 59, end: 61 }
+    assert empty.outcome == .EmptyString && empty.scalars == .{ start: 1, end: 1 }
+    assert out.text.records[3].piece.run == 2 && out.text.records[3].piece.source == .{ start: 76, end: 80 }
+}
+
+test "glyphless shows cannot exclude a clip from ReversedChars" {
+    let source = "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT () Tj ET EMC"
+    assert source.len() == 66
+    let .Ok(out) = clip_text(source)? else { assert false; return }
+    std.test.assert_eq("BA, got ${out.text.scalars}", out.text.scalars, [66u32, 65])
+    assert out.text.records[0].piece.item == .Code(.{ start: 1, end: 2 })
+    assert out.text.records[2].piece.source == .{ start: 54, end: 56 }
+    assert out.text.records[2].outcome == .EmptyString
+}
+
+test "glyphless shows keep run IDs without changing painted or clipping membership" {
+    let actual = "/Span <</ActualText(X)>> BDC"
+    let reverse = "/ReversedChars BMC"
+    for show in ["() Tj", "< > Tj", "(\\\r\n) Tj", "() '", "1 2 <> \"", "[] TJ", "[-3] TJ", "[() -3 <>] TJ"] {
+        let source = "$actual BT /F 9 Tf (AB) Tj ET BT 7 Tr $show ET 0 Tr BT (CD) Tj ET EMC"
+        let .Ok(out) = clip_text(source)? else { assert false; return }
+        let count = if show == "[] TJ" { 4u64 } else if show == "[() -3 <>] TJ" { 7u64 } else { 5u64 }
+        assert out.text.scalars == [88] && out.text.records.len() == count
+        assert out.replacements[0].records == .{ start: 0, end: count }
+        assert out.text.records[count - 2].piece.run == 2
+        if count == 7 {
+            let adj = out.text.records[3]
+            assert adj.piece.run == 1 && adj.piece.item == .Adjustment(.Integer(-3))
+            assert adj.piece.source == .{ start: 63, end: 65 } && adj.outcome == .Adjustment
+        }
+        let clip = "BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT $show ET"
+        assert clip_text("$reverse $clip EMC")? is .Ok(a) && a.text.scalars == [66u32, 65]
+        assert clip_text("/P BMC q $clip Q EMC")? is .Err(.Marked(e)) && e.reason == .ClippingState
+        assert clip_text("/P BMC q BT /F 9 Tf 7 Tr $show ET Q EMC")? is .Ok(_)
+        let leading = "$actual BT /F 9 Tf $show 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
+        assert clip_text(leading)? is .Ok(b) && b.text.scalars == [65u32, 66, 88]
+    }
+}
+
+test "glyphless shows do not hide a later code or skip validation" {
+    let some = "[() -3 <41> <>] TJ"
+    let source = "/Span <</ActualText(X)>> BDC BT /F 9 Tf (AB) Tj ET BT 7 Tr $some ET 0 Tr BT (CD) Tj ET EMC"
+    assert clip_text(source)? is .Err(.ActualText(19, .Disjoint))
+    let saved = "/P BMC q BT /F 9 Tf 7 Tr $some ET Q EMC"
+    assert clip_text(saved)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    assert clip_text("BT () Tj ET")? is .Err(.Marked(f)) && f.reason == .Operator(.MissingFont)
+    assert clip_text("BT /F 9 Tf 7 Tr [] TJ 0 Tr ET")? is .Err(.Marked(g)) && g.reason == .Operator(.TextScope)
+}

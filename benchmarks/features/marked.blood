@@ -1,0 +1,52 @@
+namespace visceral.benchmarks
+
+pub fn bench_marked(mut b: std.perf.Bencher) -> u64 {
+    let input = b"/Span << /ActualText <FEFF0041> >> BDC EMC"
+    let nodes = Vec.filled<visceral.objects.Node>(3, .{})
+    let scratch = Vec.filled(14, 0u8)
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let at = 0u64.black_box()
+        let state = visceral.marked.State {}
+        let open = try visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 1)
+        let .Ok(.Some(.Begin { tag, properties: .Some(.Inline { actual_text: .Some(value), .. }), word })) = open
+            else { assert false; break }
+        assert std.bytes.eq(tag.data, "Span") && word.start == 35 && at == 38
+        assert std.bytes.eq(value.data, b"\xfe\xff\x00A") && value.source.start == 21 && value.source.end == 31
+        let end = try visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 1)
+        assert end == .Ok(.Some(.End(.{ start: 39, end: 42 })))
+        assert (try visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 1)) == .Ok(.None)
+        assert at == 42 && state.depth == 0
+        total = total.wrapping_add(at + value.data.len())
+    }
+    total
+}
+
+pub fn bench_marked_graphics(mut b: std.perf.Bencher) -> u64 {
+    let input = b"q /P BMC 0 0 40 20 re W* n 0 0 0 rg BT /F 9 Tf /Span<</ActualText(A)>>BDC 1 2 (B) \" EMC ET 1 0 0 1 K EMC Q"
+    let nodes = Vec.filled<visceral.objects.Node>(3, .{})
+    let scratch = Vec.filled(11, 0u8)
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let at = 0u64.black_box()
+        let state = visceral.marked.State {}
+        let count = 0u64
+        while true {
+            let result = try visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 2)
+            let .Ok(event) = result else { assert false; break }
+            let .Some(e) = event else { break }
+            if count == 8 {
+                let .Begin { properties: .Some(.Inline { actual_text: .Some(value), .. }), .. } = e else {
+                    assert false; break
+                }
+                assert at == 73 && state.depth == 2 && std.bytes.eq(value.data, "A")
+            }
+            count = count + 1
+            total = total.wrapping_add(at * count)
+        }
+        assert at == input.len() && count == 15 && state == visceral.marked.State {}
+    }
+    total
+}

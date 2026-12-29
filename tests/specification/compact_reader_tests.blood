@@ -1,0 +1,132 @@
+namespace visceral.tests
+
+test "compact reader requires explicit permission and preserves the free generation" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?
+        assert file.len() == 590 && std.bytes.eq(file[504..510], b"\x00\x00\x00\x00\x00\xff")
+        assert (try visceral.document.load(file, visceral.objects.Full {}, .{})) is .Err(.Malformed)
+        assert (try visceral.reader.open(file.clone(), .{})) is .Err(.Document(.Malformed))
+        let result = try visceral.reader.open(file.clone(), .{
+            document: .{ allow_compact_object_zero: true, entries: 8, encoded: 48, decoded: 48, revisions: 1 },
+        })
+        if result is .Err(e) { std.sys.Stdio.eprintln("Expected compact page 3 0 R, got $e") }
+        let .Ok(reader) = result else { assert false; return }
+        assert std.bytes.eq(reader.bytes(), file)
+        let doc = reader.document()
+        assert doc.trailer_end == 496 && doc.index.len() == 8
+        assert doc.index.get(0)? == .{ id: .{ object: 0, generation: 255 }, location: .Free }
+        assert doc.index.get(1)?.location == .Compressed { stream: 6, index: 1 }
+        assert reader.pages().len() == 1 && reader.pages()[0].id == .{ number: 3 }
+        let page = visceral.page_text.extract(reader, 0, .{})?
+        assert page.decoded.sources.len() == 1
+        assert page.decoded.sources[0] == .{ id: .{ number: 5 }, encoded: .{ start: 144, end: 188, next: 198 },
+                                           start: 0, end: 44 }
+        assert std.bytes.eq(page.decoded.bytes, b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET")
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars == [72u32,101,108,108,111,44,32,66,108,111,111,100,33]
+        assert (try visceral.reader.open(move file, .{})) is .Err(.Document(.Malformed))
+    }
+}
+
+test "tagged then compact then strict keeps page text and object zero local to each reader" {
+    provide { std.sys.Host } {
+        let tagged = visceral.reader.open(visceral.page_text_cases.tagged(), .{})?
+        let first = visceral.page_text.extract_tagged(tagged, 0, .{})?
+        let .Ok(a) = first.extraction else { assert false; return }
+        assert a.text.scalars == [65, 102, 105, 65] && a.text.records.len() == 4
+        assert a.replacements.len() == 1 && a.replacements[0].source == .{ start: 39, end: 53 }
+        assert a.fonts[0].info.composite && a.fonts[0].mapping == .ToUnicode
+
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?
+        let compact = visceral.reader.open(file.clone(), .{ document: .{ allow_compact_object_zero: true } })?
+        let second = visceral.page_text.extract_tagged(compact, 0, .{})?
+        let .Ok(b) = second.extraction else { assert false; return }
+        assert b.text.scalars == [72, 101, 108, 108, 111, 44, 32, 66, 108, 111, 111, 100, 33]
+        assert b.text.records.len() == 13 && b.replacements.is_empty()
+        assert b.text.records[0].piece.source == .{ start: 23, end: 38 }
+        assert b.fonts.len() == 1 && b.fonts[0].mapping == .WinAnsi && !b.fonts[0].info.composite
+        assert compact.document().index.get(0)?.id.generation == 255
+
+        assert (try visceral.reader.open(move file, .{})) is .Err(.Document(.Malformed))
+        assert tagged.document().index.get(0)?.id.generation == 65535
+        let again = visceral.page_text.extract_tagged(tagged, 0, .{})?
+        let .Ok(c) = again.extraction else { assert false; return }
+        assert c.text.scalars == a.text.scalars && c.replacements == a.replacements
+        assert c.text.records == a.text.records && c.fonts == a.fonts
+    }
+}
+
+test "compact reader rejects neighboring heads and invalid live entries" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?
+        // In-use or compressed zero, a nonzero free link, 254, or a self-owned catalog.
+        for (at, byte) in [(504u64, 1u8), (504, 2), (508, 1), (509, 254), (514, 1)] {
+            let broken = file.clone()
+            broken[at] = byte
+            assert (try visceral.reader.open(move broken, .{ document: .{ allow_compact_object_zero: true } }))
+                is .Err(.Document(.Malformed))
+        }
+        // The same six bytes spell 255 under /W [1 3 2], outside the exception.
+        file[480] = '3'
+        file[482] = '2'
+        assert (try visceral.reader.open(move file, .{ document: .{ allow_compact_object_zero: true } }))
+            is .Err(.Document(.Malformed))
+        let classic = std.sys.Fs.read("fixtures/synthetic/hello.pdf")?
+        for i in 0u64..5 { classic[461 + i] = b"00255"[i] }
+        assert (try visceral.reader.open(move classic, .{ document: .{ allow_compact_object_zero: true } }))
+            is .Err(.Document(.Malformed))
+    }
+}
+
+test "compact reader preserves standard tables and streams in both modes" {
+    provide { std.sys.Host } {
+        for name in ["hello", "hello-xref", "hello-packed"] {
+            let file = std.sys.Fs.read("fixtures/synthetic/$name.pdf")?
+            for allow_compact_object_zero in [false, true] {
+                let reader = visceral.reader.open(file.clone(), .{ document: .{ allow_compact_object_zero } })?
+                assert reader.document().index.get(0)? == .{ id: .{ object: 0, generation: 65535 }, location: .Free }
+                assert std.bytes.eq(reader.contents(0, .{})?.bytes, visceral.samples.hello())
+            }
+        }
+    }
+}
+
+test "compact reader charges filtered and historical rows before selection" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?
+        let update = std.bytes.Bytes.new()
+        update.push_bytes(file[..484])
+        // zlib-compressed copy of the original eight rows.
+        update.push_str("/Length 36/Filter/FlateDecode>>\nstream\n")
+        update.push_bytes(b"\x78\x9c\x63\x60\x00\x82\xff\x4c\x40\x82\x8d\x11\x4c\x32\x81\x49\x06\x46")
+        update.push_bytes(b"\x20\xc9\x0f\x26\x0b\xc0\xe4\x39\x10\xc9\xb8\x95\x01\x00\x3d\xe5\x03\x22")
+        update.push_bytes(file[552..])
+        let offset = update.len()
+        update.push_str("8 0 obj\n<</Type/XRef/Size 9/Root 1 0 R/W[1 2 2]/Index[8 1]/Prev 437/Length 5>>\nstream\n")
+        update.push_byte(1)
+        update.push_u16_be(offset.to_u16())
+        update.push_u16_be(0)
+        update.push_str("\nendstream\nendobj\nstartxref\n$offset\n%%EOF\n")
+        let exact = visceral.document.Limits {
+            allow_compact_object_zero: true, entries: 9, encoded: 41, decoded: 53, revisions: 2,
+        }
+        assert (try visceral.reader.open(update.view_of().to_vec(), .{})) is .Err(.Document(.Malformed))
+        for i in 0u64..4 {
+            let short = exact
+            match i {
+                0 => short.entries = 8,
+                1 => short.encoded = 40,
+                2 => short.decoded = 52,
+                _ => short.revisions = 1,
+            }
+            assert (try visceral.reader.open(update.view_of().to_vec(), .{ document: short })) is .Err(.Document(.Limit))
+        }
+        assert (try visceral.reader.open(update.view_of().to_vec(), .{ document: exact, object: .{ members: 2 } }))
+            is .Err(.Object(_, .ObjectStream(.Limit)))
+        let reader = visceral.reader.open(std.bytes.Bytes.into_vec(move update), .{ document: exact })?
+        assert reader.document().revisions == 2 && reader.document().index.get(0)?.id.generation == 255
+        assert (try reader.contents(0, .{ encoded: 43 })) is .Err(.EncodedLimit)
+        assert (try reader.contents(0, .{ filters: .{ filters: 1, intermediate: 43, output: 43 } })) is .Err(.Decode(_, .OutputLimit))
+        assert std.bytes.eq(reader.contents(0, .{})?.bytes, visceral.samples.hello())
+    }
+}

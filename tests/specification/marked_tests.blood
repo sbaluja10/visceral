@@ -1,0 +1,178 @@
+namespace visceral.marked
+
+test "marked span replacement bytes" {
+    let input = b"/Span << /ActualText <FEFF0041> >> BDC EMC"
+    let scratch = Vec.filled(14, 0u8)
+    let nodes = Vec.filled<visceral.objects.Node>(3, .{})
+    let state = State {}
+    let at = 0u64
+    let want: Event = .Begin {
+        tag: .{ source: .{ start: 0, end: 5 }, data: b"Span".to_vec() },
+        properties: .Some(.Inline { source: .{ start: 6, end: 34 },
+            actual_text: .Some(.{ source: .{ start: 21, end: 31 }, data: [254, 255, 0, 65] }) }),
+        word: .{ start: 35, end: 38 },
+    }
+    let first = try next(input, mut at, mut state, mut scratch, mut nodes, 1)
+    scratch[13] = 0
+    std.test.assert_eq("Span BDC", first, .Ok(.Some(want)))
+    assert at == 38 && state.depth == 1
+    assert next(input, mut at, mut state, mut scratch, mut nodes, 1)? == .Some(.End(.{ start: 39, end: 42 }))
+    assert at == 42 && state.depth == 0
+    assert next(input, mut at, mut state, mut scratch, mut nodes, 1)? == .None && at == 42
+}
+
+test "marked nested properties and ordinary instructions retain spelling and bytes" {
+    let input = b"q/P BMC BT/F1 9 Tf/Sp#61n%EMC\r<</Other<</ActualText(x)>>/Actual#54ext(EMC\\000)>>BDC(EMC)Tj EMC ET EMC Q%done"
+    let scratch = Vec.filled(64, 0u8)
+    let nodes = Vec.filled<visceral.objects.Node>(10, .{})
+    let state = State {}
+    let at = 0u64
+    let ops: Vec<visceral.instructions.Operator> = []
+    let opens = 0u64
+    while true {
+        let .Some(event) = next(input, mut at, mut state, mut scratch, mut nodes, 2)? else { break }
+        match event {
+            .Begin { tag, properties, word } => {
+                opens = opens + 1
+                if opens == 1 {
+                    assert properties == .None && std.bytes.eq(tag.data, "P")
+                    assert std.bytes.eq(input[word.start..word.end], "BMC")
+                } else {
+                    assert state.depth == 2 && std.bytes.eq(tag.data, "Span")
+                    assert std.bytes.eq(input[tag.source.start..tag.source.end], "/Sp#61n")
+                    let .Some(.Inline { actual_text: .Some(value), .. }) = properties else { assert false; break }
+                    assert std.bytes.eq(value.data, b"EMC\x00")
+                    assert std.bytes.eq(input[value.source.start..value.source.end], "(EMC\\000)")
+                }
+            },
+            .End(word) => assert std.bytes.eq(input[word.start..word.end], "EMC"),
+            .Ordinary(i) => {
+                ops.push(i.operator)
+                if i.operator == .Tj {
+                    assert state.depth == 2
+                    assert i.group.operands[0].value == .Bytes(b"EMC".to_vec())
+                }
+            },
+        }
+    }
+    let expected: Vec<visceral.instructions.Operator> = [.Save, .BT, .Tf, .Tj, .ET, .Restore]
+    assert ops == expected && opens == 2 && at == input.len()
+    assert state.depth == 0 && visceral.instructions.complete(state.instructions)
+    assert visceral.pipeline.decoded("/P BMC EMC", mut scratch) is .Err(.Operator(_, .Unsupported))
+    assert visceral.pipeline.decoded("/P<<>>BDC EMC", mut scratch) is .Err(.Syntax(_))
+}
+
+test "marked named list and absent null or empty ActualText" {
+    let scratch = Vec.filled(32, 0u8)
+    let nodes = Vec.filled<visceral.objects.Node>(8, .{})
+    let state = State {}
+    let at = 0u64
+    let input = b"/P BMC /Span/P#31 BDC EMC EMC"
+    let first = next(input, mut at, mut state, mut scratch, mut nodes, 2)?
+    assert first is .Some(.Begin { properties: .None, .. })
+    let second = next(input, mut at, mut state, mut scratch, mut nodes, 2)?
+    let .Some(.Begin { properties: .Some(.Named(list)), .. }) = second else { assert false; return }
+    assert std.bytes.eq(list.data, "P1") && list.source == visceral.pipeline.Span { start: 12, end: 17 }
+    assert state.depth == 2 && at == 21
+    for _ in 0..2 { assert next(input, mut at, mut state, mut scratch, mut nodes, 2)? is .Some(.End(_)) }
+    assert next(input, mut at, mut state, mut scratch, mut nodes, 2)? == .None
+    for body in ["", "/K[<</ActualText(A)>>]", "/ActualText null", "/ActualText()"] {
+        at = 0
+        let source = "/Span<<$body>>BDC EMC"
+        let open = next(source, mut at, mut state, mut scratch, mut nodes, 1)?
+        let .Some(.Begin { properties: .Some(.Inline { actual_text, .. }), .. }) = open else { assert false; return }
+        assert actual_text.is_some() == (body == "/ActualText()")
+        if actual_text is .Some(value) { assert value.data.is_empty() }
+        assert next(source, mut at, mut state, mut scratch, mut nodes, 1)? is .Some(.End(_))
+    }
+}
+
+priv fn reject(input: str, reason: Reason) needs { std.test.Asserts } {
+    let scratch = Vec.filled(64, 0u8)
+    let nodes = Vec.filled<visceral.objects.Node>(16, .{})
+    let at = 0u64
+    let state = State {}
+    while true {
+        let before = state.clone()
+        let start = at
+        match try next(input, mut at, mut state, mut scratch, mut nodes, 2) {
+            .Ok(.Some(_)) => assert at > start,
+            .Ok(.None) => { assert false; return },
+            .Err(e) => {
+                std.test.assert_eq(input, e.reason, reason)
+                assert state == before && at == start && e.at >= at && e.at <= input.len()
+                return
+            },
+        }
+    }
+}
+
+test "marked reject wrong scope operands boundaries and malformed dictionaries" {
+    for s in ["BMC", "/T BDC", "/T 1 BDC", "/P /N BMC", "1 EMC", "(P) BMC", "/P (N) BDC",
+              "/A/B<<>>BDC", "1/P<<>>BDC", "<<>>BDC", "/P<<>>BMC", "/P<<>>BDCmore", "/P<<>>(BDC)"] {
+        reject(s, .Operands)
+    }
+    for s in ["EMCx", "/P BMCx", "/P /N BD", "/P BMC xx EMC", "/P BMC BIx", "/P BMC (EMC) fake"] {
+        reject(s, .Operator(.Unsupported))
+    }
+    reject("/P BMC BI", .Syntax(.Token(.InlineImage)))
+    reject("/P BMC BT (x) Tj", .Operator(.MissingFont))
+    reject("BT /F 9 Tf (x) /P BMC", .Operands)
+    reject("/P BMC BT EMC ET", .Crossing)
+    reject("BT /P BMC ET EMC", .Crossing)
+    reject("EMC", .Underflow)
+    reject("/P BMC EMC EMC", .Underflow)
+    reject("/P BMC /Q BMC /R<<>>BDC", .DepthLimit)
+    for s in ["/T BMC% EMC", "/T /N BDC", "BT /T BMC EMC", "q /T BMC EMC"] { reject(s, .Incomplete) }
+    reject("/P<<>>%BDC", .Syntax(.MissingOperator))
+    reject("/P<< /ActualText(A)", .Dictionary(.Unfinished))
+    reject("/P<< /ActualText >>BDC", .Dictionary(.Unexpected))
+    reject("/P<< 1 2 >>BDC", .Dictionary(.ExpectedName))
+    reject("/P<</A 1/A 2>>BDC", .Dictionary(.DuplicateKey))
+    reject("/Span<</ActualText(A)/#41ctualText(B)>>BDC", .Dictionary(.DuplicateKey))
+    reject("/P<</K [1 0 R]>>BDC", .Indirect)
+    reject("/Span<</ActualText 1 0 R>>BDC", .Indirect)
+    for v in ["/A", "1", "true", "[]", "<<>>"] { reject("/Span<</ActualText $v>>BDC", .ActualText) }
+}
+
+test "marked caller limits and retry" {
+    let input = b"/Span<</ActualText(A)>>BDC"
+    let scratch = Vec.filled(11, 0u8)
+    let nodes = Vec.filled<visceral.objects.Node>(3, .{})
+    let at = 0u64
+    let state = State {}
+    assert (try next(input, mut at, mut state, mut scratch, mut nodes[..2], 1)) ==
+        .Err(.{ at: 5, reason: .Dictionary(.NodesFull) })
+    assert (try next(input, mut at, mut state, mut scratch[..10], mut nodes, 1)) ==
+        .Err(.{ at: 5, reason: .Dictionary(.OutputTooSmall) })
+    assert (try next(input, mut at, mut state, mut scratch, mut nodes, 0)) ==
+        .Err(.{ at: 23, reason: .DepthLimit })
+    assert at == 0 && state == State {}
+    assert next(input, mut at, mut state, mut scratch, mut nodes, 1)? is .Some(.Begin { .. })
+    assert at == 26 && state.depth == 1
+}
+
+test "marked TJ strings stay data and ordinary instructions retain their profile" {
+    let input = b"BT/F 9 Tf/P BMC[(BDC)1<454d43>]TJ EMC ET"
+    let scratch = Vec.filled(6, 0u8)
+    let nodes: Vec<visceral.objects.Node> = []
+    let at = 0u64
+    let state = State { instructions: .{ profile: .TextOnly } }
+    let shown = false
+    while true {
+        let .Some(event) = next(input, mut at, mut state, mut scratch, mut nodes, 1)? else { break }
+        if event is .Ordinary(i) && i.operator == .TJ {
+            let .TextArray(items) = i.group.operands[0].value else { assert false; return }
+            assert items.len() == 3 && state.depth == 1
+            assert items[0].item == .String(b"BDC".to_vec()) && items[2].item == .String(b"EMC".to_vec())
+            shown = true
+        }
+    }
+    assert shown && at == input.len()
+    at = 0
+    assert (try next("q", mut at, mut state, mut scratch, mut nodes, 1)) ==
+        .Err(.{ at: 0, reason: .Operator(.Unsupported) })
+    at = std.u64.MAX
+    assert (try next("", mut at, mut state, mut scratch, mut nodes, 1)) ==
+        .Err(.{ at, reason: .Syntax(.Token(.InvalidCursor)) })
+}

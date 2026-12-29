@@ -1,0 +1,40 @@
+namespace visceral.benchmarks
+
+pub fn bench_dash_pattern(mut b: std.perf.Bencher) -> u64 {
+    let input = b"q [3 0 .5] 1.25 d [] 0 d Q"
+    let scratch: Vec<u8> = []
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let result = visceral.pipeline.decoded_with_profile(input[0u64.black_box()..], .Extended, mut scratch)
+        let .Ok(ops) = result else { assert false; return 0 }
+        assert ops.len() == 4 && ops[0].operator == .Save && ops[3].operator == .Restore
+        assert ops[1].operator == .Dash && ops[2].operator == .Dash
+        let args = ops[1].group.operands
+        let .TextArray(items) = args[0].value else { assert false; return 0 }
+        assert items.len() == 3 && items[2].item == .Adjustment(.Real { coefficient: 5, exponent: -1 })
+        assert args[1].value == .Number(.Real { coefficient: 125, exponent: -2 })
+        assert ops[2].group.operands[0].value == .TextArray([])
+        total = total.wrapping_add(items[2].source.end + ops[2].group.word.end)
+    }
+    total
+}
+
+// A single array spans two Contents streams in this synthetic page.
+pub fn bench_dash_page(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "[5 0 R 6 0 R]", b"q [3 0 ",
+        b".5] 1.25 d BT /F 9 Tf [] 0 d (X)Tj ET Q", "")
+    let scratch = [0u8]
+    b.set_bytes_per_iter(file.bytes.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.bytes.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try reader.contents(0u64.black_box(), .{}) else { assert false; return 0 }
+        let result = visceral.pipeline.decoded_with_profile(page.bytes, .Extended, mut scratch)
+        let .Ok(ops) = result else { assert false; return 0 }
+        assert page.sources.len() == 2 && ops.len() == 8 && ops[1].operator == .Dash && ops[4].operator == .Dash
+        assert ops[5].operator == .Tj && ops[5].group.operands[0].value == .Bytes([88])
+        total = total.wrapping_add(ops[1].group.word.start + ops[5].group.word.end)
+    }
+    total
+}

@@ -1,0 +1,25 @@
+namespace visceral.pipeline
+
+test "device colour in decoded content preserves following text and all four inks" {
+    let input = b"BT 0 0 0 rg /F 9 Tf (OK) Tj ET 1 0 .5 .75 K"
+    let scratch = [0u8, 0u8]
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    let want: Vec<Instruction> = [
+        op(.BT, 0, 2, []),
+        op(.FillRGB, 9, 11, [arg(3, 4, .Number(.Integer(0))), arg(5, 6, .Number(.Integer(0))),
+                             arg(7, 8, .Number(.Integer(0)))]),
+        op(.Tf, 17, 19, [arg(12, 14, .Name([70])), arg(15, 16, .Number(.Integer(9)))]),
+        op(.Tj, 25, 27, [arg(20, 24, .Bytes([79, 75]))]),
+        op(.ET, 28, 30, []),
+        op(.StrokeCMYK, 42, 43, [
+            arg(31, 32, .Number(.Integer(1))), arg(33, 34, .Number(.Integer(0))),
+            arg(35, 37, .Number(.Real { coefficient: 5, exponent: -1 })),
+            arg(38, 41, .Number(.Real { coefficient: 75, exponent: -2 })),
+        ]),
+    ]
+    std.test.assert_eq("coloured text", result, .Ok(want))
+    rejects(input, .Syntax(.{ at: 7, reason: .TooManyOperands }))
+    rejects("0 g", .Operator(.{ start: 2, end: 3 }, .Unsupported))
+    extended_error("0 0 2 rg", .Operator(.{ start: 6, end: 8 }, .Operands))
+    extended_error("0 0 0 () K", .Operator(.{ start: 9, end: 10 }, .Operands))
+}

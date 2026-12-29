@@ -5,7 +5,7 @@ Files stay in browser memory. There is no upload endpoint or analytics.
 
 ## Build offline HTML
 
-Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes both sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
+Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes six sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
 
 The build needs Python 3.12+, [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
 and LLVM’s `wasm-ld`. Set `BLOOD_WASM_LD` to the linker path if necessary.
@@ -42,10 +42,11 @@ The [Wasm bridge](bridge/instructions.blood) feeds the scanner's marks to the [B
 The walkthrough highlights the emitted operands and keyword and shows their zero-based, inclusive byte
 positions. It stops on unexpected tokens or offsets. A separate offset buffer allows even a
 one-byte `q` to emit its offset and the separator 255. The bridge accepts at most 255 input bytes.
-Expand **Explore a saved graphics state and two matrices** to select each instruction in a second
-synthetic example. Blood checks both six-operand matrices and balanced scopes. The interface
+Expand **Explore graphics state, matrices and colours** to select each instruction in a second
+synthetic example. Follow `re W n` between the two matrices to see the rectangle, pending clip
+and end of the path. After `Q`, select the RGB fill (`rg`) and CMYK stroke (`K`). The interface
 highlights the emitted spans and supplies the explanations. The [restricted scanner](../docs/specification.md#plain-tokens)
-cannot supply signed or decimal operands, `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
+cannot supply signed or decimal operands, starred operators like `W*` and `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
 The [page inspector](#inspect-bytes) resolves supported simple fonts and shows extracted text. It does not render pages.
 
 To regenerate [the page preview](hello.png) from the original fixture, run from the repository root with pypdfium2 5.16.1 and Pillow installed.
@@ -76,6 +77,30 @@ four rows. Set `/Size` to 8 to see objects 8 and 9 disappear from the list
 while the decoded bytes stay visible. It shows an object stream number and index without decoding
 the compressed object. Uploaded files are separate from this example.
 
+**From the footer to the catalog** loads the entire 610-byte [greeting](../fixtures/synthetic/hello-xref.pdf)
+through Blood. The offsets refer to the original file. Flip one bit in the Flate
+checksum to see the entire index disappear. This separate example allows one
+revision, 32 entries, 1 KiB of encoded and decoded index bytes each, a 4 KiB
+file and plain names. It does not inspect uploads.
+
+**Open a page inside an object stream** uses the complete
+[packed greeting](../fixtures/synthetic/hello-packed.pdf). The Wasm reader
+shows the encoded file range, the catalog’s decoded range and the page
+content. Switching the catalog slot discards the page. This fixture-only
+example allows a 4 KiB file, one revision, eight members, 1 KiB of encoded
+and decoded object stream data, one page and one 256-byte content stream.
+
+## Compressed objects
+
+Expand **Read a compressed object** to select either member of the
+[greeting with compressed objects](../fixtures/synthetic/hello-objects.pdf). The
+[Blood bridge](bridge/object_streams.blood) uses its known xref address,
+loads both streams, decodes Flate, and reads both type 2 rows against one
+[object stream table](../docs/object-streams.md). Choose 7 0 R for a dictionary
+or 8 0 R for its subject string. The highlighted bytes belong to the decoded
+stream. The offline lesson uses ASCII for these literals, a 64-byte decoded
+limit and two ten-byte previews. Uploaded PDFs use a separate path.
+
 ## Follow an indirect reference
 
 Expand **Follow an indirect reference** below the walkthrough. A separate synthetic fragment and a
@@ -102,10 +127,12 @@ For local files, the [inspector](#inspect-bytes) uses the Blood file reader. The
 ## From instructions to characters
 
 Open **How do text instructions become characters?** and select a piece. The [Wasm lesson](bridge/runs.blood)
-reads the [58-byte example](../docs/text-runs.md#example) through the pipeline, run assembler and extractor.
-The first two codes highlight the same literal. The adjustment and empty string have their own source ranges.
-Only this lesson supplies the two synthetic simple fonts. Its fixed interface accepts at most 128 source bytes,
-six pieces and two scalars per piece. The browser displays run numbers starting at one.
+reads either [two simple fonts](../docs/text-runs.md#example) or
+[Type 0 · Identity-H](../docs/text-runs.md#identity-h-example) through the pipeline, run assembler
+and extractor. Select the ligature to see both bytes of `0001`, or select `s` and `h` to see two
+codes from the same hex string. Adjustments and empty strings have their own source ranges.
+This lesson supplies synthetic font bindings and maps. Its fixed interface accepts at most 128 source
+bytes, ten decoded bytes, seven pieces and two scalars per piece. Run numbers start at one in the browser.
 
 ## Why does 7F print a bullet?
 
@@ -113,6 +140,16 @@ Open the [WinAnsi example](../docs/winansi.md#price-example) and select a hex by
 The [Wasm bridge](bridge/winansi.blood) reads the fixed string and looks up each byte in a
 nonsymbolic Type 1 font with no ToUnicode map. Each row returns one scalar and the two source
 digits that produced it. This lesson uses only the built-in fragment and supplied font metadata.
+
+## One name, two XObjects
+
+Open **How can the same name select an image or a form?** and change pages.
+The [Wasm bridge](bridge/xobjects.blood) indexes the [three-page example](../docs/xobjects.md#examples),
+walks the page tree with the [sample lookup](../tests/integration/xobject_pages.blood)
+and resolves the decoded name at [396,400). It supplies the owner, target, dimensions
+or box and the highlighted byte range. The example uses fixed ASCII name offsets,
+small references, dimensions up to 65,535 and signed 16-bit integral form coordinates.
+It leaves uploaded files and operator dispatch unchanged.
 
 ## One code, two fonts
 
@@ -162,6 +199,10 @@ Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
 
 ## Inspect bytes
 
+Select **Marked content · ActualText** to see the decoded string bytes. Select the tag, string or
+either operator to jump to its first source byte. This [Wasm example](bridge/marked.blood) accepts
+one inline pair, at most 255 input bytes and 16 object nodes. It leaves replacement to the caller.
+
 Use the arrow keys or select a byte. Try **Whitespace traps** to compare a null byte (`00`, whitespace)
 with a vertical tab (`0B`, regular). Text edits use UTF-8 and the browser’s line endings. Use Hex for exact bytes.
 The editor accepts up to 16 KiB. Open or drop a local PDF up to 8 MiB to inspect its raw bytes, 48 at a time.
@@ -169,19 +210,62 @@ The inspector starts with the original file, including headers and compressed by
 always races the original file, even when you are viewing the decoded page.
 
 Choose **Inspect page 1** to run the [Blood file reader](../docs/file-reader.md)
-in a disposable offline worker. It opens the classic index and page tree, then decodes
-the selected page. Use **Page** to change pages in document order. The readout names
+in a disposable offline worker. It reads classic tables or cross-reference streams,
+resolves compressed objects, walks the page tree and decodes the selected page.
+Hybrid files remain unsupported. Use **Page** to change pages in document order. The readout names
 Blood, the page and its object identity. Select a stream range to visit its encoded
 bytes in the original file. **Back to raw file** restores the previous raw position.
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
 
-**Unicode in content order** shows [Blood page text](../docs/page-text.md).
-**Text sources** links the first 128 groups of like outcomes within source strings
-to decoded bytes, with exclusive scalar ranges. Missing or unmapped codes are
-counted and omitted. Unsupported instructions, fonts and metadata leave the
-decoded bytes available. The text step allows 64 KiB of decoded instructions,
+Open [the incremental greeting](../fixtures/synthetic/hello-reuse.pdf) to see
+`Hello, Blood!` from [379,423). Changing the first revision to put its catalog
+or object stream number on the free list fails in both modes. No previous page
+text or source links remain visible.
+
+The inspector starts each file in strict mode. To try the
+[compact greeting](../fixtures/synthetic/hello-compact.pdf), open it and choose
+**Inspect page 1**. Strict mode rejects it. Check **Allow compact object zero**
+and choose **Inspect page 1** again. Blood accepts the
+[compact free head](../docs/xref-streams.md#compact-object-zero) with two-, three-
+or four-byte offsets and reports **Object 0 free, generation 255**. Select
+the stream link to see the greeting at file byte 144. The option applies to all pages of this file. Changing it cancels
+an active read, clears cached page data and returns to the original bytes.
+Uncheck it, replace the file or return to the sample to restore strict mode.
+
+**Allow a wide ToUnicode codespace** separately enables
+[one simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
+for this file. The only accepted mismatch is one 0000–FFFF range with
+exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
+codespace** links to the original string. Changing either checkbox clears
+the current result. Each new upload starts with both unchecked.
+
+**Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
+Blood applies inline `ActualText` once per span and reads explicitly encoded
+Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverses
+codes within each member string and preserves the order of strings and replacements.
+In a mixed sequence, clipping-only text keeps its own links and ordinary mapping.
+Mode 7 preserves painted Type 3 text inside the mark. Only mode 3 makes it invisible.
+Empty strings and spacing adjustments keep their source links. A show with no
+character bytes cannot paint, clip or split a replacement across a form.
+A replacement that would need disjoint record ranges makes Unicode unavailable.
+**Type 1 program** links show the original string span for codes resolved
+from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs).
+[Type 1 Differences](../docs/page-text.md#type-1-differences) links distinguish
+an explicit glyph override from a byte inherited from StandardEncoding,
+WinAnsi or MacRoman. Greek and math overrides such as `/epsilon` and
+`/asteriskmath` link ε and ∗ to their original string token. An unsupported override shows **Unmapped**. An untouched
+code without a known base shows **Missing map**. Both count as omitted.
+Form XObjects run in invocation order. Each **Form** source links the decoded
+bytes of that call to its encoded stream, including repeated calls. The token
+preview covers the original page contents only. Images contribute no text.
+**Text sources** links up to
+128 groups to decoded bytes, with exclusive scalar ranges. Replacement strings
+and covered codes get priority. The links stay in content order. Missing or
+unmapped codes are counted and omitted. Unsupported instructions, fonts and metadata leave the
+decoded bytes available. The text step allows 1,024 XObject calls, 32 nested
+forms, 64 KiB of decoded instructions including repeated forms,
 64 font names and fonts, 1 MiB of aggregate decoded maps, 16,384 code bytes
-and pieces, and 32,768 scalars. The worker converts the validated scalar values
+and pieces, 4,096 replacements and 32,768 scalars. The worker converts the validated scalar values
 to a browser string. It performs no PDF font decoding in JavaScript.
 
 Each selection has five seconds. Replacing the file, clearing it or leaving the explorer
@@ -237,6 +321,13 @@ The [Blood bridge](bridge/filter_chains.blood) limits each stage to 64 KiB. The 
 range, final byte count and up to 32 bytes. A failed stage produces a single rejection message.
 For example, `z~>` succeeds as ASCII85 but the four zero bytes fail Flate decoding.
 
+Choose **ASCII85Decode → FlateDecode with PNG Up** for two six-byte rows.
+Blood uses the same chain with `/Predictor 12 /Columns 6`. Each row begins with a selector.
+In this example both selectors are 2, so Blood adds the previous row and removes the selectors.
+Editing keeps the same dictionary. The preview reports the encoded range and reconstructed bytes.
+The Blood page inspector supports PNG prediction on uploaded files. The race helper
+still requires streams without decode parameters.
+
 Choose **Dictionary and reference** in **Inspect bytes**. Blood reads the editable object and
 returns each node's type and half-open source range. Select a range to jump to its first byte.
 Try changing `9 2 R` to `9 2` to see two integers. This view appears for one complete dictionary
@@ -258,7 +349,15 @@ Choose **Text moves · operand groups** or **Text shows · operand groups** for 
 that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
 mixed array. Both use the two-slot text profile. Choose **Extended graphics and text · operand groups**
 to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array between `q` and `Q`.
-This choice applies only to the example. The custom PDF page inspector still previews tokens.
+Choose **Named graphics state · operand groups** to locate `/a#30 gs` at [10,18).
+The Extended profile leaves the resource unresolved. The following `Q` restores the saved
+font selection before `Tj`. The browser shows the original spelling of the name.
+**Line dash patterns · operand groups** also uses Extended. Select the odd-length pattern and
+fractional phase, then the `[] 0 d` solid-line reset. The example shows the parsed groups without rendering a stroke.
+**Colour spaces · operand groups** uses the same profile. Find the escaped G in
+`/DeviceR#47B cs`, the three components of `sc` and the separate stroke space `/C#30 CS`.
+Blood checks the operand shapes and returns the original ranges. The example leaves C0 unresolved.
+These choices apply only to the examples. The custom PDF page inspector still previews tokens.
 Select an instruction to find its first byte, or select any byte to find the instruction.
 Wasm checks the entire decoded source before exporting each operand count and half-open range.
 The three-byte records limit this lesson to 255 input bytes. Stream framing runs separately.
@@ -276,8 +375,12 @@ For Playwright’s bundled Chromium, install it with `python -m playwright insta
 `PLAYGROUND_BROWSER=chromium`. The browser checks run offline against the freshly built HTML, separately from `make ci`.
 They check the five §7.3.4.2 examples against the hand-written bytes and inspect hexadecimal strings,
 arrays, signed decimals, ASCII85 data and dictionary references. The walkthrough checks cover ToUnicode
-lookups, cross-reference locations, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
+lookups, cross-reference locations, checksum failures, compressed objects, stale references and page order. Both race tokenizers run on 2,560 fragments spanning the byte domain.
 They also compare edited and compressed PDFs, switch to whole-file classification, and check cancellation, replacement and invalid files.
+One session checks a tagged page with 64 stream occurrences, an opt-in compact file,
+strict rejection on re-upload and a fresh mapped page. A separate page fills all 16,384
+code slots before a final replacement. A mixed page checks the links for repeated forms,
+caller and form replacements, per-string reversal and restoration of the page font.
 Faults change the stream budget, font name, instruction offsets and a reference class at startup.
 Other faults corrupt race results after warmup, including a byte beyond the visible preview. No test requires a particular winner.
 
@@ -290,8 +393,8 @@ The default route starts the walkthrough.
 
 ## Extend it with the parser
 
-1. Keep implementation code in [src](../src/). The builder copies those sources and the [page test index](../tests/integration/page_index.blood)
+1. Keep implementation code in [src](../src/). The builder copies those sources, the [page test index](../tests/integration/page_index.blood) and the [XObject example lookup](../tests/integration/xobject_pages.blood)
    into a temporary package with [web-only exports](bridge/). This keeps browser-specific FFI out of the native package.
 2. Expose the smallest useful result with source byte offsets. Show the output in the lesson. Explain any interpretation or preview supplied by the interface.
-3. Add a small example and a [browser check](test_browser.py). For specification examples, embed just the [input bytes](../tests/specification/content.json) and keep expected answers independent. The inspector also includes a generated byte range, an extra vertical tab and both raw PDFs.
+3. Add a small example and a [browser check](test_browser.py). For specification examples, embed just the [input bytes](../tests/specification/content.json) and keep expected answers independent. The inspector also includes a generated byte range, an extra vertical tab and the raw bytes of `hello.pdf` and `hello-flate.pdf`.
 4. Compare speed only for equivalent work. Check output before displaying results.

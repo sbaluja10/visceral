@@ -1,0 +1,19 @@
+namespace visceral.benchmarks
+
+// Open once. Each extraction must resolve its own names and WinAnsi evidence.
+pub fn bench_page_font_resources(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.page_text_cases.many_fonts(64)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(1083)
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert page.decoded.bytes.len() == 1083 && out.fonts.len() == 64
+        assert out.text.scalars.len() == 64 && out.text.scalars[63] == 97 && out.text.records.len() == 64
+        let last = out.text.records[63].piece
+        assert last.font == 64 && last.source == .{ start: 1074, end: 1077 }
+        total = total.wrapping_add(last.source.end + out.text.scalars[63].to_u64())
+    }
+    total
+}

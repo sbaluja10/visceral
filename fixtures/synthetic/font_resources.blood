@@ -1,0 +1,18 @@
+namespace visceral.page_text_cases
+
+// Original redistributable page. Unused references make the shared dictionary
+// larger without making those fonts part of the selection.
+pub fn many_fonts(used: u64) -> Vec<u8> {
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let fonts = ""
+    let content = "BT "
+    for i in 0u64..64 {
+        fonts.push("/H$i$font")
+        if i < used { content.push("/H$i 9 Tf (a) Tj ") }
+    }
+    for i in 64u64..256 { fonts.push("/H$i 6 0 R") }
+    content.push("ET")
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, b"", "",
+        "<</Font<<${fonts}>>>>", .Some(font))
+    move pdf.bytes
+}

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import zlib
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -28,6 +29,10 @@ def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=
     if extra_pages:
         objects[1] = b"<</Type/Pages/Count 3/Kids[3 0 R 8 0 R 7 0 R]/Resources<<>>/MediaBox[0 0 50 60]>>"
         objects.extend([b"<</Type/Page/Parent 2 0 R/Contents 5 0 R>>", b"<</Type/Page/Parent 2 0 R>>"])
+    return classic_pdf(objects)
+
+
+def classic_pdf(objects):
     size = len(objects) + 1
     pdf = b"%PDF-1.7\n"
     xref = b"xref\n0 %d\n0000000000 65535 f \n" % size
@@ -35,6 +40,50 @@ def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=
         xref += b"%010d 00000 n \n" % len(pdf)
         pdf += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
     return pdf + xref + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, len(pdf))
+
+
+def payload(data, fields=b""):
+    return b"<<" + fields + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream"
+
+
+def tagged_page_objects():
+    cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+    stream = next(c["stream"] for c in cases if c["id"] == "tagged-page-text").encode("ascii")
+    cmap = (b"begincmap 1 begincodespacerange <0000><00ff> endcodespacerange "
+            b"1 beginbfchar <0021><0041> endbfchar endcmap")
+
+    return stream, identity_objects(stream, cmap)
+
+
+def identity_objects(stream, cmap):
+    return [
+        b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Count 1/Kids[3 0 R]>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
+        payload(stream), b"<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>", payload(cmap),
+    ]
+
+
+def type3_font_data():
+    cmap = (b"begincmap 1 begincodespacerange <00><ff> endcodespacerange "
+            b"2 beginbfchar <41><0041> <42><0042> endbfchar endcmap")
+    latin = b"<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+    glyph_font = (b"<</Type/Font/Subtype/Type3/FontBBox[0 0 500 700]/FontMatrix[.001 0 0 .001 0 0]"
+                  b"/FirstChar 65/LastChar 66/Widths[500 500]/Encoding<</Type/Encoding/Differences[65/A/B]>>"
+                  b"/CharProcs<</A 7 0 R/B 7 0 R>>/Resources<<>>/ToUnicode 6 0 R>>")
+    return cmap, latin, glyph_font
+
+
+def type3_form_pdf():
+    source = b"/F 9 Tf 7 Tr /ReversedChars BMC /X Do BT(AB)Tj ET /F 9 Tf /X Do BT(AB)Tj ET EMC"
+    body = b"BT(AB)Tj ET q /F 8 Tf BT(CD)Tj ET Q BT(AB)Tj ET /F 8 Tf BT(EF)Tj ET"
+    cmap, latin, glyph_font = type3_font_data()
+    objects = identity_objects(source, cmap)
+    objects[2] = objects[2].replace(b"/F 5 0 R>>", b"/F 5 0 R>>/XObject<</X 8 0 R>>")
+    objects[4] = glyph_font.replace(b"/Type3", b" 9 0 R")
+    objects.append(payload(b"500 0 d0 0 0 450 700 re f"))
+    objects.append(payload(body, b"/Subtype/Form/BBox[0 0 100 100]/Resources<</Font<</F" + latin + b">>>>"))
+    objects.append(b"/Type#33")
+    return classic_pdf(objects)
 
 
 class PlaygroundTests(unittest.TestCase):
@@ -71,6 +120,20 @@ class PlaygroundTests(unittest.TestCase):
         expect(output).to_have_text("Input [0, 12) → 0 bytes")
         self.page.select_option("#examples", "ascii85")
         expect(output).to_contain_text("q 2 3 m Q")
+
+    def test_png_filter_chain_live_decode(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "png")
+        expect(self.get("#source")).to_have_value(r"Gar8!<\RCl<FB9F?t/oW!!!M7!^$~>")
+        expect(self.get("#pngHint")).to_contain_text("/Predictor 12 /Columns 6")
+        output = self.get("#decoded")
+        expect(output).to_have_text("Input [0, 30) → 12 bytes 33 20 34 20 6D 20 35 20 36 20 6C 20 3 4 m 5 6 l")
+        # A valid zlib stream with selector 5 on the second row.
+        self.page.fill("#source", r"Gar8!<\RCl<FBBI?t/oW!!!ML!^?~>")
+        expect(output).to_contain_text("Chain rejected")
+        self.page.select_option("#examples", "chain")
+        expect(self.get("#pngHint")).to_be_hidden()
+        expect(output).to_contain_text("3 4 m S")
 
     def test_ascii85_live_decode(self):
         self.page.click('[data-view="explore"]')
@@ -109,6 +172,48 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#xrefObject option")).to_have_text(["0", "7", "8", "9"])
         self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
 
+    def test_complete_xref_document_and_corrupt_checksum(self):
+        self.page.click("#xrefStream summary")
+        result = self.get("#xrefDocumentResult")
+        expect(result).to_have_text("7 entries · startxref 441 · Root 1 0 R")
+        expect(self.get("#xrefHeaders")).to_contain_text("[441, 529) 6 0 obj << /Type /XRef")
+        expect(self.get("#xrefHeaders")).to_contain_text("[15, 22)")
+        expect(self.get("#xrefHeaders mark")).to_have_text("1 0 obj")
+        self.page.check("#xrefDamage")
+        expect(result).to_have_text("Blood rejected the file. No index returned.")
+        expect(self.get("#xrefHeaders")).to_be_empty()
+        self.page.uncheck("#xrefDamage")
+        expect(self.get("#xrefHeaders mark")).to_have_text("1 0 obj")
+
+    def test_packed_catalog_selects_the_right_page(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#xrefStream summary")
+        result = self.get("#packedResult")
+        out = self.get("#packedOutput")
+        expect(result).to_have_text("Catalog 1 · object stream 6 · slot 1 · page 3")
+        expect(out).to_contain_text("File [281, 419) · decoded catalog [112, 141)")
+        expect(out).to_contain_text("Content [144, 188)")
+        expect(self.get("#packedOutput mark")).to_have_text("BT /F1 18 Tf 72 720 Td (Hello, Blood!) Tj ET")
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+        self.page.check("#packedDamage")
+        expect(result).to_have_text("Blood rejected the file. No page returned.")
+        expect(out).to_be_empty()
+        self.page.uncheck("#packedDamage")
+        expect(out).to_contain_text("Hello, Blood!")
+
+    def test_object_stream_members(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#objectStream summary")
+        expect(self.get("#memberId option")).to_have_text(["7 0 R", "8 0 R"])
+        expect(self.get("#memberResult")).to_have_text(
+            "Index 1 · First 8 + 8 · bytes [16, 48) · Title “A+B” · Subject 8 0 R")
+        expect(self.get("#memberBytes mark")).to_have_text(r"<</Title(A\053B)/Subject 8 0 R>>")
+        self.page.select_option("#memberId", label="8 0 R")
+        expect(self.get("#memberResult")).to_have_text("Index 0 · First 8 + 0 · bytes [8, 15) · String “Blood”")
+        expect(self.get("#memberBytes mark")).to_have_text("(Blood)")
+        self.assertEqual(self.get("#memberBytes").text_content(), r"8 0 7 8 (Blood) <</Title(A\053B)/Subject 8 0 R>>")
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+
     def test_indirect_reference_uses_the_indexed_generation(self):
         self.page.click("#lookup summary")
         expect(self.get("#resolved")).to_have_text("Object [9, 37) · body [19, 22)")
@@ -119,6 +224,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#objectSource mark")).to_have_count(0)
         self.page.select_option("#reference", "4")
         expect(self.get("#objectSource mark")).to_have_text("-76")
+
+    def test_page_local_xobject(self):
+        self.page.set_viewport_size({"width": 340, "height": 780})
+        self.page.click("#xobjects summary")
+        result = self.get("#xobjectResult")
+        selected = self.get("#xobjectSource mark")
+        image = "Resources from 2 0 R · 8 0 R · Image · 2 × 1 · bytes [570, 572)"
+        expect(result).to_have_text(image)
+        expect(selected).to_have_text("AB")
+        self.page.select_option("#xobjectPage", "2")
+        expect(result).to_have_text("Resources from 4 0 R · 9 0 R · Form · BBox [-1 0 12 20] · bytes [663, 666)")
+        expect(selected).to_have_text("q Q")
+        self.page.select_option("#xobjectPage", "3")
+        expect(result).to_have_text(image)
+        self.page.evaluate('samples.xobjects = btoa(atob(samples.xobjects).replace("/Width 2", "/Width 3"))')
+        self.page.select_option("#xobjectPage", "1")
+        expect(result).to_contain_text("Image · 3 × 1")
+        self.assertTrue(self.page.evaluate("document.body.scrollWidth <= innerWidth"))
+        self.page.evaluate('samples.xobjects = btoa(atob(samples.xobjects).replace("/Width 3", "/Width 0"))')
+        self.page.select_option("#xobjectPage", "3")
+        expect(result).to_have_text("Could not resolve the XObject.")
+        expect(selected).to_have_count(0)
 
     def test_page_tree_order_and_sources(self):
         self.page.set_viewport_size({"width": 340, "height": 780})
@@ -388,6 +515,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#literalSpan")).to_have_text("Unfinished string starting at byte 0.")
         expect(self.get("#literalBytes")).to_be_empty()
 
+    def test_marked_content_ranges(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "marked")
+        expect(self.get("#spanHint")).to_contain_text("FE FF 00 41")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "Tag [0, 5)", "ActualText [21, 31)", "Begin [35, 38)", "End [39, 42)",
+        ])
+        self.get("#contentTokens button").nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 21")
+        self.page.evaluate('samples.marked = btoa("/Span<</ActualText(EMC)>>BDC")')
+        self.page.select_option("#examples", "moves")
+        self.page.select_option("#examples", "marked")
+        expect(self.get("#error")).to_contain_text("Invalid marked content")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
     def test_pipeline_operand_groups(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "moves")
@@ -440,8 +582,65 @@ class PlaygroundTests(unittest.TestCase):
         self.page.select_option("#examples", "moves")
         expect(self.get("#error")).to_contain_text("Invalid text instructions")
         expect(self.get("#contentLesson")).to_be_hidden()
-        self.page.evaluate('samples.extended = btoa("q /X gs Q")')
+        self.page.evaluate('samples.extended = btoa("q /X GS Q")')
         self.page.select_option("#examples", "extended")
+        expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
+    def test_named_graphics_state_requires_a_known_font(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "extgstate")
+        expect(self.get("#spanHint")).to_contain_text("unresolved")
+        group = self.get("#contentTokens button").nth(2)
+        expect(group).to_contain_text("/a#30 gs")
+        expect(group.locator("small")).to_have_text("1 operand [10, 18)")
+        group.click()
+        expect(self.get("#position")).to_have_text("Byte 10")
+        self.page.click('[data-index="17"]')
+        expect(group).to_have_attribute("aria-pressed", "true")
+        for invalid in ["/A 9 Tf BT /a0 gs (x)Tj ET", "0 0 4 5 re W* /a0 gs n"]:
+            self.page.select_option("#examples", "moves")
+            self.page.evaluate("input => samples.extgstate = btoa(input)", invalid)
+            self.page.select_option("#examples", "extgstate")
+            expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+            expect(self.get("#contentLesson")).to_be_hidden()
+
+    def test_pipeline_dash_groups(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "dashes")
+        expect(self.get("#spanHint")).to_contain_text("dash and gap lengths")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "0 operands [0, 1)", "2 operands [2, 17)", "2 operands [18, 24)", "0 operands [25, 26)",
+        ])
+        self.get("#contentTokens button").nth(2).click()
+        expect(self.get("#position")).to_have_text("Byte 18")
+        expect(self.get("#highlight mark")).to_have_text("[")
+        self.page.click('[data-index="11"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("[3 0 .5] 1.25 d")
+        self.page.select_option("#examples", "hello")
+        self.page.evaluate('samples.dashes = btoa("[0 0] 0 d")')
+        self.page.select_option("#examples", "dashes")
+        expect(self.get("#error")).to_contain_text("unsupported extended instructions")
+        expect(self.get("#contentLesson")).to_be_hidden()
+
+    def test_colour_spaces_use_extended_groups_and_original_bytes(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "colourSpaces")
+        expect(self.get("#spanHint")).to_contain_text("DeviceRGB")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "1 operand [0, 15)", "3 operands [16, 25)", "0 operands [26, 27)",
+            "1 operand [28, 36)", "0 operands [37, 39)", "2 operands [40, 47)",
+            "1 operand [48, 55)", "1 operand [56, 62)", "0 operands [63, 65)",
+            "0 operands [66, 67)", "1 operand [68, 72)",
+        ])
+        self.page.click('[data-index="8"]')
+        expect(self.get('#contentTokens [aria-pressed="true"]')).to_contain_text("/DeviceR#47B cs")
+        self.get("#contentTokens button").nth(3).click()
+        expect(self.get("#position")).to_have_text("Byte 28")
+        expect(self.get("#highlight mark")).to_have_text("/")
+        self.page.select_option("#examples", "moves")
+        self.page.evaluate('samples.colourSpaces = btoa("/DeviceR#47B cs 1 sc")')
+        self.page.select_option("#examples", "colourSpaces")
         expect(self.get("#error")).to_contain_text("unsupported extended instructions")
         expect(self.get("#contentLesson")).to_be_hidden()
 
@@ -517,6 +716,42 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#winSource mark")).to_have_text(code)
             expect(self.get("#winDetail")).to_have_text(f"{code} → U+{point} · Bytes [{14+2*i}, {16+2*i})")
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_identity_h_runs_from_stream(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.get("#textRuns summary").click()
+        self.get("#runExample").select_option("identityRuns")
+        expect(self.get("#runText")).to_have_text("ﬁsh 🌊")
+        buttons = self.get("#runPieces button")
+        expect(buttons).to_have_text(["ﬁ", "s", "h", "Adjustment", "Empty", "Space", "🌊"])
+        for i, (run, source, detail) in enumerate([
+            (1, "<0001>", "Code 0001 · Bytes [15, 21)"),
+            (2, "<00 73 0068>", "Code 0073 · Bytes [26, 38)"),
+            (2, "<00 73 0068>", "Code 0068 · Bytes [26, 38)"),
+            (2, "-25", "Adjustment · Bytes [39, 42)"),
+            (2, "<>", "Empty · Bytes [43, 45)"),
+            (3, r"(\000 )", "Code 0020 · Bytes [50, 57)"),
+            (4, "<8140>", "Code 8140 · Bytes [64, 70)"),
+        ]):
+            buttons.nth(i).click()
+            expect(self.get("#runSource mark")).to_have_text(source)
+            expect(self.get("#runDetail")).to_have_text(f"Run {run} · Font 11 · {detail}")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.get("#runExample").select_option("simpleRuns")
+        expect(self.get("#runText")).to_have_text("αfi ★")
+        expect(buttons).to_have_count(6)
+
+    def test_runs_restore_identity_h_after_graphics_state(self):
+        self.get("#textRuns summary").click()
+        stream = "/f-1-1 9 Tf q 0 0 4 5 re W* n 1 0 0 rg /G gs BT /F1 8 Tf (A) Tj ET Q BT <0001> Tj ET"
+        self.page.evaluate("input => samples.identityRuns = btoa(input)", stream)
+        self.get("#runExample").select_option("identityRuns")
+        expect(self.get("#runText")).to_have_text("αﬁ")
+        for i, source, detail in [(0, "(A)", "Run 1 · Font 7 · Code 41 · Bytes [57, 60)"),
+                                  (1, "<0001>", "Run 2 · Font 11 · Code 0001 · Bytes [72, 78)")]:
+            self.get("#runPieces button").nth(i).click()
+            expect(self.get("#runSource mark")).to_have_text(source)
+            expect(self.get("#runDetail")).to_have_text(detail)
 
     def test_extraction_tracks_font_and_source(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
@@ -610,19 +845,32 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click("#matrices summary")
         buttons = self.get("#matrixOps button")
-        expect(buttons).to_have_text(["q", "cm", "BT", "Tm", "TL", "ET", "Q"])
+        expect(buttons).to_have_text(["q", "cm", "re", "W", "n", "BT", "Tm", "TL", "ET", "Q", "rg", "K"])
         for index, span, source in [
             (1, "Bytes 2–16", "2 0 0 3 17 9 cm"),
-            (3, "Bytes 21–34", "1 0 0 1 8 4 Tm"),
-            (0, "Byte 0", "q"), (4, "Bytes 36–40", "14 TL"), (6, "Byte 45", "Q"),
+            (2, "Bytes 18–29", "0 0 40 20 re"),
+            (3, "Byte 31", "W"), (4, "Byte 33", "n"),
+            (6, "Bytes 38–51", "1 0 0 1 8 4 Tm"),
+            (0, "Byte 0", "q"), (7, "Bytes 53–57", "14 TL"), (9, "Byte 62", "Q"),
+            (10, "Bytes 64–71", "0 1 0 rg"), (11, "Bytes 73–81", "1 0 0 1 K"),
         ]:
             buttons.nth(index).click()
             expect(self.get("#matrixSource mark")).to_have_text(source)
             expect(self.get("#matrixReading")).to_contain_text(span + " ·")
+            if source == "W":
+                expect(self.get("#matrixReading")).to_contain_text("still pending")
+            if source == "n":
+                expect(self.get("#matrixReading")).to_contain_text("without painting")
             self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         self.inject_fault("const groups = readInstructions(offsets, items);",
                           "offsets[8] = 13; const groups = readInstructions(offsets, items);")
         expect(self.get("#error")).to_contain_text("Unexpected instruction offset.")
+
+    def test_pending_clip_rejects_colour_before_termination(self):
+        self.inject_fault("matrices: decode(samples.matrices)",
+                          'matrices: encoder.encode("0 0 40 20 re W 0 1 0 rg n")')
+        expect(self.get("#error")).to_contain_text("Invalid text instructions.")
+        expect(self.get("#play")).to_be_disabled()
 
     def test_file_input_and_limits(self):
         self.page.click('[data-view="explore"]')
@@ -680,6 +928,479 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#length")).to_have_text(f"{len(raw):,} bytes")
         self.page.click("#inspectPage")
 
+    def test_packed_winansi_after_device_colour(self):
+        self.page.click('[data-view="explore"]')
+        pdf = bytearray((ROOT / "fixtures/synthetic/hello-packed.pdf").read_bytes())
+        pdf[144:188] = b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"
+        self.open_for_inspection(bytes(pdf))
+        expect(self.get("#pageTextValue")).to_have_text("A€")
+        expect(self.get("#pageTextLinks button")).to_have_text("WinAnsi · Decoded [30, 36) → scalars [0, 2)")
+        expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [144, 188)")
+
+    def test_only_ordinary_objects_may_reuse_free_numbers(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-reuse.pdf").read_bytes()
+        for number, offset in [(7, 441), (8, 459)]:
+            with self.subTest(number=number):
+                self.open_for_inspection(raw)
+                expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+                expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [379, 423)")
+                broken = bytearray(raw)
+                broken[offset:offset + 18] = b"% unused number  \n"
+                broken[547] = number
+                at = 545 + 5 * number
+                broken[at:at + 5] = bytes.fromhex("0000090000")
+                self.open_for_inspection(bytes(broken))
+                for allow in (False, True):
+                    if allow:
+                        self.page.check("#allowCompactObjectZero")
+                        self.page.click("#inspectPage")
+                    expect(self.get("#error")).to_contain_text("malformed PDF")
+                    expect(self.get("#pageText")).to_be_hidden()
+                    expect(self.get("#pageSources")).to_be_hidden()
+
+    def test_page_text_from_a_cross_reference_stream(self):
+        self.page.click('[data-view="explore"]')
+        for name, offset in [("hello-xref", 379), ("hello-objects", 379), ("hello-packed", 144)]:
+            with self.subTest(name=name):
+                self.open_for_inspection((ROOT / f"fixtures/synthetic/{name}.pdf").read_bytes())
+                expect(self.get("#filesize")).to_contain_text("Blood · Page 1 of 1 · 3 0 R")
+                expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+                expect(self.get("#pageSources button")).to_have_text(
+                    f"5 0 R · Decoded [0, 44) → file [{offset}, {offset + 44})")
+                self.get("#pageSources button").click()
+                expect(self.get("#position")).to_have_text(f"Byte {offset}")
+        # A wrong catalog slot must clear both the previous text and the source link.
+        damaged = bytearray((ROOT / "fixtures/synthetic/hello-packed.pdf").read_bytes())
+        damaged[513] = 0
+        self.open_for_inspection(bytes(damaged))
+        expect(self.get("#error")).to_contain_text("Blood")
+        expect(self.get("#pageText")).to_be_hidden()
+        expect(self.get("#pageSources")).to_be_hidden()
+
+    def test_tagged_replacement_after_the_last_code_slot(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (" + b"x" * 16384 + b") Tj /Span<</ActualText(!)>>BDC EMC "
+        fonts = b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>"
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, resources=fonts))
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 16385 scalars · 1 replacement")
+        expect(self.get("#pageTextValue")).to_have_text("x" * 16384 + "!")
+        expect(self.get("#pageTextLinks button").last).to_contain_text("scalars [16384, 16385)")
+
+    def test_tagged_then_compact_then_strict_in_one_session(self):
+        self.page.click('[data-view="explore"]')
+        option = self.get("#allowCompactObjectZero")
+        links = self.get("#pageTextLinks button")
+        sources = self.get("#pageSources button")
+
+        # Fill every source slot. The last span ends just before the text header in Wasm.
+        _, objects = tagged_page_objects()
+        objects.append(payload(b""))
+        refs = b"[" + b"7 0 R " * 63 + b"4 0 R]"
+        objects[2] = objects[2].replace(b"/Contents 4 0 R", b"/Contents " + refs)
+        self.open_for_inspection(classic_pdf(objects))
+        expect(option).not_to_be_checked()
+        expect(sources).to_have_count(64)
+        expect(sources.last).to_contain_text("4 0 R · Decoded [0, 95)")
+        expect(self.get("#pageTextValue")).to_have_text("AfiA")
+        expect(self.get("#pageTextStatus")).to_contain_text("4 scalars · 1 replacement")
+        expect(links).to_have_count(5)
+        expect(links.nth(1)).to_have_text("ActualText · Decoded [39, 53) → scalars [1, 3)")
+
+        raw = (ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes()
+        self.open_for_inspection(raw)
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        expect(links).to_have_count(0)
+        expect(sources).to_have_count(0)
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 255")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 13 scalars")
+        expect(links).to_have_text(["WinAnsi · Decoded [23, 38) → scalars [0, 13)"])
+        expect(sources).to_have_text(["5 0 R · Decoded [0, 44) → file [144, 188)"])
+
+        # The same name, object IDs and bytes must not reuse the opt-in or its result.
+        self.page.set_input_files("#upload", {"name": "custom.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(option).not_to_be_checked()
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        expect(self.get("#filesize")).not_to_contain_text("generation 255")
+        expect(self.get("#pageText")).to_be_hidden()
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#pageTextStatus")).to_be_empty()
+        expect(links).to_have_count(0)
+        expect(sources).to_have_count(0)
+        self.open_for_inspection((ROOT / "fixtures/synthetic/mapped.pdf").read_bytes())
+        expect(self.get("#pageTextValue")).to_have_text("fi")
+        expect(links).to_have_text(["ToUnicode · Decoded [15, 19) → scalars [0, 2)"])
+        expect(self.get("#error")).to_be_hidden()
+
+    def test_compact_object_zero_is_explicit_and_scoped_to_one_file(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes()
+        option = self.page.get_by_role("checkbox", name="Allow compact object zero")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        expect(self.get("#pageText")).to_be_hidden()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 255")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [144, 188)")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        option.uncheck()
+        expect(self.get("#pageText")).to_be_hidden()
+        expect(self.get("#pageSources")).to_be_hidden()
+        expect(self.get("#length")).to_have_text("590 bytes")
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+
+        # A new upload starts strict even with the same name, length and bytes.
+        option.check()
+        self.page.set_input_files("#upload", {"name": "custom.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(option).not_to_be_checked()
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        option.check()
+        self.page.evaluate("""() => {
+          $("inspectPage").click();
+          if (!pageJob) throw Error("Expected an in-flight page read");
+          $("allowCompactObjectZero").click();
+        }""")
+        self.assertTrue(self.page.evaluate("pageJob === null && !showingPage()"))
+        expect(self.get("#inspectPage")).to_be_enabled()
+
+    def test_compact_object_zero_with_shorter_offsets(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes()
+        for width in (2, 3):
+            with self.subTest(width=width):
+                # Keep every object offset, rewriting only the final xref stream.
+                rows = b"".join(raw[i:i+1] + raw[i+5-width:i+6] for i in range(504, 552, 6))
+                header = b"/W[1 %d 1]/Length %d>>\nstream\n" % (width, len(rows))
+                pdf = raw[:raw.index(b"/W[1 4 1]")] + header + rows + raw[552:]
+                self.open_for_inspection(pdf)
+                expect(self.get("#allowCompactObjectZero")).not_to_be_checked()
+                expect(self.get("#error")).to_contain_text("malformed PDF")
+                self.get("#allowCompactObjectZero").check()
+                self.page.click("#inspectPage")
+                expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 255")
+                expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+                self.get("#pageSources button").click()
+                expect(self.get("#position")).to_have_text("Byte 144")
+
+    def test_compact_object_zero_rejects_a_link_and_resets_on_clear(self):
+        self.page.click('[data-view="explore"]')
+        raw = bytearray((ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes())
+        raw[508] = 1
+        self.open_for_inspection(bytes(raw))
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        self.get("#allowCompactObjectZero").check()
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        expect(self.get("#pageText")).to_be_hidden()
+        self.page.click("#clear")
+        expect(self.get("#allowCompactObjectZero")).not_to_be_checked()
+        self.open_for_inspection((ROOT / "fixtures/synthetic/hello-packed.pdf").read_bytes())
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#filesize")).not_to_contain_text("generation 255")
+
+    def test_page_png_prediction_after_an_indirect_null_file_specification(self):
+        self.page.click('[data-view="explore"]')
+        # One Up row reconstructs BT LF before the second stream supplies ET.
+        def page(selector):
+            encoded = zlib.compress(bytes([selector]) + b"BT\n")
+            fields = (b"/Length %d /F 6 0 R /Filter /FlateDecode "
+                      b"/DecodeParms << /Predictor 12 /Columns 3 >>" % len(encoded))
+            return split_page(fields, b"\n", encoded, sixth=b"null")
+
+        self.open_for_inspection(page(2))
+        expect(self.get("#contentTokens small")).to_have_text(["Operator [0, 2)", "Operator [3, 5)"])
+        self.open_for_inspection(page(5))
+        expect(self.get("#error")).to_contain_text("Unsupported or malformed stream or filter")
+        expect(self.get("#pageSources")).to_be_hidden()
+
+    def test_tagged_page_text_links_replacements_and_covered_codes(self):
+        self.page.click('[data-view="explore"]')
+        stream, objects = tagged_page_objects()
+        raw = classic_pdf(objects)
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("AfiA")
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 4 scalars · 1 replacement")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Identity-H · ToUnicode · Decoded [11, 17) → scalars [0, 1)",
+            "ActualText · Decoded [39, 53) → scalars [1, 3)",
+            "Covered by ActualText · Decoded [59, 65) → scalars [3, 3)",
+            "Covered by ActualText · Decoded [69, 75) → scalars [3, 3)",
+            "Identity-H · ToUnicode · Decoded [83, 89) → scalars [3, 4)",
+        ])
+        for index, offset in [(1, 39), (2, 59)]:
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {offset}")
+        self.open_for_inspection(raw.replace(b"FEFF00660069", b"FEFFD8000069"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#length")).to_have_text("95 bytes")
+        many = stream.replace(b"<0021> Tj", b"<0021> Tj " * 129, 1) + b" /Span<</ActualText(!)>>BDC EMC"
+        objects[3] = payload(many)
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextValue")).to_have_text("A" * 129 + "fiA!")
+        expect(links).to_have_count(128)
+        expect(links.last).to_contain_text("ActualText · Decoded")
+        expect(links.last).to_contain_text("scalars [132, 133)")
+
+    def test_marked_clipping_keeps_excluded_text_and_links_in_output_order(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "marked-clipping").encode("ascii")
+
+        def inspect(source):
+            objects = identity_objects(source, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+
+        inspect(stream)
+        expect(self.get("#pageTextValue")).to_have_text("ABDC")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [35, 39) → scalars [0, 2)",
+            "WinAnsi · Decoded [54, 58) → scalars [2, 4)",
+        ])
+        actual = stream.replace(b"/ReversedChars BMC", b"/Span <</ActualText(X)>> BDC")
+        inspect(actual)
+        expect(self.get("#pageTextValue")).to_have_text("ABX")
+        self.page.click("#pageTextSummary")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [45, 49) → scalars [0, 2)",
+            "ActualText · Decoded [19, 22) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [64, 68) → scalars [3, 3)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 19")
+        inspect(actual.replace(b"7 Tr", b"(EF) Tj 7 Tr"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+
+    def test_empty_shows_retain_links_without_painting_or_clipping(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "empty-text-show").encode("ascii")
+
+        def inspect(source):
+            objects = identity_objects(source, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+
+        inspect(stream)
+        expect(self.get("#pageTextValue")).to_have_text("X")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "ActualText · Decoded [19, 22) → scalars [0, 1)",
+            "Covered by ActualText · Decoded [40, 44) → scalars [1, 1)",
+            "Empty string · Decoded [60, 62) → scalars [1, 1)",
+            "Adjustment · Decoded [63, 65) → scalars [1, 1)",
+            "Empty string · Decoded [66, 68) → scalars [1, 1)",
+            "Covered by ActualText · Decoded [84, 88) → scalars [1, 1)",
+        ])
+        links.nth(3).click()
+        expect(self.get("#position")).to_have_text("Byte 63")
+        inspect(b"/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT () Tj ET EMC")
+        expect(self.get("#pageTextValue")).to_have_text("BA")
+        self.page.click("#pageTextSummary")
+        expect(links.last).to_have_text("Empty string · Decoded [54, 56) → scalars [2, 2)")
+        inspect(stream.replace(b"<>", b"<41>"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+
+    def test_type3_marked_rendering_uses_the_selected_font(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "type3-marked").encode("ascii")
+        cmap, latin, glyph_font = type3_font_data()
+
+        def inspect(source, font, expected):
+            objects = identity_objects(source, cmap)
+            objects[2] = objects[2].replace(b"/F 5 0 R", b"/F 5 0 R/G" + latin)
+            objects[4] = font
+            objects.append(payload(b"500 0 d0 0 0 450 700 re f"))
+            self.open_for_inspection(classic_pdf(objects))
+            expect(self.get("#pageTextValue")).to_have_text(expected)
+            self.page.click("#pageTextSummary")
+
+        links = self.get("#pageTextLinks button")
+        actual = stream.replace(b"/ReversedChars BMC", b"/Span <</ActualText(X)>> BDC")
+        inspect(stream, glyph_font, "BADC")
+        expect(links).to_have_text([
+            "ToUnicode · Decoded [35, 39) → scalars [0, 2)",
+            "WinAnsi · Decoded [62, 66) → scalars [2, 4)",
+        ])
+        inspect(actual, glyph_font, "X")
+        expect(links).to_have_text([
+            "ActualText · Decoded [19, 22) → scalars [0, 1)",
+            "Covered by ActualText · Decoded [45, 49) → scalars [1, 1)",
+            "Covered by ActualText · Decoded [72, 76) → scalars [1, 1)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 45")
+        inspect(stream.replace(b"0 Tr ", b""), glyph_font, "BACD")
+        inspect(actual.replace(b"0 Tr ", b""), glyph_font, "XCD")
+        expect(links.last).to_have_text("WinAnsi · Decoded [67, 71) → scalars [1, 3)")
+        inspect(stream, latin, "ABDC")
+        inspect(actual, latin, "ABX")
+        expect(links.first).to_have_text("WinAnsi · Decoded [45, 49) → scalars [0, 2)")
+
+    def test_type3_form_inherits_and_shadows_the_page_font_on_each_invocation(self):
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(type3_form_pdf())
+        expect(self.get("#pageTextValue")).to_have_text("BACDBAEFBABACDBAEFBA")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        starts = [81, 103, 117, 137, 40, 148, 170, 184, 204, 66]
+        mappings = ["ToUnicode", "WinAnsi", "ToUnicode", "WinAnsi", "ToUnicode"] * 2
+        expect(links).to_have_text([
+            f"{mapping} · Decoded [{at}, {at + 4}) → scalars [{2 * i}, {2 * i + 2})"
+            for i, (at, mapping) in enumerate(zip(starts, mappings))
+        ])
+        for i in (3, 4, 5, 8, 9):
+            links.nth(i).click()
+            expect(self.get("#position")).to_have_text(f"Byte {starts[i]}")
+        sources = self.get("#pageSources button")
+        expect(sources).to_have_count(3)
+        expect(sources.nth(1)).to_contain_text("Form 8 0 R · Decoded [79, 146)")
+        expect(sources.last).to_contain_text("Form 8 0 R · Decoded [146, 213)")
+
+    def test_marked_clipping_links_follow_form_return_and_clear_on_disjoint_coverage(self):
+        self.page.click('[data-view="explore"]')
+
+        def inspect(source, body):
+            self.open_for_inspection(classic_pdf([
+                b"<</Type/Catalog/Pages 2 0 R>>",
+                b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources"
+                b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+                b"/XObject<</X 5 0 R/I 6 0 R>>>>>>",
+                b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+                payload(source),
+                payload(body, b"/Subtype/Form/BBox[0 0 1 1]"),
+                payload(b"x", b"/Subtype/Image/Width 1/Height 1/ImageMask true"),
+            ]))
+
+        for target in (b"/I", b"/X"):
+            inspect(b"/F 9 Tf /ReversedChars BMC 7 Tr BT(AB)Tj ET " + target + b" Do EMC", b"")
+            expect(self.get("#pageTextValue")).to_have_text("AB")
+
+        begin = b"/F 9 Tf /Span<</ActualText(X)>>BDC "
+        inspect(begin + b"7 Tr BT(AB)Tj ET 0 Tr /X Do BT(EF)Tj ET EMC", b"BT(CD)Tj ET")
+        expect(self.get("#pageTextValue")).to_have_text("ABX")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [42, 46) → scalars [0, 2)",
+            "ActualText · Decoded [26, 29) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [80, 84) → scalars [3, 3)",
+            "Covered by ActualText · Decoded [65, 69) → scalars [3, 3)",
+        ])
+        for index, byte in enumerate((42, 26, 80, 65)):
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {byte}")
+
+        caller = begin + b"BT(AB)Tj ET /X Do BT(EF)Tj ET EMC"
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        body = next(c["stream"] for c in cases if c["id"] == "form-empty-clip").encode("ascii")
+        inspect(caller, body)
+        expect(self.get("#pageTextValue")).to_have_text("X")
+        self.page.click("#pageTextSummary")
+        expect(links).to_have_text([
+            "ActualText · Decoded [26, 29) → scalars [0, 1)",
+            "Covered by ActualText · Decoded [37, 41) → scalars [1, 1)",
+            "Empty string · Decoded [77, 79) → scalars [1, 1)",
+            "Adjustment · Decoded [80, 83) → scalars [1, 1)",
+            "Empty string · Decoded [84, 86) → scalars [1, 1)",
+            "Covered by ActualText · Decoded [55, 59) → scalars [1, 1)",
+        ])
+        for index, byte in enumerate((26, 37, 77, 80, 84, 55)):
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {byte}")
+
+        inspect(b"/F 9 Tf /X Do", b"/ReversedChars BMC 7 Tr BT(AB)Tj ET 0 Tr BT [() -12 <>] TJ ET EMC")
+        expect(self.get("#pageTextValue")).to_have_text("BA")
+        inspect(caller, b"7 Tr BT(CD)Tj ET")
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(links).to_have_count(0)
+        expect(self.get("#pageSources button").last).to_contain_text("Form 5 0 R · Decoded [68, 84)")
+
+    def test_reversed_chars_links_each_string_in_content_order(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "reversed-chars").encode("ascii")
+        cmap = (b"begincmap 1 begincodespacerange <0000><00ff> endcodespacerange "
+                b"3 beginbfchar <0021><0041> <0022><00660069> <0023><0042> endbfchar endcmap")
+        self.open_for_inspection(classic_pdf(identity_objects(stream, cmap)))
+        expect(self.get("#pageTextValue")).to_have_text("fiAABBfiAfi")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Identity-H · ToUnicode · Decoded [30, 40) → scalars [0, 3)",
+            "Identity-H · ToUnicode · Decoded [45, 55) → scalars [3, 5)",
+            "Adjustment · Decoded [56, 58) → scalars [5, 5)",
+            "Empty string · Decoded [59, 61) → scalars [5, 5)",
+            "Identity-H · ToUnicode · Decoded [62, 72) → scalars [5, 8)",
+            "Identity-H · ToUnicode · Decoded [81, 91) → scalars [8, 11)",
+        ])
+        links.nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 62")
+
+    def test_wide_simple_codespace_is_scoped_and_preserves_byte_links(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        cmap = next(c["stream"] for c in cases if c["id"] == "wide-simple-codespace").encode("ascii")
+        objects = identity_objects(b"BT /F 9 Tf <208081ff> Tj ET", cmap)
+        composite = classic_pdf(objects)
+        objects[4] = b"<</Type/Font/Subtype/TrueType/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>"
+        raw = classic_pdf(objects)
+        self.open_for_inspection(raw)
+        option = self.get("#allowWideSimpleCodespace")
+        links = self.get("#pageTextLinks button")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+        expect(links).to_have_count(0)
+        option.check()
+        expect(self.get("#allowCompactObjectZero")).not_to_be_checked()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fiαβ")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        self.page.click("#pageTextSummary")
+        expect(links).to_have_text([
+            "ToUnicode · repaired codespace · Decoded [11, 21) → scalars [0, 4)",
+            "Unmapped · Decoded [11, 21) → scalars [4, 4)",
+        ])
+        links.first.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        expect(self.get("#glyph")).to_have_text("<")
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        option.uncheck()
+        expect(links).to_have_count(0)
+        expect(self.get("#pageTextValue")).to_be_empty()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+        option.check()
+        self.open_for_inspection(composite)
+        expect(option).not_to_be_checked()
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+        expect(links).to_have_count(0)
+
     def test_page_text_map_precedence_sources_and_missing_mapping(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')
@@ -704,6 +1425,71 @@ class PlaygroundTests(unittest.TestCase):
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
 
+    def test_type1_embedded_program_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (AB) Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 65 /Z put\ndup 66 /epsilon put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        stream = payload(clear + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(clear))
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("Zε")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
+    def test_type1_differences_sources_misses_and_invalid_runs(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (AB) Tj <0203274380> Tj\n"
+
+        def inspect(changes, base=b""):
+            resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding<<"
+                         + base + b"/Differences 6 0 R>>>>>>>>")
+            self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first,
+                                                sixth=changes, resources=resources))
+
+        runs = b"[65/B/A/.notdef 2/fi/fl]"
+        inspect(runs)
+        expect(self.get("#pageTextValue")).to_have_text("BAﬁﬂ’")
+        expect(self.get("#pageTextStatus")).to_contain_text("5 scalars · 2 unmapped codes omitted")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Type 1 Differences · Decoded [11, 15) → scalars [0, 2)",
+            "Type 1 Differences · Decoded [19, 31) → scalars [2, 4)",
+            "StandardEncoding · Decoded [19, 31) → scalars [4, 5)",
+            "Unmapped · Decoded [19, 31) → scalars [5, 5)",
+        ])
+        links.nth(1).click()
+        expect(self.get("#position")).to_have_text("Byte 19")
+        expect(self.get("#glyph")).to_have_text("<")
+        inspect(runs, b"/BaseEncoding/WinAnsiEncoding")
+        expect(self.get("#pageTextValue")).to_have_text("BAﬁﬂ'€")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
+        expect(links.last).to_contain_text("WinAnsi")
+        inspect(runs, b"/BaseEncoding/MacRomanEncoding")
+        expect(self.get("#pageTextValue")).to_have_text("BAﬁﬂ'Ä")
+        expect(links.last).to_contain_text("MacRoman")
+        inspect(runs, b"/BaseEncoding/MacExpertEncoding")
+        expect(self.get("#pageTextValue")).to_have_text("BAﬁﬂ")
+        expect(self.get("#pageTextStatus")).to_contain_text("3 unmapped codes omitted")
+        expect(links.last).to_contain_text("Missing map")
+        inspect(b"[65/angbracketleft/epsilon 2/angbracketright/asteriskmath]")
+        expect(self.get("#pageTextValue")).to_have_text("⟨ε⟩∗’C")
+        self.page.click("#pageTextSummary")
+        expect(links.first).to_have_text("Type 1 Differences · Decoded [11, 15) → scalars [0, 2)")
+        links.first.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+        inspect(b"[65/B/A 66/C]")
+        expect(self.get("#pageTextValue")).to_be_empty()
+        expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
+        expect(links).to_have_count(0)
+
     def test_page_text_encoding_type_and_indirect_null(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <80> Tj\n"
@@ -717,13 +1503,142 @@ class PlaygroundTests(unittest.TestCase):
         inspect(b"Encoding/WinAnsiEncoding/FontDescriptor 6 0 R", b"null")
         expect(self.get("#pageTextValue")).to_have_text("€")
         expect(self.get("#pageTextLinks button")).to_have_text("WinAnsi · Decoded [11, 15) → scalars [0, 1)")
+        inspect(b"Encoding 6 0 R", b"<</Type/Encoding/BaseEncoding/WinAnsiEncoding>>")
+        expect(self.get("#pageTextValue")).to_have_text("€")
+        inspect(b"Encoding<</Type 6 0 R/BaseEncoding/WinAnsiEncoding>>", b"/Encoding")
+        expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
         inspect(b"Encoding 6 0 R", b"<</Type/Page/BaseEncoding/WinAnsiEncoding>>")
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(self.get("#pageTextStatus")).to_contain_text("unverified font encoding")
         expect(self.get("#pageTextLinks button")).to_have_count(0)
-        inspect(b"Encoding 6 0 R", b"null")
+        # An absent encoding must bypass even an unresolved descriptor.
+        inspect(b"Encoding 6 0 R/FontDescriptor 90 0 R", b"null")
         expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code omitted")
         expect(self.get("#pageTextLinks button")).to_contain_text("Missing map")
+
+    def test_tagged_form_returns_keep_text_links_in_invocation_order(self):
+        source = (b"/F 9 Tf /X Do /Span<</ActualText(P)>>BDC /Y Do EMC "
+                  b"/ReversedChars BMC BT(DC)Tj ET EMC /X Do BT(E)Tj ET")
+        outer = (b"/F 8 Tf /ReversedChars BMC BT<00210022>Tj ET EMC "
+                 b"/Span<</ActualText(!)>>BDC BT<0021>Tj ET EMC")
+        form = b"/Subtype/Form/BBox[0 0 1 1]"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources"
+            b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+            b"/XObject<</X 5 0 R/Y 6 0 R>>>>>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            payload(source),
+            payload(outer, form + b"/Resources<</Font<</F<</Type/Font/Subtype/Type0"
+                    b"/Encoding/Identity-H/ToUnicode 7 0 R>>>>>>"),
+            payload(b"BT(Z)Tj ET", form),
+            payload(b"begincmap 1 begincodespacerange <0000><00ff> endcodespacerange "
+                    b"2 beginbfchar <0021><0041> <0022><0042> endbfchar endcmap"),
+        ])
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("BA!PCDBA!E")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "Identity-H · ToUnicode · Decoded [131, 141) → scalars [0, 2)",
+            "ActualText · Decoded [169, 172) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [180, 186) → scalars [3, 3)",
+            "ActualText · Decoded [32, 35) → scalars [3, 4)",
+            "Covered by ActualText · Decoded [197, 200) → scalars [4, 4)",
+            "WinAnsi · Decoded [72, 76) → scalars [4, 6)",
+            "Identity-H · ToUnicode · Decoded [234, 244) → scalars [6, 8)",
+            "ActualText · Decoded [272, 275) → scalars [8, 9)",
+            "Covered by ActualText · Decoded [283, 289) → scalars [9, 9)",
+            "WinAnsi · Decoded [94, 97) → scalars [9, 10)",
+        ])
+        for index, offset in [(3, 32), (4, 197), (5, 72), (6, 234), (9, 94)]:
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {offset}")
+        sources = self.get("#pageSources button")
+        expect(sources).to_have_count(4)
+        expect(sources.last).to_contain_text("Form 5 0 R · Decoded [205, 298)")
+        sources.last.click()
+        expect(self.get("#position")).to_have_text(f"Byte {raw.index(outer)}")
+
+    def test_tagged_forms_inherit_colours_across_dashed_paths(self):
+        source = (b"/F 9 Tf BT(A)Tj ET [3 1] 0 d /DeviceRGB cs 0 1 1 0 K /X Do "
+                  b"0 0 1 sc 0 0 0 1 SC BT(D)Tj ET")
+        outer = (b"1 0 0 sc 0 0 0 1 SC q .5 g 0 sc 1 G 1 SC Q 0 1 0 sc 0 0 1 0 SC "
+                 b"[] 0 d 1 2 m 3 4 l S /F 8 Tf BT(B)Tj ET /Y Do 0 g 0 G")
+        inner = b"0 1 0 scn 1 0 0 0 SCN /Span<</ActualText(C)>>BDC BT(X)Tj ET EMC"
+        form = b"/Subtype/Form/BBox[0 0 1 1]/Resources"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources"
+            b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+            b"/XObject<</X 5 0 R>>>>>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            payload(source),
+            payload(outer, form + b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica"
+                    b"/Encoding/WinAnsiEncoding>>>>/XObject<</Y 6 0 R>>>>"),
+            payload(inner, form + b"<<>>"),
+        ])
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("ABCD")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "WinAnsi · Decoded [10, 13) → scalars [0, 1)",
+            "WinAnsi · Decoded [183, 186) → scalars [1, 2)",
+            "ActualText · Decoded [245, 248) → scalars [2, 3)",
+            "Covered by ActualText · Decoded [256, 259) → scalars [3, 3)",
+            "WinAnsi · Decoded [81, 84) → scalars [3, 4)",
+        ])
+        for index, offset in enumerate([10, 183, 245, 256, 81]):
+            links.nth(index).click()
+            expect(self.get("#position")).to_have_text(f"Byte {offset}")
+        sources = self.get("#pageSources button")
+        expect(sources).to_have_count(3)
+        expect(sources.last).to_contain_text("Form 6 0 R · Decoded [205, 268)")
+        sources.last.click()
+        expect(self.get("#position")).to_have_text(f"Byte {raw.index(inner)}")
+
+    def test_page_text_links_repeated_forms_without_joining_their_tokens(self):
+        def stream(fields, data):
+            return (b"<<" + fields + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream")
+
+        # Original one-page PDF. The page invokes an image and the same
+        # outer form twice. The inner form inherits its selected font.
+        source = b"/I Do /X Do /X Do"
+        outer = b"/F 9 Tf /Y Do"
+        inner = zlib.compress(b"BT(A)Tj ET")
+        objects = [
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R/Resources<</XObject<</I 5 0 R/X 6 0 R>>>>>>",
+            stream(b"", source),
+            stream(b"/Subtype/Image/Width 1/Height 1/ImageMask true", b"x"),
+            stream(b"/Subtype/Form/BBox[0 0 1 1]/Resources<</XObject<</Y 7 0 R>>"
+                   b"/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>", outer),
+            stream(b"/Subtype/Form/BBox[0 0 1 1]/Resources<<>>/Filter/FlateDecode", inner),
+        ]
+        raw = classic_pdf(objects)
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("AA")
+        expect(self.get("#contentTokens button")).to_have_count(6)
+        expect(self.get("#pageSources button")).to_have_count(5)
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button").last
+        start = len(source) + 2 * len(outer) + 10
+        expect(link).to_contain_text(f"Decoded [{start + 2}, {start + 5})")
+        link.click()
+        expect(self.get("#position")).to_have_text(f"Byte {start + 2}")
+        expect(self.get("#glyph")).to_have_text("(")
+        form = self.get("#pageSources button").last
+        expect(form).to_contain_text(f"Form 7 0 R · Decoded [{start}, {start + 10})")
+        form.click()
+        expect(self.get("#position")).to_have_text(f"Byte {raw.index(inner)}")
+        self.open_for_inspection(raw.replace(b"/Y 7 0 R", b"/Y 6 0 R"))
+        expect(self.get("#pageTextStatus")).to_contain_text("Recursive form XObject")
+        expect(self.get("#pageTextValue")).to_be_empty()
 
     def test_page_text_uses_each_pages_resources_for_a_shared_stream(self):
         # Same incremental update as the independent page font reference.
@@ -808,7 +1723,7 @@ class PlaygroundTests(unittest.TestCase):
         for pdf, message in [
             (split_page(b"/Length 3", refs=b"5 0 R " * 65), "64 streams"),
             (split_page(b"/Length 3 /Filter /LZWDecode"), "stream or filter"),
-            (raw.replace(b"startxref", b"startxreF"), "classic PDF"),
+            (raw.replace(b"startxref", b"startxreF"), "malformed PDF"),
             (raw.replace(b"/Root 1 0 R >>", b"/Root 1 0 R /Encrypt 6 0 R >>"), "Encrypted files"),
         ]:
             with self.subTest(message=message):

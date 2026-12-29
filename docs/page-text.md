@@ -1,9 +1,13 @@
 # Unicode from a selected page
 
-Open a classic PDF once with the [file reader](file-reader.md). Give
+Open a supported PDF once with the [file reader](file-reader.md). Give
 [page_text.extract](../src/page_text.blood) that reader, a zero-based page index and
 limits. It decodes the selected page once, in stream order, and reads its entire
-[Extended instruction sequence](specification.md#content-pipeline).
+[Extended instruction sequence](specification.md#content-pipeline). Both page readers validate paths,
+dash patterns and colour instructions without painting. Named colour spaces receive
+[operand checks](specification.md#colour-spaces) without resolving their definitions.
+For [marked content](specification.md#marked-content)
+and Identity-H, use [`extract_tagged`](#tagged-page-text) with the same arguments.
 
 ```blood
 let reader = visceral.reader.open(move file, .{})?
@@ -25,13 +29,13 @@ match page.extraction {
 ## What the result means
 
 Reading or decoding a page can fail with a [reader error](file-reader.md#local-limits-and-errors).
-Once decoding succeeds, `Page.decoded` retains the concatenated bytes and source
-stream ranges even if `Page.extraction` fails. A text error discards all partial text.
-Content errors preserve pipeline offsets. Font, metadata, encoding and composite
-errors carry the zero-based instruction index. Run errors carry their instruction
-index and extraction errors their piece index.
+Once decoding succeeds, `Page.decoded` retains the page bytes and any successfully
+decoded forms even if `Page.extraction` fails. A text error discards all partial text.
+Content errors preserve byte offsets. Font, metadata, encoding, XObject and run
+errors carry a zero-based instruction index in execution order, counting each
+`Do` and entering the invoked form immediately. Extraction errors index pieces.
 
-Success gives Unicode scalars in showing order. The [records](specification.md#unicode-extraction)
+Ordinary extraction gives Unicode scalars in showing order. The [records](specification.md#unicode-extraction)
 preserve the source string or adjustment span, object, run, outcome and scalar range.
 A code span addresses `out.codes`. Several codes can share the same spelling.
 Use `out.fonts[record.piece.font - 1]` for the resolved identity and mapping policy.
@@ -39,46 +43,327 @@ Font IDs are local to one selection. Missing maps, unmapped codes and codes outs
 a map's codespace have distinct records and emit no scalars. Empty strings and
 numeric adjustments also have records. No layout, spaces or line breaks are inferred.
 
+## Executing Do
+
+ISO 32000-1:2008 §8.2 Figure 9 and §8.8 Table 87 allow `Do` with one name
+outside a text object. The Extended pipeline validates this signature. The
+standalone run assembler rejects `Do` because it has no resource provider.
+The page reader resolves the decoded name against the active `/XObject`
+dictionary and checks the terminal stream identity and framing.
+
+- An image contributes no characters. The reader checks the subtype and
+  positive dimensions. Pixel filters, colour spaces, samples and OCR are
+  outside text extraction. Use the [metadata reader](xobjects.md) for its
+  additional checks on pixel declarations.
+- A form executes at the call site (§8.10). Its `/Resources` replaces the
+  caller's dictionary in full. With that entry absent the legacy rule in
+  §7.8.3 selects the page resources, including for nested forms. Graphics
+  state starts with the caller's selected font and subtype, rendering mode
+  and both colour spaces. The form has independent operand, text and save
+  scopes. At a clean EOF the caller resumes unchanged. Matrices and bounding boxes are validated without
+  computing layout, clipping or visibility.
+- The first `page.contents` entries of `page.decoded.sources` describe the
+  concatenated page streams. Every decoded form occurrence appends one source
+  with a terminal object ID and encoded file range. Its decoded bytes have
+  their own EOF. Records point into that same byte buffer. Offsets can
+  decrease when execution returns from a form.
+- A terminal stream ID already on the active path is a cycle. Separate
+  invocations of a completed form execute again. Unknown subtypes, missing
+  bindings, external streams, reference forms, unsupported filters on forms
+  and unsupported nested instructions all fail explicitly.
+
+The original redistributable [example](../fixtures/synthetic/invocations.blood)
+reads `BT/F 9 Tf(A)Tj ET /I Do /#58 Do /X Do BT(D)Tj ET` through byte 48.
+Image I contributes no text. Form X shows B and invokes a Flate-compressed
+form showing C. The resulting code bytes are `41 42 43 42 43 44`. Each
+three-byte source string starts at 9, 58, 74, 92, 108 or 40 in show order.
+The [reference check](../tests/differential/reference.py) uses pypdf to read
+the operations and compressed bytes independently of Blood.
+
+In the [mixed tagged example](../tests/specification/invocation_tests.blood), the page
+selects RGB fill, CMYK stroke and a dash pattern. The outer form saves and restores both
+channels around a switch to gray, resets the dash pattern and strokes a path. A nested
+form uses the inherited spaces with `scn` and `SCN`. The four string spellings start at
+decoded bytes 10, 183, 256 and 81. Inline `ActualText` at [245,248) replaces X with C,
+so the original codes read `ABXD` and the text reads `ABCD`.
+
+Both page APIs execute forms. In tagged mode a caller's open marks also
+cover the pieces produced by a form. Each form must balance its own marks.
+The reader tracks membership in execution order and preserves the
+original decoded offsets for source links. In the [mixed example](../tests/specification/invocation_tests.blood),
+`/F` selects Courier on the page and Identity-H in form X. Two calls to X
+surround a caller replacement covering form Y and a reversed page string.
+The result is `BA!PCDBA!E`. The replacement strings start at decoded bytes
+169, 32 and 272, in that order.
+
 ## Selecting a mapping
 
 Under ISO 32000-1:2008 §§7.8.3, 9.3–4 and 9.6, each distinct decoded `Tf` name
-resolves in the selected page's resources, including inheritance. Only referenced
-fonts are loaded. Names are sorted for run assembly. Aliases share a font ID.
-Repeated names reuse the same binding. The assembler restores the selected font
-across graphics saves and restores. Composite fonts are rejected because they
-require a separate code segmentation policy.
+resolves in the current resource scope. Only referenced fonts are loaded.
+Aliases share a font ID. Repeated names in the same scope reuse their binding.
+Graphics saves and restores preserve the selected font and its code width.
+A named graphics state (`gs`) may change the font. Showing text then requires another `Tf` or a restore of a known selection.
+The ordinary `extract` entry point rejects composite fonts and marked boundaries.
 
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
    This includes codes with no mapping. Invalid declared maps fail the selection's
-   text step. The implementation never retries a miss with an encoding.
-2. Without a map or an encoding, a code yields `MissingMap`. With an explicit
-   encoding, the only supported fallback is WinAnsi for a nonsymbolic Type 1 or
-   TrueType font. Both a name and a dictionary with an explicit `BaseEncoding`
-   are accepted. A dictionary's optional `Type` must be the name `Encoding`
-   (§9.6.6, Table 114). A `Differences` array, even empty, disables this fallback.
-3. A descriptor must have type `FontDescriptor`, a matching `FontName` and integer
-   `Flags` with Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
+   text step. The optional [wide codespace repair](page-fonts.md#wide-simple-font-codespace)
+   applies only to a single full two-byte declaration with one-byte sources.
+   The implementation never retries a miss with an encoding.
+2. Without a map or an encoding, the reader checks for an
+   [embedded Type 1 program](#embedded-type-1-programs). If that fails the
+   code yields `MissingMap`. The simple
+   [WinAnsi path](winansi.md) requires a nonsymbolic Type 1 or TrueType font
+   with explicit `WinAnsiEncoding`, as a name or a dictionary's `BaseEncoding`.
+   A Type 1 dictionary with [Differences](#type-1-differences) uses the separate
+   rules below. A dictionary's optional direct `Type` must be the name `Encoding`.
+3. The page fallback requires direct subtype and nonempty base font names.
+   A descriptor must have type `FontDescriptor`, a matching `FontName` and integer
+   `Flags` in the unsigned 32-bit range. These fields are direct. A Latin base
+   requires Nonsymbolic set and Symbolic clear (§9.8.2). Without a descriptor
    only exact Latin standard Type 1 names qualify (§9.6.2.2). Symbol and
-   ZapfDingbats never qualify. A standard name alone provides no encoding.
-   The encoding and descriptor themselves may be indirect. This bounded subset
-   requires direct metadata fields inside those dictionaries and direct font
-   subtype and base names for fallback. Unsupported metadata fails explicitly.
+   ZapfDingbats never qualify. A standard font name alone supplies no encoding.
 
-A direct null or a reference resolving to a null object counts as an absent
-`Encoding` or `FontDescriptor` (§7.3.9). Missing encoding skips descriptor
-inspection. A missing descriptor still requires a Latin standard Type 1 font.
-Stale references, unresolved targets and cycles remain errors.
+The encoding and descriptor may be indirect. A direct null or a reference
+resolving to a null object counts as absent (§7.3.9). When an explicit
+encoding requires metadata, stale references, unresolved targets and cycles
+remain errors. Unavailable optional program data leaves the map missing.
+
+## Embedded Type 1 programs
+
+ISO 32000-1 §§9.6.6.2 and 9.9 allow a Type 1 font to define its own code
+assignments. Recovering Unicode from these glyph names is a local extraction
+policy beyond the standard conversion conditions in §9.10.2. Both page
+readers use this fallback only when
+`ToUnicode` and `Encoding` are absent or null. An explicit Differences array
+keeps its own base policy even if the embedded program contains other names.
+
+The PDF font and its direct or indirect descriptor must agree on the name.
+Exactly one of Symbolic and Nonsymbolic must be set. Only a single indirect
+`FontFile` is eligible. Direct integer `Length1`, `Length2` and `Length3`
+must account for the complete decoded stream. The second segment needs at
+least four bytes. Only the first segment is inspected, up to 16 KiB.
+The existing encoded, filter and cumulative decoded font budgets apply.
+A decoded program consumes its actual length even if its layout proves
+unsupported. Each intermediate stage is also capped at the remaining output
+allowance. A filter error consumes that full allowance because the decoder
+does not report partial output. No program decode starts at zero allowance.
+
+The [reader](../src/type1_program.blood) recognizes a narrow, printable ASCII,
+LF-delimited Type 1 subset with a matching FontName, FontType 1, selected
+dictionary and FontInfo fields and an optional FontDirectory check.
+It requires a 256-slot array initialized to `.notdef`, one or more distinct
+`dup CODE /NAME put` lines, and the exact closing sequence through
+`currentfile eexec`. It never runs PostScript or interprets encrypted bytes.
+Dynamic definitions, CFF, alternate layouts and invalid streams leave
+the map missing. An unsupported glyph name yields `Unmapped`. A slot with
+no explicit assignment stays `MissingMap`. Original codes and decoded
+string spans are preserved. The inspector labels mapped records **Type 1 program**.
+
+## Type 1 Differences
+
+Both page entry points apply §9.6.6, Table 114 and §9.10.2 on a selected
+`/Type1` font without ToUnicode. The [example](../fixtures/synthetic/differences.blood)
+uses `/Encoding << /Type /Encoding /Differences [65 /B /A] >>`.
+The stream `BT /F 12 Tf 20 100 Td (AB) Tj ET` ends at 32. Both records link
+to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
+`BA`, with scalar ranges [0,1) and [1,2).
+
+- Each run starts with an integer in 0–255 followed by one or more direct
+  glyph names. The names assign consecutive codes. Runs may reset in either
+  direction. Empty arrays, overlaps, overflow, malformed elements, bare resets
+  and decoded names over 127 bytes fail with `Encoding(_, Differences)`. At
+  most 256 slots and 512 array elements are accepted per bound font. The
+  array may be indirect. Null removes the entry. With a Differences array,
+  the optional base name can also be indirect. Resolution uses the font load
+  limits, including object nodes, bytes and reference hops.
+- An assigned slot overrides any base, even for embedded or symbolic fonts.
+  The [name lookup](../src/latin_glyphs.blood) uses exact case-sensitive
+  names from Annex D.2, `ff`, `ffi`, `ffl` and a [tested set of Greek and
+  math names](../tests/specification/differences_tests.blood). Adobe Glyph List
+  names keep their individual scalar values. For example `/Delta` means U+2206
+  and `/Deltagreek` means U+0394. As a TeX extension, `/angbracketleft` and
+  `/angbracketright` map to U+27E8 and U+27E9. The Adobe names `/angleleft`
+  and `/angleright` keep U+2329 and U+232A. An unsupported
+  name, including `.notdef`, a suffixed name or a generated `uni` name, gives
+  `Unmapped` with no scalar. There is no retry against the base.
+- For untouched slots, an established Latin font can use explicit
+  `WinAnsiEncoding` or `MacRomanEncoding` (D.2 including duplicate space and
+  hyphen notes). An omitted base selects StandardEncoding only with that Latin
+  evidence and no font program declaration. For example code 39 then means
+  U+2019. A non-null `FontFile`, `FontFile2` or `FontFile3` entry conservatively
+  counts as a program declaration. No program is opened. An unavailable
+  built-in encoding, unconfirmed Latin status or `MacExpertEncoding` yields
+  `MissingMap` for untouched codes. A hole in a known base yields `Unmapped`.
+  Other explicit base names, including `StandardEncoding`, are invalid.
+- `Mapping.Differences(base, overrides)` records the base policy and
+  `overrides.contains(code)` identifies an assigned slot. Count all missed
+  code records before treating a result as complete. The [inspector](../playground/README.md#inspect-bytes)
+  labels each source and shows the omitted count. Name resolution happens
+  once per font identity. The usual scalar, run, binding and font limits apply.
+
+## Tagged page text
+
+[`visceral.page_text.extract_tagged(reader, index, limits)`](../src/tagged_page_text.blood)
+consumes [marked events](specification.md#marked-content) through EOF and sends every
+ordinary instruction to the same [run assembler](text-runs.md). A mark cannot interrupt
+a path or cross a text object boundary. All font, string and graphics checks still
+apply inside replacement text.
+
+For a Type 0 font this call requires an embedded ToUnicode map and an explicit
+`/Encoding /Identity-H` on the resolved dictionary. The name may be indirect.
+Each decoded showing string must contain complete two-byte codes (§9.7.5.2).
+Pairs cannot cross strings in a `TJ` array. Unicode comes from ToUnicode, including
+its usual unmapped and out-of-codespace outcomes. Other composite encodings fail.
+
+Membership follows §14.6.3 independently at each nesting level. A sequence
+containing a clipping object and no visible object includes its clips and
+forbids `q` and `Q` inside it. With visible content, ordinary `7 Tr` text and paths ending
+in `W n` or `W* n` fall outside the sequence. Excluded text still maps normally.
+Invisible `3 Tr` text and paths ending in plain `n` always belong. Modes 4–6
+paint as well as clip and count as visible, as do painted paths. The rendering
+mode and selected font persist across text objects. Each `q` saves both for `Q`.
+
+A text show with no decoded character bytes neither paints nor clips (§§9.3.6,
+9.4.3). This includes escaped line continuations. Each show keeps its run ID
+and usual budgets. Empty strings and adjustments keep their source records.
+An empty array has no records. A nonempty code counts even when Unicode
+mapping fails.
+
+For replacement ranges, a `TJ` with any code owns all its records, including
+adjustments and empty strings. This is a local provenance convention. In a
+mixed sequence, shows without codes cannot set either endpoint of the range.
+Their records stay inside when they fall between members. In a sequence
+without excluded clips the entire record range remains intact.
+
+In the original, redistributable
+[`empty-text-show` example](../tests/specification/content.json), the mode 7
+array `[() -3 <>]` between two visible strings contributes three records.
+At the end of the 98-byte stream the replacement `X` covers all seven records.
+Adding a character to the final string would split the replacement and cause `Disjoint`.
+
+Only `3 Tr` affects Type 3 glyphs (§9.3.6). The reader uses the resolved
+subtype at each show and counts Type 3 text in other modes as painted for
+membership. It does not render or inspect glyph programs. The original mode
+still applies when switching fonts. A text object that has entered modes 4–7
+must stay in those modes until `ET`. Marked-content failures still take
+precedence over a pending font error.
+
+In the original, redistributable [Type 3 example](../fixtures/synthetic/type3_marked.blood),
+the 76-byte fragment shows `AB` at [35,39) in mode 7 and `CD` at [62,66)
+in mode 0 with an ordinary font. The resulting text is `BADC`. Replacing
+the tag with inline `ActualText` of `X` covers records [0,4). If both
+fonts use mode 7, only the second show clips, giving `BACD` or `XCD`.
+
+A form inherits both the selected font and its rendering mode. Returning restores both.
+Every `Do` counts as visible in the enclosing sequence, including an image
+or an empty form. A [mark inside the form](../tests/specification/form_clip_tests.blood)
+uses only the objects executed inside that mark. Instruction order determines
+membership even when returning to a smaller decoded byte offset.
+
+In the [empty form show example](../tests/specification/form_empty_show_tests.blood),
+the caller shows `AB`, executes a form containing `7 Tr BT [() -12 <>] TJ ET`,
+then shows `EF`. The form contributes records [2,5) and no glyphs.
+The caller’s `ActualText` emits `X` for records [0,7). Replacing `<>` with
+`<43>` creates an excluded clip and fails with `Disjoint` at byte 26.
+
+In the [painted form example](../tests/specification/type3_form_tests.blood),
+the page and the form each bind `/F`. The form inherits Type 3, then selects
+its own Type 1 at `7 Tr`. Only the Type 3 shows paint. The repeated calls
+and returns give `BACDBAEFBABACDBAEFBA` under `ReversedChars`.
+
+The [dash reset example](../tests/specification/type3_form_tests.blood) calls
+the same form twice with RGB fill and CMYK stroke. The first mark contains
+an empty Type 3 show and the Type 1 clip `CD`, so it yields `DC`. After `Q`
+restores both colours and the inherited font at `7 Tr`, the painted `AB`
+in the second mark reverses and the clip `EF` stays in order. The two calls
+occupy decoded bytes [104,295) and [295,486). With the caller's final `AB`
+at [95,99), the result is `DCBAEFDCBAEFAB` using two font bindings.
+
+The original redistributable [marked-clipping example](../tests/specification/marked_clip_tests.blood)
+ends at byte 68. It keeps `AB` at [35,39) in authored order and reverses `CD`
+at [54,58), giving `ABDC`. With an inline `ActualText` value of `X` in place of
+the reverse tag, only the last two records are covered and the result is `ABX`.
+One replacement has one record interval. If an excluded show would split that
+interval, the selection fails with `Disjoint` and returns no partial text.
+
+The decoded tag `/ReversedChars` on `BMC` or inline `BDC` reverses character
+codes **within each show string** (§14.8.2.3.3). This includes `Tj`, both quote
+operators and each string of `TJ`. Strings, adjustments and operators stay in
+stream order. Nested occurrences apply once. A one-code string stays unchanged,
+even when a writer positions every glyph separately in visual order. The reader
+does not infer bidirectional layout or check the writer's restriction on interior
+spaces.
+
+After successful extraction, records follow the resulting code order, including
+misses. Each record still addresses its original string and its original bytes
+in `out.codes`, so code offsets can decrease. Scalar ranges follow the output.
+An expansion such as `fi` stays intact. The pass skips covered records and
+leaves replacement strings untouched. It visits records in order and reorders each
+eligible string in place. The source cap bounds show and scope counts. The
+marked depth cap bounds the active stack.
+
+The original, redistributable [example](../fixtures/synthetic/reversed.blood)
+ends at byte 97. The codes `0021`, `0022` and `0023` map to `A`, `fi` and `B`.
+The string at [30,40) gives `fiA`. The array gives `ABBfi`, then an unmarked
+string gives `Afi`. The [reference](../tests/differential/reference.py) applies
+the clause to pypdf's raw operands. [Parser tests](../tests/specification/reversed_tests.blood)
+and [generated arrays](../tests/fuzz/reversed_tests.blood) check provenance,
+limits and order.
+
+A `/Span` with inline `/ActualText` emits its text once (§14.9.4). This includes
+graphic-only scopes. An empty value suppresses the covered text. Adjacent
+replacements concatenate directly. The [text string decoder](../src/actual_text.blood)
+uses UTF-16BE after an initial `FE FF`, including surrogate pairs, and PDFDocEncoding
+otherwise (§7.9.2.2, Table D.2). Undefined bytes, malformed UTF-16, Unicode language
+escapes, named property lists, other tags with `ActualText` and nested replacements
+fail explicitly. Ordinary marks can nest. The call does not traverse structure trees.
+
+Use `out.text.scalars` for the complete result. Each `out.replacements` entry links
+three half-open ranges in content order.
+
+| Field | Range |
+| --- | --- |
+| `source` | Original value including delimiters in `page.decoded.bytes` |
+| `records` | Covered entries in `out.text.records`, possibly empty |
+| `scalars` | Replacement in `out.text.scalars`, possibly empty |
+
+Covered codes retain their original font, code bytes, source, object and run.
+Their outcome is `Covered`, with an empty scalar range at the end of the
+replacement. Adjustments and empty strings retain their outcomes. The scalar
+limit counts only emitted text. Marked and replacement errors carry decoded byte
+offsets. Instruction indices count ordinary events. Extraction errors keep their
+original piece indices.
+
+The [original example](../fixtures/synthetic/tagged_page_text.blood) is
+redistributable. At EOF (byte 95), `00 21 00 22 00 21 00 21` yields `AfiA`.
+The string at [39,53) supplies `fe ff 00 66 00 69` and covers records [1,3).
+The [reference](../tests/differential/reference.py) checks the raw fragment against
+pypdf. [Parser tests](../tests/specification/tagged_page_text_tests.blood)
+and [generated scopes](../tests/fuzz/tagged_page_text_tests.blood) check output,
+provenance and rejection.
 
 ## Local limits and checks
 
-The reader's decoding limits apply first. Before allocating pipeline scratch the
-text step checks the decoded source cap (1 MiB by default). The source also bounds
-the number of instructions and input operands. Run limits allow 256 distinct
-names, 262,144 decoded code bytes and 262,144 pieces. Unicode output defaults to
+The reader charges each page stream and form occurrence against the same stream,
+encoded and decoded allowances. The text step caps all decoded source bytes at
+1 MiB by default and applies the remaining capacity before expanding each form.
+A selection allows 4,096 attempted invocations and 32 active forms, with
+[lookup limits](xobjects.md#result-and-limits) per call. An explicit stack
+holds suspended callers. Run limits allow 256 distinct scoped names,
+262,144 decoded code bytes and 262,144 pieces. Unicode output defaults to
 1,048,576 scalars. `limits.fonts` bounds unique fonts, object loads, individual
-map streams and their combined decoded size. Each distinct fallback font reloads
-its owner once by terminal identity and dictionary offset, with at most two more
-bounded lookups for the descriptor and encoding. Each call starts fresh.
+map streams and their combined decoded size. The first unbound name in each
+page or form frame loads its resource path. Subsequent names in that frame
+share the parsed owner of the `/Font` dictionary. Returning from a form
+restores the caller's resources. Only bindings for the same resource owner
+and name are reused across invocations. The [nested example](../tests/specification/form_font_tests.blood)
+selects three different fonts named `/F` and a fourth named `/G` after the
+inner form returns. Repeating the outer call still uses four bindings.
+Each new font uses its validated dictionary for WinAnsi or Identity-H checks.
+Indirect fonts, encodings and descriptors still have their own bounded lookups. Tagged extraction defaults to
+64 nested marks, 256 nodes per inline dictionary and 4,096 replacements.
+Each call starts fresh.
 
 The [examples](../tests/specification/page_text_tests.blood) check that the
 25-byte stream in `mapped.pdf` consumes through EOF and maps `<21>` at [15,19)

@@ -1,0 +1,73 @@
+namespace visceral.page_text_tests
+
+// Original redistributable examples. §§9.3.6, 9.4.3, 14.6.3.
+test "an empty clipping string cannot split replacement coverage" {
+    let source = "/Span <</ActualText(X)>> BDC BT /F 9 Tf (AB) Tj ET BT 7 Tr () Tj ET 0 Tr BT (CD) Tj ET EMC"
+    let exact = visceral.page_text.Limits { runs: .{ source: 90, bindings: 1, bytes: 4, pieces: 5 }, scalars: 1 }
+    let result = clip_text(source, exact)?
+    if result is .Err(error) { dbg(error) }
+    let .Ok(out) = result else { assert false; return }
+    std.test.assert_eq("X across empty clip", out.text.scalars, [88u32])
+    assert std.bytes.eq(out.codes, "ABCD") && out.text.records.len() == 5
+    assert out.replacements.len() == 1 && out.replacements[0].source == .{ start: 19, end: 22 }
+    assert out.replacements[0].records == .{ start: 0, end: 5 } && out.replacements[0].scalars == .{ start: 0, end: 1 }
+    let starts = [40u64, 59, 76]
+    for i in 0u64..5 {
+        let r = out.text.records[i]
+        let show = if i < 2 { 0u64 } else if i == 2 { 1u64 } else { 2u64 }
+        assert r.piece.run == show && r.piece.object == show && r.piece.font == 1
+        assert r.piece.source.start == starts[show] && r.scalars == .{ start: 1, end: 1 }
+        if i == 2 { assert r.outcome == .EmptyString && r.piece.item == .EmptyString && r.piece.source.end == 61 }
+        else { assert r.outcome == .Covered && r.piece.source.end == starts[show] + 4 }
+    }
+    let short = exact.clone()
+    short.runs.pieces = 4
+    assert clip_text(source, short)? is .Err(.Runs(e)) && e.reason == .PieceLimit && e.at == 10
+    assert clip_text(source, .{ scalars: 0 })? is .Err(.ActualText(19, .ScalarLimit))
+}
+
+test "an empty visible string cannot exclude a genuine clip from reversal" {
+    let source = "/ReversedChars BMC BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT () Tj ET EMC"
+    let .Ok(out) = clip_text(source)? else { assert false; return }
+    std.test.assert_eq("BA before empty sibling", out.text.scalars, [66u32, 65])
+    assert std.bytes.eq(out.codes, "AB") && out.text.records.len() == 3
+    assert out.text.records[0].piece.item == .Code(.{ start: 1, end: 2 })
+    assert out.text.records[0].piece.source == .{ start: 35, end: 39 }
+    let last = out.text.records[2]
+    assert last.piece.run == 1 && last.piece.source == .{ start: 54, end: 56 }
+    assert last.outcome == .EmptyString && last.scalars == .{ start: 2, end: 2 }
+}
+
+test "decoded showing operands distinguish line continuations and empty arrays from codes" {
+    let actual = "/Span<</ActualText(X)>>BDC /F 9 Tf BT(AB)Tj ET 7 Tr BT"
+    let reverse = "/ReversedChars BMC /F 9 Tf 7 Tr BT(AB)Tj ET 0 Tr BT"
+    for show in ["() Tj", "<> Tj", "< \t > '", "2 3 () \"", "(\\\r) Tj", "(\\\n) '", "2 3 (\\\r\n) \"",
+                 "[] TJ", "[12 -3] TJ", "[() -12 <> (\\\r\n)] TJ"] {
+        let .Ok(a) = clip_text("$actual $show ET 0 Tr BT(CD)Tj ET EMC")? else { assert false; return }
+        assert a.text.scalars == [88] && std.bytes.eq(a.codes, "ABCD")
+        assert a.text.records[a.text.records.len() - 1].piece.run == 2
+        let .Ok(b) = clip_text("$reverse $show ET EMC")? else { assert false; return }
+        assert b.text.scalars == [66, 65] && std.bytes.eq(b.codes, "AB")
+        assert clip_text("/P BMC q /F 9 Tf 7 Tr BT $show ET Q EMC")? is .Ok(_)
+        assert clip_text("$reverse $show ET q Q EMC")? is .Err(.Marked(e)) && e.reason == .ClippingState
+    }
+    for show in ["(\\\r\nC) Tj", "<0> '", "2 3 <00> \"", "[() -12 <> (C) ()] TJ"] {
+        assert clip_text("$actual $show ET 0 Tr BT(CD)Tj ET EMC")? is .Err(.ActualText(18, .Disjoint))
+        assert clip_text("$reverse $show ET EMC")? is .Ok(b) && b.text.scalars[0] == 65
+    }
+    assert clip_text("BT [] TJ ET")? is .Err(.Marked(m)) && m.reason == .Operator(.MissingFont)
+    assert clip_text("/F 9 Tf BT 7 Tr () Tj 0 Tr ET")? is .Err(.Marked(_))
+}
+
+test "a nonempty missing-map code still paints and clips" {
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>/G<</Type/Font/Subtype/Type1/BaseFont/Courier>>"
+    let source = "/ReversedChars BMC /F 9 Tf 7 Tr BT(AB)Tj ET 0 Tr /G 9 Tf BT[() -9 <00>]TJ ET EMC"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, source, ""), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65, 66] && out.codes == [65, 66, 0]
+    assert out.text.records[4].outcome == .MissingMap && out.text.records[4].scalars == .{ start: 2, end: 2 }
+    let clip = "/Span<</ActualText(X)>>BDC /F 9 Tf BT(A)Tj ET 7 Tr /G 9 Tf BT<00>Tj ET 0 Tr /F 9 Tf BT(B)Tj ET EMC"
+    let another = visceral.reader.open(visceral.page_text_cases.build(fonts, clip, ""), .{})?
+    assert visceral.page_text.extract_tagged(another, 0, .{})?.extraction is .Err(.ActualText(18, .Disjoint))
+}

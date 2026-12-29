@@ -1,0 +1,22 @@
+namespace visceral.benchmarks
+
+// Time one current-index lookup, including the whole /ObjStm envelope
+// and both values. Count physical bytes once. The supplied index is ready.
+pub fn bench_packed_catalog(mut b: std.perf.Bencher) -> u64 {
+    let file = b"2 0 obj\n<</Type/ObjStm/N 2/First 8/Length 40>>\nstream\n3 0 1 3 42 <</Type/Catalog/Pages 3 0 R>>\nendstream\nendobj"
+    let index = Map.new<u64, visceral.resolver.Entry>()
+    index.insert(1, .{ id: .{ object: 1, generation: 0 }, location: .Compressed { stream: 2, index: 1 } })
+    index.insert(2, .{ id: .{ object: 2, generation: 0 }, location: .InUse { offset: 0 } })
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let id = visceral.resolver.Reference { object: 1u64.black_box(), generation: 0 }
+        let result = try visceral.resolver.load(file, index, id, .{ members: 2, hops: 2 })
+        let .Ok(.Found { value, end, .. }) = result else { assert false; return 0 }
+        assert end == file.len() && value.nodes.len() == 5 && value.nodes[0].source.start == 11
+        assert std.bytes.eq(value.bytes, "TypeCatalogPages")
+        assert value.nodes[4].value == .Reference { object: 3, generation: 0 }
+        total = total.wrapping_add(end + value.nodes[0].source.end)
+    }
+    total
+}

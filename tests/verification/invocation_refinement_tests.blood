@@ -1,0 +1,175 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct CallDomain {}
+
+impl verify.Model<Ready, Call> for CallDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<Call>) { call_actions(mut out) }
+    fn step(_m: Self, s: Ready, a: Call) -> Option<Ready> {
+        if a == .Idle { .None } else { .Some(s) }
+    }
+}
+
+impl verify.Named<Call> for CallDomain {
+    fn action_name(_m: Self, _a: Call) -> str { "execute-do" }
+}
+
+priv fn invocation_file(target: Target, times: u64) -> Vec<u8> {
+    let name = match target { .Image | .Unknown => "I", .Missing => "M", _ => "X" }
+    let page = "/F 9 Tf"
+    for _ in 0u64..times { page.push(" /$name Do") }
+    page.push(" BT(D)Tj ET")
+    let options = visceral.invocations.Options {}
+    if target == .Unknown { options.image = "/Subtype/PS" }
+    if target == .Nested || target == .Shadow {
+        let y: u64 = if target == .Shadow { 5 } else { 7 }
+        options.fields = "/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>/XObject<</Y $y 0 R>>>>"
+    }
+    let body = match target { .Cycle => "/X Do", .BadBody => "/G GS", _ => "/F 7 Tf BT(B)Tj ET /Y Do" }
+    visceral.invocations.build(page, body, "BT(C)Tj ET", options)
+}
+
+// Observe one complete, atomic page selection. Count only ordered, mapped
+// records whose source bytes, runs, text object and font match the show.
+priv fn observe_call(target: Target, times: u64, budget: u64) -> Option<ResultOfCall> {
+    let .Ok(reader) = try visceral.reader.open(invocation_file(target, times), .{}) else { return .None }
+    let .Ok(page) = try visceral.page_text.extract(reader, 0, .{ invocations: budget }) else { return .None }
+    if page.extraction is .Err(e) {
+        return match e {
+            .InvocationLimit(_) => .Some(.Limit),
+            .Cycle(_, id) if id.number == 6 => .Some(.Cycle),
+            .XObject(_, .Missing) => .Some(.Missing),
+            .XObject(_, .Unsupported) => .Some(.Unknown),
+            .Content(.Operator(span, .Unsupported)) => {
+                if std.bytes.eq(page.decoded.bytes[span.start..span.end], "GS") { .Some(.BadBody) } else { .None }
+            },
+            _ => .None,
+        }
+    }
+    let .Ok(out) = page.extraction else { return .None }
+    let n = out.codes.len()
+    if n == 0 || out.text.scalars.len() != n || out.text.records.len() != n { return .None }
+    let b = 0u64
+    let c = 0u64
+    for i in 0u64..n {
+        let code = out.codes[i]
+        let record = out.text.records[i]
+        let p = record.piece
+        if record.outcome != .Mapped || out.text.scalars[i] != code.to_u32() || p.run != i || p.object != i ||
+           p.source.end != p.source.start + 3 || p.source.end > page.decoded.bytes.len() ||
+           page.decoded.bytes[p.source.start + 1] != code { return .None }
+        if i == n - 1 {
+            if code != 'D' { return .None }
+            return .Some(.Text(b, c, p.font == 1))
+        }
+        if p.font != 2 { return .None }
+        if code == 'B' { b = b + 1 }
+        else if code == 'C' && i > 0 && out.codes[i - 1] == 'B' { c = c + 1 }
+        else { return .None }
+    }
+    .None
+}
+
+// The mark either straddles a return or starts inside the form, after Do.
+// Distinguish a reversed pair by code indices as well as emitted scalars.
+priv fn observe_marked_call(caller: bool, code: bool) -> Option<ResultOfCall> {
+    let source = if caller { "/F 9 Tf /Span<</ActualText(X)>>BDC BT(AB)Tj ET /X Do BT(EF)Tj ET EMC" }
+                 else { "/F 9 Tf /X Do" }
+    let items = if code { "[() -12 <43>]" } else { "[() -12 <>]" }
+    let body = if caller { "7 Tr BT $items TJ ET" }
+               else { "/ReversedChars BMC 7 Tr BT(AB)Tj ET 0 Tr BT $items TJ ET EMC" }
+    let .Ok(reader) = try visceral.reader.open(visceral.invocations.build(source, body, ""), .{}) else { return .None }
+    let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0, .{}) else { return .None }
+    if page.decoded.sources.len() != 2 || page.decoded.sources[1].start != source.len() ||
+       !std.bytes.eq(page.decoded.bytes[source.len()..page.decoded.bytes.len()], body) { return .None }
+    if page.extraction is .Err(.ActualText(26, .Disjoint)) { return .Some(.Disjoint) }
+    let .Ok(out) = page.extraction else { return .None }
+    let records = out.text.records
+    let at = if caller { 80u64 } else { 61u64 }
+    if records.len() != (if caller { 7u64 } else { 5u64 }) || records[2].outcome != .EmptyString ||
+       records[3].piece.item != .Adjustment(.Integer(-12)) || records[3].outcome != .Adjustment ||
+       records[3].piece.source != .{ start: at, end: at + 3 } || records[3].piece.run != 1 { return .None }
+    if caller {
+        if out.text.scalars == [88u32] && std.bytes.eq(out.codes, "ABEF") && out.replacements.len() == 1 &&
+           out.replacements[0].records == .{ start: 0, end: 7 } && records[4].outcome == .EmptyString &&
+           records[5].piece.source == .{ start: 55, end: 59 } && records[5].piece.run == 2 { return .Some(.Replaced) }
+        return .None
+    }
+    if records[0].piece.source != .{ start: 39, end: 43 } || !out.replacements.is_empty() { return .None }
+    if std.bytes.eq(out.codes, "AB") && out.text.scalars == [66u32, 65] && records[4].outcome == .EmptyString &&
+       records[0].piece.item == .Code(.{ start: 1, end: 2 }) { return .Some(.Reversed) }
+    if std.bytes.eq(out.codes, "ABC") && out.text.scalars == [65u32, 66, 67] && records[4].outcome == .Mapped &&
+       records[0].piece.item == .Code(.{ start: 0, end: 1 }) { return .Some(.Ordered) }
+    .None
+}
+
+@derive(Copy)
+pub struct CallReader { pub output: Option<ResultOfCall> = .None, pub leak: bool = false, pub split: bool = false }
+
+impl verify.Sut<Ready, Call> for CallReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { .{} }
+    fn apply(mut sut: Self, action: Call) fails { verify.Refused } {
+        if action is .Marked(caller, code) {
+            sut.output = observe_marked_call(caller, code)
+            if sut.split && sut.output == .Some(.Replaced) { sut.output = .Some(.Disjoint) }
+            return
+        }
+        let .Invoke(target, times, budget) = action else { fail verify.Refused {} }
+        sut.output = observe_call(target, times, budget)
+        if sut.leak && sut.output is .Some(.Text(b, c, _)) && b > 0 {
+            sut.output = .Some(.Text(b, c, false))
+        }
+    }
+}
+
+impl verify.Snapshot<Ready> for CallReader {
+    fn save(_sut: Self) -> Ready { .{} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_call(_s: Ready, action: Call, sut: CallReader) -> bool {
+    if action is .Marked(caller, code) { return sut.output == .Some(marked_call(caller, code)) }
+    let .Invoke(target, times, budget) = action else { return false }
+    sut.output == .Some(calls(target, times, budget, false))
+}
+
+@tag("verification")
+test "refinement form invocation" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let spec = verify.spec<CallDomain, Ready, Call>(CallDomain {})
+        let graph = spec.try_explore(name: "invocation", deadlock: true)
+        graph.verdict.assert_proved()
+        assert graph.space.is_exhausted()
+        let sut = CallReader {}
+        let proof = spec.try_refine_out(graph.space, mut sut, .{ name: "invocation" },
+                                        { state: Ready => state }, matches_call)
+        witness("invocation", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 74
+            std.sys.Stdio.eprintln("REFINEMENT invocation states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = CallReader { leak: true }
+        let bad = spec.try_refine_out(graph.space, mut mutant, .{ name: "leak-form-font" },
+                                      { state: Ready => state }, matches_call)
+        witness("leak-form-font", bad)
+        verify.breaks("leak-form-font", bad, op: .Some("execute-do"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("leak-form-font")
+            assert steps == [Call.Invoke(.Nested, 1, 2)] && stutters.len() == 0
+        } else { assert false }
+        let faulty = CallReader { split: true }
+        let split = spec.try_refine_out(graph.space, mut faulty, .{ name: "split-form-coverage" },
+                                        { state: Ready => state }, matches_call)
+        witness("split-form-coverage", split)
+        verify.breaks("split-form-coverage", split, op: .Some("execute-do"), kind: .Some(.ConformOutput)).assert_caught()
+        if split is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("split-form-coverage")
+            assert steps == [Call.Marked(true, false)] && stutters.len() == 0
+        } else { assert false }
+    }
+}

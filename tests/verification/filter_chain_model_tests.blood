@@ -65,7 +65,7 @@ impl verify.Model<ChainState, ChainAction> for Chains {
         obligation((result == .TooMany) == over, "filter-count", mut broken)
         if over { return }
         obligation((result == .Mismatch) == (c.form == .ShortParms), "aligned-parameters", mut broken)
-        obligation((result == .Prediction) == (c.form == .Predictor), "no-prediction", mut broken)
+        obligation((result == .Prediction) == (c.form == .Predictor), "unsupported-tiff", mut broken)
         obligation((result == .Unknown) == (c.form == .Unknown), "known-filter", mut broken)
         if c.form is .ShortParms | .Predictor | .Unknown { return }
         let short = (c.form == .AF && c.middle < 9) || (c.form == .FA && c.middle < 4)

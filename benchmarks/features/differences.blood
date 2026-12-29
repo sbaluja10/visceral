@@ -1,0 +1,17 @@
+namespace visceral.benchmarks
+
+// Include loading, font selection and source links on the tagged page path.
+pub fn bench_type1_differences(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.page_text_cases.differences()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [66, 65] && out.codes == [65, 66] && out.text.records.len() == 2
+        assert out.text.records[1].piece.source == .{ start: 22, end: 26 }
+        total = total.wrapping_add(out.text.records[1].piece.source.end + out.text.scalars[0].to_u64())
+    }
+    total
+}

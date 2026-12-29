@@ -1,0 +1,288 @@
+namespace visceral.page_text
+
+@derive(Copy, Eq, Show)
+pub enum ReplacementError {
+    NamedProperties, WrongTag, Nested, ScopeLimit, UndefinedByte, Utf16, LanguageEscape, ScalarLimit, Disjoint,
+}
+
+/// Opt in to marked content and explicitly encoded Identity-H fonts.
+/// A failure leaves the original decoded page available, without partial text.
+pub fn extract_tagged(reader: visceral.reader.Reader, index: u64, limits: Limits) -> Page fails { visceral.reader.Error } {
+    extract_page(reader, index, limits, true)?
+}
+
+// Font selection has already established /Type /Font and /Subtype /Type0.
+// Require the encoding on that exact dictionary, never infer it from a CMap.
+priv fn require_identity_h(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                           limits: visceral.resolver.LoadLimits, at: u64) fails { Error } {
+    let .Some(i) = entry(tree, root, "Encoding") else { fail .Composite(at) }
+    if tree.nodes[i].value is .Reference { object, generation } {
+        let target = load(reader, .{ object: object.to_u64(), generation: generation.to_u64() }, limits, at)?
+        if name(target, 0, at)? == b"Identity-H" { return }
+    } else if name(tree, i, at)? == b"Identity-H" { return }
+    fail .Composite(at)
+}
+
+// Intervals use the same zero-based show IDs as runs.assemble, including
+// shows with no pieces. A replacement must cover one contiguous record range.
+priv struct Scope {
+    value: visceral.marked.Bytes,
+    start: u64,
+    end: u64 = 0,
+    first_member: Option<u64> = .None,
+    mixed: bool = false,
+}
+
+@derive(Copy)
+priv struct ShowMark { clip: bool, reverse: u64 }
+
+// A caller resumes at a smaller source offset after a form. Compare
+// one-based instruction positions across calls, reserving zero for unseen.
+// Keep the actual q/Q byte offset separately for ClippingState diagnostics.
+priv struct Membership {
+    visible: u64 = 0,
+    clip: u64 = 0,
+    save_restore: u64 = 0,
+    save_offset: u64 = 0,
+    reverse: u64 = 0,
+    actual: bool = false,
+    stack: Vec<Mark> = [],
+    scopes: Vec<Scope> = [],
+    shows: Vec<ShowMark> = [],
+    // One entry per ReversedChars, indexed from one. Zero means outside.
+    include_clip: Vec<bool> = [],
+}
+
+@derive(Copy, Eq)
+priv enum Paint { Visible, Invisible, Clip }
+
+@derive(Copy)
+priv struct Mark { start: u64, reverse: u64, actual: bool }
+
+@derive(Copy)
+priv struct GraphicsSnapshot { mode: Paint = .Visible, type3: bool = false }
+
+// A form inherits the selected subtype and Tr with a fresh save stack.
+priv struct Graphics {
+    current: GraphicsSnapshot = .{},
+    saved: Vec<GraphicsSnapshot> = [],
+}
+
+// §9.3.6. A show with no glyphs cannot clip. Inspect the already decoded
+// strings, since escapes can consume input without producing a character.
+priv fn shows_codes(value: visceral.pipeline.Value) -> bool {
+    if value is .Bytes(bytes) { return !bytes.is_empty() }
+    if value is .TextArray(items) {
+        for element in items {
+            if element.item is .String(bytes) && !bytes.is_empty() { return true }
+        }
+    }
+    false
+}
+
+// §14.6.3. A Do is visible even for an image or an empty form.
+priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: visceral.instructions.Path,
+                ended: bool, order: u64, mut marks: Membership) fails { Error } {
+    let at = op.group.word.start
+    let first = marks.shows.len()
+    let paint = match op.operator {
+        .Save | .Restore => {
+            if op.operator == .Save { g.saved.push(g.current) }
+            else {
+                let .Ok(saved) = try g.saved.pop() else { fail .Marked(.{ at, reason: .Operator(.Underflow) }) }
+                g.current = saved
+            }
+            marks.save_restore = order
+            marks.save_offset = at
+            return
+        },
+        // Tf gets its resolved subtype in the page executor after selection.
+        .Tf | .ExtGState => { g.current.type3 = false; return },
+        .Tr => {
+            // The instruction reader has already checked the integer and range.
+            g.current.mode = match op.group.operands[0].value {
+                .Number(.Integer(7)) => .Clip, .Number(.Integer(3)) => .Invisible, _ => .Visible,
+            }
+            return
+        },
+        .Tj | .TJ | .Quote | .DoubleQuote => {
+            // All four validated operators carry the show in the last operand.
+            // Keep the run ID and provenance without starting a graphics object.
+            let args = op.group.operands
+            if !shows_codes(args[args.len() - 1].value) {
+                marks.shows.push(.{ clip: false, reverse: marks.reverse })
+                return
+            }
+            // §9.3.6. Only mode 3 affects Type 3 glyphs. Keep the raw Tr
+            // so switching back to an ordinary font restores clip-only shows.
+            let effective = if g.current.type3 && g.current.mode == .Clip { Paint.Visible } else { g.current.mode }
+            marks.shows.push(.{ clip: effective == .Clip, reverse: marks.reverse })
+            effective
+        },
+        .Do => Paint.Visible,
+        .EndPath => if path == .Building { Paint.Invisible } else { Paint.Clip },
+        _ if ended => Paint.Visible,
+        _ => return,
+    }
+    if paint == .Clip { marks.clip = order; return }
+    if paint == .Visible { marks.visible = order }
+    if marks.actual {
+        let i = marks.scopes.len() - 1
+        if marks.scopes[i].first_member.is_none() { marks.scopes[i].first_member = .Some(first) }
+        if marks.shows.len() > first { marks.scopes[i].end = marks.shows.len() }
+    }
+}
+
+// Caller marks remain open while a form runs. The local marked reader
+// enforces balanced boundaries and the remaining global depth allowance.
+priv fn next_tagged(source: [u8], mut frame: Frame, mut marks: Membership, count: u64, limits: Limits,
+                    mut scratch: [u8], mut nodes: [visceral.objects.Node])
+        -> Option<visceral.pipeline.Instruction> fails { Error } {
+    let order = count + 1
+    loop {
+        let path = frame.state.instructions.path
+        let event = try {
+            visceral.marked.next(source, mut frame.cursor, mut frame.state, mut scratch, mut nodes,
+                                 limits.marked_depth - frame.base_depth)?
+        } catch { e => fail .Marked(e) }
+        let .Some(item) = event else { return .None }
+        match move item {
+            .Ordinary(op) => {
+                let ended = path != .Empty && frame.state.instructions.path == .Empty
+                observe(mut frame.graphics, op, path, ended, order, mut marks)?
+                return .Some(move op)
+            },
+            .Begin { properties: .Some(.Named(key)), .. } => fail .ActualText(key.source.start, .NamedProperties),
+            .Begin { tag, properties: .Some(.Inline { actual_text: .Some(value), .. }), .. } => {
+                let at = value.source.start
+                if !std.bytes.eq(tag.data, b"Span") { fail .ActualText(at, .WrongTag) }
+                if marks.actual { fail .ActualText(at, .Nested) }
+                if marks.scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
+                marks.actual = true
+                marks.stack.push(.{ start: order, reverse: marks.reverse, actual: true })
+                marks.scopes.push(.{ value: move value, start: marks.shows.len() })
+            },
+            .Begin { tag, .. } => {
+                marks.stack.push(.{ start: order, reverse: marks.reverse, actual: false })
+                if std.bytes.eq(tag.data, b"ReversedChars") {
+                    marks.include_clip.push(false)
+                    marks.reverse = marks.include_clip.len()
+                }
+            },
+            .End(word) => {
+                let .Ok(mark) = try marks.stack.pop() else { fail .Marked(.{ at: word.start, reason: .Underflow }) }
+                let clipping = marks.clip >= mark.start && marks.visible < mark.start
+                if clipping && marks.save_restore >= mark.start {
+                    fail .Marked(.{ at: marks.save_offset, reason: .ClippingState })
+                }
+                if marks.reverse != mark.reverse {
+                    // The nearest reverse tag suffices. If it contains visible
+                    // content then every enclosing reverse tag does too.
+                    marks.include_clip[marks.reverse - 1] = clipping
+                    marks.reverse = mark.reverse
+                }
+                if mark.actual {
+                    marks.actual = false
+                    let i = marks.scopes.len() - 1
+                    if marks.clip >= mark.start && !clipping {
+                        // Insert at the first member, including a painted path.
+                        // Leave excluded leading and trailing clips in order.
+                        let start = marks.scopes[i].first_member ?? marks.shows.len()
+                        marks.scopes[i].start = start
+                        marks.scopes[i].end = std.num.max(start, marks.scopes[i].end)
+                        marks.scopes[i].mixed = true
+                    } else { marks.scopes[i].end = marks.shows.len() }
+                }
+            },
+        }
+    }
+}
+
+priv fn mapped(run: visceral.runs.Runs, maps: Maps, first: u64, end: u64, cap: u64)
+        -> visceral.extraction.Text fails { Error } {
+    match try visceral.extraction.extract(run.bytes, run.pieces[first..end], maps, .{ pieces: end - first, scalars: cap }) {
+        .Err(e) => fail .Extraction(.{ at: first + e.at, reason: e.reason }),
+        .Ok(value) => move value,
+    }
+}
+
+// Runs and scopes are both in execution order. Map only the gaps so the
+// scalar budget counts emitted text, never replaced glyphs.
+priv fn substitute(run: visceral.runs.Runs, maps: Maps, marks: Membership, cap: u64, mut replacements: Vec<Replacement>)
+        -> visceral.extraction.Text fails { Error } {
+    let scopes = marks.scopes.view_of()
+    let text = visceral.extraction.Text { scalars: [], records: [] }
+    let i = 0u64
+    for j in 0u64..scopes.len() + 1 {
+        let first = i
+        while i < run.pieces.len() && (j == scopes.len() || run.pieces[i].run < scopes[j].start) {
+            i = i + 1
+        }
+        if i > first {
+            let base = text.scalars.len()
+            let gap = mapped(run, maps, first, i, cap - base)?
+            for u in gap.scalars { text.scalars.push(u) }
+            for record in move gap.records {
+                record.scalars = .{ start: base + record.scalars.start, end: base + record.scalars.end }
+                text.records.push(move record)
+            }
+        }
+        if j == scopes.len() { break }
+        let scope = scopes[j]
+        let source = scope.value.source
+        let start = text.scalars.len()
+        try { actual_text(scope.value.data, mut text.scalars, cap)? }
+        catch { e => fail .ActualText(source.start, e) }
+        let end = text.scalars.len()
+        let covered = i
+        while i < run.pieces.len() && run.pieces[i].run < scope.end {
+            let piece = run.pieces[i]
+            if scope.mixed && marks.shows[piece.run].clip { fail .ActualText(source.start, .Disjoint) }
+            let outcome: visceral.extraction.Outcome = match piece.item {
+                .Code(_) => .Covered, .EmptyString => .EmptyString, .Adjustment(_) => .Adjustment,
+            }
+            text.records.push(.{ piece, outcome, scalars: .{ start: end, end } })
+            i = i + 1
+        }
+        replacements.push(.{ source: .{ start: source.start, end: source.end },
+                             records: .{ start: covered, end: i }, scalars: .{ start, end } })
+    }
+    text
+}
+
+priv fn reverse_range<T>(mut items: Vec<T>, first: u64, end: u64) {
+    for i in 0u64..(end - first) / 2 { items.swap(first + i, end - 1 - i) }
+}
+
+// §14.8.2.3.3. Run assembly gives each string (including a TJ item) a
+// distinct source span. Reorder only after successful extraction, preserving
+// the original code pool, error indices, scalar limits and replacement spans.
+priv fn order_strings(mut text: visceral.extraction.Text, marks: Membership) {
+    let i = 0u64
+    while i < text.records.len() {
+        let show = marks.shows[text.records[i].piece.run]
+        if show.reverse == 0 || (show.clip && !marks.include_clip[show.reverse - 1]) {
+            i = i + 1
+            continue
+        }
+        let first = i
+        let source = text.records[i].piece.source
+        i = i + 1
+        while i < text.records.len() && text.records[i].piece.source == source { i = i + 1 }
+        if i == first + 1 || text.records[first].outcome == .Covered { continue }
+
+        // Mirror the code records and their scalar blocks in place.
+        // Restore the internal order of every multi-scalar expansion.
+        let start = text.records[first].scalars.start
+        let end = text.records[i - 1].scalars.end
+        reverse_range(mut text.records, first, i)
+        reverse_range(mut text.scalars, start, end)
+        for j in first..i {
+            let old = text.records[j].scalars
+            let left = start + (end - old.end)
+            let right = start + (end - old.start)
+            text.records[j].scalars = .{ start: left, end: right }
+            reverse_range(mut text.scalars, left, right)
+        }
+    }
+}

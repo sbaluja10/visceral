@@ -1,0 +1,117 @@
+namespace visceral.proofs
+
+// ISO 32000-1 §8.2 Figure 9 and §8.5 Tables 59–61. Numeric tokens only.
+// Geometry is immaterial to placement, including after closing a subpath.
+@derive(Copy, Eq, Hash, Show)
+pub enum PathEvent {
+    Number, Move, Line, Cubic, FirstImplicit, SecondImplicit, Close, Rect,
+    Winding, Parity, Discard, Stroke, ClosedStroke, Fill, Legacy, EvenFill,
+    Both, EvenBoth, ClosedBoth, ClosedEvenBoth, BeginText, EndText, Width, End, Idle,
+}
+
+@derive(Copy, Eq, Hash)
+pub enum PathMode { Page, Text, Construct, Wind, Even }
+
+@derive(Copy, Eq, Hash)
+pub struct PathState {
+    pub mode: PathMode = .Page,
+    pub count: u8 = 0,
+    pub status: GraphicsOutcome = .Reading,
+}
+
+@derive(Copy)
+pub struct Paths { pub premature: bool = false }
+
+priv fn path_rule(m: Paths, s: PathState, a: PathEvent) -> PathState {
+    let bad = PathState { status: .Failed, ..s }
+    let build = PathState { mode: .Construct }
+    let empty = s.count == 0
+    let start = s.mode == .Page || s.mode == .Construct
+    match a {
+        .Idle => s,
+        .End if empty && (s.mode == .Page || (m.premature && s.mode == .Even)) =>
+            PathState { status: .Done, ..s },
+        .Number if s.count < 6 => PathState { count: s.count + 1, ..s },
+        .BeginText if empty && s.mode == .Page => PathState { mode: .Text },
+        .EndText if empty && s.mode == .Text => PathState {},
+        .Width if s.count == 1 && (s.mode is .Page | .Text) => PathState { mode: s.mode },
+        .Move if start && s.count == 2 => build,
+        .Rect if start && s.count == 4 => build,
+        .Line if s.mode == .Construct && s.count == 2 => build,
+        .Cubic if s.mode == .Construct && s.count == 6 => build,
+        .FirstImplicit | .SecondImplicit if s.mode == .Construct && s.count == 4 => build,
+        .Close if s.mode == .Construct && empty => build,
+        .Winding if s.mode == .Construct && empty => PathState { mode: .Wind },
+        .Parity if s.mode == .Construct && empty => PathState { mode: .Even },
+        .Discard | .Stroke | .ClosedStroke | .Fill | .Legacy | .EvenFill |
+        .Both | .EvenBoth | .ClosedBoth | .ClosedEvenBoth
+            if empty && !(s.mode is .Page | .Text) => PathState {},
+        _ => bad,
+    }
+}
+
+impl verify.Model<PathState, PathEvent> for Paths {
+    fn init(_m: Self, mut out: Vec<PathState>) { out.push(.{}) }
+    fn actions(_m: Self, s: PathState, mut out: Vec<PathEvent>) {
+        if s.status != .Reading { out.push(.Idle); return }
+        for a in [PathEvent.Number, .Move, .Line, .Cubic, .FirstImplicit, .SecondImplicit,
+                  .Close, .Rect, .Winding, .Parity, .Discard, .Stroke, .ClosedStroke, .Fill,
+                  .Legacy, .EvenFill, .Both, .EvenBoth, .ClosedBoth, .ClosedEvenBoth,
+                  .BeginText, .EndText, .Width, .End] { out.push(a) }
+    }
+    fn step(m: Self, s: PathState, a: PathEvent) -> Option<PathState> {
+        .Some(path_rule(m, s, a))
+    }
+    fn check(m: Self, s: PathState, mut broken: Vec<verify.FailureId>) {
+        if s.status != .Reading { return }
+        obligation((path_rule(m, s, .End).status == .Done) == (s == PathState {}),
+                   "path-eof", mut broken)
+        let actions: Vec<PathEvent> = []
+        verify.Model.actions(m, s, mut actions)
+        for a in actions {
+            let t = path_rule(m, s, a)
+            if t.status == .Failed {
+                obligation(t == PathState { status: .Failed, ..s }, "path-atomic", mut broken)
+            } else if a != .Number {
+                obligation(t.count == 0, "path-consumes", mut broken)
+                if s.mode is .Wind | .Even {
+                    obligation(t == PathState {}, "clip-terminates", mut broken)
+                }
+                if a is .Winding | .Parity {
+                    obligation(s.mode == .Construct && (t.mode is .Wind | .Even), "clip-order", mut broken)
+                }
+            }
+        }
+    }
+}
+
+impl verify.Named<PathEvent> for Paths {
+    fn action_name(_m: Self, _a: PathEvent) -> str { "path-step" }
+}
+
+impl verify.Temporal<PathState, PathEvent, Goal, Law> for Paths {
+    fn holds(_m: Self, _p: Goal, s: PathState) -> bool { s.status != .Reading }
+    fn law(_m: Self, a: PathEvent) -> Option<Law> {
+        if a == .End { .Some(.EndOfInput) } else { .None }
+    }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut f: Vec<verify.Fairness<Law>>) {
+        finite_source(mut p, mut f)
+    }
+}
+
+@tag("verification")
+test "model paths" {
+    provide { std.sys.Host } {
+        verify_model<Paths, PathState, PathEvent>("paths", Paths {})
+        let sp = verify.spec<Paths, PathState, PathEvent>(Paths { premature: true })
+        let bad = sp.try_explore(name: "accept-pending-clip", deadlock: true, max_states: .Some(50000))
+        witness("accept-pending-clip", bad.verdict)
+        verify.breaks("accept-pending-clip", bad.verdict, op: .Some("path-eof"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("accept-pending-clip")
+            let trace: Vec<PathEvent> = [.Number, .Number, .Move, .Parity]
+            assert steps == trace
+        } else { assert false }
+    }
+}

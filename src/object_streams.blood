@@ -1,0 +1,152 @@
+namespace visceral.object_streams
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    Type, Count, First, Header, Overflow, Identity, Offset, Duplicate, Limit,
+    Object(visceral.objects.Error), Reference, Trailing, Location, Index, Length, Extends,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Pair { pub object: u64, pub offset: u64 }
+
+@derive(Eq, Show)
+pub struct Member {
+    pub pair: Pair,
+    pub source: visceral.objects.Span,
+    pub nodes: visceral.objects.Span,
+    pub bytes: visceral.objects.Span,
+    pub value: visceral.objects.Value,
+}
+
+pub struct Table {
+    pub first: u64,
+    owner: u64,
+    members: Vec<Member>,
+}
+
+pub fn Table.count(table: Table) -> u64 { table.members.len() }
+
+pub fn Table.pair(table: Table, index: u64) -> Option<Pair> {
+    if index < table.count() { .Some(table.members[index].pair) } else { .None }
+}
+
+/// Select a generation-zero member using a current type 2 row (§7.5.8.3).
+pub fn Table.lookup(table: Table, id: visceral.resolver.Reference, row: visceral.xref_streams.Row)
+    -> view Member fails { Error } {
+    let .Compressed { stream, index } = row.location else { fail .Location }
+    if stream != table.owner { fail .Location }
+    if index >= table.count() { fail .Index }
+    let member = table.members[index]
+    if id.generation != 0 || id.object != row.object || id.object != member.pair.object { fail .Identity }
+    member
+}
+
+priv fn field(dict: [visceral.objects.Node], names: [u8], root: u64, key: [u8], error: Error)
+    -> u64 fails { Error } {
+    let .Some(i) = visceral.objects.lookup(dict, names, root, key) else { fail error }
+    let .Number(.Integer(n)) = dict[i].value else { fail error }
+    if n < 0 { fail error }
+    n.to_u64()
+}
+
+priv fn integer(header: [u8], mut at: u64) -> u64 fails { Error } {
+    let .Some(token) = visceral.lexer.next_boundary(header, mut at) else { fail .Header }
+    match try visceral.numbers.read(header[token.start..at]) {
+        .Ok(.Integer(n)) if n >= 0 => n.to_u64(),
+        .Err(.OutOfRange) => fail .Overflow,
+        _ => fail .Header,
+    }
+}
+
+// A clipped slice must not invent an EOF inside a comment. Scan the
+// actual input from the value end, requiring the next token at exactly end.
+priv fn gap(data: [u8], start: u64, end: u64) -> bool {
+    let cursor = start
+    let next = visceral.lexer.next_boundary(data, mut cursor)
+    if next is .Some(token) { token.start == end } else { end == data.len() }
+}
+
+priv fn pairs(data: [u8], count: u64, first: u64, owner: u64, length: u64, extends: u64)
+    -> Vec<Pair> fails { Error } {
+    let header = data[..first]
+    let at = 0u64
+    let result = Vec.new<Pair>()
+    let seen = Set.new<u64>()
+    for i in 0u64..count {
+        let object = integer(header, mut at)?
+        let offset = integer(header, mut at)?
+        if object == 0 || object == owner { fail .Identity }
+        if object == length { fail .Length }
+        if object == extends { fail .Extends }
+        if !seen.insert(object) { fail .Duplicate }
+        if offset >= data.len() - first || (i == 0 && offset != 0) ||
+           (i != 0 && offset <= result[i - 1].offset) { fail .Offset }
+        // Prevent an apparent new value in the middle of a word or name,
+        // including the first value continuing the last header integer.
+        let pos = first + offset
+        let prev = data[pos - 1]
+        if visceral.lexer.is_whitespace(data[pos]) || data[pos] == '%' ||
+           (visceral.lexer.is_regular(data[pos]) && (visceral.lexer.is_regular(prev) || prev == '/')) {
+            fail .Offset
+        }
+        result.push(.{ object, offset })
+    }
+    if !gap(data, at, first) { fail .Header }
+    result
+}
+
+/// Prepare one decoded §7.5.7 stream for repeated lookups. The caller
+/// limits members, total nodes and total decoded name/string bytes.
+/// Discard both buffers on error. Slice each by the selected Member before
+/// using objects.lookup. All source spans address data, never the file.
+pub fn read(dict: [visceral.objects.Node], names: [u8], root: u64, owner: visceral.resolver.Reference,
+            data: [u8], limit: u64, mut nodes: [visceral.objects.Node], mut bytes: [u8])
+    -> Table fails { Error } {
+    if owner.generation != 0 || owner.object == 0 || owner.object > std.i64.MAX.to_u64() { fail .Identity }
+    let .Some(t) = visceral.objects.lookup(dict, names, root, "Type") else { fail .Type }
+    let .Bytes(.Name, span) = dict[t].value else { fail .Type }
+    if span.start > span.end || span.end > names.len() ||
+       !std.bytes.eq(names[span.start..span.end], "ObjStm") { fail .Type }
+    let count = field(dict, names, root, "N", .Count)?
+    if count == 0 { fail .Count }
+    if count > limit { fail .Limit }
+    if count > nodes.len() { fail .Object(.NodesFull) }
+    let first = field(dict, names, root, "First", .First)?
+    if first == 0 || first >= data.len() { fail .First }
+    let length = 0u64
+    if visceral.objects.lookup(dict, names, root, "Length") is .Some(i) {
+        if dict[i].value is .Reference { object, generation: 0 } { length = object.to_u64() }
+    }
+    // The other end of an Extends link must itself be an object stream.
+    // Resolving it and detecting longer cycles require the document index.
+    let extends = 0u64
+    if visceral.objects.lookup(dict, names, root, "Extends") is .Some(i) {
+        let .Reference { object, generation: 0 } = dict[i].value else { fail .Extends }
+        if object <= 0 || object.to_u64() == owner.object { fail .Extends }
+        extends = object.to_u64()
+    }
+    let entries = pairs(data, count, first, owner.object, length, extends)?
+    let members = Vec.with_capacity<Member>(count)
+    let used = 0u64
+    let written = 0u64
+    for i in 0u64..count {
+        let pair = entries[i]
+        let at = first + pair.offset
+        let end = if i + 1 < count { first + entries[i + 1].offset } else { data.len() }
+        // Keep the original origin and bound lookahead at the next member.
+        let parsed = match try visceral.objects.read(data[..end], mut at, mut nodes[used..],
+                                                     mut bytes[written..], visceral.objects.Full {}) {
+            .Ok(value) => value,
+            .Err(e) => fail .Object(e),
+        }
+        let node = nodes[used]
+        if node.value is .Reference { .. } { fail .Reference }
+        if !gap(data, at, end) { fail .Trailing }
+        members.push(.{ pair, source: node.source, value: node.value,
+                        nodes: .{ start: used, end: used + parsed.count },
+                        bytes: .{ start: written, end: written + parsed.written } })
+        used = used + parsed.count
+        written = written + parsed.written
+    }
+    .{ first, owner: owner.object, members }
+}

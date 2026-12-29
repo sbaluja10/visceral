@@ -1,0 +1,70 @@
+namespace visceral.proofs
+
+// §7.5.8. An initial stream indexes itself, a live catalog and object zero.
+// Cross the version gate, section identity, root generation and independent
+// wire budgets. These are complete requests, without incremental parsing.
+@derive(Copy, Eq, Hash, Show)
+pub enum SelfRow { Exact, OtherOffset, OtherGeneration, Free }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum WireBudget { Exact, ShortRows, ShortInput, ShortOutput }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum StreamHead { Standard, Compact, Linked, ShortGeneration }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct StreamRequest {
+    pub head: StreamHead = .Standard,
+    pub compatible: bool = false,
+    pub minor: u8 = 5,
+    pub after: bool = false,
+    pub own: SelfRow = .Exact,
+    pub stale: bool = false,
+    pub budget: WireBudget = .Exact,
+}
+
+priv fn stream_requests(mut out: Vec<DocAction>) {
+    for minor in [5u8, 7, 4] {
+        for own in [SelfRow.Exact, SelfRow.OtherOffset, SelfRow.OtherGeneration, SelfRow.Free] {
+            for stale in [false, true] {
+                for budget in [WireBudget.Exact, WireBudget.ShortRows, WireBudget.ShortInput, WireBudget.ShortOutput] {
+                    for after in [false, true] {
+                        for head in [StreamHead.Standard, .Compact, .Linked, .ShortGeneration] {
+                            for compatible in [false, true] {
+                                out.push(.Stream(.{ minor, own, stale, budget, after, head, compatible }))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn index_stream(r: StreamRequest, m: Documents) -> DocOutcome {
+    if r.minor < 5 { return .Unsupported }
+    if r.budget != .Exact { return .OverBudget }
+    match r.head {
+        .Standard => {},
+        .Compact => if !r.compatible && !m.auto_compact { return .BadHead },
+        .Linked | .ShortGeneration => return .BadHead,
+    }
+    if r.own != .Exact && !m.trust_self { return .BadIdentity }
+    if r.stale { return .BadRoot }
+    .Original
+}
+
+priv fn stream_obligations(r: StreamRequest, result: DocOutcome, mut broken: Vec<verify.FailureId>) {
+    let supported = r.minor >= 5
+    let complete = supported && r.budget == .Exact
+    let valid = complete && (r.head == .Standard || (r.compatible && r.head == .Compact))
+    let indexed = valid && r.own == .Exact
+    obligation((result == .Unsupported) == !supported, "stream-version", mut broken)
+    obligation((result == .OverBudget) == (supported && !complete), "stream-bounds", mut broken)
+    obligation((result == .BadHead) == (complete && !valid), "stream-free-head", mut broken)
+    obligation((result == .BadIdentity) == (valid && !indexed), "stream-identity", mut broken)
+    if indexed {
+        obligation((result == .BadRoot) == r.stale, "stream-root", mut broken)
+        obligation((result == .Original) == !r.stale, "stream-index", mut broken)
+    }
+}

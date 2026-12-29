@@ -27,15 +27,29 @@ def inventory(label, actual, expected):
         raise ValueError(f"{label} missing {missing}, unexpected or duplicate {extra}")
 
 
+def negative_control(body):
+    """A separate counterexample test exercises a fault without exporting a graph."""
+    witnesses = re.findall(r'^\s*witness\("([^"]+)",', body, re.M)
+    caught = re.findall(r'^\s*verify\.breaks\("([^"]+)",.*\)\.assert_caught\(\)', body, re.M)
+    return len(witnesses) == 1 and witnesses == caught
+
+
 def proof_files(blood, kind, pattern, expected):
     files = {}
     for filename, source in blood.items():
         names = re.findall(pattern, source, re.M)
-        tagged = re.findall(rf'^\s*@tag\("verification"\)\s*test "{kind} ', source, re.M)
-        if len(names) != len(tagged) or len(names) > 1:
+        tagged = re.findall(rf'^\s*@tag\("verification"\)\s*test "{kind} [^"]+"\s*{{(.*?)^}}',
+                            source, re.M | re.S)
+        # One graph or refinement per file. Page text also has standalone
+        # negative controls, each with its own witness and matching assertion.
+        if not names and not tagged:
+            continue
+        extra = [body for body in tagged if not re.search(pattern, body, re.M)]
+        if len(names) != 1 or len(tagged) - len(extra) != 1:
             raise ValueError(f"{filename} must identify each tagged {kind} exactly once")
-        if names:
-            files[filename] = names[0]
+        if any(kind != "model" or not negative_control(body) for body in extra):
+            raise ValueError(f"{filename} has a tagged {kind} without a matching negative control")
+        files[filename] = names[0]
     inventory(f"Blood {kind}s", files.values(), expected)
     return files
 

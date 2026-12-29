@@ -97,7 +97,6 @@ test "stream filter chain rejects invalid declarations before processing bytes" 
     chain_rejection("<</Filter [/ASCII85Decode /DCTDecode]>>", b"", .UnsupportedFilter)
     chain_rejection("<</Filter /Fl>>", b"", .UnsupportedFilter)
     for dictionary in ["<</Filter /FlateDecode /DecodeParms <</Predictor 2 /Colors 4>>>>",
-                       "<</Filter /FlateDecode /DecodeParms <</Columns 20 /Predictor 15 /BitsPerComponent 8>>>>",
                        "<</Filter /FlateDecode /DecodeParms <</Other 1>>>>",
                        "<</Filter [/ASCII85Decode /FlateDecode] /DecodeParms [<</Predictor 1>> null]>>"] {
         chain_rejection(dictionary, b"", .UnsupportedParms)

@@ -14,7 +14,7 @@ works directly. The caller owns file layout, revisions and index integrity.
 - `visceral.resolver.load(file, index, id, limits)` returns the requested object.
   A root reference remains a reference.
 - `visceral.resolver.follow(file, index, id, limits)` follows root references to
-  the terminal object. `Found.id` and all spans describe that object. Both calls
+  the terminal object. `Found.id` identifies that object. Both calls
   resolve a stream's indirect `/Length`. Other entries stay in the tree, including
   page parents, shared resources and repeated array references.
 - `Null(.Absent)`, `Null(.Free)` and `Null(.Stale)` preserve the reason for an
@@ -22,7 +22,7 @@ works directly. The caller owns file layout, revisions and index integrity.
   `Resolve(error)` carries index, identity, wrapper and length-body errors.
   `Object(error)` carries object syntax and capacity errors.
 
-On `Found`, `[start,end)` includes the header through `endobj`.
+For an ordinary object (`value.packed` absent), `[start,end)` includes the header through `endobj`.
 `[body_start,body_end)` covers the value through any `endstream`. Every
 `value.nodes[i].source` is absolute in the same file. `value.nodes[0]` is
 the root. A stream's root is its dictionary and stops just after `>>`.
@@ -39,6 +39,58 @@ subsequent lookup. For `.Bytes(format, span)`, read the decoded bytes in
 `value.bytes[span.start..span.end]`. No character encoding is assumed.
 Use `visceral.objects.Full {}` with `objects.read` for the same name, literal
 and hexadecimal readers on a standalone value.
+
+## Compressed members
+
+ISO 32000-1 §§7.5.6–8, Tables 16 and 18. Each type 2 row identifies a
+generation-zero object by its object stream number and zero-based slot.
+The [bridge](../src/compressed.blood) loads that stream through the same
+current index as the requested object. It requires a physical, generation-zero
+`/Type /ObjStm` with a complete wrapper. It decodes the exact encoded range
+with [filters.decode](specification.md#filter-chains) and validates **all**
+members with [object_streams.read](../src/object_streams.blood). The slot must
+hold the requested number. A later free entry, replacement or changed owner
+wins, even if the old stream still contains a plausible value.
+The [revision check](document.md#reusing-object-numbers) also excludes
+numbers taken from the free list. Custom indexes should preserve `Entry.reused`
+for physical entries. The default is false when no reuse history is known.
+
+On success `Found.id` identifies the member. The outer and body spans cover
+the physical owner. `value.packed` supplies the owner's identity, slot and
+encoded file range. Node sources are half-open offsets in the decoded owner.
+Node links and name or string slices are local to the returned member.
+`value.stream` is absent because a stream cannot itself be a member.
+
+- A stale request gives `Null(.Stale)`. A missing, free or stale owner instead
+  fails with `MissingOwner(reason)`. A compressed owner, wrong slot or invalid
+  sibling fails with `ObjectStream(error)`. No search or fallback follows.
+- `LoadLimits.hops` includes the owner and any indirect lengths on the same
+  cycle-checked path. An ordinary stream's length may be compressed.
+  The length of an object stream cannot be stored in any object stream.
+  External data and extension graphs return `Resolve(.Unsupported)`.
+  Unresolved filter parameters fail during decoding.
+- Defaults allow 4,096 members, 16 MiB encoded, eight filters and 16 MiB
+  output per stage. The node and decoded string budgets apply to the owner
+  dictionary and separately to the combined member table. Each call prepares
+  the table afresh. The caller bounds the number of lookups across calls.
+
+### Packed greeting
+
+The [582-byte file](../fixtures/synthetic/hello-packed.pdf) reuses the
+redistributable greeting’s header, font and content. The new object stream,
+xref, [test fragments](../tests/specification/packed_resolver_tests.blood),
+[generated pages](../tests/fuzz/packed_tests.blood) and benchmark are original
+synthetic examples redistributable with Visceral.
+
+At `startxref` 437 the raw row for catalog `1 0 R` is `02 0006 0001`
+at file bytes [509,514). Object 6 occupies [206,436). Its Flate data
+[281,419) expands to 178 bytes beginning with `3 0 1 97 2 127 `.
+Add 97 to `/First 15` for the catalog at decoded [112,141).
+The page tree is slot 2 at [142,177) and page 3 is slot 0 at [15,111).
+The [file reader](../tests/specification/packed_tests.blood) follows those
+links to stream 5 and returns file bytes [144,188), ending in `Tj`, LF,
+`ET`. The literal bytes are `48656c6c6f2c20426c6f6f6421`. Changing byte
+513 to zero must fail with `ObjectStream(.Identity)` and return no page.
 
 ## Stream handoff
 

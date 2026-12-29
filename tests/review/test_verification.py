@@ -25,6 +25,14 @@ class VerificationTests(unittest.TestCase):
     def test_repository(self):
         check_verification(**self.sources)
 
+    def test_separate_negative_controls(self):
+        page = "page_text_model_tests.blood"
+        self.reject(page, r'verify_model<.*', '', "tagged model")
+        self.reject(page, r'witness\("repeat-replacement".*', '', "tagged model")
+        self.reject(page, r'verify\.breaks\("repeat-replacement".*', '', "tagged model")
+        self.reject(page, r'witness\("repeat-replacement"', 'witness("different"', "tagged model")
+        self.reject(page, r'(verify_model<.*)', r'\1\n        \1', "tagged model")
+
     def reject(self, key, pattern, replacement, error):
         sources = self.sources.copy()
         sources["blood"] = sources["blood"].copy()

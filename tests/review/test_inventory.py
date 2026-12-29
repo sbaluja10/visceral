@@ -26,7 +26,7 @@ class Checkout(unittest.TestCase):
             "benchmarks.documents.test_adapter": 9,
             "benchmarks.test_performance": 13,
             ".agents/skills/pr-multi-model-review/scripts": 28,
-            "tests/review": 21,
+            "tests/review": 22,
         }
         for suite, minimum in floors.items():
             with self.subTest(suite=suite):

@@ -81,6 +81,11 @@ test-playground: playground
 	$(PYTHON) playground/test_browser.py
 
 BASE ?= HEAD
+.PHONY: text-corpus
+text-corpus:
+	$(PYTHON) -m unittest tests.text_corpus.test_runner
+	$(PYTHON) -m tests.text_corpus --base "$(BASE)"
+
 .PHONY: compare bench-reference bench-documents-smoke
 
 compare:

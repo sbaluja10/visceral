@@ -56,8 +56,8 @@ test "pipeline extended checks first invalid word and decoded EOF" {
     extended_error("4 Tr q 0 Tr Q BT 1 Tr", .Operator(.{ start: 19, end: 21 }, .TextScope))
     extended_error("BT 7 Tr ET BT 0 Tr", .Operator(.{ start: 16, end: 18 }, .TextScope))
     extended_error("q Q Q", .Operator(.{ start: 4, end: 5 }, .Underflow))
-    extended_error("q /X gs Q", .Operator(.{ start: 5, end: 7 }, .Unsupported))
-    extended_error("q /Im Do Q", .Operator(.{ start: 6, end: 8 }, .Unsupported))
+    extended_error("q /X GS Q", .Operator(.{ start: 5, end: 7 }, .Unsupported))
+    extended_error("q /Im do Q", .Operator(.{ start: 6, end: 8 }, .Unsupported))
     extended_error("q BT ET%tail", .Incomplete(12))
     extended_error("q Q BT%tail", .Incomplete(11))
     extended_error("q 1 2 3 4 5 6%tail", .Syntax(.{ at: 18, reason: .MissingOperator }))
@@ -101,4 +101,106 @@ test "pipeline extended keeps graphics parameters and text positioning in order"
     assert ops.len() == expected.len()
     for i in 0u64..expected.len() { assert ops[i].operator == expected[i] }
     assert ops[6].group.operands[0].value == .Name(b"Perceptual".to_vec())
+}
+
+test "pipeline named graphics state requires a known font" {
+    let input = b"/A 9 Tf q /a#30 gs Q BT(x)Tj ET"
+    let scratch = [0u8, 0u8]
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    scratch[0] = 0
+    scratch[1] = 0
+    let want: Vec<Instruction> = [
+        op(.Tf, 5, 7, [arg(0, 2, .Name([65])), arg(3, 4, .Number(.Integer(9)))]),
+        op(.Save, 8, 9, []),
+        op(.ExtGState, 16, 18, [arg(10, 15, .Name([97, 48]))]),
+        op(.Restore, 19, 20, []),
+        op(.BT, 21, 23, []),
+        op(.Tj, 26, 28, [arg(23, 26, .Bytes([120]))]),
+        op(.ET, 29, 31, []),
+    ]
+    std.test.assert_eq("named graphics state, got $result", result, .Ok(want))
+    let stale = decoded_with_profile(b"/A 9 Tf BT /a0 gs (x)Tj ET", .Extended, mut scratch)
+    std.test.assert_eq("expected MissingFont, got $stale", stale,
+                       .Err(.Operator(.{ start: 21, end: 23 }, .MissingFont)))
+}
+
+test "pipeline gs validates the single name and preserves text clipping" {
+    rejects("/X gs", .Operator(.{ start: 3, end: 5 }, .Unsupported))
+    extended_error("gs", .Operator(.{ start: 0, end: 2 }, .Operands))
+    extended_error("1 gs", .Operator(.{ start: 2, end: 4 }, .Operands))
+    extended_error("(X) gs", .Operator(.{ start: 4, end: 6 }, .Operands))
+    extended_error("[] gs", .Operator(.{ start: 3, end: 5 }, .Operands))
+    extended_error("/A/B gs", .Operator(.{ start: 5, end: 7 }, .Operands))
+    extended_error("/X#00 gs", .Syntax(.{ at: 0, reason: .Token(.Reader(.Name, .Malformed)) }))
+    extended_error("/abc gs", .Syntax(.{ at: 0, reason: .Token(.Reader(.Name, .OutputTooSmall)) }))
+    extended_error("BT 4 Tr /X gs 0 Tr", .Operator(.{ start: 16, end: 18 }, .TextScope))
+    extended_error("BT /X gs (x)Tj", .Operator(.{ start: 12, end: 14 }, .MissingFont))
+    extended_error("/F 1 Tf /X gs BT []TJ", .Operator(.{ start: 19, end: 21 }, .MissingFont))
+    extended_error("/F 1 Tf /X gs BT (x)'", .Operator(.{ start: 20, end: 21 }, .MissingFont))
+    extended_error("/F 1 Tf /X gs BT 0 0 (x)\"", .Operator(.{ start: 24, end: 25 }, .MissingFont))
+    extended_error("/F 1 Tf /X gs q /B 9 Tf Q BT (x)Tj", .Operator(.{ start: 32, end: 34 }, .MissingFont))
+    let scratch = [0u8]
+    assert decoded_with_profile("BT /X gs /B 1 Tf (x)Tj ET", .Extended, mut scratch).is_ok()
+}
+
+test "Do accepts one decoded name in page context only" {
+    let input = b"/A#2fB Do"
+    let scratch = [0u8, 0, 0]
+    let word = Span { start: 7, end: 9 }
+    let .Ok(ops) = decoded_with_profile(input, .Extended, mut scratch) else { assert false; return }
+    assert ops == [op(.Do, 7, 9, [arg(0, 6, .Name([65, 47, 66]))])]
+    assert decoded(input, mut scratch) == .Err(.Operator(word, .Unsupported))
+    // The standalone run assembler has no XObject provider.
+    let result = try visceral.runs.assemble(0, input, ops, [], .{ source: 9, bindings: 0, bytes: 0, pieces: 0 })
+    assert result is .Err(e) && e.at == 0 && e.reason == .Operator(.Unsupported)
+    extended_error("BT /A Do ET", .Operator(.{ start: 6, end: 8 }, .TextScope))
+    extended_error("Do", .Operator(.{ start: 0, end: 2 }, .Operands))
+    extended_error("42 Do", .Operator(.{ start: 3, end: 5 }, .Operands))
+    extended_error("(A) Do", .Operator(.{ start: 4, end: 6 }, .Operands))
+    extended_error("/A /B Do", .Operator(.{ start: 6, end: 8 }, .Operands))
+    assert decoded_with_profile(b"/#00 Do", .Extended, mut scratch) is .Err(.Syntax(_))
+}
+
+priv fn collect_cursor(input: [u8], profile: visceral.instructions.Profile, mut scratch: [u8])
+        -> Result<Vec<Instruction>, Failure> needs { std.test.Asserts } {
+    let state = visceral.instructions.State { profile }
+    let at = 0u64
+    let out: Vec<Instruction> = []
+    loop {
+        match try next_instruction(input, mut at, mut scratch, mut state) {
+            .Err(e) => return .Err(e),
+            .Ok(.None) => {
+                assert at == input.len()
+                return .Ok(out)
+            },
+            .Ok(.Some(op)) => {
+                assert at == op.group.word.end
+                out.push(move op)
+            },
+        }
+    }
+}
+
+// Compare every prefix, including unfinished strings, arrays, operands,
+// paths and scopes. Equality includes each owned value and every error span.
+test "pipeline batch and resumable cursor agree on both profiles at every byte" {
+    for source in [
+        "BT /F#31 9 Tf (A)Tj [(B)-20<43>]TJ ET%end",
+        "q 0 1 -1 0 +12 .75 cm /X Do /G gs /F 9 Tf BT (x)' ET Q",
+        "0 0 m 4 5 l W n 1 0 0 rg",
+        "1 2 3 4 5 6 7 cm", "BT /F 9 Tf /X Do ET", "BT [(A)<xx>]TJ ET",
+        "BT ET ET", "BT 1 2 Td %tail", "q /X do Q",
+    ] {
+        let bytes = std.bytes.of_str(source)
+        for profile in [visceral.instructions.Profile.TextOnly, .Extended] {
+            for end in 0u64..bytes.len() + 1 {
+                let input = bytes[..end]
+                let batch = [0u8, 0u8]
+                let cursor = [0u8, 0u8]
+                let got = decoded_with_profile(input, profile, mut batch)
+                let want = collect_cursor(input, profile, mut cursor)
+                std.test.assert_eq("$profile $source through byte $end", got, want)
+            }
+        }
+    }
 }

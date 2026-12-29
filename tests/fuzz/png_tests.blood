@@ -1,0 +1,28 @@
+namespace visceral.tests
+
+// Supply valid zlib members so mutations reach the row decoder. Exercise
+// incomplete rows and unknown selectors with and without room for all rows.
+test "PNG row shape and limits" (seed: u64, mut t: std.Tape) {
+    let width = 1 + t.pick(16)
+    let rows = 1 + t.pick(6)
+    let data: Vec<u8> = []
+    let bad = false
+    for _ in 0u64..rows {
+        let tag = t.pick(6)
+        if tag > 4 { bad = true }
+        data.push(tag.to_u8())
+        for _ in 0u64..width { data.push(t.pick(256).to_u8()) }
+    }
+    let cut = if t.pick(3) == 0 { 1 + t.pick(width) } else { 0u64 }
+    let encoded = std.compress.deflate.deflate_zlib_level(data[..data.len() - cut], 0)
+    let d = "<</Filter /FlateDecode /DecodeParms <</Predictor 15 /Columns $width>>>>"
+    let limits = visceral.filters.Limits { filters: 1, intermediate: 0, output: width * rows }
+    let result = try filter_example(d, encoded, limits)
+    if bad || cut > 0 {
+        assert result is .Err(.MalformedPredictor)
+    } else {
+        assert result is .Ok(decoded) && decoded.len() == limits.output
+        limits.output = t.pick(limits.output)
+        assert (try filter_example(d, encoded, limits)) is .Err(.OutputLimit)
+    }
+}

@@ -20,7 +20,7 @@ Use only trusted local revisions. The first historical candidate is the original
 the same Git tree. Repeat this A/A comparison to check noise. The last command should
 **fail** even though the scalar build produces identical marks. Save
 `.benchmarks/wasm.json` before rerunning. CI uploads it and the native report as
-**performance-report** for 30 days, including on regression.
+**wasm-performance** and **native-performance**, respectively, for 30 days, including on regression.
 
 [The runner](wasm.py) builds both complete offline pages with their own release builders,
 the same Blood compiler and linker environment. It loads the embedded modules in one
@@ -76,12 +76,62 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on five in-memory synthetic PDFs.
+checks opening, page geometry and source operations on nine in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
 
 ## Workloads
+
+[`bench_object_stream_history`](features/reuse.blood) merges two seven-revision
+stream histories. Each has 21 rows, two ordinary replacements and two sparse gaps.
+The earlier owner is valid in one file and reuses a free number in the other.
+The workload includes both results and counts each encoded file once.
+
+[`bench_packed_catalog`](features/packed.blood) requests the second member of a
+two-value object stream using a supplied current index. It checks the owner
+wrapper, decoded catalog tree and nested reference. Throughput counts all 111
+physical bytes once. The `hello-packed` document workload adds xref discovery,
+Flate decoding, page traversal and content operations.
+
+[`bench_type3_marked`](features/type3_marked.blood) extracts two shows in
+mode 7 from an open reader. It checks the font switch, original code bytes and
+`BACD` output. Throughput counts the decoded page source once.
+
+[`bench_empty_show`](features/empty_show.blood) extracts 98 decoded bytes
+from an open reader. It checks one replacement spanning seven records, including
+an adjustment between two empty strings in rendering mode 7.
+
+[`bench_marked_clipping`](features/marked_clipping.blood) extracts a page with
+two rendering modes under `ReversedChars`. It checks `ABDC`, the original code
+order and source links. Throughput counts 68 decoded stream bytes. Opening the
+reader is outside the loop.
+
+[`bench_reversed_chars`](features/reversed.blood) copies and opens a complete
+file and checks the tagged result for mixed `Tj` and `TJ` strings, a two-scalar
+mapping and a trailing unmarked string. Throughput counts the encoded file once.
+
+[`bench_tagged_page_text`](features/tagged_page_text.blood) copies and opens
+an in-memory file, resolves a Type 0 Identity-H font, maps the page and
+checks one replacement spanning two shows. It checks `AfiA`, four records,
+eight code bytes and the covered range. Throughput counts the entire encoded
+file once. The whole-document operations stage ends before Unicode extraction.
+
+[`bench_page_font_resources`](features/font_resources.blood) opens the reader
+once, then extracts tagged text from 64 distinct WinAnsi fonts in one inherited
+256-entry font dictionary. It checks the font, record and scalar counts and
+the last scalar, font ID and source range. Throughput counts the 1,083 decoded
+content bytes per selection. The font dictionary is outside that byte count.
+
+[`bench_form_empty_show`](features/form_empty_show.blood) checks the caller's
+replacement across a mode-7 form with empty strings and an adjustment.
+Throughput counts 93 decoded bytes per selection from an open reader.
+
+[`bench_form_text`](features/invocations.blood) opens a complete in-memory PDF,
+resolves an image and executes two calls to a form with a local font and a
+compressed child. It checks the six scalars, caller font restoration, five
+source occurrences and 116 decoded bytes. Throughput counts the encoded
+file once per iteration, including shared streams only once.
 
 [`bench_page_text`](features/page_text.blood) measures a complete in-memory file
 through selected-page Unicode. It copies and opens the two-page PDF, decodes
@@ -89,6 +139,25 @@ the first page, resolves two inline fonts and switches back to the embedded
 map. It checks six scalars, seven records, an out-of-codespace result, the font
 count and one source stream. Throughput counts each encoded file byte once.
 The document harness's operations stage has a separate contract without mapping.
+
+[`bench_type1_program`](features/type1_program.blood) opens a synthetic PDF and
+extracts a tagged page through a clear-text font program. It checks the
+original codes, Z and epsilon scalars and the decoded source span. Each
+iteration counts the encoded PDF bytes once.
+
+[`bench_type1_differences`](features/differences.blood) copies and opens an
+in-memory PDF, binds a Type 1 encoding dictionary with two overrides and no
+explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
+`BA` and the decoded source range. Throughput counts the encoded file once.
+
+[`bench_type1_math_glyphs`](features/math_glyphs.blood) opens an in-memory
+PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
+and the source span. Throughput counts the encoded file once.
+
+[`bench_wide_simple_codespace`](features/wide_simple_codespace.blood) opens an in-memory
+PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md#wide-simple-font-codespace).
+It checks the repair flag, four scalars from three codes and a fourth unmapped
+code. Throughput counts each encoded file byte once.
 
 [`bench_page_metadata`](features/page_text.blood) times the same open-through-text
 path with two WinAnsi fonts. One has an indirect encoding dictionary with
@@ -119,6 +188,14 @@ This isolates dispatch with whitespace, regular words and numeric conversion. No
 collection and EOF. The timed loop checks four word ends, a range checksum and the final cursor.
 No stream decoder or operator validator runs.
 
+[`bench_marked`](features/marked.blood) reads all 42 decoded bytes of `marked-actual-text` through
+EOF with reusable scratch and node storage. It includes owned output allocation and checks the tag,
+replacement bytes, ranges, depth and final cursor. There is no file, font or layout work.
+
+[`bench_marked_graphics`](features/marked.blood) reads all 106 decoded bytes of `marked-graphics`
+through EOF. It checks 15 events, nested replacement text and the final state, and accumulates
+their end offsets. The benchmark includes grouping, path and device colour checks and owned output.
+
 [`bench_pipeline_flate`](features/pipeline.blood) takes a framed Flate stream through bounded
 decoding, tokenization, owned operands, operator validation and EOF. Throughput counts the 44
 decoded bytes. The timed loop checks the end of the frame, instruction count, show range and
@@ -129,6 +206,23 @@ raw greeting bytes. It excludes file and page lookup.
 of word and operand ranges and the middle `TJ` adjustment. It includes grouping, byte ownership,
 validation and EOF. Framing, decompression and page lookup are excluded. The separate
 [document harness](documents/README.md#inputs-and-output-contracts) retains its text-only vocabulary.
+
+[`bench_pipeline_extgstate`](features/extgstate.blood) counts all 31 decoded bytes of
+`named-graphics-state` once. Each iteration checks seven instructions, the decoded name,
+the `gs` and `Tj` operators and a checksum of the name, word and final offsets. This covers
+grouping, validation and font restoration through EOF. It excludes resource lookup.
+
+[`bench_dash_pattern` and `bench_dash_page`](features/dash.blood) exercise the Extended profile.
+The first counts all 26 decoded bytes of `line-dashes`, checking the fractional length, phase,
+solid reset and operator order. The second counts a complete synthetic PDF once per iteration.
+It copies and opens the file, joins two content streams split inside an array, and checks both
+dash instructions and the following text show. Fixture construction is outside the timer.
+
+[`bench_colour_spaces`](features/colour_spaces.blood) counts all 72 decoded bytes of
+`colour-spaces` once. Each iteration runs the Extended pipeline through EOF, checks the
+decoded RGB name, the 11 operators and a checksum over every operand and word span.
+This includes selecting two spaces, saving and restoring graphics state, checking
+three colour settings and showing text. File lookup, resource resolution and rendering are excluded.
 
 The [number benchmark](features/number.blood) reads `+17`, `-98`, `34.5`, `+123.6`, `4.`, `-.002` and `0.0` as seven independent words. One iteration counts 26 token bytes and includes checking each object's kind and exact value. Token boundaries are supplied. There is no scanning, operator dispatch or whole-document parse.
 
@@ -144,6 +238,11 @@ Fixture setup and dictionary resolution are outside the timed work. Run both wit
 from parsed dictionary values. Each iteration decodes 21 encoded bytes through a 15-byte zlib member
 and checks all seven output bytes. Throughput counts the 21 input bytes once. The measurement includes
 allocations and excludes dictionary parsing, lookup and stream framing.
+
+[`bench_filter_png_up`](features/png.blood) plans and decodes one Flate stream with 256
+seven-byte cross-reference rows. Each iteration allocates the result, reverses PNG Up and checks
+all 1,792 reconstructed bytes. Throughput counts those bytes once. Dictionary parsing, lookup,
+fixture compression and xref interpretation are outside the loop.
 
 The [TJ benchmark](features/tj.blood) reads the 20 bytes of `[(A) -120 <42> -.25]` into preallocated element and byte buffers. It includes outer scanning, both exact adjustments, copying two prevalidated one-byte strings and checking the output. It excludes string decoding and operator processing. Run `blood --frozen bench -k bench_tj_array`.
 
@@ -165,7 +264,7 @@ The [zlib benchmark](features/flate.blood) inflates 52 encoded bytes to 44 decod
 
 The [comparison script](compare.py) needs Python 3.12 or later. It exports the base using `git archive`, leaves the checkout alone, uses one Blood worker and samples each native benchmark 30 times. The report in `.benchmarks/comparison.json` includes sample times and revision information. See [native comparisons](#native-comparisons) for the repeat and reporting policy.
 
-The required **Blood tests** job [checks release Wasm performance](#release-wasm-regression-check) and reports native changes. These synthetic workloads measure individual stages. They do not measure whole-document parsing, rendering or file I/O.
+Separate jobs [check release Wasm performance](#release-wasm-regression-check) and report native changes. The required **Blood tests** check waits for both. These synthetic workloads measure individual stages. They do not measure whole-document parsing, rendering or file I/O.
 
 The [plain token benchmark](features/plain.blood) scans the same 44-byte greeting into a preallocated output buffer.
 Each iteration starts between tokens, checks success and consumes the mark for the opening parenthesis.
@@ -183,6 +282,16 @@ keyword bytes read by the assembler. Tokenization and operand validation happen 
 [`bench_graphics`](features/graphics.blood) feeds the 20 typed tokens of `saved-matrices` through
 `q cm BT Tm TL ET Q` and checks EOF, operator order and a weighted checksum of the offsets.
 Throughput counts 12 keyword bytes per iteration. No tokenization or matrix arithmetic is timed.
+
+[`bench_paths`](features/paths.blood) assembles seven typed tokens from `0 -.5 40 20 re W* n`.
+It checks the three operators, path states, offsets and EOF. Throughput counts the five operator
+bytes. `bench_pipeline_paths` checks the same geometry inside a saved state with text and counts
+all 44 decoded bytes, including tokenization and owned operands.
+
+[`bench_device_colour`](features/device_colour.blood) assembles `0 .25 1 rg 1 0 .5 .75 K .5 g`
+from typed ranges. Each iteration checks numeric ranges, operator order, a weighted offset
+checksum and EOF. Throughput counts the 18 component and keyword bytes, excluding spaces.
+The whole-document operations recorder supports only text instructions.
 
 [`bench_tounicode`](features/tounicode.blood) parses a 180-byte synthetic decoded CMap and checks
 three hits and a miss per iteration. It includes allocation, sorting and disposal. The sequential
@@ -212,6 +321,32 @@ validates the parsed dictionary, decodes 1,792 bytes into reused row storage and
 checks the counts and two destinations. Throughput counts decoded payload bytes.
 Dictionary parsing, decompression, revision merging and object lookup are excluded.
 
+[`bench_compact_object_zero`](features/compact_object_zero.blood) times the
+[opt-in reader](../docs/xref-streams.md#compact-object-zero) on 18 decoded bytes
+with a pre-parsed dictionary and reused output. Each iteration checks the
+original generation, file offset and compressed location.
+
+[`bench_compact_reader`](features/compact_object_zero.blood) opens a
+[388-byte synthetic PDF](../fixtures/synthetic/reader.blood) with the option
+enabled, checks free object zero and page 3, then decodes `q Q`. Each iteration
+counts the file once and includes the input copy. The native document harness
+retains its strict contract. The pypdf reference also reads the 590-byte
+[compact greeting](../fixtures/synthetic/hello-compact.pdf).
+
+[`bench_compact_offsets_2` and `bench_compact_offsets_3`](features/compact_offsets.blood)
+repeat that open, page traversal and decode with two- and three-byte offsets.
+Setup rewrites only the final cross-reference stream before timing. Throughput
+counts the resulting 376-byte or 382-byte file once per iteration.
+
+[`bench_object_streams`](features/object_streams.blood) prepares a two-field
+array of an integer and a reference for each of 128 compressed objects.
+Each iteration checks the dictionary, header, all member spans and 128
+type 2 lookups on prepared decoded input using one table. Count the 2,294 decoded bytes once.
+Table and duplicate-set allocation and disposal are timed. Node storage,
+dictionary parsing, xref rows and decoded input are prepared outside the loop.
+The [`hello-packed` whole-document workload](documents/README.md) resolves
+the catalog, page tree and page in one Flate object stream.
+
 [`bench_text_runs`](features/runs.blood) assembles the six typed instructions in
 [`simple-runs`](../docs/text-runs.md#example) with two supplied font bindings. Each iteration
 checks the pool, object and run counts, adjustment, empty string and font switch.
@@ -231,6 +366,12 @@ instruction validation and one-code extraction. It counts the 25 decoded content
 Neither measures document opening or page traversal. The native document harness's operations
 contract ends before Unicode mapping.
 
+[`bench_identity_h_runs`](features/identity_h.blood) assembles the seven typed instructions in
+[identity-h-runs](../docs/text-runs.md#identity-h-example) with one supplied Type 0 binding.
+Each iteration checks the ten decoded string bytes, first and last code spans, shared source range,
+adjustment, empty string and run counts. Throughput counts the ten bytes. Pipeline decoding, dictionary
+resolution and Unicode mapping are outside the timer. The document harness stops before assembly.
+
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.
@@ -247,6 +388,23 @@ the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
 including both dictionaries, header checks, replacement, deletion and index construction.
 One iteration counts the file length once and checks the current rows, revision count and trailer end.
 It excludes disk I/O, body parsing, page traversal and decoding.
+
+[`bench_document_stream`](features/document_stream.blood) counts the entire PDF 1.5
+file once per load, including the 20-byte Flate payload. Timed work covers dictionary
+parsing, decoding, all three index rows, header checks, allocation and disposal.
+It checks the root address, self-entry and dictionary end. The source is built before timing.
+
+[Named XObjects](features/xobjects.blood) uses the [three-page PDF](../docs/xobjects.md#examples).
+A test compares the in-memory input byte for byte with the fixture. Both workloads
+check terminal identities, payload ranges and image or form metadata.
+
+- `bench_xobjects` resolves Tile twice on existing page descriptors and an existing
+  index. Count 480 bytes across the six indexed wrappers, excluding line feeds
+  between objects and five payload bytes skipped by framing.
+- `bench_xobject_document` counts all 998 bytes once. It copies the file into
+  the page source, builds the classic index, walks the catalog and resolves
+  Tile on all three pages. The name is supplied directly. This measures
+  opening through resource lookup without operator dispatch or rendering.
 
 ## Whole-file Wasm classification
 

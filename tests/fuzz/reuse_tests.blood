@@ -1,0 +1,17 @@
+namespace visceral.tests
+
+test "generated free and live number histories before object stream updates" (seed: u64, mut t: std.Tape) {
+    let roles = [visceral.reuse_cases.Role.Member, .Owner, .EarlierOwner, .Ordinary]
+    let role = roles[t.pick(4)]
+    let free = t.pick(2) == 1
+    let compact = t.pick(2) == 1
+    let file = visceral.reuse_cases.build(role, .{ free, compact, replacements: t.pick(4), gaps: t.pick(4) })
+    let result = try visceral.reader.open(move file, .{ document: .{ allow_compact_object_zero: compact } })
+    if free && role != .Ordinary {
+        assert result is .Err(.Document(.Identity))
+    } else {
+        let .Ok(reader) = result else { assert false; return }
+        let page = reader.contents(0, .{})?
+        assert std.bytes.eq(page.bytes, b"q Q") && page.sources[0].encoded.start == 226
+    }
+}

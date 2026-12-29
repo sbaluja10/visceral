@@ -28,14 +28,19 @@ let text = visceral.extraction.extract(b"!", pieces, fonts, .{ pieces: 1, scalar
 ```
 
 Reuse the table across pages and keep the same file and index throughout.
-For inline resources the provider reloads the defining owner. For an indirect
+Each `resolve` call starts a new resource lookup. [Page text](page-text.md)
+shares the parsed font category within each page or form frame. Returning
+from a form restores the caller's category and selected font.
+For inline resources the provider loads the defining owner. For an indirect
 resource dictionary it starts at the resolved dictionary itself. It looks up
 only the selected name in that context. Both `/Font` and its entries may
 be direct or indirect. Aliases of a font share one ID. `fonts.info(id)`
 returns the terminal object number and generation containing the font,
-the dictionary's absolute opening offset, whether it is composite and the
+the dictionary's opening offset, whether it is composite and the
 optional terminal ToUnicode stream reference. The offset distinguishes
-several direct fonts in one object. IDs are one-based and local to the table.
+several direct fonts in one object. It addresses the original file for a
+physical owner and the decoded object stream for a [compressed owner](indexed-objects.md#compressed-members).
+IDs are one-based and local to the table.
 
 Supply the exact bytes of each complete character code to
 [extraction](specification.md#unicode-extraction). A missing or null
@@ -57,7 +62,8 @@ The caller bounds the number of selections and work inside its index.
 The default `visceral.fonts.Limits` permits 1,024 distinct fonts, 4 MiB per
 encoded map, eight [filters](specification.md#filter-chains), 4 MiB per
 intermediate or decoded result and 16 MiB of decoded source across retained
-maps. The remaining total limits output before inflation. The
+maps. Page extraction also charges decoded [Type 1 font programs](page-text.md#embedded-type-1-programs)
+to this total. The remaining total limits output before inflation. The
 [CMap reader](specification.md#tounicode-cmaps) imposes its own additional caps.
 The table retains parsed maps. Rebinding the same font rechecks the dictionary
 path and reuses its map. Different font dictionaries count separately even
@@ -75,6 +81,44 @@ an explicit dangling, free or stale reference on this path gives `Undefined`,
 including for a supplied map reference. Wrong types, malformed streams,
 unsupported forms and exhausted limits return errors without publishing a
 font or charging decoded bytes. No file cursor changes.
+
+## Wide simple-font codespace
+
+ISO 32000-1 §§9.6 and 9.10.3 require one-byte character codes and codespaces for
+simple fonts. For a one-byte mapping in a two-byte codespace, the standalone
+reader reports `Range`. The provider reports `CMap(.Range)` by default.
+
+To allow one specific declaration error, enable the option on the provider
+or on either page text entry point.
+
+```blood
+let fonts = visceral.fonts.Fonts.new(.{ allow_wide_simple_codespace: true })
+let page = visceral.page_text.extract_tagged(reader, 0, .{
+    fonts: .{ allow_wide_simple_codespace: true },
+})?
+```
+
+After checking the font subtype, the provider may interpret a sole
+`<0000> <FFFF>` declaration as `<00> <FF>` for a simple font. Every
+`bfchar` source and both ends of every `bfrange` must decode to exactly
+one byte. A later mismatch rejects the whole map. The provider sets
+`Info.repaired_codespace` only when it made this change. The decoded byte
+budget covers the original stream. No source bytes are padded or discarded.
+
+This option leaves Type 0 fonts, the standalone reader, valid maps and all
+other checks unchanged. It cannot fix a partial or split two-byte range,
+mixed source widths, overlaps, bad destinations or an invalid block count.
+The effective codespace includes all 256 single bytes. A missing entry remains
+`Unmapped`, even with an explicit encoding. A two-byte query remains
+`OutsideCodespace`.
+
+The original, redistributable `wide-simple-codespace` fragment in
+[content.json](../tests/specification/content.json) declares the full two-byte
+range for one-byte sources. With recovery the reader consumes all 155 decoded
+bytes including the last LF. In `BT /F 9 Tf <208081ff> Tj ET`, the string
+occupies [11,21). Byte `20` maps to fi from [78,93), bytes `80` and `81` map
+to α and β from [119,135), and `FF` has no mapping. pypdf 6.21.4 agrees on
+all three source keys and destinations.
 
 ## Evidence
 

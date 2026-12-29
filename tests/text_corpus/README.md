@@ -1,0 +1,124 @@
+# Full-document text extraction in CI
+
+The **Full-document text extraction** job compares the same 128 public files on
+both sides of a change. Open the GitHub Actions run summary for before/after
+counts, flagged file IDs and page numbers. Download the `text-corpus` artifact
+for document and page digests, failure stages and reasons, controls and revisions (90 days).
+There are no PDFs or extracted strings in the artifact.
+
+- Pull requests compare the PR base to GitHub's test merge.
+- Pushes to `main` compare the previous tip to the new tip. Each merged
+  improvement therefore becomes part of the next comparison.
+- A manual run compares the selected revision with its first parent.
+
+The existing [page-tree checks](../corpus/README.md) and native performance
+comparisons run independently. This job measures text coverage and agreement.
+It has no speed threshold. This workflow uses GitHub-hosted Ubuntu 24.04.
+The [merge queue](../ci/README.md) compares the current main tip to the exact proposed merge.
+A separate job runs the full public corpus after each merge.
+
+## Inputs and coverage
+
+[panel.csv](panel.csv) freezes 64 TeX Live documents and 64 DocLayNet pages
+from the 11,597-file December 2026 benchmark. The 128 files total 18,089,119 bytes
+and 973 pages. Selection deliberately includes successes, blanks, divergent
+text, multi-page inputs, mapping and decoding errors, and every unsupported
+operator seen as a first failure (`d`, `Do`, `cs`, `CS`, `sc`, `BX`, `sh`).
+The stratum is the historical first outcome on `5d7e4ff3`. This is a regression
+sample. Do not extrapolate its percentages to the full corpus. Use the full
+run to find new failure classes and verify release-wide coverage.
+
+PDFs stay under their original licenses. The [loader](inputs.py) retrieves
+Ubuntu's checksum-pinned TeX Live humanities documentation package and three
+12 MiB ranges of the [DocLayNet](https://github.com/DS4SD/DocLayNet) 1.0.0
+extra archive ([CDLA-Permissive-1.0](https://cdla.io/permissive-1-0/)).
+It reads package members without installing the package. Each selected PDF
+must match its SHA-256. Missing, changed or oversized inputs fail the run.
+Changing the panel requires reviewing the new hashes and updating the
+membership test. Keep comparisons on identical inputs.
+
+The 15 separate controls use three existing synthetic PDFs, four original
+redistributable greeting variants from the Visceral compressed-reader tests
+at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
+a malformed byte string and seven original, redistributable two-page cases
+generated in memory. Every reader must return `A B` on page one and `second`
+on page two of the page-order control. The after-error control inserts an
+invalid operator on page one. Its text must be discarded while page two
+must still return `second`. Other cases exercise literal spaces,
+blank pages, compressed files, font mapping, compact cross-references,
+ActualText and ReversedChars. The wide simple-font control requires the
+embedded map to turn `A B` into `α β` on page one with a blank second page.
+Dash, colour and form probes can reject
+while unimplemented. Once a probe succeeds its
+exact output must keep matching, including text inside the form.
+
+## Reading the two coverage measures
+
+The **Why PDFs failed** table compares the first failure of each PDF and the
+failure of each physical page separately. For example, a PDF with a broken
+ToUnicode range, a readable page and a missing map counts once under
+`cmap_range`. The page results also count the `missing_map` and the readable
+page. A change in reason alone earns no coverage credit. Only fixed
+[diagnostic labels](diagnostics.py) cross the worker boundary.
+
+Each PDF counts once in `totals`. A complete document requires extraction
+on every page. Each physical page counts once in `page_totals`, even after
+a previous page failed. Percentages use all 973 pages, so long files have
+more weight. Both references must agree on the page count of each file.
+An open failure counts every page as failed and also contributes to the
+`unopened` subset. A crash, timeout or wrong page count earns no page credit.
+
+In the JSON artifact, `files[].pages[]` holds the one-based page number,
+the results from both builds, PyMuPDF and PDFium, and the change
+for that position. The first failed page determines the document's failure
+stage. `done` counts all successful pages, including blanks. A file with a
+failed first page and two successful later pages has no document digest
+and earns credit for those two pages only. Controls never enter either total.
+
+## Interpreting a failure
+
+Both readers are built from source in release mode. The adapter uses the
+standard reader before tagged extraction exists, then opts into compact
+cross-reference offsets and tagged extraction on every page. Tagged candidates
+also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace).
+Older bases lacking this option use their original settings. The report names
+both profiles. The candidate cannot silently drop either feature. The isolated worker has
+a five-second deadline per file and the existing corpus worker's 512 MiB
+Linux address-space limit. A failure on any page, missing map or unmapped
+code rejects the document. A rejected page never contributes partial text.
+
+The pinned PyMuPDF and pypdfium2 engines extract fresh reference strings.
+The job hashes each page and the complete ordered list of page strings
+verbatim, with CR and LF removed, and with all whitespace removed. No
+normalization crosses a page boundary. Only nonempty pages or documents
+earn agreement in their respective tables. Neither reference provides ground
+truth. In particular a newly completed file can still have divergent text.
+
+A lost document, lost page progress, lost agreement with either reference,
+unexpected text change, wrong page count or blank status against both
+references, malformed worker output, crash or timeout fails the job.
+An output change is accepted when it gains a reference match without
+losing another. Existing rejections can persist. Opening a public file with
+zero pages always fails the page-count check. A gain never cancels a
+loss on another file or page, even when the document remains incomplete.
+Review flagged IDs and page numbers against the two reference outputs
+and the PDF before changing any expectation.
+
+## Reproduce
+
+Use Linux with Python 3.12, curl, dpkg-deb, the [pinned Blood toolchain](../../README.md)
+and the trusted base revision available locally. From the repository root run
+
+```sh
+blood pkg fetch
+.venv/bin/python -m pip install --require-hashes --only-binary=:all: -r benchmarks/documents/requirements.txt
+make text-corpus BASE=origin/main PYTHON=.venv/bin/python
+```
+
+The first run fetches the panel into `.benchmarks/text-panel/`. Later local
+runs verify and reuse those files. An offline worker can receive just the
+public panel and a previously exported base containing `src`, `package.blood`
+and `package.lock`. Set `TEXT_CORPUS_BASE_DIR` to the export and `BASE` to its
+exact commit ID. Read `.reports/text-corpus.json` for details.
+Run `python3 -m unittest tests.text_corpus.test_runner` for offline tests of
+the comparison rules, invalid outputs, timeouts and panel identity.

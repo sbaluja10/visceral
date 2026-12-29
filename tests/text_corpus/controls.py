@@ -1,0 +1,67 @@
+"""Original redistributable whole-document controls with independent text oracles."""
+
+from ..corpus.generate import Document
+from .runner import COMPLETE, FATAL, HERE, ROOT, describe, worker
+
+
+def two_pages(operators, *, last_content="", wide=False):
+    pdf = Document(1)
+    catalog, pages, first, last = [pdf.add() for _ in range(4)]
+
+    def stream(content, fields=""):
+        return pdf.add(f"<< {fields} /Length {len(content)} >>\nstream\n{content}\nendstream")
+
+    mapping = ""
+    if wide:
+        cmap = stream("begincmap 1 begincodespacerange <0000><FFFF> endcodespacerange "
+                      "3 beginbfchar <41><03B1> <20><0020> <42><03B2> endbfchar endcmap")
+        mapping = f" /ToUnicode {cmap}"
+    font = pdf.add(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding{mapping} >>")
+    fonts = f"/Font << /F {font} >>"
+    form = stream("BT /F 9 Tf (inside) Tj ET",
+                  f"/Type /XObject /Subtype /Form /BBox [0 0 72 72] /Resources << {fonts} >>")
+    content = stream(f"BT /F 9 Tf (A ) Tj ET {operators} BT /F 9 Tf (B) Tj ET")
+    pdf.bodies[catalog] = f"<< /Type /Catalog /Pages {pages} >>"
+    pdf.bodies[pages] = (f"<< /Type /Pages /Kids [{first} {last}] /Count 2 /MediaBox [0 0 100 100] "
+                         f"/Resources << {fonts} /XObject << /X {form} >> >> >>")
+    pdf.bodies[first] = f"<< /Type /Page /Parent {pages} /Contents {content} >>"
+    contents = f" /Contents {stream(last_content)}" if last_content else ""
+    pdf.bodies[last] = f"<< /Type /Page /Parent {pages}{contents} >>"
+    return pdf.render(catalog, None)
+
+
+def cases():
+    for name in ("hello", "hello-flate", "mapped"):
+        data = (ROOT / "fixtures/synthetic" / (name + ".pdf")).read_bytes()
+        yield name, data, ["fi" if name == "mapped" else "Hello, Blood!"], True
+    yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
+    yield "wide-simple", two_pages("", wide=True), ["α β", ""], True
+    for name in ("hello-xref", "hello-objects", "hello-packed", "hello-compact"):
+        yield name, (HERE / "fixtures" / (name + ".pdf")).read_bytes(), ["Hello, Blood!"], True
+    yield "tagged", two_pages(
+        "/Span <</ActualText (xy)>> BDC BT /F 9 Tf (ignore) Tj ET EMC "
+        "/ReversedChars BMC BT /F 9 Tf (123) Tj ET EMC"), ["A xy321B", ""], True
+    yield "dash", two_pages("[4 2] 0 d"), ["A B", ""], False
+    yield "colour", two_pages("/DeviceRGB cs 0 0 1 sc"), ["A B", ""], False
+    yield "form", two_pages("/X Do"), ["A insideB", ""], False
+
+
+def controls(before, after, *, tagged):
+    results = []
+    for name, data, expected, required in cases():
+        old, new = worker(before, data), worker(after, data)
+        oracle = describe(expected)
+        # A pending operator may reject. Once supported it must remain correct.
+        mandatory = name in ("hello", "hello-flate", "mapped", "page-order") or (tagged and required)
+        failed = (old["status"] in FATAL or new["status"] in FATAL or new["status"] == "empty" or
+                  (new != oracle and (mandatory or old == oracle or new["status"] in COMPLETE)))
+        results.append(dict(name=name, base=old["status"], head=new["status"], failed=failed))
+    # Page one shows text before the invalid operator. None of it may leak.
+    broken = two_pages("InvalidOperator", last_content="BT /F 9 Tf (second) Tj ET")
+    oracle = describe([{"status": "extract", "reason": "unsupported_operator"}, "second"])
+    old, new = worker(before, broken), worker(after, broken)
+    results.append(dict(name="after-error", base=old["status"], head=new["status"],
+                        failed=old != oracle or new != oracle))
+    invalid = worker(after, b"not a PDF")
+    results.append(dict(name="malformed", head=invalid["status"], failed=invalid["status"] != "open"))
+    return results
