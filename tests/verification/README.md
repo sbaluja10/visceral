@@ -411,7 +411,11 @@ the 35 active states offers a number, every path word, `BT`, `ET`, `w` and EOF.
 Each rejection retains the prior state. One successful completion and 35 failures
 idle forever. Strong EOF fairness models finite input. There is no Release or
 stuttering. Checks cover operand consumption, atomic rejection, clip placement,
-termination and clean EOF. The second traversal checks all 35 EOF requests.
+termination and clean EOF. A discard with no operands leaves the page ready
+for another instruction even when the path was already empty. The model catches
+a discard allowed inside text after `BeginText`. The adapter catches a missing
+`EndPath` output on the single edge `Discard` from the initial state.
+The second traversal checks all 35 EOF requests.
 
 The snapshot saves the real assembler and terminal status. Projection reads
 the text and path modes, operand count and status. The output comparison checks

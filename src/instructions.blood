@@ -292,7 +292,8 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
             if state.in_text { fail .TextScope }
             state.in_text = true
         },
-        .Concat | .Do => if state.in_text { fail .TextScope },
+        // Table 60: n paints nothing. Tolerate a redundant discard at page level.
+        .Concat | .Do | .EndPath => if state.in_text { fail .TextScope },
         .ET | .Td | .TD | .Tm | .NextLine => {
             if !state.in_text { fail .TextScope }
             if op == .ET { state.in_text = false }
