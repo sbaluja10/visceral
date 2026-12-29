@@ -1,0 +1,113 @@
+namespace visceral.type1_tests
+
+// ISO 32000-1 §§9.6.6.2, 9.9 and 9.10.2. Read the named slots, never
+// assume character codes are Unicode or execute the PostScript program.
+test "Type 1 program maps two declared slots" {
+    let reader = visceral.reader.open(visceral.type1_cases.file(visceral.type1_cases.header()), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 21
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("embedded Type 1 Z and epsilon", out.text.scalars, [90, 0x3b5])
+        assert out.codes == [65, 66] && out.text.records.len() == 2
+        for i in 0u64..2 {
+            let record = out.text.records[i]
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert record.piece.source == .{ start: 11, end: 15 }
+            assert record.outcome == .Mapped && record.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}
+
+priv fn read(clear: str, extra: str = "", length2: u64 = 4, limits: visceral.page_text.Limits = .{})
+        -> visceral.page_text.Output fails { visceral.reader.Error, visceral.page_text.Error } {
+    let pdf = visceral.type1_cases.file(clear, b"BT /F 9 Tf (AB) Tj ET", extra, length2)
+    let reader = visceral.reader.open(move pdf, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    let out = match move page.extraction { .Ok(value) => move value, .Err(e) => fail e }
+    move out
+}
+
+test "Type 1 program rejects incomplete or ambiguous declarations atomically" {
+    let good = visceral.type1_cases.header()
+    for bad in ["dup 65 /B put\n", "dup 256 /Z put\n", "dup -1 /Z put\n", "dup 01 /Z put\n",
+                "dup 18446744073709551617 /X put\n", "dup 67 /X put pop\n", "dup 67 /X/Y put\n",
+                "dup 67 /X put % comment\n", "readonly def\n/Encoding StandardEncoding def\n"] {
+        let out = read(visceral.type1_cases.header("dup 65 /A put\n$bad"))?
+        assert out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+    }
+    for bad in [good.replace("/Sample def", "/Other def"), good.replace("/FontType 1", "/FontType 3"),
+                good.replace("/Encoding", "%/Encoding"), good.replace("/Encoding", "(\n/Encoding"),
+                good.replace("currentfile eexec", "pop currentfile eexec"), good.replace("readonly def", "def")] {
+        assert read(bad)?.fonts[0].mapping == .Missing
+    }
+    assert read(good, "", 5)?.fonts[0].mapping == .Missing
+    assert read(good, "", 4, .{ fonts: .{ total_decoded: good.len() + 3 } })?.fonts[0].mapping == .Missing
+    assert read(good, "", 4, .{ fonts: .{ total_decoded: good.len() + 4 } })?.fonts[0].mapping == .Type1Program
+}
+
+test "Type 1 program respects explicit encodings and never guesses absent slots" {
+    let header = visceral.type1_cases.header("dup 65 /unknown put\n")
+    let out = read(header)?
+    assert out.text.scalars.is_empty() && out.fonts[0].mapping == .Type1Program
+    assert out.text.records[0].outcome == .Unmapped && out.text.records[1].outcome == .MissingMap
+    let chosen = read(visceral.type1_cases.header(), "/Encoding<</Differences[65/B/A]>>")?
+    assert chosen.text.scalars == [66u32, 65] && chosen.fonts[0].mapping is .Differences(_, _)
+}
+
+test "Type 1 program bounds literal metadata and numeric fields" {
+    let prelude = "FontDirectory/Sample known{/Sample findfont dup/UniqueID known{dup\n/UniqueID get 7 eq exch/FontType get 1 eq and}{pop false}ifelse\n{save true}{false}ifelse}{false}ifelse\n"
+    let body = "/FontBBox {-40 -250 1009 750 }readonly def\n/UniqueID 7 def\n/FontInfo 9 dict dup begin\n/Notice (a (b) \\( /Encoding) readonly def\n/ItalicAngle -14.5 def\nend readonly def\n"
+    let clear = visceral.type1_cases.header().replace("11 dict begin", "${prelude}11 dict begin").replace("/Encoding 256", "${body}/Encoding 256")
+    assert read(clear)?.text.scalars == [90u32, 0x3b5]
+    for bad in [clear.replace("a (b)", "a ) pop ("), clear.replace("-14.5", "1 def pop"),
+                clear.replace("1009", "exec"), clear.replace("7 eq", "8 add 7 eq"),
+                clear.replace("11 dict begin", "11 dict begin\n/FontName /Sample def")] {
+        assert read(bad)?.fonts[0].mapping == .Missing
+    }
+}
+
+test "Type 1 program never overrides a malformed explicit ToUnicode" {
+    let file = visceral.type1_cases.file(visceral.type1_cases.header(), b"BT /F 9 Tf (AB) Tj ET", "/ToUnicode 6 0 R")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert page.extraction is .Err(.Font(1, .CMap(_)))
+}
+
+test "Type 1 program accepts bounded metadata before and after the array" {
+    let clear = visceral.type1_cases.header()
+    let info = "/FontInfo 10 dict dup begin\n/ascent 750 def\nend readonly def\n"
+    let bbox = "/FontBBox{-33 -250 945 749}readonly def\n"
+    let post = clear.replace("AdobeFont-1.0", "AdobeFont-1.1").replace("currentdict end", "${bbox}currentdict end")
+    let simple = clear.replace("%!PS-AdobeFont-1.0:", "%!FontType1-1.0:").replace("/FontType 1 def\n", "")
+    let tail = "/FontBBox {-251 -250 1009 969} readonly def\n/FontType 1 def\n/StrokeWidth 0 def\n"
+    let meta = "/FontInfo 5 dict dup begin\n/FamilyName (Example) def\nend readonly def\n"
+    let variant = simple.replace("/Encoding", "${meta}/Encoding").replace("currentdict end", "${tail}currentdict end")
+    for good in [clear.replace("/Encoding", "${info}/Encoding"), post.clone(), variant.clone()] {
+        std.test.assert_eq("program metadata retains assignments", read(good)?.text.scalars, [90, 0x3b5])
+    }
+    for bad in [post.replace("945", "exec"), variant.replace("/StrokeWidth 0 def", "dup 65 /B put"),
+                variant.replace("end readonly def\n/Encoding", "/Encoding"), variant.replace("(Example)", "(open")] {
+        assert read(bad)?.fonts[0].mapping == .Missing
+    }
+}
+
+test "Type 1 program charges repeated failed decodes and unsupported layouts" {
+    let size = visceral.type1_cases.header().len() + 4
+    for filtered in [true, false] {
+        // ASCII85 emits 64 bytes before the invalid terminator.
+        let data = if filtered { "zzzzzzzzzzzzzzzz~!" } else { "unknown\nxxxx" }
+        let filter = if filtered { "/Filter/ASCII85Decode" } else { "" }
+        let charge = if filtered { size } else { data.len() }
+        let reader = visceral.reader.open(visceral.type1_cases.budget_page(data, filter), .{})?
+        for short in [1u64, 0] {
+            let limits = visceral.fonts.Limits { total_decoded: 2 * charge + size - short }
+            limits.decode.output = size
+            let page = visceral.page_text.extract_tagged(reader, 0, .{ fonts: limits })?
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert out.fonts.len() == 3 && out.fonts[0].mapping == .Missing && out.fonts[1].mapping == .Missing
+            std.test.assert_eq("third font fits only at exact shared budget", out.text.scalars.len(), 1 - short)
+        }
+    }
+}

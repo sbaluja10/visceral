@@ -72,6 +72,12 @@
                ["TL", [24]], ["Tj", [{"bytes": "4180"}]], ["ET", []], ["Q", []]]
   },
   {
+    "id": "type1-program",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf (AB) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
+  },
+  {
     "id": "type1-differences",
     "clause": "9.6.6.1",
     "stream": "BT /F 12 Tf 20 100 Td (AB) Tj ET",

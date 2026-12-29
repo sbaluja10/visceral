@@ -1425,6 +1425,24 @@ class PlaygroundTests(unittest.TestCase):
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
 
+    def test_type1_embedded_program_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (AB) Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 65 /Z put\ndup 66 /epsilon put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        stream = payload(clear + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(clear))
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("Zε")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 15) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_differences_sources_misses_and_invalid_runs(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (AB) Tj <0203274380> Tj\n"

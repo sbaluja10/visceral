@@ -1,0 +1,20 @@
+namespace visceral.type1_tests
+
+test "Type 1 program generated slots" (seed: u64, mut t: std.Tape) {
+    let slot = t.pick(256)
+    let duplicate = t.pick(2) == 0
+    let other = if duplicate { slot } else { (slot + 1) % 256 }
+    let header = visceral.type1_cases.header("dup $slot /Z put\ndup $other /epsilon put\n")
+    let stream = std.bytes.of_str("BT /F 9 Tf (")
+    stream.push_bytes("\\${slot / 64}${(slot / 8) % 8}${slot % 8}")
+    stream.push_bytes(b") Tj ET")
+    let reader = visceral.reader.open(visceral.type1_cases.file(header, stream), .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [slot.to_u8()]
+    if duplicate {
+        assert out.text.scalars.is_empty() && out.fonts[0].mapping == .Missing
+    } else {
+        assert out.text.scalars == [90u32] && out.fonts[0].mapping == .Type1Program
+    }
+}

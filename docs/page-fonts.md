@@ -62,7 +62,8 @@ The caller bounds the number of selections and work inside its index.
 The default `visceral.fonts.Limits` permits 1,024 distinct fonts, 4 MiB per
 encoded map, eight [filters](specification.md#filter-chains), 4 MiB per
 intermediate or decoded result and 16 MiB of decoded source across retained
-maps. The remaining total limits output before inflation. The
+maps. Page extraction also charges decoded [Type 1 font programs](page-text.md#embedded-type-1-programs)
+to this total. The remaining total limits output before inflation. The
 [CMap reader](specification.md#tounicode-cmaps) imposes its own additional caps.
 The table retains parsed maps. Rebinding the same font rechecks the dictionary
 path and reuses its map. Different font dictionaries count separately even

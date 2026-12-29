@@ -114,19 +114,55 @@ priv fn field_name<I: visceral.resolver.Index>(file: [u8], index: I, font: Objec
     classify(font.tree, at)?
 }
 
-priv fn read_map(file: [u8], obj: Object, fonts: Fonts, mut info: Info)
-        -> visceral.tounicode.CMap fails { Error } {
+priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, program: bool = false) -> Vec<u8> fails { Error } {
     let .Some(span) = obj.tree.stream else { fail .Malformed }
     if obj.entry("F").is_some() || obj.entry("UseCMap").is_some() { fail .Unsupported }
     if span.length() > fonts.limits.encoded { fail .EncodedLimit }
     let budget = fonts.limits.decode
     budget.output = std.num.min(budget.output, fonts.limits.total_decoded - fonts.decoded)
+    if program { budget.intermediate = std.num.min(budget.intermediate, budget.output) }
     let data = match try visceral.filters.decode(file[span.start..span.end], obj.tree.nodes, obj.tree.bytes,
                         obj.entry("Filter"), obj.entry("DecodeParms"), budget) {
         .Err(e) => fail .Filter(e),
         .Ok(bytes) => move bytes,
     }
+    move data
+}
+
+priv fn read_map(file: [u8], obj: Object, fonts: Fonts, mut info: Info)
+        -> visceral.tounicode.CMap fails { Error } {
+    let data = decoded_stream(file, obj, fonts)?
     parse_embedded(data, fonts.limits.allow_wide_simple_codespace, mut info)?
+}
+
+priv fn segment(obj: Object, key: [u8]) -> Option<u64> {
+    let .Some(i) = obj.entry(key) else { return .None }
+    let .Number(.Integer(n)) = obj.tree.nodes[i].value else { return .None }
+    if n < 0 { return .None }
+    .Some(n.to_u64())
+}
+
+// Table 127. Validate all three decoded segment lengths by subtraction.
+// Charge the complete stream even when its clear text proves unsupported.
+priv fn type1_clear<I: visceral.resolver.Index>(file: [u8], index: I, id: visceral.resolver.Reference,
+        mut fonts: Fonts) -> Option<Vec<u8>> {
+    let .Ok(obj) = try fetch(file, index, id, fonts.limits) else { return .None }
+    let .Some(first) = segment(obj, "Length1") else { return .None }
+    let .Some(second) = segment(obj, "Length2") else { return .None }
+    let .Some(third) = segment(obj, "Length3") else { return .None }
+    if first == 0 || first > 16384 || second < 4 || obj.entry("Subtype").is_some() { return .None }
+    // A failed optional filter can have produced its entire allowance.
+    // Unlike ToUnicode, extraction continues and may select another font.
+    let allowance = std.num.min(fonts.limits.decode.output, fonts.limits.total_decoded - fonts.decoded)
+    if allowance == 0 { return .None }
+    let result = try decoded_stream(file, obj, fonts, true)
+    let .Ok(data) = result else {
+        if result is .Err(.Filter(_)) { fonts.decoded = fonts.decoded + allowance }
+        return .None
+    }
+    fonts.decoded = fonts.decoded + data.len()
+    if first > data.len() || second > data.len() - first || third != data.len() - first - second { return .None }
+    .Some(data[0..first].to_vec())
 }
 
 // Keep just the tree containing /Font. Its ancestor identity is still needed
@@ -231,6 +267,34 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
 // This private bridge keeps the borrowed dictionary inside one execution frame.
 // The public provider can still be reused across unrelated page contexts.
 namespace visceral.page_text
+
+// §§9.6.6.2, 9.9. No program lookup for declared PDF encodings or maps.
+priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+        at: u64, mut fonts: visceral.fonts.Fonts) -> Option<Changes> {
+    let .Ok(subtype) = try field(tree, root, "Subtype", at) else { return .None }
+    if subtype != b"Type1" { return .None }
+    let .Ok(base) = try field(tree, root, "BaseFont", at) else { return .None }
+    let .Some(i) = entry(tree, root, "FontDescriptor") else { return .None }
+    if tree.nodes[i].value is .Reference { object, generation } {
+        let .Ok(target) = try load(reader, .{ object: object.to_u64(), generation: generation.to_u64() },
+                                  fonts.limits.load, at) else { return .None }
+        return program_descriptor(reader, target, 0, base, at, mut fonts)
+    }
+    program_descriptor(reader, tree, i, base, at, mut fonts)
+}
+
+priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+        base: [u8], at: u64, mut fonts: visceral.fonts.Fonts) -> Option<Changes> {
+    if (try descriptor(tree, root, base, at)).is_err() || entry(tree, root, "FontFile2").is_some() ||
+        entry(tree, root, "FontFile3").is_some() { return .None }
+    let .Some(f) = entry(tree, root, "Flags") else { return .None }
+    let .Number(.Integer(flags)) = tree.nodes[f].value else { return .None }
+    if (flags & 36) != 4 && (flags & 36) != 32 { return .None }
+    let .Some(j) = entry(tree, root, "FontFile") else { return .None }
+    let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
+    let .Some(clear) = visceral.fonts.type1_clear(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
+    type1_slots(clear, base)
+}
 
 priv struct FontResources { group: Option<visceral.fonts.Category> = .None }
 
