@@ -3,14 +3,15 @@ namespace visceral.page_text
 @derive(Copy, Eq)
 priv enum SymbolFace { Other, Dingbats, Bbding, Marvo, UnknownSymbols }
 
-// Called only for a matching symbolic descriptor after full header validation.
+// Keep private names out of generic lookup even when the flags conflict.
 // Numeric enc-* names are private to a face. Older MarVoSym subsets also
 // use misleading Latin glyph names (e.g. T in the telephone position).
-priv fn symbol_face(lines: [str], font: str) -> SymbolFace {
-    if dingbat_face(lines, font) { return .Dingbats }
+priv fn symbol_face(lines: [str], font: str, symbolic: bool) -> SymbolFace {
+    if symbolic && dingbat_face(lines, font) { return .Dingbats }
+    if font == "bbding" || font == "MarVoSym" { return .UnknownSymbols }
     let bb = font.ends_with("+bbding")
     if !bb && !font.ends_with("+MarVoSym") { return .Other }
-    if font.len() != (if bb { 13 } else { 15 }) { return .UnknownSymbols }
+    if !symbolic || font.len() != (if bb { 13 } else { 15 }) { return .UnknownSymbols }
     for i in 0u64..6 {
         if font.byte(i) < 'A' || font.byte(i) > 'Z' { return .UnknownSymbols }
     }

@@ -133,3 +133,38 @@ test "page text Adobe CID keeps ToUnicode authoritative and restores mixed width
     let broken = visceral.page_text_cases.build(fonts, source, b"begincmap")
     assert cid_page(move broken)? is .Err(.Font(0, .CMap(_)))
 }
+
+priv fn parent_name(base: str, target: str = "/Example", rksj: bool = false) -> Vec<u8> {
+    let source = if rksj { "BT /F 9 Tf <418141> Tj ET" } else { "BT /F 9 Tf <0F06041A> Tj ET" }
+    let enc = if rksj { "90ms-RKSJ-H" } else { "Identity-H" }
+    let order = if rksj { "Japan1" } else { "GB1" }
+    let info = "<</Registry(Adobe)/Ordering($order)/Supplement 5>>"
+    let desc = "<</Type/FontDescriptor/FontName/Example/Flags 4/FontFile2 6 0 R>>"
+    let child = "<</Type/Font/Subtype/CIDFontType2/BaseFont/Example/CIDSystemInfo$info/FontDescriptor$desc>>"
+    let font = "<</Type/Font/Subtype/Type0/BaseFont $base/Encoding/$enc/DescendantFonts[$child]>>"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 99 99]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        font, "<</Length 4>>\nstream\nfont\nendstream", "8 0 R", target.clone(),
+    ])
+}
+
+test "font review CID resolves the parent BaseFont name" {
+    for base in ["8 0 R", "7 0 R", "/Example", "/Ex#61mple"] {
+        for rksj in [false, true] {
+            let result = cid_page(parent_name(base, "/Ex#61mple", rksj))?
+            let .Ok(out) = result else { assert false; return }
+            let expected: Vec<u32> = if rksj { [65, 0x3001] } else { [0x897f, 0x5317] }
+            assert out.text.scalars == expected && out.text.records.len() == 2
+        }
+    }
+    for bad in ["null", "/", "(Example)", "[/Example]"] {
+        assert cid_page(parent_name("8 0 R", bad))? is .Err(.Metadata(1))
+    }
+    assert cid_page(parent_name("6 0 R"))? is .Err(.Metadata(1))
+    assert cid_page(parent_name("8 1 R"))? is .Err(.Font(1, .Undefined(.Stale)))
+    assert cid_page(parent_name("9 0 R"))? is .Err(.Font(1, .Undefined(_)))
+    assert cid_page(parent_name("7 0 R", "7 0 R"))? is .Err(.Font(1, .Load(.Cycle)))
+}

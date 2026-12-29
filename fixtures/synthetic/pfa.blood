@@ -38,7 +38,7 @@ pub fn counted(content: [u8], tail: str = "\n", separator: str = "") -> Vec<u8> 
 }
 
 pub fn symbols(content: [u8], entries: str, bb: bool, flags: u64 = 4, family: str = "",
-               prefix: str = "ABCDEF", extra: str = "") -> Vec<u8> {
+               prefix: str = "ABCDEF", extra: str = "", gap: bool = false) -> Vec<u8> {
     let face = if bb { "bbding" } else { "MarVoSym" }
     let title = if bb { "bbding 001.000" } else { "MarVoSym Martin Vogel's Symbols" }
     let version = if bb { "001.000" } else { "TeX version of August 2011, based on original Version 3.10 November 04, 2007" }
@@ -52,6 +52,18 @@ pub fn symbols(content: [u8], entries: str, bb: bool, flags: u64 = 4, family: st
         .replace("/Encoding", "$meta${info}/Encoding")
     let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$base/FontDescriptor<</Type/FontDescriptor/FontName/$base/Flags $flags/FontFile 6 0 R>>$extra>>"
     let target = "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream"
+    if gap {
+        let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><0058> endbfchar endcmap"
+        let mapped = font.replace("/BaseFont", "/ToUnicode 7 0 R/BaseFont")
+        let .Ok(text) = try std.text.from_utf8_slice(content) else { assert false; return [] }
+        return visceral.page_text_cases.eight_objects([
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 99 99]/Resources<</Font<<$mapped>>>>>>",
+            "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            "<</Length ${text.len()}>>\nstream\n$text\nendstream",
+            "null", target, "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream", "null",
+        ])
+    }
     let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", content, b"", "", "<</Font<<$font>>>>", .Some(move target))
     move pdf.bytes
 }

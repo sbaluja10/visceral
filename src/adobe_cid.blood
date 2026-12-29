@@ -75,7 +75,9 @@ priv fn require_cid_program(reader: visceral.reader.Reader, child: visceral.reso
 
 priv fn cid_map(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
         encoding: visceral.runs.Encoding, limits: visceral.fonts.Limits, at: u64) -> CidMap fails { Error } {
-    if field(tree, root, "BaseFont", at)?.is_empty() { fail .Composite(at) }
+    // Table 121 requires a nonempty name. Follow ordinary §7.3.10 references.
+    let parent = font_name(reader, tree, root, "BaseFont", limits.load, at)?
+    if name_bytes(parent, tree).is_empty() { fail .Composite(at) }
     let .Some(i) = entry(tree, root, "DescendantFonts") else { fail .Composite(at) }
     let array = cid_field(reader, tree, i, limits.load, at)?
     let owner = array.tree(tree)
