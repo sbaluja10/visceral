@@ -331,7 +331,7 @@ the original string bytes. Uploading a PDF clears the option.
 
 **Use explicit encoding for ToUnicode gaps** enables the
 [per-code option](../docs/page-text.md#tounicode-gaps). Inspect the page
-again to see links for WinAnsi, MacRoman, Type 1 Differences or an embedded
+again to see links for WinAnsi, MacRoman, Type 1 or TrueType Differences or an embedded
 Type 1 program labelled
 **ToUnicode gap**. In the [mixed example](../docs/specification.md#simple-font-tounicode-gaps),
 the links select decoded bytes [11,21) and identify separate scalar ranges
@@ -432,6 +432,11 @@ run starting at 87 with `/parenleftbigg /summationdisplay /uniontext.alt /parenr
 shows `(∑⋃)` and links the four scalars back to `(WXYZ)`.
 The [component example](../docs/specification.md#cmex-delimiter-components)
 shows `⎛⎜⎝⎪` with four separate scalars linked to `(ABCD)`.
+
+**TrueType Differences** identifies an explicit override. With
+`[65/B 219/Euro]` the string `<4180DBCA>` alternates these links with
+**MacRoman**. Type 1 Differences can also identify [TS1 signs](../docs/page-text.md#ts1-type-1-names)
+and Type 1 program links include [WASY signs](../docs/page-text.md#tex-manual-and-mathematical-symbols).
 
 **MacRoman** links also identify [Type 1](../docs/page-text.md#type-1-macroman) and [TrueType MacRoman](../docs/page-text.md#truetype-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains

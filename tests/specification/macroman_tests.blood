@@ -231,3 +231,41 @@ test "TrueType MacRoman requires a typed indirect nonsymbolic descriptor and nam
     assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Metadata(1))
     assert visceral.page_text.extract(reader, 0, .{ allow_missing_descriptor_type: true })?.extraction is .Err(.Encoding(1, .Encoding))
 }
+
+test "TrueType MacRoman Differences replace currency and retain inherited codes" {
+    let bytes = b"BT /F 12 Tf <4180DBCA> Tj ET"
+    let dict = "<</BaseEncoding/MacRomanEncoding/Differences[65/B 219/Euro]>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.tt_roman(bytes, 32, dict), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.bytes == bytes && page.decoded.sources[0].end == 28
+        let error: Option<visceral.page_text.Error> = if page.extraction is .Err(e) { .Some(e) } else { .None }
+        std.test.assert_eq("TrueType MacRoman Differences: $error", error, .None)
+        let .Ok(out) = page.extraction else { assert false; return }
+        let .Differences(.MacRoman, mask) = out.fonts[0].mapping else { assert false; return }
+        assert mask.contains(65) && mask.contains(219) && !mask.contains(128) && !mask.contains(202)
+        assert out.codes == [65, 128, 219, 202] && out.text.scalars == [66, 196, 8364, 160]
+        assert out.text.records.len() == 4
+        for i in 0u64..4 {
+            let r = out.text.records[i]
+            assert r.piece.source == .{ start: 12, end: 22 } && r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.outcome == .Mapped && r.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}
+
+test "TrueType overrides reject absent bases ambiguous flags and invalid runs" {
+    let text = b"BT /F 12 Tf <41> Tj ET"
+    for enc in ["<</Differences[65/A]>>", "<</BaseEncoding/MacExpertEncoding/Differences[65/A]>>",
+                "<</BaseEncoding/MacRomanEncoding/Differences[65/A 65/B]>>",
+                "<</BaseEncoding/MacRomanEncoding/Differences[255/A/B]>>"] {
+        let reader = visceral.reader.open(visceral.page_text_cases.tt_roman(text, 32, enc), .{})?
+        assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Encoding(1, .Differences))
+    }
+    let dict = "<</BaseEncoding/MacRomanEncoding/Differences[65/B]>>"
+    for flags in [0u64, 4, 36] {
+        let reader = visceral.reader.open(visceral.page_text_cases.tt_roman(text, flags, dict), .{})?
+        assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Encoding(1, .Differences))
+    }
+}

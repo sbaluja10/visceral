@@ -39,6 +39,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "123680"}]], ["ET", []]]
   },
   {
+    "id": "pfa-wasy-signs",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <191A80> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "191a80"}]], ["ET", []]]
+  },
+  {
     "id": "pfa-lasy10",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf <323A80> Tj ET",
@@ -215,6 +221,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "783f797e7fc47c"}]], ["ET", []]]
   },
   {
+    "id": "type1-ts1-signs",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <939495> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "939495"}]], ["ET", []]]
+  },
+  {
     "id": "type1-tex-slots",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <0C1120313F74> Tj ET",
@@ -333,6 +345,12 @@
     "clause": "9.6.6.4",
     "stream": "BT /F 12 Tf <80DBCAADDE> Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 12]], ["Tj", [{"bytes": "80dbcaadde"}]], ["ET", []]]
+  },
+  {
+    "id": "truetype-macroman-differences",
+    "clause": "9.6.6.4",
+    "stream": "BT /F 12 Tf <4180DBCA> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 12]], ["Tj", [{"bytes": "4180dbca"}]], ["ET", []]]
   },
   {
     "id": "type1-differences",

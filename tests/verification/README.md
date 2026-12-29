@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,499 | 4,996 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,569 | 5,136 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Flate LF before EOL](flate_lf_model_tests.blood) | 7.3.8, 7.4.4 and local producer exception | 577 | 1,152 | [Framed page reads](#flate-lf-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
@@ -84,7 +84,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **73,444** | **214,679** | |
+| **Model totals** | | **73,514** | **214,819** | |
 
 These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -522,10 +522,10 @@ The [independent reference](../differential/reference.py) checks table
 assignments and [fuzzing](../fuzz/adobe_cid_tests.blood) varies code bytes.
 
 Four [TeX programs](../../docs/page-text.md#tex-manual-and-mathematical-symbols)
-add 36 single calls with capacities 0–2. Each has an absent byte 128.
+add 42 single calls with capacities 0–2. Each has an absent byte 128.
 For manfnt compare 127 with reflected 126. For LASY6 compare square 50
 with extension 58. For wasy10 bind kreuz at 54 and 55 under flags 4 and
-6. Only 54 with flags 4 maps. Check the program source, code, spans,
+6. Only 54 with flags 4 maps in this pair. Also check female and male at 25 and 26 under flags 4. Check the program source, code, spans,
 scalar limit and distinction between absent and unsupported slots.
 The model assumes the specified clear headers and terminating calls,
 with terminal idle and no fairness condition. Header variants and other
@@ -698,8 +698,8 @@ reversal and leaves a replacement spanning the surrounding shows intact.
 The adapter checks record counts and run IDs to detect a spurious text run.
 These are one-step calls with the same terminal policy.
 
-For Type 1 Differences, 480 further one-step reads cross both page entry
-points, capacities 0 and 1 and twenty codes with six environments. The relation
+For Type 1 Differences, 528 further one-step reads cross both page entry
+points, capacities 0 and 1 and twenty-two codes with six environments. The relation
 assigns afii10017.alt (U+0410), an unknown glyph and uniFB01 (U+FB01)
 to decimal 65, 66 and 2. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
@@ -708,7 +708,7 @@ U+23D0. Codes 32 and 49 select the overlay U+0337 and digit one.
 Code 75 names planckover2pi1 (U+210F). CMEX parenlefttp and parenleftex at 87 and 88 select
 U+239B and U+239C. The names uniontext.alt and parenrightbigg at 89 and 90 emit
 U+22C3 and U+0029. A ToUnicode map replaces the relation with 65 → X
-and nineteen gaps. The four additional codes select congruence at 27
+and twenty-one gaps. TS1 147 and 149 give U+211E and U+2E18 without the map. The four additional codes select congruence at 27
 (U+2245), an incomplete arrow at 55 (gap), a reverse turnstile at 97
 (U+22A3) and a tie accent at 127 (U+0361). Overlap and overflow reject selection. The model catches
 an extension at 14, a plain h at 75, a whole parenthesis at 87 and binary union at 89. Refinement catches
@@ -773,6 +773,8 @@ references. The proof does not cover arbitrary glyph programs.
 Sixteen TrueType reads use a named MacRoman encoding and an indirect
 nonsymbolic descriptor. They cross the same four codes, capacities and
 APIs as the direct Type 1 name and require the same assignments.
+Sixteen more repeat the cases with explicit Differences and check the
+override mask and the euro at DB.
 
 For explicit Type 1 MacRoman, 96 more one-step reads cross both APIs,
 scalar limits 0–1 and bytes 80, AD, CA and DB (hex) with a direct name,
@@ -815,7 +817,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 2,498 edges and zero stutter.
+The snapshot and projection are Ready, with 2,568 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1466,6 +1468,12 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter drops covered Type 3 text | Modes 7 and 0 in ActualText | `read-text` / `conform.output` |
 | Reverse a whole scope | Split after code 1, two Tj, capacity 4 | `within-string` |
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
+| Ignore a declared Euro | TrueTypeOverride, DB hex, ordinary, capacity 1 | `pdf-macroman` |
+| Drop the declared Euro | TrueTypeOverride, DB hex, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Swap WASY signs | Wasy, byte 25 decimal, capacity 1 | `tex-face-slot` |
+| Drop WASY male | Wasy, byte 26 decimal, capacity 1 | `read-text` / `conform.output` |
+| Flip the TS1 inverted interrobang | Implicit, byte 149 decimal, ordinary, capacity 1 | `named-glyph` |
+| Drop the TS1 prescription sign | Implicit, byte 147 decimal, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Reject a valid TrueType declaration | TrueType MacRoman, 80 hex, ordinary, capacity 0 | `pdf-macroman` |
 | Drop the TrueType Ä | TrueType MacRoman, 80 hex, ordinary, capacity 1 | `read-text` / `conform.output` |
 | Substitute the modern euro | Named MacRoman, DB hex, ordinary, capacity 1 | `pdf-macroman` |

@@ -738,3 +738,9 @@ python3 -c 'from pathlib import Path; from playground.build import build_wasm; P
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.
 
 Use the [document adapter contract](documents/README.md#visceral-integration) for whole-file work. Keep the microbenchmarks for detecting local cost changes. The comparison script discovers new feature workloads through `blood bench`.
+
+The full-page workloads [TrueType overrides](features/tt_changes.blood),
+[WASY signs](features/wasy_signs.blood) and [TS1 names](features/ts1_signs.blood)
+open the file and extract tagged text on every iteration. They check the
+MacRoman override table, an absent WASY code and exact Type 1 slots respectively,
+including the original string spans.

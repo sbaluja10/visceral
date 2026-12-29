@@ -168,9 +168,13 @@ priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Load
         if target.nodes[0].value == .Null { return .None }
         indirect = .Some(move target)
     }
-    if subtype != b"Type1" && subtype != b"Type3" { fail .Encoding(at, .Differences) }
+    // §9.6.6.4 defines dictionary overrides for nonsymbolic TrueType
+    // fonts. Require the same descriptor as for a named MacRoman table.
+    let roman = evidence.tt_roman && evidence.latin
+    if subtype != b"Type1" && subtype != b"Type3" && !roman { fail .Encoding(at, .Differences) }
     let base = base_encoding(reader, tree, root, limits, evidence, at)?
-    let policy = GlyphPolicy { exact: evidence.exact_names, type1: subtype == b"Type1" }
+    if roman && base != .MacRoman { fail .Encoding(at, .Differences) }
+    let policy = GlyphPolicy { exact: evidence.exact_names || roman, type1: subtype == b"Type1" }
     if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at, policy, evidence.picture)?) }
     .Some(parse_changes(tree, i, base, at, policy, evidence.picture)?)
 }

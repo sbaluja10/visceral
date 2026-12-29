@@ -194,3 +194,26 @@ test "Type 1 math slots fill only explicit in-range gaps" {
     let .Ok(miss) = page(show, false, .{ entries, map, encoding: mask })? else { assert false; return }
     assert miss.text.scalars == [88u32] && miss.text.records[1].outcome == .Unmapped && miss.text.records[2].outcome == .Unmapped
 }
+
+test "Type 1 TS1 recipe and inverted interrobang fill only declared gaps" {
+    let bytes = b"BT /F 9 Tf <939495> Tj ET"
+    let map = "begincmap 1 begincodespacerange <93><95> endcodespacerange 1 beginbfchar <94><0058> endbfchar endcmap"
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding<</Differences[147/recipe/uni203D/gnaborretni]>>/ToUnicode 6 0 R>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, bytes, map), .{})?
+    for tagged in [false, true] {
+        let limits = visceral.page_text.Limits { allow_tounicode_gaps: true, scalars: 3 }
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                   else { visceral.page_text.extract(reader, 0, limits)? }
+        assert page.decoded.sources[0].end == 25
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("TS1 scalars ${std.text.show(out.text.scalars)}", out.text.scalars, [0x211e, 88, 0x2e18])
+        assert out.codes == [147, 148, 149] && out.text.records.len() == 3
+        for i in 0u64..3 {
+            let r = out.text.records[i]
+            assert r.piece.source == .{ start: 11, end: 19 } && r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.scalars == .{ start: i, end: i + 1 } && r.outcome == .Mapped
+            if i == 1 { assert r.gap_source.is_none() } else { assert r.gap_source == .Some(.Differences) }
+        }
+    }
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Ok(strict) && strict.text.scalars == [88]
+}

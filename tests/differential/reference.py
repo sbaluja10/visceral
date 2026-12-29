@@ -49,6 +49,7 @@ REQUIRED_CASES = {
     "standard-symbolic-type1": ("9.6.6.1", b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"),
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
     "pfa-manfnt": ("9.6.6.2", b"BT /F 9 Tf <7F7E80> Tj ET"),
+    "pfa-wasy-signs": ("9.6.6.2", b"BT /F 9 Tf <191A80> Tj ET"),
     "pfa-wasy10": ("9.6.6.2", b"BT /F 9 Tf <123680> Tj ET"),
     "pfa-lasy10": ("9.6.6.2", b"BT /F 9 Tf <323A80> Tj ET"),
     "picture-lcircle": ("9.6.6.2", b"BT /F 9 Tf <000102036070> Tj ET"),
@@ -139,6 +140,7 @@ REQUIRED_CASES = {
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-tex-relations": ("9.10.2", b"BT /F 9 Tf <611B7F0A17BE37> Tj ET"),
+    "type1-ts1-signs": ("9.10.2", b"BT /F 9 Tf <939495> Tj ET"),
     "type1-math-slots": ("9.10.2", b"BT /F 9 Tf <783F797E7FC47C> Tj ET"),
     "type1-tex-slots": ("9.10.2", b"BT /F 9 Tf <0C1120313F74> Tj ET"),
     "type1-tex-symbols": ("9.10.2", b"BT /F 9 Tf (KLMN) Tj ET"),
@@ -159,6 +161,7 @@ REQUIRED_CASES = {
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
+    "truetype-macroman-differences": ("9.6.6.4", b"BT /F 12 Tf <4180DBCA> Tj ET"),
     "truetype-macroman": ("9.6.6.4", b"BT /F 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
     "page-text": ("9.10.2", b"q BT /Z 12 Tf <212280> Tj /A 10 Tf [<80> -12 <e9>] TJ /Z 7 Tf (!) Tj ET Q"),
@@ -547,9 +550,10 @@ class ReferenceTests(unittest.TestCase):
     def test_private_tex_program_slots(self):
         from fontTools.agl import toUnicode
 
-        for name, codes in [("manfnt", "7f7e80"), ("wasy10", "123680"), ("lasy10", "323a80")]:
+        for name, codes in [("manfnt", "7f7e80"), ("wasy10", "123680"), ("wasy-signs", "191a80"), ("lasy10", "323a80")]:
             ops = instructions(REQUIRED_CASES["pfa-" + name][1])
             self.assertEqual(ops[2][1][0]["bytes"], codes)
+        self.assertEqual([toUnicode(n) for n in ("female", "male")], ["♀", "♂"])
         # No default AGL interpretation for these private names. Compare
         # with the independent source assignments in docs/page-text.md.
         self.assertEqual([toUnicode(n) for n in ("char7f", "a50", "kreuz", "lightning")], [""] * 4)
@@ -563,7 +567,7 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual([(int(c), g, chr(int(u, 16))) for c, g, u in named.findall(man)],
                          [(c, f"char{c:02x}", v) for c, v in sorted(logo.items())])
         self.assertEqual([(int(c), g, chr(int(u, 16))) for c, g, u in named.findall(wasy)],
-                         [(18, "lightning", "↯"), (54, "kreuz", "✠")])
+                         [(18, "lightning", "↯"), (25, "female", "♀"), (26, "male", "♂"), (54, "kreuz", "✠")])
         rows = re.findall(r'(\d+) => \.Some\(0x([0-9a-f]+)\)', lasy)
         self.assertEqual([(int(c), chr(int(u, 16))) for c, u in rows],
                          list(zip([1, 2, 3, 4, 48, 50, 51, 60, 61], "⊲⊴⊳⊵℧□◇⊏⊐")))
@@ -815,6 +819,17 @@ class ReferenceTests(unittest.TestCase):
         # The generic table uses private values for the stem and dotless j.
         self.assertEqual("".join(mapping[chr(c)] for c in slots), "↑\uf8e6↓⇑⇓⇓\uf6be")
 
+    def test_type1_ts1_signs(self):
+        from fontTools.agl import toUnicode
+        from unicodedata import name
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-ts1-signs"][1])[2][1][0]["bytes"])
+        self.assertEqual(list(codes), [147, 148, 149])
+        self.assertEqual([toUnicode(g) for g in ("recipe", "gnaborretni")], ["", ""])
+        # CM Super TS1 names and LaTeX ts1enc.def joined to tuenc.def.
+        signs = {147: chr(0x211E), 149: chr(0x2E18)}
+        self.assertEqual([name(s) for s in signs.values()], ["PRESCRIPTION TAKE", "INVERTED INTERROBANG"])
+        self.assertEqual("".join({**signs, 148: "X"}[c] for c in codes), "℞X⸘")
+
     def test_type1_tex_slots(self):
         # The TeX tables supply the standard scalars for the private
         # assignments. pypdf omits suppress and treats the bottom as a root.
@@ -885,6 +900,17 @@ class ReferenceTests(unittest.TestCase):
         mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual(slots, list(codes[:4]))
         self.assertEqual("".join(mapping[chr(c)] for c in slots), "␣′©⁄")
+
+    def test_truetype_macroman_differences(self):
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["truetype-macroman-differences"][1])[2][1][0]["bytes"])
+        pdf = pypdf.PdfWriter()
+        descriptor = pdf._add_object(read_object(BytesIO(b"<</Type/FontDescriptor/FontName/Sample/Flags 32>>"), pdf))
+        src = (b"<</Type/Font/Subtype/TrueType/BaseFont/Sample/FontDescriptor "
+               + f"{descriptor.idnum} 0 R/Encoding<</BaseEncoding/MacRomanEncoding/Differences[65/B 219/Euro]>>>>".encode())
+        font = read_object(BytesIO(src), pdf)
+        self.assertEqual(font["/FontDescriptor"]["/Flags"], 32)
+        encoding = _cmap._parse_encoding(font)
+        self.assertEqual("".join(encoding[c] for c in codes), "BÄ€\u00a0")
 
     def test_truetype_macroman(self):
         codes = bytes.fromhex(instructions(REQUIRED_CASES["truetype-macroman"][1])[2][1][0]["bytes"])

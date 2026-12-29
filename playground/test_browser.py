@@ -2361,6 +2361,28 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_wasy_signs_links_to_the_original_code(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <191A> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+wasy10/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+wasy10/Flags 4/FontFile 6 0 R>>>>>>>>")
+        clear = (b"%!PS-AdobeFont-1.0: wasy10 001.001\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /ABCDEF+wasy10 def\n/FontInfo 10 dict dup begin\n/version (001.001) readonly def\n"
+                 b"/FamilyName (wasy) readonly def\n/FullName (wasy10) readonly def\n"
+                 b"/Weight (Regular) readonly def\nend readonly def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\ndup 25 /female put\ndup 26 /male put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        stream = (b"<</Length %d/Length1 %d/Length2 4/Length3 0>>\nstream\n"
+                  % (len(clear) + 4, len(clear))) + clear + b"xxxx\nendstream"
+        pdf = split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources)
+        self.open_for_inspection(pdf)
+        expect(self.get("#pageTextValue")).to_have_text("♀♂")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 17) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_picture_symbols_keep_supplementary_heads_and_source_bytes(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <1B362D3F0040> Tj\n"
@@ -2516,6 +2538,19 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type1_ts1_sign_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <9395> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[147/recipe 149/gnaborretni]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("℞⸘")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 17) → scalars [0, 2)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_tex_slot_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <0C1120313F74> Tj\n"
@@ -2570,6 +2605,26 @@ class PlaygroundTests(unittest.TestCase):
             "MacRoman · Decoded [12, 24) → scalars [0, 3)",
             "Unmapped · Decoded [12, 24) → scalars [3, 3)",
             "MacRoman · Decoded [12, 24) → scalars [3, 4)",
+        ])
+        links.first.click()
+        expect(self.get("#position")).to_have_text("Byte 12")
+
+    def test_truetype_macroman_differences(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 12 Tf <4180DBCA> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/TrueType/BaseFont/Sample"
+                     b"/FontDescriptor 6 0 R/Encoding<</BaseEncoding/MacRomanEncoding/Differences[65/B 219/Euro]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, resources=resources,
+                                            sixth=b"<</Type/FontDescriptor/FontName/Sample/Flags 32>>"))
+        expect(self.get("#pageTextStatus")).to_contain_text("4 scalars")
+        self.assertEqual(self.get("#pageTextValue").text_content(), "BÄ€\u00a0")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "TrueType Differences · Decoded [12, 22) → scalars [0, 1)",
+            "MacRoman · Decoded [12, 22) → scalars [1, 2)",
+            "TrueType Differences · Decoded [12, 22) → scalars [2, 3)",
+            "MacRoman · Decoded [12, 22) → scalars [3, 4)",
         ])
         links.first.click()
         expect(self.get("#position")).to_have_text("Byte 12")

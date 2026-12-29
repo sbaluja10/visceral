@@ -186,7 +186,7 @@ entire sequence. The option cannot repair a map, widen a range or change
 
 For a non-Type 3 simple font, the reader validates a secondary encoding once
 per selected font using the same metadata and resolver limits. It accepts
-explicit nonsymbolic WinAnsi, Type 1 or TrueType MacRoman and Type 1 Differences.
+explicit nonsymbolic WinAnsi, Type 1 or TrueType MacRoman and Type 1 or TrueType Differences.
 An untouched slot needs an explicit supported base. An unknown override
 shadows that base. The [exact glyph assignments](#type-1-differences)
 include Adobe production names and independently documented TeX and CMEX
@@ -456,7 +456,10 @@ and ToUnicode selection rules still apply.
   [wasysym.sty](https://ctan.org/pkg/wasysym) assigns lightning and kreuz
   to 18 and 54. [TeX4ht](https://ctan.org/pkg/tex4ht) `unicode/misc/wasy.htf`
   and [LaTeXML](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/wasysym.sty.ltxml)
-  agree on U+21AF and U+2720. Only these two named pairs are new for WASY.
+  agree on U+21AF and U+2720. The [WASY metrics](#additional-tex-pairs) and wasysym also assign
+  `female` at 25 and `male` at 26. The Adobe Glyph List gives U+2640
+  and U+2642. With those two assignments, `BT /F 9 Tf <191A80> Tj ET`
+  emits ♀♂ and one missing record. The string spans [11,19) and EOF is 25.
 - [AMSFonts](https://ctan.org/pkg/amsfonts) `lasy6.afm` and `lasy10.afm`
   provide the decimal `aN` names. Join the [latexsym.sty](https://ctan.org/pkg/latex-base)
   declarations to [LaTeXML's math bindings](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Engine/math_common.pool.ltxml)
@@ -674,6 +677,15 @@ The example `BT /F 12 Tf <80DBCAADDE> Tj ET` ends at byte 30. The
 string at [12,24) emits Ä, currency, nonbreaking space, one unmapped
 record and ﬁ. ToUnicode retains precedence. Only the existing gap
 option can consult this encoding after an in-range miss.
+
+For a dictionary with explicit MacRoman base and Differences, §9.6.6.4
+describes updating the table for nonsymbolic fonts even though Table 114
+discourages this spelling. Apply the same descriptor checks and require
+exact glyph names. Unsupported overrides shadow their base entries. No
+implicit base, TeX slot inference or StandardEncoding fill applies.
+In `BT /F 12 Tf <4180DBCA> Tj ET` the string at [12,22) gives B, Ä, €
+and nonbreaking space with `[65/B 219/Euro]`. EOF is 28. The two unchanged
+codes keep their MacRoman provenance.
 
 ## Type 3 Differences
 
@@ -1100,6 +1112,15 @@ is neither a combining stroke overlay nor a complete double bar.
 In particular we do not use the whole arrows, brackets or U+20E6 from
 `glyphtounicode-cmex.tex` for these parts. Explicit ToUnicode entries
 retain their usual priority.
+
+### TS1 Type 1 names
+
+[CM Super](https://ctan.org/pkg/cm-super) in `cm-super-ts1.enc` assigns
+`recipe` and `gnaborretni` at 147 and 149. [LaTeX](https://ctan.org/pkg/latex-base)
+in `ts1enc.def` binds these positions to `textrecipe` and `textinterrobangdown`.
+Its `tuenc.def` gives U+211E and U+2E18. The same exact [Type 1 slot policy](#additional-tex-pairs)
+applies in a validated program or explicit Differences. A declared
+ToUnicode hit still wins in the [example](specification.md#tex-math-slots).
 
 ## Tagged page text
 

@@ -239,3 +239,27 @@ test "Type 1 generated TeX relations distinguish slots and incomplete pieces" (s
         assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
     }
 }
+
+test "TrueType generated MacRoman overrides and TeX TS1 slots" (seed: u64, mut t: std.Tape) {
+    let tt = t.pick(2) == 0
+    let name = match t.pick(3) { 0 => "recipe", 1 => "gnaborretni", _ => "Euro" }
+    let slot = if name == "recipe" { 147u64 } else { 149u64 }
+    let code = if t.pick(2) == 0 { slot } else { t.pick(256) }
+    let flags = if t.pick(2) == 0 { 32u64 } else { 4u64 }
+    let encoding = "<</BaseEncoding/MacRomanEncoding/Differences[$code/$name]>>"
+    let content = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let file = if tt { visceral.page_text_cases.tt_roman(content, flags, encoding) }
+               else { visceral.page_text_cases.metadata("Encoding$encoding", "null", content) }
+    let reader = visceral.reader.open(move file, .{})?
+    let page = if t.pick(2) == 0 { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    if tt && flags != 32 {
+        assert page.extraction is .Err(.Encoding(1, .Differences))
+        return
+    }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8()] && out.text.records.len() == 1
+    let expected: Vec<u32> = if name == "Euro" { [0x20ac] } else if tt || code != slot { [] }
+                             else if slot == 147 { [0x211e] } else { [0x2e18] }
+    assert out.text.scalars == expected && (out.text.records[0].outcome == .Unmapped) == expected.is_empty()
+}

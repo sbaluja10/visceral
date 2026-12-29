@@ -49,6 +49,8 @@ priv fn manfnt_symbol(code: u64, glyph: str) -> Option<u32> {
 priv fn wasy_symbol(code: u64, glyph: str) -> Option<u32> {
     match code {
         18 if glyph == "lightning" => .Some(0x21af),
+        25 if glyph == "female" => .Some(0x2640),
+        26 if glyph == "male" => .Some(0x2642),
         54 if glyph == "kreuz" => .Some(0x2720),
         _ => wasy_slot(code, glyph),
     }

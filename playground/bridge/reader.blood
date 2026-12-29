@@ -141,7 +141,7 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
         words[at + 3] = match record.outcome {
             .Mapped if record.gap_source == .Some(.WinAnsi) => 19,
             .Mapped if record.gap_source == .Some(.MacRoman) => 20,
-            .Mapped if record.gap_source == .Some(.Differences) => 21,
+            .Mapped if record.gap_source == .Some(.Differences) => if out.fonts[record.piece.font - 1].info.truetype { 31 } else { 21 },
             .Mapped if record.gap_source == .Some(.Type1Program) => 27,
             .Mapped if out.fonts[record.piece.font - 1].info.repaired_codespace => 14,
             .Mapped => mapped_source(out.fonts[record.piece.font - 1], record.piece.item, out.codes),
@@ -167,7 +167,7 @@ priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.I
         .ZapfDingbats => 29,
         .Differences(base, mask) => {
             let .Code(span) = item else { return 0 }
-            if mask.contains(codes[span.start]) { return if font.info.type3 { 17 } else { 11 } }
+            if mask.contains(codes[span.start]) { return if font.info.type3 { 17 } else if font.info.truetype { 30 } else { 11 } }
             match base {
                 .Standard => 12, .WinAnsi | .ConfirmedWinAnsi(_) => 2, .MacRoman => 13,
                 .Type1C(_) => 15, .Unresolved => 0,

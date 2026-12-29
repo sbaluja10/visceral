@@ -110,3 +110,8 @@ test "TeX programs reject conflicting WASY profiles including known names" {
     }
     assert read(clear, "ABCDEF+manfnt", source)?.fonts[0].mapping == .Missing
 }
+
+test "TeX face slots wasy10 preserve female and male" {
+    check_slots("wasy10", b"BT /F 9 Tf <191A80> Tj ET", "dup 25 /female put\ndup 26 /male put\n",
+                [25, 26, 128], [0x2640, 0x2642])?
+}
