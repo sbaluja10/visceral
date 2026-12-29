@@ -169,15 +169,15 @@ test "Type 1 TeX assignments require the original slot and complete name" {
         let code = slots[i]
         let changes = Changes { base: .Unresolved }
         assign_glyph(mut changes, code, name)
-        assert changes.values[code].is_none()
+        assert changes.values[code] == .Unmapped
         for exact in [false, true] {
             let policy = GlyphPolicy { type1: true, exact }
             assign_glyph(mut changes, code, name, policy)
-            std.test.assert_eq(name, changes.values[code], .Some(value))
+            std.test.assert_eq(name, changes.values[code], .Scalar(value))
             assign_glyph(mut changes, code, "$name.alt", policy)
-            assert changes.values[code].is_none()
+            assert changes.values[code] == .Unmapped
             assign_glyph(mut changes, code + 1, name, policy)
-            assert changes.values[code + 1].is_none()
+            assert changes.values[code + 1] == .Unmapped
         }
         i = i + 1
     }

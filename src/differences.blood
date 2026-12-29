@@ -39,6 +39,7 @@ priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], policy: Glyph
     changes.overrides.insert(code.to_u8())
     if glyph_scalar(glyph, policy) is .Some(value) { changes.values[code] = .Scalar(value) }
     else if !policy.exact { changes.values[code] = glyph_sequence(glyph) }
+    else { changes.values[code] = .Unmapped }
     if policy.type1 && changes.values[code] == .Unmapped {
         if tex_slot(code, glyph) is .Some(value) { changes.values[code] = .Scalar(value) }
     }
