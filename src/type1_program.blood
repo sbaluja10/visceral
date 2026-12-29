@@ -186,7 +186,7 @@ priv fn type1_slots(clear: [u8], base: [u8], symbolic: bool, exact: bool) -> Opt
     let end = i + 2
     while end < n - 2 && lines[end] != "readonly def" { end = end + 1 }
     if end == i + 2 || end >= n - 2 || !type1_header(lines[0..n - 2], font, i, end + 1) { return .None }
-    let face = if symbolic { symbol_face(lines, font) } else { SymbolFace.Other }
+    let face = symbol_face(lines, font, symbolic)
     let changes = Changes { base: .Unresolved }
     for j in i + 2..end {
         let words = lines[j].split(" ")

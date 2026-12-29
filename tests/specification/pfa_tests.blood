@@ -160,3 +160,17 @@ test "PFA boundaries preserve disputed, mismatched and absent symbol slots" {
         "", "ABCDEF", "/Encoding<</Differences[33/B]>>")
     assert extract(pdf)?.text.scalars == [66]
 }
+
+test "font review ambiguous symbol T stays unmapped across flags and gaps" {
+    for flags in [6u64, 32, 4] {
+        for gap in [false, true] {
+            for bb in [false, true] {
+                let file = visceral.type1_cases.symbols(b"BT /F 9 Tf (T) Tj ET", "dup 84 /T put\n",
+                                                       bb, flags, "", "ABCDEF", "", gap)
+                let out = extract(file, .{ allow_tounicode_gaps: true })?
+                std.test.assert_eq("flags $flags gap $gap bbding $bb scalars ${out.text.scalars}", out.text.scalars.len(), 0)
+                assert out.text.records[0].outcome == .Unmapped && out.text.records[0].gap_source.is_none()
+            }
+        }
+    }
+}

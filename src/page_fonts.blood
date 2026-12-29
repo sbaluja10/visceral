@@ -332,15 +332,29 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
 // The public provider can still be reused across unrelated page contexts.
 namespace visceral.page_text
 
+// §7.3.3. Real tokens already have normalized coefficients. Match the
+// exact integers used by the two supported d1 declarations without rounding.
+priv fn dot_metric(n: visceral.numbers.Number, expected: i64) -> bool {
+    if n == .Integer(expected) { return true }
+    let value = expected
+    let power = 0i8
+    while value != 0 && value % 10 == 0 {
+        value = value / 10
+        power = power + 1
+    }
+    n == .Real { coefficient: value, exponent: power }
+}
+
 // Table 112. PSTricksDotFont uses a diagonal 1/1000 matrix. Check the
 // complete direct Widths array before indexing the declared Bullet slot.
 priv fn dot_width(tree: visceral.resolver.Loaded, root: u64) -> Option<i64> {
     let .Some(m) = entry(tree, root, "FontMatrix") else { return .None }
     if tree.nodes[m].value != .Array || tree.nodes[m].next != m + 7 { return .None }
     for i in 0u64..6 {
-        let n: visceral.numbers.Number = if i == 0 || i == 3 { .Real { coefficient: 1, exponent: -3 } }
-                                        else { .Integer(0) }
-        if tree.nodes[m + i + 1].value != .Number(n) { return .None }
+        let .Number(n) = tree.nodes[m + i + 1].value else { return .None }
+        if i == 0 || i == 3 {
+            if n != (.Real { coefficient: 1, exponent: -3 }) { return .None }
+        } else if !dot_metric(n, 0) { return .None }
     }
     let .Some(a) = entry(tree, root, "FirstChar") else { return .None }
     let .Some(b) = entry(tree, root, "LastChar") else { return .None }
@@ -351,8 +365,9 @@ priv fn dot_width(tree: visceral.resolver.Loaded, root: u64) -> Option<i64> {
     let end = tree.nodes[w].next
     if tree.nodes[w].value != .Array || end != w + 2 + (last - first).to_u64() { return .None }
     for i in w + 1..end { if !(tree.nodes[i].value is .Number(_)) { return .None } }
-    let .Number(.Integer(width)) = tree.nodes[w + 1 + (98 - first).to_u64()].value else { return .None }
-    if width == 0 || width == 1000 { .Some(width) } else { .None }
+    let .Number(width) = tree.nodes[w + 1 + (98 - first).to_u64()].value else { return .None }
+    if dot_metric(width, 0) { return .Some(0) }
+    if dot_metric(width, 1000) { .Some(1000) } else { .None }
 }
 
 // §9.6.5. Only read the initial d1 declaration, never execute the glyph.
@@ -369,8 +384,8 @@ priv fn confirmed_dot(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
     let at = 0u64
     for value in [width, 0, -edge, -edge, edge, edge] {
         let .Some(token) = visceral.lexer.next_boundary(data, mut at) else { return false }
-        let .Ok(.Integer(n)) = try visceral.numbers.read(data[token.start..at]) else { return false }
-        if n != value { return false }
+        let .Ok(n) = try visceral.numbers.read(data[token.start..at]) else { return false }
+        if !dot_metric(n, value) { return false }
     }
     let .Some(op) = visceral.lexer.next_boundary(data, mut at) else { return false }
     data[op.start..at] == b"d1" && visceral.lexer.next_boundary(data, mut at).is_some()

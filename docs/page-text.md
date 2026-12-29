@@ -291,6 +291,9 @@ nonempty `BaseFont`. When the type is absent, `Flags` must be a direct unsigned
 bits set (§9.8.2 Table 123). This check concerns extraction metadata only.
 It does not validate font metrics.
 
+Deferred FontFile recovery for a ToUnicode gap still requires an explicit
+`/Type /FontDescriptor`, even when this option is enabled.
+
 A recovered descriptor supplies no implicit StandardEncoding. Explicit
 Differences still apply, and unassigned codes without a supported explicit
 base produce `MissingMap`. The option leaves ToUnicode precedence, WinAnsi
@@ -388,7 +391,8 @@ The [face-specific lookup](../src/tex_symbols.blood) requires flags 4,
 a six-capital subset prefix, a matching program title and a single FontInfo
 with exact family, full name, version and weight. A name and its assigned
 byte must agree. Recognized suffixes with conflicting identity metadata
-supply no symbol mappings. In particular, the old MarVoSym slot named
+supply no symbol mappings. For bbding and MarVoSym, conflicting flags
+never enable ordinary Latin glyph lookup. In particular, the old MarVoSym slot named
 `T` is insufficient evidence for either a letter or a telephone.
 
 - For bbding 001.000, require XUID `[1021 815 1457696305 14564588]`.
@@ -576,10 +580,12 @@ The [TeX Live 2020 prologue](https://ftp.math.utah.edu/pub/tex/historic/systems/
 `-1000 -1000 1000 1000` in `BuildGlyph`. The older `pst-dots97.pro`
 uses advance 1000 and bounds `-550 -550 550 550` for Bullet. Both
 define a filled dot and assign `/Bullet` explicitly. A matching stream
-must start with those integer metrics, a zero vertical advance and
+must start with those exact metrics, a zero vertical advance and
 `d1`, with more content after the operator. The reader decodes at most
 1,024 bytes under the shared font budget and never executes drawing
-instructions. Only direct matrix, width and CharProcs declarations
+instructions. Numerically equal integer and real tokens agree in the matrix,
+widths and glyph metrics (§7.3.3). FirstChar and LastChar require integers.
+Only direct matrix, width and CharProcs declarations
 are supported. Stream filters use strict separators.
 
 The original, redistributable `type3-pstricks-bullet` stream
