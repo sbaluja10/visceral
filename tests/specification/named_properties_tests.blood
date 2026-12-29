@@ -173,3 +173,11 @@ test "named BDC restores MacRoman after an inline mask and a covered show" {
     assert out.text.records[0].outcome == .Covered && out.text.records[1].outcome == .Mapped
     assert out.text.records[1].piece.source == .{ start: 74, end: 78 }
 }
+
+test "page resource regression treats indirect null lists as absent" {
+    for resources in ["<</Properties<</P 6 0 R>>>>", "<</Properties 6 0 R>>"] {
+        let result = property_page(resources, "null", "/Span /P BDC EMC")?
+        let error: Option<visceral.page_text.Error> = if result is .Err(e) { .Some(e) } else { .None }
+        std.test.assert_eq("null property target", error, .Some(.ActualText(6, .NamedProperties)))
+    }
+}
