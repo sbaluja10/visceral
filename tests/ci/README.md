@@ -69,7 +69,7 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   retains previous summaries. README numbers show the last verified run and can lag
   the tip. The workflow badge shows run status. The numeric badges first appear
   after the first successful run. The PDF and page badges count nonempty results
-  over all PDFs or pages. The agreement badge divides complete matches to both
+  over all PDFs or pages. The whole PDF badge divides complete matches to both
   references, ignoring only CR and LF, by the number of nonempty PDFs. With no
   nonempty results, that percentage is undefined and the badge shows `n/a`.
 - A read-only job fetches [11 pinned Ubuntu TeX Live packages](packages.json)
@@ -96,8 +96,22 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
 - A PDF counts as nonempty only if every page completes without a mapping miss and
   some text remains after whitespace removal. Each of 116,272 pages counts independently,
   including pages after a failure. Unopened files contribute no successful pages.
-  Document agreement keeps page boundaries. PDFium Unicode errors keep their page
-  in the denominator and cannot earn a match. The references can disagree.
+  Whole-document agreement keeps page boundaries. PDFium Unicode errors keep their page
+  in the exact-match denominator and cannot earn a match. The references can disagree.
+- **Character agreement** compares Visceral to PyMuPDF and PDFium separately. For
+  each completed page, [the scorer](full_characters.py) counts insertions, deletions
+  and substitutions of Unicode code points using Levenshtein distance. The character
+  error rate (CER) divides the sum of these edits by the sum of reference characters.
+  Agreement is 100% minus CER, floored at zero after summing. An empty denominator
+  gives `n/a`. For example, one substitution in 10,000 characters gives 99.99% agreement.
+  This measures consistency with each reader. Establishing accuracy requires verified text.
+- The report scores verbatim text, text without CR and LF, and text without any
+  whitespace (Python `str.split()`). The character badges use the last of these.
+  Completed pages include blanks and pages after an error. A blank page opposite
+  text still incurs edits. Extraction failures count against coverage and have no
+  character score. A PDFium Unicode error excludes that page only from the PDFium
+  character comparison. The report lists the number of pages compared per reader.
+  Each artifact row keeps the numeric totals for that PDF in `characters`.
 - **Why PDFs failed** gives each incomplete document one reason at its first
   failed page. Each failed page also counts under its own reason. Unopened PDFs
   contribute all their pages under the opening reason. An incomplete PDF can
@@ -115,6 +129,6 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
 
 Run offline tests with `python3 -m unittest tests.ci.test_preflight tests.ci.test_verify_merge tests.ci.test_coverage tests.text_corpus.test_runner`.
 To reproduce the full job on a Linux runner, install the pinned compiler, run
-`blood pkg fetch`, install [the reference engines](../../benchmarks/documents/requirements.txt)
-with hashes in Python 3.12 and run `python -m tests.ci.full_corpus`. Allow space for
+`blood pkg fetch`, then run `python -m pip install --require-hashes --only-binary=:all: -r tests/ci/full-requirements.txt`
+with Python 3.12 to install the readers and RapidFuzz. Run `python -m tests.ci.full_corpus`. Allow space for
 the public PDFs, one TeX package and a sparse DocLayNet ZIP.

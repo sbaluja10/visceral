@@ -57,7 +57,7 @@ jobs:
         with:
           python-version: '3.12'
       - uses: ./.github/actions/blood
-      - run: python -m pip install --require-hashes --only-binary=":all:" -r benchmarks/documents/requirements.txt
+      - run: python -m pip install --require-hashes --only-binary=":all:" -r tests/ci/full-requirements.txt
       - name: Measure 11,597 PDFs and 116,272 pages
         run: python -m tests.ci.full_corpus
       - id: summary

@@ -5,6 +5,7 @@ import subprocess
 INPUTS = {
     "package.blood", "package.lock", "benchmarks/documents/requirements.txt",
     "tests/ci/__init__.py", "tests/ci/full_corpus.py", "tests/ci/full_inputs.py",
+    "tests/ci/full-requirements.txt", "tests/ci/full_characters.py",
     "tests/ci/packages.json", "tests/ci/publish.py", "tests/ci/coverage_scope.py",
     "tests/corpus/generate.py", "tests/corpus/runner.py", ".github/workflows/full-corpus.yml",
 }

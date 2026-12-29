@@ -8,12 +8,33 @@
 [![Full PDF coverage](https://github.com/sbaluja10/visceral/actions/workflows/full-corpus.yml/badge.svg?branch=main)](https://github.com/sbaluja10/visceral/actions/workflows/full-corpus.yml)
 [![PDFs with text](https://raw.githubusercontent.com/sbaluja10/visceral/pdf-coverage/documents.svg)](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
 [![Pages with text](https://raw.githubusercontent.com/sbaluja10/visceral/pdf-coverage/pages.svg)](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
-[![PDF text agreement](https://raw.githubusercontent.com/sbaluja10/visceral/pdf-coverage/agreement.svg)](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
 
-The last successful [coverage run](https://github.com/sbaluja10/visceral/tree/pdf-coverage) shows how many of 11,597 public PDFs and 116,272 pages yielded text.
-Agreement is the share of PDFs with text that match both PyMuPDF and PDFium after removing only line breaks.
-See [why PDFs failed](https://github.com/sbaluja10/visceral/tree/pdf-coverage#why-pdfs-failed),
-[what counts](tests/ci/README.md#follow-coverage-after-each-merge) and the [history](https://github.com/sbaluja10/visceral/commits/pdf-coverage).
+[![Whole PDF match and character agreement without whitespace](https://raw.githubusercontent.com/sbaluja10/visceral/pdf-coverage/agreement.svg)](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
+
+The [coverage run](https://github.com/sbaluja10/visceral/tree/pdf-coverage) tests 11,597 public PDFs and 116,272 pages.
+
+- **Whole PDF match** is the share of PDFs with text that match both readers on every page after removing line breaks. A single extra space makes the whole PDF a mismatch.
+- **Character agreement** compares completed pages with each reader separately. Each missing, extra or substituted character counts as one edit. The character badges ignore whitespace.
+
+<details>
+<summary>How much difference does whitespace make?</summary>
+
+With [parser revision b339b30](https://github.com/sbaluja10/visceral/commit/b339b30d02b819e0968e46dea65afb7eb89172cc),
+324 of 7,906 PDFs with text matched both readers (4.10%). The same run measured character agreement three ways.
+
+| Reference | Pages compared | Verbatim | Without line breaks | Without whitespace |
+|---|---:|---:|---:|---:|
+| PyMuPDF | 96,208 | 85.00% | 88.17% | 99.80% |
+| PDFium | 96,202 | 82.37% | 86.37% | 99.10% |
+
+The comparison excludes 20,064 pages that Visceral could not extract. PDFium also returned six Unicode errors.
+The scores measure agreement with other readers. Measuring accuracy would require verified transcripts.
+
+</details>
+
+See [scores with spacing preserved](https://github.com/sbaluja10/visceral/tree/pdf-coverage#character-agreement),
+[why PDFs failed](https://github.com/sbaluja10/visceral/tree/pdf-coverage#why-pdfs-failed),
+[how we score](tests/ci/README.md#follow-coverage-after-each-merge) and the [history](https://github.com/sbaluja10/visceral/commits/pdf-coverage).
 
 · [Compare your PDF](https://visceral-playground.vercel.app/#compare) · [Playground guide](playground/README.md)
 

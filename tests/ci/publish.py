@@ -5,6 +5,7 @@ import re
 import subprocess
 
 from tests.text_corpus import diagnostics
+from . import full_characters
 from .full_corpus import DOCUMENTS, INVOICES, PAGES, VERSIONS
 from .full_inputs import MEMBERSHIP
 
@@ -39,6 +40,8 @@ def validate(report, *, historical=False):
         if not (0 <= counts.get("both_raw", 0) <= counts.get("both_lines", 0)
                 <= counts.get("both_compact", 0) <= counts["nonempty"]):
             raise ValueError("Inconsistent agreement totals")
+    if not historical or "characters" in report or "rapidfuzz" in report:
+        full_characters.validate(report)
     if historical and "failures" not in report:
         return
     details = report.get("failures", {})
@@ -72,6 +75,35 @@ def percent(numerator, denominator):
     return f"{numerator / denominator:.2%}" if denominator else "n/a"
 
 
+def agreement(counts, mode):
+    length = counts[mode + "_reference"]
+    return percent(max(0, length - counts[mode + "_edits"]), length)
+
+
+def character_table(report):
+    lines = ["### Character agreement", "",
+             "Each insertion, deletion or substitution costs one edit. We sum Levenshtein distances "
+             "page by page and divide by the total reference characters to get the character error rate (CER). "
+             "Agreement is 100% minus CER, with a minimum of 0%. The readers can disagree with each other.", "",
+             "| Reference | Text compared | Edits | Reference characters | CER | Agreement |",
+             "|---|---|---:|---:|---:|---:|"]
+    for name, label in full_characters.READERS.items():
+        counts = report["characters"][name]
+        for mode, description in (("raw", "Verbatim"), ("lines", "Without CR/LF"), ("compact", "Without whitespace")):
+            edits, length = counts[mode + "_edits"], counts[mode + "_reference"]
+            lines.append(f"| {label} | {description} | {edits:,} | {length:,} | {percent(edits, length)} "
+                         f"| {agreement(counts, mode)} |")
+    pages = report["pages"]
+    lines += ["", f"Visceral completed {pages['nonempty'] + pages['blank']:,} pages, including "
+              f"{pages['blank']:,} blank pages. We exclude {pages['failed']:,} failed pages. "
+              "If Visceral returns a blank page, each reference character on that page counts as a deletion.", ""]
+    for name, label in full_characters.READERS.items():
+        counts = report["characters"][name]
+        lines.append(f"- {label} compared on {counts['pages']:,} pages "
+                     f"({counts['unavailable']:,} excluded for Unicode errors).")
+    return lines
+
+
 def report_md(report, previous=None):
     validate(report)
     if previous:
@@ -86,7 +118,8 @@ def report_md(report, previous=None):
     lines += [f"**{matched:,} of {extracted:,} PDFs with text ({percent(matched, extracted)})** matched "
               f"both reference readers after removing only line breaks. This is "
               f"{percent(matched, docs['total'])} of all {docs['total']:,} PDFs. "
-              "These rates measure whole-document agreement. Character accuracy is unknown.", ""]
+              "A single extra space counts as a mismatch for the entire PDF. "
+              "See [character agreement](#character-agreement) for the size of the differences.", ""]
     if previous:
         base = previous["revision"]
         lines += [f"Changes since [`{base[:12]}`]({url}/compare/{base}...{sha}).", ""]
@@ -105,22 +138,26 @@ def report_md(report, previous=None):
         profile += ". The reader profile changed since the previous run"
     lines += ["", profile + ". A complete PDF needs every page "
               "to succeed with no missing character mappings. Pages count independently after errors. "
-              "The percentages exclude blank output from the numerator. Agreement with PyMuPDF and PDFium "
-              "measures text consistency. A single character can change the result for a whole PDF.",
+              "Only PDFs and pages with text can earn a whole-document or whole-page match.",
+              "", *character_table(report),
               "", *diagnostics.table(report["failures"], previous.get("failures") if previous else None),
               "", "1,000 generated invoice controls passed separately. No PDF files or text are published.", ""]
     return "\n".join(lines)
 
 
-def badge(label, numerator, denominator, revision):
-    value = percent(numerator, denominator)
-    title = f"{label} {value} at {revision[:7]}"
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="182" height="20" role="img" aria-label="{title}">
-<title>{title}</title>
+def badge(revision, *values):
+    title = ", ".join(f"{label} {value}" for label, value in values) + f" at {revision[:7]}"
+    width = 186 * len(values) - 4
+    groups = []
+    for index, (label, value) in enumerate(values):
+        groups.append(f"""<g transform="translate({186 * index} 0)">
 <rect width="182" height="20" rx="3" fill="#535960"/>
 <path fill="#086b73" d="M121 0h58q3 0 3 3v14q0 3-3 3h-58z"/>
 <g fill="white" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle">
-<text x="60" y="14">{label}</text><text x="151" y="14">{value}</text></g></svg>
+<text x="60" y="14">{label}</text><text x="151" y="14">{value}</text></g></g>""")
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="20" viewBox="0 0 {width} 20" role="img" aria-label="{title}">
+<title>{title}</title>
+{''.join(groups)}</svg>
 """
 
 
@@ -154,9 +191,11 @@ def publish(report):
     docs, pages = report["documents"], report["pages"]
     files = {"README.md": report_md(report, previous),
              "summary.json": json.dumps(report, indent=2) + "\n",
-             "documents.svg": badge("PDFs with text", docs["nonempty"], docs["total"], sha),
-             "pages.svg": badge("Pages with text", pages["nonempty"], pages["total"], sha),
-             "agreement.svg": badge("PDF text agreement", docs.get("both_lines", 0), docs["nonempty"], sha)}
+             "documents.svg": badge(sha, ("PDFs with text", percent(docs["nonempty"], docs["total"]))),
+             "pages.svg": badge(sha, ("Pages with text", percent(pages["nonempty"], pages["total"]))),
+             "agreement.svg": badge(sha, ("Whole PDF match", percent(docs.get("both_lines", 0), docs["nonempty"])),
+                                    ("PyMuPDF chars", agreement(report["characters"]["mupdf"], "compact")),
+                                    ("PDFium chars", agreement(report["characters"]["pdfium"], "compact")))}
     entries = []
     for name, content in files.items():
         blob = git("hash-object", "-w", "--stdin", data=content)

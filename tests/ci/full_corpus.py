@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from tests.text_corpus import diagnostics, runner
 from tests.text_corpus.controls import controls
-from . import full_inputs
+from . import full_characters, full_inputs
 
 DOCUMENTS, PAGES = 11597, 116272
 VERSIONS = {"PyMuPDF": "1.26.7", "pypdfium2": "5.16.1"}
@@ -26,13 +26,18 @@ def limits():
 
 
 def measure(task):
+    from rapidfuzz.distance import Levenshtein
+
     directory, key, group = task
     data = (directory / key).read_bytes()
     if sha256(data).hexdigest() != key:
         raise ValueError(f"Changed PDF {key}")
-    refs = runner.references(data, record_unicode_errors=True)
-    result = runner.worker(directory / "worker", data, timeout=120, limits=limits)
-    return dict(sha256=key, corpus=group, head=result, **refs)
+    pages = []
+    result = runner.worker(directory / "worker", data, timeout=120, limits=limits, page_text=pages)
+    texts = runner.reference_pages(data, record_unicode_errors=True)
+    refs = {name: runner.describe(text) for name, text in texts.items()}
+    characters = full_characters.count(pages, texts, Levenshtein.distance) if pages else full_characters.empty()
+    return dict(sha256=key, corpus=group, head=result, characters=characters, **refs)
 
 
 def score(row, failures=None):
@@ -77,12 +82,13 @@ def verify_invoices(worker):
 
 def main():
     versions = {p: version(p) for p in VERSIONS}
-    if versions != VERSIONS:
-        raise ValueError("Unexpected reference versions")
+    if versions != VERSIONS or version("RapidFuzz") != full_characters.VERSION:
+        raise ValueError("Unexpected reference or edit distance versions")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     REPORT.mkdir(parents=True, exist_ok=True)
     docs, pages, stops = Counter(), Counter(), Counter()
     failures = diagnostics.empty()
+    characters = full_characters.empty()
     with TemporaryDirectory() as temp:
         root = Path(temp)
         worker = runner.build(runner.ROOT, root, tagged=True, input_limit=full_inputs.MAX_PDF,
@@ -98,6 +104,8 @@ def main():
                 documents, physical = score(row, failures)
                 docs.update(documents)
                 pages.update(physical)
+                for name, counts in characters.items():
+                    counts.update(row["characters"][name])
                 if row["head"]["status"] not in runner.COMPLETE:
                     stops[row["head"]["status"]] += 1
                 print(json.dumps(row, separators=(",", ":")), file=output)
@@ -106,6 +114,7 @@ def main():
     if (docs["total"], pages["total"]) != (DOCUMENTS, PAGES):
         raise ValueError("Incomplete corpus")
     summary = dict(revision=revision, documents=docs, pages=pages, first_errors=stops, failures=failures,
+                   characters=characters, rapidfuzz=full_characters.VERSION,
                    membership=full_inputs.MEMBERSHIP, references=versions, invoice_controls=INVOICES)
     summary["wide_simple_codespace"] = runner.TAGGED_OPTIONS["wide"]
     summary["empty_cmap_blocks"] = runner.TAGGED_OPTIONS["empty_blocks"]
