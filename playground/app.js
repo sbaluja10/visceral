@@ -287,6 +287,7 @@ function handleMessage({ data }) {
       setupMatrices(data.matrices);
     } catch (err) { return engineError(err.message); }
     ready = true;
+    $("scanMode").disabled = $("textMode").disabled = false;
     for (const option of inspectionOptions) option.disabled = false;
     $("extractAll").disabled = $("extractRace").disabled = false;
     $("inspectPage").disabled = $("inspectRace").disabled = false;
@@ -396,7 +397,7 @@ function engineError(message) {
   $("pageChoice").disabled = $("inspectPage").disabled = $("inspectRace").disabled = true;
   pauseTour();
   stopRace();
-  for (const id of ["play", "nextStep", "previousStep", "start", "compare", "choose", "raceFile"]) $(id).disabled = true;
+  for (const id of ["play", "nextStep", "previousStep", "start", "compare", "choose", "raceFile", "textMode", "scanMode"]) $(id).disabled = true;
   failure = message || "Cannot start the worker. Enable JavaScript, WebAssembly and local workers.";
   invalidate();
   $("status").textContent = "Wasm unavailable";

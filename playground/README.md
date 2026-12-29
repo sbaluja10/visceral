@@ -1,6 +1,7 @@
 # Visceral playground
 
-Open the [live race](https://visceral-playground.vercel.app/#compare) and choose or drop a PDF to start a comparison.
+Choose or drop a PDF to [compare full-document text with PDF.js](https://visceral-playground.vercel.app/#text-race)
+or [race the two byte scanners](https://visceral-playground.vercel.app/#compare).
 Files stay in browser memory. There is no upload endpoint or analytics.
 
 ## Build offline HTML
@@ -13,8 +14,11 @@ The builder also checks for the linker bundled with Rust when `rustc` is availab
 The first build also uses curl to fetch [pdf-lib 1.17.1](https://www.npmjs.com/package/pdf-lib/v/1.17.1).
 The builder checks the npm archive against its pinned SHA-256, caches it under `build/` and embeds
 the library with its MIT license. The browser needs WebAssembly and Web Workers.
-The walkthrough and page inspector use Blood for Flate decoding. The race prepares local PDFs with
-pdf-lib and the browser’s DecompressionStream. No server is required.
+The builder also verifies the SHA-256 of [PDF.js 6.5.438](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438)
+and embeds its Apache 2.0 license. It scopes the two modules in one classic worker
+so the PDF.js local message port works from a file URL. No server is required.
+The walkthrough and page inspector use Blood for Flate decoding. Only the scan
+race prepares local PDFs with pdf-lib and the browser’s DecompressionStream.
 
 ## Walkthrough
 
@@ -46,7 +50,7 @@ Expand **Explore graphics state, matrices and colours** to select each instructi
 synthetic example. Follow `re W n` between the two matrices to see the rectangle, pending clip
 and end of the path. After `Q`, select the RGB fill (`rg`) and CMYK stroke (`K`). The interface
 highlights the emitted spans and supplies the explanations. The [restricted scanner](../docs/specification.md#plain-tokens)
-cannot supply signed or decimal operands, starred operators like `W*` and `T*`, quotes or arrays for `TJ`. The race still measures tokenization or classification alone.
+cannot supply signed or decimal operands, starred operators like `W*` and `T*`, quotes or arrays for `TJ`. The scan mode measures tokenization or classification alone.
 The [page inspector](#inspect-bytes) resolves supported simple fonts and shows extracted text. It does not render pages.
 
 To regenerate [the page preview](hello.png) from the original fixture, run from the repository root with pypdfium2 5.16.1 and Pillow installed.
@@ -138,7 +142,7 @@ The [Wasm bridge](bridge/page_tree.blood) parses the selected dictionary bytes a
 supplies the known fragment identities and two stream dictionaries. The example shows
 the ordered stream references without reading their payloads. The bridge encodes just
 three descriptors, small references, quarter turns from −1 to 1 and up to two streams per page.
-For local files, the [inspector](#inspect-bytes) uses the Blood file reader. The race uses pdf-lib.
+For local files, the [inspector](#inspect-bytes) uses the Blood file reader. The scan race uses pdf-lib.
 
 ## From instructions to characters
 
@@ -183,7 +187,35 @@ adjustment and highlighted bytes. Uploaded files do not use these demonstration 
 
 ## Live race
 
-Press **Start race** to run the sample, or **Choose PDF** to compare your own file (up to 8 MiB).
+Press **Start race** for the sample or **Choose PDF** for your own file (up to 8 MiB).
+Switching modes starts a fresh comparison. **Stop**, replacing the file, hiding
+the tab or changing views cancels both workers.
+
+### Full PDF text
+
+Open [Full PDF text](https://visceral-playground.vercel.app/#text-race) for one timed pass.
+Each [worker](text_worker.js) receives the original bytes before either timer
+starts. Both signal readiness before opening the PDF. Each measures its own
+elapsed time through the end of text extraction, including page progress
+messages and UTF-8 size checks. The final transfer, comparison and display
+are outside the timer. Visceral reopens the file per page with the strict
+[inspector](#inspect-bytes) settings. PDF.js keeps one open document and
+concatenates text items without inserting line breaks. It runs without
+external CMaps, system fonts or other fetched assets.
+
+The [comparison](text_race.js) checks strings exactly, including whitespace,
+and opens the first differing or incomplete page. **Compare page** shows both
+outputs side by side. The result names a faster reader only for nonempty text
+with equal page counts, no reported issues and identical text on every page.
+Agreement does not prove correctness. Timing reflects one run on this device.
+
+The race allows two minutes, 4,096 pages and 32 MiB of UTF-8 text per reader.
+The Blood inspector limits still apply. PDF.js allows up to 1,048,576 UTF-16
+code units per page. An unreadable page or unmapped code prevents a winner.
+**Extract entire PDF** starts a separate [Visceral download](#extract-an-entire-pdf).
+
+### Scan speed
+
 Visceral in Blood WebAssembly and an independent JavaScript reader run in separate [workers](engine.js).
 Each writes a mark for every input byte. The live score shows copies processed and the two output previews.
 
@@ -195,7 +227,7 @@ Each writes a mark for every input byte. The live score shows copies processed a
   Missing or inconsistent lengths and external file specifications (`/F`) trigger whole-file classification.
   The browser never loads external content.
   A separate worker has five seconds to prepare the page. The readers must agree on acceptance and every mark.
-- **Whole file** compares classification of the original bytes, including metadata and compressed data.
+- **Whole file bytes** compares classification of the original bytes, including metadata and compressed data.
   This runs automatically if the helper cannot extract the page, it has no tokens, or both tokenizers reject the syntax.
   You can also select it directly after a page race. A mismatch cancels the result in either mode.
   A PDF header is required for file races. A matching classification does not establish PDF validity.
@@ -499,7 +531,7 @@ cancels pending work. The [Wasm bridge](bridge/reader.blood) caps opening at 32 
 A selected page allows 64 streams, 8 MiB in aggregate encoded bytes, eight filters per
 stream, 1 MiB per intermediate stage and 1 MiB in total decoded bytes. Errors leave
 the original file open. If opening succeeded, other pages remain selectable.
-The inspector has no pdf-lib fallback. The [race](#live-race) still uses pdf-lib
+The inspector has no pdf-lib fallback. The [scan race](#scan-speed) still uses pdf-lib
 for its own preparation, so its page availability can differ.
 
 The [Blood content tokenizer](../src/content.blood) reads the decoded page with the
@@ -619,7 +651,7 @@ Other faults corrupt race results after warmup, including a byte beyond the visi
 
 The hosted version is a manual static deployment. After validation, deploy just the generated page
 from the repository root with `vercel deploy build/playground --project visceral-playground --prod`.
-Check that the public page matches the tested HTML. Use `/#compare` to open the race directly.
+Check that the public page matches the tested HTML. Use `/#text-race` for extraction or `/#compare` for scan speed.
 The default route starts the walkthrough.
 
 ## Extend it with the parser

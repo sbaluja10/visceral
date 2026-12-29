@@ -3191,6 +3191,73 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#inspectRace")).to_be_disabled()
         self.assertTrue(self.page.evaluate("pageJob === null && !showingPage()"))
 
+    def test_text_race_compares_all_pages_offline(self):
+        self.page.set_viewport_size({"width": 360, "height": 800})
+        self.page.goto(OUTPUT.as_uri() + "#text-race")
+        expect(self.get("#textMode")).to_have_attribute("aria-pressed", "true", timeout=1800)
+        expect(self.get("#race .intro")).to_contain_text("PDF.js")
+        raw = self.document_pdf(payload(b"BT /F 9 Tf (Page one) Tj ET"), payload(b""),
+                                payload(b"BT /F 9 Tf <4180> Tj ET"))
+        self.page.set_input_files("#raceUpload", {"name": "three.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(self.get("#matchStatus")).to_have_text("3 of 3 pages matched exactly")
+        expect(self.get("#verdict")).to_contain_text("Text matched")
+        expect(self.get(".laneName h2")).to_have_text(["Visceral", "PDF.js"])
+        expect(self.get(".raceText")).to_have_text(["Page one", "Page one"])
+        self.page.select_option("#resultPage", index=1)
+        expect(self.get(".raceText")).to_have_text(["No text", "No text"])
+        self.page.select_option("#resultPage", index=2)
+        expect(self.get(".raceText")).to_have_text(["A€", "A€"])
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.assertEqual(len(self.get(".elapsed").all_text_contents()), 2)
+        for elapsed in self.get(".elapsed").all_text_contents():
+            self.assertRegex(elapsed, r"^\d+\.\d ms$")
+        self.page.click("#scanMode")
+        expect(self.get("#scanPlot")).to_be_visible()
+        expect(self.get("#textResults")).to_be_hidden()
+        expect(self.get("#raceName")).to_have_text("three.pdf")
+        expect(self.get("#workload")).to_contain_text("Page 1")
+        self.page.click("#start")
+
+    def test_text_race_later_difference_and_incomplete_page(self):
+        self.page.click('[data-view="race"]')
+        self.get("#textMode").click(timeout=2000)
+        expect(self.get("#verdict")).to_contain_text("Text matched")
+        first = payload(b"BT /F 9 Tf (Same) Tj ET")
+        spaced = payload(b"BT /F 9 Tf (A) Tj 100 0 Td (B) Tj ET")
+        raw = self.document_pdf(first, spaced)
+        self.page.set_input_files("#raceUpload", {"name": "space.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(self.get("#verdict")).to_contain_text("No winner")
+        expect(self.get("#matchStatus")).to_have_text("1 of 2 pages matched exactly")
+        expect(self.get(".raceText")).to_have_text(["AB", "A B"])
+        raw = self.document_pdf(payload(b"", b"/F (external)"), first)
+        self.page.set_input_files("#raceUpload", {"name": "partial.pdf", "mimeType": "application/pdf", "buffer": raw})
+        expect(self.get(".blood .batch")).to_contain_text("External streams")
+        expect(self.get("#verdict")).to_contain_text("No winner")
+        expect(self.get("#resultPage option")).to_have_text(["1 · Incomplete", "2 · Match"])
+        self.page.select_option("#resultPage", index=1)
+        expect(self.get(".raceText")).to_have_text(["Same", "Same"])
+
+    def test_text_race_stop_switch_and_failed_open(self):
+        self.page.click('[data-view="race"]')
+        expect(self.get("#textMode")).to_be_enabled(timeout=2000)
+        self.page.evaluate("""() => {
+          $("textMode").click();
+          if (!raceRunning) throw Error('Expected text race');
+          $("start").click();
+        }""")
+        expect(self.get("#verdict")).to_contain_text("stopped")
+        self.assertTrue(self.page.evaluate("lanes.every(lane => !lane.worker && !lane.result)"))
+        self.page.set_input_files("#raceUpload", {"name": "bad.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-bad"})
+        expect(self.get("#verdict")).to_contain_text("Neither reader")
+        expect(self.get("#textResults")).to_be_hidden()
+        self.page.click("#useSample")
+        self.page.click("#start")
+        expect(self.get(".raceText")).to_have_text(["Hello, Blood!", "Hello, Blood!"])
+        self.page.click("#scanMode")
+        expect(self.get("#textResults")).to_be_hidden()
+        expect(self.get(".copies").first).not_to_have_text("0")
+        self.page.click("#start")
+
     def test_race_custom_page_and_whole_file(self):
         self.page.goto(OUTPUT.as_uri() + "#compare")
         expect(self.get("#race")).to_be_visible(timeout=1500)

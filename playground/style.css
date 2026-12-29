@@ -450,3 +450,12 @@ details p { margin: 6px 0 }
 #treeResults button { display: inline-block; color: var(--red); font: 600 14px var(--mono); border-radius: 5px; padding: 4px 6px; text-decoration: underline }
 #treeResults button[aria-pressed=true] { background: var(--red); color: white; text-decoration: none }
 #treeSource { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 var(--mono); margin-bottom: 4px }
+
+#raceMode { width: fit-content; max-width: 100%; margin: 0 0 14px }
+#raceMode button { height: 32px; font-size: 13px }
+#raceMode [aria-pressed=true] { color: var(--red) }
+.elapsed { display: block; margin-top: 7px; font-size: clamp(20px, 3.4vw, 38px); font-variant-numeric: tabular-nums; letter-spacing: -.04em }
+.raceText { font: 14px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18em; overflow: auto }
+#textResults { border-top: 1px solid var(--line); padding: 16px 24px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px }
+#resultPage { padding: 6px; margin-left: 4px; border: 1px solid var(--line); border-radius: 6px }
+#matchStatus { color: var(--muted) }
