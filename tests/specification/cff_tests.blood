@@ -433,8 +433,8 @@ test "Type1C subset BaseFontName checks names operators and explicit encoding" {
     let base = "ABCDEF+Sample"
     let source = b"BT /F 9 Tf (ABC) Tj ET"
     let data = visceral.cff_cases.subset()
-    // Different Name INDEX, missing or unrelated SID, BaseFontBlend,
-    // SyntheticBase, omitted encoding, wrong original name and empty range.
+    // Different Name INDEX, invalid SID, SyntheticBase, BaseFontBlend,
+    // predefined encoding, wrong original name and empty range.
     for i in [9u64, 28, 29, 30, 33, 53, 62] {
         let bad = data.clone()
         bad[i] = match i {
@@ -443,6 +443,10 @@ test "Type1C subset BaseFontName checks names operators and explicit encoding" {
         if i == 29 { bad[30] = 20 }
         assert extract(visceral.cff_cases.file(bad, "", source, base))?.fonts[0].mapping == .Missing
     }
+    let duplicate = data.clone()
+    // Replace the four-byte Private declaration by a second BaseFontName.
+    duplicate[37] = 248; duplicate[38] = 28; duplicate[39] = 12; duplicate[40] = 22
+    assert extract(visceral.cff_cases.file(duplicate, "", source, base))?.fonts[0].mapping == .Missing
     let bad = data.clone()
     bad[9] = 'a'
     assert extract(visceral.cff_cases.file(bad, "", source, "aBCDEF+Sample"))?.fonts[0].mapping == .Missing
