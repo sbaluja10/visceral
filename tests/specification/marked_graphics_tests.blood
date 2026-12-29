@@ -8,7 +8,7 @@ test "marked graphics reject boundaries, gs and device colours inside a path" {
     for path in ["0 0 m", "0 0 m W", "0 0 m W*"] {
         for (suffix, width) in [("/T BMC", 3u64), ("/T/N BDC", 3), ("/T<<>>BDC", 3), ("EMC", 3), ("/G gs", 2),
                                 ("0 g", 1), ("1 G", 1), ("0 0 0 rg", 2), ("1 0 0 RG", 2),
-                                ("0 1 1 0 k", 1), ("1 0 0 1 K", 1), ("[1] 0 d", 1), ("/X Do", 2),
+                                ("0 1 1 0 k", 1), ("1 0 0 1 K", 1), ("[1] 0 d", 1), ("/X Do", 2), ("/S sh", 2),
                                 ("/DeviceRGB cs", 2), ("/DeviceCMYK CS", 2), ("1 sc", 2), ("0 SC", 2),
                                 (".5 scn", 3), ("1 SCN", 3)] {
             let prefix = "/F 9 Tf q /P BMC $path"

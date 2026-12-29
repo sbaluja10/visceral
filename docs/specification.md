@@ -38,6 +38,7 @@
 | 7.8.3, 8.2, 8.8–10 [Execute Do](page-text.md#executing-do) | [Image, repeated forms, scopes, cycles and limits](../tests/specification/invocation_tests.blood) | [Seven targets, call budgets and marked forms](../tests/verification/invocation_model_tests.blood) | [74 full selections](../tests/verification/README.md#form-invocation-refinement) |
 | 7.8.2, 9.3–4 [Text instructions](#text-instructions) | [Greeting, mixed array, rejection and EOF](../tests/specification/instruction_tests.blood) | Six operator spellings, ordering, text scope | [Typed steps and EOF](../tests/verification/README.md#instruction-refinement) |
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
+| 8.2, 8.7.4.2, 14.6.3 [Shading paint](#shading-paint) | [Name and scope](../tests/specification/extended_pipeline_tests.blood), [Form calls](../tests/specification/invocation_tests.blood) and [clip membership](../tests/specification/marked_clip_tests.blood) | [Graphics state and pending operands](../tests/verification/graphics_model_tests.blood), [visibility in all eight text modes](../tests/verification/page_text_model_tests.blood) | [Typed transitions](../tests/verification/README.md#graphics-refinement) and [16 page reads](../tests/verification/README.md#page-text-refinement) |
 | 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
 | 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, redundant discards and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
@@ -206,10 +207,10 @@ returns the next word candidate and its typed operands before operator validatio
   always reports an unsupported operand.
 - `decoded` and `read_stream` use `TextOnly` with two operand slots and six words (`BT ET Tf Td Tj TJ`).
   For decoded bytes, call `visceral.pipeline.decoded_with_profile(input, .Extended, mut scratch)`
-  to enable the [60 supported operators](#content-pipeline-contract) and six slots. Choose once per
+  to enable the [61 supported operators](#content-pipeline-contract) and six slots. Choose once per
   complete source. Both profiles use the same tokenizer, grouping, `instructions.step` and `complete`.
   A seventh number fails at its own offset. A six-number group of the wrong signature fails at the word.
-  Unsupported words such as `sh` and `BI` fail explicitly. There is no compatibility handling, text
+  Unsupported words such as `BX` and `BI` fail explicitly. There is no compatibility handling, text
   layout, character mapping, resource lookup, stream concatenation, object or page resolution here.
 
 In the original, redistributable [`pipeline-extended` example](../tests/specification/content.json),
@@ -426,6 +427,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `q` / `Q` | None | Outside text, save / restore |
 | `cm` | Six numbers | Outside text |
 | `Do` | Name | Outside text, Extended only |
+| [`sh`](#shading-paint) | Name | Outside text and paths, Extended only |
 | `w`, `J`, `j`, `M`, `i` | One number, restricted below | Either |
 | `d` | [Dash array, numeric phase](#line-dash-patterns) | Either |
 | `ri` | Name | Either |
@@ -445,7 +447,7 @@ Retain these exact slices for numeric interpretation. Each quote also emits a si
 | `"` | Number, Number, Bytes | Inside text with a selected font |
 | `TJ` | TextArray | Inside text with a selected font |
 
-ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 74, 87, 105–109 govern these signatures. The assembler rereads
+ISO 32000-1 §8.2 Figure 9 and Tables 51, 57, 74, 77, 87, 105–109 govern these signatures. The assembler rereads
 only constrained numeric parameters with the [exact number reader](#numeric-objects). It requires
 integer `J` and `j` in 0–2, integer `Tr` in 0–7, nonnegative `w` and `i` in 0–100 inclusive. This
 strict input policy rejects out-of-range values before rendering and sets a local minimum of 1 for
@@ -518,6 +520,21 @@ In the original, redistributable [example](../tests/specification/content.json)
 The word spans [16,18). Resume at 18. The restore at [19,20) makes the earlier font
 available for byte `78` and the stream ends at 31. In `/A 9 Tf BT /a0 gs (x)Tj ET`
 the show fails at [21,23) and the pipeline returns no instructions.
+
+### Shading paint
+
+ISO 32000-1 §8.7.4.2 Table 77 and §8.2 Figure 9 allow `sh` at page level.
+Extended emits `Shading` with one name. It consumes the operand and preserves
+the font, colours, clipping and saved frames. A wrong signature fails with
+`Operands` before scope checks. An open text object gives `TextScope` and
+an unfinished path gives `PathScope`. TextOnly reports `Unsupported`.
+
+In the original, redistributable [example](../tests/specification/content.json)
+`/F 9 Tf /S#31 sh BT(A)Tj ET`, [8,13) decodes to name bytes `53 31`.
+The word spans [14,16). Resume at 16. The string at [19,22) yields byte
+`41` and the final cursor is 27. A renderer would look up S1 in the current
+`/Shading` resources. [Page and Form text extraction](page-text.md#tagged-page-text)
+leaves the resource unresolved and counts the paint for marked membership.
 
 ### Path instructions
 
@@ -1033,7 +1050,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 76 streams, including six decoded ToUnicode CMaps. Seventy-three agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 77 streams, including six decoded ToUnicode CMaps. Seventy-four agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

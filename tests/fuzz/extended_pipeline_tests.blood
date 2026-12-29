@@ -60,3 +60,25 @@ test "pipeline generated named graphics state and font recovery" (seed: u64, mut
     let index = depth + (if inside { 2u64 } else { 1u64 })
     assert ops[index] == op(.ExtGState, word, word + 2, [arg(start, end, .Name([97, 48]))])
 }
+
+test "generated shading paint checks scope and preserves escaped names" (seed: u64, mut t: std.Tape) {
+    let context = t.pick(6)
+    let prefix = ["", "q ", "BT ", "0 0 m ", "0 0 m W ", "0 0 m W* "][context]
+    let input = prefix.clone()
+    let start = input.len()
+    input.push(["/S1", "/S#31", "/#531", "/#53#31"][t.pick(4)])
+    let end = input.len()
+    input.push([" ", "% sh\r", "\n", "\x00", "\x0c", "\t"][t.pick(6)])
+    let word = input.len()
+    input.push("sh")
+    if context == 1 { input.push(" Q") }
+    let scratch = [0u8, 0u8]
+    let result = decoded_with_profile(input, .Extended, mut scratch)
+    if context >= 2 {
+        let error: visceral.instructions.Error = if context == 2 { .TextScope } else { .PathScope }
+        assert result == .Err(.Operator(.{ start: word, end: word + 2 }, error))
+        return
+    }
+    let .Ok(ops) = result else { assert false; return }
+    assert ops[context] == op(.Shading, word, word + 2, [arg(start, end, .Name([83, 49]))])
+}

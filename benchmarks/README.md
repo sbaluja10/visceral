@@ -89,6 +89,12 @@ one named override, one numeric name and one missing slot. Throughput
 counts the 22 decoded content bytes. The document harness has no page
 text stage.
 
+[`bench_pipeline_shading`](features/shading.blood) counts all 27 decoded bytes
+of the escaped shading name and surrounding font selection and text.
+[`bench_page_shading`](features/shading.blood) copies and opens a synthetic PDF,
+then extracts tagged text from a page and a Form that each paint a shading.
+It counts the full file once and checks the inherited font and both scalars.
+
 [`bench_inline_mask`](features/inline_image.blood) extracts tagged page text
 from an open reader. It checks both shows and the source range after two
 padded mask rows containing a false `EI`. Throughput counts the full decoded

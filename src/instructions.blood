@@ -45,7 +45,7 @@ pub struct State {
 @derive(Copy, Eq, Show)
 pub enum Operator {
     BT, ET, Tf, Td, Tj, TJ,
-    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, ExtGState, Do, Dash,
+    Save, Restore, Concat, Width, Cap, Join, Miter, Flatness, Intent, ExtGState, Shading, Do, Dash,
     Tc, Tw, Tz, TL, Tr, Ts, TD, Tm, NextLine, Quote, DoubleQuote,
     MoveTo, LineTo, CurveTo, CurveV, CurveY, ClosePath, Rectangle, Clip, ClipEvenOdd,
     Stroke, CloseStroke, Fill, FillCompat, FillEvenOdd, FillStroke, FillStrokeEvenOdd,
@@ -91,7 +91,7 @@ pub fn identify(word: [u8]) -> Operator fails { Error } {
         ('c', 'm') => .Concat, ('r', 'i') => .Intent,
         ('r', 'g') => .FillRGB, ('R', 'G') => .StrokeRGB,
         ('g', 's') => .ExtGState,
-        ('D', 'o') => .Do,
+        ('D', 'o') => .Do, ('s', 'h') => .Shading,
         ('c', 's') => .FillSpace, ('C', 'S') => .StrokeSpace,
         ('s', 'c') => .FillColour, ('S', 'C') => .StrokeColour,
         ('T', 'f') => .Tf, ('T', 'd') => .Td,
@@ -111,7 +111,7 @@ priv fn accepts(op: Operator, args: Operands) -> bool {
         .One(a) => match op {
             .Tj | .Quote => a.kind == .Bytes,
             .TJ => a.kind == .TextArray,
-            .Intent | .ExtGState | .Do | .FillSpace | .StrokeSpace => a.kind == .Name,
+            .Intent | .ExtGState | .Do | .Shading | .FillSpace | .StrokeSpace => a.kind == .Name,
             .FillGray | .StrokeGray => a.kind == .Number,
             .Tc | .Tw | .Tz | .TL | .Tr | .Ts | .Width | .Cap | .Join | .Miter | .Flatness =>
                 a.kind == .Number,
@@ -193,7 +193,7 @@ priv fn check_parameter(op: Operator, source: [u8], args: Operands, state: State
     mode >= 4
 }
 
-/// ISO 32000-1 §§7.8.2, 8.2–5, 8.6.8, 9.3–4. Supply validated tokens in source
+/// ISO 32000-1 §§7.8.2, 8.2–5, 8.6.8, 8.7.4.2, 9.3–4. Supply validated tokens in source
 /// order against one stable buffer. Stop on error. Errors leave state intact.
 @inline(always)
 pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction> fails { Error } {
@@ -293,7 +293,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
             state.in_text = true
         },
         // Table 60: n paints nothing. Tolerate a redundant discard at page level.
-        .Concat | .Do | .EndPath => if state.in_text { fail .TextScope },
+        .Concat | .Do | .Shading | .EndPath => if state.in_text { fail .TextScope },
         .ET | .Td | .TD | .Tm | .NextLine => {
             if !state.in_text { fail .TextScope }
             if op == .ET { state.in_text = false }

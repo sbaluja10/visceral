@@ -587,6 +587,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("unsupported extended instructions")
         expect(self.get("#contentLesson")).to_be_hidden()
 
+    def test_shading_paint_keeps_the_following_text_group(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "shading")
+        groups = self.get("#contentTokens button")
+        expect(groups).to_have_count(5)
+        shade = groups.nth(1)
+        expect(shade).to_contain_text("/S#31 sh")
+        expect(shade.locator("small")).to_have_text("1 operand [8, 16)")
+        shade.click()
+        expect(self.get("#position")).to_have_text("Byte 8")
+        self.page.click('[data-index="15"]')
+        expect(shade).to_have_attribute("aria-pressed", "true")
+        expect(groups.nth(3)).to_contain_text("(A)Tj")
+        expect(groups.nth(3).locator("small")).to_have_text("1 operand [19, 24)")
+
     def test_named_graphics_state_requires_a_known_font(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "extgstate")

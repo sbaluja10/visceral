@@ -485,6 +485,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["gs", ["/a0"]], ["Tj", [{"bytes": "41"}]], ["ET", []]]
   },
   {
+    "id": "shading-paint",
+    "clause": "8.7.4.2",
+    "stream": "/F 9 Tf /S#31 sh BT(A)Tj ET",
+    "expect": [["Tf", ["/F", 9]], ["sh", ["/S1"]], ["BT", []], ["Tj", [{"bytes": "41"}]], ["ET", []]]
+  },
+  {
     "id": "named-graphics-state",
     "clause": "8.4.5",
     "stream": "/A 9 Tf q /a#30 gs Q BT(x)Tj ET",

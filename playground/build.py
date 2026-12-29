@@ -87,6 +87,7 @@ def samples():
         "shows": encode(inputs["pipeline-shows"]),
         "moves": encode(inputs["pipeline-moves"]),
         "extended": encode(inputs["pipeline-extended"]),
+        "shading": encode(inputs["shading-paint"]),
         "extgstate": encode(inputs["named-graphics-state"]),
         "dashes": encode(inputs["line-dashes"]),
         "colourSpaces": encode(inputs["colour-spaces"]),

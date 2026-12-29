@@ -55,7 +55,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
-| [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 8.6.8, 9.3–4 | 1,290 | 13,242 | [Graphics refinement](#graphics-refinement) |
+| [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 8.6.8, 8.7.4.2, 9.3–4 | 1,290 | 13,886 | [Graphics refinement](#graphics-refinement) |
 | [Paths](path_model_tests.blood) | 8.2, 8.5 | 71 | 876 | [Path refinement](#path-refinement) |
 | [Colour spaces](colour_space_model_tests.blood) | 8.4.2, 8.6.8 | 2,625 | 40,375 | [Typed selections and colour settings](#colour-space-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
@@ -68,7 +68,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,004 | 2,006 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 1,020 | 2,038 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 353 | 704 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **68,255** | **180,136** | |
+| **Model totals** | | **68,271** | **180,812** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -320,20 +320,20 @@ zero stutter across **19 states and 91 transitions**. Dropping the first inline 
 `ConformOutput` after `Inline`. Calls are assumed to return. The proof excludes arbitrary spellings,
 cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
 
-The [combined tests](../specification/marked_graphics_tests.blood) separately check all 57 pairs
-of three unfinished path states and 19 interruptions (four boundary forms, `gs`, `d`, `Do`, six device
+The [combined tests](../specification/marked_graphics_tests.blood) separately check all 60 pairs
+of three unfinished path states and 20 interruptions (four boundary forms, `gs`, `d`, `Do`, `sh`, six device
 words and six colour space words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
 paths and graphics remain separate. Their totals do not include this cross-check.
 
 ## Graphics refinement
 
 The [additional model](graphics_model_tests.blood) and [adapter](graphics_refinement_tests.blood)
-share an exact graph of **1,290 states and 13,242 transitions**. The 644 active states combine two
+share an exact graph of **1,290 states and 13,886 transitions**. The 644 active states combine two
 text scopes, 14 reachable saved/current font configurations and 23 pending shapes. These are
 zero through six numbers, a name or string followed by zero through five numbers, or two numbers
 and a string followed by zero through three numbers. Even a prefix with no matching operator
 can buffer a number until the sixth slot is full.
-Every active state offers a number (including overflow), `Q BT ET Tf gs cm Tm TD T* ' " g G rg RG k K` and EOF.
+Every active state offers a number (including overflow), `Q BT ET Tf gs sh cm Tm TD T* ' " g G rg RG k K` and EOF.
 Offer `q` below depth two, a name on empty, and a string on empty or two numbers. All 644 failures
 and both clean completions idle forever. Strong EOF fairness expresses finite input. No Release
 or stuttering is needed. Invariants check matrix shape and scope, font restoration, clean EOF,
@@ -342,6 +342,10 @@ one name in either scope and clears the current known-font flag. Together with `
 allows every combination of saved and current flags through two saves. The model fault that
 keeps the font violates `external-font` after Name, Number, Font, Name when checking the next
 `gs` transition. The adapter that drops its output fails on Name, External.
+At each of the 644 active states the model also offers `sh`. One name outside
+text consumes the prefix and preserves the current and saved font flags.
+The adapter checks the emitted name and word spans or the precise `Operands`
+or `TextScope` error. Unfinished paths have separate concrete checks.
 Device colours require one, three or four numbers in either scope. Success clears the pending
 operands and selects the indicated fill or stroke space.
 
@@ -365,7 +369,7 @@ slots contain `1 0 1 0`. A model fault accepts `k` after three numbers. An adapt
 exchanges the yellow and black spans. A further fault reports an RGB stroke for an RGB fill.
 
 The proof assumes returning calls. It excludes a third save, numeric value restrictions, clipping,
-other pending shapes, other words, error distinctions beyond `InvalidSpan`, resource resolution
+other pending shapes, other words, error distinctions beyond `InvalidSpan` for words other than `sh`, resource resolution
 and rendering. The [concrete tests](../specification/extended_instruction_tests.blood)
 and [generated cases](../fuzz/graphics_tests.blood) cover those input boundaries and the 32-frame limit.
 [Colour tests](../specification/device_colour_tests.blood) check exact decimal endpoints and rejection
@@ -515,6 +519,12 @@ array is the positive control. After a mode 7 pair, only a painted code
 prevents reversal of the pair. Between two visible strings, only a mode 7
 code splits the replacement. The model uses the same terminal policy.
 
+Sixteen more probes use `sh` at page level in each rendering mode under
+both marks. Shading is always visible. It excludes the preceding clip from
+reversal and leaves a replacement spanning the surrounding shows intact.
+The adapter checks record counts and run IDs to detect a spurious text run.
+These are one-step calls with the same terminal policy.
+
 For Type 1 Differences, 96 further one-step reads cross both page entry
 points, capacities 0 and 1, and four codes (decimal 65, 66, 2 and 39)
 with six environments. The relation assigns afii10017.alt (U+0410), an unknown
@@ -574,7 +584,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 1,003 edges and zero stutter.
+The snapshot and projection are Ready, with 1,019 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -1246,6 +1256,10 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Saved font leaks on restore | `q`, name, number, `Tf` (invariant probes `Q`) | `restore-font` |
 | Model retains the font across `gs` | name, number, `Tf`, name (invariant probes `gs`) | `external-font` |
 | Adapter drops the named graphics state | name, `gs` | `graphics-step` / `conform.output` |
+| Allow shading inside text | `BT`, name (invariant probes `sh`) | `shading-scope` |
+| Drop shading output | name, `sh` | `graphics-step` / `conform.output` |
+| Ignore shading visibility | clip, mode 0, `sh` under ReversedChars | `glyph-presence` |
+| Reverse a clip alongside shading | clip, mode 0, `sh` under ReversedChars | `read-text` / `conform.output` |
 | Accept EOF with an open mark | `BMC` | `marked-eof` |
 | Drop an inline begin event | inline `BDC` | `marked-step` / `conform.output` |
 | Accept EOF with a pending even-odd clip | two numbers, `m W*` | `path-eof` |

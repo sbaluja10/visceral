@@ -198,13 +198,13 @@ test "instruction recognition has no extra one or two byte aliases" {
     let words = ["m", "l", "c", "v", "y", "h", "re", "W", "W*", "n",
                  "S", "s", "f", "F", "f*", "B", "B*", "b", "b*",
                  "BT", "ET", "Tf", "Td", "Tj", "TJ", "q", "Q", "cm", "w", "J", "j", "M",
-                 "i", "ri", "gs", "Do", "Tc", "Tw", "Tz", "TL", "Tr", "Ts", "TD", "Tm", "T*", "'", "\"",
+                 "i", "ri", "gs", "Do", "sh", "Tc", "Tw", "Tz", "TL", "Tr", "Ts", "TD", "Tm", "T*", "'", "\"",
                  "g", "G", "rg", "RG", "k", "K", "d", "cs", "CS", "sc", "SC"]
     let ops = [Operator.MoveTo, .LineTo, .CurveTo, .CurveV, .CurveY, .ClosePath, .Rectangle,
                .Clip, .ClipEvenOdd, .EndPath, .Stroke, .CloseStroke, .Fill, .FillCompat, .FillEvenOdd,
                .FillStroke, .FillStrokeEvenOdd, .CloseFillStroke, .CloseFillStrokeEvenOdd,
                .BT, .ET, .Tf, .Td, .Tj, .TJ, .Save, .Restore, .Concat, .Width, .Cap,
-               .Join, .Miter, .Flatness, .Intent, .ExtGState, .Do, .Tc, .Tw, .Tz, .TL, .Tr, .Ts, .TD, .Tm,
+               .Join, .Miter, .Flatness, .Intent, .ExtGState, .Do, .Shading, .Tc, .Tw, .Tz, .TL, .Tr, .Ts, .TD, .Tm,
                .NextLine, .Quote, .DoubleQuote, .FillGray, .StrokeGray, .FillRGB, .StrokeRGB,
                .FillCMYK, .StrokeCMYK, .Dash, .FillSpace, .StrokeSpace, .FillColour, .StrokeColour]
     for i in 0u64..words.len() { assert identify(words[i])? == ops[i] }

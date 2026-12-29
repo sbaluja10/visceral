@@ -398,6 +398,9 @@ Choose **Text moves · operand groups** or **Text shows · operand groups** for 
 that ends a comment. The second example includes adjacent literal and hexadecimal strings and a
 mixed array. Both use the two-slot text profile. Choose **Extended graphics and text · operand groups**
 to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array between `q` and `Q`.
+Choose **Shading paint · operand groups** to locate `/S#31 sh` at [8,16).
+The name decodes to S1. The inspector leaves the shading unresolved and shows the
+following text group with its original source range.
 Choose **Named graphics state · operand groups** to locate `/a#30 gs` at [10,18).
 The Extended profile leaves the resource unresolved. The following `Q` restores the saved
 font selection before `Tj`. The browser shows the original spelling of the name.

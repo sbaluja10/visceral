@@ -1,0 +1,32 @@
+namespace visceral.benchmarks
+
+pub fn bench_pipeline_shading(mut b: std.perf.Bencher) -> u64 {
+    let input = b"/F 9 Tf /S#31 sh BT(A)Tj ET"
+    let scratch = [0u8, 0u8]
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let result = visceral.pipeline.decoded_with_profile(input[0u64.black_box()..], .Extended, mut scratch)
+        let .Ok(ops) = result else { assert false; break }
+        assert ops.len() == 5 && ops[1].operator == .Shading && ops[3].operator == .Tj
+        let group = ops[1].group
+        let .Name(name) = group.operands[0].value else { assert false; break }
+        assert std.bytes.eq(name, "S1") && group.word == .{ start: 14, end: 16 }
+        total = total.wrapping_add(group.word.end + ops[4].group.word.end)
+    }
+    total
+}
+
+pub fn bench_page_shading(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.invocations.build("/F 9 Tf /S sh /X Do BT(B)Tj ET", "/S#31 sh BT(A)Tj ET", "")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; break }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; break }
+        let .Ok(out) = page.extraction else { assert false; break }
+        assert out.text.scalars == [65u32, 66] && out.fonts.len() == 1 && out.text.records.len() == 2
+        total = total.wrapping_add(out.text.records[1].piece.source.end + out.text.scalars[0].to_u64())
+    }
+    total
+}

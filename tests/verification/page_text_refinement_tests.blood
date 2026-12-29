@@ -423,6 +423,7 @@ priv fn read_membership(left: u8, right: u8, replace: bool, type3: bool = false)
 priv fn read_probe(form: ProbeShow, mode: u8, replace: bool) -> Option<PageAnswer> {
     let show = match form {
         .Literal => "() Tj", .Array => "[] TJ", .Adjustment => "[-3] TJ",
+        .Shading => "ET /S sh BT",
         .Blanks => "[() -3 <>] TJ", .LastCode => "[() -3 (E)] TJ",
     }
     let source = if replace {
@@ -436,11 +437,11 @@ priv fn read_probe(form: ProbeShow, mode: u8, replace: bool) -> Option<PageAnswe
     if !std.bytes.eq(page.decoded.bytes, source) { return .None }
     if page.extraction is .Err(.ActualText(19, .Disjoint)) { return .Some(.Rejected) }
     let .Ok(out) = page.extraction else { return .None }
-    let size = match form { .Array => 0u64, .Literal | .Adjustment => 1u64, _ => 3u64 }
+    let size = match form { .Array | .Shading => 0u64, .Literal | .Adjustment => 1u64, _ => 3u64 }
     let count = size + (if replace { 4u64 } else { 2u64 })
     if out.text.records.len() != count { return .None }
     for i in 0u64..count {
-        let run = if i < 2 { 0u64 } else if i < 2 + size { 1u64 } else { 2u64 }
+        let run = if i < 2 { 0u64 } else if form == .Shading || i < 2 + size { 1u64 } else { 2u64 }
         if out.text.records[i].piece.run != run { return .None }
     }
     if replace {
@@ -538,6 +539,7 @@ pub struct PageTextReader {
     pub ignore_changes: bool = false,
     pub cover_all: bool = false,
     pub drop_type3: bool = false,
+    pub reverse_shaded_clip: bool = false,
     pub clip_empty: bool = false,
     pub omit_tail: bool = false,
 }
@@ -566,6 +568,7 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Probe(form, mode, replace) {
             sut.output = read_probe(form, mode, replace)
+            if sut.reverse_shaded_clip && form == .Shading && !replace { sut.output = .Some(.Reverses(true)) }
             if sut.clip_empty && form == .Adjustment && mode == 7 && replace { sut.output = .Some(.Rejected) }
             return
         }
@@ -660,7 +663,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1003
+            assert states == 1 && edges == 1019
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -716,6 +719,15 @@ test "refinement page text" {
         if lost_type3 is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("drop-type3")
             assert steps == [ReadText.Type3(7, 0, true)] && stutters.len() == 0
+        } else { assert false }
+        let hidden = PageTextReader { reverse_shaded_clip: true }
+        let reversed = spec.try_refine_out(graph.space, mut hidden, .{ name: "reverse-shaded-clip" },
+                                           { state: Ready => state }, matches_page_text)
+        witness("reverse-shaded-clip", reversed)
+        verify.breaks("reverse-shaded-clip", reversed, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if reversed is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("reverse-shaded-clip")
+            assert steps == [ReadText.Probe(.Shading, 0, false)] && stutters.len() == 0
         } else { assert false }
         let empty = PageTextReader { clip_empty: true }
         let split = spec.try_refine_out(graph.space, mut empty, .{ name: "clip-empty" },
