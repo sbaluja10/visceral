@@ -57,8 +57,10 @@ def score(row, failures=None):
     if failures is not None:
         diagnostics.record(failures, head, [head] * n if head["status"] == "open" else head["page_results"])
     documents = runner.counts([row], "head")
-    documents["readers_agree"] = int(head["status"] == "nonempty" and
-                                     row["mupdf"]["lines"] == row["pdfium"].get("lines"))
+    # Blank references cannot earn a whole-PDF match, even when their digests agree.
+    documents["readers_agree"] = int(
+        head["status"] == row["mupdf"]["status"] == row["pdfium"]["status"] == "nonempty"
+        and row["mupdf"]["lines"] == row["pdfium"]["lines"])
     return documents, runner.counts(pages, "head")
 
 

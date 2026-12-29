@@ -72,8 +72,8 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   over all PDFs or pages. The whole PDF badge divides complete matches to both
   references, ignoring only CR and LF, by the number of nonempty PDFs. With no
   nonempty results, that percentage is undefined and the badge shows `n/a`.
-  The reference ceiling counts how many of those same PDFs the two readers
-  agree on under that rule. No extraction can match both when they disagree.
+  The reference ceiling counts how many of those same PDFs yielded matching
+  nonempty text from both readers. Two blank results cannot earn a match.
 - A read-only job fetches [11 pinned Ubuntu TeX Live packages](packages.json)
   and 50 blocks of 100 pages from [DocLayNet 1.0.0](https://github.com/DS4SD/DocLayNet).
   It checks the SHA-256 of the sorted set of 11,597 document hashes (6,597 TeX Live,

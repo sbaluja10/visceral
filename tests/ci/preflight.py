@@ -48,6 +48,8 @@ def commands(paths):
                 suites.update(("tests.ci.test_coverage", "tests.text_corpus.test_runner"))
         elif path.startswith(("tests/text_corpus/", "tests/corpus/")):
             suites.add("tests.text_corpus.test_runner")
+            if path == "tests/text_corpus/runner.py":
+                suites.add("tests.ci.test_coverage")
         elif path.startswith(("benchmarks/", ".agents/skills/pdf-benchmark/")):
             suites.add("benchmarks.test_performance")
         elif path.startswith(("playground/", "examples/")):

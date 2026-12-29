@@ -1,5 +1,5 @@
 """Verify scoring and the badge branch without publishing any remote data."""
-from contextlib import chdir
+from contextlib import chdir, nullcontext
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from xml.etree import ElementTree
 
 from tests.ci import coverage_scope, full_characters, full_corpus, full_inputs, full_truth, publish
@@ -38,6 +38,38 @@ def sample(revision):
 
 
 class KnownText(unittest.TestCase):
+    def test_source_check_requires_visible_ink_inside_the_word_box(self):
+        mupdf, pdfium = MagicMock(), Mock()
+        page = Mock()
+        page.get_text.return_value = [(0, 0, 1, 1, word) for word in ("Abstract", "text", "Stream:")]
+        rect = mupdf.Rect.return_value.__mul__.return_value
+        bitmap = Mock(width=2, height=2, stride=2)
+        with patch.dict("sys.modules", {"pymupdf": mupdf, "pypdfium2": pdfium}):
+            for bounds, pixels in (((0, 0, 2, 2), b"\xff" * 4), ((0, 0, 3, 2), b"\x00" * 4)):
+                mupdf.open.return_value = nullcontext([page])
+                pdfium.PdfDocument.return_value = nullcontext([page])
+                page.render.return_value = bitmap
+                rect.irect, bitmap.buffer = bounds, pixels
+                with self.subTest(bounds=bounds), self.assertRaisesRegex(ValueError, "outside page or without ink"):
+                    full_truth.verify_printed(b"pdf", "9000", "text")
+        self.assertEqual(bitmap.close.call_count, 2)
+
+    def test_generated_control_rejects_worker_failure_or_extra_pages(self):
+        with patch.dict("sys.modules", {"rapidfuzz.distance": Mock()}), \
+                patch.object(full_truth, "layouts", return_value=[(b"pdf", "expected")]), \
+                patch.object(runner, "worker") as worker:
+            worker.return_value = {"status": "timeout"}
+            with self.assertRaisesRegex(ValueError, "timeout"):
+                full_truth.measure("worker", None)
+
+            def extra_page(*args, page_text, **kwargs):
+                page_text.extend(["expected", "unexpected"])
+                return runner.describe(page_text)
+
+            worker.side_effect = extra_page
+            with self.assertRaisesRegex(ValueError, "extra page"):
+                full_truth.measure("worker", None)
+
     def test_html_is_the_answer_and_pdf_boundaries_are_independent(self):
         source = ('<p id="section-abstract-1">A &amp; B<a href="#">¶</a></p>'
                   '<p id="section-abstract-2"><em>file</em></p><p>unrelated</p>')
@@ -175,6 +207,11 @@ class Coverage(unittest.TestCase):
         self.row["pdfium"] = runner.describe([{"status": "unicode_error"}, "world"])
         docs, _ = full_corpus.score(dict(self.row, head=self.row["mupdf"]))
         self.assertEqual(docs["readers_agree"], 0)
+
+    def test_matching_blank_references_cannot_earn_a_whole_pdf_match(self):
+        blank = runner.describe(["", " "])
+        docs, _ = full_corpus.score(dict(self.row, head=self.row["mupdf"], mupdf=blank, pdfium=blank))
+        self.assertEqual((docs["nonempty"], docs["both_lines"], docs["readers_agree"]), (1, 0, 0))
 
     def test_first_reason_page_reasons_and_partial_progress(self):
         ref = runner.describe(["a", "", "c", "d"])

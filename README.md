@@ -35,7 +35,8 @@ The public corpus has no verified transcripts. These scores measure how closely 
 | Visceral vs PDFium | 96,202 | 82.37% | 86.37% | **99.10%** |
 
 We count character edits page by page and divide the total by the number of characters from each reader. Agreement is 100% minus that error rate.
+Visceral reads encoded text in drawing order. Other readers can infer spaces and line breaks from the positions of letters, which explains much of the gap between columns.
 We include 1,328 completed blank pages and exclude 20,064 failed pages. PDFium could not decode six additional pages.
 
 **Whole-PDF match was 4.10%** (324 of 7,906 PDFs with text). Every page must match both readers after removing only line breaks. One extra space makes the whole PDF a mismatch.
-PyMuPDF and PDFium matched each other on only 774 of those PDFs, so **9.79% was the highest possible score** on this test.
+PyMuPDF and PDFium returned matching nonempty text on only 773 of those PDFs, so **9.78% was the highest possible score** on this test.

@@ -141,7 +141,7 @@ def report_md(report, previous=None):
     lines += [f"**{matched:,} of {extracted:,} PDFs with text ({percent(matched, extracted)})** matched "
               f"both reference readers after removing only line breaks. This is "
               f"{percent(matched, docs['total'])} of all {docs['total']:,} PDFs. "
-              f"PyMuPDF and PDFium matched each other on {docs['readers_agree']:,} of these PDFs "
+              f"PyMuPDF and PDFium returned matching nonempty text on {docs['readers_agree']:,} of these PDFs "
               f"({percent(docs['readers_agree'], extracted)}), the maximum possible match rate against both. "
               "See [character agreement](#character-agreement) for the size of the differences.", ""]
     if previous:
