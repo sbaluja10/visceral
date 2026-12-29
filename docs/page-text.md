@@ -1130,6 +1130,11 @@ ordinary instruction to the same [run assembler](text-runs.md). A mark cannot in
 a path or cross a text object boundary. All font, string and graphics checks still
 apply inside replacement text.
 
+An `MP` or `DP` point has no members. It preserves the current font, show order,
+clipping membership and enclosing marks. A point cannot start a replacement.
+An inline or resolved `ActualText` string on `DP` fails explicitly with
+`ReplacementError.Point` at the string or property name.
+
 By default, a Type 0 font requires an embedded ToUnicode map and an explicit
 `/Encoding /Identity-H` on the resolved dictionary. The name may be indirect.
 Each decoded showing string must contain complete two-byte codes (§9.7.5.2).
@@ -1239,7 +1244,7 @@ the clause to pypdf's raw operands. [Parser tests](../tests/specification/revers
 and [generated arrays](../tests/fuzz/reversed_tests.blood) check provenance,
 limits and order.
 
-For a named `BDC`, [resolve](../src/named_properties.blood) the decoded
+For a named `BDC` or `DP`, [resolve](../src/named_properties.blood) the decoded
 name in `/Resources/Properties` (§§7.8.3, 14.6.2). Use the effective page
 resources, including inheritance. A form with its own resources uses only
 those bindings. A form without resources uses the page resources. Direct
@@ -1255,7 +1260,7 @@ load failure including cycles (`PropertyLoad`), or named-property budget
 failure (`PropertyLimit`). A dangling string reference fails even though an
 explicit null string field is absent (§7.3.9). Extraction fails atomically.
 
-A `/Span` with inline or named `/ActualText` emits its text once (§14.9.4). This includes
+A `/Span` sequence with inline or named `/ActualText` emits its text once (§14.9.4). This includes
 graphic-only scopes. An empty value suppresses the covered text. Adjacent
 replacements concatenate directly. The [text string decoder](../src/actual_text.blood)
 uses UTF-16BE after an initial `FE FF`, including surrogate pairs, and PDFDocEncoding

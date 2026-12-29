@@ -55,7 +55,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Compatibility sections](compatibility_model_tests.blood) | 7.8.2 | 133 | 727 | [Decoded groups](#compatibility-refinement) |
-| [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
+| [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 127 | [Marked content refinement](#marked-content-refinement) |
 | [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 8.6.8, 8.7.4.2, 9.3–4 | 1,290 | 13,886 | [Graphics refinement](#graphics-refinement) |
 | [Paths](path_model_tests.blood) | 8.2, 8.5, 8.6.8 and local recovery | 1,782 | 27,361 | [Path refinement](#path-refinement) |
 | [Colour spaces](colour_space_model_tests.blood) | 8.4.2, 8.6.8 | 2,625 | 40,375 | [Typed selections and colour settings](#colour-space-refinement) |
@@ -84,7 +84,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **73,805** | **215,398** | |
+| **Model totals** | | **73,805** | **215,434** | |
 
 These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -329,20 +329,22 @@ cross-group extraction, paths, form isolation and tagged replacement text.
 
 The [model](marked_model_tests.blood) counts marks outside and inside a text object separately.
 Its local cap of two admits three states outside text and six inside. Each offers `BMC`, named or
-inline `BDC`, `EMC`, `BT`, `ET`, a string tag, an unknown word and EOF. Each rejection preserves
+inline `BDC`, `MP`, named or inline `DP`, `DP` without properties, `EMC`, `BT`, `ET`, a string tag,
+an unknown word and EOF. Points preserve both counts at every depth. Each rejection preserves
 both counts. Nine failed states and one successful terminal state loop on idle. The model checks
 balanced EOF, inverse push/pop, nesting and the cap. Strongly fair EOF forces termination.
 Accepting EOF with an open mark violates `marked-eof` after `Plain`.
+Popping an outer mark on a point violates `marked-point` in that same state.
 
 The [adapter](marked_refinement_tests.blood) calls the actual reader once per complete fragment from
 offset zero, retaining the full parser state between calls. It projects depth and the depth at `BT`
 to the two counts. It checks cursor, exact events, bytes, ranges, errors and instruction state with
-zero stutter across **19 states and 91 transitions**. Dropping the first inline event gives
-`ConformOutput` after `Inline`. Calls are assumed to return. The proof excludes arbitrary spellings,
+zero stutter across **19 states and 127 transitions**. Dropping the inline begin or point gives
+`ConformOutput` after `Inline` or `InlinePoint` respectively. Calls are assumed to return. The proof excludes arbitrary spellings,
 cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
 
-The [combined tests](../specification/marked_graphics_tests.blood) separately check all 60 pairs
-of three unfinished path states and 20 interruptions (four boundary forms, `gs`, `d`, `Do`, `sh`, six device
+The [combined tests](../specification/marked_graphics_tests.blood) separately check all 69 pairs
+of three unfinished path states and 23 interruptions (four boundary forms, three point forms, `gs`, `d`, `Do`, `sh`, six device
 words and six colour space words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
 paths and graphics remain separate. Their totals do not include this cross-check.
 
@@ -1624,6 +1626,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Reverse a clip alongside shading | clip, mode 0, `sh` under ReversedChars | `read-text` / `conform.output` |
 | Accept EOF in a compatibility section | `BX` | `compat-eof` |
 | Drop a show inside a compatibility section | `BX BT (A) Tj` | `compat-step` / `conform.output` |
+| Pop a mark on a point | `BMC` | `marked-point` |
+| Drop an inline point | inline `DP` | `marked-step` / `conform.output` |
 | Accept EOF with an open mark | `BMC` | `marked-eof` |
 | Drop an inline begin event | inline `BDC` | `marked-step` / `conform.output` |
 | Reject a bare stroke | initial state (invariant probes `S`) | `stroke-scope` |

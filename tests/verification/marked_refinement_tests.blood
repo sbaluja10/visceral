@@ -10,7 +10,7 @@ priv struct MarkReader {
     cursor: MarkSnapshot = .{},
     at: u64 = 0,
     output: Result<Option<visceral.marked.Event>, visceral.marked.Error> = .Ok(.None),
-    drop: bool = false,
+    drop: Option<MarkAction> = .None,
 }
 
 priv fn project_mark(c: MarkSnapshot) -> MarkState {
@@ -29,6 +29,7 @@ impl verify.Sut<MarkSnapshot, MarkAction> for MarkReader {
         sut.output = .Ok(.None)
         let input = match a {
             .Plain => "/P BMC", .Named => "/P/N BDC", .Inline => "/P<</ActualText(A)>>BDC",
+            .Point => "/P MP", .NamedPoint => "/P/N DP", .InlinePoint => "/P<<>>DP", .BadPoint => "/P DP",
             .Close => "EMC", .BT => "BT", .ET => "ET", .BadTag => "(P) BMC",
             .Unknown => "EMCx", .End => "%end", .Idle => return,
         }
@@ -37,7 +38,7 @@ impl verify.Sut<MarkSnapshot, MarkAction> for MarkReader {
         sut.output = try visceral.marked.next(input, mut sut.at, mut sut.cursor.state, mut scratch, mut nodes, 2)
         if sut.output is .Err(_) { sut.cursor.status = .Failed }
         else if sut.output is .Ok(.None) { sut.cursor.status = .Done }
-        if sut.drop && a == .Inline { sut.output = .Ok(.None) }
+        if sut.drop == .Some(a) { sut.output = .Ok(.None) }
     }
 }
 
@@ -60,6 +61,8 @@ priv fn mark_match(s: MarkState, a: MarkAction, sut: MarkReader) -> bool {
             .Close => .{ at: 0, reason: if s.outside == 0 { .Underflow } else { .Crossing } },
             .ET if s.inside.is_some() => .{ at: 0, reason: .Crossing },
             .BT | .ET => .{ at: 0, reason: .Operator(.TextScope) },
+            .BadPoint => .{ at: 3, reason: .Operands },
+            .Point | .NamedPoint | .InlinePoint => return false,
             .BadTag => .{ at: 0, reason: .Operands },
             .Unknown => .{ at: 0, reason: .Operator(.Unsupported) },
             .End => .{ at: 4, reason: .Incomplete },
@@ -74,13 +77,20 @@ priv fn mark_match(s: MarkState, a: MarkAction, sut: MarkReader) -> bool {
                           word: .{ start: 5, end: 8 } },
         .Inline => .Begin { tag, properties: .Some(.Inline { source: .{ start: 2, end: 20 },
             actual_text: .Some(.{ source: .{ start: 15, end: 18 }, data: [65] }) }), word: .{ start: 20, end: 23 } },
+        .Point => .Point { tag, properties: .None, word: .{ start: 3, end: 5 } },
+        .NamedPoint => .Point { tag, properties: .Some(.Named(.{ source: .{ start: 2, end: 4 }, data: [78] })),
+                               word: .{ start: 5, end: 7 } },
+        .InlinePoint => .Point { tag, properties: .Some(.Inline { source: .{ start: 2, end: 6 },
+                                actual_text: .None }), word: .{ start: 6, end: 8 } },
         .Close => .End(.{ start: 0, end: 3 }),
         .BT | .ET => .Ordinary(.{ operator: if a == .BT { .BT } else { .ET },
                                    group: .{ operands: [], word: .{ start: 0, end: 2 } } }),
         .End => return sut.at == 4 && sut.output == .Ok(.None),
         _ => return false,
     }
-    let end = match event { .Begin { word, .. } => word.end, .End(w) => w.end, .Ordinary(i) => i.group.word.end }
+    let end = match event {
+        .Begin { word, .. } | .Point { word, .. } => word.end, .End(w) => w.end, .Ordinary(i) => i.group.word.end,
+    }
     sut.at == end && sut.output == .Ok(.Some(event))
 }
 
@@ -98,16 +108,25 @@ test "refinement marked" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 19 && edges == 91
+            assert states == 19 && edges == 127
             std.sys.Stdio.eprintln("REFINEMENT marked states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
-        let mutant = MarkReader { drop: true }
+        let mutant = MarkReader { drop: .Some(.Inline) }
         let bad = sp.try_refine_out(walk.space, mut mutant, .{ name: "drop-mark" }, project_mark, mark_match)
         witness("drop-mark", bad)
         verify.breaks("drop-mark", bad, op: .Some("marked-step"), kind: .Some(.ConformOutput)).assert_caught()
         if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("drop-mark")
             let trace: Vec<MarkAction> = [.Inline]
+            assert steps == trace && stutters.len() == 0
+        } else { assert false }
+        let lost = MarkReader { drop: .Some(.InlinePoint) }
+        let missing = sp.try_refine_out(walk.space, mut lost, .{ name: "drop-point" }, project_mark, mark_match)
+        witness("drop-point", missing)
+        verify.breaks("drop-point", missing, op: .Some("marked-step"), kind: .Some(.ConformOutput)).assert_caught()
+        if missing is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-point")
+            let trace: Vec<MarkAction> = [.InlinePoint]
             assert steps == trace && stutters.len() == 0
         } else { assert false }
     }

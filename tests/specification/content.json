@@ -559,6 +559,13 @@
     "expect": [["BDC", ["/Span", {"/ActualText": {"bytes": "feff0041"}}]], ["EMC", []]]
   },
   {
+    "id": "marked-points",
+    "clause": "14.6.1",
+    "stream": "/F 9 Tf BT (A) Tj /Edit MP /Attr<</Show false>>DP (B) Tj ET",
+    "expect": [["Tf", ["/F", 9]], ["BT", []], ["Tj", [{"bytes": "41"}]], ["MP", ["/Edit"]],
+               ["DP", ["/Attr", {"/Show": false}]], ["Tj", [{"bytes": "42"}]], ["ET", []]]
+  },
+  {
     "id": "marked-named",
     "clause": "14.6.2",
     "stream": "/P BMC /Span/P1 BDC EMC EMC",

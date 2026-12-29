@@ -32,6 +32,7 @@ test "marked nested properties and ordinary instructions retain spelling and byt
     while true {
         let .Some(event) = next(input, mut at, mut state, mut scratch, mut nodes, 2)? else { break }
         match event {
+            .Point { .. } => assert false,
             .Begin { tag, properties, word } => {
                 opens = opens + 1
                 if opens == 1 {
@@ -175,4 +176,39 @@ test "marked TJ strings stay data and ordinary instructions retain their profile
     at = std.u64.MAX
     assert (try next("", mut at, mut state, mut scratch, mut nodes, 1)) ==
         .Err(.{ at, reason: .Syntax(.Token(.InvalidCursor)) })
+}
+
+test "marked points reject malformed operands and incomplete operators" {
+    for s in ["MP", "(T) MP", "/T /N MP", "/T<<>>MP", "DP", "/T DP", "/T 1 DP", "(T)/N DP",
+              "/T/N/X DP", "/T/N<<>>DP", "<<>>DP", "/T<<>>DPx"] {
+        reject(s, .Operands)
+    }
+    reject("/T MPx", .Operator(.Unsupported))
+    reject("/T/N DPx", .Operator(.Unsupported))
+    reject("/T<</A 1/A 2>>DP", .Dictionary(.DuplicateKey))
+    reject("/T<</A [2 0 R]>>DP", .Indirect)
+    reject("/T<</ActualText 42>>DP", .ActualText)
+    reject("/T MP EMC", .Underflow)
+    reject("/T BMC /T MP", .Incomplete)
+}
+
+test "marked points preserve an enclosing sequence and text state at the depth limit" {
+    let input = b"/P BMC BT /E#64it MP /A/N#31 DP ET EMC"
+    let scratch = [0u8; 4]
+    let nodes: Vec<visceral.objects.Node> = []
+    let state = State {}
+    let at = 0u64
+    for _ in 0..2 { assert next(input, mut at, mut state, mut scratch, mut nodes, 1)? is .Some(_) }
+    let before = state.clone()
+    let first = next(input, mut at, mut state, mut scratch, mut nodes, 1)?
+    assert state == before && at == 20
+    let second = next(input, mut at, mut state, mut scratch, mut nodes, 1)?
+    assert state == before && at == 31
+    assert first == .Some(.Point { tag: .{ source: .{ start: 10, end: 17 }, data: b"Edit".to_vec() },
+                                   properties: .None, word: .{ start: 18, end: 20 } })
+    assert second == .Some(.Point { tag: .{ source: .{ start: 21, end: 23 }, data: [65] },
+        properties: .Some(.Named(.{ source: .{ start: 23, end: 28 }, data: [78, 49] })),
+        word: .{ start: 29, end: 31 } })
+    for _ in 0..2 { assert next(input, mut at, mut state, mut scratch, mut nodes, 1)? is .Some(_) }
+    assert next(input, mut at, mut state, mut scratch, mut nodes, 1)? == .None && at == input.len()
 }

@@ -205,6 +205,7 @@ REQUIRED_CASES = {
     "png-up": ("7.4.4.4", b"3 4 m 5 6 l "),
     "filter-chain": ("7.4.1", b"3 4 m S"),
     "marked-actual-text": ("14.9.4", b"/Span << /ActualText <FEFF0041> >> BDC EMC"),
+    "marked-points": ("14.6.1", b"/F 9 Tf BT (A) Tj /Edit MP /Attr<</Show false>>DP (B) Tj ET"),
     "marked-named": ("14.6.2", b"/P BMC /Span/P1 BDC EMC EMC"),
     "marked-graphics": ("14.6.1", (
         b'q /P BMC 0 0 40 20 re W* n 0 0 0 rg BT /F 9 Tf /Span<</ActualText(A)>>BDC 1 2 (B) " EMC ET 1 0 0 1 K EMC Q'

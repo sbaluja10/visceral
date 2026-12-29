@@ -18,6 +18,7 @@ pub enum Properties {
 
 @derive(Eq, Show)
 pub enum Event {
+    Point { tag: Bytes, properties: Option<Properties>, word: visceral.pipeline.Span },
     Begin { tag: Bytes, properties: Option<Properties>, word: visceral.pipeline.Span },
     End(visceral.pipeline.Span),
     Ordinary(visceral.pipeline.Instruction),
@@ -35,7 +36,7 @@ pub struct Error { pub at: u64, pub reason: Reason }
 
 // A property dictionary is the sole extra operand shape. Enter the object
 // grammar only when next_group stopped at << immediately after one name.
-priv fn inline_begin(input: [u8], mut cursor: u64, start: u64, mut scratch: [u8],
+priv fn inline_mark(input: [u8], mut cursor: u64, start: u64, mut scratch: [u8],
                      mut nodes: [visceral.objects.Node]) -> Event fails { Error } {
     let invalid = Error { at: start, reason: .Operands }
     let result = try visceral.content.next_token(input, mut cursor, mut scratch, visceral.content.Objects {})
@@ -63,8 +64,10 @@ priv fn inline_begin(input: [u8], mut cursor: u64, start: u64, mut scratch: [u8]
     let .Some(op) = visceral.lexer.next_boundary(input, mut cursor) else {
         fail Error { at: cursor, reason: .Syntax(.MissingOperator) }
     }
+    let word = visceral.pipeline.Span { start: op.start, end: cursor }
+    if std.bytes.eq(input[op.start..cursor], "DP") { return .Point { tag, properties: .Some(properties), word } }
     if !std.bytes.eq(input[op.start..cursor], "BDC") { fail Error { at: op.start, reason: .Operands } }
-    .Begin { tag, properties: .Some(properties), word: .{ start: op.start, end: cursor } }
+    .Begin { tag, properties: .Some(properties), word }
 }
 
 priv fn name(arg: visceral.pipeline.Operand) -> Bytes fails { Error } {
@@ -80,7 +83,7 @@ priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: 
         .Err(e) => {
             if e.reason == .UnsupportedOperand && e.at + 1 < input.len() &&
                input[e.at] == '<' && input[e.at + 1] == '<' {
-                return .Some(inline_begin(input, mut cursor, e.at, mut scratch, mut nodes)?)
+                return .Some(inline_mark(input, mut cursor, e.at, mut scratch, mut nodes)?)
             }
             fail Error { at: e.at, reason: .Syntax(e.reason) }
         },
@@ -94,11 +97,14 @@ priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: 
         if count != 0 { fail Error { at: word.start, reason: .Operands } }
         return .Some(.End(word))
     }
-    let named = std.bytes.eq(op, "BDC")
-    if named || std.bytes.eq(op, "BMC") {
+    let dp = std.bytes.eq(op, "DP")
+    let point = dp || std.bytes.eq(op, "MP")
+    let named = dp || std.bytes.eq(op, "BDC")
+    if point || named || std.bytes.eq(op, "BMC") {
         if count != (if named { 2u64 } else { 1u64 }) { fail Error { at: word.start, reason: .Operands } }
         let tag = name(group.operands[0])?
         let properties: Option<Properties> = if named { .Some(.Named(name(group.operands[1])?)) } else { .None }
+        if point { return .Some(.Point { tag, properties, word }) }
         return .Some(.Begin { tag, properties, word })
     }
     let operator = match visceral.pipeline.accept(mut state.instructions, input, group) {
@@ -124,7 +130,8 @@ pub fn next(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
     let event = read_event(input, mut cursor, mut pending, mut scratch, mut nodes)?
     match event {
         // §14.6.1: a mark may surround a path, but cannot split it.
-        .Some(.Begin { word, .. }) | .Some(.End(word)) if pending.instructions.path != .Empty =>
+        .Some(.Point { word, .. }) | .Some(.Begin { word, .. }) | .Some(.End(word))
+            if pending.instructions.path != .Empty =>
             fail Error { at: word.start, reason: .Operator(.PathScope) },
         .Some(.Begin { word, .. }) => {
             if pending.depth >= max_depth { fail Error { at: word.start, reason: .DepthLimit } }
@@ -137,7 +144,7 @@ pub fn next(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
             }
             pending.depth = pending.depth - 1
         },
-        .Some(.Ordinary(_)) => {},
+        .Some(.Point { .. }) | .Some(.Ordinary(_)) => {},
         .None => {
             if pending.depth != 0 || !visceral.instructions.complete(pending.instructions) {
                 fail Error { at: cursor, reason: .Incomplete }

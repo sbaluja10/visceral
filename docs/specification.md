@@ -91,7 +91,7 @@
 | 9.3.6, 14.6.3 [Type 3 rendering](page-text.md#tagged-page-text) | [Painted glyphs, saved fonts, aliases and coverage](../tests/specification/type3_marked_tests.blood) | [Type 3 followed by Type 1 in all mode pairs](../tests/verification/page_text_model_tests.blood) | [128 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 14.8.2.3.3 [Reverse-order show strings](page-text.md#tagged-page-text) | [Simple and Identity-H strings, replacements and ranges](../tests/specification/reversed_tests.blood) | [Two string boundaries, two show forms and five scalar limits](../tests/verification/page_text_model_tests.blood) | [20 additional selections](../tests/verification/README.md#page-text-refinement) |
 | 7.8.2 [Compatibility sections](#compatibility-sections) | [Nested sections, text, errors and forms](../tests/specification/compatibility_tests.blood) | [All 33 depths inside and outside text](../tests/verification/compatibility_model_tests.blood) | [133 states and 727 transitions](../tests/verification/README.md#compatibility-refinement) |
-| 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood), [paths and colours](../tests/specification/marked_graphics_tests.blood) | [Two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 91 transitions](../tests/verification/README.md#marked-content-refinement) |
+| 14.6, 14.9.4 [Marked content](#marked-content) | [Nested scopes, property lists, replacement bytes and rejection](../tests/specification/marked_tests.blood), [paths and colours](../tests/specification/marked_graphics_tests.blood) | [Points, two nested sequences and text scope](../tests/verification/marked_model_tests.blood) | [19 states and 127 transitions](../tests/verification/README.md#marked-content-refinement) |
 | 7.2, 7.8.2 Reader control | Recovery policy belongs to Visceral | Finite progress graph | Pending |
 
 The [model notes](../tests/verification/README.md) define the exact domains, limitations and witnesses. Composite font segmentation requires an explicitly bound Identity-H, Identity-V, 90ms-RKSJ-H or 90pv-RKSJ-H encoding. Rendering remains outside this suite.
@@ -730,6 +730,10 @@ For decoded content, start at byte zero with `visceral.marked.State {}`. Call
 through `None` on the same source. For an array of page streams, supply their concatenated decoded bytes.
 Each successful call returns one event with absolute half-open ranges and owned bytes.
 
+- `Point` gives the decoded tag and operator span. `MP` takes just the tag.
+  `DP` also takes a named or inline property list under the same rules as `BDC`.
+  Points leave text and marked depth unchanged, even at the depth limit (§14.6.1, Table 320).
+  They have no matching `EMC`.
 - `Begin` gives the decoded tag, operator span and either no properties (`BMC`), a decoded resource
   name or an inline dictionary span (`BDC`). The event reader leaves named lists for
   [tagged page extraction](page-text.md#tagged-page-text). Inline values must be direct,
@@ -751,11 +755,16 @@ An error leaves the cursor and state unchanged. Discard scratch contents. Only s
 balanced scopes, text, paths and saved graphics state. Stop at the first error or retry with more storage.
 
 A mark can surround a complete path. During construction or after `W` or `W*`, a well-formed
-`BMC`, named or inline `BDC`, `EMC`, `gs`, `d`, `Do`, `sh` or colour instruction fails with `Operator(PathScope)` at the word
+`MP`, `DP`, `BMC`, named or inline `BDC`, `EMC`, `gs`, `d`, `Do`, `sh` or colour instruction fails with `Operator(PathScope)` at the word
 (§8.2 Figure 9 and §14.6.1). This check precedes the depth and underflow checks. The reader reports
 events in source order. It does not determine clipping membership or enforce the restriction on
 `q` and `Q` in marked clipping sequences (§14.6.3). The [tagged page
 extractor](page-text.md#tagged-page-text) checks both when the sequence closes.
+
+In the original redistributable [marked-points example](../tests/specification/marked_clip_tests.blood),
+`/Edit MP` ends at 26 and `/Attr<</Show false>>DP` ends at 49. The shows at [11,14)
+and [50,53) retain bytes `41` and `42` in hex. The cursor reaches 59 after `ET`.
+A missing property list in `/P DP` fails at byte 3 and leaves the cursor at zero.
 
 The original redistributable [marked-graphics example](../tests/specification/marked_graphics_tests.blood)
 encloses a rectangle, `W* n`, an RGB fill, a text object and a CMYK stroke. Inside the text object,
@@ -1252,7 +1261,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 123 streams, including twelve decoded ToUnicode CMaps. 120 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 124 streams, including twelve decoded ToUnicode CMaps. 121 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

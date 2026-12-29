@@ -33,3 +33,24 @@ test "marked generated nesting escapes cuts and near miss words" (seed: u64, mut
     for _ in 0u64..depth { assert next(source, mut at, mut state, mut scratch, mut nodes, depth)? is .Some(.End(_)) }
     assert next(source, mut at, mut state, mut scratch, mut nodes, depth)? == .None && at == source.len()
 }
+
+test "marked points generated escapes separators and suffixes" (seed: u64, mut t: std.Tape) {
+    let tag = if t.pick(2) == 0 { "/P" } else { "/#50" }
+    let gap = if t.pick(2) == 0 { "%DP\r" } else { "\x00" }
+    let (props, op) = match t.pick(3) {
+        0 => ("", "MP"), 1 => ("/N", "DP"), _ => ("<</K false>>", "DP"),
+    }
+    let source = "$tag$props$gap$op"
+    let state = State {}
+    let scratch = [0u8; 4]
+    let nodes = [visceral.objects.Node {}; 3]
+    let at = 0u64
+    let near = "$source${t.pick(10)}"
+    assert (try next(near, mut at, mut state, mut scratch, mut nodes, 0)) is .Err(_)
+    assert at == 0 && state == State {}
+    let .Some(.Point { tag: name, properties, word }) = next(source, mut at, mut state, mut scratch, mut nodes, 0)?
+        else { assert false; return }
+    assert name.data == [80] && properties.is_some() == (op == "DP")
+    assert word.end == source.len() && word.start + 2 == word.end
+    assert at == source.len() && state == State {}
+}

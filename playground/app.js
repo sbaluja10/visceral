@@ -182,7 +182,7 @@ function requestClasses() {
   const sample = $("examples").value;
   engine.postMessage({
     id: revision, action: "classify", bytes, decodedPage: showingPage(),
-    content: sample === "signed" || sample === "marked" ? sample : groupProfiles[sample] || null,
+    content: ["signed", "marked", "points"].includes(sample) ? sample : groupProfiles[sample] || null,
     ascii85: !$("ascii85").hidden,
     chain: !$("chainHint").hidden,
     png: !$("pngHint").hidden,
@@ -197,11 +197,15 @@ function previewByte(b) {
 
 function showContent(spans, preview = null) {
   const sample = $("examples").value;
+  const points = !preview && sample === "points";
   const marked = !preview && sample === "marked";
   const groups = Boolean(groupProfiles[sample]);
   const extended = groupProfiles[sample] === "extended";
   $("spanTitle").textContent = groups ? "Operand groups" : "Content tokens";
-  if (marked) {
+  if (points) {
+    $("spanTitle").textContent = "Marked-content points";
+    $("spanHint").textContent = "MP marks one position. DP adds a property list. Neither opens a sequence. Select a point to find its tag between the two text shows.";
+  } else if (marked) {
     $("spanTitle").textContent = "Marked content";
     $("spanHint").textContent = "ActualText bytes from Blood · " + Array.from(spans.subarray(12), hexByte).join(" ") +
       ". Select a range to inspect the source. No replacement is applied.";
@@ -228,7 +232,8 @@ function showContent(spans, preview = null) {
       ? "Blood checks each instruction and groups the operator with its operands. Select a group to see its first byte. The end offset is exclusive."
       : "Blood returns the kind and span of each token. Select a token to inspect its first byte. The end offset is exclusive.";
   }
-  const kinds = marked ? ["Tag", "ActualText", "Begin", "End"] :
+  const kinds = points ? ["Instruction", "Point", "Point with properties"] :
+    marked ? ["Tag", "ActualText", "Begin", "End"] :
     groups ? Array.from({ length: extended ? 7 : 3 }, (_, n) => n === 1 ? "1 operand" : n + " operands") :
     ["", "Integer", "Real", "Operator", "Name", "Literal", "Hex string", "Array open", "Array close",
       "Dictionary open", "Dictionary close", "Boolean", "Null"];

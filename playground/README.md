@@ -230,6 +230,11 @@ extraction and clears the links. The Wasm page reader uses the native
 [compatibility limits](../docs/specification.md#compatibility-sections).
 
 
+Select **Marked content · Points** to see the [marked reader](bridge/marked.blood)
+return seven groups. Select `/Edit MP` or `/Attr<</Show false>>DP` to jump to byte 18
+or 27 between two text shows. This example accepts 255 bytes, 16 object nodes
+and no open sequences. The page inspector uses normal tagged extraction.
+
 Select **Marked content · ActualText** to see the decoded string bytes. Select the tag, string or
 either operator to jump to its first source byte. This [Wasm example](bridge/marked.blood) accepts
 one inline pair, at most 255 input bytes and 16 object nodes. It leaves replacement to the caller.

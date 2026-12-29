@@ -262,6 +262,11 @@ function contentSpans(bytes, sample) {
       if (size < 12 || size > 3 * n) throw new Error("Invalid marked content example.");
       return new Uint8Array(api.memory.buffer, p + n, size).slice();
     }
+    if (sample === "points") {
+      const size = api.pointSpans(p, n, p + n, 3 * n);
+      if (!size || size % 3 || size > 3 * n) throw new Error("Invalid marked-content point example.");
+      return new Uint8Array(api.memory.buffer, p + n, size).slice();
+    }
     const extended = sample === "extended";
     const size = api.groupSpans(p, n, p + n, 3 * n, extended);
     if (!size || size % 3 || size > 3 * n)

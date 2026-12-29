@@ -520,6 +520,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#literalSpan")).to_have_text("Unfinished string starting at byte 0.")
         expect(self.get("#literalBytes")).to_be_empty()
 
+    def test_marked_points_keep_both_text_shows(self):
+        self.page.click('[data-view="explore"]')
+        self.page.select_option("#examples", "points")
+        expect(self.get("#contentTokens small")).to_have_text([
+            "Instruction [0, 7)", "Instruction [8, 10)", "Instruction [11, 17)",
+            "Point [18, 26)", "Point with properties [27, 49)",
+            "Instruction [50, 56)", "Instruction [57, 59)",
+        ])
+        self.get("#contentTokens button").nth(4).click()
+        expect(self.get("#position")).to_have_text("Byte 27")
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "marked-points").encode("ascii")
+        objects = identity_objects(stream, b"")[:5]
+        objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextValue")).to_have_text("AB")
+        self.page.click("#pageTextSummary")
+        expect(self.get("#pageTextLinks button")).to_have_text([
+            "WinAnsi · Decoded [11, 14) → scalars [0, 1)",
+            "WinAnsi · Decoded [50, 53) → scalars [1, 2)",
+        ])
+
     def test_marked_content_ranges(self):
         self.page.click('[data-view="explore"]')
         self.page.select_option("#examples", "marked")

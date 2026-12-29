@@ -417,6 +417,11 @@ This isolates dispatch with whitespace, regular words and numeric conversion. No
 collection and EOF. The timed loop checks four word ends, a range checksum and the final cursor.
 No stream decoder or operator validator runs.
 
+[`bench_marked_points`](features/marked_points.blood) extracts a complete tagged page
+from an open reader. It checks both WinAnsi shows around `MP` and an inline `DP`,
+including the two source records and absence of replacements. Throughput counts
+the 59 decoded content bytes.
+
 [`bench_marked`](features/marked.blood) reads all 42 decoded bytes of `marked-actual-text` through
 EOF with reusable scratch and node storage. It includes owned output allocation and checks the tag,
 replacement bytes, ranges, depth and final cursor. There is no file, font or layout work.
