@@ -1233,6 +1233,30 @@ Its `tuenc.def` gives U+211E and U+2E18. The same exact [Type 1 slot policy](#ad
 applies in a validated program or explicit Differences. A declared
 ToUnicode hit still wins in the [example](specification.md#tex-math-slots).
 
+The [TeX Live 2014 Inconsolata archive](https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2014/tlnet-final/archive/inconsolata.tar.xz)
+binds `Inconsolata-zi4r` to `i4-ts1.enc` in `zi4.map`. Its slot 96 is
+`asciigrave.Var`. LaTeX binds TS1 96 to `textasciigrave`, U+0060 in
+`tuenc.def`. Require that full name, including the suffix, and code 96.
+The ordinary AGL rule already handles `quotesingle.Var` at 39.
+TS1 108 (`leaf`) has no Unicode declaration in `tuenc.def`. Latin Modern
+Roman 12 assigns it private-use U+EB40. It stays unmapped.
+
+### Type 1 em space
+
+[GlyphsInfo](https://github.com/schriftgestalt/GlyphsInfo/blob/master/GlyphData.xml)
+lists `emspace` with production name `uni2003` (EM SPACE). Require the exact
+name in a Type 1 Differences override and an advance of 1000 in the font's
+direct Widths array (§9.6.2, Table 111). Check the byte range and all entries
+before using any width. Indirect, malformed or missing metrics contribute
+no assignment. The encoding itself can be indirect. A valid ToUnicode
+hit takes precedence. The [example](specification.md#ts1-grave-and-em-space)
+retains U+2003 without folding it to ASCII space.
+
+The code is local to the encoding. In the examined Gotham-Book subsets
+it is 18. The embedded CFF charstring ends without drawing, with nominal
+width 706 plus 294 under a 0.001 scale. Neither the font name nor that code
+is a lookup key.
+
 ## Tagged page text
 
 [`visceral.page_text.extract_tagged(reader, index, limits)`](../src/tagged_page_text.blood)

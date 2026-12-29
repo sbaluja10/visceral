@@ -154,6 +154,8 @@ REQUIRED_CASES = {
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-tex-relations": ("9.10.2", b"BT /F 9 Tf <611B7F0A17BE37> Tj ET"),
     "type1-oms-radical": ("9.10.2", b"BT /F 9 Tf <707176> Tj ET"),
+    "em-space-width": ("9.10.2", b"BT /F 9 Tf <11121314> Tj ET"),
+    "ts1-grave": ("9.10.2", b"BT /F 9 Tf <276061> Tj ET"),
     "type1-ts1-signs": ("9.10.2", b"BT /F 9 Tf <939495> Tj ET"),
     "type1-math-slots": ("9.10.2", b"BT /F 9 Tf <783F797E7FC47C> Tj ET"),
     "type1-tex-slots": ("9.10.2", b"BT /F 9 Tf <0C1120313F74> Tj ET"),
@@ -908,6 +910,27 @@ class ReferenceTests(unittest.TestCase):
         oms = {(0x70, "radicallow"): lookup("SQUARE ROOT")}
         names = ["radicallow", "radicallow", "radicaltp"]
         self.assertEqual([oms.get(pair) for pair in zip(codes, names)], ["√", None, None])
+
+    def test_em_space_width(self):
+        from fontTools.agl import toUnicode
+        from unicodedata import lookup
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["em-space-width"][1])[2][1][0]["bytes"])
+        self.assertEqual(list(codes), [17, 18, 19, 20])
+        self.assertEqual(toUnicode("emspace"), "")
+        # GlyphsInfo GlyphData.xml: emspace, production name uni2003.
+        self.assertEqual(toUnicode("uni2003"), lookup("EM SPACE"))
+        self.assertEqual(lookup("EM SPACE").encode(), bytes.fromhex("e28083"))
+
+    def test_ts1_grave(self):
+        from fontTools.agl import toUnicode
+        from unicodedata import lookup
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["ts1-grave"][1])[2][1][0]["bytes"])
+        self.assertEqual(list(codes), [39, 96, 97])
+        self.assertEqual(toUnicode("quotesingle.Var"), "'")
+        self.assertEqual(toUnicode("asciigrave.Var"), "")
+        # TeX Live 2014 i4-ts1.enc, ts1enc.def and tuenc.def.
+        slots = {39: lookup("APOSTROPHE"), 96: lookup("GRAVE ACCENT")}
+        self.assertEqual([slots.get(c) for c in codes], ["'", "`", None])
 
     def test_type1_ts1_signs(self):
         from fontTools.agl import toUnicode

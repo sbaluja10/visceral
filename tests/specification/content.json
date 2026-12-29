@@ -257,6 +257,18 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "707176"}]], ["ET", []]]
   },
   {
+    "id": "em-space-width",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <11121314> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "11121314"}]], ["ET", []]]
+  },
+  {
+    "id": "ts1-grave",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <276061> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "276061"}]], ["ET", []]]
+  },
+  {
     "id": "type1-ts1-signs",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <939495> Tj ET",

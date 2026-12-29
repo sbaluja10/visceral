@@ -25,8 +25,8 @@ priv fn zero_spacing(value: visceral.pipeline.Value) -> bool {
 // evidence never consumes any of the shared font stream decode budget.
 priv fn mapsto_metrics(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
                        fonts: visceral.fonts.Fonts) -> bool {
-    let .Some(first) = pdftex_slot(tree, root, "FirstChar") else { return false }
-    let .Some(last) = pdftex_slot(tree, root, "LastChar") else { return false }
+    let .Some(first) = byte_slot(tree, root, "FirstChar") else { return false }
+    let .Some(last) = byte_slot(tree, root, "LastChar") else { return false }
     if first > 33 || last < 55 { return false }
     let .Some(widths) = pdftex_object(reader, tree, root, "Widths", fonts) else { return false }
     if widths.nodes[0].value != .Array || widths.nodes[0].next != last - first + 2 { return false }

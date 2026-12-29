@@ -733,6 +733,11 @@ check terminal identities, payload ranges and image or form metadata.
   Tile on all three pages. The name is supplied directly. This measures
   opening through resource lookup without operator dispatch or rendering.
 
+The [Type 1 grave and em space workload](features/encoding_spaces.blood)
+measures the complete synthetic PDF in bytes. Every iteration opens it,
+extracts tagged text through an indirect encoding and checks the TS1 grave,
+one full em advance, a shorter unmapped override and the source span.
+
 ## Whole-file Wasm classification
 
 Build the full offline playground with `make playground`. Use the

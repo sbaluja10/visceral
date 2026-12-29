@@ -242,9 +242,10 @@ test "Type 1 TeX relations keep only documented name and code pairs" {
 }
 
 test "Type 1 math slots keep OML and OMX out of the generic glyph table" {
-    for name in ["recipe", "gnaborretni", "arrowtp", "arrowbt", "arrowdbltp", "arrowdblbt", "dotlessj"] {
+    for name in ["asciigrave.Var", "recipe", "gnaborretni", "arrowtp", "arrowbt", "arrowdbltp", "arrowdblbt", "dotlessj"] {
         for code in 0u64..256 {
             let expected: Option<u32> = match name {
+                "asciigrave.Var" if code == 96 => .Some(0x60),
                 "recipe" if code == 147 => .Some(0x211e),
                 "gnaborretni" if code == 149 => .Some(0x2e18),
                 "arrowtp" if code == 120 => .Some(0x2191),

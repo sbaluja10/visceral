@@ -262,7 +262,18 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { mapsto_face: bool = false, math: Option<Mathematica> = .None, picture: Option<Picture> = .None, tt_roman: bool = false, exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
+priv struct Evidence {
+    mapsto_face: bool = false,
+    em_widths: Overrides = .{},
+    math: Option<Mathematica> = .None,
+    picture: Option<Picture> = .None,
+    tt_roman: bool = false,
+    exact_names: bool = false,
+    latin: bool,
+    implicit_standard: bool,
+    compact: bool = false,
+    symbolic_compact: bool = false,
+}
 
 priv fn descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
                    limits: visceral.resolver.LoadLimits, base: [u8], at: u64, allow_missing_type: bool = false) -> Evidence fails { Error } {
@@ -370,7 +381,8 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
     let subtype: [u8] = if type3_changes { b"Type3" } else { field(tree, root, "Subtype", at)? }
     let evidence = if type3_changes { Evidence { latin: false, implicit_standard: false } }
                    else { font_evidence(reader, tree, root, limits, subtype, at, maps.allow_missing_descriptor_type)? }
-    if subtype != b"Type1" { evidence.picture = .None; evidence.math = .None }
+    if subtype == b"Type1" { evidence.em_widths = em_widths(tree, root) }
+    else { evidence.picture = .None; evidence.math = .None }
     if gap {
         // No implicit base on the secondary path.
         evidence.implicit_standard = false

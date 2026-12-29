@@ -418,7 +418,7 @@ priv fn read_glyphs(source: GlyphSource, allow: bool, tagged: bool, code: u8, ca
 priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let changes = match kind {
         .Type3 | .Type3Unicode => "65/B/a66 2/zero",
-        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01 12/vextendsingle 14/vextendsingle 32/suppress 49/oneoldstyle 75/planckover2pi1 27/simequal 55/mapsto 97/turnstileright 127/tie 120/arrowtp/arrowbt 124/dotlessj 112/radicallow 147/recipe 149/gnaborretni 87/parenlefttp/parenleftex/uniontext.alt/parenrightbigg",
+        .Overlap => "65/B/unknown 66/fi", .Overflow => "255/B/fi", _ => "65/afii10017.alt/unknown 2/uniFB01 12/vextendsingle 14/vextendsingle 32/suppress 49/oneoldstyle 75/planckover2pi1 27/simequal 55/mapsto 97/turnstileright 127/tie 120/arrowtp/arrowbt 124/dotlessj 112/radicallow 147/recipe 149/gnaborretni 96/asciigrave.Var 18/emspace/emspace 87/parenlefttp/parenleftex/uniontext.alt/parenrightbigg",
     }
     let base = if kind == .Win || kind == .Type3 { "/BaseEncoding/WinAnsiEncoding" } else { "" }
     let extra = match kind {
@@ -427,7 +427,8 @@ priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<P
         _ => "",
     }
     let face = if kind == .Type3 || kind == .Type3Unicode { "Type3" } else { "Type1/BaseFont/Courier" }
-    let fonts = "/F<</Type/Font/Subtype/$face/Encoding<<$base/Differences[$changes]>>$extra>>"
+    let metrics = if code == 18 || code == 19 { "/FirstChar 18/LastChar 19/Widths[1000 999]" } else { "" }
+    let fonts = "/F<</Type/Font/Subtype/$face$metrics/Encoding<<$base/Differences[$changes]>>$extra>>"
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
     bytes.push(code)
     bytes.push_bytes(b")Tj ET")
@@ -1010,6 +1011,8 @@ pub struct PageTextReader {
     pub skip_pfa: bool = false,
     pub skip_warning: bool = false,
     pub skip_root: bool = false,
+    pub collapse_space: bool = false,
+    pub skip_grave: bool = false,
     pub skip_sign: bool = false, pub drop_euro: bool = false, pub skip_recipe: bool = false,
     pub skip_bend: bool = false,
     pub skip_dingbat: bool = false,
@@ -1132,6 +1135,8 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
             }
             if sut.lose_stroke && sut.output == .Some(.Single(0x337)) { sut.output = .Some(.Gap) }
             if sut.skip_root && sut.output == .Some(.Single(0x221a)) { sut.output = .Some(.Gap) }
+            if sut.collapse_space && sut.output == .Some(.Single(0x2003)) { sut.output = .Some(.Single(32)) }
+            if sut.skip_grave && sut.output == .Some(.Single(96)) { sut.output = .Some(.Gap) }
             if sut.skip_recipe && sut.output == .Some(.Single(0x211e)) { sut.output = .Some(.Gap) }
             if sut.plain_j && sut.output == .Some(.Single(0x1d6a5)) { sut.output = .Some(.Single(0x237)) }
             if sut.reverse_tack && sut.output == .Some(.Single(0x22a3)) { sut.output = .Some(.Single(0x22a2)) }
@@ -1234,7 +1239,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 2708
+            assert states == 1 && edges == 2780
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let short = PageTextReader { shorten_triple: true }
@@ -1344,6 +1349,24 @@ test "refinement page text" {
         if lost_italic is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("plain-j")
             assert steps == [ReadText.Changes(.Implicit, 124, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let collapse_space = PageTextReader { collapse_space: true }
+        let collapsed = spec.try_refine_out(graph.space, mut collapse_space, .{ name: "collapse-space" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("collapse-space", collapsed)
+        verify.breaks("collapse-space", collapsed, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if collapsed is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("collapse-space")
+            assert steps == [ReadText.Changes(.Implicit, 18, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let skip_grave = PageTextReader { skip_grave: true }
+        let lost_grave = spec.try_refine_out(graph.space, mut skip_grave, .{ name: "skip-grave" },
+                                          { state: Ready => state }, matches_page_text)
+        witness("skip-grave", lost_grave)
+        verify.breaks("skip-grave", lost_grave, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost_grave is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("skip-grave")
+            assert steps == [ReadText.Changes(.Implicit, 96, false, 1)] && stutters.len() == 0
         } else { assert false }
         let skip_recipe = PageTextReader { skip_recipe: true }
         let lost_recipe = spec.try_refine_out(graph.space, mut skip_recipe, .{ name: "skip-recipe" },

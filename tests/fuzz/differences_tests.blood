@@ -263,3 +263,26 @@ test "TrueType generated MacRoman overrides and TeX TS1 slots" (seed: u64, mut t
                              else if slot == 147 { [0x211e] } else { [0x2e18] }
     assert out.text.scalars == expected && (out.text.records[0].outcome == .Unmapped) == expected.is_empty()
 }
+
+test "Type 1 generated grave and em space evidence" (seed: u64, mut t: std.Tape) {
+    let code = if t.pick(2) == 0 { 96u64 } else { t.pick(256) }
+    let name = match t.pick(6) {
+        0 => "asciigrave.Var", 1 => "asciigrave#2EVar", 2 => "asciigrave",
+        3 => "emspace", 4 => "emsp#61ce", _ => "emspace.alt",
+    }
+    let width = match t.pick(5) { 0 => "1000", 1 => "1000.0", 2 => "999.9", 3 => "1001", _ => "null" }
+    let metrics = "FirstChar $code/LastChar $code/Widths[$width]"
+    let encoding = "<</Differences[$code/$name]>>"
+    let ref = if t.pick(2) == 0 { " 6 0 R" } else { encoding.clone() }
+    let content = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let file = visceral.page_text_cases.metadata("$metrics/Encoding$ref", encoding, content)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = if t.pick(2) == 0 { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    let expected: Vec<u32> = if code == 96 && (name == "asciigrave.Var" || name == "asciigrave#2EVar") { [96] }
+        else if (name == "emspace" || name == "emsp#61ce") && (width == "1000" || width == "1000.0") { [8195] }
+        else { [] }
+    assert out.codes == [code.to_u8()] && out.text.scalars == expected
+    assert (out.text.records[0].outcome == .Unmapped) == expected.is_empty()
+}

@@ -2472,6 +2472,20 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_ts1_grave_and_em_space_preserve_scalars_and_span(self):
+        self.page.click('[data-view="explore"]')
+        objects = identity_objects(b"BT /F 9 Tf <601260> Tj ET", b"")
+        objects[4] = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 18/LastChar 96"
+                      b"/Widths[1000 " + b"500 " * 78 + b"]/Encoding<</Differences[18/emspace 96/asciigrave.Var]>>>>")
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextStatus")).to_have_text("Unicode in content order · 3 scalars")
+        self.assertEqual(self.get("#pageTextValue").text_content(), "`\u2003`")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 19) → scalars [0, 3)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_marvosym_turns_and_letter_preserve_byte_spans(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <262742> Tj\n"

@@ -132,6 +132,31 @@ priv fn base_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
     base_name(tree, i, evidence, at)?
 }
 
+priv fn byte_slot(tree: visceral.resolver.Loaded, root: u64, key: [u8]) -> Option<u64> {
+    let .Some(i) = entry(tree, root, key) else { return .None }
+    let .Number(.Integer(n)) = tree.nodes[i].value else { return .None }
+    if n < 0 || n > 255 { return .None }
+    .Some(n.to_u64())
+}
+
+// Table 111. A direct, flat Widths array can corroborate the Glyphs
+// emspace name. An advance of 1000 text units is one em for Type 1.
+// Bad or indirect metrics give no evidence and never reject other codes.
+priv fn em_widths(tree: visceral.resolver.Loaded, root: u64) -> Overrides {
+    let .Some(i) = entry(tree, root, "Widths") else { return .{} }
+    let .Some(first) = byte_slot(tree, root, "FirstChar") else { return .{} }
+    let .Some(last) = byte_slot(tree, root, "LastChar") else { return .{} }
+    if first > last || tree.nodes[i].value != .Array || tree.nodes[i].next != i + 2 + last - first { return .{} }
+    let mask = Overrides {}
+    for code in first..last+1 {
+        let .Number(width) = tree.nodes[i + 1 + code - first].value else { return .{} }
+        if width == .Integer(1000) || width == (.Real { coefficient: 1, exponent: 3 }) {
+            mask.insert(code.to_u8())
+        }
+    }
+    mask
+}
+
 // §9.6.6. Each run starts with a code and has at least one name.
 // No more than 256 names and 256 resets can occur without overlap.
 priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at: u64, policy: GlyphPolicy, evidence: Evidence) -> Changes fails { Error } {
@@ -152,6 +177,10 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
                 if code >= 256 || changes.overrides.contains(code.to_u8()) || span.end - span.start > 127 { fail bad }
                 let glyph = tree.bytes[span.start..span.end]
                 assign_glyph(mut changes, code, glyph, policy)
+                if policy.type1 && glyph == b"emspace" && evidence.em_widths.contains(code.to_u8()) &&
+                   changes.values[code] == .Unmapped {
+                    changes.values[code] = .Scalar(0x2003)
+                }
                 if evidence.picture is .Some(face) && changes.values[code] == .Unmapped && picture_scalar(face, code, glyph).is_some() {
                     changes.private_codes.insert(code.to_u8())
                 }

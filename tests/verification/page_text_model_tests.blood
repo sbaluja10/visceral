@@ -126,6 +126,8 @@ pub struct PageTextModel {
     pub use_gid: bool = false,
     pub binary_union: bool = false,
     pub trust_extender: bool = false,
+    pub trust_space: bool = false,
+    pub quote_grave: bool = false,
     pub bare_head: bool = false, pub upright: bool = false, pub partial_root: bool = false,
     pub whole_arrow: bool = false,
     pub plain_h: bool = false,
@@ -272,7 +274,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
         }
     }
     for kind in [Change.Implicit, .Win, .Program, .Unicode, .Overlap, .Overflow, .Type3, .Type3Unicode] {
-        for code in [65u8, 66, 2, 39, 12, 14, 32, 49, 75, 87, 88, 89, 90, 27, 55, 97, 127, 120, 121, 124, 147, 149, 112] {
+        for code in [65u8, 66, 2, 39, 12, 14, 32, 49, 75, 87, 88, 89, 90, 27, 55, 97, 127, 120, 121, 124, 147, 149, 112, 96, 18, 19] {
             if (kind == .Type3 || kind == .Type3Unicode) && code != 65 && code != 66 && code != 2 && code != 39 { continue }
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Changes(kind, code, tagged, cap)) }
@@ -471,6 +473,8 @@ priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageA
             2 => 0xfb01,
             12 => 0x23d0, 14 => return .Gap, 32 => 0x337, 49 => 49,
             120 => 0x2191, 121 => 0x2193, 124 => 0x1d6a5,
+            18 => 0x2003, 19 => return .Gap, // Same name, advances of 1000 and 999.
+            96 => 0x60, // TS1 textasciigrave in the 2014 Inconsolata encoding.
             112 => 0x221a, 147 => 0x211e, 149 => 0x2e18,
             27 => 0x2245, 55 => return .Gap, 97 => 0x22a3, 127 => 0x361,
             75 => 0x210f, 87 => 0x239b, 88 => 0x239c, 89 => 0x22c3, 90 => 41,
@@ -740,6 +744,10 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 return .Some(.Done(a, .Single(0x23d0)))
             }
             if m.partial_root && answer == .Single(0x221a) { return .Some(.Done(a, .Single(0x23b7))) }
+            if m.trust_space && kind == .Implicit && code == 19 && cap == 1 {
+                return .Some(.Done(a, .Single(0x2003)))
+            }
+            if m.quote_grave && answer == .Single(96) { return .Some(.Done(a, .Single(0x2018))) }
             if m.upright && answer == .Single(0x2e18) { return .Some(.Done(a, .Single(0x203d))) }
             if m.bare_head && answer == .Single(0x2191) { return .Some(.Done(a, .Single(0x2303))) }
             if m.whole_arrow && code == 55 && answer == .Gap && cap == 1 {
@@ -985,6 +993,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                     obligation(answer == expected, "type3-assignment", mut broken)
                 },
                 .Program | .Type3 if code == 39 => obligation(answer == .Missing, "unknown-base", mut broken),
+                _ if code == 19 => obligation(answer == .Gap, "space-width", mut broken),
                 _ if code == 55 => obligation(answer == .Gap, "bar-stub", mut broken),
                 _ if code == 14 => obligation(answer == .Gap, "require-slot", mut broken),
                 _ if code == 66 => obligation(answer == .Gap, "override-shadows", mut broken),
@@ -995,6 +1004,8 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                                  else if code == 120 { 8593u32 } else if code == 121 { 8595u32 }
                                  else if code == 124 { 120485u32 }
                                  else if code == 112 { 8730u32 }
+                                 else if code == 18 { 8195u32 }
+                                 else if code == 96 { 96u32 }
                                  else if code == 147 { 8478u32 } else if code == 149 { 11800u32 }
                                  else if code == 127 { 0x361u32 }
                                  else if code == 49 { 49u32 } else if code == 75 { 0x210fu32 }
@@ -1724,6 +1735,34 @@ test "model page text rejects losing the vertical arrow stem" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("bare-head")
             assert steps == [ReadText.Changes(.Implicit, 120, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects an em space with a short advance" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { trust_space: true })
+        let bad = spec.try_explore(name: "trust-space", deadlock: true, max_states: .Some(50000))
+        witness("trust-space", bad.verdict)
+        verify.breaks("trust-space", bad.verdict, op: .Some("space-width"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("trust-space")
+            assert steps == [ReadText.Changes(.Implicit, 19, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects a left quote for TS1 grave" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { quote_grave: true })
+        let bad = spec.try_explore(name: "quote-grave", deadlock: true, max_states: .Some(50000))
+        witness("quote-grave", bad.verdict)
+        verify.breaks("quote-grave", bad.verdict, op: .Some("named-glyph"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("quote-grave")
+            assert steps == [ReadText.Changes(.Implicit, 96, false, 1)]
         } else { assert false }
     }
 }

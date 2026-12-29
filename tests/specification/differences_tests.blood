@@ -550,3 +550,68 @@ test "font review PSTricks compares exact decimal metrics" {
         std.test.assert_eq("expected exact decimal metrics $expected got ${out.text.scalars}", out.text.scalars, expected)
     }
 }
+
+test "TS1 grave variant binds only its exact Type 1 slot" {
+    let bytes = b"BT /F 9 Tf <276061> Tj ET"
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding<</Differences[39/quotesingle.Var 96/asciigrave.Var/asciigrave.Var]>>>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, bytes, ""), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 25
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [39, 96, 97] && out.text.records.len() == 3
+        std.test.assert_eq("TS1 expected [39, 96], got ${std.text.show(out.text.scalars)}", out.text.scalars, [39, 96])
+        for i in 0u64..3 {
+            let r = out.text.records[i]
+            assert r.piece.source == .{ start: 11, end: 19 } && r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.outcome == (if i == 2 { .Unmapped } else { .Mapped })
+            assert r.scalars == .{ start: i, end: if i == 2 { i } else { i + 1 } }
+        }
+    }
+}
+
+test "Type 1 em space needs an exact override and one em advance" {
+    let bytes = b"BT /F 9 Tf <11121314> Tj ET"
+    let fields = "FirstChar 17/LastChar 20/Widths[500 1000 999 1000]/Encoding 6 0 R"
+    let encoding = "<</Differences[17/A/emspace/emspace/emspace.alt]>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, encoding, bytes), .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 27
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [17, 18, 19, 20] && out.text.records.len() == 4
+        std.test.assert_eq("em space expected [65, 8195], got ${std.text.show(out.text.scalars)}", out.text.scalars, [65, 8195])
+        let offsets = [0u64, 1, 2, 2, 2]
+        for i in 0u64..4 {
+            let r = out.text.records[i]
+            assert r.piece.source == .{ start: 11, end: 21 } && r.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert r.outcome == (if i < 2 { .Mapped } else { .Unmapped })
+            assert r.scalars == .{ start: offsets[i], end: offsets[i + 1] }
+        }
+    }
+}
+
+test "Type 1 em space rejects incomplete metrics without disturbing adjacent glyphs" {
+    for metrics in ["FirstChar 18/LastChar 19", "FirstChar 18/LastChar 17/Widths[1000]", "FirstChar 18/LastChar 19/Widths[1000]",
+                    "FirstChar 18/LastChar 19/Widths[1000 null]", "FirstChar 18/LastChar 19/Widths[1000 []]",
+                    "FirstChar 18/LastChar 19/Widths 6 0 R", "FirstChar 18/LastChar 256/Widths[1000]"] {
+        let fields = "Encoding<</BaseEncoding/WinAnsiEncoding/Differences[18/emspace/X]>>/$metrics"
+        let file = visceral.page_text_cases.metadata(fields, "[1000 500]", b"BT /F 9 Tf <1213> Tj ET")
+        let reader = visceral.reader.open(move file, .{})?
+        let .Ok(out) = visceral.page_text.extract(reader, 0, .{})?.extraction else { assert false; return }
+        assert out.text.scalars == [88] && out.text.records[0].outcome == .Unmapped
+    }
+}
+
+test "Type 1 grave and em space preserve declared ToUnicode hits" {
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/FirstChar 95/LastChar 96/Widths[1000 500]/Encoding<</Differences[95/emspace/asciigrave.Var]>>/ToUnicode 6 0 R>>"
+    let map = "begincmap 1 begincodespacerange <5F><60> endcodespacerange 2 beginbfchar <5F><0058> <60><0059> endbfchar endcmap"
+    let file = visceral.page_text_cases.build(fonts, b"BT /F 9 Tf <5F60> Tj ET", map)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_tounicode_gaps: true })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [88, 89] && out.fonts[0].mapping == .ToUnicode
+    for r in out.text.records { assert r.gap_source.is_none() }
+}
