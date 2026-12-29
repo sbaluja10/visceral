@@ -423,6 +423,12 @@
     "expect": [["Tf", ["/F1", 9]], ["n", []], ["n", []], ["BT", []], ["Tj", [{"bytes": "41"}]], ["ET", []]]
   },
   {
+    "id": "empty-stroke",
+    "clause": "8.5.3.2",
+    "stream": "/F1 9 Tf S S BT (A) Tj ET",
+    "expect": [["Tf", ["/F1", 9]], ["S", []], ["S", []], ["BT", []], ["Tj", [{"bytes": "41"}]], ["ET", []]]
+  },
+  {
     "id": "rectangle-clip",
     "clause": "8.5.4",
     "stream": "0 -.5 40 20 re W* n",

@@ -1,0 +1,38 @@
+namespace visceral.benchmarks
+
+// Count the entire decoded stream, including the text after both strokes.
+pub fn bench_pipeline_empty_stroke(mut b: std.perf.Bencher) -> u64 {
+    let input = b"/F1 9 Tf S S BT (A) Tj ET"
+    let scratch = [0u8, 0]
+    b.set_bytes_per_iter(input.len())
+    let total = 0u64
+    while b.step() {
+        let result = visceral.pipeline.decoded_with_profile(input[0u64.black_box()..], .Extended, mut scratch)
+        let .Ok(commands) = result else { assert false; break }
+        assert commands.len() == 6 && commands[1].operator == .Stroke && commands[2].operator == .Stroke
+        let arg = commands[4].group.operands[0]
+        assert commands[4].operator == .Tj && arg.source.start == 16 && arg.source.end == 19
+        let .Bytes(text) = arg.value else { assert false; break }
+        assert text.len() == 1 && text[0] == 65
+        total = total.wrapping_add(arg.source.start + commands[5].group.word.end)
+    }
+    total
+}
+
+// Count the in-memory PDF once, including opening, tagged extraction and mapping.
+pub fn bench_page_empty_stroke(mut b: std.perf.Bencher) -> u64 {
+    let font = "/F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, b"/F1 9 Tf S S BT (A) Tj ET", b"")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32] && out.text.records.len() == 1
+        let span = out.text.records[0].piece.source
+        assert span == .{ start: 16, end: 19 }
+        total = total.wrapping_add(span.end + out.text.scalars[0].to_u64())
+    }
+    total
+}

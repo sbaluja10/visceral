@@ -78,6 +78,7 @@ def samples():
         "fontStream": encode(inputs["font-switch"]),
         "simpleRuns": encode(inputs["simple-runs"]),
         "emptyPathRuns": encode(inputs["empty-end-path"]),
+        "emptyStrokeRuns": encode(inputs["empty-stroke"]),
         "winansi": encode(inputs["winansi-price"]),
         "identityRuns": encode(inputs["identity-h-runs"]),
         "hello": encode(stream),

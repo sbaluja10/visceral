@@ -375,6 +375,10 @@ bytes. `bench_pipeline_paths` checks the same geometry inside a saved state with
 all 44 decoded bytes, including tokenization and owned operands.
 `bench_pipeline_empty_paths` counts all 25 bytes of `/F1 9 Tf n n BT (A) Tj ET`.
 It checks both redundant discards and the following string and source range.
+[`bench_pipeline_empty_stroke`](features/empty_stroke.blood) counts the 25 bytes
+of `/F1 9 Tf S S BT (A) Tj ET` and checks both strokes and the following string.
+`bench_page_empty_stroke` counts the full in-memory PDF once, opens it and
+checks tagged extraction of page one, including Unicode and the source span.
 
 [`bench_device_colour`](features/device_colour.blood) assembles `0 .25 1 rg 1 0 .5 .75 K .5 g`
 from typed ranges. Each iteration checks numeric ranges, operator order, a weighted offset

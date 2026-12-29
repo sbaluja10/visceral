@@ -435,10 +435,11 @@ the 35 active states offers a number, every path word, `BT`, `ET`, `w` and EOF.
 Each rejection retains the prior state. One successful completion and 35 failures
 idle forever. Strong EOF fairness models finite input. There is no Release or
 stuttering. Checks cover operand consumption, atomic rejection, clip placement,
-termination and clean EOF. A discard with no operands leaves the page ready
-for another instruction even when the path was already empty. The model catches
-a discard allowed inside text after `BeginText`. The adapter catches a missing
-`EndPath` output on the single edge `Discard` from the initial state.
+termination and clean EOF. At page level the compatibility rules for an empty
+path allow `Discard` and `Stroke` with zero operands. The model catches rejection
+of an empty stroke by probing the initial state, and a discard allowed inside
+text after `BeginText`. The adapter catches substitution of `EndPath` for
+`Stroke` on the first `Stroke` edge and missing output on the first `Discard` edge.
 The second traversal checks all 35 EOF requests.
 
 The snapshot saves the real assembler and terminal status. Projection reads
@@ -1293,6 +1294,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Drop a show inside a compatibility section | `BX BT (A) Tj` | `compat-step` / `conform.output` |
 | Accept EOF with an open mark | `BMC` | `marked-eof` |
 | Drop an inline begin event | inline `BDC` | `marked-step` / `conform.output` |
+| Reject a bare stroke | initial state (invariant probes `S`) | `stroke-scope` |
+| Emit a discard for a stroke | `S` | `path-step` / `conform.output` |
 | Accept EOF with a pending even-odd clip | two numbers, `m W*` | `path-eof` |
 | Swap rectangle dimensions | four numbers, `re` | `path-step` / `conform.output` |
 | Seventh number overlaps the sixth | seven numbers | `graphics-step` / `conform.output` |

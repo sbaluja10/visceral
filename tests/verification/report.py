@@ -151,6 +151,7 @@ CONTROLS = {
     "open-mark", "drop-mark",
     "open-compat", "drop-show",
     "accept-pending-clip", "swap-dimensions", "discard-in-text", "omit-discard",
+    "reject-empty-stroke", "discard-stroke",
     "short-cmyk", "swap-inks", "swap-channel", "leak-font", "swap-translation", "overlap-seventh",
     "stale-gs-font", "omit-gs", "sh-in-text", "omit-sh",
     "leak-space", "swap-space",

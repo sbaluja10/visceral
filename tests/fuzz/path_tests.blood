@@ -42,18 +42,20 @@ test "path construction checks every coordinate" (seed: u64, mut t: std.Tape) {
     }
 }
 
-test "empty path discards preserve graphics state" (seed: u64, mut t: std.Tape) {
+test "empty path endings preserve graphics state" (seed: u64, mut t: std.Tape) {
     let initial = State { font: t.pick(2) == 0, clipping: t.pick(2) == 0, in_text: t.pick(2) == 0 }
     let state = initial
     let source = std.bytes.Bytes.new()
     for _ in 0u64..(1 + t.pick(12)) {
         for _ in 0u64..(1 + t.pick(4)) { source.push_byte(' ') }
         let start = source.len()
-        source.push_byte('n')
+        let stroke = t.pick(2) == 0
+        source.push_byte(if stroke { 'S' } else { 'n' })
+        let operator = if stroke { Operator.Stroke } else { Operator.EndPath }
         let word = at(.Word, start, start + 1)
         let result = try step(mut state, source, word)
         if initial.in_text { assert result == .Err(.TextScope) }
-        else { assert result == .Ok(.Some(.{ operator: .EndPath, word, operands: .Empty })) }
+        else { assert result == .Ok(.Some(.{ operator, word, operands: .Empty })) }
         assert state == initial
     }
 }

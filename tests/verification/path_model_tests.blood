@@ -20,7 +20,11 @@ pub struct PathState {
 }
 
 @derive(Copy)
-pub struct Paths { pub premature: bool = false, pub discard_in_text: bool = false }
+pub struct Paths {
+    pub premature: bool = false,
+    pub discard_in_text: bool = false,
+    pub reject_empty_stroke: bool = false,
+}
 
 priv fn path_rule(m: Paths, s: PathState, a: PathEvent) -> PathState {
     let bad = PathState { status: .Failed, ..s }
@@ -44,7 +48,9 @@ priv fn path_rule(m: Paths, s: PathState, a: PathEvent) -> PathState {
         .Winding if s.mode == .Construct && empty => PathState { mode: .Wind },
         .Parity if s.mode == .Construct && empty => PathState { mode: .Even },
         .Discard if empty && (s.mode != .Text || m.discard_in_text) => PathState {},
-        .Stroke | .ClosedStroke | .Fill | .Legacy | .EvenFill |
+        // Table 60 stroke, plus the page-level compatibility case with no segments.
+        .Stroke if empty && s.mode != .Text && !(m.reject_empty_stroke && s.mode == .Page) => PathState {},
+        .ClosedStroke | .Fill | .Legacy | .EvenFill |
         .Both | .EvenBoth | .ClosedBoth | .ClosedEvenBoth
             if empty && !(s.mode is .Page | .Text) => PathState {},
         _ => bad,
@@ -70,6 +76,9 @@ impl verify.Model<PathState, PathEvent> for Paths {
         let discard = path_rule(m, s, .Discard)
         obligation(if s.count == 0 && s.mode != .Text { discard == PathState {} }
                    else { discard.status == .Failed }, "discard-scope", mut broken)
+        let stroke = path_rule(m, s, .Stroke)
+        obligation(if s.count == 0 && s.mode != .Text { stroke == PathState {} }
+                   else { stroke.status == .Failed }, "stroke-scope", mut broken)
         let actions: Vec<PathEvent> = []
         verify.Model.actions(m, s, mut actions)
         for a in actions {
@@ -107,6 +116,14 @@ impl verify.Temporal<PathState, PathEvent, Goal, Law> for Paths {
 test "model paths" {
     provide { std.sys.Host } {
         verify_model<Paths, PathState, PathEvent>("paths", Paths {})
+        let strict = verify.spec<Paths, PathState, PathEvent>(Paths { reject_empty_stroke: true })
+        let rejected = strict.try_explore(name: "reject-empty-stroke", deadlock: true, max_states: .Some(50000))
+        witness("reject-empty-stroke", rejected.verdict)
+        verify.breaks("reject-empty-stroke", rejected.verdict, op: .Some("stroke-scope"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if rejected.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("reject-empty-stroke") && steps.len() == 0
+        } else { assert false }
         let loose = verify.spec<Paths, PathState, PathEvent>(Paths { discard_in_text: true })
         let wrong = loose.try_explore(name: "discard-in-text", deadlock: true, max_states: .Some(50000))
         witness("discard-in-text", wrong.verdict)

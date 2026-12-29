@@ -138,7 +138,8 @@ reads [two simple fonts](../docs/text-runs.md#example) or
 and extractor. Select the ligature to see both bytes of `0001`, or select `s` and `h` to see two
 codes from the same hex string. Adjustments and empty strings have their own source ranges.
 Select **Text after an empty path** to see why two consecutive `n` operators
-leave the earlier font selection in effect. The highlighted `(A)` maps to α.
+leave the earlier font selection in effect. **Text after an empty stroke** shows
+the same selection across two bare `S` operators. The highlighted `(A)` maps to α.
 This lesson supplies synthetic font bindings and maps. Its fixed interface accepts at most 128 source
 bytes, ten decoded bytes, seven pieces and two scalars per piece. Run numbers start at one in the browser.
 

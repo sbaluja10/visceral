@@ -39,7 +39,7 @@ test "marked clipping separates mixed and pure sequences across rendering modes"
         let source = "$begin BT $mode Tr (AB) Tj 7 Tr (CD) Tj ET $mode Tr BT (EF) Tj ET 7 Tr BT (GH) Tj ET EMC"
         assert clip_text(source)? is .Ok(out) && out.text.scalars == [66u32, 65, 67, 68, 70, 69, 71, 72]
     }
-    for path in ["0 0 m W n", "0 0 m W* n", "0 0 m n"] {
+    for path in ["0 0 m W n", "0 0 m W* n", "0 0 m n", "S"] {
         let pure = "$begin BT 3 Tr (AB) Tj 7 Tr (CD) Tj ET $path EMC"
         assert clip_text(pure)? is .Ok(out) && out.text.scalars == [66u32, 65, 68, 67]
     }
@@ -140,17 +140,19 @@ test "glyphless shows do not hide a later code or skip validation" {
     assert clip_text("BT /F 9 Tf 7 Tr [] TJ 0 Tr ET")? is .Err(.Marked(g)) && g.reason == .Operator(.TextScope)
 }
 
-test "empty discard has no clipping membership" {
-    let saved = "/P BMC q n Q EMC BT /F 9 Tf (AB) Tj ET"
-    let plain = clip_text(saved)?
-    std.test.assert_eq("empty discard with saved state", plain.is_ok(), true)
-    assert plain is .Ok(out) && out.text.scalars == [65u32, 66]
-    for clip in ["W", "W*"] {
-        let actual = "/P BMC q 0 0 m $clip n n Q EMC"
-        assert clip_text(actual)? is .Err(.Marked(e)) && e.reason == .ClippingState
+test "empty path endings have no clipping membership" {
+    for word in ["n", "S"] {
+        let saved = "/P BMC q $word Q EMC BT /F 9 Tf (AB) Tj ET"
+        let plain = clip_text(saved)?
+        std.test.assert_eq("empty path with saved state", plain.is_ok(), true)
+        assert plain is .Ok(out) && out.text.scalars == [65u32, 66]
+        for clip in ["W", "W*"] {
+            let actual = "/P BMC q 0 0 m $clip n $word Q EMC"
+            assert clip_text(actual)? is .Err(.Marked(e)) && e.reason == .ClippingState
+        }
+        let mixed = "/Span<</ActualText(X)>>BDC $word BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
+        assert clip_text(mixed)? is .Ok(text) && text.text.scalars == [65u32, 66, 88]
     }
-    let mixed = "/Span<</ActualText(X)>>BDC n BT /F 9 Tf 7 Tr (AB) Tj ET 0 Tr BT (CD) Tj ET EMC"
-    assert clip_text(mixed)? is .Ok(text) && text.text.scalars == [65u32, 66, 88]
 }
 
 test "shading paint is visible even after a clipping text show" {

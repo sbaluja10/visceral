@@ -40,7 +40,7 @@
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 8.2, 8.7.4.2, 14.6.3 [Shading paint](#shading-paint) | [Name and scope](../tests/specification/extended_pipeline_tests.blood), [Form calls](../tests/specification/invocation_tests.blood) and [clip membership](../tests/specification/marked_clip_tests.blood) | [Graphics state and pending operands](../tests/verification/graphics_model_tests.blood), [visibility in all eight text modes](../tests/verification/page_text_model_tests.blood) | [Typed transitions](../tests/verification/README.md#graphics-refinement) and [16 page reads](../tests/verification/README.md#page-text-refinement) |
 | 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
-| 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, redundant discards and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
+| 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, empty strokes and discards](../tests/specification/path_tests.blood) | [All path words, empty strokes and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, stroke output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 21 forms](../tests/verification/tounicode_tests.blood) | [1,311 complete calls](../tests/verification/README.md#tounicode-refinement) |
@@ -563,8 +563,20 @@ accepts a redundant `n` at page level when there is no path to discard. It emits
 `EndPath` with no operands and leaves the graphics state and font unchanged.
 In `/F1 9 Tf n n BT (A) Tj ET` the two words occupy [9,10) and [11,12).
 The string occupies [16,19) and the final cursor is 25. TextOnly rejects `n`.
+
+Section 8.5.2 requires construction before painting. As a compatibility rule,
+Extended accepts an operand-free `S` at page level with no current path.
+There are no segments or subpaths to stroke (§8.5.3.2, Table 60). This differs
+from a constructed zero-length subpath, which may paint with round caps.
+The assembler emits `Stroke` with its original span, leaves the path empty and
+preserves the font and graphics state. In the original, redistributable
+[empty-stroke example](../tests/specification/path_pipeline_tests.blood)
+`/F1 9 Tf S S BT (A) Tj ET`, the strokes occupy [9,10) and [11,12).
+The string at [16,19) yields byte `41` and the final cursor is 25.
+TextOnly rejects `S`. Extra operands fail with `Operands`.
+
 After signature checks, path operators inside text fail with `TextScope`.
-`PathScope` rejects continuation, clipping or painting without a path, unrelated
+`PathScope` rejects continuation, clipping or other painting without a path, unrelated
 graphics operators during construction and further graphics operations before termination after a clip.
 Compatibility markers and ignored extensions preserve the current path. Operand tokens buffer as usual until
 the word or the six-slot bound. Neither `Building`, `Nonzero` nor `EvenOdd` is
@@ -1077,7 +1089,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 80 streams, including six decoded ToUnicode CMaps. Seventy-seven agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 81 streams, including six decoded ToUnicode CMaps. Seventy-eight agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

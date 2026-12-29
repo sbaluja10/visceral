@@ -781,6 +781,14 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#runSource mark")).to_have_text("(A)")
         expect(self.get("#runDetail")).to_have_text("Run 1 · Font 7 · Code 41 · Bytes [16, 19)")
 
+    def test_text_after_empty_stroke(self):
+        self.get("#textRuns summary").click()
+        self.get("#runExample").select_option("emptyStrokeRuns")
+        expect(self.get("#runText")).to_have_text("α")
+        expect(self.get("#runSource")).to_have_text("/F1 9 Tf S S BT (A) Tj ET")
+        expect(self.get("#runSource mark")).to_have_text("(A)")
+        expect(self.get("#runDetail")).to_have_text("Run 1 · Font 7 · Code 41 · Bytes [16, 19)")
+
     def test_identity_h_runs_from_stream(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.get("#textRuns summary").click()

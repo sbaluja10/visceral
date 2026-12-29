@@ -7,6 +7,7 @@ function showRuns() {
   $("runHint").textContent = {
     simpleRuns: "The same code, 21 in hex, maps to different characters in our two example fonts.",
     identityRuns: "Identity-H groups bytes in pairs. In this example font, 00 01 maps to the single ligature ﬁ.",
+    emptyStrokeRuns: "Neither S has a segment to stroke. Both leave the font selected, so (A) maps to α.",
     emptyPathRuns: "Each n discards an empty path. The font stays selected, so (A) still maps to α.",
   }[example];
   buttons.replaceChildren();

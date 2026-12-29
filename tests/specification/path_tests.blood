@@ -80,10 +80,12 @@ test "paths close subpaths and terminate with either clipping rule" {
             let active = State { path }
             assert !complete(active)
             let t = at(.Word, 0, word.len())
-            let _ = step(mut active, word, t)?
+            let first = step(mut active, word, t)?
             assert active == State {} && complete(active)
-            if word == "n" {
-                assert step(mut active, word, t)? == .Some(.{ operator: .EndPath, word: t, operands: .Empty })
+            if word == "n" || word == "S" {
+                let op = if word == "S" { Operator.Stroke } else { Operator.EndPath }
+                assert first == .Some(.{ operator: op, word: t, operands: .Empty })
+                assert step(mut active, word, t)? == first
                 assert active == State {}
             } else { rejected(active, word, t, .PathScope) }
         }
@@ -110,7 +112,7 @@ test "paths reject misplaced words and bad spans atomically" {
     rejected(State { operands: .Two(a, b) }, b"1 2 l", at(.Word, 4, 5), .PathScope)
     rejected(State { operands: .Two(a, b) }, b"1 2 re", at(.Word, 4, 6), .Operands)
     for word in ["W", "W*", "h", "n", "S"] {
-        if word != "n" { rejected(State {}, word, at(.Word, 0, word.len()), .PathScope) }
+        if word != "n" && word != "S" { rejected(State {}, word, at(.Word, 0, word.len()), .PathScope) }
         rejected(State { in_text: true }, word, at(.Word, 0, word.len()), .TextScope)
         rejected(State { path: .Building, operands: .One(a) }, "1 $word", at(.Word, 2, 2 + word.len()), .Operands)
     }
