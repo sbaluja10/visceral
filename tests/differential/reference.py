@@ -408,6 +408,11 @@ class ReferenceTests(unittest.TestCase):
         rows = re.findall(r'(\d+) if glyph == "(a\d+)" => .Some\(0x([0-9a-f]+)\)', source)
         self.assertEqual([int(c) for c, _, _ in rows], [*range(33, 127), *range(161, 240), *range(241, 255)])
         self.assertEqual(len({n for _, n, _ in rows}), 187)
+        # Annex D.6, ascending code order, one byte per numeric name suffix.
+        # Pin the pairings even if a complete name/scalar pair moves.
+        suffixes = bytes(int(name[1:]) for _, name, _ in rows)
+        self.assertEqual(sha256(suffixes).hexdigest(),
+                         "7c1f9ddc1b6c85c36ecfd90c2245d1fcca4b9deedafe39b18d6612efbfcaf392")
         for code, name, scalar in rows:
             self.assertEqual(chr(int(scalar, 16)), toUnicode(name, isZapfDingbats=True), code)
 

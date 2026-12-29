@@ -1,6 +1,6 @@
 namespace visceral.proofs
 
-// §§9.6, 9.10.2–3. A single code under one of thirteen page resource
+// §§9.6, 9.10.2–3. A single code under one of seventeen page resource
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
 pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace }
