@@ -664,6 +664,12 @@
     "expect": {"20": "fi", "80": "α", "81": "β"}
   },
   {
+    "id": "tounicode-unused-codespace",
+    "clause": "9.10.3",
+    "stream": "begincmap\n2 begincodespacerange\n<00> <EF>\n<F000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<41> <00660069>\nendbfchar\n1 beginbfrange\n<EE> <EF> <03B1>\nendbfrange\nendcmap\n",
+    "expect": {"41": "fi", "ee": "α", "ef": "β"}
+  },
+  {
     "id": "tounicode-padded-space",
     "clause": "9.10.3",
     "stream": "begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n2 beginbfchar\n<41> <00660069>\n<0020> <0020>\nendbfchar\nendcmap\n",

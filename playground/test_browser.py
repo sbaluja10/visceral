@@ -1912,6 +1912,29 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
         expect(links).to_have_count(0)
 
+    def test_unused_wide_space_keeps_high_bytes_outside_gap_recovery(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        cmap = next(c["stream"] for c in cases if c["id"] == "tounicode-unused-codespace")
+        objects = identity_objects(b"BT /F 9 Tf <41eeeff0ff> Tj ET", cmap.encode("ascii"))
+        objects[4] = b"<</Type/Font/Subtype/TrueType/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>"
+        self.open_for_inspection(classic_pdf(objects))
+        option = self.get("#allowWideSimpleCodespace")
+        expect(option).not_to_be_checked()
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+        option.check()
+        self.get("#allowToUnicodeGaps").check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("fiαβ")
+        self.page.click("#pageTextSummary")
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_text([
+            "ToUnicode · repaired codespace · Decoded [11, 23) → scalars [0, 4)",
+            "Outside codespace · Decoded [11, 23) → scalars [4, 4)",
+        ])
+        links.last.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_padded_simple_sources_require_opt_in_and_link_the_original_show(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

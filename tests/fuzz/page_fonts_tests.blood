@@ -142,3 +142,34 @@ test "page fonts padded sources preserve one-byte lookups" (seed: u64, mut t: st
         assert visceral.extraction.FontMap.lookup(fonts, 1, [0u8, n.to_u8()]) is .OutsideCodespace
     }
 }
+
+test "page fonts F000 split preserves every source boundary" (seed: u64, mut t: std.Tape) {
+    let start = t.pick(240)
+    let last = start + t.pick(240 - start)
+    let block = std.bytes.Bytes.new()
+    block.push_str("1 beginbfrange <")
+    block.push_hex(start, 2, .Lower)
+    block.push_str("><")
+    block.push_hex(last, 2, .Lower)
+    block.push_str("><0400> endbfrange")
+    let range = block.to_str()?
+    let head = "begincmap 2 begincodespacerange <00><ef> <f000><ffff> endcodespacerange"
+    let data = "$head $range endcmap"
+    let o = width_objects(data)
+    let fonts = Fonts.new(.{ allow_wide_simple_codespace: true })
+    let id = resolve(o.file, o.index, resource(1), "F", mut fonts)?
+    for code in [start, last, t.pick(240), 240 + t.pick(16)] {
+        let result = visceral.extraction.FontMap.lookup(fonts, id, [code.to_u8()])
+        if code > 239 { assert result is .OutsideCodespace }
+        else if code < start || code > last { assert result is .Unmapped }
+        else { assert result is .Mapped(hit) && hit == [(0x400 + code - start).to_u32()] }
+    }
+    let wide = std.bytes.Bytes.new()
+    wide.push_hex(0xf000 + t.pick(4096), 4, .Lower)
+    let value = wide.to_str()?
+    let other = "1 beginbfchar <$value><0041> endbfchar"
+    let mixed = if t.pick(2) == 0 { "$other $range" } else { "$range $other" }
+    let bad = width_objects("$head $mixed endcmap")
+    let fresh = Fonts.new(.{ allow_wide_simple_codespace: true })
+    assert (try resolve(bad.file, bad.index, resource(1), "F", mut fresh)) == .Err(.SimpleCodespace) && fresh.decoded == 0
+}

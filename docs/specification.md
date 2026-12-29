@@ -44,7 +44,7 @@
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 29 forms](../tests/verification/tounicode_tests.blood) | [1,887 complete calls](../tests/verification/README.md#tounicode-refinement) |
-| 7.3.8, 7.4.4, 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood), [counted Flate separators](../tests/specification/flate_eol_tests.blood) | [Contexts, widths and Flate boundaries](../tests/verification/font_model_tests.blood) | [372 transactions](../tests/verification/README.md#page-font-refinement) |
+| 7.3.8, 7.4.4, 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood), [counted Flate separators](../tests/specification/flate_eol_tests.blood) | [Contexts, widths and Flate boundaries](../tests/verification/font_model_tests.blood) | [384 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
 | 9.6.6, 9.10.2, D.2 [WinAnsi](winansi.md) | [Price, map priority and unsupported fonts](../tests/specification/winansi_tests.blood) | [One byte](../tests/verification/winansi_model_tests.blood) | [All 256 codes](../tests/verification/README.md#winansi-refinement) |
@@ -898,7 +898,7 @@ The input bytes `00 22` select the second value, U+03B2 (β). A single `22` is o
 The [pypdf check](../tests/differential/reference.py) independently reads all six mappings and the
 mapping in the original, redistributable 160-byte example `tounicode-empty-blocks`.
 It also checks the one-byte mappings of the provider's
-[wide codespace and zero-padding examples](page-fonts.md#wide-simple-font-codespace). This
+[wide, unused and zero-padded codespace examples](page-fonts.md#wide-simple-font-codespace). This
 standalone reader always enforces declared widths. The [Blood tests](../tests/specification/tounicode_tests.blood)
 cover mixed widths, malformed input, exact limits and truncation. The [generated property](../tests/fuzz/tounicode_tests.blood)
 compares independently encoded Unicode values with equivalent `bfchar`, sequential and array declarations
@@ -1146,7 +1146,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 103 streams, including ten decoded ToUnicode CMaps. 100 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 104 streams, including ten decoded ToUnicode CMaps. 101 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

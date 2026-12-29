@@ -263,7 +263,9 @@ Uncheck it, replace the file or return to the sample to restore strict mode.
 [simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
 for this file. One 0000–FFFF declaration may cover one-byte sources,
 a final padded space after one-byte characters, or sequential ranges
-with consistently zero-padded endpoints. Repaired hits have **ToUnicode · repaired
+with consistently zero-padded endpoints. For Type 1, MMType1 and TrueType,
+a second F000–FFFF range after 00–EF may be discarded if no mapping uses it.
+F0–FF stay outside even with gap recovery. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string.
 
 The **Type 1 program** source includes [Dingbats](../docs/page-text.md#dingbats)

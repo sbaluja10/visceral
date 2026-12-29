@@ -346,7 +346,7 @@
           <label class="inspectionOption">
             <input type="checkbox" id="allowWideSimpleCodespace" autocomplete="off" disabled>
             Allow a wide ToUnicode codespace
-            <small>For simple fonts with one 0000–FFFF range and one-byte codes. Type 1, MMType1 and TrueType may also pad a final space or all sequential ranges with a leading zero. Applies to this file.</small>
+            <small>For simple fonts with one 0000–FFFF range and one-byte codes. Type 1, MMType1 and TrueType may also pad a final space or all sequential ranges with a leading zero. For 00–EF followed by F000–FFFF, these fonts may omit the second range only if no mapping uses it. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowStandardType1" autocomplete="off" disabled>

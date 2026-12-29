@@ -321,6 +321,11 @@ PDF and extracts tagged text with the [simple-font opt-in](../docs/page-fonts.md
 It checks the repair flag, four scalars from three codes and a fourth unmapped
 code. Throughput counts each encoded file byte once.
 
+[`bench_unused_wide_space`](features/unused_wide_space.blood) opens a complete
+in-memory PDF and extracts tagged text with gap recovery enabled. It checks
+the three mapped bytes and the excluded `F0` and `FF`. Throughput counts each
+encoded file byte once.
+
 [`bench_padded_simple_sources`](features/padded_simple_sources.blood) opens
 two in-memory PDFs and extracts tagged text. It checks a final padded
 space after a ligature and both endpoints of a padded sequential range.

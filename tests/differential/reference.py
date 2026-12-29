@@ -93,6 +93,11 @@ REQUIRED_CASES = {
         b"1 beginbfchar\n<20> <00660069>\nendbfchar\n1 beginbfrange\n"
         b"<80> <81> <03B1>\nendbfrange\nendcmap\n"
     )),
+    "tounicode-unused-codespace": ("9.10.3", (
+        b"begincmap\n2 begincodespacerange\n<00> <EF>\n<F000> <FFFF>\nendcodespacerange\n"
+        b"1 beginbfchar\n<41> <00660069>\nendbfchar\n1 beginbfrange\n"
+        b"<EE> <EF> <03B1>\nendbfrange\nendcmap\n"
+    )),
     "tounicode-padded-space": ("9.10.3", (
         b"begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
         b"2 beginbfchar\n<41> <00660069>\n<0020> <0020>\nendbfchar\nendcmap\n"
@@ -924,7 +929,8 @@ class ReferenceTests(unittest.TestCase):
                 data = case["stream"].encode("latin-1")
                 if case["id"].startswith("tounicode") or case["id"] == "wide-simple-codespace":
                     # pypdf keys follow mapping source widths, even for a bad codespace.
-                    simple = case["id"] == "wide-simple-codespace" or case["id"].startswith("tounicode-padded-")
+                    simple = (case["id"] in {"wide-simple-codespace", "tounicode-unused-codespace"}
+                              or case["id"].startswith("tounicode-padded-"))
                     encoding = "latin-1" if simple else "utf-16-be"
                     stream = DecodedStreamObject()
                     stream.set_data(data)

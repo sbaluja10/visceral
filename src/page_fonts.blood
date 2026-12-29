@@ -6,7 +6,8 @@ pub struct Limits {
     pub decode: visceral.filters.Limits = .{ filters: 8, intermediate: 4194304, output: 4194304 },
     pub fonts: u64 = 1024,
     pub total_decoded: u64 = 16777216,
-    /// Recover a sole <0000>..<FFFF> simple-font codespace with one-byte or narrowly padded sources.
+    /// Repair a full two-byte simple-font codespace, or discard an unused
+    /// F000–FFFF after 00–EF for non-Type 3 simple fonts.
     pub allow_wide_simple_codespace: bool = false,
     /// Allow zero-count bfchar and bfrange blocks in otherwise usable ToUnicode maps.
     pub allow_empty_cmap_blocks: bool = false,
