@@ -4,9 +4,11 @@ let runApi;
 function showRuns() {
   const buttons = $("runPieces"), result = $("runText");
   const example = $("runExample").value;
-  $("runHint").textContent = example === "identityRuns"
-    ? "Identity-H groups bytes in pairs. In this example font, 00 01 maps to the single ligature ﬁ."
-    : "The same code, 21 in hex, maps to different characters in our two example fonts.";
+  $("runHint").textContent = {
+    simpleRuns: "The same code, 21 in hex, maps to different characters in our two example fonts.",
+    identityRuns: "Identity-H groups bytes in pairs. In this example font, 00 01 maps to the single ligature ﬁ.",
+    emptyPathRuns: "Each n discards an empty path. The font stays selected, so (A) still maps to α.",
+  }[example];
   buttons.replaceChildren();
   result.textContent = $("runSource").textContent = $("runDetail").textContent = "";
   const bytes = decode(samples[example]);
