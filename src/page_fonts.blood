@@ -14,6 +14,8 @@ pub struct Limits {
     pub allow_bmp_identity_holes: bool = false,
     /// Allow legacy CIDSystemInfo headers only in decoded ToUnicode streams.
     pub allow_legacy_cid_info: bool = false,
+    /// Recognise a leading font path CMapName in wrapped ToUnicode streams.
+    pub allow_font_path_cmap_name: bool = false,
 }
 
 @derive(Copy, Eq, Show)

@@ -70,6 +70,8 @@ This selector affects only the lesson. The page inspector keeps strict parsing f
 Select **BMP identity · scalar rows** and enter `03B2` for β. Try `D800` for an unmapped
 surrogate or switch to **BMP identity · strict** to see the original rejection.
 With `0022`, both CIDSystemInfo variants yield `fi` at different source offsets.
+Switch **Font path** from strict to compatibility to read Ω from `<0022> <03A9>`
+at [259, 272). The path is part of the sample name. The browser opens no font file.
 The [offline check](test_browser.py) covers these settings, a sequential interval, an explicit array,
 a surrogate pair and missing or invalid codes.
 

@@ -111,6 +111,7 @@ def main():
     summary["empty_cmap_blocks"] = runner.TAGGED_OPTIONS["empty_blocks"]
     summary["bmp_identity_holes"] = runner.TAGGED_OPTIONS["identity_holes"]
     summary["legacy_cid_info"] = runner.TAGGED_OPTIONS["legacy_info"]
+    summary["font_path_cmap_name"] = runner.TAGGED_OPTIONS["font_path"]
     summary["counted_flate_eol"] = runner.TAGGED_OPTIONS["counted_flate"]
     summary["allow_standard_type1"] = runner.TAGGED_OPTIONS["standard_type1"]
     summary["allow_tounicode_gaps"] = runner.TAGGED_OPTIONS["tounicode_gaps"]

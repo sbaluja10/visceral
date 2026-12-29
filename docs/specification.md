@@ -43,7 +43,7 @@
 | 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, empty strokes and discards](../tests/specification/path_tests.blood) | [All path words, empty strokes and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, stroke output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
-| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 21 forms](../tests/verification/tounicode_tests.blood) | [1,311 complete calls](../tests/verification/README.md#tounicode-refinement) |
+| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 25 forms](../tests/verification/tounicode_tests.blood) | [1,599 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.3.8, 7.4.4, 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood), [counted Flate separators](../tests/specification/flate_eol_tests.blood) | [Contexts, widths and Flate boundaries](../tests/verification/font_model_tests.blood) | [372 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
@@ -952,6 +952,31 @@ The declaration spans [159, 176) and [146, 163) respectively. Success consumes
 Both options default to false. See [page fonts](page-fonts.md#bounds-and-errors)
 for the extraction settings.
 
+### Font paths in CMapName
+
+ISO 32000-1 §9.10.3 refers to [Adobe Technical Note 5014](https://github.com/adobe-type-tools/font-tech-notes/blob/main/pdfs/5014.CIDFont_Spec.pdf)
+for CMap syntax. Section 5, pp. 46–47 identifies `CMapName` as the resource name.
+The `bfchar` and `bfrange` declarations determine the Unicode values. In some files
+the name contains an unescaped font path. The slash delimiter splits the name,
+so the strict reader reports `Malformed`.
+
+The local option `allow_font_path_cmap_name: true` recognises this spelling only
+in the paired CIDInit wrapper. The first declarations after `begincmap` must be
+`/CMapName /<path> def /CMapType 2 def`. The path is at most 127 bytes after
+the name introducer. It starts with `/` or an ASCII drive letter and `:/` and
+ends in `.otf,000-UTF16`, `.ttf,000-UTF16` or `.ttc,000-UTF16`. Directory
+components and the file stem are nonempty and use only ASCII letters, digits,
+periods, hyphens, underscores or plus signs. Directories named `.`, `..`,
+`UseCMap` or `usecmap` are excluded. Whitespace cannot join pieces of the name.
+The parser never opens the path. A failed probe leaves the normal parser at
+the original position. All mapping, codespace, wrapper and budget checks still apply.
+
+In the original redistributable [example](../tests/specification/content.json)
+`tounicode-font-path`, the name is `//fonts/demo.otf,000-UTF16`. The option
+preserves all 345 input bytes. The mapping `<0022> <03A9>` occupies [259, 272).
+The [pypdf reference](../tests/differential/reference.py) also reads `00 22` as
+U+03A9 (Ω). Code `00 23` is unmapped and the one-byte `22` is outside the codespace.
+
 ### Supported syntax and limits
 
 - The [grammar](../src/cmap_syntax.blood) accepts `begincmap` through `endcmap`, optionally inside the
@@ -1096,7 +1121,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 93 streams, including eight decoded ToUnicode CMaps. Ninety agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 94 streams, including nine decoded ToUnicode CMaps. Ninety-one agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

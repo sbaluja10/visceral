@@ -456,6 +456,12 @@ a BMP identity table, then checks a mapped span and a surrogate miss.
 including copying, opening and tagged extraction with a leading inline-def header.
 Fixture generation is outside both timers.
 
+[`bench_font_path_cmap`](features/font_path_cmap.blood) reads a 345-byte decoded
+ToUnicode stream with a font path as its resource name and checks the Ω mapping
+and its byte span. `bench_font_path_page` copies and opens an Identity-H PDF,
+extracts tagged text and checks Ω and its page source. Each iteration counts the
+decoded stream or entire PDF once. Both build their inputs before timing.
+
 [`bench_empty_cmap_blocks`](features/empty_cmap.blood) enables empty mapping blocks and checks
 one lookup, its span and full consumption of the 160-byte decoded stream. `bench_empty_cmap_page`
 builds a synthetic Identity-H PDF before timing, then copies and opens it on each iteration,

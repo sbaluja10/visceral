@@ -722,6 +722,23 @@ class PlaygroundTests(unittest.TestCase):
         expect(mark).to_have_text("<e000> <e0ff> <e000>")
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_tounicode_font_path_name(self):
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        self.page.select_option("#cmapMode", "pathStrict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        stream = self.get("#cmapData").text_content()
+        self.assertIn("/CMapName //fonts/demo.otf,000-UTF16 def", stream)
+        self.page.select_option("#cmapMode", "path")
+        expect(result).to_have_text("Ω · U+03A9 · bytes [259, 272)")
+        expect(mark).to_have_text("<0022> <03A9>")
+        self.assertEqual(stream, self.get("#cmapData").text_content())
+        self.page.fill("#cmapCode", "0023")
+        expect(result).to_have_text("Unmapped")
+        expect(mark).to_have_count(0)
+
     def test_tounicode_wasm_lookups(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.page.click("#cmap summary")

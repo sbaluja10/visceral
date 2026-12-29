@@ -160,3 +160,49 @@ priv fn legacy_info(input: [u8], mut at: u64) fails { Error } {
     expect(input, mut at, ">>")?
     expect(input, mut at, "def")?
 }
+
+priv fn letter(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// Some producers put an unescaped absolute font path in the resource
+// name. Recognise one contiguous spelling only. Never read a file or
+// change the ordinary token rules for '/' anywhere else in the CMap.
+priv fn font_path_header(input: [u8], mut at: u64) fails { Error } {
+    expect(input, mut at, "/CMapName")?
+    let .Some(slash) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
+    if input[slash.start] != '/' { fail .Malformed }
+    let start = at
+    while at < input.len() && !visceral.lexer.is_whitespace(input[at]) {
+        if at - start == 127 { fail .Malformed }
+        at = at + 1
+    }
+    let path = input[start..at]
+    if path.len() < 3 { fail .Malformed }
+    let root = if path[0] == '/' { 1u64 }
+               else if letter(path[0]) && path[1] == ':' && path[2] == '/' { 3u64 }
+               else { fail .Malformed }
+    let size = ".otf,000-UTF16".len()
+    if path.len() <= root + size { fail .Malformed }
+    let end = path.len() - size
+    let suffix = path[end..path.len()]
+    if !std.bytes.eq(suffix, ".otf,000-UTF16") && !std.bytes.eq(suffix, ".ttf,000-UTF16") &&
+       !std.bytes.eq(suffix, ".ttc,000-UTF16") { fail .Malformed }
+    let part = root
+    for i in root..end {
+        let c = path[i]
+        if c == '/' {
+            let dir = path[part..i]
+            if i == part || std.bytes.eq(dir, ".") || std.bytes.eq(dir, "..") ||
+               std.bytes.eq(dir, "UseCMap") || std.bytes.eq(dir, "usecmap") { fail .Malformed }
+            part = i + 1
+        } else if !letter(c) && !(c >= '0' && c <= '9') && c != '.' && c != '-' && c != '_' && c != '+' {
+            fail .Malformed
+        }
+    }
+    if part == end { fail .Malformed }
+    expect(input, mut at, "def")?
+    expect(input, mut at, "/CMapType")?
+    expect(input, mut at, "2")?
+    expect(input, mut at, "def")?
+}

@@ -44,7 +44,8 @@ priv fn spelling(q: Query) -> str {
     let b = "<${prefix}1${q.first % 16 + 2}>"
     let body = match q.form {
         .Identity | .StrictIdentity | .AlteredIdentity => return identity_spelling(q),
-        .Single | .Bare | .Inline | .StrictBare | .MissingField => "1 beginbfchar $a<05D0> endbfchar",
+        .Single | .Bare | .Inline | .StrictBare | .MissingField |
+        .RootPath | .DrivePath | .StrictPath | .SplitPath => "1 beginbfchar $a<05D0> endbfchar",
         .EmptyBefore | .StrictBefore => "0 beginbfrange endbfrange 1 beginbfchar $a<05D0> endbfchar",
         .EmptyAfter | .StrictAfter => "1 beginbfchar $a<05D0> endbfchar 0 beginbfchar endbfchar",
         .Mismatched => "1 beginbfchar $a<05D0> endbfchar 0 beginbfchar endbfrange",
@@ -63,7 +64,15 @@ priv fn spelling(q: Query) -> str {
         .MissingField => "CIDSystemInfo <</Registry (R)/Supplement 0>> def",
         _ => "",
     }
-    "begincmap $header 2 begincodespacerange <10><15><0010><0015> endcodespacerange $body endcmap"
+    let program = "2 begincodespacerange <10><15><0010><0015> endcodespacerange $body endcmap"
+    let name = match q.form {
+        .RootPath | .StrictPath => "//type/A.ttc,000-UTF16",
+        .DrivePath => "/D:/type/B.ttf,000-UTF16",
+        .SplitPath => "//type /A.ttc,000-UTF16",
+        _ => return "begincmap $header $program",
+    }
+    let prefix = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName $name def /CMapType 2 def"
+    "$prefix $program CMapName currentdict /CMap defineresource pop end end"
 }
 
 pub struct CMapReader {
@@ -73,6 +82,7 @@ pub struct CMapReader {
     pub always_allow: bool = false,
     pub ignore_identity: bool = false,
     pub ignore_header: bool = false,
+    pub force_path: bool = false,
 }
 
 impl verify.Sut<Ready, Request> for CMapReader {
@@ -87,7 +97,9 @@ impl verify.Sut<Ready, Request> for CMapReader {
         let opt = q.form is .EmptyBefore | .EmptyAfter | .Mismatched | .OnlyEmpty
         let identity = q.form is .Identity | .AlteredIdentity
         let header = q.form is .Bare | .Inline | .MissingField
+        let path = q.form is .RootPath | .DrivePath | .SplitPath
         let parsed = try visceral.tounicode.read(data, allow_empty_cmap_blocks: opt || sut.always_allow,
+                                                allow_font_path_cmap_name: path || sut.force_path,
                                                 allow_legacy_cid_info: header && !sut.ignore_header,
                                                 allow_bmp_identity_holes: identity && !sut.ignore_identity)
         sut.complete = true
@@ -134,7 +146,7 @@ test "refinement ToUnicode" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1311
+            assert states == 1 && edges == 1599
             std.sys.Stdio.eprintln("REFINEMENT tounicode states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
 
@@ -157,6 +169,17 @@ test "refinement ToUnicode" {
         if rejected is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("ignore-header")
             assert steps == [Request.Lookup(.{ form: .Bare, wide: false, first: 17, query_wide: false, code: 16 })]
+            assert stutters.len() == 0
+        } else { assert false }
+
+        let forced = CMapReader { force_path: true }
+        let path = sp.try_refine_out(walk.space, mut forced, .{ name: "force-font-path" },
+                                     { state: Ready => state }, matches_cmap)
+        witness("force-font-path", path)
+        verify.breaks("force-font-path", path, op: .Some("read-cmap"), kind: .Some(.ConformOutput)).assert_caught()
+        if path is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("force-font-path")
+            assert steps == [Request.Lookup(.{ form: .StrictPath, wide: false, first: 17, query_wide: false, code: 16 })]
             assert stutters.len() == 0
         } else { assert false }
 

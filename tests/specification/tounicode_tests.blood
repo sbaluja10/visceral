@@ -204,6 +204,93 @@ test "ToUnicode complete BMP identity excludes surrogate rows" {
     assert visceral.tounicode.lookup(map, b"A") == .OutsideCodespace
 }
 
+// Original, redistributable §9.10.3 stream. The resource name is inert.
+priv fn font_path_cmap() -> str {
+    r#"/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CMapName //fonts/demo.otf,000-UTF16 def
+/CMapType 2 def
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+1 beginbfchar
+<0022> <03A9>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+"#
+}
+
+test "ToUnicode wrapped font path preserves the mapping span" {
+    let data = font_path_cmap()
+    rejected(data, .Malformed)
+    let parsed = try visceral.tounicode.read(data, allow_font_path_cmap_name: true)
+    if parsed is .Err(e) { std.test.assert_eq("expected a map, got $e", std.text.show(e), "success"); return }
+    let .Ok(map) = parsed else { assert false; return }
+    assert map.end == 345
+    let result = visceral.tounicode.lookup(map, b"\x00\x22")
+    std.test.assert_eq("0022", result, .Mapped { scalars: [937], start: 259, end: 272 })
+    assert visceral.tounicode.lookup(map, b"\x00\x23") == .Unmapped
+    assert visceral.tounicode.lookup(map, b"\x22") == .OutsideCodespace
+}
+
+test "ToUnicode font paths require one bounded resource name and a type 2 header" {
+    let data = font_path_cmap()
+    let path = "//fonts/demo.otf,000-UTF16"
+    let stem = ""
+    for _ in 0u64..112 { stem.push("x") }
+    for name in ["//$stem.ttf,000-UTF16", "/d:/type/.fonts/a_1+b-c.ttc,000-UTF16"] {
+        let input = data.replace(path, name)
+        rejected(input, .Malformed)
+        let map = visceral.tounicode.read(input, allow_font_path_cmap_name: true)?
+        assert map.end == input.len()
+        hit(map, b"\x00\x22", [937])
+    }
+    for name in ["//x$stem.ttf,000-UTF16", "//", "/C:/", "/C:/.ttf,000-UTF16",
+                 "//fonts/.otf,000-UTF16", "//fonts/demo.otf,001-UTF16", "//x.otf,000-UTF16x",
+                 "/fonts/demo.otf,000-UTF16", "//a//x.otf,000-UTF16", "//../x.otf,000-UTF16",
+                 "//UseCMap/x.otf,000-UTF16", "//a/usecmap/x.otf,000-UTF16", "//a /x.otf,000-UTF16",
+                 "//a def /x.otf,000-UTF16", "//a%/x.otf,000-UTF16", "//a{}x.otf,000-UTF16"] {
+        let result = try visceral.tounicode.read(data.replace(path, name), allow_font_path_cmap_name: true)
+        assert result is .Err(.Malformed)
+    }
+    let unwrapped = data.replace("/CIDInit /ProcSet findresource begin\n12 dict begin\n", "")
+    for bad in [unwrapped.replace("CMapName currentdict /CMap defineresource pop\nend\nend\n", ""),
+                data.replace("/CMapName", "/WMode 0 def /CMapName"), data.replace("/CMapType 2 def", ""),
+                data.replace("/CMapType 2 def", "/CMapType 1 def"), data.replace("UTF16 def", "UTF16"),
+                data.replace("end\nend", "end"), data.replace("endbfchar", "endbfrange")] {
+        let result = try visceral.tounicode.read(bad, allow_font_path_cmap_name: true)
+        assert result is .Err(.Malformed)
+    }
+    let ordinary = data.replace(path, "/Demo")
+    hit(visceral.tounicode.read(ordinary, allow_font_path_cmap_name: true)?, b"\x00\x22", [937])
+    assert (try visceral.tounicode.read(data, allow_legacy_cid_info: true)) is .Err(.Malformed)
+    let opts = visceral.tounicode.Options { allow_font_path_cmap_name: true }
+    assert (try visceral.tounicode.read(data.replace("03A9", "D800"), opts)) is .Err(.Utf16)
+    assert (try visceral.tounicode.read(data.replace("1 beginbfchar", "101 beginbfchar"), opts)) is .Err(.Limit)
+    assert (try visceral.tounicode.read(data.replace("12 dict", "101 dict"), opts)) is .Err(.Limit)
+    assert (try visceral.tounicode.read(data.replace("endcmap", "/Base usecmap endcmap"), opts)) is .Err(.Unsupported)
+}
+
+test "ToUnicode font path extraction keeps unmapped codes and charges all bytes" {
+    let font = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let file = visceral.page_text_cases.build(font, b"BT /F 9 Tf <00220023> Tj ET", font_path_cmap())
+    let reader = visceral.reader.open(move file, .{})?
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Font(1, .CMap(.Malformed)))
+    let limits = visceral.page_text.Limits { fonts: .{ allow_font_path_cmap_name: true, total_decoded: 345 } }
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [0, 34, 0, 35] && out.text.scalars == [937] && out.text.records.len() == 2
+    assert out.text.records[0].outcome == .Mapped && out.text.records[1].outcome == .Unmapped
+    assert out.text.records[0].piece.source == .{ start: 11, end: 21 }
+    limits.fonts.total_decoded = 344
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(1, .Filter(_)))
+}
+
 test "ToUnicode legacy CIDSystemInfo headers preserve exact mapping bytes" {
     let tail = "\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n1 beginbfchar\n<0022> <00660069>\nendbfchar\nendcmap\n"
     let bare = "CIDSystemInfo << /Registry (A) /Ordering (UCS) /Supplement 0 >> def"

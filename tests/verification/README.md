@@ -65,7 +65,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [PNG prediction](png_model_tests.blood) | 7.4.4.4 and local budget policy | 769 | 1,536 | [Two tagged rows](#png-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
-| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 1,331 | 2,641 | [Read and look up](#tounicode-refinement) |
+| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 1,619 | 3,217 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
@@ -83,7 +83,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 373 | 744 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **68,948** | **182,627** | |
+| **Model totals** | | **69,236** | **183,203** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -846,29 +846,33 @@ whitespace and damaged framing. See the [concrete checks](../../docs/specificati
 
 The [model](tounicode_tests.blood) offers a complete map and a query. Both codespaces
 (`10`–`15` and `0010`–`0015`) are available. It crosses two source widths, three starts (17–19),
-two query widths, six query values (16–21) and eighteen forms. Eight cover a singleton, three consecutive
+two query widths, six query values (16–21) and twenty-two forms. Eight cover a singleton, three consecutive
 BMP values, three supplementary values, a three-item array including a sequence, a short array, a
 last-byte overflow, an unpaired surrogate and reversed bounds. Four put an empty range before
 a singleton or an empty character block after it, in strict and compatibility modes. Two
 check a mismatched terminator and an empty map. Four cover two legacy CIDSystemInfo
-spellings, a missing field and a bare key in strict mode. Separately, 15 requests
+spellings, a missing field and a bare key in strict mode. Four cover the local
+[font path option](../../docs/specification.md#font-paths-in-cmapname) with a
+rooted or drive-letter path, the rooted path in strict mode and a path split by
+whitespace. Separately, 15 requests
 query 03B2, D7FF, D800, DFFF and E000 against the complete BMP identity map in both
 modes and a map with a changed final row in compatibility mode.
 An invariant enumerates expected values and checks exact rejection, width and membership
 independently of the model's offset arithmetic. After one observation, Release must retain the
 result. Each of the 19 terminal results idles. No fairness assumption is needed.
-The graph has 1 + 1,311 + 19 states and 1,311 + 1,311 + 19 edges.
+The graph has 1 + 1,599 + 19 states and 1,599 + 1,599 + 19 edges.
 
 The [adapter](tounicode_refinement_tests.blood) serializes each request, calls the actual reader and,
-on success, looks up the original code bytes. A single Ready state has 1,311 self-loops. Snapshots
+on success, looks up the original code bytes. A single Ready state has 1,599 self-loops. Snapshots
 have no retained input or cursor. The output checks complete consumption, exact errors, misses and
 all scalar values. Release and Idle are model bookkeeping. No stutter is allowed. Two negative
 controls use code `11` queried as `0011`. The model forgets width and the adapter strips the
 leading zero. Two more use a one-byte query `10` against singleton `11`. The model accepts the
 wrong terminator and the adapter enables compatibility in strict mode. Another model
 fault emits D800 while its adapter control disables identity handling at 03B2.
-The last pair accepts incomplete CIDSystemInfo or ignores the header option, both
-queried at code 10 against 11. All eight controls must fail on their exact first requests.
+One pair accepts incomplete CIDSystemInfo or ignores the header option. The last
+pair joins a split font path or forces path handling in strict mode. Both pairs
+query code 10 against 11. All ten controls must fail on their exact first requests.
 These checks assume each call returns. They exclude mapping spans, arbitrary syntax and
 lengths, other metadata, resource limits and Wasm.
 
@@ -1134,7 +1138,7 @@ For lexical boundaries, plain tokens, literals, operators, graphics, paths, colo
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 44,499 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 44,787 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
@@ -1293,6 +1297,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | CMap adapter drops a leading zero | singleton 11, query 0011 | `read-cmap` / `conform.output` |
 | CMap model accepts a mismatched empty block | singleton 11 then empty `bfchar` closed by `endbfrange`, query 10 | `empty-block-policy` |
 | CMap adapter overrides strict mode | empty `bfrange` before singleton 11, query 10 | `read-cmap` / `conform.output` |
+| Join a split font path | `//type /A.ttc,000-UTF16`, singleton 11, query 10 | `one-font-path` |
+| Adapter forces path compatibility | strict `//type/A.ttc,000-UTF16`, singleton 11, query 10 | `read-cmap` / `conform.output` |
 | File model rejects a null file specification | Indirect null on page 0, blank last, capacity 1 | `external-data` |
 | File adapter ignores an indirect file specification | External file on page 0, blank last, capacity 0 | `read-page` / `conform.output` |
 | File model ignores the separator outside the declared length | LF inside, LF outside, LF/CRLF mode, capacity 1 | `one-separator` |

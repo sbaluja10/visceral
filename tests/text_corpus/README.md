@@ -101,6 +101,7 @@ also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
 [unmapped surrogate rows in complete BMP identity maps](../../docs/specification.md#complete-bmp-identity-maps),
 [two legacy CIDSystemInfo headers](../../docs/specification.md#legacy-cidsysteminfo-headers),
+[font paths in CMapName](../../docs/specification.md#font-paths-in-cmapname),
 [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
 [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),

@@ -100,6 +100,7 @@ def samples():
         "bmp": encode(inputs["tounicode-bmp"]),
         "inline": encode(inputs["tounicode-inline"]),
         "bare": encode(inputs["tounicode-bare"]),
+        "fontPath": encode(inputs["tounicode-font-path"]),
         "emptyBlocks": encode(inputs["tounicode-empty-blocks"]),
         "matrices": encode(inputs["clipped-matrices"] + b" " + inputs["colour-pair"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
