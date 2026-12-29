@@ -1094,7 +1094,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 88 streams, including eight decoded ToUnicode CMaps. Eighty-five agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 89 streams, including eight decoded ToUnicode CMaps. Eighty-six agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
