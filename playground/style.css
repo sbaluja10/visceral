@@ -89,6 +89,8 @@ textarea::selection { background: #ffe2bd }
 .inspectionOption { display: block; margin-bottom: 14px; font-size: 13px; cursor: pointer }
 .inspectionOption input { margin: 0 4px 0 0; vertical-align: middle }
 .inspectionOption small { display: block; margin: 4px 0 0 21px; color: var(--muted); font-size: 12px }
+#flateEol { display: block; margin: 4px 0; padding: 4px; border: 1px solid var(--line); border-radius: 6px }
+#flateEol + small { margin-left: 0 }
 #pagePicker { font-size: 13px }
 #pageChoice { padding: 5px; border: 1px solid var(--line); border-radius: 5px }
 #pageSources { margin-bottom: 14px }

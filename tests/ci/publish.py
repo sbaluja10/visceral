@@ -9,6 +9,10 @@ from .full_corpus import DOCUMENTS, INVOICES, PAGES, VERSIONS
 from .full_inputs import MEMBERSHIP
 
 BRANCH = "refs/heads/pdf-coverage"
+PROFILE_OPTIONS = {
+    "wide_simple_codespace": "wide simple-font codespace repair",
+    "counted_flate_eol": "counted Flate line endings (LF, CRLF or CR)",
+}
 ROWS = (("nonempty", "Complete with text"), ("blank", "Complete but blank"), ("failed", "Failed"),
         ("both_raw", "Agrees with both verbatim"), ("both_lines", "Agrees with both without CR/LF"),
         ("both_compact", "Agrees with both without whitespace"))
@@ -19,7 +23,7 @@ def validate(report, *, historical=False):
         raise ValueError("Wrong revision or dataset")
     if report["invoice_controls"] != INVOICES or report["references"] != VERSIONS:
         raise ValueError("Invalid controls or reference versions")
-    if type(report.get("wide_simple_codespace", False)) is not bool:
+    if any(type(report.get(key, False)) is not bool for key in PROFILE_OPTIONS):
         raise ValueError("Invalid reader profile")
     for name, target in (("documents", DOCUMENTS), ("pages", PAGES)):
         counts = report[name]
@@ -89,11 +93,10 @@ def report_md(report, previous=None):
             change = f"{value - previous[unit].get(key, 0):+,}" if previous else "—"
             cells.extend((f"{value:,}", change))
         lines.append("| " + " | ".join([label, *cells]) + " |")
-    repair = report.get("wide_simple_codespace", False)
-    profile = "The tagged reader uses compact cross-reference support"
-    if repair:
-        profile += " and wide simple-font codespace repair"
-    if previous and previous.get("wide_simple_codespace", False) != repair:
+    options = ["compact cross-reference support"]
+    options.extend(label for key, label in PROFILE_OPTIONS.items() if report.get(key))
+    profile = "The tagged reader uses " + ", ".join(options)
+    if previous and any(previous.get(key, False) != report.get(key, False) for key in PROFILE_OPTIONS):
         profile += ". The reader profile changed since the previous run"
     lines += ["", profile + ". A complete PDF needs every page "
               "to succeed with no missing character mappings. Pages count independently after errors. "

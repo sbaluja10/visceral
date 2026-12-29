@@ -868,6 +868,17 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "hello-flate.pdf"):
             self.check_pdf_inventory([{"id": "hello", "pdfs": plain_only}], plain_only)
 
+    def test_counted_flate_eol(self):
+        pdf = (PDFS / "hello-flate.pdf").read_bytes().replace(b"/Length 52", b"/Length 53")
+        self.assertEqual(pdf[452:462], b"\nendstream")
+        member = zlib.decompressobj()
+        self.assertEqual(member.decompress(pdf[400:453]), HELLO)
+        self.assertTrue(member.eof)
+        self.assertEqual(member.unused_data, b"\n")
+        stream = PdfReader(BytesIO(pdf), strict=True).pages[0]["/Contents"]
+        self.assertEqual(stream._data, pdf[400:453])
+        self.assertEqual(stream.get_data(), HELLO)
+
     def test_rejects_plain_pdf_as_flate(self):
         with self.assertRaisesRegex(AssertionError, "/Length and /Filter"):
             self.check_pdf("hello-flate.pdf", (PDFS / "hello.pdf").read_bytes())

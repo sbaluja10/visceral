@@ -312,6 +312,15 @@
           </div>
           <div id="pageSources" class="tools" hidden></div>
           <label class="inspectionOption">
+            Flate line ending in /Length
+            <select id="flateEol" autocomplete="off" disabled>
+              <option value="strict">Strict</option>
+              <option value="lines">Allow LF or CRLF</option>
+              <option value="all">Allow LF, CRLF or CR</option>
+            </select>
+            <small>Only for a single Flate filter immediately before endstream in this file’s pages and forms.</small>
+          </label>
+          <label class="inspectionOption">
             <input type="checkbox" id="allowCompactObjectZero" autocomplete="off" disabled>
             Allow compact object zero
             <small>Only for /W [1 n 1] with n = 2, 3 or 4, next 0 and generation 255. Applies to this file.</small>

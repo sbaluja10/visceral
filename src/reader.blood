@@ -18,8 +18,10 @@ pub struct Limits {
 }
 
 /// The output and encoded allowances cover the entire selected page.
+/// flate_eol applies only to sole FlateDecode page and Form streams.
 @derive(Copy)
 pub struct DecodeLimits {
+    pub flate_eol: visceral.filters.FlateEol = .Strict,
     pub streams: u64 = 4096,
     pub encoded: u64 = 67108864,
     pub filters: visceral.filters.Limits = .{ filters: 8, intermediate: 16777216, output: 16777216 },
@@ -128,10 +130,8 @@ pub fn Reader.append_content(reader: Reader, id: visceral.pages.Ref, value: visc
     limits.streams = limits.streams - 1
     if span.length() > limits.encoded { fail .EncodedLimit }
     limits.encoded = limits.encoded - span.length()
-    let filter = visceral.objects.lookup(value.nodes, value.bytes, 0, b"Filter")
-    let parms = visceral.objects.lookup(value.nodes, value.bytes, 0, b"DecodeParms")
-    let data = match try visceral.filters.decode(reader.file[span.start..span.end], value.nodes,
-                                                value.bytes, filter, parms, limits.filters) {
+    let data = match try visceral.filters.decode_content(reader.file, span, value.nodes, value.bytes,
+                                                        limits.filters, limits.flate_eol) {
         .Err(e) => fail .Decode(id, e),
         .Ok(bytes) => move bytes,
     }

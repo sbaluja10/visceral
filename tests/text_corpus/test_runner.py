@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from . import diagnostics, inputs
-from .__main__ import base_has_repair, make_report, summary
+from .__main__ import base_has_counted_flate, base_has_repair, make_report, summary
 from .controls import cases, controls
 from .runner import FAILURES, adapter_source, agreements, compare, compare_file, counts, describe, worker
 
@@ -39,11 +39,40 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 13)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 13)
+        self.assertEqual(len(samples), 14)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 14)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
+
+    def test_counted_cr_requires_exact_greeting_and_padding_stays_invalid(self):
+        rejected = describe([{"status": "decode", "reason": "flate"}])
+        expected = describe(["Hello, Blood!"])
+        for result in (rejected, describe(["Hello"]), expected):
+            with patch("tests.text_corpus.controls.worker",
+                       side_effect=lambda cmd, data: rejected if cmd == "base" else result):
+                rows = {row["name"]: row for row in controls("base", "head", tagged=True)}
+                self.assertEqual(rows["flate-counted-cr"]["failed"], result != expected)
+                self.assertEqual(rows["flate-padding"]["failed"], result != rejected)
+
+    def test_counted_flate_is_independent_of_wide_font_repair(self):
+        source = Path(__file__).resolve().parents[2]
+        self.assertTrue(base_has_counted_flate(source))
+        for wide in (False, True):
+            for counted in (False, True):
+                code = adapter_source(source, tagged=True, wide=wide, counted_flate=counted)
+                self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
+                self.assertEqual("decode: .{ flate_eol: .CountedEol }" in code, counted)
+                self.assertIn("allow_compact_object_zero: true", code)
+                self.assertIn("extract_tagged(", code)
+                report = make_report([], [], "a", "b", True, True, old_wide=wide, old_counted_flate=counted)
+                self.assertEqual("counted Flate" in report["base_profile"], counted)
+                self.assertIn("counted Flate LF/CRLF/CR", report["head_profile"])
+        with TemporaryDirectory() as tmp:
+            reader = Path(tmp) / "src/reader.blood"
+            reader.parent.mkdir()
+            reader.write_text("pub struct DecodeLimits {}")
+            self.assertFalse(base_has_counted_flate(Path(tmp)))
 
     def test_wide_control_requires_correct_mapping_even_when_old_reader_rejected(self):
         expected = describe(["α β", ""])
@@ -130,6 +159,7 @@ class TextGate(unittest.TestCase):
                 (source / "src/page_text.blood").write_text("Marked(" * marked + "XObject(" * forms)
                 code = adapter_source(source, tagged=marked)
                 self.assertNotIn("@", code)
+                self.assertNotIn("flate_eol", code)
                 self.assertIn('.Unsupported => "unsupported_operator"', code)
                 self.assertEqual(".PathScope" in code, paths)
                 for match in (".Marked(", ".ActualText(", "extract_tagged("):

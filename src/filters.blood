@@ -1,5 +1,10 @@
 namespace visceral.filters
 
+/// Opt-in tolerance for a single endstream separator counted in /Length.
+/// CountedEol also accepts bare CR. Raw filter calls are always strict.
+@derive(Copy, Eq, Show)
+pub enum FlateEol { Strict, CountedLfOrCrLf, CountedEol }
+
 @derive(Copy, Eq, Show)
 pub struct Limits {
     pub filters: u64,
@@ -123,8 +128,22 @@ priv fn plan(nodes: [visceral.objects.Node], bytes: [u8], filter: Option<u64>,
     steps
 }
 
+priv fn inflate(input: [u8], limit: u64, eol: FlateEol, mut output: Vec<u8>) fails { std.compress.deflate.Error } {
+    if eol == .Strict {
+        let _ = std.compress.deflate.inflate_zlib_into(input, .{ max_out: limit }, mut output)?
+        return
+    }
+    // Only the inflater can locate the end of the validated Adler-32.
+    // Check exactly what follows it, preserving every byte of the member.
+    let result = std.compress.deflate.inflate_zlib_consumed_into(input, .{ max_out: limit }, mut output)?
+    let tail = input[result.consumed..]
+    if tail.is_empty() || std.bytes.eq(tail, b"\n") || std.bytes.eq(tail, b"\r\n") { return }
+    if eol == .CountedEol && std.bytes.eq(tail, b"\r") { return }
+    fail .Malformed
+}
+
 priv fn apply_stage(input: [u8], kind: Stage, budget: u64, exceeded: Error,
-                    mut output: Vec<u8>) fails { Error } {
+                    mut output: Vec<u8>, eol: FlateEol = .Strict) fails { Error } {
     output.clear()
     match kind {
         .Ascii85 => {
@@ -142,7 +161,7 @@ priv fn apply_stage(input: [u8], kind: Stage, budget: u64, exceeded: Error,
             // A PNG stage can emit at most floor(budget / width) complete
             // rows. Only their selectors are extra decoder workspace.
             let limit = if kind is .Png(png) { budget.saturating_add(budget / png.width) } else { budget }
-            let _ = try { std.compress.deflate.inflate_zlib_into(input, .{ max_out: limit }, mut output)? }
+            try { inflate(input, limit, eol, mut output)? }
             catch {
                 std.compress.deflate.Error.OutputTooLarge => fail exceeded,
                 error => fail .Flate(error),
@@ -161,6 +180,24 @@ priv fn apply_stage(input: [u8], kind: Stage, budget: u64, exceeded: Error,
 /// the file cursor. No output escapes on failure.
 pub fn decode(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
               filter: Option<u64>, parms: Option<u64>, limits: Limits) -> Vec<u8> fails { Error } {
+    decode_chain(encoded, nodes, bytes, filter, parms, limits, .Strict)?
+}
+
+/// Decode a framed internal content stream. Any EOL already outside
+/// /Length rules out a counted separator, including a split CR | LF.
+pub fn decode_content(file: [u8], span: visceral.streams.Encoded, nodes: [visceral.objects.Node],
+                      bytes: [u8], limits: Limits, eol: FlateEol) -> Vec<u8> fails { Error } {
+    if span.start > span.end || span.end > file.len() { fail .MalformedFilter }
+    let adjacent = eol != .Strict && span.next >= span.end && span.next <= file.len() &&
+                   std.bytes.eq(file[span.end..span.next], b"endstream") &&
+                   (span.next == file.len() || !visceral.lexer.is_regular(file[span.next]))
+    let filter = visceral.objects.lookup(nodes, bytes, 0, b"Filter")
+    let parms = visceral.objects.lookup(nodes, bytes, 0, b"DecodeParms")
+    decode_chain(file[span.start..span.end], nodes, bytes, filter, parms, limits, if adjacent { eol } else { .Strict })?
+}
+
+priv fn decode_chain(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
+                     filter: Option<u64>, parms: Option<u64>, limits: Limits, eol: FlateEol) -> Vec<u8> fails { Error } {
     let steps = plan(nodes, bytes, filter, parms, limits.filters)?
     let current: Vec<u8> = []
     if steps.is_empty() {
@@ -173,8 +210,9 @@ pub fn decode(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
         let last = i + 1 == steps.len()
         let budget = if last { limits.output } else { limits.intermediate }
         let exceeded = if last { Error.OutputLimit } else { Error.IntermediateLimit }
-        if i == 0 { apply_stage(encoded, steps[i], budget, exceeded, mut scratch)? }
-        else { apply_stage(current, steps[i], budget, exceeded, mut scratch)? }
+        if i == 0 {
+            apply_stage(encoded, steps[i], budget, exceeded, mut scratch, if last { eol } else { .Strict })?
+        } else { apply_stage(current, steps[i], budget, exceeded, mut scratch)? }
         std.mem.swap(mut current, mut scratch)
     }
     current

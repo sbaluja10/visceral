@@ -61,3 +61,28 @@ test "compact reader head policy survives mutations and budgets" (seed: u64, mut
         }
     }
 }
+
+test "file reader generated counted member endings" (seed: u64, mut t: std.Tape) {
+    let raw: Vec<u8> = []
+    for _ in 0u64..t.pick(32) { raw.push(t.pick(256).to_u8()) }
+    let member = std.compress.deflate.deflate_zlib(raw)
+    let last = match t.pick(4) {
+        0 => '\r',
+        1 => '\n',
+        _ => t.pick(256).to_u8(),
+    }
+    member.push(last)
+    let gap = if t.pick(2) == 0 { "" } else { "\n" }
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", member, b"", "/Filter/FlateDecode", "<<>>", .None, gap)
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    for flate_eol in [visceral.filters.FlateEol.Strict, .CountedLfOrCrLf, .CountedEol] {
+        let result = try reader.contents(0, .{ flate_eol, streams: 1, encoded: member.len(),
+            filters: .{ filters: 1, intermediate: 0, output: raw.len() } })
+        let allowed = (last == '\n' && flate_eol != .Strict) || (last == '\r' && flate_eol == .CountedEol)
+        if gap == "" && allowed {
+            let .Ok(page) = result else { assert false; return }
+            assert page.bytes == raw && page.sources.len() == 1
+            assert page.sources[0].encoded.length() == member.len()
+        } else { assert result is .Err(.Decode(_, .Flate(.Malformed))) }
+    }
+}

@@ -987,6 +987,43 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_have_text("x" * 16384 + "!")
         expect(self.get("#pageTextLinks button").last).to_contain_text("scalars [16384, 16385)")
 
+    def test_counted_flate_eol_is_scoped_to_page_inspection(self):
+        self.page.click('[data-view="explore"]')
+        option = self.get("#flateEol")
+        pdf = (ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes().replace(b"/Length 52", b"/Length 53")
+        for ending in (b"\n", b"\r"):
+            self.open_for_inspection(pdf[:452] + ending + pdf[453:])
+            expect(option).to_have_value("strict")
+            expect(self.get("#error")).to_contain_text("malformed stream or filter")
+            option.select_option("lines")
+            self.page.click("#inspectPage")
+            if ending == b"\r":
+                expect(self.get("#error")).to_contain_text("malformed stream or filter")
+                option.select_option("all")
+                self.page.click("#inspectPage")
+            expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+            expect(self.get("#pageTextLinks button")).to_have_text("WinAnsi · Decoded [23, 38) → scalars [0, 13)")
+            source = self.get("#pageSources button")
+            expect(source).to_have_text("5 0 R · Decoded [0, 44) → file [400, 453)")
+            source.click()
+            expect(self.get("#position")).to_have_text("Byte 400")
+            self.page.click("#inspectPage")
+            expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+            option.select_option("strict")
+            expect(self.get("#pageTextValue")).to_be_empty()
+            expect(source).to_have_count(0)
+            self.page.click("#inspectPage")
+            expect(self.get("#error")).to_contain_text("malformed stream or filter")
+            option.select_option("all")
+        member = pdf[400:453]
+        self.open_for_inspection(split_page(b"/Length 53 /Filter/FlateDecode", b"\r\n", member))
+        expect(option).to_have_value("strict")
+        expect(self.get("#error")).to_contain_text("malformed stream or filter")
+        option.select_option("all")
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed stream or filter")
+        expect(self.get("#pageText")).to_be_hidden()
+
     def test_tagged_then_compact_then_strict_in_one_session(self):
         self.page.click('[data-view="explore"]')
         option = self.get("#allowCompactObjectZero")

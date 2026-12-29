@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
 | [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 9.3.6, 9.6, 9.7.5.2, 9.10.2–3, 14.6.3, 14.8.2.3.3, 14.9.4 and local scalar cap | 588 | 1,174 | [Whole page calls](#page-text-refinement) |
-| [File reader](reader_model_tests.blood) | 7.3.7–10, 7.7.3, 7.8.2 and local budget policy | 145 | 288 | [Page selection](#file-reader-refinement) |
+| [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **66,644** | **176,918** | |
+| **Model totals** | | **66,836** | **177,302** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -505,7 +505,15 @@ populated leaf, the index (0–2), the local output allowance (0–2) and eight 
 A and B each represent one byte. Four layouts use A, AB, BA or AA. The other four
 attach a file specification to A, either direct, indirect, indirectly null or undefined.
 The invariants check page selection, null semantics, rejection of external data, sequence
-and aggregate capacity. Each of 144 actions reaches a terminal state with an idle
+and aggregate capacity over 144 actions.
+
+Another 192 actions select A compressed in a single valid zlib member on page 0.
+They cross three [ending policies](../../docs/file-reader.md#counted-flate-line-endings),
+eight suffixes inside the declared length (empty, LF, CRLF, CR, LF twice,
+space, LF then space or exclamation mark), four outside separators (empty, LF,
+CRLF or CR) and capacities 0 and 1. Zero capacity fails before trailer validation.
+At capacity 1 the model checks that any counted ending is permitted and adjacent
+to the keyword. Each of the 336 actions reaches a terminal state with an idle
 self-loop. No fairness is required.
 
 The [implementation check](reader_refinement_tests.blood) opens a fresh classic
@@ -513,8 +521,10 @@ file for every action. It checks both page IDs, the selected result or typed err
 every output byte, stream ID, encoded extent, next offset and decoded span.
 The generator records source starts as it writes each stream. Each call
 overwrites the prior observation. Snapshot and projection are one Ready state
-with 144 edges and zero stutter. This assumes atomic termination and excludes
-other tree shapes, compression, repeated calls on one reader and the Wasm bridge.
+with 336 edges and zero stutter. This assumes atomic termination. The compressed
+cases use a fixed member and an indirect length. They exclude DEFLATE internals,
+other tree shapes, repeated calls on one reader and the Wasm bridge. Checksum
+damage, predictor stages and repeated Forms have [concrete tests](../specification/flate_eol_tests.blood).
 
 ## Catalog refinement
 
@@ -1037,6 +1047,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | CMap adapter drops a leading zero | singleton 11, query 0011 | `read-cmap` / `conform.output` |
 | File model rejects a null file specification | Indirect null on page 0, blank last, capacity 1 | `external-data` |
 | File adapter ignores an indirect file specification | External file on page 0, blank last, capacity 0 | `read-page` / `conform.output` |
+| File model ignores the separator outside the declared length | LF inside, LF outside, LF/CRLF mode, capacity 1 | `one-separator` |
+| File adapter also admits bare CR | CR inside, no outside separator, LF/CRLF mode, capacity 1 | `read-page` / `conform.output` |
 | File model resets the output budget | AB on page 0, blank last, capacity 1 | `page-budget` |
 | File adapter drops provenance | A on page 0, blank last, capacity 1 | `read-page` / `conform.output` |
 | Catalog model drops the array identity | Valid indirect array, original order and inherited fields | `array-origin` |

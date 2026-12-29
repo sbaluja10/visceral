@@ -30,10 +30,19 @@ def two_pages(operators, *, last_content="", wide=False):
     return pdf.render(catalog, None)
 
 
+def counted_greeting(separator):
+    # A one-byte change of separator and length leaves every xref offset intact.
+    data = (ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes()
+    if data[452:462] != b"\nendstream" or data.count(b"/Length 52") != 1:
+        raise ValueError("Changed Flate greeting")
+    return data[:452].replace(b"/Length 52", b"/Length 53") + separator + data[453:]
+
+
 def cases():
     for name in ("hello", "hello-flate", "mapped"):
         data = (ROOT / "fixtures/synthetic" / (name + ".pdf")).read_bytes()
         yield name, data, ["fi" if name == "mapped" else "Hello, Blood!"], True
+    yield "flate-counted-cr", counted_greeting(b"\r"), ["Hello, Blood!"], True
     yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
     yield "wide-simple", two_pages("", wide=True), ["α β", ""], True
     for name in ("hello-xref", "hello-objects", "hello-packed", "hello-compact"):
@@ -61,6 +70,11 @@ def controls(before, after, *, tagged):
     oracle = describe([{"status": "extract", "reason": "unsupported_operator"}, "second"])
     old, new = worker(before, broken), worker(after, broken)
     results.append(dict(name="after-error", base=old["status"], head=new["status"],
+                        failed=old != oracle or new != oracle))
+    padded = counted_greeting(b" ")
+    old, new = worker(before, padded), worker(after, padded)
+    oracle = describe([{"status": "decode", "reason": "flate"}])
+    results.append(dict(name="flate-padding", base=old["status"], head=new["status"],
                         failed=old != oracle or new != oracle))
     invalid = worker(after, b"not a PDF")
     results.append(dict(name="malformed", head=invalid["status"], failed=invalid["status"] != "open"))

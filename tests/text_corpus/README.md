@@ -36,11 +36,13 @@ must match its SHA-256. Missing, changed or oversized inputs fail the run.
 Changing the panel requires reviewing the new hashes and updating the
 membership test. Keep comparisons on identical inputs.
 
-The 15 separate controls use three existing synthetic PDFs, four original
+The 17 separate controls use three existing synthetic PDFs, four original
 redistributable greeting variants from the Visceral compressed-reader tests
 at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
-a malformed byte string and seven original, redistributable two-page cases
-generated in memory. Every reader must return `A B` on page one and `second`
+two in-memory variations of the Flate greeting, a malformed byte string and
+seven original, redistributable two-page cases generated in memory.
+The tagged candidate must recover `Hello, Blood!` with a counted CR.
+Both readers must reject a counted space as a Flate error. Every reader must return `A B` on page one and `second`
 on page two of the page-order control. The after-error control inserts an
 invalid operator on page one. Its text must be discarded while page two
 must still return `second`. Other cases exercise literal spaces,
@@ -79,9 +81,11 @@ and earns credit for those two pages only. Controls never enter either total.
 Both readers are built from source in release mode. The adapter uses the
 standard reader before tagged extraction exists, then opts into compact
 cross-reference offsets and tagged extraction on every page. Tagged candidates
-also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace).
-Older bases lacking this option use their original settings. The report names
-both profiles. The candidate cannot silently drop either feature. The isolated worker has
+also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace)
+and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)
+(LF, CRLF or CR) in page and Form content. These are explicit coverage settings.
+Reader defaults stay strict. Older bases use only the options they support.
+The report names both profiles. The candidate must support both options. The isolated worker has
 a five-second deadline per file and the existing corpus worker's 512 MiB
 Linux address-space limit. A failure on any page, missing map or unmapped
 code rejects the document. A rejected page never contributes partial text.

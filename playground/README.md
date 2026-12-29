@@ -239,6 +239,14 @@ exclusively one-byte mapping sources. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string. Changing either checkbox clears
 the current result. Each new upload starts with both unchecked.
 
+**Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
+The default is **Strict**. For a page or Form with a single Flate filter, allow
+one counted LF or CRLF, or choose the mode that also accepts CR. Inspect the
+page again to see the text and its original encoded range, including the counted
+ending. A second separator still fails. Changing modes clears the page cache
+and cancels any active read. A new file or sample resets the mode. Comparisons
+and raw decoding always use the original bytes and strict rules.
+
 **Unicode in content order** shows [tagged page text](../docs/page-text.md#tagged-page-text).
 Blood applies inline `ActualText` once per span and reads explicitly encoded
 Identity-H fonts with embedded ToUnicode maps. In `ReversedChars`, Blood reverses

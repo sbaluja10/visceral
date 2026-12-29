@@ -164,6 +164,12 @@ path with two WinAnsi fonts. One has an indirect encoding dictionary with
 an explicit type. It checks the two records and the scalars for `A€`, counting
 each file byte once.
 
+[`bench_counted_flate_eol`](features/flate_eol.blood) copies and opens a
+two-page file, reads the first page with `.CountedLfOrCrLf` and checks the
+tagged greeting, the 53-byte encoded extent and the cursor after `endstream`.
+Throughput counts the entire encoded file once. The whole-document adapter
+keeps strict mode.
+
 [`bench_file_reader`](features/reader.blood) counts all encoded file bytes once.
 It copies an in-memory two-page PDF, opens the classic index, checks both page IDs
 in document order and decodes the second page. The array contains a Flate greeting

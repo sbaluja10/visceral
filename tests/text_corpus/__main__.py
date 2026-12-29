@@ -20,13 +20,18 @@ def base_has_repair(source):
     return "allow_wide_simple_codespace: bool" in (source / "src/page_fonts.blood").read_text()
 
 
-def profile(tagged, *, wide=True):
+def base_has_counted_flate(source):
+    return "flate_eol: visceral.filters.FlateEol" in (source / "src/reader.blood").read_text()
+
+
+def profile(tagged, *, wide=True, counted_flate=True):
     if not tagged:
         return "standard"
-    return "tagged + compact" + (" + wide simple-font repair" if wide else "")
+    return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
+            + (" + counted Flate LF/CRLF/CR" if counted_flate else ""))
 
 
-def make_report(rows, checks, base, head, old_tagged, tagged, *, old_wide=False):
+def make_report(rows, checks, base, head, old_tagged, tagged, *, old_wide=False, old_counted_flate=False):
     pages = [p for row in rows for p in row["pages"]]
     failed = (any(r["change"] in FAILURES for r in rows + pages)
               or any(c["failed"] for c in checks))
@@ -34,7 +39,8 @@ def make_report(rows, checks, base, head, old_tagged, tagged, *, old_wide=False)
     for row in rows:
         for side in reasons:
             diagnostics.record(reasons[side], row[side], (page[side] for page in row["pages"]))
-    return dict(base=base, head=head, base_profile=profile(old_tagged, wide=old_wide),
+    return dict(base=base, head=head,
+                base_profile=profile(old_tagged, wide=old_wide, counted_flate=old_counted_flate),
                 head_profile=profile(tagged),
                 totals={s: counts(rows, s) for s in ("base", "head")},
                 page_totals={s: counts(pages, s) for s in ("base", "head")},
@@ -123,17 +129,20 @@ def main():
         # fall back to the legacy API once tagged extraction is available.
         old_tagged = (source / "src/tagged_page_text.blood").is_file()
         tagged = old_tagged or (ROOT / "src/tagged_page_text.blood").is_file()
-        # An older base can lack the repair. Require it on the candidate so
+        # An older base can lack either option. Require both on the candidate so
         # removing the option cannot silently downgrade the measured reader.
         old_wide = old_tagged and base_has_repair(source)
+        old_counted_flate = old_tagged and base_has_counted_flate(source)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            old = pool.submit(build, source, tmp / "old", tagged=old_tagged, wide=old_wide)
-            new = pool.submit(build, ROOT, tmp / "new", tagged=tagged, wide=tagged)
+            old = pool.submit(build, source, tmp / "old", tagged=old_tagged, wide=old_wide,
+                              counted_flate=old_counted_flate)
+            new = pool.submit(build, ROOT, tmp / "new", tagged=tagged, wide=tagged, counted_flate=tagged)
             inputs.prepare(args.inputs)
         before, after = old.result(), new.result()
         checks = controls(before, after, tagged=tagged)
         rows = evaluate(args.inputs, before, after)
-    report = make_report(rows, checks, base, head, old_tagged, tagged, old_wide=old_wide)
+    report = make_report(rows, checks, base, head, old_tagged, tagged, old_wide=old_wide,
+                         old_counted_flate=old_counted_flate)
     output = ROOT / ".reports/text-corpus.json"
     output.parent.mkdir(exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
