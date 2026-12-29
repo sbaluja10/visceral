@@ -29,12 +29,13 @@ def base_options(source, tagged):
                 counted_flate="flate_eol: visceral.filters.FlateEol" in reader,
                 legacy_info="allow_legacy_cid_info: bool" in fonts,
                 font_path="allow_font_path_cmap_name: bool" in fonts,
+                large_dict="allow_large_cmap_dict: bool" in fonts,
                 identity_holes="allow_bmp_identity_holes: bool" in fonts,
                 wide="allow_wide_simple_codespace: bool" in fonts,
                 empty_blocks="allow_empty_cmap_blocks: bool" in fonts)
 
 
-def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False, font_path=False,
+def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False, font_path=False, large_dict=False,
             counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False,
             tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False):
     if not tagged:
@@ -44,6 +45,7 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + BMP identity holes" if identity_holes else "")
             + (" + legacy CIDSystemInfo" if legacy_info else "")
             + (" + font path CMapName" if font_path else "")
+            + (" + large CMap wrapper" if large_dict else "")
             + (" + counted Flate LF/CRLF/CR" if counted_flate else "")
             + (" + omitted descriptor Type" if missing_type else "")
             + (" + standard Latin Type 1" if standard_type1 else "")

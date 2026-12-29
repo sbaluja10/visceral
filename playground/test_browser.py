@@ -722,6 +722,23 @@ class PlaygroundTests(unittest.TestCase):
         expect(mark).to_have_text("<e000> <e0ff> <e000>")
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_tounicode_wrapper_capacity(self):
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        self.page.select_option("#cmapMode", "capacityStrict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        stream = self.get("#cmapData").text_content()
+        self.assertIn("256 dict begin", stream)
+        self.page.select_option("#cmapMode", "capacity")
+        expect(result).to_have_text("π · U+03C0 · bytes [242, 255)")
+        expect(mark).to_have_text("<0022> <03C0>")
+        self.assertEqual(stream, self.get("#cmapData").text_content())
+        self.page.fill("#cmapCode", "0023")
+        expect(result).to_have_text("Unmapped")
+        expect(mark).to_have_count(0)
+
     def test_tounicode_font_path_name(self):
         self.page.click("#cmap summary")
         result = self.get("#cmapResult")

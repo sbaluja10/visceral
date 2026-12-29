@@ -91,14 +91,16 @@ All font, width, UTF-16 and byte limits still apply. The option leaves Type 1 fa
 unchanged. Check `page.extraction` for success. A page can retain decoded bytes after a font
 error without returning any extracted text.
 
-The same limits expose three further independent, default-off ToUnicode options.
+The same limits expose four further independent, default-off ToUnicode options.
 [`allow_bmp_identity_holes`](specification.md#complete-bmp-identity-maps) applies only
 to composite fonts. Surrogate codes have outcome `Unmapped`. Callers requiring complete
 text must check every record. [`allow_legacy_cid_info`](specification.md#legacy-cidsysteminfo-headers)
 accepts two leading dictionary spellings in the decoded CMap stream.
 [`allow_font_path_cmap_name`](specification.md#font-paths-in-cmapname) recognises a
-wrapped resource name containing an absolute font path. Neither header option
-changes font dictionaries, font selection or fallback.
+wrapped resource name containing an absolute font path.
+[`allow_large_cmap_dict`](specification.md#cmap-wrapper-capacity) accepts an outer
+wrapper dictionary capacity up to 256. These options preserve font selection,
+fallback and all mapping counts.
 
 The provider requires `/Type /Font` and a Type0, Type1, MMType1, TrueType or
 Type3 subtype. It checks one-byte codespaces for simple fonts. It does not

@@ -456,6 +456,12 @@ a BMP identity table, then checks a mapped span and a surrogate miss.
 including copying, opening and tagged extraction with a leading inline-def header.
 Fixture generation is outside both timers.
 
+[`bench_cmap_capacity`](features/cmap_capacity.blood) checks a 328-byte resource
+with a 256-entry wrapper capacity and one mapping. It checks π and [242, 255).
+`bench_cmap_capacity_page` opens a complete synthetic PDF containing that resource,
+extracts π and checks the source span of the shown string. Both enable only
+the wrapper capacity option and count all input bytes.
+
 [`bench_font_path_cmap`](features/font_path_cmap.blood) reads a 345-byte decoded
 ToUnicode stream with a font path as its resource name and checks the Ω mapping
 and its byte span. `bench_font_path_page` copies and opens an Identity-H PDF,

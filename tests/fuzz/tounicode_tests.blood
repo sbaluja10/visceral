@@ -169,3 +169,23 @@ test "ToUnicode generated surrogate row alone is invalid" (seed: u64, mut t: std
     let result = try visceral.tounicode.read(data, allow_bmp_identity_holes: true)
     assert result is .Err(.Utf16)
 }
+
+test "ToUnicode generated dictionary and block counts are independent" (seed: u64, mut t: std.Tape) {
+    let n = 1 + t.pick(300)
+    let gap = if t.pick(2) == 0 { " " } else { "% count\r\n" }
+    let head = "/CIDInit /ProcSet findresource begin $n${gap}dict begin begincmap /CMapName /N def /CMapType 2 def"
+    let tail = "endcmap CMapName currentdict /CMap defineresource pop end end"
+    let input = "$head 1 begincodespacerange<00><ff>endcodespacerange 1 beginbfchar<41><0061>endbfchar $tail"
+    let enabled = t.pick(2) == 0
+    let parsed = try visceral.tounicode.read(input, allow_large_cmap_dict: enabled)
+    if n > 256 || (!enabled && n > 100) {
+        assert parsed is .Err(.Limit)
+    } else {
+        let .Ok(map) = parsed else { assert false; return }
+        assert map.end == input.len()
+        assert visceral.tounicode.lookup(map, b"A") is .Mapped { scalars, .. } && scalars == [97u32]
+    }
+    let large = 101 + t.pick(156)
+    let bad = input.replace("1 beginbfchar", "$large beginbfchar")
+    assert (try visceral.tounicode.read(bad, allow_large_cmap_dict: true)) is .Err(.Limit)
+}

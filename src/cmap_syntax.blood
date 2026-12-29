@@ -39,12 +39,12 @@ priv fn expect(input: [u8], mut at: u64, word: [u8]) fails { Error } {
     if !is_word(t, input, word) { fail .Malformed }
 }
 
-priv fn count(input: [u8], t: Token, allow_zero: bool = false) -> u64 fails { Error } {
+priv fn count(input: [u8], t: Token, allow_zero: bool = false, maximum: u64 = 100) -> u64 fails { Error } {
     let n = 0u64
     for c in input[t.start..t.end] {
         if c < '0' || c > '9' { fail .Malformed }
         n = n * 10 + (c - '0').to_u64()
-        if n > 100 { fail .Limit }
+        if n > maximum { fail .Limit }
     }
     if n == 0 && !allow_zero { fail .Malformed }
     n
@@ -52,14 +52,16 @@ priv fn count(input: [u8], t: Token, allow_zero: bool = false) -> u64 fails { Er
 
 // Recognise the standard resource wrapper as syntax only. No dictionary,
 // PostScript execution, resource lookup or external input is involved.
-priv fn prologue(input: [u8], mut at: u64) -> bool fails { Error } {
+priv fn prologue(input: [u8], mut at: u64, large_dict: bool) -> bool fails { Error } {
     let t = token(input, mut at)?
     if is_word(t, input, "begincmap") { return false }
     if !is_word(t, input, "/CIDInit") { fail .Unsupported }
     expect(input, mut at, "/ProcSet")?
     expect(input, mut at, "findresource")?
     expect(input, mut at, "begin")?
-    let _size = count(input, token(input, mut at)?)?
+    // Only the resource wrapper has a separate capacity policy. This
+    // operand never controls iteration, memory use or a mapping count.
+    let _size = count(input, token(input, mut at)?, false, if large_dict { 256 } else { 100 })?
     expect(input, mut at, "dict")?
     expect(input, mut at, "begin")?
     expect(input, mut at, "begincmap")?

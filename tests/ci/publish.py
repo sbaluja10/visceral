@@ -21,6 +21,7 @@ PROFILE_OPTIONS = {
     "bmp_identity_holes": "unmapped surrogate rows in BMP identity maps",
     "legacy_cid_info": "legacy CIDSystemInfo headers",
     "font_path_cmap_name": "font path CMapName headers",
+    "large_cmap_dict": "CMap wrapper capacities through 256",
     "counted_flate_eol": "counted Flate line endings (LF, CRLF or CR)",
 }
 ROWS = (("nonempty", "Complete with text"), ("blank", "Complete but blank"), ("failed", "Failed"),

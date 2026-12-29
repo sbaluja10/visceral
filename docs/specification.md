@@ -43,7 +43,7 @@
 | 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, empty strokes and discards](../tests/specification/path_tests.blood) | [All path words, empty strokes and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, stroke output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
-| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 25 forms](../tests/verification/tounicode_tests.blood) | [1,599 complete calls](../tests/verification/README.md#tounicode-refinement) |
+| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 29 forms](../tests/verification/tounicode_tests.blood) | [1,887 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.3.8, 7.4.4, 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood), [counted Flate separators](../tests/specification/flate_eol_tests.blood) | [Contexts, widths and Flate boundaries](../tests/verification/font_model_tests.blood) | [372 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
@@ -952,6 +952,25 @@ The declaration spans [159, 176) and [146, 163) respectively. Success consumes
 Both options default to false. See [page fonts](page-fonts.md#bounds-and-errors)
 for the extraction settings.
 
+### CMap wrapper capacity
+
+In the resource syntax of ISO 32000-1 §9.10.3 and Adobe Technical Note 5014,
+the integer in `N dict begin` declares dictionary capacity. The mapping
+counts belong to the individual blocks that follow. Visceral reads the
+capacity as syntax. It never builds a dictionary of that size.
+
+The strict local bound is 1–100. With `allow_large_cmap_dict: true`, only the
+outer CIDInit wrapper accepts 1–256. Larger operands return `Limit`. Zero and
+non-decimal spellings return `Malformed`. The CIDSystemInfo dictionary,
+codespaces and mapping blocks retain their existing bounds. The reader
+still requires the entire wrapper and validates every mapping.
+
+The original redistributable [example](../tests/specification/content.json)
+`tounicode-capacity` declares `256 dict begin` and one `bfchar` mapping.
+Both pypdf and the opted-in reader map bytes `00 22` to π (U+03C0).
+The declaration spans [242, 255) and the stream ends at byte 328.
+Code `00 23` remains unmapped. A lone `22` is outside the codespace.
+
 ### Font paths in CMapName
 
 ISO 32000-1 §9.10.3 refers to [Adobe Technical Note 5014](https://github.com/adobe-type-tools/font-tech-notes/blob/main/pdfs/5014.CIDFont_Spec.pdf)
@@ -995,7 +1014,7 @@ U+03A9 (Ω). Code `00 23` is unmapped and the one-byte `22` is outside the codes
   scalars. Preserve NUL, U+FEFF, supplementary characters and combining sequences without normalization.
   For a sequential destination, only its final byte increases. Reject the entire map if that byte would
   exceed 255. This keeps surrogate pairing unchanged. A sequential interval stores one destination.
-- Local resource policy caps input at 4 MiB, codespaces at 256, dictionary size operands at 100 and
+- Local resource policy caps input at 4 MiB, codespaces at 256, dictionary size operands at 100 by default and
   stored entries at 65,536 (one per singleton, sequential interval or explicit array element).
   Every stored scalar consumes at least four hex digits apart from a possible padded last digit per
   destination. Storage grows with actual input and entries. Parsing compares codespaces pairwise,
@@ -1121,7 +1140,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 94 streams, including nine decoded ToUnicode CMaps. Ninety-one agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 95 streams, including ten decoded ToUnicode CMaps. Ninety-two agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

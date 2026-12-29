@@ -51,6 +51,13 @@ REQUIRED_CASES = {
     "adobe-rksj": ("9.7.6.2", b"BT /F 9 Tf <418141> Tj ET"),
     "standard-latin-type1": ("9.6.2.2", b"BT /F 9 Tf <2760AE80> Tj ET"),
     "tounicode-bmp": ("9.10.3", bmp_identity()),
+    "tounicode-capacity": ("9.10.3", (
+        b"/CIDInit /ProcSet findresource begin\n256 dict begin\nbegincmap\n"
+        b"/CMapName /Example def\n/CMapType 2 def\n"
+        b"/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n"
+        b"<0022> <03C0>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+    )),
     "tounicode-font-path": ("9.10.3", (
         b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
         b"/CMapName //fonts/demo.otf,000-UTF16 def\n/CMapType 2 def\n"

@@ -142,6 +142,7 @@ class Coverage(unittest.TestCase):
                                   ("allow_pstricks_bullet", "PSTricks Type 3 bullet"),
                                   ("allow_adobe_cid", "Adobe CID maps"),
                                   ("font_path_cmap_name", "font path CMapName headers"),
+                                  ("large_cmap_dict", "CMap wrapper capacities through 256"),
                                   ("legacy_cid_info", "legacy CIDSystemInfo headers")):
                 enabled = dict(new, **{option: True})
                 self.assertIn(label, publish.report_md(enabled, new))

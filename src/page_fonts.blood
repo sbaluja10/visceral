@@ -16,6 +16,8 @@ pub struct Limits {
     pub allow_legacy_cid_info: bool = false,
     /// Recognise a leading font path CMapName in wrapped ToUnicode streams.
     pub allow_font_path_cmap_name: bool = false,
+    /// Accept wrapper dictionary capacities up to 256 without allocating a dictionary.
+    pub allow_large_cmap_dict: bool = false,
 }
 
 @derive(Copy, Eq, Show)
