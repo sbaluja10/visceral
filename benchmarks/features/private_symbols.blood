@@ -1,0 +1,32 @@
+namespace visceral.benchmarks
+
+pub fn bench_marvo_letter(mut b: std.perf.Bencher) -> u64 {
+    let entries = "dup 38 /LeftTorque put\ndup 39 /RightTorque put\ndup 66 /Letter put\n"
+    let file = visceral.type1_cases.symbols(b"BT /F 9 Tf <262742> Tj ET", entries, false)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x2939, 0x2938, 0x1f582] && out.codes == [38, 39, 66]
+        total = total.wrapping_add(out.text.scalars[2].to_u64())
+    }
+    total
+}
+
+pub fn bench_mathematica_differences(mut b: std.perf.Bencher) -> u64 {
+    let extra = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[45/Minus/Minus 97/Alpha]>>"
+    let file = visceral.cff_cases.file(visceral.cff_cases.mathematica1(), extra, b"BT /F 9 Tf <2D612E> Tj ET", "ABCDEF+Mathematica1")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x2212, 0x3b1] && out.codes == [45, 97, 46]
+        assert out.text.records[2].outcome == .Unmapped
+        total = total.wrapping_add(out.text.scalars[0].to_u64())
+    }
+    total
+}

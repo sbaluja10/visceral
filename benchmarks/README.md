@@ -83,6 +83,12 @@ remain independent.
 
 ## Workloads
 
+[`bench_marvo_letter` and `bench_mathematica_differences`](features/private_symbols.blood)
+each copy and open a synthetic PDF and extract one tagged page. The first
+checks both torque directions and the closed envelope. The second checks
+minus, lowercase alpha and a misplaced private name. Throughput counts
+the entire file once. The document harness stops before text.
+
 [`bench_picture_differences`](features/picture.blood) copies and opens one
 synthetic PDF. It extracts tagged text with a LINE10 program and PDF
 Differences, checks both heads, one repeated assignment and one unresolved

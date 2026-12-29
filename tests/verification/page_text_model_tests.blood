@@ -4,7 +4,7 @@ namespace visceral.proofs
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
 pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace,
-    Manfnt, Wasy, WrongFlags, Lasy, Arc, ArcDiff, ArcGap, ArcDiffGap, Head, HeadCff, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
+    Manfnt, Wasy, WrongFlags, Lasy, Arc, ArcDiff, ArcGap, ArcDiffGap, Head, HeadCff, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, MathOne, MathTwo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum CidCase {
@@ -99,6 +99,8 @@ pub struct PageTextModel {
     pub guess_numeric: bool = false,
     pub strip_subset: bool = false,
     pub force_descriptor: bool = false,
+    pub reverse_torque: bool = false,
+    pub capital_alpha: bool = false,
     pub add_shaft: bool = false,
     pub accept_second: bool = false,
     pub swap_sign: bool = false, pub guess_extension: bool = false,
@@ -198,7 +200,11 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             for capacity in 0u64..3 { out.push(.Read(font, code, capacity)) }
         }
     }
-    for code in [84u8, 106, 128] {
+    for capacity in 0u64..3 {
+        for code in [45u8, 46, 97] { out.push(.Read(.MathOne, code, capacity)) }
+        for code in [64u8, 65, 72] { out.push(.Read(.MathTwo, code, capacity)) }
+    }
+    for code in [38u8, 39, 66, 84, 106, 128] {
         for capacity in 0u64..3 { out.push(.Read(.Marvo, code, capacity)) }
     }
     for font in [PageFont.IndirectPfa, .UntypedPfa] {
@@ -574,9 +580,18 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
             if capacity == 0 { return .Limit }
             return if code == 27 { .Single(0x1f890) } else { .Single(0x1f892) }
         },
+        .MathOne | .MathTwo => {
+            if code == 46 || code == 65 { return .Gap }
+            if capacity == 0 { return .Limit }
+            if font == .MathOne { return if code == 45 { .Single(0x2212) } else { .Single(0x03b1) } }
+            return if code == 64 { .Single(0x5b) } else { .Single(0x28) }
+        },
         .Marvo => {
             if code == 128 { return .Missing }
             if capacity == 0 { return .Limit }
+            if code == 38 { return .Single(0x2939) }
+            if code == 39 { return .Single(0x2938) }
+            if code == 66 { return .Single(0x1f582) }
             return if code == 84 { .Single(0x260e) } else { .Single(0x2622) }
         },
         .BbCheck | .CountedPfa | .IndirectPfa => {
@@ -707,6 +722,12 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, answer))
         }
         if a is .Read(font, code, capacity) {
+            if m.reverse_torque && font == .Marvo && code == 38 && capacity > 0 {
+                return .Some(.Done(a, .Single(0x2938)))
+            }
+            if m.capital_alpha && font == .MathOne && code == 97 && capacity > 0 {
+                return .Some(.Done(a, .Single(0x391)))
+            }
             if m.add_shaft && font == .Head && code == 27 && capacity > 0 {
                 return .Some(.Done(a, .Single(0x2190)))
             }
@@ -996,10 +1017,25 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             obligation(result == expected, "picture-slot", mut broken)
             return
         }
+        if font is .MathOne | .MathTwo {
+            let expected: PageAnswer = match (font, code) {
+                (.MathOne, 45) => .Single(8722),
+                (.MathOne, 97) => .Single(945),
+                (.MathTwo, 64) => .Single(91),
+                (.MathTwo, 72) => .Single(40),
+                _ => .Gap,
+            }
+            if capacity == 0 && expected is .Single(_) { expected = .Limit }
+            obligation(result == expected, "mathematica-slot", mut broken)
+            return
+        }
         if font is .PfaStandard | .BadXuid | .TwoEncodings | .BbCheck | .Marvo | .CountedPfa | .StrictPfa | .IndirectPfa | .UntypedPfa {
             let expected: PageAnswer = match (font, code) {
                 (.PfaStandard, 128) | (.BbCheck, 34) | (.CountedPfa, 34) | (.IndirectPfa, 34) => .Gap,
                 (.PfaStandard, _) => if capacity > 0 { .Single(code.to_u32()) } else { .Limit },
+                (.Marvo, 38) => if capacity > 0 { .Single(10553) } else { .Limit },
+                (.Marvo, 39) => if capacity > 0 { .Single(10552) } else { .Limit },
+                (.Marvo, 66) => if capacity > 0 { .Single(128386) } else { .Limit },
                 (.Marvo, 84) => if capacity > 0 { .Single(9742) } else { .Limit },
                 (.Marvo, 106) => if capacity > 0 { .Single(9762) } else { .Limit },
                 (.BbCheck, 33) => if capacity > 0 { .Single(10003) } else { .Limit },
@@ -1309,6 +1345,34 @@ test "model page text rejects collapsing f_i to fi" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("collapse-pair")
             assert steps == [ReadText.Glyphs(.Differences, true, false, 65, 2)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects reversing the left arc" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { reverse_torque: true })
+        let bad = spec.try_explore(name: "reverse-torque", deadlock: true, max_states: .Some(50000))
+        witness("reverse-torque", bad.verdict)
+        verify.breaks("reverse-torque", bad.verdict, op: .Some("pfa-declaration"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("reverse-torque")
+            assert steps == [ReadText.Read(.Marvo, 38, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects using Adobe Alpha in Mathematica1" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { capital_alpha: true })
+        let bad = spec.try_explore(name: "capital-alpha", deadlock: true, max_states: .Some(50000))
+        witness("capital-alpha", bad.verdict)
+        verify.breaks("capital-alpha", bad.verdict, op: .Some("mathematica-slot"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("capital-alpha")
+            assert steps == [ReadText.Read(.MathOne, 97, 1)]
         } else { assert false }
     }
 }

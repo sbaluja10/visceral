@@ -412,14 +412,57 @@ never enable ordinary Latin glyph lookup. In particular, the old MarVoSym slot n
   (`unicode/public/bbding.htf`) and [LaTeXML's ding map](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/ding.fontmap.ltxml).
   Slots 17, 18, 57 and 119 have conflicting scalars and stay unmapped.
 - For the August 2011 [MarVoSym](https://ctan.org/pkg/marvosym) TeX face,
-  the AFM and package definitions identify each of 13 code/name pairs.
+  the AFM and package definitions identify the 19 supported byte/name pairs.
   [LaTeXML](https://github.com/brucemiller/LaTeXML/blob/master/lib/LaTeXML/Package/marvosym.sty.ltxml)
-  supplies the single Unicode values. TeX4ht's `unicode/marvosym/fmvr8x.htf`
-  agrees where it assigns those slots. Torque directions, `Letter` and
-  `ClockLogo` have conflicting readings. They remain unmapped.
+  supplies the Unicode readings for the envelope, coffee, fax machine and
+  information symbol. The frame around `Info` is decoration. Byte 118
+  `Fax` is the machine, while 116 `fax` and 117 `FAX` show the word and
+  remain unmapped. `ClockLogo` also remains unresolved.
+
+Two disagreements are resolved by comparing the outlines in CTAN's
+`marvosym.pfb` with the Unicode character names. To reproduce, draw the
+named CharStrings with FontTools `T1Font.getGlyphSet()` and `SVGPathPen`
+with positive Y pointing up. The flap and two diagonal seams in `Letter`
+show the back of a closed envelope. LaTeXML's U+1F582 BACK OF ENVELOPE
+preserves that detail. TeX4ht's `unicode/marvosym/fmvr8x.htf` gives
+the more general U+2709 ENVELOPE. For `LeftTorque` the arc lies on
+the left and ends at the lower right, following U+2939 LEFT-SIDE ARC
+ANTICLOCKWISE ARROW. `RightTorque` is its mirror, U+2938 RIGHT-SIDE
+ARC CLOCKWISE ARROW. These two match TeX4ht. LaTeXML reverses them.
 
 The [examples and controls](../tests/specification/pfa_tests.blood) retain
 each code and its original string span, including unresolved assignments.
+
+### Mathematica Type1C symbols
+
+The [private assignments](../src/mathematica.blood) require flags 4,
+the exact six-capital PDF subset prefix and matching descriptor, an
+untagged CFF name, matching FullName and FamilyName, explicit charset
+and encoding, and UniqueID 5095641 for Mathematica1 or 5095653 for
+Mathematica2. These subsets omit version, weight and BaseFontName.
+For a PDF Differences entry, both PDF and program must give the same
+canonical name at that byte. A declared ToUnicode hit always wins.
+The existing gap option defers program validation until a real miss.
+
+The independent encoding vectors are in the Wolfram 2.00 FontFile
+headers in public PDF SHA-256
+`1c1ddecc328b004dcccebcc6aa6a168efb5743f716ba9d302fec18f2fed47a1f`.
+Read the decimal `dup n/name put` pairs between Encoding and eexec.
+The parser does not accept these full programs. To check the compact
+subsets, read the FontFile3 streams with FontTools `CFFFontSet`, look
+up each byte in Encoding and draw the corresponding CharString.
+For example, PDF `3e0cb17630ed968ee023c4791dd63df686c75b138a0e0546fb7f887ad8e8d529`
+has the minus bar, lowercase Greek letters and complete brackets,
+parentheses and slash. No radical extension gets a character.
+
+Mathematica1 distinguishes `CapAlpha` from `Alpha` at 65 and 97.
+The latter is lowercase despite Adobe's uppercase reading. Wolfram's
+[Epsilon](https://reference.wolfram.com/language/ref/character/Epsilon.html)
+and [Phi](https://reference.wolfram.com/language/ref/character/Phi.html)
+are U+03F5 and U+03D5, distinct from the curly forms.
+The [reference check](../tests/differential/reference.py) compares all
+21 and five assignments and independently decodes the two invented
+CFFs. No original outlines are distributed.
 
 ### TeX manual and mathematical symbols
 

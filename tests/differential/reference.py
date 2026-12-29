@@ -56,6 +56,9 @@ REQUIRED_CASES = {
     "picture-line": ("9.6.6.2", b"BT /F 9 Tf <1B362D3F0040> Tj ET"),
     "pfa-bbding": ("9.6.6.2", b"BT /F 9 Tf <0C1D21> Tj ET"),
     "pfa-marvo": ("9.6.6.2", b"BT /F 9 Tf (Tbj) Tj ET"),
+    "pfa-marvo-letters": ("9.6.6.2", b"BT /F 9 Tf <2627424B697576> Tj ET"),
+    "mathematica1": ("9.6.6.2", b"BT /F 9 Tf <2D61> Tj ET"),
+    "mathematica2": ("9.6.6.2", b"BT /F 9 Tf <4048> Tj ET"),
     "dingbat-slots": ("D.6", b"BT /F 9 Tf <212B49D5> Tj ET"),
     "adobe-gb1": ("9.10.2", b"BT /F 9 Tf <0F06041A> Tj ET"),
     "adobe-rksj": ("9.7.6.2", b"BT /F 9 Tf <418141> Tj ET"),
@@ -532,25 +535,60 @@ class ReferenceTests(unittest.TestCase):
     def test_pfa_tex_symbols(self):
         # Independent transcriptions from TeX4ht bbding.htf and LaTeXML
         # ding.fontmap, plus marvosym.afm and LaTeXML marvosym.sty.
-        # Disputed rows are deliberately absent. See docs/page-text.md.
+        # See docs/page-text.md for the outline checks on arcs and the envelope.
         bbding = {
             1: "✂", 12: "✉", 29: "✑", 33: "✓", 34: "✔", 35: "✕", 37: "✗",
             53: "✦", 56: "★", 88: "❉", 102: "□",
         }
         marvo = {
-            72: ("Mobilefone", "📱"), 84: ("Telefon", "☎"), 98: ("WritingHand", "✍"),
-            99: ("EurHv", "€"), 106: ("Radioactivity", "☢"), 107: ("EMail", "🖄"),
-            109: ("Mundus", "🌍"), 111: ("Football", "⚽"), 119: ("Wheelchair", "♿"),
+            38: ("LeftTorque", "⤹"), 39: ("RightTorque", "⤸"), 66: ("Letter", "🖂"),
+            72: ("Mobilefone", "📱"), 75: ("Coffeecup", "☕"), 84: ("Telefon", "☎"), 98: ("WritingHand", "✍"),
+            99: ("EurHv", "€"), 105: ("Info", "ℹ"), 106: ("Radioactivity", "☢"), 107: ("EMail", "🖄"),
+            109: ("Mundus", "🌍"), 111: ("Football", "⚽"), 118: ("Fax", "📠"), 119: ("Wheelchair", "♿"),
             123: ("Neutral", "⚬"), 164: ("EUR", "€"), 169: ("Smiley", "☺"),
             205: ("ComputerMouse", "🖰"),
         }
-        for name, codes in [("pfa-bbding", "0c1d21"), ("pfa-marvo", "54626a")]:
+        for name, codes in [("pfa-bbding", "0c1d21"), ("pfa-marvo", "54626a"),
+                            ("pfa-marvo-letters", "2627424b697576")]:
             self.assertEqual(instructions(REQUIRED_CASES[name][1])[2][1][0]["bytes"], codes)
         source = (ROOT / "src/tex_symbols.blood").read_text()
         numeric = re.findall(r'(\d+) => \.Some\(0x([0-9a-f]+)\)', source)
         named = re.findall(r'(\d+) if glyph == "(\w+)" => \.Some\(0x([0-9a-f]+)\)', source)
         self.assertEqual([(int(c), chr(int(u, 16))) for c, u in numeric], list(bbding.items()))
         self.assertEqual([(int(c), (g, chr(int(u, 16)))) for c, g, u in named], list(marvo.items()))
+
+    def test_mathematica_slots(self):
+        import ast
+        from fontTools.cffLib import CFFFontSet
+
+        # Independently transcribed Wolfram v2 vectors and Unicode values.
+        # The two CFF fixtures use the subset of slots indicated by pypdf.
+        one = {
+            32: ("Space", " "), 43: ("Plus", "+"), 45: ("Minus", "−"), 60: ("Less", "<"),
+            61: ("Equal", "="), 62: ("Greater", ">"), 68: ("CapDelta", "Δ"), 87: ("CapOmega", "Ω"),
+            97: ("Alpha", "α"), 99: ("Chi", "χ"), 100: ("Delta", "δ"), 101: ("Epsilon", "ϵ"),
+            102: ("Phi", "ϕ"), 108: ("Lambda", "λ"), 112: ("Pi", "π"), 113: ("Theta", "θ"),
+            115: ("Sigma", "σ"), 119: ("Omega", "ω"), 174: ("RArrow", "→"),
+            180: ("Multiply", "×"), 182: ("PartialDiff", "∂"),
+        }
+        two = {64: ("LBracket1", "["), 68: ("RBracket1", "]"),
+               72: ("LParen1", "("), 76: ("RParen1", ")"), 144: ("Slash1", "/")}
+        fixture = (PDFS / "cff.blood").read_text()
+        for name, uid, rows in [("Mathematica1", 5095641, one), ("Mathematica2", 5095653, two)]:
+            data = fixture.split("pub fn " + name.lower() + "()", 1)[1].split("move data", 1)[0]
+            chunks = re.findall(r'data\.push_bytes\((b"[^"]+")\)', data)
+            fonts = CFFFontSet()
+            fonts.decompile(BytesIO(b"".join(map(ast.literal_eval, chunks))), None)
+            self.assertEqual(fonts.fontNames, [name])
+            font = fonts[0]
+            self.assertEqual((font.FullName, font.FamilyName, font.UniqueID), (name, name, uid))
+            raw = instructions(REQUIRED_CASES[name.lower()][1])[2][1][0]["bytes"]
+            self.assertEqual([(c, g) for c, g in enumerate(font.Encoding) if g != ".notdef"],
+                             [(c, rows[c][0]) for c in bytes.fromhex(raw)])
+        source = (ROOT / "src/mathematica.blood").read_text()
+        result = re.findall(r'(\d+) if glyph == b"(\w+)" => \.Some\(0x([0-9a-f]+)\)', source)
+        self.assertEqual([(int(c), g, chr(int(u, 16))) for c, g, u in result],
+                         [(c, g, u) for rows in (one, two) for c, (g, u) in rows.items()])
 
     def test_private_tex_program_slots(self):
         from fontTools.agl import toUnicode

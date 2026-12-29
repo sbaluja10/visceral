@@ -31,8 +31,8 @@ priv struct Changes {
     overrides: Overrides = .{},
     // Unresolved until a matching embedded charset confirms this GCGID.
     pointer_codes: Overrides = .{},
-    // Exact aN candidates in PDF Differences, verified assignments in a program.
-    picture_codes: Overrides = .{},
+    // Exact private names in PDF Differences, verified assignments in a program.
+    private_codes: Overrides = .{},
     values: Vec<Glyph> = Vec.filled<Glyph>(256, .Unmapped),
     dot_candidate: bool = false,
 }
@@ -44,9 +44,12 @@ priv fn assign_symbol(mut changes: Changes, code: u64, scalar: Option<u32>) {
 }
 
 priv fn assign_picture(mut changes: Changes, face: Picture, code: u64, glyph: [u8]) {
-    let scalar = picture_scalar(face, code, glyph)
+    assign_private(mut changes, code, picture_scalar(face, code, glyph))
+}
+
+priv fn assign_private(mut changes: Changes, code: u64, scalar: Option<u32>) {
     assign_symbol(mut changes, code, scalar)
-    if scalar.is_some() { changes.picture_codes.insert(code.to_u8()) }
+    if scalar.is_some() { changes.private_codes.insert(code.to_u8()) }
 }
 
 priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], policy: GlyphPolicy = .{}) {
@@ -124,7 +127,7 @@ priv fn base_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
 
 // §9.6.6. Each run starts with a code and has at least one name.
 // No more than 256 names and 256 resets can occur without overlap.
-priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at: u64, policy: GlyphPolicy, picture: Option<Picture>) -> Changes fails { Error } {
+priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at: u64, policy: GlyphPolicy, evidence: Evidence) -> Changes fails { Error } {
     let bad = Error.Encoding(at, .Differences)
     let array = tree.nodes[root]
     if array.value != .Array || array.next > root + 513 { fail bad }
@@ -142,8 +145,13 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
                 if code >= 256 || changes.overrides.contains(code.to_u8()) || span.end - span.start > 127 { fail bad }
                 let glyph = tree.bytes[span.start..span.end]
                 assign_glyph(mut changes, code, glyph, policy)
-                if picture is .Some(face) && changes.values[code] == .Unmapped && picture_scalar(face, code, glyph).is_some() {
-                    changes.picture_codes.insert(code.to_u8())
+                if evidence.picture is .Some(face) && changes.values[code] == .Unmapped && picture_scalar(face, code, glyph).is_some() {
+                    changes.private_codes.insert(code.to_u8())
+                }
+                // AGL Alpha is uppercase. Only the exact private program
+                // assignment can override the ordinary Differences value.
+                if evidence.math is .Some(math) && mathematica_scalar(math, code, glyph).is_some() {
+                    changes.private_codes.insert(code.to_u8())
                 }
                 if base is .Type1C(_) && glyph == b"SM590000" { changes.pointer_codes.insert(code.to_u8()) }
                 // The PSTricks encoding must declare this exact pair. Defer
@@ -175,8 +183,8 @@ priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Load
     let base = base_encoding(reader, tree, root, limits, evidence, at)?
     if roman && base != .MacRoman { fail .Encoding(at, .Differences) }
     let policy = GlyphPolicy { exact: evidence.exact_names || roman, type1: subtype == b"Type1" }
-    if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at, policy, evidence.picture)?) }
-    .Some(parse_changes(tree, i, base, at, policy, evidence.picture)?)
+    if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at, policy, evidence)?) }
+    .Some(parse_changes(tree, i, base, at, policy, evidence)?)
 }
 
 // BookMaster supplies evidence for a PDF name only, never an implicit
@@ -184,9 +192,9 @@ priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Load
 priv enum Program { Encoding(Changes), BookMaster }
 
 // Both masks require the canonical name at the same assigned code.
-priv fn confirm_picture(mut changes: Changes, slots: Changes) {
+priv fn confirm_private(mut changes: Changes, slots: Changes) {
     for i in 0u64..256 {
-        if changes.picture_codes.contains(i.to_u8()) && slots.picture_codes.contains(i.to_u8()) {
+        if changes.private_codes.contains(i.to_u8()) && slots.private_codes.contains(i.to_u8()) {
             changes.values[i] = slots.values[i]
         }
     }
@@ -196,8 +204,8 @@ priv fn confirm_picture(mut changes: Changes, slots: Changes) {
 // scalar. An explicit base can only contribute its own text value.
 priv fn confirm_changes(move changes: Changes, move program: Option<Program>, allow_dot: bool) -> Changes {
     let compact = changes.base is .Type1C(_) | .ConfirmedWinAnsi(_)
-    if changes.picture_codes != .{} && program is .Some(.Encoding(slots)) {
-        confirm_picture(mut changes, slots)
+    if changes.private_codes != .{} && program is .Some(.Encoding(slots)) {
+        confirm_private(mut changes, slots)
     }
     if !compact { return move changes }
     let win = changes.base is .ConfirmedWinAnsi(_)

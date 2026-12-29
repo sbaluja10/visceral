@@ -142,14 +142,14 @@ priv fn lookup(reader: visceral.reader.Reader, mut maps: Maps, id: u64, code: [u
     let primary = visceral.extraction.FontMap.lookup(maps.embedded, id, code)
     if !(primary is .Unmapped) || code.len() != 1 { return move primary }
     if maps.bindings[index].pending is .Some(request) {
-        if maps.bindings[index].encoding is .Slots(d) && !d.picture_codes.contains(code[0]) {
+        if maps.bindings[index].encoding is .Slots(d) && !d.private_codes.contains(code[0]) {
             return recover(maps.bindings[index].encoding, id, code)
         }
         maps.bindings[index].pending = .None
         let verified = deferred_program(reader, id, request, mut maps.embedded)
         let prior = std.mem.replace(mut maps.bindings[index].encoding, Fallback.None)
         if prior is .Slots(changes) {
-            if verified is .Type1Program(slots) { confirm_picture(mut changes, slots) }
+            if verified is .Type1Program(slots) { confirm_private(mut changes, slots) }
             maps.bindings[index].encoding = .Slots(move changes)
         } else { maps.bindings[index].encoding = move verified }
     }
@@ -249,7 +249,7 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { picture: Option<Picture> = .None, tt_roman: bool = false, exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
+priv struct Evidence { math: Option<Mathematica> = .None, picture: Option<Picture> = .None, tt_roman: bool = false, exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
 
 priv fn descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
                    limits: visceral.resolver.LoadLimits, base: [u8], at: u64, allow_missing_type: bool = false) -> Evidence fails { Error } {
@@ -274,7 +274,8 @@ priv fn descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loade
     let embedded = pfa || entry(tree, root, "FontFile2").is_some() || compact
     let picture: Option<Picture> = if (flags == 4 && pfa) || (compact && (flags == 4 || flags == 6)) { picture_face(base) }
                   else { .None }
-    .{ latin, picture, implicit_standard: latin && kind.is_some() && !embedded, compact: compact && kind.is_some(),
+    let math: Option<Mathematica> = if flags == 4 && compact && kind.is_some() { mathematica_face(base) } else { .None }
+    .{ latin, picture, math, implicit_standard: latin && kind.is_some() && !embedded, compact: compact && kind.is_some(),
        symbolic_compact: compact && kind.is_some() && class == 4 && (flags & 0x7006f) == flags }
 }
 
@@ -353,7 +354,7 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
     let subtype: [u8] = if type3_changes { b"Type3" } else { field(tree, root, "Subtype", at)? }
     let evidence = if type3_changes { Evidence { latin: false, implicit_standard: false } }
                    else { font_evidence(reader, tree, root, limits, subtype, at, maps.allow_missing_descriptor_type)? }
-    if subtype != b"Type1" { evidence.picture = .None }
+    if subtype != b"Type1" { evidence.picture = .None; evidence.math = .None }
     if gap {
         // No implicit base on the secondary path.
         evidence.implicit_standard = false
@@ -390,8 +391,8 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
             if (try fallback(reader, tree, root, limits, id, at, false, maps, true)) is .Ok(value) {
                 // An explicit override can only confirm its own private name.
                 // Only absent or null Encoding permits direct program lookup.
-                let picture = value is .Slots(d) && d.picture_codes != .{}
-                if picture || (value is .None && entry(tree, root, "FontDescriptor").is_some() &&
+                let private_slot = value is .Slots(d) && d.private_codes != .{}
+                if private_slot || (value is .None && entry(tree, root, "FontDescriptor").is_some() &&
                    (try field(tree, root, "Subtype", at)) is .Ok(kind) && kind == b"Type1") {
                     pending = .Some(.{ root, at })
                 }
@@ -425,7 +426,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
             if allowed { bound = .BuiltIn(face) }
         }
     }
-    if bound is .Slots(d) && (d.picture_codes != .{} || d.base is .Type1C(_) | .ConfirmedWinAnsi(_)) {
+    if bound is .Slots(d) && (d.private_codes != .{} || d.base is .Type1C(_) | .ConfirmedWinAnsi(_)) {
         let evidence = program_encoding(reader, tree, root, at, mut maps.embedded, false, maps.allow_missing_descriptor_type)
         let .Slots(changes) = move bound else { fail .Metadata(at) }
         if changes.overrides == .{} && !(evidence.program is .Some(.Encoding(_))) { fail .Encoding(at, .Symbolic) }

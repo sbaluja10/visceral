@@ -60,6 +60,7 @@
 | 7.3.5, 7.3.10, 9.6.4, 9.8.1 [Indirect font names](page-text.md#indirect-font-names) | [Shared names, alias limits and program selection](../tests/specification/font_names_tests.blood) | [Nine name cases](../tests/verification/page_text_model_tests.blood) | [18 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.8.1–2 [Missing descriptor Type](page-text.md#missing-descriptor-type) | [Opt-in, explicit assignments and invalid fields](../tests/specification/page_text_tests.blood) | [Six descriptor cases in both modes](../tests/verification/page_text_model_tests.blood) | [96 direct and indirect selections](../tests/verification/README.md#page-text-refinement) |
 | 7.8.3, 8.4.5 [Named graphics state on pages](page-text.md#selecting-a-mapping) | [Indirect states, uncertainty and limits](../tests/specification/extgstate_tests.blood) | [Four states with optional selection and save](../tests/verification/page_text_model_tests.blood) | [32 whole-page calls across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.4, 9.6.6.2, 9.9, 9.10.2–3 [Mathematica slots](#mathematica-slots) | [Exact names, identity and gaps](../tests/specification/pfa_tests.blood) | [Two compact faces](../tests/verification/page_text_model_tests.blood) | [18 ordinary reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Type1C PSTricks](#type1c-pstricks) | [Dual slot check](../tests/specification/cff_tests.blood) | [Matching and misplaced slots](../tests/verification/page_text_model_tests.blood) | [16 calls](../tests/verification/README.md#page-text-refinement) |
 | 9.6.4, 9.6.6.2, 9.9 [Type1C subset](#type1c-subset) | [Original name and custom encoding](../tests/specification/cff_tests.blood) | [Matching and conflicting names](../tests/verification/page_text_model_tests.blood) | [32 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.9, 9.10.2 [BookMaster pointer](#bookmaster-pointer) | [Named override, charset and precedence](../tests/specification/cff_tests.blood) | [Matching and foreign fonts](../tests/verification/page_text_model_tests.blood) | [32 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
@@ -69,7 +70,7 @@
 | 9.6.6.2, 9.10.2, D.6 [Dingbats](page-text.md#dingbats) | [Exact face and slots](../tests/specification/dingbat_tests.blood) | [Two program identities](../tests/verification/page_text_model_tests.blood) | [18 program reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Four program environments](../tests/verification/page_text_model_tests.blood) | [36 program reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.4, 9.6.6.2, 9.8, 9.9, 9.10.2–3 [LaTeX picture symbols](#latex-picture-symbols) | [Four 256-byte domains and metadata controls](../tests/specification/picture_tests.blood) | [Six font environments](../tests/verification/page_text_model_tests.blood) | [54 page calls](../tests/verification/README.md#page-text-refinement) |
-| 7.3.10, 7.4.4, 9.6.6.2, 9.8.1, 9.9, 9.10.2, D.2 [Type 1 declarations and TeX symbols](#type-1-fontfile-declarations) | [Framing, names and disputed slots](../tests/specification/pfa_tests.blood) | [Nine additional environments](../tests/verification/page_text_model_tests.blood) | [81 page calls](../tests/verification/README.md#page-text-refinement) |
+| 7.3.10, 7.4.4, 9.6.6.2, 9.8.1, 9.9, 9.10.2, D.2 [Type 1 declarations and TeX symbols](#type-1-fontfile-declarations) | [Framing, names and disputed slots](../tests/specification/pfa_tests.blood) | [Nine additional environments](../tests/verification/page_text_model_tests.blood) | [90 page calls](../tests/verification/README.md#page-text-refinement) |
 | 9.6.3, 9.6.6.4, 9.10.2, D.2 [TrueType MacRoman](page-text.md#truetype-macroman) | [Named encoding, explicit overrides and indirect descriptor](../tests/specification/macroman_tests.blood) | [Four codes at two capacities](../tests/verification/page_text_model_tests.blood) | [32 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 MacRoman](page-text.md#type-1-macroman) | [Names, bases, evidence, limits and sources](../tests/specification/macroman_tests.blood), [all 256 codes](../tests/specification/macroman.py) | [Six font environments and four bytes](../tests/verification/page_text_model_tests.blood) | [96 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.5, 9.6.6.3, 9.10.2 [Type 3 Differences](page-text.md#type-3-differences) | [Explicit names, numeric misses, indirect entries and errors](../tests/specification/differences_tests.blood) | [Named, unknown and absent codes with and without ToUnicode](../tests/verification/page_text_model_tests.blood) | [32 page reads across both APIs](../tests/verification/README.md#page-text-refinement) |
@@ -1261,7 +1262,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 124 streams, including twelve decoded ToUnicode CMaps. 121 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 127 streams, including twelve decoded ToUnicode CMaps. 124 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1369,9 +1370,22 @@ uses additional face evidence beyond §9.10.2. In `pfa-bbding` the string
 `<0C1D21>` at [11,19) yields U+2709, U+2711, U+2713 and EOF 25.
 In `pfa-marvo`, `(Tbj)` at [11,16) contains hex 54 62 6A and yields
 U+260E, U+270D, U+2622 with EOF 22. The [reference runner](../tests/differential/reference.py)
-checks the raw operands with pypdf and all 24 symbol assignments against
-independent transcriptions. For `Letter`, TeX4ht reports U+2709 and
-LaTeXML U+1F582. Neither value is selected.
+checks the raw operands with pypdf and all 30 symbol assignments against
+independent transcriptions. In `BT /F 9 Tf <2627424B697576> Tj ET` the
+string occupies [11,27) with EOF 33. Expect U+2939, U+2938, U+1F582,
+U+2615, U+2139, Unmapped and U+1F4E0. The [outlines](page-text.md#tex-symbol-fonts)
+resolve the envelope and arc disagreements.
+
+### Mathematica slots
+
+The [synthetic CFFs](../fixtures/synthetic/cff.blood) are original,
+redistributable examples with empty outlines. In `BT /F 9 Tf <2D61> Tj ET`,
+the string occupies [11,17) with EOF 23. Mathematica1 produces U+2212
+and U+03B1. In the same framing Mathematica2 `<4048>` produces U+005B
+and U+0028. Both use explicit Differences. Repeating Minus or LBracket1
+one byte later is Unmapped. [Font identity and code evidence](page-text.md#mathematica-type1c-symbols)
+are local extensions to §9.10.2. FontTools confirms the fixture names,
+IDs and encodings. pypdf confirms the raw codes.
 
 ### Type1C PSTricks
 

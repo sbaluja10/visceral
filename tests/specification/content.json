@@ -75,6 +75,24 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "54626a"}]], ["ET", []]]
   },
   {
+    "id": "pfa-marvo-letters",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <2627424B697576> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "2627424b697576"}]], ["ET", []]]
+  },
+  {
+    "id": "mathematica1",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <2D61> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "2d61"}]], ["ET", []]]
+  },
+  {
+    "id": "mathematica2",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <4048> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4048"}]], ["ET", []]]
+  },
+  {
     "id": "dingbat-slots",
     "clause": "D.6",
     "stream": "BT /F 9 Tf <212B49D5> Tj ET",
