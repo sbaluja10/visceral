@@ -2408,6 +2408,19 @@ class PlaygroundTests(unittest.TestCase):
         link.click()
         expect(self.get("#position")).to_have_text("Byte 11")
 
+    def test_type1_math_slot_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf <783F797E7FC47C> Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding"
+                     b"<</Differences[120/arrowtp/arrowbt 63/arrowvertex 126/arrowdbltp/arrowdblbt 196/arrowdblbt 124/dotlessj]>>>>>>>>")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=b"null", resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("↑⏐↓⇑⇓⇓𝚥")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 Differences · Decoded [11, 27) → scalars [0, 7)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_tex_slot_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf <0C1120313F74> Tj\n"

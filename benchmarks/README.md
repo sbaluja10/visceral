@@ -316,6 +316,11 @@ checks the four [CMEX slots](../docs/specification.md#cmex-math-names),
 tagged text `(∑⋃)` and the decoded string span. Throughput counts the
 encoded file once.
 
+[`bench_type1_math_slots`](features/math_slots.blood) opens the entire
+[synthetic page](../docs/specification.md#tex-math-slots), extracts tagged
+text and checks the arrow directions, extension, dotless j, raw codes and
+source span. Throughput counts the encoded PDF once.
+
 [`bench_type1_tex_glyphs`](features/tex_glyphs.blood) opens an in-memory PDF
 and extracts tagged text through a Type 1 program with FontInfo metadata.
 It checks two TeX names, two Unicode production names, an unknown name,

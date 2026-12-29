@@ -307,3 +307,26 @@ test "Type 1 CMEX components preserve each separate piece" {
         }
     }
 }
+
+// §§9.6.6.2 and 9.10.2. Preserve each drawn head with its own stem.
+// The extension at 63 remains a separate source and scalar.
+test "Type 1 math arrows and dotless j require their declared slots" {
+    let header = visceral.type1_cases.header("dup 120 /arrowtp put\ndup 63 /arrowvertex put\ndup 121 /arrowbt put\ndup 126 /arrowdbltp put\ndup 127 /arrowdblbt put\ndup 196 /arrowdblbt put\ndup 124 /dotlessj put\n")
+    let file = visceral.type1_cases.file(header, b"BT /F 9 Tf <783F797E7FC47C> Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 33
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("math slots: ${std.text.show(out.text.scalars)}", out.text.scalars,
+                           [0x2191, 0x23d0, 0x2193, 0x21d1, 0x21d3, 0x21d3, 0x1d6a5])
+        assert out.codes == [120, 63, 121, 126, 127, 196, 124] && out.text.records.len() == 7
+        for i in 0u64..7 {
+            let record = out.text.records[i]
+            assert record.piece.source == .{ start: 11, end: 27 }
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert record.outcome == .Mapped && record.scalars == .{ start: i, end: i + 1 }
+        }
+    }
+}

@@ -191,6 +191,12 @@ priv fn cmex_slot(code: u64, name: [u8]) -> Option<u32> {
 // against the published metric slot (see docs/page-text.md).
 priv fn tex_slot(code: u64, name: [u8]) -> Option<u32> {
     match code {
+        // OML jmath and OMX arrows with stems. Keep Type1C separate.
+        124 if name == b"dotlessj" => .Some(0x1d6a5),
+        120 if name == b"arrowtp" => .Some(0x2191),
+        121 if name == b"arrowbt" => .Some(0x2193),
+        126 if name == b"arrowdbltp" => .Some(0x21d1),
+        127 | 196 if name == b"arrowdblbt" => .Some(0x21d3),
         17 | 180 if name == b"dotlessj" => .Some(0x0237),
         32 if name == b"suppress" => .Some(0x0337),
         48 if name == b"zerooldstyle" => .Some(0x30),

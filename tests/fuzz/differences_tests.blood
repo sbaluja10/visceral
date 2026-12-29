@@ -214,12 +214,14 @@ test "Type 1 generated vertical extension pairs" (seed: u64, mut t: std.Tape) {
 }
 
 test "Type 1 generated TeX relations distinguish slots and incomplete pieces" (seed: u64, mut t: std.Tape) {
-    let choice = t.pick(9)
+    let choice = t.pick(13)
     let (slot, name, scalar) = match choice {
         0 => (97u64, "turnstileright", 0x22a3u32), 1 => (97u64, "turnstile#72ight", 0x22a3u32),
         2 => (27u64, "simequal", 0x2245u32), 3 => (27u64, "tieaccentcapital", 0x361u32),
         4 => (10u64, "harpoonleftright", 0x21ccu32), 5 => (55u64, "mapsto", 0u32),
         6 => (44u64, "arrowhookleft", 0u32), 7 => (122u64, "bracehtipdownleft", 0u32),
+        8 => (120u64, "arrow#74p", 0x2191u32), 9 => (121u64, "arrowbt", 0x2193u32),
+        10 => (126u64, "arrowdbltp", 0x21d1u32), 11 => (124u64, "dotlessj.alt", 0u32),
         _ => (97u64, "turnstileright#2Ealt", 0u32),
     }
     let code = if t.pick(2) == 0 { t.pick(256) } else { slot }

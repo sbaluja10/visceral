@@ -69,7 +69,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,321 | 4,640 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,393 | 4,784 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -83,7 +83,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **72,689** | **213,171** | |
+| **Model totals** | | **72,761** | **213,315** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -676,8 +676,8 @@ reversal and leaves a replacement spanning the surrounding shows intact.
 The adapter checks record counts and run IDs to detect a spurious text run.
 These are one-step calls with the same terminal policy.
 
-For Type 1 Differences, 408 further one-step reads cross both page entry
-points, capacities 0 and 1 and seventeen codes with six environments. The relation
+For Type 1 Differences, 480 further one-step reads cross both page entry
+points, capacities 0 and 1 and twenty codes with six environments. The relation
 assigns afii10017.alt (U+0410), an unknown glyph and uniFB01 (U+FB01)
 to decimal 65, 66 and 2. Only 39 inherits a base. It selects U+2019 for the
 implicit Latin base, U+0027 for WinAnsi and a missing map for a declared
@@ -686,14 +686,17 @@ U+23D0. Codes 32 and 49 select the overlay U+0337 and digit one.
 Code 75 names planckover2pi1 (U+210F). CMEX parenlefttp and parenleftex at 87 and 88 select
 U+239B and U+239C. The names uniontext.alt and parenrightbigg at 89 and 90 emit
 U+22C3 and U+0029. A ToUnicode map replaces the relation with 65 → X
-and sixteen gaps. The four additional codes select congruence at 27
+and nineteen gaps. The four additional codes select congruence at 27
 (U+2245), an incomplete arrow at 55 (gap), a reverse turnstile at 97
 (U+22A3) and a tie accent at 127 (U+0361). Overlap and overflow reject selection. The model catches
 an extension at 14, a plain h at 75, a whole parenthesis at 87 and binary union at 89. Refinement catches
 dropping the overlay at 32, the Planck symbol at 75, the extension at 88 or the delimiter at 90.
 The whole-arrow fault emits U+21A6 at 55 and violates `bar-stub`.
 The reverse-tack adapter emits U+22A2 at 97 and violates the output relation.
-All ten witnesses use the implicit base, ordinary extraction and capacity one.
+Codes 120 and 121 select U+2191 and U+2193, and 124 selects U+1D6A5.
+The model substitutes a bare U+2303 at 120 and violates `named-glyph`.
+The adapter substitutes U+0237 at 124 and violates `read-text`.
+All twelve witnesses use the implicit base, ordinary extraction and capacity one.
 No fairness is required. Concrete tests cover the other CMEX names,
 MacRoman, indirect fields, aliases, masks and all 256 assigned slots.
 
@@ -784,7 +787,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 2,320 edges and zero stutter.
+The snapshot and projection are Ready, with 2,392 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.

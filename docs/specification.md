@@ -72,7 +72,8 @@
 | 9.6.5, 9.6.6.3, 9.10.2, 14.9.4 [EC Typewriter](page-text.md#ec-typewriter) | [Full subset, gaps, limits and priority](../tests/specification/cork_tests.blood) | [Six environments and a changed sibling](../tests/verification/page_text_model_tests.blood) | [48 single-code reads across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.5, 9.6.6.3, 9.10.2 [pdfTeX TS1](page-text.md#pdftex-ts1) | [Exact masks, gaps, conflicts, budgets and priority](../tests/specification/ts1_tests.blood) | [Six environments and a one-bit fault](../tests/verification/page_text_model_tests.blood) | [48 single-byte reads across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.5, 9.6.6.3, 9.10.2 [PSTricks bullet](page-text.md#pstricks-bullet) | [Alias, conflicting metrics and limits](../tests/specification/differences_tests.blood) | [Seven font environments and both option settings](../tests/verification/page_text_model_tests.blood) | [56 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
-| 9.6.6, 9.10.2, D.2 [Type 1 Differences](page-text.md#type-1-differences) | [Overrides, bases, source links, scope and limits](../tests/specification/differences_tests.blood) | [Six encoding cases and seventeen code queries](../tests/verification/page_text_model_tests.blood) | [408 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6, 9.10.2, D.2 [Type 1 Differences](page-text.md#type-1-differences) | [Overrides, bases, source links, scope and limits](../tests/specification/differences_tests.blood) | [Six encoding cases and twenty code queries](../tests/verification/page_text_model_tests.blood) | [480 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6.2, 9.10.2 [TeX math slots](#tex-math-slots) | [Embedded slots](../tests/specification/type1_program_tests.blood), [gaps](../tests/specification/program_gap_tests.blood) and [six pairs](../tests/specification/adobe_glyph_tests.blood) | [Vertical arrows and mathematical dotless j](../tests/verification/page_text_model_tests.blood) | [72 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2 [TeX relations and marks](#tex-relations-and-marks) | [Program and source spans](../tests/specification/type1_program_tests.blood), [52 pairs](../tests/specification/adobe_glyph_tests.blood) | [Congruence, mapsto stub, turnstile and tie](../tests/verification/page_text_model_tests.blood) | [96 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2 [CMEX delimiter components](#cmex-delimiter-components) | [Embedded pieces](../tests/specification/type1_program_tests.blood) and [all 19 names](../tests/specification/adobe_glyph_tests.blood) | [Left upper hook and extension](../tests/verification/page_text_model_tests.blood) | [48 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.10.2 [CMEX math names](#cmex-math-names) | [Embedded slots](../tests/specification/type1_program_tests.blood) and [all 94 names](../tests/specification/adobe_glyph_tests.blood) | [N-ary union and right parenthesis](../tests/verification/page_text_model_tests.blood) | [48 of the Differences reads](../tests/verification/README.md#page-text-refinement) |
@@ -1225,7 +1226,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 112 streams, including eleven decoded ToUnicode CMaps. 109 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 113 streams, including eleven decoded ToUnicode CMaps. 110 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1527,6 +1528,21 @@ The [model and refinement](../tests/verification/README.md#page-text-refinement)
 cover a mismatched slot and loss of an overlay. The
 [table check](../tests/specification/adobe_glyph_tests.blood) covers all 17
 pairs, the generic policy and adjacent codes.
+
+### TeX math slots
+
+The original, redistributable `type1-math-slots` example shows
+`BT /F 9 Tf <783F797E7FC47C> Tj ET`. Both readers finish at byte 33.
+The string at [11,27) contains hex 78 3F 79 7E 7F C4 7C. The synthetic
+Type 1 program assigns `arrowtp`, `arrowvertex`, `arrowbt`, `arrowdbltp`,
+`arrowdblbt` twice and `dotlessj`. The seven records yield U+2191 U+23D0
+U+2193 U+21D1 U+21D3 U+21D3 U+1D6A5. Each retains its own byte index.
+The [pypdf check](../tests/differential/reference.py) agrees on the arrows
+but gives U+F8E6 for the extension and U+F6BE for dotless j. The
+[TeX assignments](page-text.md#tex-math-slots) supply standard values.
+Only the exact name and code qualify. Unknown overrides stay unmapped.
+The [gap test](../tests/specification/program_gap_tests.blood) preserves
+a declared X at 78 and rejects 7E outside the codespace even with recovery enabled.
 
 ### TeX relations and marks
 

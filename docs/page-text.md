@@ -877,6 +877,37 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   labels each source and shows the omitted count. Name resolution happens
   once per font identity. The usual scalar, run, binding and font limits apply.
 
+### TeX math slots
+
+Six more [Type 1 pairs](specification.md#tex-math-slots) use the same
+exact name and decimal code rule for Differences and clear-text program
+assignments, including eligible ToUnicode gaps. No Type1C charset or
+generic glyph assignment changes.
+
+- [CMEX10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmex10.afm)
+  give `arrowtp` at 120, `arrowbt` at 121, `arrowdbltp` at 126 and
+  `arrowdblbt` at 127 and 196. [LaTeX](https://mirrors.ctan.org/systems/texlive/tlnet/archive/latex.tar.xz)
+  declares the first four slots as the large forms of `\uparrow`,
+  `\downarrow`, `\Uparrow` and `\Downarrow` in `fontmath.ltx`.
+  Its `glyphtounicode-cmex.tex` and pypdf 6.21.4 agree on U+2191,
+  U+2193, U+21D1 and U+21D3. [Computer Modern](https://mirrors.ctan.org/systems/texlive/tlnet/archive/cm.tar.xz)
+  draws both the head and the stem or two bars in each glyph
+  (`bigdel.mf`, octal 170, 171, 176 and 177). The bare arrowheads
+  U+2303 and U+2304 in `omx.cmap` omit the stem. Keep adjacent extensions
+  separate, even when the printed result forms a two-ended arrow.
+- [CMMI10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmmi10.afm)
+  assign `dotlessj` to 124. LaTeX declares `\jmath` there and
+  [TeX-MI-H 1.002](https://mirrors.ctan.org/systems/texlive/tlnet/archive/mmap.tar.xz)
+  gives UTF-16BE D835 DEA5 in `oml.cmap`. The [Unicode names list](https://www.unicode.org/Public/18.0.0/ucd/NamesList.txt)
+  identifies U+1D6A5 MATHEMATICAL ITALIC SMALL DOTLESS J as `\jmath`.
+  The text slots 17 and 180 keep U+0237.
+
+Leave `radicaltp` (118) unmapped. The source draws the vertical stem
+and its horizontal link. LaTeX gives U+231C TOP LEFT CORNER and
+`omx.cmap` gives U+23AF HORIZONTAL LINE EXTENSION. Neither identifies
+that radical component. The [other incomplete pieces](#additional-tex-pairs)
+also stay unmapped.
+
 ### Additional TeX pairs
 
 The [slot table](../src/latin_glyphs.blood) adds 52 exact Type 1 pairs

@@ -1,0 +1,18 @@
+namespace visceral.benchmarks
+
+pub fn bench_type1_math_slots(mut b: std.perf.Bencher) -> u64 {
+    let header = visceral.type1_cases.header("dup 120 /arrowtp put\ndup 63 /arrowvertex put\ndup 121 /arrowbt put\ndup 126 /arrowdbltp put\ndup 127 /arrowdblbt put\ndup 196 /arrowdblbt put\ndup 124 /dotlessj put\n")
+    let file = visceral.type1_cases.file(header, b"BT /F 9 Tf <783F797E7FC47C> Tj ET")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.codes == [120, 63, 121, 126, 127, 196, 124]
+        assert out.text.scalars == [0x2191, 0x23d0, 0x2193, 0x21d1, 0x21d3, 0x21d3, 0x1d6a5]
+        assert out.text.records[6].piece.source == .{ start: 11, end: 27 }
+        total = total.wrapping_add(out.text.scalars[6].to_u64())
+    }
+    total
+}

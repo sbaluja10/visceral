@@ -134,6 +134,7 @@ REQUIRED_CASES = {
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-tex-relations": ("9.10.2", b"BT /F 9 Tf <611B7F0A17BE37> Tj ET"),
+    "type1-math-slots": ("9.10.2", b"BT /F 9 Tf <783F797E7FC47C> Tj ET"),
     "type1-tex-slots": ("9.10.2", b"BT /F 9 Tf <0C1120313F74> Tj ET"),
     "type1-tex-symbols": ("9.10.2", b"BT /F 9 Tf (KLMN) Tj ET"),
     "type1-components": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
@@ -715,6 +716,20 @@ class ReferenceTests(unittest.TestCase):
         # Generic glyphs differ from the TeX slot assignments. See docs/page-text.md.
         self.assertEqual(slots, [97, 127, 10, 23, 190, 55])
         self.assertEqual("".join(mapping[chr(c)] for c in slots), "⊢⁀⇋\u200b\uf8e7↦")
+
+    def test_type1_math_slots(self):
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1-math-slots"][1])[2][1][0]["bytes"])
+        clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /Sample def\n/PaintType 0 def\n/Encoding 256 array\n"
+                 b"0 1 255 {1 index exch /.notdef put} for\n"
+                 b"dup 120 /arrowtp put\ndup 63 /arrowvertex put\ndup 121 /arrowbt put\n"
+                 b"dup 126 /arrowdbltp put\ndup 127 /arrowdblbt put\ndup 196 /arrowdblbt put\n"
+                 b"dup 124 /dotlessj put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n")
+        mapping, slots = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
+        self.assertEqual(codes, bytes([120, 63, 121, 126, 127, 196, 124]))
+        self.assertEqual(slots, list(codes))
+        # The generic table uses private values for the stem and dotless j.
+        self.assertEqual("".join(mapping[chr(c)] for c in slots), "↑\uf8e6↓⇑⇓⇓\uf6be")
 
     def test_type1_tex_slots(self):
         # The TeX tables supply the standard scalars for the private

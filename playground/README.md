@@ -409,6 +409,10 @@ The first visible symbol is ⊣ and the harpoons have the right arrow on top.
 The [TeX slot example](../docs/specification.md#tex-slot-pairs) links
 six scalars, including a combining mark, to the hex string at [11,25).
 
+The [TeX math slots](../docs/specification.md#tex-math-slots) show
+`↑⏐↓⇑⇓⇓𝚥`. Select the run to see decoded bytes [11,27). The final
+mathematical dotless j occupies one scalar in the seven-code run.
+
 The [TeX symbol example](../docs/specification.md#tex-and-unicode-glyph-names)
 maps `KLMN` through Type 1 Differences. Selecting the ℏ≪≃⊖ run links its
 four scalars to decoded bytes [11,17).

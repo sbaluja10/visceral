@@ -240,3 +240,22 @@ test "Type 1 TeX relations keep only documented name and code pairs" {
         }
     }
 }
+
+test "Type 1 math slots keep OML and OMX out of the generic glyph table" {
+    for name in ["arrowtp", "arrowbt", "arrowdbltp", "arrowdblbt", "dotlessj"] {
+        for code in 0u64..256 {
+            let expected: Option<u32> = match name {
+                "arrowtp" if code == 120 => .Some(0x2191),
+                "arrowbt" if code == 121 => .Some(0x2193),
+                "arrowdbltp" if code == 126 => .Some(0x21d1),
+                "arrowdblbt" if code == 127 || code == 196 => .Some(0x21d3),
+                "dotlessj" if code == 124 => .Some(0x1d6a5),
+                "dotlessj" if code == 17 || code == 180 => .Some(0x237),
+                _ => .None,
+            }
+            assert tex_slot(code, name) == expected
+            assert tex_slot(code, "$name.alt").is_none() && cff_symbol(.Cmex, code, name).is_none()
+        }
+        assert glyph_scalar(name).is_none() && glyph_scalar(name, .{ type1: true }).is_none()
+    }
+}
