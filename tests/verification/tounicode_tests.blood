@@ -1,9 +1,13 @@
 namespace visceral.proofs
 
 // ISO 32000-1 §§9.7.6.2 and 9.10.3. Both code spaces are present.
-// Each query names one mapping declaration and one already-delimited code.
+// Each query names a mapping program and one already-delimited code.
+// The last six forms cover Visceral's optional empty-block policy.
 @derive(Copy, Eq, Hash, Show)
-pub enum Form { Single, Sequential, Explicit, Short, Carry, Surrogate, Reversed, Pair }
+pub enum Form {
+    Single, Sequential, Explicit, Short, Carry, Surrogate, Reversed, Pair,
+    EmptyBefore, EmptyAfter, StrictBefore, StrictAfter, Mismatched, OnlyEmpty,
+}
 
 @derive(Copy, Eq, Hash, Show)
 pub struct Query {
@@ -15,7 +19,7 @@ pub struct Query {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Answer { CountError, BadRange, Overflow, InvalidText, Miss, Scalar(u32), Sequence }
+pub enum Answer { CountError, Missing, BadRange, Overflow, InvalidText, Miss, Scalar(u32), Sequence }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum CMapState { Ready, Observed(Query, Answer), Done(Answer) }
@@ -24,7 +28,8 @@ pub enum CMapState { Ready, Observed(Query, Answer), Done(Answer) }
 pub enum Request { Lookup(Query), Release, Idle }
 
 priv fn queries(mut out: Vec<Request>) {
-    for form in [Form.Single, .Sequential, .Explicit, .Short, .Carry, .Surrogate, .Reversed, .Pair] {
+    for form in [Form.Single, .Sequential, .Explicit, .Short, .Carry, .Surrogate, .Reversed, .Pair,
+                 .EmptyBefore, .EmptyAfter, .StrictBefore, .StrictAfter, .Mismatched, .OnlyEmpty] {
         for wide in [false, true] {
             for first in 17u32..20 {
                 for query_wide in [false, true] {
@@ -35,20 +40,22 @@ priv fn queries(mut out: Vec<Request>) {
     }
 }
 
-priv fn answer(q: Query, ignore_width: bool) -> Answer {
+priv fn answer(q: Query, model: CMaps) -> Answer {
     match q.form {
-        .Short => return .CountError,
+        .Short | .StrictBefore | .StrictAfter => return .CountError,
+        .OnlyEmpty => return .Missing,
+        .Mismatched => if !model.loose_end { return .CountError },
         .Carry => return .Overflow,
         .Surrogate => return .InvalidText,
         .Reversed => return .BadRange,
         _ => {},
     }
-    if !ignore_width && q.wide != q.query_wide { return .Miss }
-    let last = if q.form == .Single { q.first } else { q.first + 2 }
+    if !model.ignore_width && q.wide != q.query_wide { return .Miss }
+    let last = if q.form is .Single | .EmptyBefore | .EmptyAfter | .Mismatched { q.first } else { q.first + 2 }
     if q.code < q.first || q.code > last { return .Miss }
     let offset = q.code - q.first
     match q.form {
-        .Single => .Scalar(0x05d0),
+        .Single | .EmptyBefore | .EmptyAfter | .Mismatched => .Scalar(0x05d0),
         .Sequential => .Scalar(0x12fd + offset),
         .Pair => .Scalar(0x10000 + offset),
         _ => if offset == 0 { .Scalar(0x3042) } else if offset == 1 { .Sequence } else { .Scalar(0x09ac) },
@@ -56,7 +63,7 @@ priv fn answer(q: Query, ignore_width: bool) -> Answer {
 }
 
 @derive(Copy)
-pub struct CMaps { pub ignore_width: bool = false }
+pub struct CMaps { pub ignore_width: bool = false, pub loose_end: bool = false }
 
 impl verify.Model<CMapState, Request> for CMaps {
     fn init(_m: Self, mut out: Vec<CMapState>) { out.push(.Ready) }
@@ -69,7 +76,7 @@ impl verify.Model<CMapState, Request> for CMaps {
     }
     fn step(m: Self, s: CMapState, a: Request) -> Option<CMapState> {
         match a {
-            .Lookup(q) => .Some(.Observed(q, answer(q, m.ignore_width))),
+            .Lookup(q) => .Some(.Observed(q, answer(q, m))),
             .Release => if s is .Observed(_, value) { .Some(.Done(value)) } else { .None },
             .Idle => .Some(s),
         }
@@ -78,7 +85,15 @@ impl verify.Model<CMapState, Request> for CMaps {
         let .Observed(q, actual) = s else { return }
         // Independently enumerate the denotation of the whole declaration.
         let entries: Vec<Answer> = match q.form {
-            .Single => [.Scalar(1488)],
+            .Single | .EmptyBefore | .EmptyAfter => [.Scalar(1488)],
+            .StrictBefore | .StrictAfter | .Mismatched => {
+                obligation(actual == .CountError, "empty-block-policy", mut broken)
+                return
+            },
+            .OnlyEmpty => {
+                obligation(actual == .Missing, "requires-mapping", mut broken)
+                return
+            },
             .Sequential => [.Scalar(4861), .Scalar(4862), .Scalar(4863)],
             .Pair => [.Scalar(65536), .Scalar(65537), .Scalar(65538)],
             .Explicit => [.Scalar(12354), .Sequence, .Scalar(2476)],
@@ -125,6 +140,8 @@ impl verify.Temporal<CMapState, Request, Goal, Law> for CMaps {
 test "model ToUnicode" {
     provide { std.sys.Host } {
         verify_releases<CMaps, CMapState, Request>("tounicode", CMaps {})
+        assert_mutant<CMaps, CMapState, Request>("loose-empty-end", CMaps { loose_end: true },
+            "empty-block-policy", [.Lookup(.{ form: .Mismatched, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("erase-width", CMaps { ignore_width: true },
             "width-and-value", [.Lookup(.{ form: .Single, wide: false, first: 17, query_wide: true, code: 17 })])
     }

@@ -108,6 +108,13 @@ class Coverage(unittest.TestCase):
             self.assertIn("wide simple-font codespace repair", publish.report_md(new))
             self.assertIn("profile changed", publish.report_md(new, old))
             self.assertNotIn("profile changed", publish.report_md(new, new))
+            both = dict(new, empty_cmap_blocks=True)
+            self.assertIn("empty mapping blocks", publish.report_md(both, new))
+            self.assertIn("profile changed", publish.report_md(both, new))
+            self.assertIn("profile changed", publish.report_md(new, both))
+            self.assertNotIn("empty mapping blocks", publish.report_md(new))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, empty_cmap_blocks=1))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, wide_simple_codespace="false"))
             counted = dict(new, counted_flate_eol=True)

@@ -64,8 +64,11 @@ In the walkthrough, expand **How a character code becomes Unicode**. This standa
 is separate from the greeting. Enter one to four hex bytes. Blood WebAssembly reads the sample and
 returns either a miss, an out-of-codespace result or the Unicode scalars and a highlighted byte span.
 Try `0022` and `22` to see why width matters. The UI uses the browser's fonts to display the scalars.
-This lesson uses its own CMap. The page inspector reads embedded maps from supported PDFs. The [offline check](test_browser.py) covers
-a sequential interval, an explicit array, a surrogate pair and missing or invalid codes.
+With `0022`, switch from **Empty blocks · strict** to **Empty blocks · compatibility**.
+The same bytes change from a rejection to U+05D3 with `<0022> <05D3>` highlighted at [104, 117).
+This selector affects only the lesson. The page inspector keeps strict parsing for uploaded files.
+The [offline check](test_browser.py) covers both modes, a sequential interval, an explicit array,
+a surrogate pair and missing or invalid codes.
 
 ## Cross-reference stream rows
 

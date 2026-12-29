@@ -1,11 +1,12 @@
 // The example is independent of the greeting and of user-selected files.
 // Keep only its input and let Blood select the span and every scalar.
 (() => {
-  const input = decode(samples.tounicode);
+  const mode = $("cmapMode");
   const decoder = new TextDecoder();
   const field = $("cmapCode"), result = $("cmapResult"), source = $("cmapData");
   let reader;
   function lookupCode() {
+    const input = decode(mode.value === "original" ? samples.tounicode : samples.emptyBlocks);
     source.textContent = decoder.decode(input);
     const hex = field.value.trim();
     if (!/^(?:[a-fA-F0-9]{2}){1,4}$/.test(hex)) {
@@ -21,9 +22,9 @@
       const data = p + words * 4;
       new Uint8Array(reader.memory.buffer, data, input.length).set(input);
       new Uint8Array(reader.memory.buffer, data + input.length, code.length).set(code);
-      const n = reader.tounicode(data, input.length, data + input.length, code.length, p, words);
+      const n = reader.tounicode(data, input.length, data + input.length, code.length, p, words, Number(mode.value === "allow"));
       if (n < 3) {
-        result.textContent = ["Invalid CMap", "Outside codespace", "Unmapped"][n];
+        result.textContent = ["CMap rejected", "Outside codespace", "Unmapped"][n];
         return;
       }
       // Parsing can grow memory. Obtain the result view after the call.
@@ -50,5 +51,6 @@
     }
   }
   $("cmap").addEventListener("toggle", () => { if ($("cmap").open) updateLookup(); });
+  mode.addEventListener("change", updateLookup);
   field.addEventListener("input", updateLookup);
 })();

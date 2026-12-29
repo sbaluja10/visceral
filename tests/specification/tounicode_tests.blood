@@ -173,3 +173,15 @@ test "ToUnicode codespace and block count limits across blocks" {
     data.push_str("1 begincodespacerange<0100><0100>endcodespacerange 1 beginbfchar<0000><0042>endbfchar endcmap")
     rejected(data, .Limit)
 }
+
+// Independently authored compatibility example, redistributable with Visceral.
+test "ToUnicode empty blocks preserve mapping spans" {
+    let data = "begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n0 beginbfrange\nendbfrange\n1 beginbfchar\n<0022> <05D3>\nendbfchar\n0 beginbfchar\nendbfchar\nendcmap\n"
+    rejected(data, .Malformed)
+    let map = visceral.tounicode.read(data, allow_empty_cmap_blocks: true)?
+    assert map.end == 160
+    let result = visceral.tounicode.lookup(map, b"\x00\x22")
+    std.test.assert_eq("unchanged 0022 mapping", result, .Mapped { scalars: [1491], start: 104, end: 117 })
+    assert visceral.tounicode.lookup(map, b"\x00\x23") == .Unmapped
+    assert visceral.tounicode.lookup(map, b"\x22") == .OutsideCodespace
+}

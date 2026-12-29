@@ -81,11 +81,12 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   digests for 90 days. No PDF bytes or extracted text enter the report.
 - The [128-file regression panel](../text_corpus/README.md) remains mandatory before merge.
   Both runs use tagged extraction with compact cross-reference support,
-  [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace)
+  [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
+  [empty blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
   The report flags changes to these compatibility settings between runs. The full
   run allows a 64 MiB PDF, 1.5 GiB of worker address space and 120 seconds per PDF.
-  It checks 17 small controls and 1,000 generated invoices separately. The full job
+  It checks 18 small controls and 1,000 generated invoices separately. The full job
   measures coverage and reference agreement. It does not measure execution speed.
 - A PDF counts as nonempty only if every page completes without a mapping miss and
   some text remains after whitespace removal. Each of 116,272 pages counts independently,

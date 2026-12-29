@@ -11,6 +11,7 @@ from .full_inputs import MEMBERSHIP
 BRANCH = "refs/heads/pdf-coverage"
 PROFILE_OPTIONS = {
     "wide_simple_codespace": "wide simple-font codespace repair",
+    "empty_cmap_blocks": "empty mapping blocks in populated ToUnicode maps",
     "counted_flate_eol": "counted Flate line endings (LF, CRLF or CR)",
 }
 ROWS = (("nonempty", "Complete with text"), ("blank", "Complete but blank"), ("failed", "Failed"),

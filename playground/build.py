@@ -94,6 +94,7 @@ def samples():
         "chain": encode(next(c["encoded"] for c in cases if c["id"] == "filter-chain").encode("ascii")),
         "png": encode(next(c["encoded"] for c in cases if c["id"] == "png-up").encode("ascii")),
         "tounicode": encode(inputs["tounicode"]),
+        "emptyBlocks": encode(inputs["tounicode-empty-blocks"]),
         "matrices": encode(inputs["clipped-matrices"] + b" " + inputs["colour-pair"]),
         "adjacent": encode(inputs["delimiters-without-spaces"]),
         "literal": encode(inputs["unescaped-crlf"]),

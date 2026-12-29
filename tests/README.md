@@ -28,7 +28,7 @@ Both `make ci` and the hosted **Unit tests and lint** job run the [whole-documen
 Run `make corpus-smoke PYTHON=.venv/bin/python` separately for the 16 generated PDFs and negative controls.
 
 The separate [Full-document text extraction job](text_corpus/README.md)
-compares 128 fixed public PDFs, all 973 pages and 17 separate controls
+compares 128 fixed public PDFs, all 973 pages and 18 separate controls
 against the base on each PR and whenever main needs fresh validation. It checks later pages even
 when an earlier page fails. Run `make text-corpus BASE=origin/main PYTHON=.venv/bin/python`
 after installing the document reference engines. The first run downloads public inputs.

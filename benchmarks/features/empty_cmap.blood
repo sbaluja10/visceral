@@ -1,0 +1,35 @@
+namespace visceral.benchmarks
+
+// Count the complete decoded stream including both empty declarations.
+pub fn bench_empty_cmap_blocks(mut b: std.perf.Bencher) -> u64 {
+    let data = b"begincmap\n1 begincodespacerange\n<0000> <00ff>\nendcodespacerange\n0 beginbfrange\nendbfrange\n1 beginbfchar\n<0022> <05D3>\nendbfchar\n0 beginbfchar\nendbfchar\nendcmap\n"
+    b.set_bytes_per_iter(data.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.tounicode.read(data[0u64.black_box()..data.len()], allow_empty_cmap_blocks: true)
+        let .Ok(map) = result else { assert false; return 0 }
+        let value = visceral.tounicode.lookup(map, b"\x00\x22")
+        assert value == .Mapped { scalars: [1491], start: 104, end: 117 } && map.end == data.len()
+        total = total.wrapping_add(map.end)
+    }
+    total
+}
+
+// Count file bytes once, including PDF open, font resolution and extraction.
+pub fn bench_empty_cmap_page(mut b: std.perf.Bencher) -> u64 {
+    let font = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let cmap = "begincmap 1 begincodespacerange<0000><ffff>endcodespacerange 0 beginbfrange endbfrange 1 beginbfchar<0022><05D3>endbfchar endcmap"
+    let file = visceral.page_text_cases.build(font, b"BT /F 9 Tf <0022> Tj ET", cmap)
+    let limits = visceral.page_text.Limits { fonts: .{ allow_empty_cmap_blocks: true } }
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [1491] && out.text.records.len() == 1
+        assert out.text.records[0].piece.source == .{ start: 11, end: 17 }
+        total = total.wrapping_add(out.text.scalars[0].to_u64())
+    }
+    total
+}

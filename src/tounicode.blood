@@ -138,13 +138,21 @@ priv fn destination(input: [u8], mut at: u64, open: Token, mut bytes: Vec<u8>,
 }
 
 priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u64,
-              allow_wide_simple_codespace: bool) fails { Error } {
+              mut mappings_started: bool, allow_wide_simple_codespace: bool) fails { Error } {
     let kind = token(input, mut at)?
     let spaces = is_word(kind, input, "begincodespacerange")
     let single = is_word(kind, input, "beginbfchar")
-    if !spaces && !single && !is_word(kind, input, "beginbfrange") { fail .Unsupported }
-    if spaces && map.entries.len() > 0 { fail .Malformed }
-    if !spaces && map.spaces.len() == 0 { fail .Missing }
+    let range = is_word(kind, input, "beginbfrange")
+    if n == 0 && !single && !range { fail .Malformed }
+    if spaces {
+        if mappings_started { fail .Malformed }
+    } else {
+        if !single && !range { fail .Unsupported }
+        if map.spaces.len() == 0 { fail .Missing }
+        // Even a zero-count block starts the mapping section. Its loop
+        // consumes no entries and the exact closing token is still required.
+        mappings_started = true
+    }
     for _ in 0u64..n {
         let open = token(input, mut at)?
         let start = open.start
@@ -182,23 +190,34 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
     expect(input, mut at, end)?
 }
 
-/// Read one complete decoded ToUnicode stream, including trailing trivia.
-/// Errors discard the entire map. The caller supplies font and stream context.
-pub fn read(input: [u8]) -> CMap fails { Error } {
-    parse(input, false)?
+@derive(Copy)
+pub struct Options {
+    /// Compatibility only. Permit an empty bfchar or bfrange block within
+    /// a nonempty map, after the codespace declarations.
+    pub allow_empty_cmap_blocks: bool = false,
 }
 
-priv fn parse(input: [u8], allow_wide_simple_codespace: bool) -> CMap fails { Error } {
+/// Read one complete decoded ToUnicode stream, including trailing trivia.
+/// Errors discard the entire map. The caller supplies font and stream context.
+pub fn read(input: [u8], options: Options = .{}) -> CMap fails { Error } {
+    parse(input, options, false)?
+}
+
+priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool) -> CMap fails { Error } {
     if input.len() > 4194304 { fail .Limit }
     let at = 0u64
     let wrapped = prologue(input, mut at)?
     let map = CMap { end: input.len() }
     let bytes: Vec<u8> = []
+    let mappings_started = false
     while true {
         let t = token(input, mut at)?
         if is_word(t, input, "endcmap") { break }
         if input[t.start] == '/' { metadata(input, mut at, t)? }
-        else { block(input, mut at, mut map, mut bytes, count(input, t)?, allow_wide_simple_codespace)? }
+        else {
+            let n = count(input, t, options.allow_empty_cmap_blocks)?
+            block(input, mut at, mut map, mut bytes, n, mut mappings_started, allow_wide_simple_codespace)?
+        }
     }
     epilogue(input, mut at, wrapped)?
     if map.entries.len() == 0 { fail .Missing }
@@ -240,9 +259,10 @@ pub fn CMap.single_byte(map: CMap) -> bool {
 // Keep compatibility private to the provider that checked the font subtype.
 namespace visceral.fonts
 
-priv fn parse_embedded(data: [u8], allow_wide_simple_codespace: bool, mut info: Info)
+priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
         -> visceral.tounicode.CMap fails { Error } {
-    let map = match try visceral.tounicode.parse(data, !info.composite && allow_wide_simple_codespace) {
+    let map = match try visceral.tounicode.parse(data, .{ allow_empty_cmap_blocks: limits.allow_empty_cmap_blocks },
+                                                  !info.composite && limits.allow_wide_simple_codespace) {
         .Err(e) => fail .CMap(e),
         .Ok(parsed) => move parsed,
     }

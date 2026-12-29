@@ -3,6 +3,7 @@
 from hashlib import sha256
 import json
 import re
+from itertools import product
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from . import diagnostics, inputs
-from .__main__ import base_has_counted_flate, base_has_repair, make_report, summary
+from .__main__ import base_options, make_report, summary
 from .controls import cases, controls
 from .runner import FAILURES, adapter_source, agreements, compare, compare_file, counts, describe, worker
 
@@ -39,8 +40,8 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 14)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 14)
+        self.assertEqual(len(samples), 15)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 15)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
@@ -55,44 +56,41 @@ class TextGate(unittest.TestCase):
                 self.assertEqual(rows["flate-counted-cr"]["failed"], result != expected)
                 self.assertEqual(rows["flate-padding"]["failed"], result != rejected)
 
-    def test_counted_flate_is_independent_of_wide_font_repair(self):
-        source = Path(__file__).resolve().parents[2]
-        self.assertTrue(base_has_counted_flate(source))
-        for wide in (False, True):
-            for counted in (False, True):
-                code = adapter_source(source, tagged=True, wide=wide, counted_flate=counted)
-                self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
-                self.assertEqual("decode: .{ flate_eol: .CountedEol }" in code, counted)
-                self.assertIn("allow_compact_object_zero: true", code)
-                self.assertIn("extract_tagged(", code)
-                report = make_report([], [], "a", "b", True, True, old_wide=wide, old_counted_flate=counted)
-                self.assertEqual("counted Flate" in report["base_profile"], counted)
-                self.assertIn("counted Flate LF/CRLF/CR", report["head_profile"])
-        with TemporaryDirectory() as tmp:
-            reader = Path(tmp) / "src/reader.blood"
-            reader.parent.mkdir()
-            reader.write_text("pub struct DecodeLimits {}")
-            self.assertFalse(base_has_counted_flate(Path(tmp)))
-
-    def test_wide_control_requires_correct_mapping_even_when_old_reader_rejected(self):
+    def test_font_controls_require_correct_mapping_even_when_old_reader_rejected(self):
         expected = describe(["α β", ""])
         for result in (self.blocked, describe(["A B", ""]), expected):
             with patch("tests.text_corpus.controls.worker",
                        side_effect=lambda cmd, data: self.blocked if cmd == "base" else result):
                 rows = controls("base", "head", tagged=True)
-                wide = next(r for r in rows if r["name"] == "wide-simple")
-                self.assertEqual(wide["failed"], result != expected)
+                for name in ("wide-simple", "empty-cmap-blocks"):
+                    check = next(r for r in rows if r["name"] == name)
+                    self.assertEqual(check["failed"], result != expected, name)
 
-    def test_profiles_identify_when_the_base_lacks_the_repair(self):
+    def test_tagged_options_follow_base_capabilities_independently(self):
         with TemporaryDirectory() as tmp:
             source = Path(tmp)
             (source / "src").mkdir()
+            (source / "src/instructions.blood").touch()
+            (source / "src/page_text.blood").touch()
             fonts = source / "src/page_fonts.blood"
-            for present in (False, True):
-                fonts.write_text("pub allow_wide_simple_codespace: bool = false," if present else "")
-                report = make_report([], [], "a", "b", True, True, old_wide=base_has_repair(source))
-                self.assertEqual("wide simple-font repair" in report["base_profile"], present)
-                self.assertIn("wide simple-font repair", report["head_profile"])
+            for wide, empty, counted in product((False, True), repeat=3):
+                (source / "src/reader.blood").write_text("flate_eol: visceral.filters.FlateEol" * counted)
+                fonts.write_text("pub allow_wide_simple_codespace: bool = false,\n" * wide
+                                 + "pub allow_empty_cmap_blocks: bool = false,\n" * empty)
+                options = base_options(source, True)
+                self.assertEqual(base_options(source, False), dict(wide=False, empty_blocks=False, counted_flate=False))
+                code = adapter_source(source, tagged=True, **options)
+                self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
+                self.assertEqual("allow_empty_cmap_blocks: true" in code, empty)
+                self.assertEqual("decode: .{ flate_eol: .CountedEol }" in code, counted)
+                self.assertIn("allow_compact_object_zero: true", code)
+                self.assertIn("extract_tagged(", code)
+                self.assertNotIn("allow_empty_cmap_blocks", adapter_source(source, tagged=True))
+                report = make_report([], [], "a", "b", True, True, old_options=options)
+                for label, present in (("wide simple-font repair", wide), ("empty ToUnicode blocks", empty),
+                                       ("counted Flate LF/CRLF/CR", counted)):
+                    self.assertEqual(label in report["base_profile"], present)
+                    self.assertIn(label, report["head_profile"])
 
     def test_page_order_is_required_before_tagged_support(self):
         for result in (self.blocked, describe(["second", "A B"]), describe(["A B", ""])):

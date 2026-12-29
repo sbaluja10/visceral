@@ -41,7 +41,7 @@
 | 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, scope and spans](../tests/specification/path_tests.blood) | [All path words and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
-| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, eight forms](../tests/verification/tounicode_tests.blood) | [576 complete calls](../tests/verification/README.md#tounicode-refinement) |
+| 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, fourteen forms](../tests/verification/tounicode_tests.blood) | [1,008 complete calls](../tests/verification/README.md#tounicode-refinement) |
 | 7.8.3, 9.3.1, 9.10.2–3 [Page fonts](page-fonts.md) | [Inherited resources, embedded maps and optional width repair](../tests/specification/page_fonts_tests.blood) | [Two contexts, source widths and opt-in](../tests/verification/font_model_tests.blood) | [160 transactions](../tests/verification/README.md#page-font-refinement) |
 | 8.4, 9.3–4, 9.6, 9.7.5.2 [Text runs](text-runs.md) | [Typed shows, font state, budgets and extraction](../tests/specification/run_tests.blood) | [Simple and Identity-H selections, including split strings](../tests/verification/run_model_tests.blood) | [324 page calls](../tests/verification/README.md#text-run-refinement) |
 | 9.4.3, 9.10.2 [Unicode extraction](#unicode-extraction) | [Font switches, code ranges, missing maps and limits](../tests/specification/extraction_tests.blood) | [Two pieces, nine symbols](../tests/verification/extraction_model_tests.blood) | [405 calls](../tests/verification/README.md#extraction-refinement) |
@@ -803,13 +803,29 @@ The [synthetic example](../tests/specification/content.json) named `tounicode` i
 redistributable 195-byte ASCII stream. Bytes [121, 141) contain `<0021> <0023> <03B1>`.
 The input bytes `00 22` select the second value, U+03B2 (β). A single `22` is outside the codespace.
 `00 07` maps to U+1F680, `00 41` maps to U+0065 U+0301 and `00 42` is unmapped.
-The [pypdf check](../tests/differential/reference.py) independently reads all six mappings.
+The [pypdf check](../tests/differential/reference.py) independently reads all six mappings and the
+mapping in the original, redistributable 160-byte example `tounicode-empty-blocks`.
 It also checks the one-byte mappings of the provider's
 [wide codespace example](page-fonts.md#wide-simple-font-codespace). This
 standalone reader always enforces declared widths. The [Blood tests](../tests/specification/tounicode_tests.blood)
 cover mixed widths, malformed input, exact limits and truncation. The [generated property](../tests/fuzz/tounicode_tests.blood)
 compares independently encoded Unicode values with equivalent `bfchar`, sequential and array declarations
 across different widths, block splits and separators, then damages one byte in each spelling.
+
+### Empty mapping blocks
+
+By default, a zero count is `Malformed`. [Adobe Technical Note 5014](https://github.com/adobe-type-tools/font-tech-notes/blob/main/pdfs/5014.CIDFont_Spec.pdf)
+§7.4, pp. 71–72 specifies the upper bound of 100. The “one or more” example on p. 64 concerns
+rearranged fonts. Visceral treats acceptance of zero as an explicit compatibility option.
+
+Use `visceral.tounicode.read(input, allow_empty_cmap_blocks: true)` to accept
+`0 beginbfchar endbfchar` and `0 beginbfrange endbfrange` after a valid codespace. Only whitespace
+and comments may precede the matching end token. An empty block starts the mapping section,
+consumes input and stores no entries. Later codespaces are invalid. At least one real mapping
+is still required. Codespace and dictionary counts remain positive. In `tounicode-empty-blocks`,
+the two empty blocks surround `<0022> <05D3>` at [104, 117). With the option enabled, `00 22`
+maps to U+05D3 and the reader consumes all 160 bytes. See the [extraction tests](../tests/specification/empty_cmap_tests.blood)
+and [page font option](page-fonts.md#bounds-and-errors).
 
 ### Supported syntax and limits
 
@@ -823,7 +839,7 @@ across different widths, block splits and separators, then damages one byte in e
   ambiguous prefix. A leading sentinel preserves width internally. Source ranges in `bfrange` must share
   all bytes except the last and be completely covered, even across adjacent codespaces.
 - Use hex strings with PDF whitespace, zero-padding a final high nibble. Comments may separate tokens.
-  This subset accepts unsigned decimal counts 1–100, exact block terminators and exactly one array item
+  By default the reader accepts unsigned decimal counts 1–100, exact block terminators and exactly one array item
   per code. Literal-string mappings and other PostScript spellings are outside this subset.
 - Section 9.10.3 permits up to 512 destination bytes. Require a nonempty sequence of complete UTF-16BE
   scalars. Preserve NUL, U+FEFF, supplementary characters and combining sequences without normalization.
@@ -955,7 +971,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 60 streams, including two decoded ToUnicode CMaps. Fifty-eight agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 61 streams, including three decoded ToUnicode CMaps. Fifty-nine agree with pypdf 6.21.4. Two deliberately record differences.
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

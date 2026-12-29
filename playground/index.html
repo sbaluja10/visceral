@@ -91,8 +91,15 @@
         <div class="cmapExample">
           <div>
             <h2>Look up a character</h2>
-            <p>This separate ToUnicode example uses two bytes per code. Try 0007 for a surrogate pair,
-              0022 for a range or 0041 for two Unicode values.</p>
+            <p>Try 0007 for a surrogate pair or 0041 for two Unicode values.
+              Compare 0022 on the same empty-block sample with and without the compatibility option.</p>
+            <label>Sample and reading mode
+              <select id="cmapMode">
+                <option value="original">Original · strict</option>
+                <option value="strict">Empty blocks · strict</option>
+                <option value="allow">Empty blocks · compatibility</option>
+              </select>
+            </label>
             <label>Hex code <input id="cmapCode" value="0022" maxlength="8" spellcheck="false"></label>
             <output id="cmapResult" for="cmapCode" aria-live="polite"></output>
           </div>

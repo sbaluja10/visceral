@@ -23,26 +23,31 @@ priv fn spelling(q: Query) -> str {
     let a = "<${prefix}1${q.first - 16}>"
     let b = "<${prefix}1${q.first - 14}>"
     let body = match q.form {
-        .Single => "beginbfchar $a<05D0> endbfchar",
-        .Sequential => "beginbfrange $a$b<12fd> endbfrange",
-        .Pair => "beginbfrange $a$b<d800dc00> endbfrange",
-        .Explicit => "beginbfrange $a$b[<3042><006e0303><09ac>] endbfrange",
-        .Short => "beginbfrange $a$b[<3042><006e0303>] endbfrange",
-        .Carry => "beginbfrange $a$b<12fe> endbfrange",
-        .Surrogate => "beginbfchar $a<d800> endbfchar",
-        .Reversed => "beginbfrange $b$a<12fd> endbfrange",
+        .Single => "1 beginbfchar $a<05D0> endbfchar",
+        .EmptyBefore | .StrictBefore => "0 beginbfrange endbfrange 1 beginbfchar $a<05D0> endbfchar",
+        .EmptyAfter | .StrictAfter => "1 beginbfchar $a<05D0> endbfchar 0 beginbfchar endbfchar",
+        .Mismatched => "1 beginbfchar $a<05D0> endbfchar 0 beginbfchar endbfrange",
+        .OnlyEmpty => "0 beginbfchar endbfchar 0 beginbfrange endbfrange",
+        .Sequential => "1 beginbfrange $a$b<12fd> endbfrange",
+        .Pair => "1 beginbfrange $a$b<d800dc00> endbfrange",
+        .Explicit => "1 beginbfrange $a$b[<3042><006e0303><09ac>] endbfrange",
+        .Short => "1 beginbfrange $a$b[<3042><006e0303>] endbfrange",
+        .Carry => "1 beginbfrange $a$b<12fe> endbfrange",
+        .Surrogate => "1 beginbfchar $a<d800> endbfchar",
+        .Reversed => "1 beginbfrange $b$a<12fd> endbfrange",
     }
-    "begincmap 2 begincodespacerange <10><15><0010><0015> endcodespacerange 1 $body endcmap"
+    "begincmap 2 begincodespacerange <10><15><0010><0015> endcodespacerange $body endcmap"
 }
 
 pub struct CMapReader {
     pub result: Option<Result<visceral.tounicode.Lookup, visceral.tounicode.Error>> = .None,
     pub complete: bool = false,
     pub drop_zero: bool = false,
+    pub always_allow: bool = false,
 }
 
 impl verify.Sut<Ready, Request> for CMapReader {
-    fn reset(mut sut: Self) { sut = .{ drop_zero: sut.drop_zero } }
+    fn reset(mut sut: Self) { sut = .{ drop_zero: sut.drop_zero, always_allow: sut.always_allow } }
     fn observe(_sut: Self) -> Ready { Ready {} }
     fn apply(mut sut: Self, a: Request) fails { verify.Refused } {
         let .Lookup(q) = a else { fail verify.Refused {} }
@@ -50,7 +55,8 @@ impl verify.Sut<Ready, Request> for CMapReader {
         let code: Vec<u8> = []
         if q.query_wide && !sut.drop_zero { code.push(0) }
         code.push(q.code.to_u8())
-        let parsed = try visceral.tounicode.read(data)
+        let opt = q.form is .EmptyBefore | .EmptyAfter | .Mismatched | .OnlyEmpty
+        let parsed = try visceral.tounicode.read(data, allow_empty_cmap_blocks: opt || sut.always_allow)
         sut.complete = true
         if parsed is .Ok(map) {
             sut.complete = map.end == data.len()
@@ -61,7 +67,7 @@ impl verify.Sut<Ready, Request> for CMapReader {
 
 impl verify.Snapshot<Ready> for CMapReader {
     fn save(_sut: Self) -> Ready { Ready {} }
-    fn restore(mut sut: Self, move _snap: Ready) { sut = .{ drop_zero: sut.drop_zero } }
+    fn restore(mut sut: Self, move _snap: Ready) { sut = .{ drop_zero: sut.drop_zero, always_allow: sut.always_allow } }
 }
 
 priv fn matches_cmap(_s: Ready, a: Request, sut: CMapReader) -> bool {
@@ -70,6 +76,7 @@ priv fn matches_cmap(_s: Ready, a: Request, sut: CMapReader) -> bool {
     if !sut.complete { return false }
     match value {
         .CountError => actual == .Err(.Malformed),
+        .Missing => actual == .Err(.Missing),
         .BadRange => actual == .Err(.Range),
         .Overflow => actual == .Err(.Overflow),
         .InvalidText => actual == .Err(.Utf16),
@@ -94,8 +101,19 @@ test "refinement ToUnicode" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 576
+            assert states == 1 && edges == 1008
             std.sys.Stdio.eprintln("REFINEMENT tounicode states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let permissive = CMapReader { always_allow: true }
+        let loose = sp.try_refine_out(walk.space, mut permissive, .{ name: "ignore-strict" },
+                                      { state: Ready => state }, matches_cmap)
+        witness("ignore-strict", loose)
+        verify.breaks("ignore-strict", loose, op: .Some("read-cmap"), kind: .Some(.ConformOutput)).assert_caught()
+        if loose is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-strict")
+            assert steps == [Request.Lookup(.{ form: .StrictBefore, wide: false, first: 17, query_wide: false, code: 16 })]
+            assert stutters.len() == 0
         } else { assert false }
 
         let mutant = CMapReader { drop_zero: true }

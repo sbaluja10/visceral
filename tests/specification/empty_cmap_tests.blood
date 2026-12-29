@@ -1,0 +1,106 @@
+namespace visceral.tests
+
+priv fn empty_block_error(input: [u8], expected: visceral.tounicode.Error) needs { std.test.Asserts } {
+    let result = try visceral.tounicode.read(input, allow_empty_cmap_blocks: true)
+    if result is .Err(reason) { std.test.assert_eq("compatibility refusal", reason, expected) }
+    else { assert false }
+}
+
+test "ToUnicode empty blocks require exact syntax and preserve section order" {
+    let start = "begincmap 1 begincodespacerange<00><7f>endcodespacerange "
+    let before = "00 beginbfchar% comment\r\nendbfchar "
+    let after = "0 beginbfrange\x00endbfrange "
+    let good = "1 beginbfrange<41><42><3042>endbfrange "
+    let more = "1 beginbfchar<43><D83CDF12>endbfchar "
+    let data = "$start$before$good$after$more$after${before}endcmap"
+    let map = visceral.tounicode.read(data, allow_empty_cmap_blocks: true)?
+    assert map.end == data.len()
+    hit(map, b"B", [0x3043])
+    hit(map, b"C", [0x1f312])
+    rejected(data, .Malformed)
+    for bad in ["0 beginbfchar endbfrange", "0 beginbfrange endbfchar", "0 beginbfchar <00><0061>endbfchar",
+                "0 beginbfrange [] endbfrange", "0 beginbfchar endbfcharX", "0 beginbfchar",
+                "0 dict", "0 begincidchar endcidchar", "0 beginbfcharX endbfchar",
+                "-0 beginbfchar endbfchar", "0.0 beginbfrange endbfrange",
+                "1 beginbfchar endbfchar", "1 beginbfrange endbfrange"] {
+        empty_block_error("$start$good$bad endcmap", .Malformed)
+    }
+    empty_block_error("${start}${good}0 beginbfrange", .Malformed)
+    empty_block_error("$start$after${before}endcmap", .Missing)
+    empty_block_error("begincmap $before$good endcmap", .Missing)
+    empty_block_error("begincmap 0 begincodespacerange endcodespacerange $good endcmap", .Malformed)
+    empty_block_error("$start${before}1 begincodespacerange<80><ff>endcodespacerange $good endcmap", .Malformed)
+    empty_block_error("/CIDInit /ProcSet findresource begin 0 dict begin $start$good endcmap CMapName currentdict /CMap defineresource pop end end", .Malformed)
+    empty_block_error("$start/CIDSystemInfo 0 dict dup begin end def $good endcmap", .Malformed)
+    empty_block_error("$start${before}101 beginbfchar endbfchar endcmap", .Limit)
+    empty_block_error("$start${before}1 beginbfchar<0001><0041>endbfchar endcmap", .Range)
+    empty_block_error("$start$good${after}1 beginbfchar<01><D800>endbfchar endcmap", .Utf16)
+    empty_block_error("$start$good$after$good endcmap", .Overlap)
+    empty_block_error("$start$good$after/Base usecmap endcmap", .Unsupported)
+}
+
+test "ToUnicode empty blocks opt in per page and tagged extraction" {
+    let limits = visceral.page_text.Limits { fonts: .{ allow_empty_cmap_blocks: true } }
+    let simple = "/F<</Type/Font/Subtype/TrueType/ToUnicode 6 0 R>>"
+    let content = b"BT /F 9 Tf <22> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange<00><ff>endcodespacerange 1 beginbfrange<21><22><03b1>endbfrange 0 beginbfchar endbfchar endcmap"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(simple, content, cmap), .{})?
+    for tagged in [false, true] {
+        let strict = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                     else { visceral.page_text.extract(reader, 0, .{})? }
+        assert strict.extraction is .Err(.Font(1, .CMap(.Malformed)))
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                   else { visceral.page_text.extract(reader, 0, limits)? }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert std.bytes.eq(page.decoded.bytes, content)
+        assert out.codes == [34] && out.text.scalars == [946] && out.text.records.len() == 1
+        assert out.text.records[0].piece.source == .{ start: 11, end: 15 }
+        assert out.text.records[0].outcome == .Mapped && out.fonts[0].mapping == .ToUnicode
+    }
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Font(1, .CMap(.Malformed)))
+    let short = limits.clone()
+    short.fonts.total_decoded = cmap.len() - 1
+    assert visceral.page_text.extract(reader, 0, short)?.extraction is .Err(.Font(1, .Filter(_)))
+
+    let composite = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let wide = "begincmap 1 begincodespacerange<0000><ffff>endcodespacerange 0 beginbfrange endbfrange 1 beginbfchar<0022><05D3>endbfchar endcmap"
+    let file = visceral.page_text_cases.build(composite, b"BT /F 9 Tf <0022> Tj ET", wide)
+    let two = visceral.reader.open(move file, .{})?
+    assert visceral.page_text.extract_tagged(two, 0, .{})?.extraction is .Err(.Font(1, .CMap(.Malformed)))
+    let page = visceral.page_text.extract_tagged(two, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [0, 34] && out.text.scalars == [1491] && out.text.records.len() == 1
+    assert out.text.records[0].piece.source == .{ start: 11, end: 17 }
+    let wrong = visceral.reader.open(visceral.page_text_cases.build(simple, content, wide), .{})?
+    assert visceral.page_text.extract(wrong, 0, limits)?.extraction is .Err(.Font(1, .SimpleCodespace))
+}
+
+test "ToUnicode empty blocks cannot release a partial page" {
+    let fonts = "/G<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>/F<</Type/Font/Subtype/TrueType/ToUnicode 6 0 R>>"
+    let source = b"BT /G 9 Tf (A) Tj /F 9 Tf <22> Tj ET"
+    let bad = "begincmap 1 begincodespacerange<00><ff>endcodespacerange 1 beginbfchar<22><0042>endbfchar 0 beginbfchar endbfrange endcmap"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, source, bad), .{})?
+    let limits = visceral.page_text.Limits { fonts: .{ allow_empty_cmap_blocks: true } }
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                   else { visceral.page_text.extract(reader, 0, limits)? }
+        assert std.bytes.eq(page.decoded.bytes, source)
+        assert page.extraction is .Err(.Font(_, .CMap(.Malformed)))
+    }
+}
+
+test "ToUnicode empty blocks and wide simple codespaces need separate opt ins" {
+    let font = "/F<</Type/Font/Subtype/TrueType/ToUnicode 6 0 R>>"
+    let cmap = "begincmap 1 begincodespacerange<0000><ffff>endcodespacerange 0 beginbfrange endbfrange 1 beginbfchar<22><05D3>endbfchar endcmap"
+    let file = visceral.page_text_cases.build(font, b"BT /F 9 Tf <22> Tj ET", cmap)
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.page_text.Limits { fonts: .{ allow_wide_simple_codespace: true } }
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(1, .CMap(.Malformed)))
+    limits.fonts.allow_wide_simple_codespace = false
+    limits.fonts.allow_empty_cmap_blocks = true
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(1, .CMap(.Range)))
+    limits.fonts.allow_wide_simple_codespace = true
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.fonts[0].info.repaired_codespace && out.text.scalars == [1491] && out.codes == [34]
+}

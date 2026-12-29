@@ -4,7 +4,7 @@ from ..corpus.generate import Document
 from .runner import COMPLETE, FATAL, HERE, ROOT, describe, worker
 
 
-def two_pages(operators, *, last_content="", wide=False):
+def two_pages(operators, *, last_content="", wide=False, empty_blocks=False):
     pdf = Document(1)
     catalog, pages, first, last = [pdf.add() for _ in range(4)]
 
@@ -12,9 +12,12 @@ def two_pages(operators, *, last_content="", wide=False):
         return pdf.add(f"<< {fields} /Length {len(content)} >>\nstream\n{content}\nendstream")
 
     mapping = ""
-    if wide:
-        cmap = stream("begincmap 1 begincodespacerange <0000><FFFF> endcodespacerange "
-                      "3 beginbfchar <41><03B1> <20><0020> <42><03B2> endbfchar endcmap")
+    if wide or empty_blocks:
+        space = "<0000><FFFF>" if wide else "<00><FF>"
+        before = "0 beginbfrange endbfrange " if empty_blocks else ""
+        after = "0 beginbfchar endbfchar " if empty_blocks else ""
+        cmap = stream(f"begincmap 1 begincodespacerange {space} endcodespacerange "
+                      f"{before}3 beginbfchar <41><03B1> <20><0020> <42><03B2> endbfchar {after}endcmap")
         mapping = f" /ToUnicode {cmap}"
     font = pdf.add(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding{mapping} >>")
     fonts = f"/Font << /F {font} >>"
@@ -45,6 +48,7 @@ def cases():
     yield "flate-counted-cr", counted_greeting(b"\r"), ["Hello, Blood!"], True
     yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
     yield "wide-simple", two_pages("", wide=True), ["α β", ""], True
+    yield "empty-cmap-blocks", two_pages("", empty_blocks=True), ["α β", ""], True
     for name in ("hello-xref", "hello-objects", "hello-packed", "hello-compact"):
         yield name, (HERE / "fixtures" / (name + ".pdf")).read_bytes(), ["Hello, Blood!"], True
     yield "tagged", two_pages(

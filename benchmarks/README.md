@@ -304,6 +304,12 @@ three hits and a miss per iteration. It includes allocation, sorting and disposa
 entry covers 256 codes. Throughput counts the stream once, excluding query bytes. There is no
 font selection, filter decoding or whole-document traversal.
 
+[`bench_empty_cmap_blocks`](features/empty_cmap.blood) enables empty mapping blocks and checks
+one lookup, its span and full consumption of the 160-byte decoded stream. `bench_empty_cmap_page`
+builds a synthetic Identity-H PDF before timing, then copies and opens it on each iteration,
+resolves the font and checks tagged extraction, the scalar and its source span. Throughput counts
+the decoded stream or the complete in-memory PDF once per iteration, respectively.
+
 [`bench_resolver`](features/resolver.blood) resolves a numeric object by its sparse index entry,
 checks identity, value and both spans and adds the exclusive end to the checksum.
 Count the 28 bytes from the first header digit through `endobj`, including the comment.

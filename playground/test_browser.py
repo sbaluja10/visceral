@@ -666,6 +666,25 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("16 KiB")
         expect(self.get(".cell")).to_have_count(0)
 
+    def test_tounicode_empty_blocks_opt_in(self):
+        self.page.set_viewport_size({"width": 320, "height": 720})
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        expect(result).to_contain_text("U+03B2")
+        self.page.select_option("#cmapMode", "strict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        unchanged = self.get("#cmapData").text_content()
+        self.page.select_option("#cmapMode", "allow")
+        expect(result).to_have_text("ד · U+05D3 · bytes [104, 117)")
+        expect(mark).to_have_text("<0022> <05D3>")
+        self.assertEqual(unchanged, self.get("#cmapData").text_content())
+        self.page.select_option("#cmapMode", "strict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_tounicode_wasm_lookups(self):
         self.page.set_viewport_size({"width": 320, "height": 720})
         self.page.click("#cmap summary")
