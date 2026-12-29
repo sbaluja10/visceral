@@ -72,8 +72,9 @@ when they reference the same stream.
 Both page extraction calls pass the [Flate separator policy](file-reader.md#counted-flate-line-endings)
 to the font table. For standalone lookups use `Fonts.new(limits, .CountedEol)`.
 The default is strict. A counted separator consumes the map's encoded budget.
-It never enters the decoded CMap or the page's content ranges. Type 1 font
-programs remain strict.
+It never enters the decoded CMap or the page's content ranges. For Type 1 FontFile,
+either non-strict mode accepts a counted LF or CRLF. Type1C and Type 3
+glyph programs retain strict framing.
 
 The [mapped example](../tests/specification/flate_eol_tests.blood) changes
 object 7's length from 223 to 224 and its final separator to CR. Python zlib

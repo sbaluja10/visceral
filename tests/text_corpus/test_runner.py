@@ -40,11 +40,23 @@ class TextGate(unittest.TestCase):
 
     def test_positive_controls_are_self_contained(self):
         samples = list(cases())
-        self.assertEqual(len(samples), 22)
-        self.assertEqual(len({data for _, data, _, _ in samples}), 22)
+        self.assertEqual(len(samples), 26)
+        self.assertEqual(len({data for _, data, _, _ in samples}), 26)
         for name, data, pages, _ in samples:
             self.assertTrue(data.startswith(b"%PDF-"), name)
             self.assertEqual(describe(pages)["status"], "nonempty")
+
+    def test_linearized_and_path_controls_require_correct_text(self):
+        for name, pages in (("hello-linearized", ["Hello, Blood!"]),
+                            ("hello-linearized-stream", ["Hello, Blood!"]),
+                            ("hello-linearized-row", ["Hello, Blood!"]),
+                            ("path-order", ["A B", "C"])):
+            expected = describe(pages)
+            for result in (self.blocked, describe(["A B"]), expected):
+                with patch("tests.text_corpus.controls.worker",
+                           side_effect=lambda cmd, data: self.blocked if cmd == "base" else result):
+                    rows = {row["name"]: row for row in controls("base", "head", tagged=True)}
+                    self.assertEqual(rows[name]["failed"], result != expected)
 
     def test_wrapper_and_sequence_controls_require_the_full_text(self):
         for name, pages, wrong in (("wrapped-gap", ["π B", ""], ["A B", ""]),

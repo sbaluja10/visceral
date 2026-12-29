@@ -90,6 +90,14 @@ def cases():
     for name in ("hello", "hello-flate", "mapped"):
         data = (ROOT / "fixtures/synthetic" / (name + ".pdf")).read_bytes()
         yield name, data, ["fi" if name == "mapped" else "Hello, Blood!"], True
+    for name in ("hello-linearized", "hello-linearized-stream"):
+        data = (ROOT / "fixtures/synthetic" / (name + ".pdf")).read_bytes()
+        yield name, data, ["Hello, Blood!"], True
+        if name == "hello-linearized":
+            if data.count(b"/T 1054") != 1 or data[1055:1075] != b"0000000000 65535 f \n":
+                raise ValueError("Changed first row of the linearized greeting")
+            yield "hello-linearized-row", data.replace(b"/T 1054", b"/T 1055"), ["Hello, Blood!"], True
+    yield "path-order", two_pages("q 0 0 m 1 0 0 rg 0 w 2 3 l B Q", last_content="BT /F 9 Tf (C) Tj ET"), ["A B", "C"], True
     yield "flate-counted-cr", counted_greeting(b"\r"), ["Hello, Blood!"], True
     yield "page-order", two_pages("", last_content="BT /F 9 Tf (second) Tj ET"), ["A B", "second"], True
     yield "omitted-type", two_pages("", descriptor="<</FontName/Helvetica/Flags 4>>"), ["B A", ""], True

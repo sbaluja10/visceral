@@ -36,11 +36,14 @@ must match its SHA-256. Missing, changed or oversized inputs fail the run.
 Changing the panel requires reviewing the new hashes and updating the
 membership test. Keep comparisons on identical inputs.
 
-The 30 separate controls use three existing synthetic PDFs, four original
+The 34 separate controls use five existing synthetic PDFs, four original
 redistributable greeting variants from the Visceral compressed-reader tests
 at `5d7e4ff3` (kept [here](fixtures/) so the job runs on earlier readers),
-two in-memory variations of the Flate greeting, a malformed byte string and
-twenty original, redistributable two-page cases generated in memory.
+two in-memory variations of the Flate greeting, a linearized first-row
+variation, a malformed byte string and 21 original, redistributable
+two-page cases generated in memory. All three linearized inputs must
+yield `Hello, Blood!` in tagged mode. Changing colour and line width
+inside a path must preserve `A B` on page one and `C` on page two.
 The tagged candidate must recover `Hello, Blood!` with a counted CR.
 Both readers must reject a counted space as a Flate error. Every reader must return `A B` on page one and `second`
 on page two of the page-order control. The after-error control inserts an
