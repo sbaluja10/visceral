@@ -194,7 +194,10 @@ An untouched slot needs an explicit supported base. An unknown override
 shadows that base. The [exact glyph assignments](#type-1-differences)
 include Adobe production names and independently documented TeX and CMEX
 names. This local compatibility policy extends beyond the Latin and Symbol
-name sets in §9.10.2. Suffixed names and [glyph sequences](#adobe-glyph-sequences) are ineligible on this path.
+name sets in §9.10.2. Generic suffix stripping and [glyph sequences](#adobe-glyph-sequences)
+are ineligible on this path. An exact full name can contain a period.
+For example, `asciigrave.Var` at byte 96 is itself the published Type 1
+assignment. The same name at 97 stays unmapped.
 
 The reader can use [embedded program assignments](#embedded-type-1-programs)
 only when the font has a direct `/Subtype /Type1` and its PDF `Encoding`
@@ -446,6 +449,9 @@ Mathematica2. These subsets omit version, weight and BaseFontName.
 For a PDF Differences entry, both PDF and program must give the same
 canonical name at that byte. A declared ToUnicode hit always wins.
 The existing gap option defers program validation until a real miss.
+When the Adobe reading conflicts with the private assignment, the slot
+stays unmapped until the program confirms it. This applies to ordinary
+Differences and gap recovery, including an exhausted stream budget.
 
 The independent encoding vectors are in the Wolfram 2.00 FontFile
 headers in public PDF SHA-256
@@ -969,7 +975,10 @@ identifies the result as U+21A6 RIGHTWARDS ARROW FROM BAR.
 The [reader](../src/mapsto.blood) requires a simple Type 1 font without
 ToUnicode. The PDF BaseFont and descriptor FontName must agree including
 the six-uppercase-letter subset prefix. Require Flags 4, a FontFile
-reference and no other program format. The descriptor Type check follows
+reference resolving to a stream and no other program format. For PDF
+Differences the reader checks the target under the object limits without
+decoding it. A null, absent, stale, cyclic or non-stream target leaves
+the ordinary result intact. The descriptor Type check follows
 the separate [missing Type option](#missing-descriptor-type).
 
 * For CMSY10 or LMMathSymbols10-Regular, PDF Differences must explicitly

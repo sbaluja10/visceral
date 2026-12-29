@@ -478,7 +478,8 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
     }
     fonts.push(.{ info, mapping, encoding })
     let short_mapsto = tagged && maps.allow_short_mapsto && mapsto_slots(bound) &&
-        mapsto_metrics(reader, tree, root, maps.embedded)
+        mapsto_metrics(reader, tree, root, maps.embedded) &&
+        (bound is .Type1Program(_) || mapsto_descriptor(reader, tree, root, maps.embedded))
     maps.bindings.push(.{ encoding: move bound, short_mapsto })
 }
 

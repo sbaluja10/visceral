@@ -100,3 +100,18 @@ test "short mapsto requires a validated descriptor and exact program identity" {
     let lm = read(.{ differences: true, face: "ABCDEF+LMMathSymbols10-Regular" })?
     assert lm.text.scalars == [0x21a6]
 }
+
+test "Evidence boundary for short mapsto requires a terminal FontFile stream" {
+    for target in ["null", "<<>>", "42", "6 0 R", "99 0 R", "4 1 R", "0 65535 R"] {
+        let out = read(.{ differences: true, target: target.clone() })?
+        std.test.assert_eq("FontFile $target", out.text.scalars, [0x2192u32])
+        assert out.compositions.is_empty() && out.text.records[0].outcome == .Unmapped
+        assert out.text.records[1].outcome == .Mapped
+    }
+    for reference in ["null", "99 0 R", "6 1 R"] {
+        let out = read(.{ differences: true, reference: reference.clone() })?
+        assert out.compositions.is_empty() && out.text.scalars == [0x2192u32]
+    }
+    let out = read(.{ differences: true }, .{ allow_short_mapsto: true, fonts: .{ total_decoded: 0 } })?
+    assert out.text.scalars == [0x21a6u32]
+}

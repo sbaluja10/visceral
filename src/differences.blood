@@ -184,9 +184,10 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
                 if evidence.picture is .Some(face) && changes.values[code] == .Unmapped && picture_scalar(face, code, glyph).is_some() {
                     changes.private_codes.insert(code.to_u8())
                 }
-                // AGL Alpha is uppercase. Only the exact private program
-                // assignment can override the ordinary Differences value.
-                if evidence.math is .Some(math) && mathematica_scalar(math, code, glyph).is_some() {
+                // An ambiguous Adobe name (e.g. Alpha at 97) cannot
+                // supply a different scalar when verification fails.
+                if evidence.math is .Some(math) && mathematica_scalar(math, code, glyph) is .Some(expected) {
+                    if changes.values[code] != .Scalar(expected) { changes.values[code] = .Unmapped }
                     changes.private_codes.insert(code.to_u8())
                 }
                 if base is .Type1C(_) && glyph == b"SM590000" { changes.pointer_codes.insert(code.to_u8()) }

@@ -4,7 +4,7 @@ namespace visceral.proofs
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
 pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace,
-    Fourier, Manfnt, Wasy, WrongFlags, Lasy, Arc, ArcDiff, ArcGap, ArcDiffGap, Head, HeadCff, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, MathOne, MathTwo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
+    Fourier, Manfnt, Wasy, WrongFlags, Lasy, Arc, ArcDiff, ArcGap, ArcDiffGap, Head, HeadCff, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, MathOne, MathLimited, MathTwo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum CidCase {
@@ -33,7 +33,7 @@ pub enum ProbeShow { Literal, Array, Adjustment, Blanks, LastCode, Shading }
 pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow, Type3, Type3Unicode }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum MapstoCase { Program, Differences, Width, Spaced, Split, StubAlias, ArrowAlias, Face, Flags, Unicode }
+pub enum MapstoCase { Program, Differences, NullFile, Width, Spaced, Split, StubAlias, ArrowAlias, Face, Flags, Unicode }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum CorkCase { Pair, Singleton, ChangedSibling, WrongWidth, Unicode, MapGap }
@@ -135,7 +135,7 @@ pub struct PageTextModel {
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
-    for kind in [MapstoCase.Program, .Differences, .Width, .Spaced, .Split, .StubAlias, .ArrowAlias, .Face, .Flags, .Unicode] {
+    for kind in [MapstoCase.Program, .Differences, .NullFile, .Width, .Spaced, .Split, .StubAlias, .ArrowAlias, .Face, .Flags, .Unicode] {
         for allow in [false, true] {
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Mapsto(kind, allow, tagged, cap)) }
@@ -218,6 +218,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
         }
     }
     for capacity in 0u64..3 {
+        out.push(.Read(.MathLimited, 97, capacity))
         for code in [45u8, 46, 97] { out.push(.Read(.MathOne, code, capacity)) }
         for code in [64u8, 65, 72] { out.push(.Read(.MathTwo, code, capacity)) }
     }
@@ -608,6 +609,7 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
             if capacity == 0 { return .Limit }
             return if code == 27 { .Single(0x1f890) } else { .Single(0x1f892) }
         },
+        .MathLimited => return .Gap,
         .MathOne | .MathTwo => {
             if code == 46 || code == 65 { return .Gap }
             if capacity == 0 { return .Limit }
@@ -1070,7 +1072,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             obligation(result == expected, "picture-slot", mut broken)
             return
         }
-        if font is .MathOne | .MathTwo {
+        if font is .MathOne | .MathLimited | .MathTwo {
             let expected: PageAnswer = match (font, code) {
                 (.MathOne, 45) => .Single(8722),
                 (.MathOne, 97) => .Single(945),

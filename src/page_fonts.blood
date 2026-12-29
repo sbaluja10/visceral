@@ -356,6 +356,26 @@ priv fn dot_metric(n: visceral.numbers.Number, expected: i64) -> bool {
     n == .Real { coefficient: value, exponent: power }
 }
 
+// Table 122 requires a stream, even when Differences supplies both names.
+// The descriptor has already been validated. Resolve only for a candidate
+// pair and do not decode a program merely to check its object type.
+priv fn mapsto_program(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                       fonts: visceral.fonts.Fonts) -> bool {
+    let .Some(i) = entry(tree, root, "FontFile") else { return false }
+    let .Ok(id) = try visceral.fonts.reference(tree.nodes[i].value) else { return false }
+    let .Ok(obj) = try visceral.fonts.fetch(reader.bytes(), reader.document().index, id, fonts.limits) else { return false }
+    obj.tree.stream.is_some()
+}
+
+priv fn mapsto_descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                          fonts: visceral.fonts.Fonts) -> bool {
+    let .Some(i) = entry(tree, root, "FontDescriptor") else { return false }
+    if tree.nodes[i].value is .Dictionary { return mapsto_program(reader, tree, i, fonts) }
+    let .Ok(id) = try visceral.fonts.reference(tree.nodes[i].value) else { return false }
+    let .Ok(target) = try load(reader, id, fonts.limits.load, 0) else { return false }
+    mapsto_program(reader, target, 0, fonts)
+}
+
 // Optional pdfTeX evidence uses the same loader and cumulative budget as
 // embedded programs. Reject reference aliases and additional stream keys.
 priv fn pdftex_object(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,

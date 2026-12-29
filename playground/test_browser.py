@@ -2700,9 +2700,14 @@ class PlaygroundTests(unittest.TestCase):
         expect(link).to_have_text("TeX mapsto pair · Decoded [12, 16) → scalars [0, 1)")
         link.click()
         expect(self.get("#position")).to_have_text("Byte 12")
+        objects[5] = b"null"
         self.open_for_inspection(classic_pdf(objects))
         expect(option).not_to_be_checked()
         expect(self.get("#pageTextValue")).to_have_text("→")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("→")
+        expect(self.get("#pageTextStatus")).to_contain_text("1 unmapped code")
 
     def test_type1_oms_radical_source(self):
         self.page.click('[data-view="explore"]')

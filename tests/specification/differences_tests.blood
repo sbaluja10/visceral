@@ -615,3 +615,14 @@ test "Type 1 grave and em space preserve declared ToUnicode hits" {
     assert out.text.scalars == [88, 89] && out.fonts[0].mapping == .ToUnicode
     for r in out.text.records { assert r.gap_source.is_none() }
 }
+
+test "Evidence boundary for a literal TS1 grave name at a ToUnicode gap" {
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding<</Differences[96/asciigrave.Var/asciigrave.Var]>>/ToUnicode 6 0 R>>"
+    let map = "begincmap 1 begincodespacerange <5F><61> endcodespacerange 1 beginbfchar <5F><0058> endbfchar endcmap"
+    let file = visceral.page_text_cases.build(fonts, b"BT /F 9 Tf <5F6061> Tj ET", map)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_tounicode_gaps: true })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [88, 96] && out.text.records[0].gap_source.is_none()
+    assert out.text.records[1].gap_source == .Some(.Differences) && out.text.records[2].outcome == .Unmapped
+}

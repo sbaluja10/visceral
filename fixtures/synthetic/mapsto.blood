@@ -13,6 +13,8 @@ pub struct Case {
     pub flags: u64 = 4,
     pub advance: str = "1000",
     pub descriptor_type: str = "/Type/FontDescriptor",
+    pub reference: str = "6 0 R",
+    pub target: str = "",
     pub family: str = "Computer Modern",
 }
 
@@ -30,8 +32,8 @@ pub fn file(q: Case) -> Vec<u8> {
         "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
         "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
         "<</Length ${content.len()}>>\nstream\n$content\nendstream",
-        "<</Type/Font/Subtype/Type1/BaseFont/${q.face}/FontDescriptor<<${q.descriptor_type}/FontName/${q.face}/Flags ${q.flags}/FontFile 6 0 R>>/FirstChar 33/LastChar 55/Widths 7 0 R$encoding$declared>>",
-        "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/${q.face}/FontDescriptor<<${q.descriptor_type}/FontName/${q.face}/Flags ${q.flags}/FontFile ${q.reference}>>/FirstChar 33/LastChar 55/Widths 7 0 R$encoding$declared>>",
+        if q.target.is_empty() { "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream" } else { q.target.clone() },
         "[${q.advance} 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${q.width}]",
         "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
     ])

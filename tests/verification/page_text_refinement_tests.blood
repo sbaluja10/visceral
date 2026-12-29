@@ -25,7 +25,7 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
         .Composite => "Type0/BaseFont/Composite/Encoding/Identity-H",
         .Absent | .WrongType | .NullEncoding | .NullDescriptor | .BuiltIn | .Duplicate | .Commented | .Executable | .Dingbats | .OtherFace |
         .Fourier | .Manfnt | .Wasy | .WrongFlags | .Lasy |
-        .Arc | .ArcDiff | .ArcDiffGap | .ArcGap | .Head | .HeadCff | .PfaStandard | .BadXuid | .TwoEncodings | .BbCheck | .Marvo | .MathOne | .MathTwo | .CountedPfa | .StrictPfa | .IndirectPfa | .UntypedPfa => "",
+        .Arc | .ArcDiff | .ArcDiffGap | .ArcGap | .Head | .HeadCff | .PfaStandard | .BadXuid | .TwoEncodings | .BbCheck | .Marvo | .MathOne | .MathLimited | .MathTwo | .CountedPfa | .StrictPfa | .IndirectPfa | .UntypedPfa => "",
     }
     let fonts = if font == .Absent { "" } else { "/F<</Type/Font/Subtype/$fields>>" }
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
@@ -71,7 +71,7 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
                 .{ extra, gap: font == .ArcGap || font == .ArcDiffGap })
         },
         .BbCheck => visceral.type1_cases.symbols(bytes, "dup 33 /enc-33 put\ndup 34 /enc-33 put\n", true),
-        .MathOne => visceral.cff_cases.file(visceral.cff_cases.mathematica1(),
+        .MathOne | .MathLimited => visceral.cff_cases.file(visceral.cff_cases.mathematica1(),
             "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[45/Minus/Minus 97/Alpha]>>", bytes, "ABCDEF+Mathematica1"),
         .MathTwo => visceral.cff_cases.file(visceral.cff_cases.mathematica2(),
             "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[64/LBracket1/LBracket1 72/LParen1]>>", bytes, "ABCDEF+Mathematica2"),
@@ -93,6 +93,7 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
     let gaps = font == .ArcDiffGap || font == .ArcGap || font == .GapName || font == .GapWin
     let limits = visceral.page_text.Limits { scalars: capacity, allow_tounicode_gaps: gaps,
         allow_missing_descriptor_type: font == .IndirectPfa }
+    if font == .MathLimited { limits.fonts.total_decoded = 0 }
     if font == .CountedPfa { limits.decode.flate_eol = .CountedEol }
     let .Ok(page) = try visceral.page_text.extract(reader, 0, limits) else { return .None }
     if page.decoded.bytes != bytes { return .None }
@@ -115,7 +116,7 @@ priv fn read_page_text(font: PageFont, code: u8, capacity: u64) -> Option<PageAn
         return .None
     }
     if font is .MathOne | .MathTwo && !(out.fonts[0].mapping is .Differences(.ConfirmedWinAnsi(_), _)) { return .None }
-    if font == .ArcDiff && !(out.fonts[0].mapping is .Differences(.Unresolved, _)) { return .None }
+    if (font == .ArcDiff || font == .MathLimited) && !(out.fonts[0].mapping is .Differences(.Unresolved, _)) { return .None }
     if font is .Fourier | .Manfnt | .Wasy | .WrongFlags | .Lasy | .Arc | .Head | .HeadCff | .PfaStandard | .BbCheck | .Marvo | .CountedPfa | .IndirectPfa {
         if out.fonts[0].mapping != .Type1Program { return .None }
     }
@@ -442,6 +443,7 @@ priv fn read_mapsto(kind: MapstoCase, allow: bool, tagged: bool, cap: u64) -> Op
     match kind {
         .Program => {},
         .Differences => q.differences = true,
+        .NullFile => { q.differences = true; q.target = "null" },
         .Width => q.width = "1",
         .Spaced => q.content = "BT /F 9 Tf 1 Tc [(7!)] TJ ET",
         .Split => q.content = "BT /F 9 Tf [(7)(!)] TJ ET",
@@ -1239,7 +1241,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 2780
+            assert states == 1 && edges == 2791
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let short = PageTextReader { shorten_triple: true }
