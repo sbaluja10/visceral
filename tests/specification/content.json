@@ -128,6 +128,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
   },
   {
+    "id": "type1-components",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf (ABCD) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
+  },
+  {
     "id": "type1-cmex",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (WXYZ) Tj ET",

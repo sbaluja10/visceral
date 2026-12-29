@@ -3,7 +3,7 @@ namespace visceral.page_text
 // ISO 32000-1 D.2 and §9.10.2. Strip the suffix at the first decoded
 // period (Adobe Glyph List specification, step 1). The caller has already
 // validated the entire name. Resolve once at binding, never per show.
-priv fn glyph_scalar(name: [u8], exact: bool = false) -> Option<u32> {
+priv fn glyph_scalar(name: [u8], exact: bool = false, type1: bool = false) -> Option<u32> {
     let end = 0u64
     while end < name.len() && name[end] != '.' { end = end + 1 }
     if end == 0 || (exact && end != name.len()) { return .None }
@@ -86,6 +86,9 @@ priv fn glyph_scalar(name: [u8], exact: bool = false) -> Option<u32> {
         "ff" => 0xfb00, "fi" => 0xfb01, "fl" => 0xfb02, "ffi" => 0xfb03, "ffl" => 0xfb04,
         _ => {
             if lookup_adobe(g, adobe_glyph_list()) is .Some(value) { return .Some(value) }
+            if type1 && end == name.len() {
+                if delimiter_piece(glyph) is .Some(value) { return .Some(value) }
+            }
             return tex_or_production(glyph)
         },
     }
@@ -111,6 +114,22 @@ priv fn tex_or_production(name: str) -> Option<u32> {
         "triangleright" => 0x25b7, "trianglerightsld" => 0x25b6, "turnstileleft" => 0x22a2,
         "unionsq" => 0x2294, "vector" => 0x20d7, "visiblespace" => 0x2423,
         _ => return cmex_or_production(name),
+    }
+    .Some(scalar)
+}
+
+// CMEX10 AFM names joined to TeX-MEX-0 1.002 (docs/page-text.md).
+// Only bare Type 1 names qualify. The AGL private-use rows stay excluded.
+priv fn delimiter_piece(name: str) -> Option<u32> {
+    let scalar: u32 = match name {
+        "parenlefttp" => 0x239b, "parenleftex" => 0x239c, "parenleftbt" => 0x239d,
+        "parenrighttp" => 0x239e, "parenrightex" => 0x239f, "parenrightbt" => 0x23a0,
+        "bracketlefttp" => 0x23a1, "bracketleftex" => 0x23a2, "bracketleftbt" => 0x23a3,
+        "bracketrighttp" => 0x23a4, "bracketrightex" => 0x23a5, "bracketrightbt" => 0x23a6,
+        "bracelefttp" => 0x23a7, "braceleftmid" => 0x23a8, "braceleftbt" => 0x23a9,
+        "braceex" => 0x23aa,
+        "bracerighttp" => 0x23ab, "bracerightmid" => 0x23ac, "bracerightbt" => 0x23ad,
+        _ => return .None,
     }
     .Some(scalar)
 }

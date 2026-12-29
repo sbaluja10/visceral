@@ -327,6 +327,8 @@ scalar per code, including the supplementary character.
 For [CMEX math names](../docs/specification.md#cmex-math-names), a Differences
 run starting at 87 with `/parenleftbigg /summationdisplay /uniontext.alt /parenrightbigg`
 shows `(∑⋃)` and links the four scalars back to `(WXYZ)`.
+The [component example](../docs/specification.md#cmex-delimiter-components)
+shows `⎛⎜⎝⎪` with four separate scalars linked to `(ABCD)`.
 
 **MacRoman** links also identify [explicit Type 1 MacRoman](../docs/page-text.md#type-1-macroman).
 The inspector shows PDF currency at DB, counts holes such as AD and retains

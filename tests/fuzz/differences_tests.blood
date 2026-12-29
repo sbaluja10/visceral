@@ -80,3 +80,29 @@ test "Type 1 generated CMEX overrides shadow the base even on a miss" (seed: u64
         assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
     }
 }
+
+test "Type 1 component overrides require exact names and the right subtype" (seed: u64, mut t: std.Tape) {
+    let code = t.pick(256)
+    let type1 = t.pick(2) == 0
+    let face = if type1 { "Type1/BaseFont/Times-Roman" } else { "Type3" }
+    let choice = t.pick(6)
+    let glyph = match choice {
+        0 => "bracerightmid", 1 => "braceright#6Did", 2 => "braceRightmid",
+        3 => "bracerightmid#2Ealt", 4 => "bracerightmidX", _ => "bracerightmid_A",
+    }
+    let dict = "<</BaseEncoding/WinAnsiEncoding/Differences[$code/$glyph]>>"
+    let encoding = if t.pick(2) == 0 { dict } else { " 6 0 R" }
+    let font = "<</Font<</F<</Type/Font/Subtype/$face/Encoding$encoding>>>>>>"
+    let text = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", text, b"", "", font, .Some(dict))
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let page = if t.pick(2) == 0 { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8()] && out.text.records.len() == 1
+    if type1 && choice < 2 {
+        assert out.text.scalars == [0x23acu32] && out.text.records[0].outcome == .Mapped
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}

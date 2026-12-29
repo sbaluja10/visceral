@@ -494,8 +494,23 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   agree with the [pypdf 6.21.4 glyph dictionary](https://github.com/py-pdf/pypdf/blob/6.21.4/pypdf/_codecs/adobe_glyphs.py).
   Size and style have no general stripping rule. For example, `uniontext`
   and `uniondisplay` select U+22C3 while `union` keeps U+222A.
-  The wide hat and tilde select U+02C6 and U+007E. Pieces such as
-  `parenlefttp`, `braceex` and `radicalbt` remain unmapped.
+  The wide hat and tilde select U+02C6 and U+007E.
+- For Type 1 Differences and explicit Type 1 program assignments only,
+  19 [delimiter component names](specification.md#cmex-delimiter-components)
+  select U+239B–U+23AD. The CMEX10 metrics above give the names at hex
+  30–3E and 40–43. The same slots in `tex/latex/mmap/omx.cmap`
+  (TeX-MEX-0 1.002 in the [TeX Live mmap archive](https://mirrors.ctan.org/systems/texlive/tlnet/archive/mmap.tar.xz),
+  file SHA-256 `c07df4892d287a36825a0611a1e2be0c9f120260f632e00e17d4e8c5973331f8`)
+  supply the Unicode values. Independently, [Adobe Symbol](https://www.unicode.org/Public/MAPPINGS/VENDORS/ADOBE/symbol.txt)
+  gives those exact names at E6–EF and F6–FE and [Apple Symbol](https://www.unicode.org/Public/MAPPINGS/VENDORS/APPLE/SYMBOL.TXT)
+  maps those positions to the same standard Unicode pieces since Unicode 3.2.
+  Adobe's older private-use values remain excluded. This local extension
+  requires the entire decoded name before suffix removal. Neither the font
+  family nor the PDF code determines a value. For example, `parenlefttp`
+  emits U+239B and `braceex` emits U+23AA even when reassigned. The reader
+  preserves each piece separately without assembling delimiters. Suffixed
+  pieces, `radicalbt`, `integralex` and other unsupported fragments remain
+  unmapped. Type 3 and CFF program names retain the generic lookup.
 - Adobe step 3 also specifies Unicode production names. Accept exactly
   four uppercase hexadecimal digits after `uni`, or four to six after `u`.
   For example, `uni2423` and `u1040C.alt` give U+2423 and U+1040C.

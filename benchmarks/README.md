@@ -227,6 +227,12 @@ explicit base, and runs tagged page extraction. It checks raw `AB`, extracted
 PDF and checks four explicit Type 1 overrides, tagged text `∗⟨ε⟩`, input codes
 and the source span. Throughput counts the encoded file once.
 
+[`bench_type1_components`](features/components.blood) opens an in-memory
+PDF and checks four [delimiter pieces](../docs/specification.md#cmex-delimiter-components),
+the original codes and the decoded string span through tagged extraction.
+Throughput counts the encoded file once. The whole-document harness has
+no page text stage.
+
 [`bench_type1_cmex`](features/cmex.blood) opens an in-memory PDF and
 checks the four [CMEX slots](../docs/specification.md#cmex-math-names),
 tagged text `(∑⋃)` and the decoded string span. Throughput counts the

@@ -171,7 +171,7 @@ priv fn type1_slots(clear: [u8], base: [u8], symbolic: bool) -> Option<Changes> 
         if code > 255 || words[1] != "$code" || changes.overrides.contains(code.to_u8()) { return .None }
         let glyph = words[2][1..words[2].len()]
         if !ps_name(glyph) { return .None }
-        assign_glyph(mut changes, code, glyph)
+        assign_glyph(mut changes, code, glyph, false, true)
         if dingbats && changes.values[code].is_none() {
             changes.values[code] = dingbat_scalar(code, glyph)
         }

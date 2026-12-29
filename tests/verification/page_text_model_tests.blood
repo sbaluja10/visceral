@@ -71,6 +71,7 @@ pub struct PageTextModel {
     pub trust_win: bool = false,
     pub use_gid: bool = false,
     pub binary_union: bool = false,
+    pub whole_paren: bool = false,
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
@@ -137,8 +138,8 @@ priv fn page_actions(mut out: Vec<ReadText>) {
         }
     }
     for kind in [Change.Implicit, .Win, .Program, .Unicode, .Overlap, .Overflow, .Type3, .Type3Unicode] {
-        for code in [65u8, 66, 2, 39, 89, 90] {
-            if code >= 89 && (kind == .Type3 || kind == .Type3Unicode) { continue }
+        for code in [65u8, 66, 2, 39, 87, 88, 89, 90] {
+            if code >= 87 && (kind == .Type3 || kind == .Type3Unicode) { continue }
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Changes(kind, code, tagged, cap)) }
             }
@@ -200,8 +201,8 @@ priv fn roman_answer(kind: RomanCase, code: u8, cap: u64, euro: bool) -> PageAns
 }
 
 // §§9.6.6, 9.10.2. The finite relation replaces 65 by afii10017.alt, 66 by
-// an unknown name and 2 by uniFB01. CMEX uniontext and parenrightbigg
-// occupy 89 and 90. Only 39 consults the original encoding.
+// an unknown name and 2 by uniFB01. CMEX upper hook, extension,
+// uniontext and parenrightbigg occupy 87–90. Only 39 consults the original encoding.
 priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageAnswer {
     if kind == .Overlap || kind == .Overflow { return .Rejected }
     // §9.6.6.3. Type 3 has no built-in encoding. Only B and zero
@@ -220,7 +221,7 @@ priv fn changed_answer(kind: Change, code: u8, cap: u64, inherit: bool) -> PageA
             65 => 0x410,
             66 => if inherit { 66 } else { return .Gap },
             2 => 0xfb01,
-            89 => 0x22c3, 90 => 41,
+            87 => 0x239b, 88 => 0x239c, 89 => 0x22c3, 90 => 41,
             _ => match kind { .Program => return .Missing, .Win => 39, _ => 0x2019 },
         }
     }
@@ -372,6 +373,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 return .Some(.Done(a, .Single(66)))
             }
             let answer = changed_answer(kind, code, cap, m.inherit_unknown)
+            if m.whole_paren && answer == .Single(0x239b) { return .Some(.Done(a, .Single(40))) }
             if m.binary_union && answer == .Single(0x22c3) { return .Some(.Done(a, .Single(0x222a))) }
             return .Some(.Done(a, answer))
         }
@@ -505,6 +507,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ if code == 66 => obligation(answer == .Gap, "override-shadows", mut broken),
                 _ => {
                     let scalar = if mapped { 88u32 } else if code == 2 { 0xfb01u32 }
+                                 else if code == 87 { 0x239bu32 } else if code == 88 { 0x239cu32 }
                                  else if code == 89 { 0x22c3u32 } else if code == 90 { 41u32 }
                                  else if code == 65 { 0x410u32 } else if kind == .Implicit { 0x2019u32 } else { 39u32 }
                     obligation(answer == (if cap == 0 { PageAnswer.Limit } else { .Single(scalar) }), "named-glyph", mut broken)
@@ -935,6 +938,20 @@ test "model page text rejects a global IBM pointer assignment" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("global-pointer")
             assert steps == [ReadText.Cff(.Foreign, 65, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text distinguishes upper hook from whole parenthesis" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { whole_paren: true })
+        let bad = spec.try_explore(name: "whole-paren", deadlock: true, max_states: .Some(50000))
+        witness("whole-paren", bad.verdict)
+        verify.breaks("whole-paren", bad.verdict, op: .Some("named-glyph"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("whole-paren")
+            assert steps == [ReadText.Changes(.Implicit, 87, false, 1)]
         } else { assert false }
     }
 }
