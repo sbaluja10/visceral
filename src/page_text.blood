@@ -247,6 +247,7 @@ priv struct Key { owner: visceral.pages.Ref, name: Vec<u8> }
 priv struct Table {
     maps: Maps,
     fonts: Vec<Font> = [],
+    states: Map<Key, bool> = Map.new<Key, bool>(),
     bindings: Map<Key, u64> = Map.new<Key, u64>(),
 }
 
@@ -380,6 +381,16 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
                 }
             }
             continue
+        }
+        if op.operator == .ExtGState {
+            // The standalone assembler has cleared its flag. Only a proven
+            // no-font update can bypass the run cursor's invalidation.
+            if frame.runs.selected.is_some() && op.group.operands[0].value is .Name(name)
+                && preserves_font(reader, frame, name, mut table, limits) {
+                frame.state.instructions.font = true
+                continue
+            }
+            frame.graphics.current.type3 = false
         }
         let font: Option<visceral.runs.Selection> = .None
         if op.operator == .Tf {

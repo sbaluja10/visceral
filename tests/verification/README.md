@@ -68,7 +68,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 828 | 1,654 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.9, 7.8.3, 8.4.5, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.5.2, 9.8.1–2, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 860 | 1,718 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **67,581** | **178,791** | |
+| **Model totals** | | **67,613** | **178,855** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -446,6 +446,15 @@ span with an unresolved base. Only the named slot may map. The model
 requires rejection of an omitted type in strict mode and permits recovery
 only for the otherwise valid case. These reads have no fairness assumption.
 
+For §8.4.5, 32 reads cross both APIs, a prior selection or none, an optional
+`q/Q` around `gs`, and four resources (opacity, font setting, missing or
+mistyped). A single A requires an existing selection preserved by opacity
+or restored by `Q`. The model catches trusting the font-setting state.
+The adapter catches dropping the opacity selection. Both witnesses start
+with a selected font, no save and ordinary extraction. Real calls check the
+decoded input, code, font ID, string span and scalar or exact missing-font
+location. Indirection, load limits and form scope have separate concrete tests.
+
 Two additional Type 1 program environments add 18 reads at the same three
 codes and capacities. One program has an eight-entry FontInfo declaration,
 maps 21 to visible space (U+2423) via `visiblespace.alt`, explicitly names
@@ -458,7 +467,7 @@ parser tests outside this finite relation.
 Another 36 reads cross one or two shows of `0021` and caps 0–2 with six cases.
 A plain mark emits one A per show. A single replacement emits `fi` once or
 suppresses both shows with an empty string. A vertical encoding, a truncated
-code and an intervening `gs` must each fail even inside a replacement.
+code and an unresolved `gs` must each fail even inside a replacement.
 These reads use the same terminal state policy and require no fairness.
 
 Another 18 reads use the same shows and caps with three named bindings.
@@ -539,7 +548,7 @@ decoded bytes and either the following A and its string range or the
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 827 edges and zero stutter.
+The snapshot and projection are Ready, with 859 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.

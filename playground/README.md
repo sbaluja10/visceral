@@ -387,6 +387,9 @@ to opt into the six-slot profile. Follow the two matrices, quotes and `TJ` array
 Choose **Named graphics state · operand groups** to locate `/a#30 gs` at [10,18).
 The Extended profile leaves the resource unresolved. The following `Q` restores the saved
 font selection before `Tj`. The browser shows the original spelling of the name.
+In a complete PDF, the page inspector can resolve that name. The
+[opacity test](test_browser.py) links A to decoded [20,23) and checks that
+a `/Font` entry instead makes the Unicode result unavailable.
 **Line dash patterns · operand groups** also uses Extended. Select the odd-length pattern and
 fractional phase, then the `[] 0 d` solid-line reset. The example shows the parsed groups without rendering a stroke.
 **Colour spaces · operand groups** uses the same profile. Find the escaped G in

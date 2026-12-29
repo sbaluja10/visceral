@@ -127,7 +127,16 @@ Under ISO 32000-1:2008 §§7.8.3, 9.3–4 and 9.6, each distinct decoded `Tf` na
 resolves in the current resource scope. Only referenced fonts are loaded.
 Aliases share a font ID. Repeated names in the same scope reuse their binding.
 Graphics saves and restores preserve the selected font and its code width.
-A named graphics state (`gs`) may change the font. Showing text then requires another `Tf` or a restore of a known selection.
+Under §8.4.5 Table 58, `gs` changes only the parameters in its dictionary.
+With a selected font, both page APIs resolve the decoded name in the current
+page or form's `/ExtGState`. A dictionary with no top-level `/Font` and an
+absent or correct `/Type /ExtGState` preserves the selection, code width and
+Type 3 rendering behavior. The extractor does not apply other graphics effects.
+A `/Font` key (even malformed or null), missing or invalid state, or exhausted
+lookup budget clears the selection. The next show then fails with `MissingFont`
+unless `Tf` or `Q` restores a known font. A state never establishes a font.
+The [standalone assembler](specification.md#named-graphics-state) has no resources.
+
 The ordinary `extract` entry point rejects composite fonts and marked boundaries.
 
 1. A simple font's embedded ToUnicode map takes precedence under §§9.10.2–3.
@@ -503,6 +512,10 @@ restores the caller's resources. Only bindings for the same resource owner
 and name are reused across invocations. The [nested example](../tests/specification/form_font_tests.blood)
 selects three different fonts named `/F` and a fourth named `/G` after the
 inner form returns. Repeating the outer call still uses four bindings.
+Graphics state checks use the same 127-byte decoded name bound and
+`limits.fonts.load` per indirect edge. A separate cache holds at most
+`limits.runs.bindings` scoped state names, including unsuccessful lookups.
+It consumes no font slots. A `gs` with no current selection skips lookup.
 Each new font uses its validated dictionary for encoding checks.
 Indirect fonts, encodings and descriptors still have their own bounded lookups. Tagged extraction defaults to
 64 nested marks, 256 nodes per inline or selected property dictionary and

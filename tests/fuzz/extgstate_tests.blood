@@ -1,0 +1,29 @@
+namespace visceral.page_text_tests
+
+test "generated gs retains only known selections across save and restore" (seed: u64, mut t: std.Tape) {
+    let choice = t.pick(5)
+    let state = ["<</ca .8>>", "<</Nested<</Font 1>>>>", "<</F#6fnt[8 0 R 9]>>", "null", "<</Type/Page>>"][choice]
+    let indirect = t.pick(2) == 0
+    let value = if indirect { "6 0 R" } else { state }
+    let resources = "<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>/ExtGState<</G $value>>>>"
+    let name = ["/#47", "/G", "/Unknown"][t.pick(3)]
+    let selected = t.pick(2) == 0
+    let depth = t.pick(4)
+    let input = if selected { "/F 9 Tf " } else { "" }
+    for _ in 0u64..depth { input.push("q ") }
+    for _ in 0u64..1 + t.pick(3) { input.push("$name gs ") }
+    for _ in 0u64..depth { input.push("Q ") }
+    input.push("BT(A)Tj ET")
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", input, b"", "", resources, .Some(state.clone()))
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let tagged = t.pick(2) == 0
+    let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+               else { visceral.page_text.extract(reader, 0, .{})? }
+    if selected && (depth > 0 || (choice < 2 && name != "/Unknown")) {
+        assert page.extraction is .Ok(out) && out.codes == [65u8] && out.text.scalars == [65u32]
+    } else if tagged {
+        assert page.extraction is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    } else {
+        assert page.extraction is .Err(.Content(.Operator(_, .MissingFont)))
+    }
+}

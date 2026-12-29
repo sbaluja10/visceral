@@ -212,7 +212,7 @@ function showContent(spans, preview = null) {
       "Blood stopped at byte " + preview.stop + " on unsupported or malformed syntax. You can still inspect every byte.",
     ][preview.status];
   } else if (sample === "extgstate") {
-    $("spanHint").textContent = "Select /a#30 gs to find the resource name and operator. Blood leaves the resource unresolved. It could change the font, so Q restores the saved font before Tj.";
+    $("spanHint").textContent = "Select /a#30 gs to find the resource name and operator. This fragment leaves the resource unresolved, so Q restores the font before Tj. In a PDF, the page inspector checks whether the state sets /Font.";
   } else if (sample === "dashes") {
     $("spanHint").textContent = "Each d takes two operands. The array gives alternating dash and gap lengths. The phase sets the starting offset. Select [] 0 d to find the solid-line reset.";
   } else if (sample === "colourSpaces") {

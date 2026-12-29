@@ -126,6 +126,7 @@ REQUIRED_CASES = {
     "colour-pair": ("8.6.8", b"0 1 0 rg 1 0 0 1 K"),
     "quarter-turn": ("8.4.4", b"0 1 -1 0 +12 .75 cm"),
     "quote-lines": ("9.4.3", b"BT /S 11 Tf 0 -13.5 TD T* (A) ' 2 .25 (B) \" ET"),
+    "opacity-after-font": ("8.4.5", b"BT /F 9 Tf /a#30 gs (A) Tj ET"),
     "named-graphics-state": ("8.4.5", b"/A 9 Tf q /a#30 gs Q BT(x)Tj ET"),
     "saved-parameters": ("9.3.1", b"q\n.5 w 2 J 1 j 3 M 0 i /Perceptual ri 1 Tc 2 Tw 95 Tz 4 Tr -3 Ts Q"),
     "hello": ("7.8.2", HELLO),
@@ -550,6 +551,21 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(span["/ActualText"].original_bytes.hex(), "feff00660069")
         self.assertEqual([args[0]["bytes"] for op, args in ops if op == "Tj"], ["41", "42"])
         self.assertEqual("A" + span["/ActualText"], "Afi")
+
+    def test_graphics_state_font(self):
+        # Table 58 only replaces parameters present in the selected state.
+        for state, expected in [(b"<</Type/ExtGState/ca .5>>", [("/F", b"A")]),
+                                (b"<</Font[4 0 R 8]>>", [(None, b"A")])]:
+            resources = read_object(BytesIO(b"<</ExtGState<</a0" + state + b">>>>"), SimpleNamespace(strict=True))
+            shows = []
+            for op, args in instructions(REQUIRED_CASES["opacity-after-font"][1]):
+                if op == "Tf":
+                    font = args[0]
+                elif op == "gs" and "/Font" in resources["/ExtGState"][args[0]]:
+                    font = None
+                elif op == "Tj":
+                    shows.append((font, bytes.fromhex(args[0]["bytes"])))
+            self.assertEqual(shows, expected)
 
     def test_type3_marked(self):
         # The two page programs differ only in F's resolved subtype. Both

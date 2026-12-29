@@ -1,0 +1,100 @@
+namespace visceral.page_text_tests
+
+priv fn gs_page(source: str, states: str, tagged: bool, target: str = "<<>>", limits: visceral.page_text.Limits = .{})
+        -> visceral.page_text.Page fails { visceral.reader.Error } {
+    let fonts = "/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, b"", "",
+        "<<$fonts/ExtGState $states>>", .Some(target.clone()))
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    if tagged { return visceral.page_text.extract_tagged(reader, 0, limits)? }
+    visceral.page_text.extract(reader, 0, limits)?
+}
+
+// §§7.8.3, 8.4.5 Table 58. The selected state changes only fill opacity.
+test "resolved gs preserves the selected font across opacity changes" {
+    let source = "BT /F 9 Tf /a#30 gs (A) Tj ET"
+    for tagged in [false, true] {
+        let page = gs_page(source, "<</a0 6 0 R>>", tagged, "<</Type/ExtGState/ca .5>>")?
+        assert std.bytes.eq(page.decoded.bytes, source) && page.decoded.sources[0].end == 29
+        if page.extraction is .Err(e) { dbg(e) }
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [65u8] && out.text.scalars == [65u32]
+        assert out.fonts.len() == 1 && out.text.records.len() == 1
+        assert out.text.records[0].piece.font == 1 && out.text.records[0].piece.source == .{ start: 20, end: 23 }
+    }
+}
+
+priv fn missing_after_gs(page: visceral.page_text.Page, tagged: bool, at: u64) {
+    if tagged {
+        assert page.extraction is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont) && e.at == at
+    } else {
+        assert page.extraction is .Err(.Content(.Operator(span, .MissingFont))) && span.start == at && span.end == at + 2
+    }
+}
+
+test "resolved gs rejects untrusted states and never reestablishes a lost selection" {
+    let source = "/F 9 Tf /G gs BT(A)Tj ET"
+    for tagged in [false, true] {
+        for target in [
+            "null", "1", "[]", "/ExtGState", "6 0 R", "2 0 R", "9 0 R", "5 0 R",
+            "<</Type/Font>>", "<</Type null>>", "<</Type 9 0 R>>", "<</ca 1/ca 0>>",
+            "<</Font[9 0 R 12]>>", "<</F#6fnt 9 0 R>>", "<</Font null>>", "<</Font 1>>",
+        ] {
+            missing_after_gs(gs_page(source, "<</G 6 0 R>>", tagged, target)?, tagged, source.len() - 5)
+        }
+        for category in ["<<>>", "null", "6 0 R", "5 0 R", "<</G null>>", "<</G 6 1 R>>"] {
+            missing_after_gs(gs_page(source, category, tagged)?, tagged, source.len() - 5)
+        }
+        let states = "<</G<</CA 1>>/Bad<</Font[6 0 R 8]>>>>"
+        for prefix in ["", "/F 9 Tf /Bad gs ", "/F 9 Tf /Unknown gs "] {
+            let input = "${prefix}/G gs BT(A)Tj ET"
+            missing_after_gs(gs_page(input, states, tagged)?, tagged, input.len() - 5)
+        }
+        for prefix in ["/G gs /F 9 Tf", "/F 9 Tf q /Bad gs Q", "/F 9 Tf /Bad gs /F 9 Tf"] {
+            assert gs_page("$prefix /G gs BT(A)Tj ET", states, tagged)?.extraction is .Ok(out) && out.codes == [65u8]
+        }
+    }
+}
+
+test "resolved gs follows category and type references and bounds distinct lookups" {
+    let limits = visceral.page_text.Limits {}
+    limits.runs.bindings = 1
+    let name = ""
+    for _ in 0u64..127 { name.push("a") }
+    let states = "<</$name<<>>/${name}a<<>>/G<<>>/H<<>>>>"
+    for tagged in [false, true] {
+        let source = "/F 9 Tf /G gs /#47 gs BT[(A)]TJ ET"
+        for (category, target) in [
+            ("6 0 R", "<</#47<</Nested<</Font 1>>>>>>"),
+            ("<</G<</Type 6 0 R>>>>", "/ExtG#53tate"),
+        ] {
+            assert gs_page(source, category, tagged, target, limits)?.extraction is .Ok(out) && out.codes == [65u8]
+        }
+        // An early gs without a font does not consume the one state slot.
+        let exact = "/G gs /F 9 Tf /$name gs BT(A)Tj ET"
+        assert gs_page(exact, states, tagged, "<<>>", limits)?.extraction is .Ok(_)
+        for prefix in ["/${name}a gs", "/G gs /H gs", "q /Unknown gs Q /G gs"] {
+            let input = "/F 9 Tf $prefix BT(A)Tj ET"
+            missing_after_gs(gs_page(input, states, tagged, "<<>>", limits)?, tagged, input.len() - 5)
+        }
+        let limited = limits.clone()
+        limited.fonts.load.nodes = 48
+        let large = "<</Private ["
+        for _ in 0u64..46 { large.push("0 ") }
+        large.push("]>>")
+        let input = "/F 9 Tf /G gs BT(A)Tj ET"
+        assert gs_page(input, "<</G 6 0 R>>", tagged, large, limits)?.extraction is .Ok(_)
+        missing_after_gs(gs_page(input, "<</G 6 0 R>>", tagged, large, limited)?, tagged, input.len() - 5)
+    }
+}
+
+test "resolved gs keeps Identity-H code boundaries" {
+    let source = "BT /F 9 Tf /G gs <0021> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <0000><00ff> endcodespacerange 1 beginbfchar <0021><0041> endbfchar endcmap"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, cmap, "",
+        "<</ExtGState<</G<<>>>>/Font<</F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>>>>>")
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [0u8, 33] && out.text.scalars == [65u32] && out.text.records.len() == 1
+}

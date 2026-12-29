@@ -101,8 +101,8 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             marks.save_offset = at
             return
         },
-        // Tf gets its resolved subtype in the page executor after selection.
-        .Tf | .ExtGState => { g.current.type3 = false; return },
+        // The page executor resolves Tf and decides whether gs invalidates it.
+        .Tf => { g.current.type3 = false; return },
         .Tr => {
             // The instruction reader has already checked the integer and range.
             g.current.mode = match op.group.operands[0].value {

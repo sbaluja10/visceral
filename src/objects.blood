@@ -130,14 +130,19 @@ priv fn find_key(nodes: [Node], bytes: [u8], first: u64, end: u64, key: [u8]) ->
     .None
 }
 
+/// Find a decoded key, including explicit nulls. Only a successful miss
+/// establishes absence when validating a resource dictionary.
+pub fn lookup_raw(nodes: [Node], bytes: [u8], dictionary: u64, key: [u8]) -> Option<u64> fails { Error } {
+    if dictionary >= nodes.len() || nodes[dictionary].value != .Dictionary { fail .InvalidToken }
+    let end = nodes[dictionary].next
+    if end <= dictionary || end > nodes.len() { fail .InvalidToken }
+    find_key(nodes, bytes, dictionary + 1, end, key)?
+}
+
 /// Find a value by decoded name (without slash) in a successful parse.
 /// A direct null is absent. Indirect references remain unresolved.
 pub fn lookup(nodes: [Node], bytes: [u8], dictionary: u64, key: [u8]) -> Option<u64> {
-    if dictionary >= nodes.len() || nodes[dictionary].value != .Dictionary { return .None }
-    let end = nodes[dictionary].next
-    if end > nodes.len() { return .None }
-    let found = try find_key(nodes, bytes, dictionary + 1, end, key)
-    let .Ok(.Some(i)) = found else { return .None }
+    let .Ok(.Some(i)) = try lookup_raw(nodes, bytes, dictionary, key) else { return .None }
     if nodes[i].value == .Null { .None } else { .Some(i) }
 }
 

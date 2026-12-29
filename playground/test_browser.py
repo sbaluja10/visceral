@@ -1343,6 +1343,26 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#pageTextValue")).to_be_empty()
         expect(links).to_have_count(0)
 
+    def test_resolved_graphics_state_preserves_page_text_links(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "opacity-after-font").encode("ascii")
+        objects = identity_objects(stream, b"")
+        objects[2] = objects[2].replace(b"/Font<<", b"/ExtGState<</a0 6 0 R>>/Font<<")
+        objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+        objects[5] = b"<</Type/ExtGState/ca .5>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextValue")).to_have_text("A")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("WinAnsi · Decoded [20, 23) → scalars [0, 1)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 20")
+        objects[5] = b"<</Font[5 0 R 8]>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        expect(link).to_have_count(0)
+
     def test_type3_marked_rendering_uses_the_selected_font(self):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))

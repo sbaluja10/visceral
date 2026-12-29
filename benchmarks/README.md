@@ -143,6 +143,11 @@ compressed child. It checks the six scalars, caller font restoration, five
 source occurrences and 116 decoded bytes. Throughput counts the encoded
 file once per iteration, including shared streams only once.
 
+[`bench_page_extgstate`](features/page_extgstate.blood) copies and opens an entire
+two-page file. Tagged extraction selects a font, applies the same indirect
+opacity state twice and checks both letters and source records. Throughput
+counts the encoded file once. The document operations stop before text extraction.
+
 [`bench_page_text`](features/page_text.blood) measures a complete in-memory file
 through selected-page Unicode. It copies and opens the two-page PDF, decodes
 the first page, resolves two inline fonts and switches back to the embedded
