@@ -102,6 +102,7 @@ def samples():
         "inline": encode(inputs["tounicode-inline"]),
         "bare": encode(inputs["tounicode-bare"]),
         "capacity": encode(inputs["tounicode-capacity"]),
+        "emptyPair": encode(inputs["tounicode-empty-pair"]),
         "carry": encode(inputs["tounicode-supplementary-carry"]),
         "legacyWrapper": encode(inputs["tounicode-legacy-wrapper"]),
         "fontPath": encode(inputs["tounicode-font-path"]),

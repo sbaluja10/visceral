@@ -175,7 +175,8 @@ pub fn inspect_object(input: [u8], mut output: [u8]) -> u32 {
 // A hit returns two byte offsets followed by Unicode scalar values.
 @export("tounicode")
 pub fn tounicode(input: [u8], code: [u8], mut output: [u32], policy: u32) -> u32 {
-    let .Ok(map) = try visceral.tounicode.read(input, allow_empty_cmap_blocks: policy == 1,
+    let .Ok(map) = try visceral.tounicode.read(input,
+        allow_empty_cmap_blocks: policy == 1 || policy == 8, allow_empty_cmap_pair: policy == 8,
         allow_bmp_identity_holes: policy == 2, allow_legacy_cid_info: policy == 3,
         allow_font_path_cmap_name: policy == 4, allow_large_cmap_dict: policy == 5,
         allow_legacy_cmap_wrapper: policy == 6, allow_supplementary_carry: policy == 7) else { return 0 }

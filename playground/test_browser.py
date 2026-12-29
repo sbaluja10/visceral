@@ -783,6 +783,25 @@ class PlaygroundTests(unittest.TestCase):
         expect(result).to_have_text("Unmapped")
         expect(mark).to_have_count(0)
 
+    def test_tounicode_empty_pair(self):
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        self.page.fill("#cmapCode", "41")
+        for mode in ("pairStrict", "pairBlocks"):
+            self.page.select_option("#cmapMode", mode)
+            expect(result).to_have_text("CMap rejected")
+            expect(mark).to_have_count(0)
+        stream = self.get("#cmapData").text_content()
+        self.assertIn("0 beginbfrange\nendbfrange\n0 beginbfchar\nendbfchar", stream)
+        self.page.select_option("#cmapMode", "pair")
+        expect(result).to_have_text("Unmapped")
+        expect(mark).to_have_count(0)
+        self.assertEqual(stream, self.get("#cmapData").text_content())
+        self.page.fill("#cmapCode", "0141")
+        expect(result).to_have_text("Outside codespace")
+        expect(mark).to_have_count(0)
+
     def test_tounicode_supplementary_carry(self):
         self.page.click("#cmap summary")
         result = self.get("#cmapResult")
