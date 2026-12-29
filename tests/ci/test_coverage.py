@@ -174,6 +174,7 @@ class Coverage(unittest.TestCase):
                                   ("allow_flate_lf_before_eol", "Flate LF before LF/CRLF"),
                                   ("large_cmap_dict", "CMap wrapper capacities through 256"),
                                   ("legacy_cmap_wrapper", "legacy CMap wrappers"),
+                                  ("supplementary_carry", "supplementary range carry"),
                                   ("legacy_cid_info", "legacy CIDSystemInfo headers")):
                 enabled = dict(new, **{option: True})
                 self.assertIn(label, publish.report_md(enabled, new))

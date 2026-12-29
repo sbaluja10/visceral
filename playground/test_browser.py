@@ -761,6 +761,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(result).to_have_text("Unmapped")
         expect(mark).to_have_count(0)
 
+    def test_tounicode_supplementary_carry(self):
+        self.page.click("#cmap summary")
+        result = self.get("#cmapResult")
+        mark = self.get("#cmapData mark")
+        self.page.fill("#cmapCode", "43")
+        self.page.select_option("#cmapMode", "carryStrict")
+        expect(result).to_have_text("CMap rejected")
+        expect(mark).to_have_count(0)
+        self.page.select_option("#cmapMode", "carry")
+        expect(result).to_have_text("𝜀 · U+1D700 · bytes [75, 95)")
+        expect(mark).to_have_text("<41> <43> <D835DEFE>")
+        self.page.fill("#cmapCode", "44")
+        expect(result).to_have_text("Unmapped")
+        expect(mark).to_have_count(0)
+
     def test_tounicode_spaced_font_name(self):
         self.page.click("#cmap summary")
         result = self.get("#cmapResult")

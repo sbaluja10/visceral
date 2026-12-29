@@ -117,6 +117,7 @@ def main():
     summary["font_path_cmap_name"] = runner.TAGGED_OPTIONS["font_path"]
     summary["large_cmap_dict"] = runner.TAGGED_OPTIONS["large_dict"]
     summary["legacy_cmap_wrapper"] = runner.TAGGED_OPTIONS["legacy_wrapper"]
+    summary["supplementary_carry"] = runner.TAGGED_OPTIONS["supplementary_carry"]
     summary["allow_flate_lf_before_eol"] = runner.TAGGED_OPTIONS["flate_lf_before_eol"]
     summary["counted_flate_eol"] = runner.TAGGED_OPTIONS["counted_flate"]
     summary["allow_standard_symbolic"] = runner.TAGGED_OPTIONS["standard_symbolic"]
