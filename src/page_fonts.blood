@@ -50,6 +50,7 @@ priv struct Font { info: Info, map: Option<visceral.tounicode.CMap> }
 /// Keep one table per immutable document revision. IDs are one-based.
 pub struct Fonts {
     priv limits: Limits = .{},
+    priv allow_flate_lf_before_eol: bool = false,
     priv flate_eol: visceral.filters.FlateEol = .Strict,
     priv ids: Map<Identity, u64> = Map.new<Identity, u64>(),
     priv entries: Vec<Font> = [],
@@ -57,8 +58,9 @@ pub struct Fonts {
 }
 
 /// ToUnicode uses the selected policy. Type 1 allows only LF or CRLF when enabled.
-pub fn Fonts.new(move limits: Limits, flate_eol: visceral.filters.FlateEol = .Strict) -> Fonts {
-    Fonts { limits, flate_eol }
+pub fn Fonts.new(move limits: Limits, flate_eol: visceral.filters.FlateEol = .Strict,
+                 allow_flate_lf_before_eol: bool = false) -> Fonts {
+    Fonts { limits, flate_eol, allow_flate_lf_before_eol }
 }
 
 pub fn Fonts.info(fonts: Fonts, id: u64) -> Option<Info> {
@@ -148,7 +150,8 @@ priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, kind: StreamKind =
         .Type1 if fonts.flate_eol != .Strict => .CountedLfOrCrLf,
         _ => .Strict,
     }
-    let data = match try visceral.filters.decode_content(file, span, obj.tree.nodes, obj.tree.bytes, budget, eol) {
+    let allow_lf = kind == .ToUnicode && fonts.allow_flate_lf_before_eol
+    let data = match try visceral.filters.decode_content(file, span, obj.tree.nodes, obj.tree.bytes, budget, eol, allow_lf) {
         .Err(e) => fail .Filter(e),
         .Ok(bytes) => move bytes,
     }

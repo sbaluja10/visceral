@@ -184,7 +184,8 @@ function inspectPageBytes(raw, index, allowCompactObjectZero, allowWideSimpleCod
     new Uint8Array(api.memory.buffer, input, raw.length).set(raw);
     const status = api.inspect_page(input, raw.length, index, p, words, output, capacity,
       allowCompactObjectZero === true ? 1 : 0, allowWideSimpleCodespace === true ? 1 : 0,
-      flateEol === "lines" ? 1 : flateEol === "all" ? 2 : 0, allowMissingDescriptorType === true ? 1 : 0,
+      flateEol === "lines" ? 1 : flateEol === "all" ? 2 : flateEol === "lf-before-eol" ? 3 : 0,
+      allowMissingDescriptorType === true ? 1 : 0,
       allowStandardType1 === true ? 1 : 0,
       allowConfirmedWinAnsi === true ? 1 : 0, allowToUnicodeGaps === true ? 1 : 0, allowPstricksBullet === true ? 1 : 0, allowAdobeCid === true ? 1 : 0, allowStandardSymbolic === true ? 1 : 0, allowGlyphSequences === true ? 1 : 0,
       allowLinearized === true ? 1 : 0, allowLinearizedRowStart === true ? 1 : 0, allowTs1 === true ? 1 : 0, allowEcTypewriter === true ? 1 : 0, allowPathRecovery === true ? 1 : 0, allowHybrid === true ? 1 : 0);

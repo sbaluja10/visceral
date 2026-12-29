@@ -1,0 +1,89 @@
+namespace visceral.proofs
+
+// Local exception to §§7.3.8 and 7.4.4. The outer reader has already
+// recognised one EOL. Vary its spelling independently of the member tail.
+@derive(Copy, Eq, Hash, Show)
+pub struct FlateCase {
+    pub mode: BoundaryMode, pub enabled: bool,
+    pub inside: BoundaryBytes, pub outside: BoundaryBytes,
+    pub damaged: bool = false, pub short_budget: bool = false,
+}
+
+@derive(Copy, Eq, Show)
+pub enum FlateAction { Read(FlateCase), Idle }
+
+@derive(Copy, Eq, Hash)
+pub enum FlateResult { A, Malformed, Checksum, EncodedLimit }
+
+@derive(Copy, Eq, Hash)
+pub enum FlateState { Ready, Done(FlateCase, FlateResult) }
+
+@derive(Copy)
+pub struct FlateModel { pub accept_cr: bool = false }
+
+priv fn flate_cases(mut out: Vec<FlateAction>) {
+    for mode in [BoundaryMode.Exact, .Lines, .All] {
+        for enabled in [false, true] {
+            for inside in [BoundaryBytes.Empty, .Lf, .CrLf, .Cr, .Twice, .Space, .Padded, .Junk] {
+                for outside in [BoundaryBytes.Lf, .CrLf, .Cr] {
+                    for damaged in [false, true] {
+                        for short_budget in [false, true] {
+                            out.push(.Read(.{ mode, enabled, inside, outside, damaged, short_budget }))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn flate_result(c: FlateCase, accept_cr: bool = false) -> FlateResult {
+    if c.short_budget { return .EncodedLimit }
+    // The strict zlib API rejects excess input before comparing Adler-32.
+    let tolerant = c.mode == .All && c.enabled && (c.outside != .Cr || accept_cr)
+    if !tolerant && c.inside != .Empty { return .Malformed }
+    if c.damaged { return .Checksum }
+    if c.inside is .Empty | .Lf { .A } else { .Malformed }
+}
+
+impl verify.Model<FlateState, FlateAction> for FlateModel {
+    fn init(_m: Self, mut out: Vec<FlateState>) { out.push(.Ready) }
+    fn actions(_m: Self, s: FlateState, mut out: Vec<FlateAction>) {
+        if s == .Ready { flate_cases(mut out) } else { out.push(.Idle) }
+    }
+    fn step(m: Self, s: FlateState, a: FlateAction) -> Option<FlateState> {
+        if a is .Read(c) { return .Some(.Done(c, flate_result(c, m.accept_cr))) }
+        .Some(s)
+    }
+    fn check(_m: Self, s: FlateState, mut broken: Vec<verify.FailureId>) {
+        let .Done(c, result) = s else { return }
+        obligation((result == .EncodedLimit) == c.short_budget, "full-length", mut broken)
+        let opted_in = c.enabled && c.mode == .All && (c.outside is .Lf | .CrLf)
+        let verified = c.inside == .Empty || opted_in
+        obligation((result == .Checksum) == (!c.short_budget && c.damaged && verified), "verified-member", mut broken)
+        let allowed = c.inside == .Empty || (opted_in && c.inside == .Lf)
+        obligation((result == .A) == (!c.short_budget && !c.damaged && allowed), "lf-before-eol", mut broken)
+    }
+}
+
+impl verify.Temporal<FlateState, FlateAction, Goal, Law> for FlateModel {
+    fn holds(_m: Self, _p: Goal, s: FlateState) -> bool { s != .Ready }
+    fn properties(_m: Self, mut p: Vec<verify.Property<Goal>>, mut _f: Vec<verify.Fairness<Law>>) {
+        p.push(.EventuallyAlways { pred: .Terminal })
+    }
+}
+
+@tag("verification")
+test "model Flate LF before EOL" {
+    provide { std.sys.Host } {
+        verify_model<FlateModel, FlateState, FlateAction>("flate-lf", FlateModel {})
+        let spec = verify.spec<FlateModel, FlateState, FlateAction>(FlateModel { accept_cr: true })
+        let bad = spec.try_explore(name: "outer-cr", deadlock: true, max_states: .Some(50000))
+        witness("outer-cr", bad.verdict)
+        verify.breaks("outer-cr", bad.verdict, op: .Some("lf-before-eol"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("outer-cr")
+            assert steps == [FlateAction.Read(.{ mode: .All, enabled: true, inside: .Lf, outside: .Cr })]
+        } else { assert false }
+    }
+}

@@ -21,6 +21,7 @@ def base_options(source, tagged):
     reader = (source / "src/reader.blood").read_text() if tagged else ""
     page = (source / "src/page_text.blood").read_text() if tagged else ""
     document = (source / "src/document.blood").read_text() if tagged else ""
+    counted = "flate_eol: visceral.filters.FlateEol" in reader
     linearized = "allow_linearized: bool" in document
     return dict(linearized=linearized, hybrid="allow_hybrid: bool" in document,
                 row_start=linearized and "allow_linearized_row_start: bool" in document,
@@ -35,7 +36,8 @@ def base_options(source, tagged):
                 path_recovery="allow_path_recovery: bool" in page,
                 confirmed_winansi="allow_confirmed_winansi: bool" in page,
                 missing_type="allow_missing_descriptor_type: bool" in page,
-                counted_flate="flate_eol: visceral.filters.FlateEol" in reader,
+                counted_flate=counted,
+                flate_lf_before_eol=counted and "allow_flate_lf_before_eol: bool" in reader,
                 legacy_info="allow_legacy_cid_info: bool" in fonts,
                 font_path="allow_font_path_cmap_name: bool" in fonts,
                 large_dict="allow_large_cmap_dict: bool" in fonts,
@@ -47,7 +49,7 @@ def base_options(source, tagged):
 
 def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False,
             font_path=False, large_dict=False, legacy_wrapper=False,
-            counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
+            counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
             tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False):
     if not tagged:
         return "standard"
@@ -59,6 +61,7 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + large CMap wrapper" if large_dict else "")
             + (" + legacy CMap wrapper" if legacy_wrapper else "")
             + (" + counted Flate LF/CRLF/CR" if counted_flate else "")
+            + (" + Flate LF before LF/CRLF" if counted_flate and flate_lf_before_eol else "")
             + (" + omitted descriptor Type" if missing_type else "")
             + (" + standard Latin Type 1" if standard_type1 else "")
             + (" + standard Symbol and ZapfDingbats" if standard_symbolic else "")

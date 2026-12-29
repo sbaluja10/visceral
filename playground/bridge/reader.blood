@@ -31,10 +31,10 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
     let i = index.to_u64()
     if i >= pages.len() { return 4 }
     let flate_eol: visceral.filters.FlateEol = match eol {
-        1 => .CountedLfOrCrLf, 2 => .CountedEol, _ => .Strict,
+        1 => .CountedLfOrCrLf, 2 | 3 => .CountedEol, _ => .Strict,
     }
     let decoded = try visceral.page_text.extract_tagged(reader, i, .{
-        decode: .{ flate_eol, streams: 64, encoded: 8388608,
+        decode: .{ flate_eol, allow_flate_lf_before_eol: eol == 3, streams: 64, encoded: 8388608,
                    filters: .{ filters: 8, intermediate: 1048576, output: 1048576 } },
         properties: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 }, lookups: 1024, bytes: 131072 },
         invocations: 1024, xobjects: .{ load: .{ window: 8388608, nodes: 16384, hops: 32 } },

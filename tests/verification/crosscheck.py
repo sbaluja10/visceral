@@ -24,7 +24,7 @@ ACTIONS = {"lexical": (771, 3), "plain-tokens": (0, 5), "literal": (4500, 225), 
            "objects": (0, 0), "tounicode": (2391, 0), "resolver": (480, 0), "page-tree": (0, 0),
            "page-text": (0, 0),
            "invocation": (0, 0),
-           "page-objects": (0, 0), "file-reader": (0, 0),
+           "page-objects": (0, 0), "file-reader": (0, 0), "flate-lf": (0, 0),
            "text-runs": (0, 0),
            "xref": (0, 0), "document": (0, 0), "extraction": (0, 0)}
 

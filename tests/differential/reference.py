@@ -1752,6 +1752,20 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(stream._data, pdf[400:453])
         self.assertEqual(stream.get_data(), HELLO)
 
+    def test_flate_lf_before_eol(self):
+        # Trade two dictionary spaces for CRLF, keeping all xref offsets.
+        pdf = (PDFS / "hello-flate.pdf").read_bytes().replace(
+            b"/Length 52 /Filter /FlateDecode >>", b"/Length 53/Filter /FlateDecode>>"
+        ).replace(b"\nendstream", b"\n\r\nendstream")
+        self.assertEqual(pdf[450:462], b"\n\r\nendstream")
+        stream = PdfReader(BytesIO(pdf), strict=True).pages[0]["/Contents"]
+        self.assertEqual(stream._data, pdf[398:451])
+        self.assertEqual(stream.get_data(), HELLO)
+        member = zlib.decompressobj()
+        self.assertEqual(member.decompress(stream._data), HELLO)
+        self.assertTrue(member.eof)
+        self.assertEqual(member.unused_data, b"\n")
+
     def test_rejects_plain_pdf_as_flate(self):
         with self.assertRaisesRegex(AssertionError, "/Length and /Filter"):
             self.check_pdf("hello-flate.pdf", (PDFS / "hello.pdf").read_bytes())

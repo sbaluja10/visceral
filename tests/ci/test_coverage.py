@@ -171,6 +171,7 @@ class Coverage(unittest.TestCase):
                                   ("allow_glyph_sequences", "Adobe glyph sequences"),
                                   ("allow_adobe_cid", "Adobe CID maps"),
                                   ("font_path_cmap_name", "font path CMapName headers"),
+                                  ("allow_flate_lf_before_eol", "Flate LF before LF/CRLF"),
                                   ("large_cmap_dict", "CMap wrapper capacities through 256"),
                                   ("legacy_cmap_wrapper", "legacy CMap wrappers"),
                                   ("legacy_cid_info", "legacy CIDSystemInfo headers")):

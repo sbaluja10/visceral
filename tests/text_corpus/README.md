@@ -125,7 +125,9 @@ also opt in to [linearized tables and the exact first-row spelling](../../docs/d
 [the PSTricks bullet alias](../../docs/page-text.md#pstricks-bullet),
 [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
 and [one counted Flate line ending](../../docs/file-reader.md#counted-flate-line-endings)
-(LF, CRLF or CR) in page, Form and ToUnicode streams. These are explicit coverage settings.
+(LF, CRLF or CR) in page, Form and ToUnicode streams. The tagged profile
+separately enables and reports **Flate LF before LF/CRLF** when the reader
+supports both settings.
 Reader defaults stay strict. Older bases use only the options they support.
 The report names both profiles. The candidate must support every listed option. The isolated worker has
 a five-second deadline per file and the existing corpus worker's 512 MiB

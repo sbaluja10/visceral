@@ -337,8 +337,9 @@
               <option value="strict">Strict</option>
               <option value="lines">Allow LF or CRLF</option>
               <option value="all">Allow LF, CRLF or CR</option>
+              <option value="lf-before-eol">Allow LF, CRLF or CR plus LF before LF/CRLF</option>
             </select>
-            <small>One Flate filter immediately before endstream in pages, forms and ToUnicode maps. Type 1 FontFile accepts LF or CRLF only.</small>
+            <small>Pages, Forms and ToUnicode maps with one Flate filter. Only the last option allows one counted LF before an extra LF or CRLF outside /Length. Type 1 FontFile accepts adjacent LF or CRLF only.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowHybrid" autocomplete="off" disabled>

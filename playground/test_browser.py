@@ -1152,6 +1152,32 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#error")).to_contain_text("malformed stream or filter")
         expect(self.get("#pageText")).to_be_hidden()
 
+    def test_flate_lf_before_eol_requires_explicit_selection(self):
+        self.page.click('[data-view="explore"]')
+        option = self.get("#flateEol")
+        pdf = (ROOT / "fixtures/synthetic/hello-flate.pdf").read_bytes().replace(
+            b"/Length 52 /Filter /FlateDecode >>", b"/Length 53/Filter /FlateDecode>>"
+        ).replace(b"\nendstream", b"\n\r\nendstream")
+        self.open_for_inspection(pdf)
+        expect(option).to_have_value("strict")
+        expect(self.get("#error")).to_contain_text("malformed stream or filter")
+        option.select_option("all")
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed stream or filter")
+        option.select_option("lf-before-eol")
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        source = self.get("#pageSources button")
+        expect(source).to_have_text("5 0 R · Decoded [0, 44) → file [398, 451)")
+        source.click()
+        expect(self.get("#position")).to_have_text("Byte 398")
+        self.open_for_inspection(pdf[:450] + b" " + pdf[451:])
+        expect(option).to_have_value("strict")
+        option.select_option("lf-before-eol")
+        self.page.click("#inspectPage")
+        expect(self.get("#error")).to_contain_text("malformed stream or filter")
+        expect(self.get("#pageText")).to_be_hidden()
+
     def test_tagged_then_compact_then_strict_in_one_session(self):
         self.page.click('[data-view="explore"]')
         option = self.get("#allowCompactObjectZero")

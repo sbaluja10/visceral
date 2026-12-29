@@ -1,6 +1,6 @@
 # Formal verification
 
-**41 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
+**42 finite models have safety and liveness proofs.** The implementation checks cover byte classification,
 outer scanning, plain and content tokens, operand grouping, literal transitions, numbers, names,
 hexadecimal strings, `TJ` arrays, line dashes, text and graphics instructions, paths, device colours, colour spaces, marked content,
 streams, ASCII85, filter chains, PNG prediction,
@@ -71,6 +71,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
 | [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,499 | 4,996 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
+| [Flate LF before EOL](flate_lf_model_tests.blood) | 7.3.8, 7.4.4 and local producer exception | 577 | 1,152 | [Framed page reads](#flate-lf-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
 | [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
@@ -83,9 +84,9 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **72,867** | **213,527** | |
+| **Model totals** | | **73,444** | **214,679** | |
 
-These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
+These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
 ## Byte classification refinement
 
@@ -847,6 +848,26 @@ cases use a fixed member and an indirect length. They exclude DEFLATE internals,
 other tree shapes, repeated calls on one reader and the Wasm bridge. Checksum
 damage, predictor stages and repeated Forms have [concrete tests](../specification/flate_eol_tests.blood).
 
+## Flate LF refinement
+
+The [local policy model](flate_lf_model_tests.blood) assumes one outer EOL
+and a single Flate filter. It crosses LF, CRLF or CR outside the declared
+extent with the file model's eight inside suffixes, three modes, the separate
+flag, valid or damaged Adler-32 and an encoded budget equal to the extent
+or one short. The budget applies first. Strict decoding rejects excess bytes
+before comparing the checksum. The opted-in consumer checks the checksum
+before accepting an empty suffix or one LF. Only CountedEol with the flag
+and an outside LF or CRLF can accept that LF. Each read terminates in a
+self-loop without fairness.
+
+The [adapter](flate_lf_refinement_tests.blood) opens a fresh classic file with
+an indirect length for each of 576 reads. It checks the typed error or the
+byte A, stream ID, both ranges and next offset. It replaces the prior result
+on every read. Snapshot and projection share one Ready state with no stutter.
+Calls are assumed to terminate. The graph excludes DEFLATE internals, invalid
+outer frames, other members, Forms, fonts and Wasm. The [concrete cases](../specification/flate_eol_tests.blood)
+cover malformed framing, Forms, maps and excluded font programs.
+
 ## Catalog refinement
 
 The [model](page_objects_model_tests.blood) offers one page with two streams.
@@ -1313,7 +1334,7 @@ For a new or changed model, derive the transitions from the standard independent
 3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
-For lexical boundaries, plain tokens, literals, operators, graphics, paths, colour spaces, compatibility sections and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 32 models require no fairness assumption.
+For lexical boundaries, plain tokens, literals, operators, graphics, paths, colour spaces, compatibility sections and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 33 models require no fairness assumption.
 
 ## Independent checks
 
@@ -1504,6 +1525,8 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | File adapter ignores an indirect file specification | External file on page 0, blank last, capacity 0 | `read-page` / `conform.output` |
 | File model ignores the separator outside the declared length | LF inside, LF outside, LF/CRLF mode, capacity 1 | `one-separator` |
 | File adapter also admits bare CR | CR inside, no outside separator, LF/CRLF mode, capacity 1 | `read-page` / `conform.output` |
+| Flate model accepts outside CR | CountedEol and flag on, LF inside, CR outside, valid checksum, exact budget | `lf-before-eol` |
+| Flate adapter omits the flag | CountedEol and flag on, LF inside and outside, valid checksum, exact budget | `read-flate` / `conform.output` |
 | File model resets the output budget | AB on page 0, blank last, capacity 1 | `page-budget` |
 | File adapter drops provenance | A on page 0, blank last, capacity 1 | `read-page` / `conform.output` |
 | Catalog model drops the array identity | Valid indirect array, original order and inherited fields | `array-origin` |

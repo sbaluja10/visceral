@@ -146,7 +146,7 @@ class TextGate(unittest.TestCase):
                 options = base_options(source, True)
                 self.assertEqual(base_options(source, False), dict(
                     wide=False, empty_blocks=False, identity_holes=False,
-                    legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
+                    legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
                     tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
@@ -190,6 +190,25 @@ class TextGate(unittest.TestCase):
                                        ("classic /T at row start", linear and row)):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
+
+    def test_flate_lf_before_eol_requires_both_capabilities(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source / "src").mkdir()
+            for name in ("page_text", "instructions", "page_fonts", "document"):
+                (source / f"src/{name}.blood").touch()
+            for counted, flag in product((False, True), repeat=2):
+                (source / "src/reader.blood").write_text(
+                    "pub flate_eol: visceral.filters.FlateEol = .Strict,\n" * counted
+                    + "pub allow_flate_lf_before_eol: bool = false," * flag)
+                options = base_options(source, True)
+                code = adapter_source(source, tagged=True, **options)
+                self.assertEqual("flate_eol: .CountedEol" in code, counted)
+                self.assertEqual("allow_flate_lf_before_eol: true" in code, counted and flag)
+                self.assertNotIn("allow_flate_lf_before_eol", adapter_source(source, tagged=False, **options))
+                report = make_report([], [], "a", "b", True, True, old_options=options)
+                self.assertEqual("Flate LF before LF/CRLF" in report["base_profile"], counted and flag)
+                self.assertIn("Flate LF before LF/CRLF", report["head_profile"])
 
     def test_legacy_wrapper_follows_the_reader_independently(self):
         with TemporaryDirectory() as tmp:

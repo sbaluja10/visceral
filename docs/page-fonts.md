@@ -71,7 +71,9 @@ when they reference the same stream.
 
 Both page extraction calls pass the [Flate separator policy](file-reader.md#counted-flate-line-endings)
 to the font table. For standalone lookups use `Fonts.new(limits, .CountedEol)`.
-The default is strict. A counted separator consumes the map's encoded budget.
+The optional third argument `allow_flate_lf_before_eol` only affects ToUnicode
+maps in `.CountedEol` mode. The default is strict. A counted separator consumes
+the map's encoded budget.
 It never enters the decoded CMap or the page's content ranges. For Type 1 FontFile,
 either non-strict mode accepts a counted LF or CRLF. Type1C and Type 3
 glyph programs retain strict framing.

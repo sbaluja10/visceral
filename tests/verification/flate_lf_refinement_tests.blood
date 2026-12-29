@@ -1,0 +1,99 @@
+namespace visceral.proofs
+
+@derive(Copy)
+pub struct FlateDomain {}
+
+impl verify.Model<Ready, FlateAction> for FlateDomain {
+    fn init(_m: Self, mut out: Vec<Ready>) { out.push(.{}) }
+    fn actions(_m: Self, _s: Ready, mut out: Vec<FlateAction>) { flate_cases(mut out) }
+    fn step(_m: Self, s: Ready, a: FlateAction) -> Option<Ready> {
+        if a is .Read(_) { .Some(s) } else { .None }
+    }
+}
+
+impl verify.Named<FlateAction> for FlateDomain {
+    fn action_name(_m: Self, _a: FlateAction) -> str { "read-flate" }
+}
+
+priv fn read_lf_case(c: FlateCase, drop_option: bool) -> Option<FlateResult> {
+    let member: Vec<u8> = []
+    member.push_bytes(b"\x78\x9c\x73\x04\x00\x00\x42\x00\x42")
+    if c.damaged { member[8] = 0 }
+    member.push_bytes(boundary_bytes(c.inside))
+    let gap = boundary_bytes(c.outside)
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", member, b"", "/Filter/FlateDecode", "<<>>", .None, gap)
+    let .Ok(reader) = try visceral.reader.open(move file.bytes, .{}) else { return .None }
+    let flate_eol: visceral.filters.FlateEol = match c.mode {
+        .Exact => .Strict, .Lines => .CountedLfOrCrLf, .All => .CountedEol,
+    }
+    let encoded = if c.short_budget { member.len() - 1 } else { member.len() }
+    let result = try reader.contents(0, .{ flate_eol, allow_flate_lf_before_eol: c.enabled && !drop_option,
+        encoded, streams: 1, filters: .{ filters: 1, intermediate: 0, output: 1 } })
+    if result is .Err(.EncodedLimit) { return .Some(.EncodedLimit) }
+    if result is .Err(.Decode(id, .Flate(error))) && id == .{ number: 5 } {
+        return match error {
+            .ChecksumMismatch => .Some(.Checksum),
+            .Malformed => .Some(.Malformed),
+            _ => .None,
+        }
+    }
+    let .Ok(page) = result else { return .None }
+    let end = file.first + member.len()
+    if !std.bytes.eq(page.bytes, b"A") || page.sources.len() != 1 ||
+       page.sources[0] != .{ id: .{ number: 5 }, start: 0, end: 1,
+                            encoded: .{ start: file.first, end, next: end + gap.len() + 9 } } { return .None }
+    .Some(.A)
+}
+
+@derive(Copy)
+pub struct FlateReader { pub output: Option<FlateResult> = .None, pub drop_option: bool = false }
+
+impl verify.Sut<Ready, FlateAction> for FlateReader {
+    fn reset(mut sut: Self) { sut.output = .None }
+    fn observe(_sut: Self) -> Ready { .{} }
+    fn apply(mut sut: Self, action: FlateAction) fails { verify.Refused } {
+        let .Read(c) = action else { fail verify.Refused {} }
+        sut.output = read_lf_case(c, sut.drop_option)
+    }
+}
+
+impl verify.Snapshot<Ready> for FlateReader {
+    fn save(_sut: Self) -> Ready { .{} }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+}
+
+priv fn matches_lf(_s: Ready, a: FlateAction, sut: FlateReader) -> bool {
+    let .Read(c) = a else { return false }
+    sut.output == .Some(flate_result(c))
+}
+
+@tag("verification")
+test "refinement Flate LF before EOL" {
+    provide { std.sys.Host } {
+        let begin = std.perf.now_ns()
+        let spec = verify.spec<FlateDomain, Ready, FlateAction>(FlateDomain {})
+        let graph = spec.try_explore(name: "flate-lf", deadlock: true)
+        graph.verdict.assert_proved()
+        assert graph.space.is_exhausted()
+        let sut = FlateReader {}
+        let proof = spec.try_refine_out(graph.space, mut sut, .{ name: "flate-lf" },
+                                        { state: Ready => state }, matches_lf)
+        witness("flate-lf", proof)
+        proof.assert_proved()
+        let elapsed = std.perf.now_ns() - begin
+        if proof is .Proved { stats: .Graph { states, edges, .. } } {
+            assert states == 1 && edges == 576
+            std.sys.Stdio.eprintln("REFINEMENT flate-lf states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+        let mutant = FlateReader { drop_option: true }
+        let bad = spec.try_refine_out(graph.space, mut mutant, .{ name: "drop-flate-lf" },
+                                      { state: Ready => state }, matches_lf)
+        witness("drop-flate-lf", bad)
+        verify.breaks("drop-flate-lf", bad, op: .Some("read-flate"), kind: .Some(.ConformOutput)).assert_caught()
+        if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-flate-lf")
+            assert steps == [FlateAction.Read(.{ mode: .All, enabled: true, inside: .Lf, outside: .Lf })]
+            assert stutters.len() == 0
+        } else { assert false }
+    }
+}

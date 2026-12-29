@@ -370,7 +370,9 @@ one counted LF or CRLF, or choose the mode that also accepts CR. A Type 1
 FontFile permits only LF or CRLF in either non-strict mode. Inspect the
 page again to see the text. Page and Form ranges include any counted ending.
 For a ToUnicode map the text link still selects the original code in the
-decoded page content. A second separator still fails. Changing modes clears the page cache
+decoded page content. Only **Allow LF, CRLF or CR plus LF before LF/CRLF**
+also accepts one counted LF followed by one outside LF or CRLF. It leaves
+font programs unchanged. Changing modes clears the page cache
 and cancels any active read. A new file or sample resets the mode. Comparisons
 and raw decoding always use the original bytes and strict rules.
 

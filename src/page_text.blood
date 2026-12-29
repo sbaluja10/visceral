@@ -558,7 +558,8 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     let scratch = Vec.filled(decoded.bytes.len(), 0u8)
     let marks = Membership { properties: .{ budget: limits.properties.clone() } }
     let nodes = Vec.filled<visceral.objects.Node>(if tagged { std.num.min(limits.property_nodes, scratch.len()) } else { 0 }, .{})
-    let table = Table { maps: .{ embedded: visceral.fonts.Fonts.new(limits.fonts.clone(), decode.flate_eol),
+    let embedded = visceral.fonts.Fonts.new(limits.fonts.clone(), decode.flate_eol, decode.allow_flate_lf_before_eol)
+    let table = Table { maps: .{ embedded: move embedded,
         allow_standard_type1: limits.allow_standard_type1,
         allow_standard_symbolic: limits.allow_standard_symbolic,
         allow_tounicode_gaps: limits.allow_tounicode_gaps,

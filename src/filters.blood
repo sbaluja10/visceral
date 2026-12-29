@@ -128,7 +128,12 @@ priv fn plan(nodes: [visceral.objects.Node], bytes: [u8], filter: Option<u64>,
     steps
 }
 
-priv fn inflate(input: [u8], limit: u64, eol: FlateEol, mut output: Vec<u8>) fails { std.compress.deflate.Error } {
+// Resolve the file framing once, before any decoding. Only a sole
+// Flate stage may receive a non-strict tail policy.
+@derive(Copy, Eq)
+priv enum Tail { Strict, LfOnly, Lines, All }
+
+priv fn inflate(input: [u8], limit: u64, eol: Tail, mut output: Vec<u8>) fails { std.compress.deflate.Error } {
     if eol == .Strict {
         let _ = std.compress.deflate.inflate_zlib_into(input, .{ max_out: limit }, mut output)?
         return
@@ -137,13 +142,14 @@ priv fn inflate(input: [u8], limit: u64, eol: FlateEol, mut output: Vec<u8>) fai
     // Check exactly what follows it, preserving every byte of the member.
     let result = std.compress.deflate.inflate_zlib_consumed_into(input, .{ max_out: limit }, mut output)?
     let tail = input[result.consumed..]
-    if tail.is_empty() || std.bytes.eq(tail, b"\n") || std.bytes.eq(tail, b"\r\n") { return }
-    if eol == .CountedEol && std.bytes.eq(tail, b"\r") { return }
+    if tail.is_empty() || std.bytes.eq(tail, b"\n") { return }
+    if eol != .LfOnly && std.bytes.eq(tail, b"\r\n") { return }
+    if eol == .All && std.bytes.eq(tail, b"\r") { return }
     fail .Malformed
 }
 
 priv fn apply_stage(input: [u8], kind: Stage, budget: u64, exceeded: Error,
-                    mut output: Vec<u8>, eol: FlateEol = .Strict) fails { Error } {
+                    mut output: Vec<u8>, eol: Tail = .Strict) fails { Error } {
     output.clear()
     match kind {
         .Ascii85 => {
@@ -183,21 +189,32 @@ pub fn decode(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
     decode_chain(encoded, nodes, bytes, filter, parms, limits, .Strict)?
 }
 
-/// Decode a framed internal stream. Any EOL already outside
-/// /Length rules out a counted separator, including a split CR | LF.
+priv fn tail_policy(file: [u8], span: visceral.streams.Encoded, eol: FlateEol, allow_lf: bool) -> Tail {
+    if eol == .Strict || span.next < span.end || span.next > file.len() ||
+       (span.next < file.len() && visceral.lexer.is_regular(file[span.next])) { return .Strict }
+    let ending = file[span.end..span.next]
+    if std.bytes.eq(ending, b"endstream") {
+        return if eol == .CountedEol { .All } else { .Lines }
+    }
+    if allow_lf && eol == .CountedEol &&
+       (std.bytes.eq(ending, b"\nendstream") || std.bytes.eq(ending, b"\r\nendstream")) { return .LfOnly }
+    .Strict
+}
+
+/// Decode a framed internal stream. Counted separators must be adjacent
+/// unless explicitly allowing a single LF before an outside LF or CRLF.
 pub fn decode_content(file: [u8], span: visceral.streams.Encoded, nodes: [visceral.objects.Node],
-                      bytes: [u8], limits: Limits, eol: FlateEol) -> Vec<u8> fails { Error } {
+                      bytes: [u8], limits: Limits, eol: FlateEol, allow_flate_lf_before_eol: bool = false)
+        -> Vec<u8> fails { Error } {
     if span.start > span.end || span.end > file.len() { fail .MalformedFilter }
-    let adjacent = eol != .Strict && span.next >= span.end && span.next <= file.len() &&
-                   std.bytes.eq(file[span.end..span.next], b"endstream") &&
-                   (span.next == file.len() || !visceral.lexer.is_regular(file[span.next]))
+    let policy = tail_policy(file, span, eol, allow_flate_lf_before_eol)
     let filter = visceral.objects.lookup(nodes, bytes, 0, b"Filter")
     let parms = visceral.objects.lookup(nodes, bytes, 0, b"DecodeParms")
-    decode_chain(file[span.start..span.end], nodes, bytes, filter, parms, limits, if adjacent { eol } else { .Strict })?
+    decode_chain(file[span.start..span.end], nodes, bytes, filter, parms, limits, policy)?
 }
 
 priv fn decode_chain(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
-                     filter: Option<u64>, parms: Option<u64>, limits: Limits, eol: FlateEol) -> Vec<u8> fails { Error } {
+                     filter: Option<u64>, parms: Option<u64>, limits: Limits, eol: Tail) -> Vec<u8> fails { Error } {
     let steps = plan(nodes, bytes, filter, parms, limits.filters)?
     let current: Vec<u8> = []
     if steps.is_empty() {

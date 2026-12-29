@@ -86,3 +86,30 @@ test "file reader generated counted member endings" (seed: u64, mut t: std.Tape)
         } else { assert result is .Err(.Decode(_, .Flate(.Malformed))) }
     }
 }
+
+test "file reader generated Flate LF before outer EOL" (seed: u64, mut t: std.Tape) {
+    let raw: Vec<u8> = []
+    for _ in 0u64..t.pick(64) { raw.push(t.pick(256).to_u8()) }
+    let data = std.compress.deflate.deflate_zlib(raw)
+    let member = data.len()
+    match t.pick(5) {
+        0 => data.push(t.pick(256).to_u8()),
+        1 => data.push_bytes(b"\r\n"),
+        2 => data.push_bytes(b"\n\n"),
+        _ => data.push('\n'),
+    }
+    let gap = match t.pick(3) { 0 => "\n", 1 => "\r\n", _ => "\r" }
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", data, b"", "/Filter/FlateDecode", "<<>>", .None, gap)
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let limits = visceral.reader.DecodeLimits { flate_eol: .CountedEol, allow_flate_lf_before_eol: true,
+        streams: 1, encoded: data.len(), filters: .{ filters: 1, intermediate: 0, output: raw.len() } }
+    let result = try reader.contents(0, limits)
+    if gap != "\r" && data.len() == member + 1 && data[member] == '\n' {
+        let .Ok(page) = result else { assert false; return }
+        assert page.bytes == raw && page.sources.len() == 1
+        let span = page.sources[0].encoded
+        assert span.length() == data.len() && span.next == span.end + gap.len() + 9
+    } else { assert result is .Err(.Decode(_, .Flate(.Malformed))) }
+    limits.encoded = member
+    assert (try reader.contents(0, limits)) is .Err(.EncodedLimit)
+}

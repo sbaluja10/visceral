@@ -99,6 +99,8 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
   [path recovery](../../docs/specification.md#path-recovery),
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
+  **Flate LF before LF/CRLF** records the separate opt-in for an inside LF
+  followed by an outside LF or CRLF in pages, Forms and ToUnicode maps.
   The report flags changes to these compatibility settings between runs. The full
   run allows a 64 MiB PDF, 1.5 GiB of worker address space and 120 seconds per PDF.
   It checks 34 small controls and 1,000 generated invoices separately. The full job

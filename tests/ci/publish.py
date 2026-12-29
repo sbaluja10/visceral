@@ -31,6 +31,7 @@ PROFILE_OPTIONS = {
     "font_path_cmap_name": "font path CMapName headers",
     "large_cmap_dict": "CMap wrapper capacities through 256",
     "legacy_cmap_wrapper": "legacy CMap wrappers",
+    "allow_flate_lf_before_eol": "Flate LF before LF/CRLF",
     "counted_flate_eol": "counted Flate line endings (LF, CRLF or CR)",
 }
 ROWS = (("nonempty", "Complete with text"), ("blank", "Complete but blank"), ("failed", "Failed"),

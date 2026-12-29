@@ -383,6 +383,11 @@ tagged greeting, the 53-byte encoded extent and the cursor after `endstream`.
 Throughput counts the entire encoded file once. The whole-document adapter
 keeps strict mode.
 
+[`bench_flate_lf_before_eol`](features/flate_lf.blood) opens the two-page
+file and extracts the tagged greeting with one LF inside the 53-byte extent
+and CRLF outside. It checks the complete source range and next offset.
+Throughput counts the entire file once. The strict document adapter is unchanged.
+
 [`bench_counted_tounicode_eol`](features/tounicode_eol.blood) copies and opens
 a file with a counted CR in the selected ToUnicode map. It checks the original
 code, source range and both scalars of `fi`. Throughput counts the encoded file
