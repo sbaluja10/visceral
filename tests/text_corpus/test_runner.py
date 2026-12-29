@@ -95,7 +95,7 @@ class TextGate(unittest.TestCase):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
 
-    def test_descriptor_profile_and_control_failures(self):
+    def test_descriptor_control_failures(self):
         mapped = describe(["B A", ""])
         rejected = describe([{"status": "extract", "reason": "font_metadata"}, ""])
         for result in (mapped, rejected, describe(["A B", ""])):

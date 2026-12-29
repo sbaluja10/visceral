@@ -1094,6 +1094,10 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Adapter ignores ReversedChars | Split after code 1, two Tj, capacity 4 | `read-text` / `conform.output` |
 | Substitute the modern euro | Named MacRoman, DB hex, ordinary, capacity 1 | `pdf-macroman` |
 | Adapter inserts ≠ in a PDF MAC hole | Named MacRoman, AD hex, ordinary, capacity 1 | `read-text` / `conform.output` |
+| Ignore a named replacement | Named list, one show, capacity 1 | `once-per-scope` |
+| Adapter drops a named replacement | Named list, one show, capacity 2 | `read-text` / `conform.output` |
+| Pack stencil bits across rows | Width 9, two rows, three bytes, ordinary | `mask-rows` |
+| Adapter loses the show after a mask | Width 9, two rows, four bytes, ordinary | `read-text` / `conform.output` |
 | Enable descriptor compatibility unconditionally | Omitted type, strict, direct, byte 65 decimal, capacity 0 | `descriptor-policy` |
 | Adapter ignores descriptor compatibility | Omitted type, enabled, direct, byte 65 decimal, capacity 0 | `read-text` / `conform.output` |
 | Inherit through an unknown glyph | Implicit base, byte 66 decimal, ordinary, capacity 0 | `override-shadows` |

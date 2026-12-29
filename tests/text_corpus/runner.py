@@ -22,7 +22,7 @@ FATAL = {"timeout", "crash", "protocol_error"}
 
 
 def adapter_source(source, *, tagged, wide=False, empty_blocks=False, counted_flate=False, missing_type=False,
-          input_limit=inputs.MAX_PDF):
+                   input_limit=inputs.MAX_PDF):
     """Match only error variants available in the revision being measured."""
     code = (HERE / "adapter.blood.in").read_text()
     page = (source / "src/page_text.blood").read_text()
