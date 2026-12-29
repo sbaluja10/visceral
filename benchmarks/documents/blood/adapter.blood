@@ -76,14 +76,15 @@ priv fn operations(reader: visceral.reader.Reader, index: u64, mut output: [u32]
 @export("document_run_v1")
 pub fn run(stage: u32, input: [u8], mut output: [u32]) -> u64 {
     if (stage != 1 && stage != 2 && stage != 4) || output.len() < 2 { return 0 }
+    let document = visceral.document.Limits { allow_linearized: true }
     if stage == 1 {
-        let .Ok(doc) = try visceral.document.load(input, visceral.objects.Full {}, .{}) else { return 0 }
+        let .Ok(doc) = try visceral.document.load(input, visceral.objects.Full {}, document) else { return 0 }
         output[0] = 10 + doc.header_minor.to_u32()
         let .Ok(n) = try count(input, doc) else { return 0 }
         output[1] = n
         return 2
     }
-    let .Ok(reader) = try visceral.reader.open(input.to_vec(), .{}) else { return 0 }
+    let .Ok(reader) = try visceral.reader.open(input.to_vec(), .{ document }) else { return 0 }
     output[0] = 10 + reader.document().header_minor.to_u32()
     let pages = reader.pages()
     output[1] = pages.len().to_u32()

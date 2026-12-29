@@ -17,6 +17,7 @@ PROFILE_OPTIONS = {
     "allow_adobe_cid": "Adobe CID maps for GB1 and Japan1",
     "allow_confirmed_winansi": "Type1C-confirmed WinAnsi",
     "allow_pstricks_bullet": "PSTricks Type 3 bullet",
+    "allow_linearized": "linearized classic tables",
     "allow_missing_descriptor_type": "support for omitted descriptor Type",
     "wide_simple_codespace": "wide simple-font codespace repair",
     "empty_cmap_blocks": "empty mapping blocks in populated ToUnicode maps",

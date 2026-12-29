@@ -17,15 +17,28 @@ pub struct DocUpdate {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum DocOutcome { Original, Replacement, Freed, BadGeneration, BadRoot, Hole, Cycle, OverBudget, BadHead, BadIdentity, Unsupported }
+pub enum DocOutcome { Original, Replacement, Freed, BadGeneration, BadRoot, Hole, Cycle, OverBudget, BadHead, BadIdentity, Unsupported, MalformedIndex }
 
 @derive(Copy, Eq, Hash)
 pub enum DocState { Ready, Done(DocAction, DocOutcome) }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum DocAction { Load(DocUpdate), Stream(StreamRequest), Links(Links), Idle }
+pub enum SplitFault { None, Total, MainSize, ZeroOffset, BodyIdentity }
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Split { pub enabled: bool, pub short: bool = false, pub fault: SplitFault = .None }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum DocAction { Split(Split), Load(DocUpdate), Stream(StreamRequest), Links(Links), Idle }
 
 priv fn document_updates(mut out: Vec<DocAction>) {
+    for enabled in [false, true] {
+        for short in [false, true] {
+            for fault in [SplitFault.None, .Total, .MainSize, .ZeroOffset, .BodyIdentity] {
+                out.push(.Split(.{ enabled, short, fault }))
+            }
+        }
+    }
     stream_requests(mut out)
     link_requests(mut out)
     for change in [DocChange.Keep, DocChange.Replace, DocChange.Delete] {
@@ -51,7 +64,7 @@ priv fn document_updates(mut out: Vec<DocAction>) {
 
 @derive(Copy)
 pub struct Documents { pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false,
-                       pub latest_only: bool = false }
+                       pub latest_only: bool = false, pub trust_split: bool = false }
 
 priv fn merge_update(u: DocUpdate, resurrect: bool) -> DocOutcome {
     if u.cycle { return .Cycle }
@@ -81,6 +94,21 @@ impl verify.Model<DocState, DocAction> for Documents {
     }
     fn step(m: Self, s: DocState, a: DocAction) -> Option<DocState> {
         match a {
+            .Split(q) => {
+                // F.3.4 and F.3.11. Four high objects and two low rows
+                // have disjoint ranges and consume one shared allowance.
+                let total = if q.fault == .Total { 7u64 } else { 6 }
+                let budget = if q.short { 5u64 } else { 6 }
+                let low = if q.fault == .MainSize { 3u64 } else { 2 }
+                let result: DocOutcome = if !q.enabled { DocOutcome.MalformedIndex }
+                    else if total != 4 + 2 { .Hole }
+                    else if budget - 4 < 2 { .OverBudget }
+                    else if low != 2 { .Hole }
+                    else if q.fault == .ZeroOffset && !m.trust_split { .MalformedIndex }
+                    else if q.fault == .BodyIdentity { .BadIdentity }
+                    else { .Original }
+                .Some(.Done(a, result))
+            },
             .Links(q) => {
                 let first = chain(q.head, q.three, q.four)
                 let last = chain(q.head, q.update ?? q.three, q.four)
@@ -93,6 +121,17 @@ impl verify.Model<DocState, DocAction> for Documents {
         }
     }
     fn check(_m: Self, s: DocState, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Split(q), result) {
+            let budget = q.enabled && q.short && q.fault != .Total
+            let valid = q.enabled && !q.short && q.fault == .None
+            obligation((result == .Original) == valid, "split-index", mut broken)
+            obligation((result == .OverBudget) == budget, "split-budget", mut broken)
+            obligation((result == .Hole) == (q.enabled && !budget && (q.fault is .Total | .MainSize)),
+                       "split-coverage", mut broken)
+            obligation((result == .BadIdentity) == (q.enabled && !q.short && q.fault == .BodyIdentity),
+                       "split-address", mut broken)
+            return
+        }
         if s is .Done(.Links(q), result) {
             // With exactly two reusable entries each must appear once.
             let second = if q.head == 3 { 4u8 } else { 3u8 }
@@ -148,6 +187,8 @@ impl verify.Temporal<DocState, DocAction, Goal, Law> for Documents {
 test "model document" {
     provide { std.sys.Host } {
         verify_model<Documents, DocState, DocAction>("document", Documents {})
+        assert_mutant<Documents, DocState, DocAction>("trust-split", Documents { trust_split: true },
+            "split-index", [.Split(.{ enabled: true, fault: .ZeroOffset })])
         assert_mutant<Documents, DocState, DocAction>("latest-links", Documents { latest_only: true },
             "free-history", [.Links(.{ head: 3, three: 0, four: 0, update: .Some(4) })])
         assert_mutant<Documents, DocState, DocAction>("implicit-compact", Documents { auto_compact: true },

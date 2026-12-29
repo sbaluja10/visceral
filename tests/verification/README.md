@@ -76,14 +76,14 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8 | 1,714 | 3,426 | [Classic updates and stream sections](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,734 | 3,466 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 373 | 744 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **70,062** | **184,854** | |
+| **Model totals** | | **70,082** | **184,894** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -822,6 +822,17 @@ loop. No fairness is required. Invariants check cycle rejection, the local budge
 root identity and precedence of the newest row. In this domain those errors take priority
 in that order, including a stale root combined with a coverage gap.
 
+Twenty Annex F requests cross opt-in and strict reading, six or five rows of
+budget and five cases. Four first-page rows and two main rows form a complete
+index. Change the combined size, low size, offset to the free head or identity
+of the low live object, or leave all four fields intact. Strict reading rejects
+the forward row. In opt-in mode the combined size precedes the shared budget,
+then the lower range, offset and identity checks. The same terminal and fairness
+rules apply. Trusting the wrong offset violates `split-index` on the enabled
+exact-budget offset mutation. Dropping the low entry in the adapter fails
+`lose-main` on the enabled intact file with six rows. These actions check
+index construction. Page tree agreement and hint framing have separate tests.
+
 The [stream domain](document_stream_model_tests.blood) adds 1,536 single-section requests.
 Cross PDF 1.4, 1.5 and 1.7, four self-entries (correct, wrong offset, wrong generation,
 free), catalog before or after the stream, live or stale root and four budgets (exact or one row, encoded byte or decoded
@@ -841,11 +852,11 @@ free entry, the second returns to zero and the update preserves that order.
 Retired entries, reuse and longer chains are outside this finite domain.
 
 The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
-adapters serialize 105 classic updates, 1,536 three-row unfiltered files and
+adapters serialize 105 classic updates, 20 split indexes, 1,536 three-row unfiltered files and
 72 two-revision histories. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-1,713 edges, zero stutter and no concrete idle call. The check assumes calls return.
+1,733 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.

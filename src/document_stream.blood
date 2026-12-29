@@ -27,7 +27,7 @@ priv fn stream_frame(input: [u8], mut at: u64, nodes: [visceral.objects.Node], b
 // A single-entry lookup cannot follow an indirect length into another
 // revision. Fail explicitly when the extent needs such a lookup.
 priv fn following_objects(input: [u8], mut at: u64, mut pending: Map<u64, visceral.resolver.Reference>,
-                          limits: Limits) fails { Error } {
+                          limits: Limits, hint: Option<visceral.objects.Span>) fails { Error } {
     let bounds = visceral.resolver.LoadLimits { nodes: limits.nodes, bytes: limits.bytes, hops: 1 }
     while pending.len() != 0 {
         let look = at
@@ -36,7 +36,15 @@ priv fn following_objects(input: [u8], mut at: u64, mut pending: Map<u64, viscer
         let .Some(id) = pending.remove(offset) else { fail .Identity }
         let entry = visceral.resolver.Entry { id, location: .InUse { offset } }
         match try visceral.resolver.load(input, entry, id, bounds) {
-            .Ok(.Found { end, .. }) => at = end,
+            .Ok(.Found { end, value, .. }) => {
+                if hint is .Some(span) && offset == span.start {
+                    if value.stream.is_none() || end > span.end { fail .Malformed }
+                    for byte in input[end..span.end] {
+                        if !visceral.lexer.is_whitespace(byte) { fail .Malformed }
+                    }
+                }
+                at = end
+            },
             .Err(.Resolve(.Identity)) => fail .Identity,
             .Err(.Object(.NodesFull)) | .Err(.Object(.OutputTooSmall)) |
             .Err(.Object(.DepthLimit)) | .Err(.Object(.EntryLimit)) => fail .Limit,
@@ -108,7 +116,7 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
         }
     }
     if !found { fail .Identity }
-    following_objects(input, mut at, mut following, remaining)?
+    following_objects(input, mut at, mut following, remaining, .None)?
     if pending.footer.is_some() {
         let next = at
         if visceral.lexer.next_boundary(input, mut next).is_some() { fail .Malformed }

@@ -1179,6 +1179,21 @@ class PlaygroundTests(unittest.TestCase):
         expect(links).to_have_text(["ToUnicode · Decoded [15, 19) → scalars [0, 2)"])
         expect(self.get("#error")).to_be_hidden()
 
+    def test_linearized_tables_need_opt_in_and_link_the_original_stream(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-linearized.pdf").read_bytes()
+        option = self.get("#allowLinearized")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        option.check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#pageSources button")).to_have_text("7 0 R · Decoded [0, 44) → file [926, 970)")
+        self.open_for_inspection(raw)
+        expect(option).not_to_be_checked()
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+
     def test_compact_object_zero_is_explicit_and_scoped_to_one_file(self):
         self.page.set_viewport_size({"width": 360, "height": 800})
         self.page.click('[data-view="explore"]')

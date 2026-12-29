@@ -100,7 +100,8 @@ and earns credit for those two pages only. Controls never enter either total.
 Both readers are built from source in release mode. The adapter uses the
 standard reader before tagged extraction exists, then opts into compact
 cross-reference offsets and tagged extraction on every page. Tagged candidates
-also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
+also opt in to [linearized classic tables](../../docs/document.md#linearized-classic-tables),
+[wide simple-font codespace repair](../../docs/page-fonts.md#wide-simple-font-codespace),
 [empty mapping blocks in populated ToUnicode maps](../../docs/specification.md#empty-mapping-blocks),
 [StandardEncoding for bare Latin standard fonts](../../docs/page-text.md#standard-latin-type-1-fonts),
 [built-in Symbol and ZapfDingbats encodings](../../docs/page-text.md#standard-symbolic-type-1-fonts),

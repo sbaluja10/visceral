@@ -35,7 +35,7 @@ function describe(b) {
 }
 
 const PAGE = 48;
-const inspectionCheckboxes = [$("allowCompactObjectZero"), $("allowWideSimpleCodespace"), $("allowMissingDescriptorType"),
+const inspectionCheckboxes = [$("allowLinearized"), $("allowCompactObjectZero"), $("allowWideSimpleCodespace"), $("allowMissingDescriptorType"),
   $("allowStandardType1"), $("allowStandardSymbolic"), $("allowConfirmedWinAnsi"), $("allowToUnicodeGaps"), $("allowPstricksBullet"), $("allowAdobeCid"), $("allowGlyphSequences")];
 const inspectionOptions = [...inspectionCheckboxes, $("flateEol")];
 function resetInspectionOptions() {
@@ -647,6 +647,7 @@ function inspectPage() {
     worker.onerror = () => finish({ error: "The page worker stopped." });
     job.timer = setTimeout(() => finish({ note: "Reading took longer than five seconds." }), 5000);
     worker.postMessage({ action: "inspect", index: number - 1, raw: inspectedFile.raw, wasm: decode(wasm),
+      allowLinearized: $("allowLinearized").checked,
       allowCompactObjectZero: $("allowCompactObjectZero").checked,
       allowWideSimpleCodespace: $("allowWideSimpleCodespace").checked,
       flateEol: $("flateEol").value, allowMissingDescriptorType: $("allowMissingDescriptorType").checked,

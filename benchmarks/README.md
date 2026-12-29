@@ -76,7 +76,7 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on nine in-memory synthetic PDFs.
+checks opening, page geometry and source operations on ten in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
@@ -592,6 +592,10 @@ and consumes a source offset. Allocation and disposal are included. Count 89
 bytes per iteration across both objects, excluding the 18 skipped payload bytes,
 inter-object LF and trailing percent. Index construction and filtering are outside
 the timed loop. Run `blood --frozen bench -k bench_indexed_stream`.
+
+[`bench_linearized`](features/linearized.blood) loads both classic tables and
+checks the two bodies of a 538-byte Annex F exercise. Each iteration counts
+the entire file once and checks the catalog, low object address and trailer end.
 
 [`bench_document`](features/document.blood) loads two complete classic sections from memory,
 including both dictionaries, header checks, replacement, deletion and index construction.

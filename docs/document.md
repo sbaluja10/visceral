@@ -50,12 +50,47 @@ Index and history storage grows with rows read. No allocation uses `/Size` or th
 Expected time is linear in examined syntax and rows with fixed reader and header limits.
 
 **Scope.** Each update’s in-use addresses must point into its appended body. An earlier percent
-on the same line as an indexed header is conservatively rejected. Linearized layouts, repair,
+on the same line as an indexed header is conservatively rejected. By default, linearized layouts, repair,
 free-list auditing outside the linked compact exception, payload boundaries and catalog semantics are outside this check.
 A matching header embedded in stream data can require body parsing to disambiguate.
 The loader does not scan every payload for binary bytes or verify the binary comment convention.
 A non-null `/Encrypt` fails with `UnsupportedEncrypted`, a non-null `/XRefStm` with
 `UnsupportedHybrid`. Encrypted content requires separate support.
+
+## Linearized classic tables
+
+For a PDF 1.1–1.7 file with one revision, set `allow_linearized: true` in
+`document.Limits` or `reader.Limits.document`. The [loader](../src/document_linearized.blood)
+accepts a subset of ISO 32000-1 Annex F.3.3–4 and F.3.11. It uses the same final
+`startxref` address as the strict reader. It never scans for replacement tables.
+
+* The first indirect object is a direct-valued parameter dictionary within the
+  first 1,024 bytes. Require integer version 1, exact file length, one primary
+  hint stream and page number zero. Check the hint stream’s framing and extent.
+  The reader never interprets the binary hint tables or uses them for extraction.
+* The first-page table contains one contiguous run of live rows. Its trailer
+  supplies the catalog, combined size and forward `/Prev`. Require a dummy
+  `startxref` of zero and a complete `%%EOF` line. The main table starts at
+  `/Prev`. Its first entry follows the whitespace at `/T`. Only object zero
+  may be free, with generation 65535 and link zero. Other generations must be zero.
+  Its single subsection exactly fills the lower range. Both tables share the row
+  budget and count as one revision. The main trailer contains only `/Size`,
+  with one compatibility exception for an identical copy of the front `/ID` array.
+* The reader walks both bodies in physical order, split at `/E` after an EOL.
+  Every object must match a row and parse under the existing per-object scratch
+  limits for objects following an index. Indirect lengths, extra bodies, overflow
+  hints, incremental updates to this layout and linearized streams are unsupported.
+  Opening the page tree also checks `/N` and the first page identity `/O`.
+
+[hello-linearized.pdf](../fixtures/synthetic/hello-linearized.pdf) is the project's
+redistributable greeting rewritten with `qpdf --linearize --deterministic-id --stream-data=preserve`.
+The first table starts at 216 and the front dictionary ends at 481. The main table
+at 1046 supplies objects 0 and 1. Strict pypdf agrees on all seven live offsets,
+catalog 3 and page 5. Object 7 contains the unchanged greeting at [926, 970).
+This writer repeats the file ID and numbers the primary hint stream 4.
+Both the [smaller index exercise](../fixtures/synthetic/linearized.blood)
+and its mutations are original and redistributable. Its hint byte exercises
+framing only.
 
 ## Cross-reference streams
 

@@ -109,3 +109,12 @@ test "document added free rows start unused or retired" (seed: u64, mut t: std.T
     let row = doc.index.get(2)?
     assert row.location == .Free && row.id.generation == generation
 }
+
+test "document linearized rows cannot shift into a different object" (seed: u64, mut t: std.Tape) {
+    let file = visceral.linear_cases.file()
+    let starts = [87u64, 107, 127, 147, 479]
+    let at = starts[t.pick(starts.len())] + t.pick(10)
+    let digit = (file[at] - '0').to_u64()
+    file[at] = '0' + ((digit + 1 + t.pick(9)) % 10).to_u8()
+    assert (try visceral.document.load(file, visceral.objects.Bare {}, .{ allow_linearized: true })) is .Err(_)
+}

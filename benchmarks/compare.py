@@ -69,6 +69,7 @@ def workloads(root):
         source = path.read_bytes()
         digest = hashlib.sha256(source)
         for marker, fixture in (
+            (b"visceral.linear_cases.", "fixtures/synthetic/linearized.blood"),
             (b"visceral.reuse_cases.", "fixtures/synthetic/reuse.blood"),
             (b"visceral.xobject_example.", "tests/integration/xobject_pages.blood"),
             (b"xobjects.pdf", "fixtures/synthetic/xobjects.pdf"),

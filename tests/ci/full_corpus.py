@@ -107,6 +107,7 @@ def main():
         raise ValueError("Incomplete corpus")
     summary = dict(revision=revision, documents=docs, pages=pages, first_errors=stops, failures=failures,
                    membership=full_inputs.MEMBERSHIP, references=versions, invoice_controls=INVOICES)
+    summary["allow_linearized"] = runner.TAGGED_OPTIONS["linearized"]
     summary["wide_simple_codespace"] = runner.TAGGED_OPTIONS["wide"]
     summary["empty_cmap_blocks"] = runner.TAGGED_OPTIONS["empty_blocks"]
     summary["bmp_identity_holes"] = runner.TAGGED_OPTIONS["identity_holes"]

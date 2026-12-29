@@ -1,0 +1,18 @@
+namespace visceral.benchmarks
+
+pub fn bench_linearized(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.linear_cases.file()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.document.load(file, visceral.objects.Bare {},
+            .{ allow_linearized: true, entries: 6u64.black_box() })
+        let .Ok(doc) = result else { assert false; return 0 }
+        assert doc.index.len() == 6 && doc.trailer_end == 206
+        let .Some(one) = doc.index.lookup(1) else { assert false; return 0 }
+        let .Some(root) = doc.index.lookup(doc.root.object) else { assert false; return 0 }
+        assert one.location == .InUse { offset: 399 } && root.location == .InUse { offset: 225 }
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}

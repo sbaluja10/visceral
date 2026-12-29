@@ -243,6 +243,10 @@ REQUIRED_PDFS = {
         HELLO,
         "242a5e65e2199ea25770b71714289d0aa9bf7d86346b54ebb8b0d347ecf95545",
     ),
+    "hello-linearized.pdf": (
+        b"<< /Length 44 >>", HELLO,
+        "1e00e43494ed13dd59d8737a458f4ce6f50accffa4ab9ad50b9a016628ceee08",
+    ),
     "hello-reuse.pdf": (
         b"<< /Length 44 >>", HELLO,
         "68bf024f00ce585faa32b32e695f776e17c2f4541238f0488d614358ee9d7719",
@@ -1205,13 +1209,14 @@ class ReferenceTests(unittest.TestCase):
         # pypdf removes /Length when reading a stream and can decode a stream
         # whose length wrongly includes the final LF (§7.3.8.2).
         dictionary, encoded, digest = REQUIRED_PDFS[name]
-        number = 6 if name == "xobjects.pdf" else 5
+        number = {"xobjects.pdf": 6, "hello-linearized.pdf": 7}.get(name, 5)
         header = b"%d 0 obj\n" % number + dictionary + b"\nstream\n"
-        offset = {"xobjects.pdf": 366, "mapped.pdf": 323, "hello-packed.pdf": 112, "hello-compact.pdf": 112}.get(name, 347)
+        offset = {"hello-linearized.pdf": 894, "xobjects.pdf": 366, "mapped.pdf": 323, "hello-packed.pdf": 112, "hello-compact.pdf": 112}.get(name, 347)
         start = offset + len(header)
         self.assertEqual(pdf[offset:start], header, f"{name} /Length and /Filter")
         self.assertEqual(pdf[start:start + len(encoded)], encoded, f"{name} encoded bytes")
-        self.assertTrue(pdf.startswith(b"\nendstream\nendobj\n", start + len(encoded)), name)
+        separator = b"" if name == "hello-linearized.pdf" else b"\n"
+        self.assertTrue(pdf.startswith(separator + b"endstream\nendobj\n", start + len(encoded)), name)
         self.assertEqual(sha256(pdf).hexdigest(), digest, f"{name} file identity")
 
     def check_pdf_inventory(self, cases, filenames):
@@ -1219,10 +1224,17 @@ class ReferenceTests(unittest.TestCase):
         self.assertCountEqual(links, [
             ("mapped", "mapped.pdf"), ("hello", "hello.pdf"), ("hello", "hello-flate.pdf"),
             ("hello", "hello-xref.pdf"), ("hello", "hello-objects.pdf"), ("hello", "hello-packed.pdf"), ("hello", "hello-compact.pdf"),
-            ("hello", "hello-reuse.pdf"),
+            ("hello", "hello-reuse.pdf"), ("hello", "hello-linearized.pdf"),
             ("named-xobject", "xobjects.pdf"),
         ])
         self.assertCountEqual(filenames, REQUIRED_PDFS.keys())
+
+    def test_linearized_tables(self):
+        reader = PdfReader(PDFS / "hello-linearized.pdf", strict=True)
+        self.assertEqual(reader._startxref, 216)
+        self.assertEqual(reader.xref[0], {1: 987, 2: 15, 3: 500, 4: 549, 5: 669, 6: 797, 7: 894})
+        self.assertEqual(reader.root_object.indirect_reference.idnum, 3)
+        self.assertEqual(reader.pages[0].indirect_reference.idnum, 5)
 
     def test_reused_length_and_live_object_stream_updates(self):
         pdf = (PDFS / "hello-reuse.pdf").read_bytes()

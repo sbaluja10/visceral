@@ -257,6 +257,11 @@ the stream link to see the greeting at file byte 144. The option applies to all 
 an active read, clears cached page data and returns to the original bytes.
 Uncheck it, replace the file or return to the sample to restore strict mode.
 
+Open the [linearized greeting](../fixtures/synthetic/hello-linearized.pdf).
+Check **Allow linearized classic tables** and inspect page 1 to see
+`Hello, Blood!` linked to object 7 at [926, 970). Uploading the file again
+restores strict mode. See the [supported subset](../docs/document.md#linearized-classic-tables).
+
 **Allow a wide ToUnicode codespace** separately enables
 [simple-font repair](../docs/page-fonts.md#wide-simple-font-codespace)
 for this file. One 0000–FFFF declaration may cover one-byte sources,
