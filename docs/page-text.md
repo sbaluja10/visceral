@@ -282,6 +282,18 @@ explicit base or ToUnicode needs no program lookup. The `Type1C` and
 `ConfirmedWinAnsi` base masks mark inherited slots separately from the
 Differences mask. Overrides always win, including unknown names.
 
+Without Differences, a symbolic descriptor and explicit WinAnsi normally
+produce an encoding error. Set `visceral.page_text.Limits.allow_confirmed_winansi`
+to `true` to apply the same per-code check to a Type 1 font with a named
+WinAnsi encoding or a direct WinAnsi base in an encoding dictionary. This
+requires a typed descriptor with the Symbolic flag set, Nonsymbolic clear,
+no reserved bits and a valid embedded Type1C encoding. An invalid program
+or exhausted program budget still fails selection. The
+`Mapping.ConfirmedWinAnsi` mask records exactly the corroborated slots.
+Conflicting, unknown and absent slots retain their original bytes and a
+`MissingMap` record. ToUnicode owns even its misses. The option does not
+change how Differences are resolved.
+
 ## Type 1 MacRoman
 
 With no ToUnicode map, both page APIs accept an explicit

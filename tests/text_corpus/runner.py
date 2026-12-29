@@ -18,12 +18,12 @@ REFERENCES = ("mupdf", "pdfium")
 MODES = ("raw", "lines", "compact")
 COMPLETE = {"nonempty", "blank"}
 TAGGED_OPTIONS = dict(wide=True, empty_blocks=True, identity_holes=True, legacy_info=True,
-                      counted_flate=True, missing_type=True, standard_type1=True)
+                      counted_flate=True, missing_type=True, standard_type1=True, confirmed_winansi=True)
 FATAL = {"timeout", "crash", "protocol_error"}
 
 
 def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_holes=False,
-                   legacy_info=False, counted_flate=False, missing_type=False, standard_type1=False,
+                   legacy_info=False, counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False,
                    input_limit=inputs.MAX_PDF):
     """Match only error variants available in the revision being measured."""
     code = (HERE / "adapter.blood.in").read_text()
@@ -51,6 +51,8 @@ def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_h
         settings.append("allow_standard_type1: true")
     if missing_type:
         settings.append("allow_missing_descriptor_type: true")
+    if confirmed_winansi:
+        settings.append("allow_confirmed_winansi: true")
     page_limits = ".{ " + ", ".join(settings) + " }" if settings else ".{}"
     code = code.replace("@PAGE_LIMITS@", page_limits)
     code = code.replace("@INPUT_LIMIT@", str(input_limit))
@@ -58,14 +60,14 @@ def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_h
 
 
 def build(source, directory, *, tagged, wide=False, empty_blocks=False, identity_holes=False,
-          legacy_info=False, counted_flate=False, missing_type=False, standard_type1=False,
+          legacy_info=False, counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False,
           input_limit=inputs.MAX_PDF):
     shutil.copytree(source / "src", directory / "src")
     for name in ("package.blood", "package.lock"):
         shutil.copy(source / name, directory)
     code = adapter_source(source, tagged=tagged, wide=wide, empty_blocks=empty_blocks, identity_holes=identity_holes,
                           legacy_info=legacy_info, counted_flate=counted_flate, missing_type=missing_type,
-                          standard_type1=standard_type1, input_limit=input_limit)
+                          standard_type1=standard_type1, confirmed_winansi=confirmed_winansi, input_limit=input_limit)
     (directory / "adapter.blood").write_text(code)
     subprocess.run(["blood", "--frozen", "build", "visceral.text_corpus.main",
                     "--release", "-o", "worker"], cwd=directory, check=True,

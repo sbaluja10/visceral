@@ -167,6 +167,7 @@ priv fn read_compact(kind: Compact, code: u8, tagged: bool, cap: u64) -> Option<
     let extra = match kind {
         .Overrides => "/Encoding<</Differences[66/unknown]>>",
         .Win => "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[66/unknown]>>",
+        .StrictWin | .ExplicitWin => "/Encoding/WinAnsiEncoding",
         _ => "",
     }
     let program = match kind {
@@ -175,7 +176,7 @@ priv fn read_compact(kind: Compact, code: u8, tagged: bool, cap: u64) -> Option<
         _ => visceral.cff_cases.program(b"\x00\x03ABC"),
     }
     let file = visceral.cff_cases.file(program, extra, bytes)
-    read_single_code(move file, bytes, code, tagged, cap, .None)
+    read_single_code(move file, bytes, code, tagged, cap, .None, false, false, .Some(kind))
 }
 
 priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
@@ -201,15 +202,18 @@ priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<
 }
 
 priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool, cap: u64,
-                         roman: Option<RomanCase>, type3: bool = false, unicode: bool = false) -> Option<PageAnswer> {
+                         roman: Option<RomanCase>, type3: bool = false, unicode: bool = false,
+                         compact: Option<Compact> = .None) -> Option<PageAnswer> {
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { return .None }
-    let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, .{ scalars: cap }) }
-                 else { try visceral.page_text.extract(reader, 0, .{ scalars: cap }) }
+    let limits = visceral.page_text.Limits { scalars: cap, allow_confirmed_winansi: compact == .Some(.ExplicitWin) }
+    let result = if tagged { try visceral.page_text.extract_tagged(reader, 0, limits) }
+                 else { try visceral.page_text.extract(reader, 0, limits) }
     let .Ok(page) = result else { return .None }
     if !std.bytes.eq(page.decoded.bytes, bytes) { return .None }
     if page.extraction is .Err(e) {
         return match e {
-            .Encoding(1, .Differences) if roman.is_none() => .Some(.Rejected),
+            .Encoding(1, .Symbolic) if compact == .Some(.StrictWin) => .Some(.Rejected),
+            .Encoding(1, .Differences) if roman.is_none() && compact.is_none() => .Some(.Rejected),
             .Encoding(1, .Symbolic) if roman == .Some(.Symbolic) => .Some(.Rejected),
             .Extraction(err) if err.at == 0 && err.reason == .ScalarLimit => .Some(.Limit),
             _ => .None,
@@ -226,6 +230,10 @@ priv fn read_single_code(move file: Vec<u8>, bytes: [u8], code: u8, tagged: bool
             let .Differences(.Unresolved, mask) = out.fonts[0].mapping else { return .None }
             if !mask.contains(65) || !mask.contains(66) || !mask.contains(2) || mask.contains(39) { return .None }
         }
+    }
+    if compact == .Some(.ExplicitWin) {
+        let .ConfirmedWinAnsi(mask) = out.fonts[0].mapping else { return .None }
+        if mask.contains(code) != (out.text.records[0].outcome == .Mapped) { return .None }
     }
     if roman is .Some(kind) {
         let expected: visceral.page_text.Mapping = if kind == .Unicode { .ToUnicode } else { .MacRoman }
@@ -531,6 +539,7 @@ pub struct PageTextReader {
     pub ignore_order: bool = false,
     pub ignore_standard: bool = false,
     pub ignore_descriptor_option: bool = false,
+    pub drop_confirmed: bool = false,
     pub lose_custom: bool = false,
     pub skip_program: bool = false,
     pub fill_mac_hole: bool = false,
@@ -576,6 +585,9 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         }
         if action is .Cff(kind, code, tagged, cap) {
             sut.output = read_compact(kind, code, tagged, cap)
+            if sut.drop_confirmed && kind == .ExplicitWin && sut.output is .Some(.Single(_)) {
+                sut.output = .Some(.Missing)
+            }
             if sut.lose_custom && sut.output == .Some(.Single(949)) { sut.output = .Some(.Gap) }
             return
         }
@@ -660,7 +672,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1003
+            assert states == 1 && edges == 1035
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -797,6 +809,15 @@ test "refinement page text" {
         if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("cff-string")
             assert steps == [ReadText.Cff(.Range, 66, false, 1)] && stutters.len() == 0
+        } else { assert false }
+        let confirmed = PageTextReader { drop_confirmed: true }
+        let dropped_slot = spec.try_refine_out(graph.space, mut confirmed, .{ name: "drop-confirmed" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("drop-confirmed", dropped_slot)
+        verify.breaks("drop-confirmed", dropped_slot, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if dropped_slot is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("drop-confirmed")
+            assert steps == [ReadText.Cff(.ExplicitWin, 67, false, 1)] && stutters.len() == 0
         } else { assert false }
         let mac = PageTextReader { fill_mac_hole: true }
         let filled = spec.try_refine_out(graph.space, mut mac, .{ name: "mac-not-equal" },

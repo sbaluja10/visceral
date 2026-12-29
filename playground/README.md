@@ -256,7 +256,12 @@ Undefined positions still appear as unmapped codes.
 [descriptor exception](../docs/page-text.md#missing-descriptor-type)
 for declared encodings. A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
-result. Each new upload starts with all four unchecked.
+result. Each new upload starts with all five unchecked.
+
+**Allow Type1C-confirmed WinAnsi** enables the [per-code agreement
+check](../docs/page-text.md#type1c) for symbolic Type 1 fonts. A confirmed
+code links to its decoded string. Conflicts and holes have **Missing map**
+links and contribute to the omitted-code count.
 
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow

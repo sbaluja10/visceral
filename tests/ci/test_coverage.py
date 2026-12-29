@@ -120,6 +120,11 @@ class Coverage(unittest.TestCase):
             self.assertIn("profile changed", publish.report_md(standard, new))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, allow_standard_type1=1))
+            confirmed = dict(new, allow_confirmed_winansi=True)
+            self.assertIn("Type1C-confirmed WinAnsi", publish.report_md(confirmed))
+            self.assertIn("profile changed", publish.report_md(confirmed, new))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, allow_confirmed_winansi=1))
             descriptor = dict(new, allow_missing_descriptor_type=True)
             self.assertIn("omitted descriptor Type", publish.report_md(descriptor))
             self.assertIn("profile changed", publish.report_md(descriptor, new))

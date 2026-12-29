@@ -88,6 +88,7 @@ REQUIRED_CASES = {
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
+    "type1c-winansi": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
     "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
@@ -415,6 +416,13 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(fonts[0].charset, [".notdef", "Z", "epsilon", "C"])
         names = [fonts[0].Encoding[code] for code in b"ABC"]
         self.assertEqual("".join(adobe_glyphs["/" + name] for name in names), "ZεC")
+
+        # The symbolic Type1C example confirms only the WinAnsi C slot.
+        from pypdf._codecs import charset_encoding
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1c-winansi"][1])[2][1][0]["bytes"])
+        win = charset_encoding["/WinAnsiEncoding"]
+        self.assertEqual([fonts[0].Encoding[c] for c in codes], ["Z", "epsilon", "C", ".notdef"])
+        self.assertEqual([c for c in codes if adobe_glyphs.get("/" + fonts[0].Encoding[c]) == win[c]], [67])
 
         # TN 5176 §12 permits code zero. FontTools 4.69.1 skips it
         # in format 0, even though the GID and charset agree on minus.

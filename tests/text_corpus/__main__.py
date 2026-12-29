@@ -21,6 +21,7 @@ def base_options(source, tagged):
     reader = (source / "src/reader.blood").read_text() if tagged else ""
     page = (source / "src/page_text.blood").read_text() if tagged else ""
     return dict(standard_type1="allow_standard_type1: bool" in page,
+                confirmed_winansi="allow_confirmed_winansi: bool" in page,
                 missing_type="allow_missing_descriptor_type: bool" in page,
                 counted_flate="flate_eol: visceral.filters.FlateEol" in reader,
                 legacy_info="allow_legacy_cid_info: bool" in fonts,
@@ -30,7 +31,7 @@ def base_options(source, tagged):
 
 
 def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False,
-            counted_flate=False, missing_type=False, standard_type1=False):
+            counted_flate=False, missing_type=False, standard_type1=False, confirmed_winansi=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
@@ -39,7 +40,8 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + legacy CIDSystemInfo" if legacy_info else "")
             + (" + counted Flate LF/CRLF/CR" if counted_flate else "")
             + (" + omitted descriptor Type" if missing_type else "")
-            + (" + standard Latin Type 1" if standard_type1 else ""))
+            + (" + standard Latin Type 1" if standard_type1 else "")
+            + (" + Type1C-confirmed WinAnsi" if confirmed_winansi else ""))
 
 
 def make_report(rows, checks, base, head, old_tagged, tagged, *, old_options=None):

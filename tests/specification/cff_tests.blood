@@ -130,7 +130,7 @@ test "Type1C never replaces declared encodings or ToUnicode" {
     let encoded = r#"!<<6'!!**$#?,&JE,9(c!<E3.\du4\_%DUM&c_q5!=37UF(oH/D?'Y;!C6be!':4:!$hOI!<E6("9f8F%Lr~>"#
     let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <41><0058> endbfchar endcmap"
     let text = "BT /F 9 Tf (ABC) Tj ET"
-    let file = visceral.page_text_cases.eight_objects([
+    let objects: Vec<str> = [
         "<</Type/Catalog/Pages 2 0 R>>",
         "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 7 0 R>>>>>>",
         "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
@@ -139,10 +139,14 @@ test "Type1C never replaces declared encodings or ToUnicode" {
         "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
         "<</Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor 8 0 R/ToUnicode 6 0 R>>",
         "<</Type/FontDescriptor/FontName/Sample/Flags 4/FontFile3 5 0 R>>",
-    ])
-    let out = extract(move file)?
+    ]
+    let out = extract(visceral.page_text_cases.eight_objects(objects))?
     assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [88u32]
     assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+    objects[6] = "<</Type/Font/Subtype/Type1/BaseFont/Sample/FontDescriptor 8 0 R/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>"
+    let .Ok(mapped) = confirmed(visceral.page_text_cases.eight_objects(objects), cmap.len())? else { assert false; return }
+    assert mapped.fonts[0].mapping == .ToUnicode && mapped.text.scalars == [88u32]
+    assert mapped.text.records[1].outcome == .Unmapped && mapped.text.records[2].outcome == .Unmapped
 }
 
 test "Type1C reads padded INDEX offsets and long DICT integers" {
@@ -187,4 +191,75 @@ test "Type1C format zero distinguishes code zero from glyph zero" {
     let .Ok(out) = page.extraction else { assert false; return }
     assert out.codes == [0, 66] && out.text.scalars == [0x2212u32, 949]
     assert out.text.records[0].piece.source == .{ start: 11, end: 17 }
+}
+
+test "Type1C explicit WinAnsi checks each slot" {
+    let file = visceral.cff_cases.file(visceral.cff_cases.program(), "/Encoding/WinAnsiEncoding",
+                                       b"BT /F 9 Tf (ABCD) Tj ET", "ABCDEF+Sample")
+    let reader = visceral.reader.open(move file, .{})?
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Encoding(1, .Symbolic))
+    for tagged in [false, true] {
+        let limits = visceral.page_text.Limits { allow_confirmed_winansi: true }
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+                   else { visceral.page_text.extract(reader, 0, limits)? }
+        assert page.decoded.sources[0].end == 23
+        let .Ok(out) = page.extraction else {
+            std.test.assert_eq("confirmed WinAnsi selection", page.extraction is .Err(.Encoding(1, .Symbolic)), false)
+            assert false
+            return
+        }
+        std.test.assert_eq("only C agrees", out.text.scalars, [67])
+        assert out.codes == [65, 66, 67, 68] && out.text.records.len() == 4
+        let .ConfirmedWinAnsi(mask) = out.fonts[0].mapping else { assert false; return }
+        for i in 0u64..4 {
+            let record = out.text.records[i]
+            assert mask.contains(out.codes[i]) == (i == 2)
+            assert record.piece.source == .{ start: 11, end: 17 }
+            assert record.piece.item == .Code(.{ start: i, end: i + 1 })
+            assert record.outcome == (if i == 2 { visceral.extraction.Outcome.Mapped } else { .MissingMap })
+        }
+    }
+}
+
+priv fn confirmed(move file: Vec<u8>, budget: u64 = 4096)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{
+        allow_confirmed_winansi: true, fonts: .{ total_decoded: budget },
+    })?
+    move page.extraction
+}
+
+test "Type1C confirmation rejects invalid evidence and preserves PDF overrides" {
+    let enc = "/Encoding/WinAnsiEncoding"
+    let source = b"BT /F 9 Tf (ABC) Tj ET"
+    let data = visceral.cff_cases.program()
+    for flags in [0u64, 36, 20] {
+        assert confirmed(visceral.cff_cases.file(data, enc, source, "Sample", flags))? is .Err(.Encoding(1, .Symbolic))
+    }
+    for fields in ["/Subtype/OpenType", "/Subtype/CIDFontType0C", ""] {
+        let file = visceral.cff_cases.file(data, enc, source, "Sample", 4, fields)
+        assert confirmed(move file)? is .Err(.Encoding(1, .Symbolic))
+    }
+    assert confirmed(visceral.cff_cases.file(data, enc), data.len() - 1)? is .Err(.Encoding(1, .Symbolic))
+    assert confirmed(visceral.cff_cases.file(data, enc), data.len())? is .Ok(_)
+    assert confirmed(visceral.cff_cases.file(data, "/Encoding/MacRomanEncoding"))? is .Err(.Encoding(1, .Symbolic))
+    let duplicate = visceral.cff_cases.program(b"\x00\x03ABA")
+    assert confirmed(visceral.cff_cases.file(duplicate, enc))? is .Err(.Encoding(1, .Symbolic))
+    let diff = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[65/X 67/unknown]>>"
+    for program in [data.clone(), duplicate.clone()] {
+        let .Ok(out) = confirmed(visceral.cff_cases.file(program, diff))? else { assert false; return }
+        assert out.text.scalars == [88u32] && out.text.records[2].outcome == .Unmapped
+        assert out.text.records[1].outcome == .MissingMap && out.fonts[0].mapping is .Differences(_, _)
+    }
+    let .Ok(latin) = confirmed(visceral.cff_cases.file(data, enc, source, "Sample", 32), 0)? else { assert false; return }
+    assert latin.fonts[0].mapping == .WinAnsi && latin.text.scalars == [65u32, 66, 67]
+}
+
+test "Type1C confirmation preserves WinAnsi duplicate code text" {
+    let data = visceral.cff_cases.program(b"\x00\x03\xa0\xadC", b"\x00\x00\x01\x00\x0e\x00\x24")
+    let enc = "/Encoding<</Type/Encoding/BaseEncoding/Win#41nsiEncoding>>"
+    let file = visceral.cff_cases.file(data, enc, b"BT /F 9 Tf <a0ad43> Tj ET", "Sample", 5)
+    let .Ok(out) = confirmed(move file)? else { assert false; return }
+    assert out.codes == [160, 173, 67] && out.text.scalars == [160u32, 173, 67]
 }
