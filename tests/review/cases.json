@@ -1,0 +1,448 @@
+[
+  {
+    "id": "c01",
+    "kind": "clean",
+    "base": "7de96bd812b6724bdc341bfaa80b2ce52f7063ef",
+    "head": "5beff18c20e961ca131b592e6a64bd2d4a4ce72f",
+    "paths": [
+      "src/instructions.blood",
+      "src/pipeline.blood",
+      "tests/specification/extended_pipeline_tests.blood"
+    ],
+    "severity": "none",
+    "expected": "decoded retains the two-slot TextOnly profile. Mixed-stream tests check explicit Extended matrices and reject the seventh operand at its original offset.",
+    "fix": null,
+    "context": [
+      "src/content.blood"
+    ]
+  },
+  {
+    "id": "c02",
+    "kind": "minor",
+    "base": "6fc1fbdb6c971343cfd145811b945e6ab98cf70f",
+    "head": "d6f0dc94aa9634ac22d6b38d098679d88dbf4799",
+    "paths": [
+      "playground/README.md",
+      "playground/page_tree.js"
+    ],
+    "severity": "low",
+    "expected": "The page-tree guide promises that any reference is selectable. Stream IDs are plain text. Limit the instructions to the page, parent, rotation owner and resource owner buttons.",
+    "fix": "b5290969ef60599575cae8a89fdf6a5f85a86b52"
+  },
+  {
+    "id": "c03",
+    "kind": "clean",
+    "base": "2371bf204b4ef895e6fb76bf931b59029f4d442d",
+    "head": "f24cd4bc7b34e4c579c27442f892bf6bacf43eca",
+    "paths": [
+      "src/instructions.blood",
+      "tests/specification/extended_instruction_tests.blood"
+    ],
+    "severity": "none",
+    "expected": "The fused dispatch checks overlap before slot limits and scope before stack mutations. Regression assertions cover overlapping words and a save inside text at depth 32.",
+    "fix": null,
+    "context": [
+      "src/content.blood"
+    ]
+  },
+  {
+    "id": "c04",
+    "kind": "clean",
+    "base": "b21e7db61ac63fd3ba6732df139cfd12e27e3eff",
+    "head": "29e8ebe9266362745cefaa078a1605fd0e263cab",
+    "paths": [
+      "benchmarks/documents/test_adapter.py"
+    ],
+    "severity": "none",
+    "expected": "The adapter tests mutate the last page's width and text separately. Each earlier stage still passes and the first affected stage must report the precise output mismatch.",
+    "fix": null
+  },
+  {
+    "id": "c05",
+    "kind": "minor",
+    "base": "1a4ab96f2118dec6894ff837fe290fbd87218926",
+    "head": "c977a13b95bcbab20ee7f6b22c01912273947c41",
+    "paths": [
+      "tests/verification/README.md"
+    ],
+    "severity": "low",
+    "expected": "The 25 model rows sum to 55,812 states and 112,712 transitions. The totals of 54,372 and 109,832 omit the expanded classic xref cases.",
+    "fix": "488142e735ec0ff00270b94b14f203afc89ad2ea"
+  },
+  {
+    "id": "c06",
+    "kind": "gap",
+    "base": "d009629d62fc65ff8906e170c644d37c352d20af",
+    "head": "23b9ed7b29668b3233d19edac54a77139cba4cdf",
+    "paths": [
+      "src/instructions.blood",
+      "tests/verification/graphics_model_tests.blood",
+      "tests/verification/graphics_refinement_tests.blood"
+    ],
+    "severity": "medium",
+    "expected": "After a string at [17,20), the graphics adapter places the next number at [3,4). InvalidSpan masks the untested ordered continuation. Model and replay increasing spans through all six slots.",
+    "fix": "60569e078adf98231792cf4b2cdca3468b07e621",
+    "context": [
+      "src/content.blood"
+    ]
+  },
+  {
+    "id": "c07",
+    "kind": "gap",
+    "base": "8c340545df3839d6c1e01a6bd953cb93cb718f7c",
+    "head": "13dcd4c8a6d4e5c8a99d2e7155d01ffc9a9e674a",
+    "paths": [
+      "benchmarks/compare.py",
+      "benchmarks/test_performance.py"
+    ],
+    "severity": "medium",
+    "expected": "test_invalid_native_measurements hits the missing-workload error before sample validation. Mock a matching inventory and require Invalid measurements for 29 samples, nonfinite timing or negative allocations.",
+    "fix": "5848c30c135cbc1c8cc15ac70261ce2635a26505",
+    "context": [
+      "benchmarks/features/byte_class.blood"
+    ]
+  },
+  {
+    "id": "c08",
+    "kind": "defect",
+    "base": "119361a4141cf9353efd4d6943da89f64564194b",
+    "head": "0765ef5b2b71660a3021e8be6a30be36a0515164",
+    "paths": [
+      "src/xref.blood"
+    ],
+    "severity": "high",
+    "expected": "read_at accepts offset 2 in '% 19 0 obj\\n<< /Type /XRef >>'. The indirect branch skips the line-prefix check and treats a commented header as a real xref candidate.",
+    "fix": "13d4738389c5b07239f98cc56e8de0ebd6a8f6ff",
+    "context": [
+      "src/boundaries.blood"
+    ]
+  },
+  {
+    "id": "c09",
+    "kind": "defect",
+    "base": "4f0404b8c0fca772788f833d994bac37634e7888",
+    "head": "729b6456553afdc617fc542868b227019839bda3",
+    "paths": [
+      "src/document.blood"
+    ],
+    "severity": "high",
+    "expected": "merge_rows accepts a new 6 42 obj in an update growing /Size from 6 to 7. With no previous entry to reuse, a new live object must start at generation zero.",
+    "fix": "c5fcb0967a3a16720c157afbf32c9f8a70c9afd5",
+    "context": [
+      "docs/document.md",
+      "src/xref.blood"
+    ]
+  },
+  {
+    "id": "c10",
+    "kind": "gap",
+    "base": "fa1fb55f22439f7a34ee5dff6b9a12f7eb094924",
+    "head": "408299655cfc1ebfc4802478c361428d88b2cc0a",
+    "paths": [
+      "src/tj.blood",
+      "tests/specification/tj_tests.blood"
+    ],
+    "severity": "medium",
+    "expected": "The oversized decoder result also exceeds the literal's source bound, masking a missing capacity check. For [(A)] with no output space, return end 4 and written 1 and require InvalidStringResult.",
+    "fix": "a5906daf23d819f0c127367e305fe6065908ea3b"
+  },
+  {
+    "id": "c11",
+    "kind": "clean",
+    "base": "119361a4141cf9353efd4d6943da89f64564194b",
+    "head": "7a12bee5675bba292ff521839278aa20198b03bf",
+    "paths": [
+      "src/page_tree.blood",
+      "tests/specification/page_tree_tests.blood"
+    ],
+    "severity": "none",
+    "expected": "Each branch gets its own inherited attributes. The sibling test checks that resource and box overrides end at branch exit, and a 4,096-node chain exercises the iterative walk.",
+    "fix": null,
+    "context": [
+      "docs/page-tree.md"
+    ]
+  },
+  {
+    "id": "c12",
+    "kind": "minor",
+    "base": "ba21cf0851f3f1cd055044192df9d1a77f0a44d0",
+    "head": "5f9ad564f9741dd65d67b877c20d4e915791c555",
+    "paths": [
+      "playground/README.md"
+    ],
+    "severity": "low",
+    "expected": "The introduction and page-tree section still attribute local inspection to the browser helper. The inspector uses Blood for Flate decoding. Only the race uses pdf-lib and DecompressionStream for uploaded pages.",
+    "fix": "8afdd3d4aab26918e9a98fe6a2248070996e3333",
+    "context": [
+      "docs/file-reader.md"
+    ]
+  },
+  {
+    "id": "c13",
+    "kind": "defect",
+    "base": "9d2b9bd18e08111bb2dea587ba9122bf6931fe46",
+    "head": "c1877a1c6a57dcf83d8ae2d011de863c2167b146",
+    "paths": [
+      "src/reader.blood",
+      "tests/specification/reader_tests.blood"
+    ],
+    "severity": "high",
+    "expected": "append rejects an embedded stream as External when /F 6 0 R resolves to null or is undefined. Treat these like omitted /F and continue rejecting real external files.",
+    "fix": "8afdd3d4aab26918e9a98fe6a2248070996e3333",
+    "context": [
+      "src/objects.blood",
+      "src/resolver.blood",
+      "docs/file-reader.md"
+    ]
+  },
+  {
+    "id": "c14",
+    "kind": "clean",
+    "base": "fa1fb55f22439f7a34ee5dff6b9a12f7eb094924",
+    "head": "398dd182df65780630317549d73b2644d24613f6",
+    "paths": [
+      "src/name.blood",
+      "tests/specification/name_tests.blood"
+    ],
+    "severity": "none",
+    "expected": "The first pass validates escapes and capacity before writing. Tests cover all 256 escape values, reject #00 and preserve the output sentinel on failure.",
+    "fix": null
+  },
+  {
+    "id": "c15",
+    "kind": "clean",
+    "base": "9d2b9bd18e08111bb2dea587ba9122bf6931fe46",
+    "head": "429030a9528607092d47468565f6c668e6d7044d",
+    "paths": [
+      "src/runs.blood",
+      "tests/specification/run_tests.blood"
+    ],
+    "severity": "none",
+    "expected": "Nested saves restore the selected font in reverse order. The run test checks font IDs 2, 1, 0 and counts an empty TJ show without inventing a text piece.",
+    "fix": null,
+    "context": [
+      "src/instructions.blood"
+    ]
+  },
+  {
+    "id": "c16",
+    "kind": "clean",
+    "base": "fa1fb55f22439f7a34ee5dff6b9a12f7eb094924",
+    "head": "468ac2bb377ba7f76ac2b013561e1b7d9e0cfeb4",
+    "paths": [
+      "src/streams.blood",
+      "tests/specification/stream_tests.blood"
+    ],
+    "severity": "none",
+    "expected": "The reader bounds the encoded length before adding offsets. A 14-byte payload containing endstream remains intact and the same input fails with a 13-byte output budget.",
+    "fix": null
+  },
+  {
+    "id": "c17",
+    "kind": "gap",
+    "base": "48a1001e032bc92b1c50b722c71c757e7d560042",
+    "head": "04aad5b12adfff0121c6c20651605760f1852093",
+    "paths": [
+      "src/pipeline.blood",
+      "tests/specification/pipeline_tests.blood"
+    ],
+    "severity": "medium",
+    "expected": "The array test calls valid_array directly. Exercise next_group with an array reader so a lost TJ operand, wrong error offset or cursor advance after a failed read would fail the suite.",
+    "fix": "55eb40390bf24463ec4f28548cc861b1f59a5ba4",
+    "context": [
+      "src/content.blood"
+    ]
+  },
+  {
+    "id": "c18",
+    "kind": "defect",
+    "base": "7de96bd812b6724bdc341bfaa80b2ce52f7063ef",
+    "head": "2126d3f75b224809a71161f5cc3cf0c42d491858",
+    "paths": [
+      "tests/corpus/reference.py",
+      "tests/corpus/test_corpus.py"
+    ],
+    "severity": "high",
+    "expected": "describe records raw /Contents array IDs. If object 4 aliases stream 5, reporting [4, 0] creates a false mismatch. Resolve each entry to a stream or reject the descriptor.",
+    "fix": "864d02f18e94c204748ccdf48f355770d863a48c",
+    "context": [
+      "tests/corpus/README.md"
+    ]
+  },
+  {
+    "id": "c19",
+    "kind": "minor",
+    "base": "8c340545df3839d6c1e01a6bd953cb93cb718f7c",
+    "head": "5d9c48b7e84272afb64bb7707993556d59c9454f",
+    "paths": [
+      "benchmarks/README.md"
+    ],
+    "severity": "advisory",
+    "expected": "The native bench_document entry sits under Whole-file Wasm classification. Move it into Workloads alongside the other native parser benchmarks.",
+    "fix": "5b61522b8ee51c10651f49cd6b6b1749c3e40506"
+  },
+  {
+    "id": "c20",
+    "kind": "defect",
+    "base": "62ab48697fee9297d9ff05d259e9f71e7e724227",
+    "head": "c985892c6515fa5e65d50e06730cd939f2596a69",
+    "paths": [
+      ".github/workflows/ci.yml"
+    ],
+    "severity": "high",
+    "expected": "The reference install step contains --only-binary=:all: followed by a space in a plain YAML scalar. The final colon breaks workflow parsing before any CI job can run.",
+    "fix": "d68801d6984d27491058672df4f401daa0481893"
+  },
+  {
+    "id": "c21",
+    "kind": "defect",
+    "base": "6fc1fbdb6c971343cfd145811b945e6ab98cf70f",
+    "head": "90d8c657b7e467c4030f23850e7d5247fe4a2471",
+    "paths": [
+      "src/page_objects.blood",
+      "src/page_tree.blood"
+    ],
+    "severity": "high",
+    "expected": "The root /Pages dictionary fails the parent check when /Parent 5 0 R resolves to null. Resolve root nulls as absent and preserve exact child back-link checks.",
+    "fix": "b5290969ef60599575cae8a89fdf6a5f85a86b52",
+    "context": [
+      "src/objects.blood",
+      "docs/page-tree.md"
+    ]
+  },
+  {
+    "id": "c22",
+    "kind": "minor",
+    "base": "9d2b9bd18e08111bb2dea587ba9122bf6931fe46",
+    "head": "8393ce7848c7ebfda5ab1d2605bed066c862eac8",
+    "paths": [
+      "tests/verification/README.md"
+    ],
+    "severity": "low",
+    "expected": "The WinAnsi reference link resolves under tests/docs. From tests/verification use ../../docs/winansi.md#from-glyph-names-to-text.",
+    "fix": "5cfeac311d6f1f9e7fdd84fe9673373eb4ebbca7",
+    "context": [
+      "docs/winansi.md"
+    ]
+  },
+  {
+    "id": "c23",
+    "kind": "clean",
+    "base": "119361a4141cf9353efd4d6943da89f64564194b",
+    "head": "3dd6cd9c8f5a53c7c32e77b89ae65e23e47136a2",
+    "paths": [
+      "src/ascii85.blood",
+      "tests/specification/ascii85_tests.blood"
+    ],
+    "severity": "none",
+    "expected": "The decoder checks partial-group padding before emission. The exhaustive test accepts exactly 256 of 7,225 two-digit tails and verifies each decoded byte.",
+    "fix": null
+  },
+  {
+    "id": "c24",
+    "kind": "defect",
+    "base": "d009629d62fc65ff8906e170c644d37c352d20af",
+    "head": "ff6ea8d807769b9c2cfef89b2ffd5173fb596ae0",
+    "paths": [
+      "src/xref_streams.blood",
+      "tests/specification/xref_stream_tests.blood"
+    ],
+    "severity": "high",
+    "expected": "With /Size 4 and /Index [1 1 5 1], read rejects the entire xref stream. Consume both rows, keep object 1 and ignore object 5 while still detecting truncation.",
+    "fix": "72ffa43c6e582fc9364ec8d4dedc7a72d926408b",
+    "context": [
+      "docs/xref-streams.md"
+    ],
+    "contract": "ISO 32000-1 §7.5.5 Table 15 defines Size as one above the highest object number and treats object numbers greater than Size as missing. Section 7.5.8.2 Table 17 applies the trailer definition of Size to cross-reference streams."
+  },
+  {
+    "id": "c25",
+    "kind": "clean",
+    "base": "fa1fb55f22439f7a34ee5dff6b9a12f7eb094924",
+    "head": "d672ac362679ae88302aa5cfe7bdbaec79c8e6af",
+    "paths": [
+      "src/literal.blood",
+      "tests/specification/literal_tests.blood"
+    ],
+    "severity": "none",
+    "expected": "The stepper retains pending CR and octal state across chunks. The split-point test resumes at every boundary and checks the decoded bytes.",
+    "fix": null
+  },
+  {
+    "id": "c26",
+    "kind": "gap",
+    "base": "119361a4141cf9353efd4d6943da89f64564194b",
+    "head": "67e15104a14cf83d81933816e223b58110ff3728",
+    "paths": [
+      "src/extraction.blood",
+      "tests/specification/extraction_tests.blood"
+    ],
+    "severity": "medium",
+    "expected": "InvalidSource tests use only Code pieces. A guard accepting inverted EmptyString spans or zero-width Adjustment spans would pass. Assert InvalidSource for both and retain valid empty strings.",
+    "fix": "5322f01c02afe28f3bec07e003d49c4b3f83b088",
+    "context": [
+      "src/instructions.blood"
+    ]
+  },
+  {
+    "id": "c27",
+    "kind": "defect",
+    "base": "8c340545df3839d6c1e01a6bd953cb93cb718f7c",
+    "head": "7ae49650ef7db3189c0712a60e5509c3781c87ba",
+    "paths": [
+      "benchmarks/compare.py",
+      "benchmarks/features/extraction.blood"
+    ],
+    "severity": "high",
+    "expected": "workloads hardcodes visceral.benchmarks, so measure reports the actual visceral.extraction.bench_extraction as missing. Register each function under its declared namespace.",
+    "fix": "5d9c48b7e84272afb64bb7707993556d59c9454f",
+    "context": [
+      "benchmarks/README.md"
+    ]
+  },
+  {
+    "id": "c28",
+    "kind": "clean",
+    "base": "60e73074f001685d200b1839cc96f239bdf2b9c4",
+    "head": "b9175bc32963dd0b93b3a9999b7363bf23634393",
+    "paths": [
+      "src/boundaries.blood"
+    ],
+    "severity": "none",
+    "expected": "The fast loop consumes only regular bytes, leaving percent and slash for the next call. Exhaustive byte-pair replays and the scanner refinement checks confirmed the same boundaries.",
+    "fix": null
+  },
+  {
+    "id": "c29",
+    "kind": "defect",
+    "base": "ba21cf0851f3f1cd055044192df9d1a77f0a44d0",
+    "head": "64394eaed563236379cfdbb8f15fa2c64e86dc6a",
+    "paths": [
+      "playground/app.js",
+      "playground/index.html"
+    ],
+    "severity": "high",
+    "expected": "Inspect page can start a Wasm worker before startup verification or after engine failure. Gate inspection on ready, cancel pending jobs on failure and keep both entry points disabled.",
+    "fix": "2371bf204b4ef895e6fb76bf931b59029f4d442d",
+    "context": [
+      "playground/engine.js"
+    ]
+  },
+  {
+    "id": "c30",
+    "kind": "defect",
+    "base": "9d2b9bd18e08111bb2dea587ba9122bf6931fe46",
+    "head": "254bec67c905be0bcb74ea9c45f4a3e80c5735cf",
+    "paths": [
+      "src/page_text.blood"
+    ],
+    "severity": "high",
+    "expected": "bind accepts /Encoding << /Type /Page /BaseEncoding /WinAnsiEncoding >> and can emit text from invalid metadata. A supplied non-null dictionary type must be /Encoding.",
+    "fix": "e94f1ecd6f4c638da61ab57b489108316d37118c",
+    "context": [
+      "src/objects.blood",
+      "docs/page-text.md",
+      "docs/winansi.md"
+    ]
+  }
+]

@@ -82,7 +82,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.8.3, 9.6, 9.10.2–3 and local width repair | 161 | 320 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **66,626** | **176,882** | |
+| **Model totals** | | **66,644** | **176,918** | |
 
 These are 40 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -811,7 +811,7 @@ The concrete state always returns to ready. Each action replaces the observation
 Reset and restore clear both observations and the replacement offset. Idle is model-only
 and no stuttering is allowed. This assumes returning calls and excludes arbitrary
 histories, decoding filters, general object syntax and page traversal. The
-[complete greeting](../tests/specification/packed_tests.blood) tests those
+[complete greeting](../specification/packed_tests.blood) tests those
 last steps separately.
 
 ## Page font refinement

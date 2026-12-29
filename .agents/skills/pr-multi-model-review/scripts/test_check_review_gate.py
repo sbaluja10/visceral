@@ -23,7 +23,7 @@ def make_review(
     *,
     head_sha: str = HEAD_SHA,
     verdict: object = "approve",
-    confidence: object = 9.6,
+    readiness: object = 9.6,
     blocking_findings: object = None,
     non_blocking_notes: object = None,
     summary: object = "Looks solid.",
@@ -34,7 +34,10 @@ def make_review(
         "model": model,
         "head_sha": head_sha,
         "verdict": verdict,
-        "confidence": confidence,
+        "readiness": readiness,
+        "confidence": "high",
+        "coverage": ["Traced the byte classifier and checked the negative control."],
+        "residual_risks": [],
         "blocking_findings": [] if blocking_findings is None else blocking_findings,
         "non_blocking_notes": [] if non_blocking_notes is None else non_blocking_notes,
         "summary": summary,
@@ -46,8 +49,8 @@ def make_review(
 
 def make_passing_panel() -> list[dict[str, object]]:
     return [
-        make_review("codex", "gpt-6.3-astra", confidence=9.5),
-        make_review("antigravity", "gemini-4-neon", confidence=9.7),
+        make_review("codex", "gpt-6.3-astra", readiness=9.5),
+        make_review("antigravity", "gemini-4-neon", readiness=9.7),
     ]
 
 
@@ -61,21 +64,21 @@ class CheckReviewGateTests(unittest.TestCase):
 
     def test_fails_below_threshold(self) -> None:
         panel = make_passing_panel()
-        panel[1]["confidence"] = 9.4
+        panel[1]["readiness"] = 9.4
         result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
         self.assertFalse(result["passed"])
         self.assertTrue(any("9.4 < 9.5" in err for err in result["errors"]))
 
     def test_rejects_extra_decimal_precision_and_avoids_contradictory_rounding(self) -> None:
         panel = make_passing_panel()
-        panel[1]["confidence"] = 9.49
+        panel[1]["readiness"] = 9.49
         result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
         self.assertFalse(result["passed"])
         self.assertTrue(any("9.49" in err and "one decimal place" in err for err in result["errors"]))
         self.assertFalse(any("9.5 < 9.5" in err for err in result["errors"]))
         md = gate.render_markdown(result)
         self.assertIn("9.49 / 10", md)
-        self.assertNotIn("| 9.5 / 10 | `approve` | 0 | FAIL |", md)
+        self.assertNotIn("| 9.5 / 10 | high | `approve` | 0 | FAIL |", md)
 
     def test_rejects_beyond_28_digit_decimal_precision_bypasses(self) -> None:
         for raw_num in (
@@ -85,25 +88,22 @@ class CheckReviewGateTests(unittest.TestCase):
         ):
             with tempfile.TemporaryDirectory() as tmp:
                 inp = Path(tmp) / "reviews.json"
-                raw_json = (
-                    '{"round": 1, "reviews": ['
-                    f'{{"provider":"codex","model":"gpt-6.3-astra","head_sha":"{HEAD_SHA}","verdict":"approve","confidence":{raw_num},"summary":"ok","blocking_findings":[]}},'
-                    f'{{"provider":"antigravity","model":"gemini-4-neon","head_sha":"{HEAD_SHA}","verdict":"approve","confidence":9.7,"summary":"ok","blocking_findings":[]}}'
-                    "]}"
-                )
+                panel = make_passing_panel()
+                panel[0]["readiness"] = "SCORE"
+                raw_json = json.dumps({"round": 1, "reviews": panel}).replace('"SCORE"', raw_num)
                 inp.write_text(raw_json, encoding="utf-8")
                 stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
                 with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
                     code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp)])
-                self.assertEqual(code, 1, f"Expected failure for confidence={raw_num}")
+                self.assertEqual(code, 1, f"Expected failure for readiness={raw_num}")
                 out = stdout_buf.getvalue()
                 self.assertIn("one decimal place", out)
                 self.assertNotIn("9.5 < 9.5", out)
-                self.assertNotIn("| 9.5 / 10 | `approve` | 0 | FAIL |", out)
+                self.assertNotIn("| 9.5 / 10 | high | `approve` | 0 | FAIL |", out)
 
         # Exact trailing zeros (e.g., 9.50) remain valid one-decimal values.
         panel = make_passing_panel()
-        panel[0]["confidence"] = Decimal("9.50")
+        panel[0]["readiness"] = Decimal("9.50")
         result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
         self.assertTrue(result["passed"])
 
@@ -112,7 +112,7 @@ class CheckReviewGateTests(unittest.TestCase):
             inp = Path(tmp) / "dup_keys.json"
             raw_json = (
                 '{"round": 1, "reviews": ['
-                f'{{"provider":"codex","model":"gpt-6.3-astra","head_sha":"{HEAD_SHA}","verdict":"changes_requested","verdict":"approve","confidence":9.8,"summary":"ok","blocking_findings":[]}}'
+                f'{{"provider":"codex","model":"gpt-6.3-astra","head_sha":"{HEAD_SHA}","verdict":"changes_requested","verdict":"approve","readiness":9.8,"summary":"ok","blocking_findings":[]}}'
                 "]}"
             )
             inp.write_text(raw_json, encoding="utf-8")
@@ -139,12 +139,12 @@ class CheckReviewGateTests(unittest.TestCase):
                     code = gate.main(["--head-sha", HEAD_SHA, "--input", str(inp)])
                 self.assertEqual(code, 2, f"Expected exit 2 for payload: {payload[:60]}")
 
-    def test_rejects_huge_integer_and_non_finite_confidence(self) -> None:
-        for bad_conf in (10**400, -0.1, 10.1, 10.04, float("nan"), float("inf"), float("-inf"), True, "9.8"):
+    def test_rejects_huge_integer_and_non_finite_readiness(self) -> None:
+        for bad_score in (10**400, -0.1, 10.1, 10.04, float("nan"), float("inf"), float("-inf"), True, "9.8"):
             panel = make_passing_panel()
-            panel[0]["confidence"] = bad_conf
+            panel[0]["readiness"] = bad_score
             result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
-            self.assertFalse(result["passed"], f"Expected failure for confidence={bad_conf!r}")
+            self.assertFalse(result["passed"], f"Expected failure for readiness={bad_score!r}")
 
     def test_fails_on_stale_or_short_sha(self) -> None:
         panel = make_passing_panel()
@@ -179,22 +179,22 @@ class CheckReviewGateTests(unittest.TestCase):
 
     def test_rejects_extra_reviewers(self) -> None:
         panel = make_passing_panel()
-        panel.append(make_review("antigravity", "another-model", confidence=10.0))
+        panel.append(make_review("antigravity", "another-model", readiness=10.0))
         result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
         self.assertFalse(result["passed"])
         self.assertFalse(result["missing_seats"])
         self.assertTrue(any("Unexpected reviewer" in error for error in result["errors"]))
         self.assertFalse(result["reviews"][-1]["passed"])
 
-    def test_fails_on_changes_requested_or_invalid_verdict_even_at_high_confidence(self) -> None:
+    def test_fails_on_changes_requested_or_invalid_verdict_even_at_high_readiness(self) -> None:
         for bad_verdict in ("changes_requested", "lgtm", 123, None):
             panel = make_passing_panel()
             panel[1]["verdict"] = bad_verdict
-            panel[1]["confidence"] = 9.9
+            panel[1]["readiness"] = 9.9
             result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
             self.assertFalse(result["passed"])
 
-    def test_fails_with_blocking_findings_even_at_high_confidence(self) -> None:
+    def test_fails_with_blocking_findings_even_at_high_readiness(self) -> None:
         panel = make_passing_panel()
         panel[0]["blocking_findings"] = [
             {
@@ -227,7 +227,7 @@ class CheckReviewGateTests(unittest.TestCase):
 
     def test_rejects_duplicate_reviewer(self) -> None:
         panel = make_passing_panel()
-        panel.append(make_review("codex", "gpt-6.3-astra", confidence=9.9))
+        panel.append(make_review("codex", "gpt-6.3-astra", readiness=9.9))
         result = gate.evaluate_gate(panel, HEAD_SHA, round_num=1)
         self.assertFalse(result["passed"])
         self.assertTrue(any("Duplicate review" in err for err in result["errors"]))
@@ -339,7 +339,7 @@ class CheckReviewGateTests(unittest.TestCase):
             # Exit 1 + --json
             inp_fail = tmp_path / "fail.json"
             fail_panel = make_passing_panel()
-            fail_panel[1]["confidence"] = 9.0
+            fail_panel[1]["readiness"] = 9.0
             inp_fail.write_text(json.dumps({"round": 1, "reviews": fail_panel}), encoding="utf-8")
             stdout_buf = io.StringIO()
             with redirect_stdout(stdout_buf):
