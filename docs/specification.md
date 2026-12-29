@@ -50,6 +50,7 @@
 | 7.3.9, 7.8.3, 9.3–4, 9.6, 9.8, 9.10 [Page text](page-text.md) | [Inherited fonts, mixed encodings and budgets](../tests/specification/page_text_tests.blood) | [Nine resource environments](../tests/verification/page_text_model_tests.blood) | [81 full selections](../tests/verification/README.md#page-text-refinement) |
 | 9.8.1–2 [Missing descriptor Type](page-text.md#missing-descriptor-type) | [Opt-in, explicit assignments and invalid fields](../tests/specification/page_text_tests.blood) | [Six descriptor cases in both modes](../tests/verification/page_text_model_tests.blood) | [96 direct and indirect selections](../tests/verification/README.md#page-text-refinement) |
 | 7.8.3, 8.4.5 [Named graphics state on pages](page-text.md#selecting-a-mapping) | [Indirect states, uncertainty and limits](../tests/specification/extgstate_tests.blood) | [Four states with optional selection and save](../tests/verification/page_text_model_tests.blood) | [32 whole-page calls across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.6, 9.9, 9.10.2 [Type1C](page-text.md#type1c) | [Encoding, charset, limits and precedence](../tests/specification/cff_tests.blood) | [Four compact font cases](../tests/verification/page_text_model_tests.blood) | [64 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2 [Embedded Type 1](page-text.md#embedded-type-1-programs) | [Named slots, bounds and malformed programs](../tests/specification/type1_program_tests.blood) | [Two additional environments](../tests/verification/page_text_model_tests.blood) | [18 additional reads](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 MacRoman](page-text.md#type-1-macroman) | [Names, bases, evidence, limits and sources](../tests/specification/macroman_tests.blood), [all 256 codes](../tests/specification/macroman.py) | [Six font environments and four bytes](../tests/verification/page_text_model_tests.blood) | [96 page selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.10.2, D.2 [Type 1 Differences](page-text.md#type-1-differences) | [Overrides, bases, source links, scope and limits](../tests/specification/differences_tests.blood) | [Six encoding cases and four code queries](../tests/verification/page_text_model_tests.blood) | [96 further selections across both APIs](../tests/verification/README.md#page-text-refinement) |
@@ -991,7 +992,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 69 streams, including three decoded ToUnicode CMaps. Sixty-seven agree with pypdf 6.21.4. Two deliberately record differences.
+The [reference suite](../tests/differential/reference.py) checks 71 streams, including three decoded ToUnicode CMaps. Sixty-nine agree with pypdf 6.21.4. Two deliberately record differences.
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or
@@ -1036,6 +1037,26 @@ assigns 65 to Z and 66 to epsilon. In `BT /F 9 Tf (AB) Tj ET` the string at
 [11,15) retains bytes 41 42 in hex and produces U+005A U+03B5. The final
 cursor is 21. The reference checks these assignments independently using
 pypdf. A repeated slot invalidates the entire table, leaving no partial result.
+
+### Type1C range
+
+The [original, redistributable font](../fixtures/synthetic/cff.blood) assigns
+codes 65–67 to SIDs 59, 391 and 36. The first custom string is `epsilon`.
+In `BT /F 9 Tf (ABC) Tj ET` the token at [11,16) retains hex 41 42 43.
+Both page APIs emit U+005A U+03B5 U+0043 and finish at byte 22.
+[FontTools and pypdf](../tests/differential/reference.py) independently
+check the encoding, names, scalars and raw instructions. An invalid
+encoding drops the whole program map. A valid PDF Differences assignment
+still shadows the corresponding slot. [Fuzz tests](../tests/fuzz/cff_tests.blood)
+vary codes, collisions, offsets and truncation.
+
+The original `type1c-zero` variant uses `BT /F 9 Tf <0042> Tj ET` with
+bytes 00 42 at [11,17) and final cursor 23. The format 0 list
+`00 02 00 42` assigns code zero to GID 1. Its charset starts with SID 166
+(`minus`). FontTools 4.69.1 confirms that name but returns `.notdef` for
+code zero. [Technical Note 5176](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf)
+§§11–12 reserve GID zero and expressly permit codes 0–255. Blood therefore
+emits U+2212 U+03B5. The reference test pins the disagreement.
 
 ### Type 1 math names
 

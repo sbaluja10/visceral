@@ -126,6 +126,24 @@ priv fn read_changes(kind: Change, code: u8, tagged: bool, cap: u64) -> Option<P
     read_single_code(move file, bytes, code, tagged, cap, .None)
 }
 
+priv fn read_compact(kind: Compact, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
+    bytes.push(code)
+    bytes.push_bytes(b")Tj ET")
+    let extra = match kind {
+        .Overrides => "/Encoding<</Differences[66/unknown]>>",
+        .Win => "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[66/unknown]>>",
+        _ => "",
+    }
+    let program = match kind {
+        .Range => visceral.cff_cases.program(),
+        .Duplicate => visceral.cff_cases.program(b"\x00\x03ABA"),
+        _ => visceral.cff_cases.program(b"\x00\x03ABC"),
+    }
+    let file = visceral.cff_cases.file(program, extra, bytes)
+    read_single_code(move file, bytes, code, tagged, cap, .None)
+}
+
 priv fn read_roman(kind: RomanCase, code: u8, tagged: bool, cap: u64) -> Option<PageAnswer> {
     let bytes = std.bytes.of_str("BT/F 9 Tf(")
     bytes.push(code)
@@ -461,6 +479,7 @@ pub struct PageTextReader {
     pub discard: bool = false,
     pub ignore_order: bool = false,
     pub ignore_descriptor_option: bool = false,
+    pub lose_custom: bool = false,
     pub skip_program: bool = false,
     pub fill_mac_hole: bool = false,
     pub ignore_changes: bool = false,
@@ -496,6 +515,11 @@ impl verify.Sut<Ready, ReadText> for PageTextReader {
         if action is .Type3(left, right, replace) {
             sut.output = read_membership(left, right, replace, true)
             if sut.drop_type3 && left == 7 && replace { sut.output = .Some(.Members(false, true)) }
+            return
+        }
+        if action is .Cff(kind, code, tagged, cap) {
+            sut.output = read_compact(kind, code, tagged, cap)
+            if sut.lose_custom && sut.output == .Some(.Single(949)) { sut.output = .Some(.Gap) }
             return
         }
         if action is .Roman(kind, code, tagged, cap) {
@@ -548,6 +572,7 @@ priv fn matches_page_text(_s: Ready, action: ReadText, sut: PageTextReader) -> b
     }
     if action is .Probe(form, mode, replace) { return sut.output == .Some(probe_answer(form, mode, replace)) }
     if action is .Type3(left, right, _) { return sut.output == .Some(type3_answer(left, right)) }
+    if action is .Cff(kind, code, _, cap) { return sut.output == .Some(compact_answer(kind, code, cap, false)) }
     if action is .Roman(kind, code, _, cap) { return sut.output == .Some(roman_answer(kind, code, cap, false)) }
     if action is .Changes(kind, code, _, cap) { return sut.output == .Some(changed_answer(kind, code, cap, false)) }
     if action is .Clipping(left, right, _) { return sut.output == .Some(clip_answer(left, right)) }
@@ -572,7 +597,7 @@ test "refinement page text" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 859
+            assert states == 1 && edges == 923
             std.sys.Stdio.eprintln("REFINEMENT page-text states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = PageTextReader { truncate: true }
@@ -682,6 +707,15 @@ test "refinement page text" {
         if omitted is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("skip-program")
             assert steps == [ReadText.Read(.BuiltIn, 33, 1)] && stutters.len() == 0
+        } else { assert false }
+        let custom = PageTextReader { lose_custom: true }
+        let lost = spec.try_refine_out(graph.space, mut custom, .{ name: "cff-string" },
+                                      { state: Ready => state }, matches_page_text)
+        witness("cff-string", lost)
+        verify.breaks("cff-string", lost, op: .Some("read-text"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("cff-string")
+            assert steps == [ReadText.Cff(.Range, 66, false, 1)] && stutters.len() == 0
         } else { assert false }
         let mac = PageTextReader { fill_mac_hole: true }
         let filled = spec.try_refine_out(graph.space, mut mac, .{ name: "mac-not-equal" },

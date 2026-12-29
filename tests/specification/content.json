@@ -100,6 +100,18 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243444546"}]], ["ET", []]]
   },
   {
+    "id": "type1c-zero",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <0042> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0042"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-range",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf (ABC) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243"}]], ["ET", []]]
+  },
+  {
     "id": "type1-program",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf (AB) Tj ET",

@@ -1,0 +1,35 @@
+namespace visceral.cff_tests
+
+// Vary code order, collisions and table truncation independently. No
+// unsupported prefix can expose a mapping for the first valid slot.
+test "Type1C generated lists and truncated programs" (seed: u64, mut t: std.Tape) {
+    let first = t.pick(256)
+    let other = if t.pick(2) == 0 { first } else { t.pick(256) }
+    let encoding: Vec<u8> = [0, 2, first.to_u8(), other.to_u8()]
+    let program = visceral.cff_cases.program(encoding)
+    let n = if t.pick(3) == 0 { t.pick(program.len()) } else { program.len() }
+    let source = "BT/F 9 Tf(\\${first / 64}${(first / 8) % 8}${first % 8})Tj ET"
+    let file = visceral.cff_cases.file(program[0..n], "", source)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [first.to_u8()]
+    if n != program.len() || first == other {
+        assert out.fonts[0].mapping == .Missing && out.text.scalars.is_empty()
+    } else {
+        assert out.fonts[0].mapping == .Type1Program && out.text.scalars == [90u32]
+    }
+}
+
+test "Type1C mutated offsets and tables retain original codes" (seed: u64, mut t: std.Tape) {
+    let data = visceral.cff_cases.program()
+    let edits = t.pick(7) + 1
+    for _ in 0u64..edits { data[t.pick(data.len())] = t.pick(256).to_u8() }
+    let reader = visceral.reader.open(visceral.cff_cases.file(data), .{})?
+    let page = visceral.page_text.extract(reader, 0, .{})?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [65, 66, 67] && out.text.records.len() == 3 && out.text.scalars.len() <= 3
+    if out.fonts[0].mapping == .Missing {
+        for record in out.text.records { assert record.outcome == .MissingMap }
+    }
+}

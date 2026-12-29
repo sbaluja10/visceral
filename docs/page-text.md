@@ -197,13 +197,13 @@ dictionary and resolves the same two glyphs.
 ISO 32000-1 §§9.6.6.2 and 9.9 allow a Type 1 font to define its own code
 assignments. Recovering Unicode from these glyph names is a local extraction
 policy beyond the standard conversion conditions in §9.10.2. Both page
-readers use this fallback only when
-`ToUnicode` and `Encoding` are absent or null. An explicit Differences array
-keeps its own base policy even if the embedded program contains other names.
+readers use the program when
+`ToUnicode` and `Encoding` are absent or null. A Differences array can also
+use [Type1C evidence](#type1c) for untouched slots.
 
 The PDF font and its direct or indirect descriptor must agree on the name.
-Exactly one of Symbolic and Nonsymbolic must be set. Only a single indirect
-`FontFile` is eligible. Direct integer `Length1`, `Length2` and `Length3`
+Exactly one of Symbolic and Nonsymbolic must be set. A descriptor may declare only one
+program. For an indirect `FontFile`, direct integer `Length1`, `Length2` and `Length3`
 must account for the complete decoded stream. The second segment needs at
 least four bytes. Only the first segment is inspected, up to 16 KiB.
 The existing encoded, filter and cumulative decoded font budgets apply.
@@ -224,11 +224,47 @@ assign slots. Operators inside a numeric array invalidate the program.
 It requires a 256-slot array initialized to `.notdef`, one or more distinct
 `dup CODE /NAME put` lines, and the exact closing sequence through
 `currentfile eexec`. It never runs PostScript or interprets encrypted bytes.
-Dynamic definitions, CFF, alternate layouts and invalid streams leave
+Dynamic definitions, alternate layouts and invalid streams leave
 the map missing. The [same glyph lookup](#type-1-differences) applies after
 program validation. An unsupported glyph name yields `Unmapped`. A slot with
 no explicit assignment stays `MissingMap`. Original codes and decoded
 string spans are preserved. The inspector labels mapped records **Type 1 program**.
+
+## Type1C
+
+For a Type 1 font, the [CFF reader](../src/cff.blood) accepts an indirect
+`FontFile3` stream with direct subtype `Type1C` (§9.9, Table 126). It shares the
+font byte budgets above. The PDF font name must agree with the CFF name,
+allowing a six-capital-letter subset tag followed by `+` on the PDF side
+(§9.6.4). No prefix is removed from a glyph name.
+
+[Adobe Technical Note 5176](https://adobe-type-tools.github.io/font-tech-notes/pdfs/5176.CFF.pdf)
+§§4–14 and appendices A–C define the following relations.
+
+- Custom Encoding formats 0 and 1 assign codes to consecutive glyph indices
+  from one. Supplements must refer to a previously encoded SID. The charset
+  maps indices to unique SIDs using ISOAdobe or formats 0, 1 and 2.
+  StandardEncoding selects only SIDs present in that charset.
+- SIDs 0–390 use the [standard strings](../src/cff_strings.blood)
+  ([FontTools notice](fonttools.md)). Others index the String INDEX from
+  zero. Only the resulting name can supply a scalar. GID zero is unencoded.
+- Local bounds are one font, CFF 1.0, at most 4,096 entries per String,
+  Global Subr and CharStrings INDEX, 48 DICT operands and 127 bytes per
+  referenced glyph name. INDEX offsets must start at one, remain monotone
+  and stay in the stream. The referenced tables must be disjoint. The reader
+  checks CharStrings boundaries and never executes outlines or subroutines.
+  Expert encodings and charsets, CID and synthetic fonts, duplicate slots,
+  invalid ranges and unavailable program data yield no program map.
+
+With Differences and no base, Table 114 makes the program the implicit base.
+With a symbolic font and an explicit WinAnsi base, this reader conservatively
+requires the same code in the CFF encoding to resolve to the WinAnsi glyph
+scalar. Only then does it emit the PDF WinAnsi text value, including the
+duplicate-space and hyphen rules. A conflict or missing slot stays
+`MissingMap`. This corroboration is a local extraction policy. A trusted
+explicit base or ToUnicode needs no program lookup. The `Type1C` and
+`ConfirmedWinAnsi` base masks mark inherited slots separately from the
+Differences mask. Overrides always win, including unknown names.
 
 ## Type 1 MacRoman
 
@@ -314,7 +350,7 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   hyphen notes). An omitted base selects StandardEncoding only with that Latin
   evidence and no font program declaration. For example code 39 then means
   U+2019. A non-null `FontFile`, `FontFile2` or `FontFile3` entry conservatively
-  counts as a program declaration. No program is opened. An unavailable
+  counts as a program declaration. Apart from [Type1C](#type1c), an unavailable
   built-in encoding, unconfirmed Latin status or `MacExpertEncoding` yields
   `MissingMap` for untouched codes. A hole in a known base yields `Unmapped`.
   Other explicit base names, including `StandardEncoding`, are invalid.

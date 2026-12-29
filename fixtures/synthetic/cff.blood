@@ -1,0 +1,29 @@
+namespace visceral.cff_cases
+
+// Original redistributable CFF 1.0. Four empty Type 2 outlines. GID 0
+// is .notdef, followed by Z, epsilon (first custom string) and C.
+pub fn program(encoding: [u8] = b"\x01\x01\x41\x02",
+               charset: [u8] = b"\x00\x00\x3b\x01\x87\x00\x24") -> Vec<u8> {
+    let names = 43 + encoding.len()
+    let outlines = names + charset.len()
+    let data: Vec<u8> = [
+        1, 0, 4, 1, 0, 1, 1, 1, 7, 'S', 'a', 'm', 'p', 'l', 'e',
+        0, 1, 1, 1, 10, (139 + names).to_u8(), 15, 182, 16,
+        (139 + outlines).to_u8(), 17, 139, (151 + outlines).to_u8(), 18,
+        0, 1, 1, 1, 8, 'e', 'p', 's', 'i', 'l', 'o', 'n', 0, 0,
+    ]
+    data.push_bytes(encoding)
+    data.push_bytes(charset)
+    data.push_bytes(b"\x00\x04\x01\x01\x02\x03\x04\x05\x0e\x0e\x0e\x0e")
+    move data
+}
+
+pub fn file(data: [u8], extra: str = "", content: [u8] = b"BT /F 9 Tf (ABC) Tj ET",
+            base: str = "Sample", flags: u64 = 4, fields: str = "/Subtype/Type1C",
+            other: str = "") -> Vec<u8> {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/$base/FontDescriptor<</Type/FontDescriptor/FontName/$base/Flags $flags/FontFile3 5 0 R$other>>$extra>>"
+    let .Ok(text) = try std.text.from_utf8_slice(content) else { assert false; return [] }
+    let body = "<</Length ${content.len()}>>\nstream\n$text\nendstream"
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "6 0 R", data, b"", fields, "<</Font<<$font>>>>", .Some(move body))
+    move pdf.bytes
+}

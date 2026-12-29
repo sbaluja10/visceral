@@ -21,6 +21,9 @@ pub enum Change { Implicit, Win, Program, Unicode, Overlap, Overflow }
 pub enum StateResource { Opacity, Font, Missing, WrongType }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum Compact { Range, Overrides, Win, Duplicate }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum RomanCase { Named, Indirect, Dictionary, Program, Symbolic, Unicode }
 
 @derive(Copy, Eq, Hash, Show)
@@ -29,7 +32,7 @@ pub enum ReadText {
     ApplyState(StateResource, bool, bool, bool),
     Read(PageFont, u8, u64), Tagged(MarkedCase, u64, u64), Reverse(u8, bool, u64), Clipping(u8, u8, bool), Type3(u8, u8, bool),
     Probe(ProbeShow, u8, bool), Changes(Change, u8, bool, u64), Roman(RomanCase, u8, bool, u64),
-    Mask(u64, u64, bool), Idle,
+    Cff(Compact, u8, bool, u64), Mask(u64, u64, bool), Idle,
 }
 
 @derive(Copy, Eq, Hash, Show)
@@ -49,6 +52,7 @@ pub struct PageTextModel {
     pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false,
     pub pack_rows: bool = false,
     pub skip_named: bool = false,
+    pub use_gid: bool = false,
 }
 
 priv fn page_actions(mut out: Vec<ReadText>) {
@@ -109,6 +113,13 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
+    for kind in [Compact.Range, .Overrides, .Win, .Duplicate] {
+        for code in [65u8, 66, 67, 68] {
+            for tagged in [false, true] {
+                for cap in 0u64..2 { out.push(.Cff(kind, code, tagged, cap)) }
+            }
+        }
+    }
     for kind in [RomanCase.Named, .Indirect, .Dictionary, .Program, .Symbolic, .Unicode] {
         for code in [0x80u8, 0xad, 0xca, 0xdb] {
             for tagged in [false, true] {
@@ -122,6 +133,17 @@ priv fn page_actions(mut out: Vec<ReadText>) {
 // one in this subset. The optional save encloses only the gs instruction.
 priv fn state_answer(resource: StateResource, selected: bool, saved: bool) -> PageAnswer {
     if selected && (saved || resource == .Opacity) { .Single(65) } else { .Rejected }
+}
+
+// TN 5176 §§11–13. The three slots point to Z, epsilon and C.
+// A repeated code invalidates the encoding. PDF Differences replace
+// epsilon with an unknown name. Symbolic WinAnsi agrees only at C.
+priv fn compact_answer(kind: Compact, code: u8, cap: u64, use_gid: bool) -> PageAnswer {
+    if kind == .Duplicate || code == 68 || (kind == .Win && code == 65) { return .Missing }
+    if code == 66 && kind != .Range { return .Gap }
+    if cap == 0 { return .Limit }
+    if use_gid { return .Single(code.to_u32() - 64) }
+    .Single(match code { 65 => 90, 66 => 949, _ => 67 })
 }
 
 // D.2 MAC octal 200, 255, 312 and 333. The second code has
@@ -239,6 +261,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s == .Ready { page_actions(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
+        if a is .Cff(kind, code, _, cap) {
+            return .Some(.Done(a, compact_answer(kind, code, cap, m.use_gid)))
+        }
         if a is .Roman(kind, code, _, cap) {
             return .Some(.Done(a, roman_answer(kind, code, cap, m.euro)))
         }
@@ -304,6 +329,15 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 _ => .Rejected,
             }
             obligation(answer == expected, "state-font", mut broken)
+        }
+        if s is .Done(.Cff(kind, code, _, cap), result) {
+            let expected: PageAnswer = match (kind, code) {
+                (.Duplicate, _) | (_, 68) | (.Win, 65) => .Missing,
+                (.Overrides, 66) | (.Win, 66) => .Gap,
+                _ if cap == 0 => .Limit,
+                (_, 67) => .Single(0x43), (_, 66) => .Single(0x3b5), _ => .Single(0x5a),
+            }
+            obligation(result == expected, "resolve-charset", mut broken)
         }
         if s is .Done(.Probe(form, mode, replace), answer) {
             let expected: PageAnswer = match (form, mode, replace) {
@@ -597,6 +631,20 @@ test "model page text rejects trusting every graphics state" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("trust-state")
             assert steps == [ReadText.ApplyState(.Font, true, false, false)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects using a CFF glyph index as text" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { use_gid: true })
+        let bad = spec.try_explore(name: "cff-gid", deadlock: true, max_states: .Some(50000))
+        witness("cff-gid", bad.verdict)
+        verify.breaks("cff-gid", bad.verdict, op: .Some("resolve-charset"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("cff-gid")
+            assert steps == [ReadText.Cff(.Range, 65, false, 1)]
         } else { assert false }
     }
 }

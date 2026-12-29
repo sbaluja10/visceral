@@ -125,7 +125,7 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { latin: bool, implicit_standard: bool }
+priv struct Evidence { latin: bool, implicit_standard: bool, compact: bool = false }
 
 priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u64,
                    allow_missing_type: bool = false) -> Evidence fails { Error } {
@@ -144,9 +144,9 @@ priv fn descriptor(tree: visceral.resolver.Loaded, root: u64, base: [u8], at: u6
     let class = flags & 36
     if kind.is_none() && ((class != 4 && class != 32) || (flags & 0x7006f) != flags) { fail .Metadata(at) }
     let latin = class == 32 && base != b"Symbol" && base != b"ZapfDingbats"
-    let embedded = entry(tree, root, "FontFile").is_some() || entry(tree, root, "FontFile2").is_some() ||
-                   entry(tree, root, "FontFile3").is_some()
-    .{ latin, implicit_standard: latin && kind.is_some() && !embedded }
+    let compact = entry(tree, root, "FontFile3").is_some()
+    let embedded = entry(tree, root, "FontFile").is_some() || entry(tree, root, "FontFile2").is_some() || compact
+    .{ latin, implicit_standard: latin && kind.is_some() && !embedded, compact: compact && kind.is_some() }
 }
 
 priv fn font_evidence(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
@@ -229,6 +229,11 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         if program_encoding(reader, tree, root, at, mut maps.embedded) is .Some(changes) {
             bound = .Type1Program(move changes)
         }
+    }
+    if bound is .Differences(d) && d.base is .Type1C(_) | .ConfirmedWinAnsi(_) {
+        let program = program_encoding(reader, tree, root, at, mut maps.embedded)
+        let .Differences(changes) = move bound else { fail .Metadata(at) }
+        bound = .Differences(inherit_compact(move changes, move program))
     }
     let mapping: Mapping = match bound {
         .Type1Program(_) => .Type1Program,

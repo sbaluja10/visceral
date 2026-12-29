@@ -271,7 +271,9 @@ Empty strings and spacing adjustments keep their source links. A show with no
 character bytes cannot paint, clip or split a replacement across a form.
 A replacement that would need disjoint record ranges makes Unicode unavailable.
 **Type 1 program** links show the original string span for codes resolved
-from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs).
+from an [embedded font encoding](../docs/page-text.md#embedded-type-1-programs),
+including [Type1C](../docs/page-text.md#type1c). The offline build includes
+the [FontTools notice](../docs/fonttools.md) for the CFF tables.
 For example, `/visiblespace` and `/u1040C.alt` show ␣ and 𐐌 with one
 scalar per code, including the supplementary character.
 

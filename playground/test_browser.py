@@ -1598,6 +1598,25 @@ class PlaygroundTests(unittest.TestCase):
             self.page.click("#pageTextSummary")
             expect(link).to_contain_text(label)
 
+    def test_type1c_compressed_range_sources(self):
+        self.page.click('[data-view="explore"]')
+        first = b"BT /F 9 Tf (ABC) Tj\n"
+        resources = (b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+Sample/FontDescriptor"
+                     b"<</Type/FontDescriptor/FontName/ABCDEF+Sample/Flags 4/FontFile3 6 0 R>>>>>>>>")
+        data = bytes.fromhex(
+            "01000401 0001010107 53616d706c65 000101010a ba0fb610c1118bcd12 "
+            "0001010108 657073696c6f6e 0000 01014102 00003b01870024 "
+            "0004010102030405 0e0e0e0e"
+        )
+        stream = payload(zlib.compress(data), b"/Subtype/Type1C/Filter/FlateDecode")
+        self.open_for_inspection(split_page(b"/Length %d" % len(first), first=first, sixth=stream, resources=resources))
+        expect(self.get("#pageTextValue")).to_have_text("ZεC")
+        self.page.click("#pageTextSummary")
+        link = self.get("#pageTextLinks button")
+        expect(link).to_have_text("Type 1 program · Decoded [11, 16) → scalars [0, 3)")
+        link.click()
+        expect(self.get("#position")).to_have_text("Byte 11")
+
     def test_type1_embedded_program_sources(self):
         self.page.click('[data-view="explore"]')
         first = b"BT /F 9 Tf (AB) Tj\n"

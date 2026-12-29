@@ -154,18 +154,30 @@ priv fn type1_clear<I: visceral.resolver.Index>(file: [u8], index: I, id: viscer
     let .Some(second) = segment(obj, "Length2") else { return .None }
     let .Some(third) = segment(obj, "Length3") else { return .None }
     if first == 0 || first > 16384 || second < 4 || obj.entry("Subtype").is_some() { return .None }
+    let .Some(data) = program_data(file, obj, mut fonts) else { return .None }
+    if first > data.len() || second > data.len() - first || third != data.len() - first - second { return .None }
+    .Some(data[0..first].to_vec())
+}
+
+priv fn compact_data<I: visceral.resolver.Index>(file: [u8], index: I, id: visceral.resolver.Reference,
+        mut fonts: Fonts) -> Option<Vec<u8>> {
+    let .Ok(obj) = try fetch(file, index, id, fonts.limits) else { return .None }
+    let .Some(i) = obj.entry("Subtype") else { return .None }
+    let .Bytes(.Name, span) = obj.tree.nodes[i].value else { return .None }
+    if obj.tree.bytes[span.start..span.end] != b"Type1C" { return .None }
+    program_data(file, obj, mut fonts)
+}
+
+priv fn program_data(file: [u8], obj: Object, mut fonts: Fonts) -> Option<Vec<u8>> {
     // A failed optional filter can have produced its entire allowance.
     // Unlike ToUnicode, extraction continues and may select another font.
     let allowance = std.num.min(fonts.limits.decode.output, fonts.limits.total_decoded - fonts.decoded)
     if allowance == 0 { return .None }
     let result = try decoded_stream(file, obj, fonts, true)
-    let .Ok(data) = result else {
-        if result is .Err(.Filter(_)) { fonts.decoded = fonts.decoded + allowance }
-        return .None
-    }
+    if result is .Err(.Filter(_)) { fonts.decoded = fonts.decoded + allowance }
+    let .Ok(data) = move result else { return .None }
     fonts.decoded = fonts.decoded + data.len()
-    if first > data.len() || second > data.len() - first || third != data.len() - first - second { return .None }
-    .Some(data[0..first].to_vec())
+    .Some(move data)
 }
 
 // Keep just the tree containing the resource category. Its ancestor identity is still needed
@@ -291,7 +303,7 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
 // The public provider can still be reused across unrelated page contexts.
 namespace visceral.page_text
 
-// §§9.6.6.2, 9.9. No program lookup for declared PDF encodings or maps.
+// §§9.6.6.2, 9.9. Only consult a program after PDF mapping selection.
 priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
         at: u64, mut fonts: visceral.fonts.Fonts) -> Option<Changes> {
     let .Ok(subtype) = try field(tree, root, "Subtype", at) else { return .None }
@@ -308,11 +320,17 @@ priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver
 
 priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
         base: [u8], at: u64, mut fonts: visceral.fonts.Fonts) -> Option<Changes> {
-    if (try descriptor(tree, root, base, at)).is_err() || entry(tree, root, "FontFile2").is_some() ||
-        entry(tree, root, "FontFile3").is_some() { return .None }
+    if (try descriptor(tree, root, base, at)).is_err() || entry(tree, root, "FontFile2").is_some() { return .None }
     let .Some(f) = entry(tree, root, "Flags") else { return .None }
     let .Number(.Integer(flags)) = tree.nodes[f].value else { return .None }
     if (flags & 36) != 4 && (flags & 36) != 32 { return .None }
+    if entry(tree, root, "FontFile3") is .Some(j) {
+        if entry(tree, root, "FontFile").is_some() { return .None }
+        let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
+        let .Some(data) = visceral.fonts.compact_data(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
+        let result: Option<Changes> = try cff_slots(data, base)
+        return move result
+    }
     let .Some(j) = entry(tree, root, "FontFile") else { return .None }
     let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
     let .Some(clear) = visceral.fonts.type1_clear(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }

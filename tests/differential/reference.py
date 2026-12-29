@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 import struct
 import unittest
 import zlib
@@ -63,6 +64,8 @@ REQUIRED_CASES = {
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
+    "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
+    "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
     "type1-differences": ("9.6.6.1", b"BT /F 12 Tf 20 100 Td (AB) Tj ET"),
@@ -348,6 +351,46 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(read_object(source, reader).get_data(), b"A endobj B")
         self.assertEqual(source.tell(), 49)
         self.assertEqual(source.read(), b"\nendobj%")
+
+    def test_type1c_tables(self):
+        from fontTools.cffLib import cffStandardStrings, cffISOAdobeStrings
+        from fontTools.encodings.StandardEncoding import StandardEncoding
+
+        rows = (ROOT / "src/cff_strings.blood").read_text()
+        names = re.findall(r'(\d+) => "([\w.]+)"', rows)
+        self.assertEqual(names, [(str(i), s) for i, s in enumerate(cffStandardStrings)])
+        self.assertEqual(cffStandardStrings[:229], cffISOAdobeStrings)
+        high = rows.split("let high: [u8; 54] = [")[1].split("]")[0]
+        codes = [*range(32, 127), *map(int, re.findall(r"\d+", high))]
+        expected = [i for i, name in enumerate(StandardEncoding) if name != ".notdef"]
+        self.assertEqual(codes, expected)
+        self.assertEqual([StandardEncoding[i] for i in codes], cffStandardStrings[1:150])
+
+    def test_type1c_range(self):
+        from fontTools.cffLib import CFFFontSet
+        from pypdf._codecs import adobe_glyphs
+
+        data = bytes.fromhex(
+            "01000401 0001010107 53616d706c65 000101010a ba0fb610c1118bcd12 "
+            "0001010108 657073696c6f6e 0000 01014102 00003b01870024 "
+            "0004010102030405 0e0e0e0e"
+        )
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(data), None)
+        self.assertEqual(fonts.fontNames, ["Sample"])
+        self.assertEqual(fonts[0].charset, [".notdef", "Z", "epsilon", "C"])
+        names = [fonts[0].Encoding[code] for code in b"ABC"]
+        self.assertEqual("".join(adobe_glyphs["/" + name] for name in names), "ZεC")
+
+        # TN 5176 §12 permits code zero. FontTools 4.69.1 skips it
+        # in format 0, even though the GID and charset agree on minus.
+        zero = data[:43] + bytes.fromhex("00020042 0000a6") + data[50:]
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(zero), None)
+        self.assertEqual(fonts[0].charset[1], "minus")
+        self.assertEqual(fonts[0].Encoding[0], ".notdef")
+        self.assertEqual(fonts[0].Encoding[66], "epsilon")
+        self.assertEqual(adobe_glyphs["/minus"], "−")
 
     def test_type1_fontfile_encoding(self):
         clear = (b"%!PS-AdobeFont-1.0: Sample 1.0\n11 dict begin\n/FontType 1 def\n"

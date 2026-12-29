@@ -155,6 +155,12 @@ map. It checks six scalars, seven records, an out-of-codespace result, the font
 count and one source stream. Throughput counts each encoded file byte once.
 The document harness's operations stage has a separate contract without mapping.
 
+[`bench_type1c`](features/cff.blood) copies and opens a synthetic PDF and
+extracts a tagged page through a Type1C range and two kinds of SID. It
+checks all three codes, scalars and the decoded string span. Throughput
+counts the encoded file once. The document operations stage stops before
+font mapping.
+
 [`bench_type1_program`](features/type1_program.blood) opens a synthetic PDF and
 extracts a tagged page through a clear-text font program. It checks the
 original codes, Z and epsilon scalars and the decoded source span. Each
