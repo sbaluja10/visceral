@@ -484,6 +484,13 @@ of `/F1 9 Tf S S BT (A) Tj ET` and checks both strokes and the following string.
 `bench_page_empty_stroke` counts the full in-memory PDF once, opens it and
 checks tagged extraction of page one, including Unicode and the source span.
 
+[`bench_path_recovery`](features/path_recovery.blood) consumes 46 decoded bytes
+through the instruction cursor. It checks ten operators, the fill colour space
+and EOF after empty fills, style changes and a leading clip.
+`bench_page_path_recovery` copies and opens a complete in-memory PDF and
+checks tagged text `AB` and the page and Form string offsets. Throughput
+counts the full PDF once.
+
 [`bench_device_colour`](features/device_colour.blood) assembles `0 .25 1 rg 1 0 .5 .75 K .5 g`
 from typed ranges. Each iteration checks numeric ranges, operator order, a weighted offset
 checksum and EOF. Throughput counts the 18 component and keyword bytes, excluding spaces.

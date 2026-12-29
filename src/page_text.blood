@@ -24,6 +24,8 @@ pub struct Limits {
     pub allow_adobe_cid: bool = false,
     /// Expand underscore-separated Adobe glyph names in simple fonts without ToUnicode.
     pub allow_glyph_sequences: bool = false,
+    /// Recover selected out-of-order path operators during text extraction.
+    pub allow_path_recovery: bool = false,
     pub marked_depth: u64 = 64,
     pub properties: PropertyLimits = .{},
     pub property_nodes: u64 = 256,
@@ -484,7 +486,8 @@ priv fn enter(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64,
     .Some(.{ id: .Some(form.id), resources, cursor: start, end: decoded.bytes.len(),
              base_depth: caller.base_depth + caller.state.depth, graphics: .{ current: caller.graphics.current },
              state: .{ instructions: .{ font: caller.state.instructions.font, clipping: caller.state.instructions.clipping,
-                                         spaces: caller.state.instructions.spaces } },
+                                         spaces: caller.state.instructions.spaces,
+                                         allow_path_recovery: limits.allow_path_recovery } },
              runs: visceral.runs.Cursor.new(caller.runs.selected) })
 }
 
@@ -540,6 +543,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         allow_confirmed_winansi: limits.allow_confirmed_winansi } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
     let frame = Frame { runs: visceral.runs.Cursor.new(), resources: reader.pages()[index].resources, end: decoded.bytes.len() }
+    frame.state.instructions.allow_path_recovery = limits.allow_path_recovery
     let stack: Vec<Frame> = []
     let calls = 0u64
     let count = 0u64

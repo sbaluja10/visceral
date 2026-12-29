@@ -1826,6 +1826,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(option).not_to_be_checked()
         expect(self.get("#pageTextValue")).to_have_text("ﬁ")
 
+    def test_path_recovery_keeps_byte_links_and_resets_on_upload(self):
+        self.page.click('[data-view="explore"]')
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        option = self.get("#allowPathRecovery")
+        links = self.get("#pageTextLinks button")
+        for name, at in (("empty-fill", 15), ("path-style", 42), ("leading-clip", 29)):
+            stream = next(c["stream"] for c in cases if c["id"] == name).encode("ascii")
+            objects = identity_objects(stream, b"")[:5]
+            objects[4] = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+            self.open_for_inspection(classic_pdf(objects))
+            expect(option).not_to_be_checked()
+            expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+            expect(links).to_have_count(0)
+            option.check()
+            self.page.click("#inspectPage")
+            expect(self.get("#pageTextValue")).to_have_text("A")
+            if not links.is_visible():
+                self.page.click("#pageTextSummary")
+            expect(links).to_have_text(f"WinAnsi · Decoded [{at}, {at + 3}) → scalars [0, 1)")
+            links.click()
+            expect(self.get("#position")).to_have_text(f"Byte {at}")
+
     def test_tounicode_gaps_keep_individual_sources(self):
         self.page.click('[data-view="explore"]')
         cmap = (b"begincmap 1 begincodespacerange <41><43> endcodespacerange "

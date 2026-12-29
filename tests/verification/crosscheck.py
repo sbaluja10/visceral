@@ -6,7 +6,7 @@ from graphlib import CycleError, TopologicalSorter
 
 # Counts of Release actions and strongly fair EOF actions respectively.
 ACTIONS = {"lexical": (771, 3), "plain-tokens": (0, 5), "literal": (4500, 225), "operators": (92, 84),
-           "graphics": (0, 644), "paths": (0, 35),
+           "graphics": (0, 644), "paths": (0, 882),
            "profiles": (0, 0), "dashes": (0, 0),
            "marked": (0, 9),
            "compatibility": (0, 66),

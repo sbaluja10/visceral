@@ -44,7 +44,7 @@ GRAPHS = {
     "graphics": (1290, 13886),
     "marked": (19, 91),
     "compatibility": (133, 727),
-    "paths": (71, 876),
+    "paths": (1782, 27361),
     "colour-spaces": (2625, 40375),
     "progress": (22, 38),
     "streams": (942, 1548),
@@ -97,7 +97,7 @@ REFINEMENTS = {
     "graphics": (1290, 13886),
     "marked": (19, 91),
     "compatibility": (133, 727),
-    "paths": (71, 876),
+    "paths": (1782, 27361),
     "colour-spaces": (8449, 46199),
 }
 CONTROLS = {
@@ -167,6 +167,8 @@ CONTROLS = {
     "open-compat", "drop-show",
     "accept-pending-clip", "swap-dimensions", "discard-in-text", "omit-discard",
     "reject-empty-stroke", "discard-stroke",
+    "close-empty-path", "colour-ends-path", "discard-leading-clip",
+    "omit-empty-fill", "omit-leading-clip", "omit-path-colour",
     "short-cmyk", "swap-inks", "swap-channel", "leak-font", "swap-translation", "overlap-seventh",
     "stale-gs-font", "omit-gs", "sh-in-text", "omit-sh",
     "leak-space", "swap-space",

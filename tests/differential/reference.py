@@ -200,6 +200,9 @@ REQUIRED_CASES = {
         b"q 0 1 -1 0 +12 .75 cm /F#31 9 Tf BT 1 0 0 1 8 4 Tm 4 Tr (A)' 2 .25 <42>\" [(C)-20<44>]TJ ET Q%end"
     )),
     "empty-stroke": ("8.5.3.2", b"/F1 9 Tf S S BT (A) Tj ET"),
+    "empty-fill": ("8.5.3", b"/F 9 Tf B f BT (A) Tj ET"),
+    "path-style": ("8.2", b"/F 9 Tf q 0 0 m 1 0 0 rg 0 w 2 3 l B Q BT (A) Tj ET"),
+    "leading-clip": ("8.5.4", b"/F 9 Tf W 0 0 m 1 1 l h n BT (A) Tj ET"),
     "empty-end-path": ("8.5.3", b"/F1 9 Tf n n BT (A) Tj ET"),
     "rectangle-clip": ("8.5.4", b"0 -.5 40 20 re W* n"),
     "clipped-matrices": ("8.5.4", b"q 2 0 0 3 17 9 cm 0 0 40 20 re W n BT 1 0 0 1 8 4 Tm 14 TL ET Q"),

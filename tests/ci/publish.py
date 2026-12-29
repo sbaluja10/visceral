@@ -15,6 +15,7 @@ PROFILE_OPTIONS = {
     "allow_tounicode_gaps": "explicit encoding for ToUnicode gaps",
     "allow_glyph_sequences": "Adobe glyph sequences",
     "allow_adobe_cid": "Adobe CID maps for GB1 and Japan1",
+    "allow_path_recovery": "path recovery for empty fills, device colours, line width and leading clips",
     "allow_confirmed_winansi": "Type1C-confirmed WinAnsi",
     "allow_pstricks_bullet": "PSTricks Type 3 bullet",
     "allow_missing_descriptor_type": "support for omitted descriptor Type",

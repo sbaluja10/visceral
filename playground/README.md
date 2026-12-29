@@ -336,6 +336,11 @@ encodings](../docs/page-text.md#adobe-cid-maps). For example, the bytes
 The source link selects the original showing string. The setting clears
 on a new upload, and an embedded ToUnicode still takes priority.
 
+**Recover text around nonstandard paths** enables [path recovery](../docs/specification.md#path-recovery)
+for the current file. Select it and inspect the page again. For example, in
+`/F 9 Tf B f BT (A) Tj ET` the text link selects decoded bytes [15,18).
+Uploading the file again restores strict placement checks.
+
 **Flate line ending in /Length** controls [counted separator compatibility](../docs/file-reader.md#counted-flate-line-endings).
 The default is **Strict**. For a page, Form or ToUnicode map with a single Flate filter, allow
 one counted LF or CRLF, or choose the mode that also accepts CR. A Type 1

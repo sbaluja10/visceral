@@ -38,6 +38,8 @@ pub struct State {
     pub depth: u8 = 0,
     pub compatibility: u8 = 0,
     pub path: Path = .Empty,
+    /// Opt in before the first token. TextOnly still rejects all path words.
+    pub allow_path_recovery: bool = false,
     pub saved: u64 = 0,
     pub spaces: ColourSpaces = .{},
     pub saved_spaces: [ColourSpaces; 32] = [ColourSpaces {}; 32],
@@ -279,7 +281,9 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
             state.compatibility = state.compatibility - 1
         },
         .Extension => {},
-        _ if state.path != .Empty => state.path = continue_path(state.path, op)?,
+        // During ordinary construction the opt-in runs these through their
+        // normal parameter checks below. Neither a clip nor a mark can move.
+        _ if state.path != .Empty && !path_style(state, op) => state.path = continue_path(state.path, op)?,
         .Save => {
             if state.in_text { fail .TextScope }
             if state.depth >= 32 { fail .StackLimit }
@@ -339,6 +343,14 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         .MoveTo | .Rectangle => {
             if state.in_text { fail .TextScope }
             state.path = .Building
+        },
+        // Table 60. No subpaths to fill or stroke. The three close-and-paint
+        // words still require a current point, just like h itself.
+        .Fill | .FillCompat | .FillEvenOdd | .FillStroke | .FillStrokeEvenOdd if state.allow_path_recovery =>
+            if state.in_text { fail .TextScope },
+        .Clip | .ClipEvenOdd if state.allow_path_recovery => {
+            if state.in_text { fail .TextScope }
+            state.path = if op == .Clip { .AwaitNonzero } else { .AwaitEvenOdd }
         },
         _ if ends_path(op) || (op is .LineTo | .CurveTo | .CurveV | .CurveY | .ClosePath | .Clip | .ClipEvenOdd) => {
             if state.in_text { fail .TextScope }

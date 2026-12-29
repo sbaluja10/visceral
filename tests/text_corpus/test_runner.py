@@ -104,7 +104,7 @@ class TextGate(unittest.TestCase):
             (source / "src/instructions.blood").touch()
             (source / "src/page_text.blood").touch()
             fonts = source / "src/page_fonts.blood"
-            for wide, empty, holes, legacy, path, capacity, counted, descriptor, standard, symbolic, confirmed, gaps, dot, cid, sequences in product((False, True), repeat=15):
+            for wide, empty, holes, legacy, path, capacity, counted, descriptor, standard, symbolic, confirmed, gaps, dot, cid, sequences, paths in product((False, True), repeat=16):
                 (source / "src/page_text.blood").write_text(
                     "pub allow_missing_descriptor_type: bool = false," * descriptor
                     + "pub allow_standard_type1: bool = false," * standard
@@ -113,7 +113,8 @@ class TextGate(unittest.TestCase):
                     + "pub allow_tounicode_gaps: bool = false," * gaps
                     + "pub allow_pstricks_bullet: bool = false," * dot
                     + "pub allow_adobe_cid: bool = false," * cid
-                    + "pub allow_glyph_sequences: bool = false," * sequences)
+                    + "pub allow_glyph_sequences: bool = false," * sequences
+                    + "pub allow_path_recovery: bool = false," * paths)
                 (source / "src/reader.blood").write_text("flate_eol: visceral.filters.FlateEol" * counted)
                 fonts.write_text("pub allow_wide_simple_codespace: bool = false,\n" * wide
                                  + "pub allow_bmp_identity_holes: bool = false,\n" * holes
@@ -126,7 +127,7 @@ class TextGate(unittest.TestCase):
                     wide=False, empty_blocks=False, identity_holes=False,
                     legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False,
                     counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-                    tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False))
+                    tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, path_recovery=False))
                 code = adapter_source(source, tagged=True, **options)
                 self.assertEqual("allow_wide_simple_codespace: true" in code, wide)
                 self.assertEqual("allow_bmp_identity_holes: true" in code, holes)
@@ -143,6 +144,7 @@ class TextGate(unittest.TestCase):
                 self.assertEqual("allow_tounicode_gaps: true" in code, gaps)
                 self.assertEqual("allow_pstricks_bullet: true" in code, dot)
                 self.assertEqual("allow_glyph_sequences: true" in code, sequences)
+                self.assertEqual("allow_path_recovery: true" in code, paths)
                 self.assertIn("allow_compact_object_zero: true", code)
                 self.assertIn("extract_tagged(", code)
                 self.assertNotIn("allow_empty_cmap_blocks", adapter_source(source, tagged=True))
@@ -157,7 +159,7 @@ class TextGate(unittest.TestCase):
                                        ("Type1C-confirmed WinAnsi", confirmed),
                                        ("explicit encoding for ToUnicode gaps", gaps), ("PSTricks Type 3 bullet", dot),
                                        ("Adobe CID maps", cid),
-                                       ("Adobe glyph sequences", sequences)):
+                                       ("Adobe glyph sequences", sequences), ("path recovery", paths)):
                     self.assertEqual(label in report["base_profile"], present)
                     self.assertIn(label, report["head_profile"])
 

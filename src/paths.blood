@@ -3,7 +3,17 @@ namespace visceral.instructions
 /// The current path is separate from the graphics stack and text rendering
 /// mode. Nonzero and EvenOdd defer clipping until the path is painted or ended.
 @derive(Copy, Eq, Hash, Show)
-pub enum Path { Empty, Building, Nonzero, EvenOdd }
+pub enum Path {
+    Empty, Building, Nonzero, EvenOdd,
+    // Recovery only. A leading clip still needs a path starter, then n.
+    AwaitNonzero, AwaitEvenOdd, BuildingNonzero, BuildingEvenOdd,
+}
+
+@inline(always)
+priv fn path_style(state: State, op: Operator) -> bool {
+    state.allow_path_recovery && state.path == .Building &&
+        (op is .Width | .FillGray | .StrokeGray | .FillRGB | .StrokeRGB | .FillCMYK | .StrokeCMYK)
+}
 
 @inline(always)
 priv fn ends_path(op: Operator) -> bool {
@@ -15,6 +25,15 @@ priv fn ends_path(op: Operator) -> bool {
 // throughout construction, even after h or re. Consumers retain the geometry.
 @inline(always)
 priv fn continue_path(path: Path, op: Operator) -> Path fails { Error } {
+    if path is .AwaitNonzero | .AwaitEvenOdd {
+        if !(op is .MoveTo | .Rectangle) { fail .PathScope }
+        return if path == .AwaitNonzero { .BuildingNonzero } else { .BuildingEvenOdd }
+    }
+    if path is .BuildingNonzero | .BuildingEvenOdd {
+        if op == .EndPath { return .Empty }
+        if op is .MoveTo | .Rectangle | .LineTo | .CurveTo | .CurveV | .CurveY | .ClosePath { return path }
+        fail .PathScope
+    }
     if ends_path(op) { return .Empty }
     if path != .Building { fail .PathScope }
     match op {

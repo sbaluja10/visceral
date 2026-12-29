@@ -112,6 +112,7 @@ also opt in to [wide simple-font codespace repair](../../docs/page-fonts.md#wide
 [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
 [explicit PDF or embedded Type 1 encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
 [Adobe glyph sequences](../../docs/page-text.md#adobe-glyph-sequences),
+[path recovery](../../docs/specification.md#path-recovery),
 [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
 [the PSTricks Type 3 bullet alias](../../docs/page-text.md#pstricks-bullet),
 [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),

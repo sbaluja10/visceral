@@ -26,6 +26,7 @@ def base_options(source, tagged):
                 tounicode_gaps="allow_tounicode_gaps: bool" in page,
                 pstricks_bullet="allow_pstricks_bullet: bool" in page,
                 adobe_cid="allow_adobe_cid: bool" in page,
+                path_recovery="allow_path_recovery: bool" in page,
                 confirmed_winansi="allow_confirmed_winansi: bool" in page,
                 missing_type="allow_missing_descriptor_type: bool" in page,
                 counted_flate="flate_eol: visceral.filters.FlateEol" in reader,
@@ -41,7 +42,7 @@ def base_options(source, tagged):
 def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, legacy_info=False,
             font_path=False, large_dict=False, legacy_wrapper=False,
             counted_flate=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
-            tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False):
+            tounicode_gaps=False, pstricks_bullet=False, adobe_cid=False, glyph_sequences=False, path_recovery=False):
     if not tagged:
         return "standard"
     return ("tagged + compact" + (" + wide simple-font repair" if wide else "")
@@ -59,7 +60,8 @@ def profile(tagged, *, wide=False, empty_blocks=False, identity_holes=False, leg
             + (" + explicit encoding for ToUnicode gaps" if tounicode_gaps else "")
             + (" + PSTricks Type 3 bullet" if pstricks_bullet else "")
             + (" + Adobe CID maps" if adobe_cid else "")
-            + (" + Adobe glyph sequences" if glyph_sequences else ""))
+            + (" + Adobe glyph sequences" if glyph_sequences else "")
+            + (" + path recovery" if path_recovery else ""))
 
 
 def make_report(rows, checks, base, head, old_tagged, tagged, *, old_options=None):

@@ -9,6 +9,11 @@ dash patterns and colour instructions without painting. Named colour spaces rece
 For [marked content](specification.md#marked-content)
 and composite fonts, use [`extract_tagged`](#tagged-page-text) with the same arguments.
 
+Both calls accept `.{ allow_path_recovery: true }` for [empty fills, device colour
+and line width changes during construction, and leading clips](specification.md#path-recovery).
+The option follows each Form call. Each Form still has its own path and
+graphics stack. The default rejects these placements at the offending word.
+
 ```blood
 let reader = visceral.reader.open(move file, .{})?
 let page = visceral.page_text.extract(reader, index, .{})?

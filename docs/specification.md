@@ -40,7 +40,7 @@
 | 7.8.2, 8.2–4, 9.3–4 [Extended instructions](#text-instructions) | [Transformations, graphics and text state, positioning and quotes](../tests/specification/extended_instruction_tests.blood) | [Two saves and selected operand prefixes](../tests/verification/graphics_model_tests.blood) | [Typed model steps, output and EOF](../tests/verification/README.md#graphics-refinement). Other parameters and deeper stacks have concrete tests only. |
 | 8.2, 8.7.4.2, 14.6.3 [Shading paint](#shading-paint) | [Name and scope](../tests/specification/extended_pipeline_tests.blood), [Form calls](../tests/specification/invocation_tests.blood) and [clip membership](../tests/specification/marked_clip_tests.blood) | [Graphics state and pending operands](../tests/verification/graphics_model_tests.blood), [visibility in all eight text modes](../tests/verification/page_text_model_tests.blood) | [Typed transitions](../tests/verification/README.md#graphics-refinement) and [16 page reads](../tests/verification/README.md#page-text-refinement) |
 | 8.4.5 [Named graphics state](#named-graphics-state) | [Escaped name, font invalidation and restoration](../tests/specification/extended_pipeline_tests.blood) | [One name in either scope, two saves](../tests/verification/graphics_model_tests.blood) | [Typed assembler steps](../tests/verification/README.md#graphics-refinement). Decoded names have concrete and fuzz coverage. |
-| 8.2, 8.5 [Paths](#path-instructions) | [Clipping, painting, empty strokes and discards](../tests/specification/path_tests.blood) | [All path words, empty strokes and numeric prefixes](../tests/verification/path_model_tests.blood) | [Placement, stroke output and EOF](../tests/verification/README.md#path-refinement) |
+| 8.2, 8.5, 8.6.8 [Paths](#path-instructions) | [Construction and painting](../tests/specification/path_tests.blood), [opt-in recovery](../tests/specification/marked_clip_tests.blood) | [Placement, device colours and both recovery settings](../tests/verification/path_model_tests.blood) | [State, spans, output and EOF](../tests/verification/README.md#path-refinement) |
 | 8.6.4, 8.6.8 [Device colours](#device-colours) | [Stroke, fill, ranges and errors](../tests/specification/device_colour_tests.blood) | [Six signatures in both scopes](../tests/verification/graphics_model_tests.blood) | [Operator, spans and state](../tests/verification/README.md#graphics-refinement). Numeric ranges have concrete and generated tests. |
 | 8.4.2, 8.6.8 Table 74 [Colour spaces](#colour-spaces) | [Decoded names, components, patterns and text](../tests/specification/colour_space_pipeline_tests.blood) | [Independent fill and stroke spaces, one save and both scopes](../tests/verification/colour_space_model_tests.blood) | [Typed instruction sequences, errors and EOF](../tests/verification/README.md#colour-space-refinement). Resource definitions and rendering are outside this proof. |
 | 9.7.6.2, 9.10.2–3 [ToUnicode CMaps](#tounicode-cmaps) | [Decoded streams and code lookups](../tests/specification/tounicode_tests.blood) | [Two widths, 36 forms](../tests/verification/tounicode_tests.blood) | [2,391 complete calls](../tests/verification/README.md#tounicode-refinement) |
@@ -598,6 +598,38 @@ complete at EOF. The text rendering flag `State.clipping` remains independent.
 [Generated checks](../tests/fuzz/path_tests.blood) vary the coordinate types and spans.
 The path fragments in [content.json](../tests/specification/content.json) are original
 synthetic inputs distributed with this repository.
+
+### Path recovery
+
+Section 8.2 Figure 9 and §§8.5.2–4 require construction before painting and
+place a clip after the last construction operator. For text extraction from
+files that depart from this order, set `page_text.Limits.allow_path_recovery`
+or start the Extended assembler with `instructions.State.allow_path_recovery`
+set to `true`. Keep the choice fixed for the source. Both default to `false`.
+This local compatibility rule preserves each instruction and its byte spans
+in input order. It makes no claim about rendering a nonconforming file.
+
+| Input outside text | Opt-in interpretation |
+| --- | --- |
+| `f F f* B B*` with no current path | Emit the operand-free fill or fill and stroke. With no subpath there is no painted member in a marked sequence. The close variants `s b b*` still need a current point. |
+| `g G rg RG k K w` during ordinary construction | Validate the numbers and ranges as usual (§8.4.4 Table 57, §8.6.8 Table 74). Preserve the current path and apply the usual channel selection. A pending clip still forbids parameter changes. |
+| `W` or `W*` before geometry | Remember the rule in `AwaitNonzero` or `AwaitEvenOdd`. Require `m` or `re`, then retain `BuildingNonzero` or `BuildingEvenOdd` across construction. Only `n` may finish this clip. It counts as clipping in marked content (§14.6.3). |
+
+No path may cross a mark, text object, save, restore, transformation or
+Form call. Missing current points, a second clip and a bare `W n` still fail
+with `PathScope`. Open paths fail at EOF. The existing operand, graphics
+stack, marked depth and output limits still apply. TextOnly rejects path words.
+
+The original, redistributable [examples](../tests/specification/content.json)
+each produce one WinAnsi `A` (raw byte `41`). The [reference runner](../tests/differential/reference.py)
+checks the separate operators and operands against pypdf. The [page tests](../tests/specification/marked_clip_tests.blood)
+also check scope, offsets, colour restoration across a Form and clipping membership.
+
+| Stream | Default error byte | String range | Final cursor with recovery |
+| --- | ---: | --- | ---: |
+| `/F 9 Tf B f BT (A) Tj ET` | 8 | [15,18) | 24 |
+| `/F 9 Tf q 0 0 m 1 0 0 rg 0 w 2 3 l B Q BT (A) Tj ET` | 22 | [42,45) | 51 |
+| `/F 9 Tf W 0 0 m 1 1 l h n BT (A) Tj ET` | 8 | [29,32) | 38 |
 
 ### Device colours
 
@@ -1187,7 +1219,7 @@ specified boundaries and UTF-16BE destinations decoded by Python.
 
 ## Reference checks
 
-The [reference suite](../tests/differential/reference.py) checks 106 streams, including ten decoded ToUnicode CMaps. 103 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
+The [reference suite](../tests/differential/reference.py) checks 109 streams, including ten decoded ToUnicode CMaps. 106 agree with pypdf 6.21.4. Three deliberately record differences, including [surrogate rows](#complete-bmp-identity-maps).
 
 The [incremental greeting](document.md#reusing-object-numbers) checks §7.5.7.
 Strict pypdf accepts either original free row for the compressed catalog or

@@ -96,6 +96,8 @@ merged SHA or leave it blank for the tip. Manual runs always measure.
   [Adobe CID maps for GB1 and Japan1](../../docs/page-text.md#adobe-cid-maps),
   [Type1C confirmation of explicit WinAnsi](../../docs/page-text.md#type1c),
   [missing descriptor Type support](../../docs/page-text.md#missing-descriptor-type),
+  [explicit encoding for ToUnicode gaps](../../docs/page-text.md#tounicode-gaps),
+  [path recovery](../../docs/specification.md#path-recovery),
   and [counted Flate line endings](../../docs/file-reader.md#counted-flate-line-endings) (LF, CRLF or CR).
   The report flags changes to these compatibility settings between runs. The full
   run allows a 64 MiB PDF, 1.5 GiB of worker address space and 120 seconds per PDF.

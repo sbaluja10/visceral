@@ -131,6 +131,11 @@ class Coverage(unittest.TestCase):
             self.assertIn("profile changed", publish.report_md(gaps, new))
             with self.assertRaises(ValueError):
                 publish.report_md(dict(new, allow_tounicode_gaps=1))
+            recovery = dict(new, allow_path_recovery=True)
+            self.assertIn("path recovery", publish.report_md(recovery))
+            self.assertIn("profile changed", publish.report_md(recovery, new))
+            with self.assertRaises(ValueError):
+                publish.report_md(dict(new, allow_path_recovery=1))
             confirmed = dict(new, allow_confirmed_winansi=True)
             self.assertIn("Type1C-confirmed WinAnsi", publish.report_md(confirmed))
             self.assertIn("profile changed", publish.report_md(confirmed, new))

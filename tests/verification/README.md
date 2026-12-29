@@ -57,7 +57,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Compatibility sections](compatibility_model_tests.blood) | 7.8.2 | 133 | 727 | [Decoded groups](#compatibility-refinement) |
 | [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
 | [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 8.6.8, 8.7.4.2, 9.3–4 | 1,290 | 13,886 | [Graphics refinement](#graphics-refinement) |
-| [Paths](path_model_tests.blood) | 8.2, 8.5 | 71 | 876 | [Path refinement](#path-refinement) |
+| [Paths](path_model_tests.blood) | 8.2, 8.5, 8.6.8 and local recovery | 1,782 | 27,361 | [Path refinement](#path-refinement) |
 | [Colour spaces](colour_space_model_tests.blood) | 8.4.2, 8.6.8 | 2,625 | 40,375 | [Typed selections and colour settings](#colour-space-refinement) |
 | [Progress](progress_tests.blood) | 7.2, 7.8.2 and local recovery policy | 22 | 38 | Pending |
 | [Streams](stream_tests.blood) | 7.3.8.1–2, 7.4 and local budget policy | 942 | 1,548 | [Bounded calls](#stream-refinement) |
@@ -83,7 +83,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **70,690** | **186,110** | |
+| **Model totals** | | **72,401** | **212,595** | |
 
 These are 41 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -429,27 +429,34 @@ default colour space substitution and rendering are outside this model.
 ## Path refinement
 
 The [model](path_model_tests.blood) and [adapter](path_refinement_tests.blood) each
-cover **71 states and 876 transitions**. Five modes (page, text, construction and
-two pending clip rules) combine with zero through six buffered numbers. Each of
-the 35 active states offers a number, every path word, `BT`, `ET`, `w` and EOF.
-Each rejection retains the prior state. One successful completion and 35 failures
-idle forever. Strong EOF fairness models finite input. There is no Release or
-stuttering. Checks cover operand consumption, atomic rejection, clip placement,
-termination and clean EOF. At page level the compatibility rules for an empty
-path allow `Discard` and `Stroke` with zero operands. The model catches rejection
-of an empty stroke by probing the initial state, and a discard allowed inside
-text after `BeginText`. The adapter catches substitution of `EndPath` for
-`Stroke` on the first `Stroke` edge and missing output on the first `Discard` edge.
-The second traversal checks all 35 EOF requests.
+cover **1,782 states and 27,361 transitions**. The default modes are page, text,
+construction and two pending clip rules. An `Enable` action at the initial
+boundary starts a source with [path recovery](../../docs/specification.md#path-recovery).
+Four extra modes distinguish the two leading clip rules before and after
+geometry starts. Zero through six buffered numbers and nine pairs of device
+colour spaces give (5 + 9) × 7 × 9 = 882 active states.
 
-The snapshot saves the real assembler and terminal status. Projection reads
-the text and path modes, operand count and status. The output comparison checks
-the remaining flags, every buffered and emitted span and the operator. An invalid
-span always fails. As for graphics, ranges come from a fixed token bank in order
-within an instruction. The proof assumes returning calls and excludes geometry,
-rendering, inter-instruction offsets, numeric parsing, nonnumeric arguments,
-other operators and individual rejection reasons. Concrete tests also cover
-mixed text and graphics state and operand types.
+Each active state offers a number, all 19 path words, `BT`, `ET`, `w`, the six
+device colour words and EOF. Each rejection preserves the previous state.
+Eighteen successful and 882 rejected terminal states idle forever. Strong
+EOF fairness models finite input. There is no Release or stuttering.
+The independent traversal checks all 882 EOF requests. The model checks
+operand consumption, atomic rejection, current-point requirements, clipping
+order and termination, preservation of construction through style changes,
+and clean EOF. Empty `S` and `n` remain legal in both modes. The extra
+placements are a local compatibility policy outside Figure 9.
+
+The snapshot holds the real assembler and terminal status. Projection reads
+the recovery flag, both device colour spaces, text and path modes, operand
+count and status. Output checks cover the remaining flags, every buffered and
+emitted span and the operator. An invalid span always fails. Token positions
+are ordered within each instruction. The first four numeric values are
+zero or one so that all device components are valid. The proof assumes
+returning calls and excludes geometry, rendering, inter-instruction offsets,
+numeric parsing, nonnumeric arguments, other operators and specific error
+reasons. [Generated cases](../fuzz/marked_graphics_tests.blood) check invalid
+parameters, mark and cursor preservation. [Concrete cases](../specification/marked_clip_tests.blood)
+also cover text links, graphics and Form restoration and clipping membership.
 
 ## Page text refinement
 
@@ -1482,6 +1489,12 @@ The tests preserve the complete witness as typed actions. The shorter descriptio
 | Reject a bare stroke | initial state (invariant probes `S`) | `stroke-scope` |
 | Emit a discard for a stroke | `S` | `path-step` / `conform.output` |
 | Accept EOF with a pending even-odd clip | two numbers, `m W*` | `path-eof` |
+| Permit an empty close and paint | Enable (invariant probes `s`) | `empty-close` |
+| End construction on a colour change | Enable, two numbers, `m`, three numbers (probe `rg`) | `style-preserves-path` |
+| End a leading clip without geometry | Enable, `W` (probe `n`) | `discard-scope` |
+| Drop an empty fill and stroke | Enable, `B` | `path-step` / `conform.output` |
+| Drop a leading clip | Enable, `W` | `path-step` / `conform.output` |
+| Drop a colour change during construction | Enable, two numbers, `m`, three numbers, `rg` | `path-step` / `conform.output` |
 | Swap rectangle dimensions | four numbers, `re` | `path-step` / `conform.output` |
 | Seventh number overlaps the sixth | seven numbers | `graphics-step` / `conform.output` |
 | Matrix translation spans reversed | six numbers, `cm` | `graphics-step` / `conform.output` |

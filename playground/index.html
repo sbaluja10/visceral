@@ -390,6 +390,11 @@
             Expand Adobe glyph sequences
             <small>Read names such as f_f_i as three letters in simple fonts without ToUnicode. Applies to this file.</small>
           </label>
+          <label class="inspectionOption">
+            <input type="checkbox" id="allowPathRecovery" autocomplete="off" disabled>
+            Recover text around nonstandard paths
+            <small>Accept empty fills, device colours and line width during construction, and a leading clip before a path ending in n. Applies to this file.</small>
+          </label>
           <div class="tools">
             <label id="pagePicker" hidden>Page <select id="pageChoice"></select></label>
             <button class="quiet" id="inspectPage" disabled>Inspect page 1</button>
