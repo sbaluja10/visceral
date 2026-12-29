@@ -380,13 +380,18 @@ a subset prefix or a truncated program supplies no evidence. This
 additional DICT form supplies no inherited slots. The code number has
 no special meaning.
 
-The [OS/2 Universal Glyph List](https://www.borgendale.com/glyphs.htm)
-row 016 gives IBM CGID and PostScript name SM590000, Unicode U25BA
-and the alias triagrt. The [extraction of IBM conversion tables](https://gist.github.com/SonOfLilit/2a144d525b32978fd3ae1adddd27d621)
-and [Compart entry](https://www.compart.com/en/unicode/U+25BA) agree.
-In the examined IBM BookMaster programs the named outline is a filled
-right-pointing triangle. The table establishes which Unicode pointer
-it represents. The reader never executes the outline.
+[IBM's conversion tables](https://public.dhe.ibm.com/software/dw/java/cdctables.zip)
+give `25BA  SM590000  BLACK RIGHT-POINTING POINTER` in
+`Package1.zip` → `IBM-437.zip` → `34B001B5.RPMAP100` (IBM Canada,
+version 1.00). The [OS/2 Universal Glyph List](https://www.borgendale.com/glyphs.htm)
+row 016 independently associates that code point with the PostScript
+name SM590000 and the alias triagrt. These tables identify the glyph
+by name. The PDF assigns its own byte through Differences.
+
+IBM's [printing manual](https://public.dhe.ibm.com/printers/specs/admnfont.pdf)
+also calls SM590000 “right hand”. In the examined IBM BookMaster programs
+the named outline is a filled right-pointing triangle. The parser never
+executes outlines or applies this assignment to other fonts.
 
 ## Type 1 MacRoman
 
