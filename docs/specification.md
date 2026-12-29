@@ -58,6 +58,7 @@
 | 7.3.5, 7.3.10, 9.6.4, 9.8.1 [Indirect font names](page-text.md#indirect-font-names) | [Shared names, alias limits and program selection](../tests/specification/font_names_tests.blood) | [Nine name cases](../tests/verification/page_text_model_tests.blood) | [18 selections across both APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.8.1–2 [Missing descriptor Type](page-text.md#missing-descriptor-type) | [Opt-in, explicit assignments and invalid fields](../tests/specification/page_text_tests.blood) | [Six descriptor cases in both modes](../tests/verification/page_text_model_tests.blood) | [96 direct and indirect selections](../tests/verification/README.md#page-text-refinement) |
 | 7.8.3, 8.4.5 [Named graphics state on pages](page-text.md#selecting-a-mapping) | [Indirect states, uncertainty and limits](../tests/specification/extgstate_tests.blood) | [Four states with optional selection and save](../tests/verification/page_text_model_tests.blood) | [32 whole-page calls across both APIs](../tests/verification/README.md#page-text-refinement) |
+| 9.6.4, 9.6.6.2, 9.9 [Type1C subset](#type1c-subset) | [Original name and custom encoding](../tests/specification/cff_tests.blood) | [Matching and conflicting names](../tests/verification/page_text_model_tests.blood) | [32 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.9, 9.10.2 [BookMaster pointer](#bookmaster-pointer) | [Named override, charset and precedence](../tests/specification/cff_tests.blood) | [Matching and foreign fonts](../tests/verification/page_text_model_tests.blood) | [32 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6.2, 9.9, 9.10.2, D.6 [Type1C symbols](#type1c-symbols) | [Identity, slots and supplements](../tests/specification/cff_tests.blood) | [Two faces and version mismatches](../tests/verification/page_text_model_tests.blood) | [48 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
 | 9.6.6, 9.9, 9.10.2 [Type1C](page-text.md#type1c) | [Encoding, charset, limits and precedence](../tests/specification/cff_tests.blood) | [Six compact font cases](../tests/verification/page_text_model_tests.blood) | [96 reads across both page APIs](../tests/verification/README.md#page-text-refinement) |
@@ -1318,6 +1319,17 @@ U+260E, U+270D, U+2622 with EOF 22. The [reference runner](../tests/differential
 checks the raw operands with pypdf and all 24 symbol assignments against
 independent transcriptions. For `Letter`, TeX4ht reports U+2709 and
 LaTeXML U+1F582. Neither value is selected.
+
+### Type1C subset
+
+The original, redistributable `type1c-subset` case shows
+`BT /F 9 Tf <41424344> Tj ET`. The token at [11,21) supplies four
+bytes. Both readers finish at byte 27. [FontTools and pypdf](../tests/differential/reference.py)
+confirm that ABCDEF+Sample names Sample as the original font and assigns
+Z, epsilon and C through a custom range. The readers emit U+005A, U+03B5
+and U+0043. Code 44 has no assignment and retains MissingMap.
+A conflicting original name invalidates the [program map](page-text.md#type1c).
+PDF Differences still replace individual assignments.
 
 ### BookMaster pointer
 

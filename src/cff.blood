@@ -284,11 +284,21 @@ priv fn cff_slots(data: [u8], base: [u8], symbolic_serif: bool, gap: bool) -> Pr
             if starts[j] < ends[j] && starts[i] < ends[j] && starts[j] < ends[i] { fail .Invalid }
         }
     }
-    // TN 5176 Table 9, BaseFontName (12 22). Recognize only this
-    // producer-specific form. A String INDEX entry alone is not a glyph.
+    // TN 5176 Table 9. BaseFontName identifies the original face.
+    // It supplies no code assignments. A subset must carry the same
+    // tag in both names and a nonempty, explicit Encoding (§9.6.4).
     if top.base_name is .Some(sid) {
-        if base != b"BookMaster" || sid < 391 || sid - 390 >= strings.len() ||
-           data[strings[sid - 391]..strings[sid - 390]] != base { fail .Invalid }
+        if sid < 391 || sid - 390 >= strings.len() { fail .Invalid }
+        let original = data[strings[sid - 391]..strings[sid - 390]]
+        if base != b"BookMaster" {
+            if top.encoding <= 1 || data[top.encoding + 1] == 0 ||
+               !std.bytes.eq(data[names[0]..names[1]], base) ||
+               original.len() + 7 != base.len() || !cff_font_name(original, base) { fail .Invalid }
+            return .Encoding(move slots)
+        }
+        // The untagged IBM pointer still requires charset membership
+        // and a PDF override. Never inherit this program's slots.
+        if !std.bytes.eq(original, base) { fail .Invalid }
         for glyph in sids {
             if glyph >= 391 && data[strings[glyph - 391]..strings[glyph - 390]] == b"SM590000" {
                 return .BookMaster

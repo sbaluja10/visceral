@@ -45,7 +45,7 @@ pub enum GlyphSource { Differences, BuiltIn, Compact, Type3, Unicode }
 pub enum StateResource { Opacity, Font, Missing, WrongType }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Compact { Range, Overrides, Win, Duplicate, StrictWin, ExplicitWin, BookMaster, Foreign, Cmex, BadCmex, Symbols, BadSymbols }
+pub enum Compact { Range, Subset, WrongSubset, Overrides, Win, Duplicate, StrictWin, ExplicitWin, BookMaster, Foreign, Cmex, BadCmex, Symbols, BadSymbols }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum RomanCase { TrueType, Named, Indirect, Dictionary, Program, Symbolic, Unicode }
@@ -102,6 +102,7 @@ pub struct PageTextModel {
     pub count_empty: bool = false, pub inherit_unknown: bool = false, pub euro: bool = false, pub reject_tt: bool = false,
     pub pack_rows: bool = false,
     pub skip_named: bool = false,
+    pub trust_original: bool = false,
     pub trust_face: bool = false,
     pub global_pointer: bool = false,
     pub trust_win: bool = false,
@@ -230,7 +231,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
-    for kind in [Compact.Range, .Overrides, .Win, .Duplicate, .StrictWin, .ExplicitWin, .BookMaster, .Foreign] {
+    for kind in [Compact.Range, .Subset, .WrongSubset, .Overrides, .Win, .Duplicate, .StrictWin, .ExplicitWin, .BookMaster, .Foreign] {
         for code in [65u8, 66, 67, 68] {
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Cff(kind, code, tagged, cap)) }
@@ -350,8 +351,8 @@ priv fn compact_answer(kind: Compact, code: u8, cap: u64, use_gid: bool) -> Page
     }
     if kind == .StrictWin { return .Rejected }
     if kind == .ExplicitWin && code != 67 { return .Missing }
-    if kind == .Duplicate || code == 68 || (kind == .Win && code == 65) { return .Missing }
-    if code == 66 && kind != .Range { return .Gap }
+    if kind == .WrongSubset || kind == .Duplicate || code == 68 || (kind == .Win && code == 65) { return .Missing }
+    if code == 66 && kind != .Range && kind != .Subset { return .Gap }
     if cap == 0 { return .Limit }
     if use_gid { return .Single(code.to_u32() - 64) }
     .Single(match code { 65 => 90, 66 => 949, _ => 67 })
@@ -566,6 +567,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             return .Some(.Done(a, answer))
         }
         if a is .Cff(kind, code, _, cap) {
+            if m.trust_original && kind == .WrongSubset {
+                return .Some(.Done(a, compact_answer(.Subset, code, cap, false)))
+            }
             if m.trust_face && kind == .BadSymbols {
                 return .Some(.Done(a, compact_answer(.Symbols, code, cap, false)))
             }
@@ -773,7 +777,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 (.BookMaster, _) | (.Foreign, _) => .Gap,
                 (.StrictWin, _) => .Rejected,
                 (.ExplicitWin, 65) | (.ExplicitWin, 66) => .Missing,
-                (.Duplicate, _) | (_, 68) | (.Win, 65) => .Missing,
+                (.WrongSubset, _) | (.Duplicate, _) | (_, 68) | (.Win, 65) => .Missing,
                 (.Overrides, 66) | (.Win, 66) => .Gap,
                 _ if cap == 0 => .Limit,
                 (_, 67) => .Single(0x43), (_, 66) => .Single(0x3b5), _ => .Single(0x5a),
@@ -1424,6 +1428,20 @@ test "model page text reserves the only program for a real miss" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("eager-program")
             assert steps == [ReadText.ProgramGap(false, false, true, true, 65)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects trusting a conflicting CFF original name" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { trust_original: true })
+        let bad = spec.try_explore(name: "trust-original", deadlock: true, max_states: .Some(50000))
+        witness("trust-original", bad.verdict)
+        verify.breaks("trust-original", bad.verdict, op: .Some("resolve-charset"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("trust-original")
+            assert steps == [ReadText.Cff(.WrongSubset, 65, false, 0)]
         } else { assert false }
     }
 }

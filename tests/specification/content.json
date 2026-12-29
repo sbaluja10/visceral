@@ -257,6 +257,12 @@
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0042"}]], ["ET", []]]
   },
   {
+    "id": "type1c-subset",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <41424344> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "41424344"}]], ["ET", []]]
+  },
+  {
     "id": "type1c-range",
     "clause": "9.6.6.2",
     "stream": "BT /F 9 Tf (ABC) Tj ET",

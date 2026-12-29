@@ -45,3 +45,18 @@ pub fn bench_type1c_face(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+pub fn bench_type1c_subset(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.cff_cases.file(visceral.cff_cases.subset(), "", b"BT /F 9 Tf (ABC) Tj ET", "ABCDEF+Sample")
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [90, 0x3b5, 67] && out.codes == [65, 66, 67]
+        assert out.text.records[1].piece.source == .{ start: 11, end: 16 }
+        total = total.wrapping_add(out.text.scalars[1].to_u64())
+    }
+    total
+}

@@ -409,3 +409,46 @@ test "Type1C face evidence must agree before resolving symbolic slots" {
         assert short.fonts[0].mapping == .Missing && short.text.scalars.is_empty()
     }
 }
+
+test "Type1C subset BaseFontName permits only assigned codes" {
+    let file = visceral.cff_cases.file(visceral.cff_cases.subset(), "", b"BT /F 9 Tf <41424344> Tj ET", "ABCDEF+Sample")
+    let reader = visceral.reader.open(move file, .{})?
+    for tagged in [false, true] {
+        let page = if tagged { visceral.page_text.extract_tagged(reader, 0, .{})? }
+                   else { visceral.page_text.extract(reader, 0, .{})? }
+        assert page.decoded.sources[0].end == 27
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("subset Z epsilon C", out.text.scalars, [90, 0x3b5, 67])
+        assert out.codes == [65, 66, 67, 68] && out.fonts[0].mapping == .Type1Program
+        for i in 0u64..4 {
+            let r = out.text.records[i]
+            assert r.piece.item == .Code(.{ start: i, end: i + 1 }) && r.piece.source == .{ start: 11, end: 21 }
+            if i == 3 { assert r.outcome == .MissingMap && r.scalars == .{ start: 3, end: 3 } }
+            else { assert r.outcome == .Mapped && r.scalars == .{ start: i, end: i + 1 } }
+        }
+    }
+}
+
+test "Type1C subset BaseFontName checks names operators and explicit encoding" {
+    let base = "ABCDEF+Sample"
+    let source = b"BT /F 9 Tf (ABC) Tj ET"
+    let data = visceral.cff_cases.subset()
+    // Different Name INDEX, missing or unrelated SID, BaseFontBlend,
+    // SyntheticBase, omitted encoding, wrong original name and empty range.
+    for i in [9u64, 28, 29, 30, 33, 53, 62] {
+        let bad = data.clone()
+        bad[i] = match i {
+            28 => 29, 29 => 12, 30 => 23, 33 => 139, 62 => 0, _ => 'X',
+        }
+        if i == 29 { bad[30] = 20 }
+        assert extract(visceral.cff_cases.file(bad, "", source, base))?.fonts[0].mapping == .Missing
+    }
+    let bad = data.clone()
+    bad[9] = 'a'
+    assert extract(visceral.cff_cases.file(bad, "", source, "aBCDEF+Sample"))?.fonts[0].mapping == .Missing
+    let budget = data.len()
+    assert extract(visceral.cff_cases.file(data, "", source, base), budget - 1)?.fonts[0].mapping == .Missing
+    let diff = "/Encoding<</Differences[65/X 67/unknown]>>"
+    let out = extract(visceral.cff_cases.file(data, diff, source, base), budget)?
+    assert out.text.scalars == [88u32, 949] && out.text.records[2].outcome == .Unmapped
+}

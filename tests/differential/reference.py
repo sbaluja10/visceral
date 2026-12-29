@@ -147,6 +147,7 @@ REQUIRED_CASES = {
     "type1c-bookmaster": ("9.10.2", b"BT /F 9 Tf <02> Tj ET"),
     "type1c-winansi": ("9.10.2", b"BT /F 9 Tf (ABCD) Tj ET"),
     "type1c-zero": ("9.6.6.2", b"BT /F 9 Tf <0042> Tj ET"),
+    "type1c-subset": ("9.6.6.2", b"BT /F 9 Tf <41424344> Tj ET"),
     "type1c-range": ("9.6.6.2", b"BT /F 9 Tf (ABC) Tj ET"),
     "type1-program": ("9.6.6.2", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-macroman": ("9.10.2", b"BT /M 12 Tf <80DBCAADDE> Tj ET"),
@@ -617,6 +618,24 @@ class ReferenceTests(unittest.TestCase):
         # IBM OS/2 Universal Glyph List, row 016. See docs/page-text.md.
         self.assertNotIn("/SM590000", adobe_glyphs)
         self.assertEqual(adobe_glyphs["/triagrt"], "►")
+
+    def test_type1c_subset(self):
+        from fontTools.cffLib import CFFFontSet
+        from pypdf._codecs import adobe_glyphs
+
+        data = bytes.fromhex(
+            "01000401 000101010e 4142434445462b53616d706c65 000101010e f81c0c16 cc0fc810d3118bdf12 "
+            "00020101080e 657073696c6f6e 53616d706c65 0000 01014102 00003b01870024 "
+            "0004010102030405 0e0e0e0e"
+        )
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(data), None)
+        self.assertEqual(fonts.fontNames, ["ABCDEF+Sample"])
+        self.assertEqual(fonts[0].BaseFontName, "Sample")
+        codes = bytes.fromhex(instructions(REQUIRED_CASES["type1c-subset"][1])[2][1][0]["bytes"])
+        names = [fonts[0].Encoding[code] for code in codes]
+        self.assertEqual(names, ["Z", "epsilon", "C", ".notdef"])
+        self.assertEqual("".join(adobe_glyphs["/" + name] for name in names[:3]), "ZεC")
 
     def test_type1c_range(self):
         from fontTools.cffLib import CFFFontSet

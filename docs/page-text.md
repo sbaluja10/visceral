@@ -444,6 +444,14 @@ these redundant keys and uses the stream length and CFF table boundaries.
   Expert encodings and charsets, CID and synthetic fonts, duplicate slots,
   invalid ranges and unavailable program data yield no program map.
 
+When Top DICT includes BaseFontName (12 22, TN 5176 Table 9), the
+subset must give the identical tagged name in the PDF and CFF Name INDEX.
+The SID must select a custom string matching the complete original name
+after the six capitals and plus. The reader requires a nonempty custom
+Encoding. The name supplies no inferred codes. BaseFontBlend and
+SyntheticBase remain unsupported. The separate [untagged BookMaster
+case](#bookmaster-pointer) never contributes an implicit encoding.
+
 With Differences and no base, Table 114 makes the program the implicit base.
 With a symbolic font and an explicit WinAnsi base, this reader conservatively
 requires the same code in the CFF encoding to resolve to the WinAnsi glyph

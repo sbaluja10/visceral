@@ -235,6 +235,10 @@ CMEX10 page. It checks the two exact assignments, the unmapped supplement
 and its decoded span. Throughput counts the encoded file once per iteration.
 The whole-document operations stage stops before font mapping.
 
+[`bench_type1c_subset`](features/cff.blood) opens a tagged subset font
+and checks its original name, three encoded scalars and the source span
+through the tagged page API. The workload includes copying the full PDF.
+
 [`bench_type1c_bookmaster`](features/cff.blood) opens the synthetic PDF,
 checks the named pointer and its tagged source span, and counts the
 encoded file once per iteration. The document adapter has no text stage.
