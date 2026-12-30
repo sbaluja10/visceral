@@ -52,6 +52,19 @@ defaults differ. Rebuild after switching revisions. If a build fails, stop
 before using an older binary. For redistribution, retain the [MIT license](../LICENSE),
 [Adobe Glyph List notice](adobe-glyph-list.md) and [CMap notices](adobe-cmaps.md).
 
+## Choose a caller
+
+[Python](#call-from-python) · [Node.js](#call-from-nodejs) · [Rust](#call-from-rust) ·
+[Go](#call-from-go) · [Blood](#embed-in-blood)
+
+Python, Node.js, Rust and Go all run the same Python launcher and native
+worker built above. No language-specific Visceral package is required.
+Run from the checkout or use a trusted absolute path to the launcher.
+All four examples print `1 Hello, Blood!` for the sample. Replace printing
+with an index write keyed by URL, content hash and physical page number.
+On a failure, queue the original bytes for retry. Keep each reader’s
+outcome separate in your metrics.
+
 ## Call from Python
 
 Run this example from the checkout. For a separate crawler, set `script`
@@ -101,10 +114,38 @@ const pdf = readFileSync("fixtures/synthetic/hello.pdf");
 extractPages(pdf).forEach((text, i) => console.log(i + 1, text));
 ```
 
-Both snippets print `1 Hello, Blood!`. Replace the print with a write keyed
-by source URL, content hash and physical page number. Queue the whole input
-for another reader on exceptions, nonzero exits, timeouts or invalid output.
-Keep the original reader and retry outcome distinct in your metrics.
+## Call from Rust
+
+The [Rust example](../examples/crawler.rs) takes a borrowed byte slice,
+closes stdin before waiting for the worker and decodes the page array into
+`Vec<String>`. It uses the same subprocess as the Python example. It has
+no in-process Rust bindings. Set an outer deadline in your job runner.
+
+For a standalone check, run these setup commands once with Cargo. They create
+a disposable project under the ignored build directory and fetch Serde.
+
+```sh
+cargo new --vcs none --bin build/visceral-crawler
+cargo add --manifest-path build/visceral-crawler/Cargo.toml serde --features derive
+cargo add --manifest-path build/visceral-crawler/Cargo.toml serde_json
+cp examples/crawler.rs build/visceral-crawler/src/main.rs
+cargo run --quiet --manifest-path build/visceral-crawler/Cargo.toml < fixtures/synthetic/hello.pdf
+```
+
+In an existing Rust application, reuse `Document` and `extract_pages` with
+your HTTP client’s bounded response body. Use a blocking worker pool if
+your application is async.
+
+## Call from Go
+
+The [Go example](../examples/crawler.go) uses the standard library.
+Pass the request context and a bounded byte slice to `extractPages`.
+It returns a `[]string` in page order or an error. The example caller
+sets a 40-second timeout.
+
+```sh
+go run examples/crawler.go < fixtures/synthetic/hello.pdf
+```
 
 ## Decide what to index
 
@@ -112,6 +153,7 @@ Keep the original reader and retry outcome distinct in your metrics.
 | --- | --- |
 | Exit 0, `pages` array | Index in order. Preserve empty strings so page citations stay aligned. |
 | Exit 1, `empty_input` or `input_limit` | Check the download. The example rejects zero bytes and files above 8 MiB. |
+| Exit 1, `empty` | The reader reported zero pages. Verify the PDF before indexing. |
 | Exit 1, `blank` | No non-whitespace text. Check for a scan or an intentionally blank document. |
 | Exit 1, `open`, `decode`, `extract` or `mapping` | Inspect the optional `reason` and retry the original file if appropriate. |
 | Missing worker, timeout, crash or protocol error | Check the build and resource budget. Quarantine repeated failures. |

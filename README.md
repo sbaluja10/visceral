@@ -5,7 +5,7 @@
 indexers and document pipelines. Give it PDF bytes and keep each page’s
 text with its source URL and page number. Extraction runs locally.
 
-**Alpha** · [Install](docs/crawler.md) · [Embed in a crawler](docs/crawler.md#call-from-python) ·
+**Alpha** · [Install](docs/crawler.md) ·
 [Agent setup](AGENTS.md#install-or-embed-visceral) · [Coverage](https://github.com/sbaluja10/visceral/tree/pdf-coverage) · [MIT](LICENSE)
 
 ## Try a PDF
@@ -33,6 +33,14 @@ A failed page produces a nonzero exit and an error without partial text.
 ```sh
 python3.12 -IS examples/crawler.py < report.pdf
 ```
+
+## Embed in a scraper
+
+Pass your download buffer to the worker from [Python](docs/crawler.md#call-from-python),
+[Node.js](docs/crawler.md#call-from-nodejs), [Rust](docs/crawler.md#call-from-rust)
+or [Go](docs/crawler.md#call-from-go). All four examples use the same local
+process and JSON contract. [Blood](docs/crawler.md#embed-in-blood) callers
+can use the library directly.
 
 ## Where it fits
 

@@ -10,7 +10,9 @@ Use the existing repository and version if the project already pins Visceral.
 2. Run `blood pkg fetch`, then `python3.12 -IS examples/crawler.py --build`.
    Stop on a failed build. Run `python3.12 -IS examples/test_crawler.py -v`.
    Confirm the [README greeting](README.md#try-a-pdf) and a rejected input before using real files.
-3. For a scraper, pass the downloaded bytes to the [subprocess example](docs/crawler.md#call-from-python).
+3. For a scraper, pass downloaded bytes to the local process from [Python](docs/crawler.md#call-from-python),
+   [Node.js](docs/crawler.md#call-from-nodejs), [Rust](docs/crawler.md#call-from-rust) or [Go](docs/crawler.md#call-from-go).
+   Use the caller’s existing language. Install only the tools it needs.
    For a Blood project, use the [reader](docs/file-reader.md) and [page API](docs/page-text.md).
    Preserve page boundaries and the caller’s limits. Return failures to its retry queue.
 4. Test on synthetic files first. Keep user PDFs, URLs with credentials and extracted text
