@@ -1538,10 +1538,12 @@ In a named Indexed resource the family, device base and maximum index
 may be indirect. Each lookup and alias uses the same budget. Only a
 terminal `/Indexed`, a full device name and an integer from 0 to 255
 are accepted for these three elements.
-An empty resource name is valid when defined. Literal and hexadecimal
+The base name may appear alone or in a singleton array (§8.6.3).
+Both the array and its name may be indirect. An empty name, `/I` and
+`/Indexed` require a matching resource definition. Literal and hexadecimal
 palettes, direct or indirect, must contain exactly (maximum index + 1)
 times the base component count in decoded bytes. An internal stream
 requires valid framing and no external file. An indirect `/F` must resolve
-to null within the lookup budget. The reader does not decode stream
+to null within the lookup budget. An absent, free or stale target counts as null. The reader does not decode stream
 pixels or search the sample data for an EI token.
 See the [framing cases](../tests/specification/inline_image_tests.blood).

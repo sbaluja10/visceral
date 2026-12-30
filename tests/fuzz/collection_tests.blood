@@ -6,6 +6,7 @@ test "packed collection compares reachable links against simple paths" {
     check_collections("5", 4)?
     check_collections("7 0 R", 7)?
     check_collections("7 0 R", 8, "/Extends 8 0 R")?
+    check_collections("7 0 R", 8, "/Extends 9 0 R")?
 }
 
 priv fn check_collections(length: str, hops: u64, terminal: str = "") fails { std.NotFound } {

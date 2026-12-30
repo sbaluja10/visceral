@@ -92,7 +92,8 @@ priv fn require_null<I: Index>(file: [u8], index: I, initial: visceral.objects.V
         let window = match try open_body(file, index, id, limits.window) {
             .Err(e) => fail .Resolve(e),
             .Ok(.Body(w)) => w,
-            _ => fail .Resolve(.Unsupported),
+            .Ok(.Null(_)) => { value = .Null; break },
+            .Ok(.Compressed { .. }) => fail .Resolve(.Unsupported),
         }
         value = match try resolve_window(file, id, ScalarReader {}, window) {
             .Ok(.Found { value: next, .. }) => next,
@@ -127,7 +128,7 @@ priv fn collection<I: Index>(file: [u8], index: I, value: Loaded, limits: LoadLi
         let id = advance(mut path, object, generation)?
         let window = match try open_body(file, index, id, limits.window) {
             .Err(e) => fail .Resolve(e),
-            .Ok(.Null(reason)) => fail .MissingOwner(reason),
+            .Ok(.Null(_)) => break,
             .Ok(.Compressed { .. }) => fail .ObjectStream(.Location),
             .Ok(.Body(w)) => w,
         }

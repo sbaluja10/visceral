@@ -66,6 +66,20 @@ priv fn indexed_scalar(tree: visceral.resolver.Loaded, at: u64, slot: u64) -> u6
     components(value)
 }
 
+// §8.6.3. A device base may wrap exactly one name in an array.
+// Resolve its element once, without admitting another array.
+priv fn indexed_element(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
+                        at: u64, slot: u64, mut props: Properties) -> u64 fails { InvalidMask } {
+    if slot != 2 || tree.nodes[at].value != .Array { return indexed_scalar(tree, at, slot)? }
+    if tree.nodes[at].next != at + 2 { fail InvalidMask {} }
+    if tree.nodes[at + 1].value is .Reference { object, generation } {
+        let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
+        let .Ok(base) = try property_object(reader, ref, mut props.budget, mut props.tables) else { fail InvalidMask {} }
+        return indexed_scalar(base.tree, base.root, slot)?
+    }
+    indexed_scalar(tree, at + 1, slot)?
+}
+
 // A byte string has already been decoded by the object reader. Its source
 // length may include escapes, whitespace or an odd final hex nibble.
 priv fn palette_string(value: visceral.objects.Value, expected: u64) fails { InvalidMask } {
@@ -80,7 +94,6 @@ priv fn image_components(reader: visceral.reader.Reader, scope: visceral.pages.L
                          key: [u8], mut props: Properties) -> u64 fails { InvalidMask } {
     let direct = components(key)
     if direct != 0 { return direct }
-    if key == b"I" || key == b"Indexed" { fail InvalidMask {} }
     let id = match scope.value { .Inline => scope.owner, .Dictionary(ref) => ref }
     let .Ok(obj) = try property_object(reader, id.reference(), mut props.budget, mut props.tables) else { fail InvalidMask {} }
     if scope.value == .Inline {
@@ -100,20 +113,22 @@ priv fn image_components(reader: visceral.reader.Reader, scope: visceral.pages.L
     }
     let root = obj.root
     let array = obj.tree.nodes[root]
-    if array.value != .Array || array.next - root != 5 { fail InvalidMask {} }
+    if array.value != .Array { fail InvalidMask {} }
     // At most four device components and 256 entries (§8.6.6.3).
     let expected = 1u64
+    let at = root + 1
     for slot in 1u64..4 {
-        let at = root + slot
-        if obj.tree.nodes[at].next != at + 1 { fail InvalidMask {} }
+        if at >= array.next { fail InvalidMask {} }
         if obj.tree.nodes[at].value is .Reference { object, generation } {
             let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
             let .Ok(scalar) = try property_object(reader, ref, mut props.budget, mut props.tables)
                 else { fail InvalidMask {} }
-            expected = expected * indexed_scalar(scalar.tree, scalar.root, slot)?
-        } else { expected = expected * indexed_scalar(obj.tree, at, slot)? }
+            expected = expected * indexed_element(reader, scalar.tree, scalar.root, slot, mut props)?
+        } else { expected = expected * indexed_element(reader, obj.tree, at, slot, mut props)? }
+        at = obj.tree.nodes[at].next
     }
-    let lookup = obj.tree.nodes[root + 4].value
+    if at >= array.next || obj.tree.nodes[at].next != array.next { fail InvalidMask {} }
+    let lookup = obj.tree.nodes[at].value
     let .Reference { object, generation } = lookup else {
         palette_string(lookup, expected)?
         return 1
@@ -126,9 +141,9 @@ priv fn image_components(reader: visceral.reader.Reader, scope: visceral.pages.L
         // An external file is unsupported. Only resolve the optional field
         // far enough to establish nullness, charging the same page budget.
         let .Reference { object: number, generation: gen } = palette.tree.nodes[i].value else { fail InvalidMask {} }
-        let key = visceral.resolver.Reference { object: number.to_u64(), generation: gen.to_u64() }
-        let .Ok(target) = try property_object(reader, key, mut props.budget, mut props.tables) else { fail InvalidMask {} }
-        if target.tree.nodes[target.root].value != .Null { fail InvalidMask {} }
+        let file_id = visceral.resolver.Reference { object: number.to_u64(), generation: gen.to_u64() }
+        let .Ok(file) = try optional_property(reader, file_id, mut props.budget, mut props.tables) else { fail InvalidMask {} }
+        if file is .Some(target) && target.tree.nodes[target.root].value != .Null { fail InvalidMask {} }
     }
     1
 }

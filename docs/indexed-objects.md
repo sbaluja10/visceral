@@ -87,9 +87,10 @@ Node links and name or string slices are local to the returned member.
   It charges every link and indirect length against the same hop budget.
   Two owners may share a length object. Each lookup counts, but a completed
   length chain leaves the active path before the next link.
-  A physical null at the end of an `/Extends` chain has the same effect
-  as omission. For `/F`, `/FFilter` and `/FDecodeParms`, only physical
-  aliases that end in null are accepted in addition to absent entries.
+  A null at the end of an `/Extends` chain has the same effect as omission.
+  Optional `/F`, `/FFilter` and `/FDecodeParms` must likewise be absent
+  or null. Physical aliases may end in explicit null or an absent, free or
+  stale target (§7.3.10). The required owner must always exist.
   These lookups consume the same budget even when a value is shared.
   Cycles, reused numbers and compressed parents fail. It checks parent
   framing without decoding parent members. Only the indexed owner can

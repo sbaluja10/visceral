@@ -43,12 +43,20 @@ priv struct PropertyObject {
 priv fn property_object(reader: visceral.reader.Reader, id: visceral.resolver.Reference, mut budget: PropertyLimits,
         mut tables: PropertyTables)
         -> PropertyObject fails { ReplacementError } {
+    let .Some(obj) = optional_property(reader, id, mut budget, mut tables)? else { fail .NamedProperties }
+    move obj
+}
+
+// §7.3.10. Undefined references are null. Only optional fields may
+// treat them as omissions. Resolve first so that every hop is charged.
+priv fn optional_property(reader: visceral.reader.Reader, id: visceral.resolver.Reference, mut budget: PropertyLimits,
+        mut tables: PropertyTables) -> Option<PropertyObject> fails { ReplacementError } {
     match try visceral.resolver.follow_cached(reader.bytes(), reader.document().index, id, budget.load, mut budget.lookups, mut tables.cache,
                                               visceral.reader.prepared(reader, budget.load)) {
         .Err(.HopLimit) => fail .PropertyLimit,
         .Err(e) => fail .PropertyLoad(e),
-        .Ok(.Null(_)) => fail .NamedProperties,
-        .Ok(.Found { id: owner, value, .. }) => .{ owner, tree: move value },
+        .Ok(.Null(_)) => .None,
+        .Ok(.Found { id: owner, value, .. }) => .Some(PropertyObject { owner, tree: move value }),
     }
 }
 

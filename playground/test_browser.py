@@ -1475,7 +1475,10 @@ class PlaygroundTests(unittest.TestCase):
     def test_collection_shared_null_on_parent(self):
         self.check_collection_font(shared=True, null_parent=True)
 
-    def check_collection_font(self, shared, null_parent=False):
+    def test_collection_undefined_optional_parent_fields(self):
+        self.check_collection_font(shared=True, undefined_parent=True)
+
+    def check_collection_font(self, shared, null_parent=False, undefined_parent=False):
         objects = {
             1: b"<</Type/Catalog/Pages 2 0 R>>",
             2: b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
@@ -1498,6 +1501,9 @@ class PlaygroundTests(unittest.TestCase):
             objects[7] = objects[7].replace(b"/Length", b"/F 10 0 R/Extends 10 0 R/Length")
             objects[10] = b"null"
             xref = 11
+        if undefined_parent:
+            fields = b"/F 9 1 R/FFilter 11 0 R/FDecodeParms 9 1 R/Extends 11 0 R"
+            objects[7] = objects[7].replace(b"/Length", fields + b"/Length")
         raw = b"%PDF-1.7\n"
         rows = [b"\0\0\0\xff\xff"]
         for number in range(1, xref + 1):
@@ -1584,6 +1590,23 @@ class PlaygroundTests(unittest.TestCase):
                   b"BT /F 9 Tf (B) Tj ET")
         raw = self.document_pdf(payload(stream))
         self.page.set_input_files("#upload", {"name": "filters.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AB")
+
+    def test_document_reads_indexed_device_arrays_and_undefined_file(self):
+        data = (b"BT /F 9 Tf (A) Tj ET BI/W 1/H 1/BPC 1/CS/#49 ID X EI "
+                b"BI/W 1/H 1/BPC 1/CS/Indexed ID X EI BT /F 9 Tf (B) Tj ET")
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F 5 0 R>>/ColorSpace<<"
+            b"/I [/Indexed [/DeviceGray] 1 (ab)] /Indexed [/Indexed 6 0 R 1 8 0 R]>>>>>>",
+            payload(data),
+            b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+            b"[7 0 R]", b"/DeviceRGB", payload(b"abcdef", b"/F 9 0 R"),
+        ])
+        self.page.set_input_files("#upload", {"name": "device.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AB")

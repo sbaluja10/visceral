@@ -102,7 +102,11 @@ test "packed collection validates physical parents but reads only the indexed sl
     assert budget == 0
     let absent = last.replace("/Length", "/Extends null/Length")
     assert (try load("$prefix$absent", index, id, limits)) is .Ok(_)
-    for link in ["2 0 R", "3 0 R", "4 0 R", "5 1 R", "42"] {
+    let undefined = last.replace("/Length", "/Extends 5 1 R/Length")
+    assert (try load("$prefix$undefined", index, id, limits)) is .Err(.HopLimit)
+    limits.hops = 5
+    assert (try load("$prefix$undefined", index, id, limits)) is .Ok(_)
+    for link in ["2 0 R", "3 0 R", "4 0 R", "42"] {
         let bad = last.replace("/Length", "/Extends $link/Length")
         assert (try load("$prefix$bad", index, id, limits)) is .Err(_)
     }
@@ -274,6 +278,29 @@ test "palette and collection indirect null links charge every lookup" {
         index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: prefix.len() } })
         for bad in ["2 0 R", "3 0 R", "4 0 R", "(external)", "null true", "7"] {
             assert (try load("${prefix}4 0 obj $bad endobj", index, id, limits)) is .Err(_)
+        }
+    }
+}
+
+// §7.3.10. Missing optional references consume a hop on cold and cached reads.
+test "equivalent resource optional collection fields accept free stale and absent targets" {
+    let index = member_index()
+    let id = index.get(1)?.id
+    index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .Free })
+    let limits = LoadLimits { allow_object_collections: true }
+    for target in ["4 0 R", "2 1 R", "9 0 R"] {
+        for key in ["Extends", "F", "FFilter", "FDecodeParms"] {
+            let file = "2 0 obj <</Type/ObjStm/N 1/First 4/Length 5/$key $target>>stream\n1 0 7\nendstream endobj"
+            let tables = Tables {}
+            for _ in 0u64..2 {
+                let budget = 2u64
+                assert (try follow_cached(file, index, id, limits, mut budget, mut tables)) is .Err(.HopLimit)
+                assert budget == 0
+                budget = 3
+                let result = follow_cached(file, index, id, limits, mut budget, mut tables)?
+                assert result is .Found { value, .. } && value.nodes[0].value == .Number(.Integer(7))
+                assert budget == 0
+            }
         }
     }
 }

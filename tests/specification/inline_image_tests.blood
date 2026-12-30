@@ -389,3 +389,41 @@ test "palette and collection optional palette file accepts only effective null" 
         assert !indexed_sample(space, bad, "5 0 R", "null", 12, "P", "P", "/F 5 0 R")?
     }
 }
+
+// §§8.6.3, 8.6.6.3. A parameterless device base can be a singleton.
+test "equivalent resource device arrays preserve component counts and budgets" {
+    for (base, table) in [("DeviceGray", "(ab)"), ("DeviceRGB", "(abcdef)"), ("DeviceCMYK", "(abcdefgh)")] {
+        assert indexed_sample("[/Indexed [/$base] 1 $table]", "null", "null", "null", 1)?
+        assert indexed_sample("[/Indexed [5 0 R] 1 $table]", "/$base", "null", "null", 2)?
+        let space = "[/Indexed 5 0 R 1 $table]"
+        assert indexed_sample(space, "[/$base]", "null", "null", 2)?
+        assert indexed_sample(space, "6 0 R", "[7 0 R]", "/$base", 4)?
+        assert !indexed_sample(space, "6 0 R", "[7 0 R]", "/$base", 3)?
+    }
+    for bad in ["[]", "[/DeviceRGB /DeviceGray]", "[[/DeviceRGB]]", "[/RGB]", "[5 0 R]", "[null]"] {
+        assert !indexed_sample("[/Indexed $bad 1 (abcdef)]", "[/DeviceRGB]", "null", "null", 8)?
+        assert !indexed_sample("[/Indexed 5 0 R 1 (abcdef)]", bad, "null", "null", 8)?
+    }
+    for bad in ["[/Indexed [/DeviceRGB] 1]", "[/Indexed [/DeviceRGB] 1 (abcdef) null]", "[/Indexed [/DeviceRGB] 1 (abc)]"] {
+        assert !indexed_sample(bad, "null", "null", "null", 8)?
+    }
+}
+
+test "equivalent resource names resolve I and Indexed only if defined" {
+    let space = "[/Indexed /DeviceRGB 1 (abcdef)]"
+    for (key, operand) in [("I", "I"), ("I", "#49"), ("Indexed", "Indexed"), ("#49ndexed", "Inde#78ed")] {
+        assert indexed_sample(space, "null", "null", "null", 1, key, operand)?
+        assert !indexed_sample(space, "null", "null", "null", 1, "P", operand)?
+        assert !indexed_sample("/Indexed", "null", "null", "null", 1, key, operand)?
+    }
+}
+
+test "equivalent resource undefined optional file still costs a lookup" {
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    for target in ["9 0 R", "6 1 R"] {
+        assert indexed_sample(space, "null", "(file)", "null", 3, "P", "P", "/F $target")?
+        assert !indexed_sample(space, "null", "(file)", "null", 2, "P", "P", "/F $target")?
+        assert indexed_sample(space, target, "(file)", "null", 4, "P", "P", "/F 5 0 R")?
+        assert !indexed_sample("[/Indexed /DeviceRGB 1 $target]", "null", "(abcdef)", "null", 4)?
+    }
+}
