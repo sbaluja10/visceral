@@ -44,7 +44,11 @@ jobs:
   measure:
     needs: scope
     if: needs.scope.outputs.measure == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ github.repository == 'sbaluja10/visceral' &&
+          github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+          vars.VISCERAL_CI_RUNNER != 'github' &&
+          'boat' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     outputs:
       result: ${{ steps.summary.outputs.result }}

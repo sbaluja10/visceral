@@ -188,6 +188,8 @@ On 30 December 2026 we timed **two unpublished development builds** on the
 same Linux x86-64 host. The 600 public PDFs included 100 each from finance,
 research, government, technical, commercial and editorial sources. One cold
 run per document used an 8 MiB input limit for Visceral. Downloads were excluded.
+Delivery required the expected page count, some nonblank text across the
+document and no reported errors. A delivered page can still contain mistakes.
 
 On the 462 files delivered in both runs, total native time went from 202.16 s
 to 25.93 s and Wasm time from 395.85 s to 59.68 s. Throughput ratios divide
