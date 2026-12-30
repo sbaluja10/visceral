@@ -1472,7 +1472,10 @@ class PlaygroundTests(unittest.TestCase):
     def test_document_reads_collection_with_shared_indirect_length(self):
         self.check_collection_font(shared=True)
 
-    def check_collection_font(self, shared):
+    def test_collection_shared_null_on_parent(self):
+        self.check_collection_font(shared=True, null_parent=True)
+
+    def check_collection_font(self, shared, null_parent=False):
         objects = {
             1: b"<</Type/Catalog/Pages 2 0 R>>",
             2: b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
@@ -1491,6 +1494,10 @@ class PlaygroundTests(unittest.TestCase):
                 objects[owner] = header.split(b"/Length")[0] + b"/Length 9 0 R>>\nstream\n" + data + b"\nendstream"
             objects[9] = b"80"
         xref = 10 if shared else 9
+        if null_parent:
+            objects[7] = objects[7].replace(b"/Length", b"/F 10 0 R/Extends 10 0 R/Length")
+            objects[10] = b"null"
+            xref = 11
         raw = b"%PDF-1.7\n"
         rows = [b"\0\0\0\xff\xff"]
         for number in range(1, xref + 1):
@@ -1577,6 +1584,24 @@ class PlaygroundTests(unittest.TestCase):
                   b"BT /F 9 Tf (B) Tj ET")
         raw = self.document_pdf(payload(stream))
         self.page.set_input_files("#upload", {"name": "filters.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AB")
+
+    def test_document_uses_named_string_and_internal_stream_palettes(self):
+        data = (b"BT /F 9 Tf (A) Tj ET\nBI/W 1/H 1/BPC 1/CS/ ID X EI\n"
+                b"BI/W 1/H 1/BPC 1/CS/P ID X EI\nBI/W 1/H 1/BPC 1/CS/Q ID X EI\nBT /F 9 Tf (B) Tj ET")
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F 5 0 R>>/ColorSpace<<"
+            b"/ [/Indexed /DeviceRGB 1 (abcdef)]/P [/Indexed /DeviceRGB 1 6 0 R]"
+            b"/Q [/Indexed /DeviceRGB 1 7 0 R]>>>>>>",
+            payload(data),
+            b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+            b"<616263646566>", payload(b"abcdef", b"/F 8 0 R"), b"null",
+        ])
+        self.page.set_input_files("#upload", {"name": "palettes.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AB")

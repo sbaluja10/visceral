@@ -79,36 +79,72 @@ priv fn select_member(owner: Loaded, packed: Packed, id: Reference, data: [u8], 
     }
 }
 
+// §7.3.9. The only supported value for an optional external-file
+// field is null. Check physical aliases without opening another stream.
+// Retire this branch before checking another field, retaining its cost.
+priv fn require_null<I: Index>(file: [u8], index: I, initial: visceral.objects.Value,
+                              limits: LoadLimits, mut path: Path) fails { LoadError } {
+    let branch: Vec<Reference> = []
+    let value = initial
+    while value is .Reference { object, generation } {
+        let id = advance(mut path, object, generation)?
+        branch.push(id)
+        let window = match try open_body(file, index, id, limits.window) {
+            .Err(e) => fail .Resolve(e),
+            .Ok(.Body(w)) => w,
+            _ => fail .Resolve(.Unsupported),
+        }
+        value = match try resolve_window(file, id, ScalarReader {}, window) {
+            .Ok(.Found { value: next, .. }) => next,
+            _ => fail .Resolve(.Unsupported),
+        }
+    }
+    if value != .Null { fail .Resolve(.Unsupported) }
+    for id in branch { path.more.remove(id) }
+}
+
 // §7.5.7. Extends describes a collection, not a lookup fallback. Validate
 // the wrappers along the path without decoding unrelated member data.
-priv fn collection_link(value: Loaded, allowed: bool) -> Option<i64> fails { LoadError } {
+priv fn collection_link<I: Index>(file: [u8], index: I, value: Loaded, limits: LoadLimits,
+                                  mut path: Path) -> visceral.objects.Value fails { LoadError } {
     for key in ["F", "FFilter", "FDecodeParms"] {
-        if visceral.objects.lookup(value.nodes, value.bytes, 0, key).is_some() { fail .Resolve(.Unsupported) }
+        if visceral.objects.lookup(value.nodes, value.bytes, 0, key) is .Some(i) {
+            if !limits.allow_object_collections { fail .Resolve(.Unsupported) }
+            require_null(file, index, value.nodes[i].value, limits, mut path)?
+        }
     }
-    let .Some(i) = visceral.objects.lookup(value.nodes, value.bytes, 0, "Extends") else { return .None }
-    if !allowed { fail .Resolve(.Unsupported) }
-    let .Reference { object, generation: 0 } = value.nodes[i].value else { fail .ObjectStream(.Extends) }
-    if object <= 0 { fail .ObjectStream(.Extends) }
-    .Some(object)
+    let .Some(i) = visceral.objects.lookup(value.nodes, value.bytes, 0, "Extends") else { return .Null }
+    if !limits.allow_object_collections { fail .Resolve(.Unsupported) }
+    value.nodes[i].value
 }
 
 priv fn collection<I: Index>(file: [u8], index: I, value: Loaded, limits: LoadLimits,
-                             mut path: Path) fails { LoadError } {
-    let link = collection_link(value, limits.allow_object_collections)?
-    while link is .Some(object) {
-        let id = advance(mut path, object, 0)?
+                             mut path: Path) -> visceral.objects.Value fails { LoadError } {
+    let link = collection_link(file, index, value, limits, mut path)?
+    let first = visceral.objects.Value.Null
+    while link != .Null {
+        let .Reference { object, generation } = link else { fail .ObjectStream(.Extends) }
+        let id = advance(mut path, object, generation)?
         let window = match try open_body(file, index, id, limits.window) {
             .Err(e) => fail .Resolve(e),
             .Ok(.Null(reason)) => fail .MissingOwner(reason),
             .Ok(.Compressed { .. }) => fail .ObjectStream(.Location),
             .Ok(.Body(w)) => w,
         }
-        let result = read_window(file, index, id, window, limits, mut path, true)?
+        let result = read_window(file, index, id, window, limits, mut path, .Parent)?
         let .Found { value: parent, .. } = result else { fail .ObjectStream(.Location) }
+        let root = parent.nodes[0].value
+        if root == .Null { break }
+        if root is .Reference { .. } {
+            link = root
+            continue
+        }
         let .Some(encoded) = parent.stream else { fail .ObjectStream(.Type) }
         if encoded.length() > limits.encoded { fail .EncodedLimit }
-        link = collection_link(parent, true)?
+        if first == .Null { first = link }
+        link = collection_link(file, index, parent, limits, mut path)?
     }
+    first
 }
 
 // §7.5.7. Only the current, generation-zero physical owner may supply
@@ -122,11 +158,16 @@ priv fn compressed<I: Index>(file: [u8], index: I, id: Reference, stream: u64, s
         .Ok(.Compressed { .. }) => fail .ObjectStream(.Location),
         .Ok(.Body(w)) => w,
     }
-    let result = read_window(file, index, owner, window, limits, mut path, true)?
+    let result = read_window(file, index, owner, window, limits, mut path, .Owner)?
     let .Found { start, body_start, body_end, end, value, .. } = result else { fail .ObjectStream(.Location) }
     let .Some(encoded) = value.stream else { fail .ObjectStream(.Type) }
     if encoded.length() > limits.encoded { fail .EncodedLimit }
-    collection(file, index, value, limits, mut path)?
+    let parent = collection(file, index, value, limits, mut path)?
+    // The table validator checks member numbers against the effective
+    // physical parent, not an intermediate alias or an absent link.
+    if visceral.objects.lookup(value.nodes, value.bytes, 0, "Extends") is .Some(i) {
+        value.nodes[i].value = parent
+    }
     let packed = Packed { owner, index: slot, encoded }
     // The immutable opening cache shares only the validated table. The
     // current physical wrapper and every dependency have been checked.

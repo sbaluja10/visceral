@@ -1528,7 +1528,7 @@ holes with independent digests of all four resources.
 
 The document profile also accepts unfiltered inline images with an explicit
 sample depth and device colour space, or a named Indexed colour space
-with a device base and a framed internal palette. Explicit `ImageMask false`
+with a device base and a byte-string or internal stream palette. Explicit `ImageMask false`
 and default `Decode` arrays are equivalent to omission (§8.9.5.2). Each
 device component takes a pair from 0 to 1. Indexed samples use one pair
 from 0 to 2^BPC − 1. Check these after reading all keys. Each row is rounded
@@ -1538,5 +1538,10 @@ In a named Indexed resource the family, device base and maximum index
 may be indirect. Each lookup and alias uses the same budget. Only a
 terminal `/Indexed`, a full device name and an integer from 0 to 255
 are accepted for these three elements.
-It does not render the palette or search the data for an EI token.
+An empty resource name is valid when defined. Literal and hexadecimal
+palettes, direct or indirect, must contain exactly (maximum index + 1)
+times the base component count in decoded bytes. An internal stream
+requires valid framing and no external file. An indirect `/F` must resolve
+to null within the lookup budget. The reader does not decode stream
+pixels or search the sample data for an EI token.
 See the [framing cases](../tests/specification/inline_image_tests.blood).

@@ -80,12 +80,12 @@ priv fn advance(mut path: Path, object: i64, generation: u16) -> Reference fails
     id
 }
 
-// An indirect length can itself point at another object. It can never
-// require opening a second stream or decoding a string.
+// Lengths and optional null fields can themselves be aliases. Neither
+// requires opening a second stream or decoding a string.
 @derive(Copy)
-priv struct LengthReader {}
+priv struct ScalarReader {}
 
-impl BodyReader<visceral.objects.Value> for LengthReader {
+impl BodyReader<visceral.objects.Value> for ScalarReader {
     fn read(_reader: Self, input: [u8]) -> Body<visceral.objects.Value> fails { Error } {
         let at = 0u64
         let nodes: [visceral.objects.Node; 1] = [visceral.objects.Node {}]
@@ -130,7 +130,7 @@ priv fn stream_length<I: Index>(file: [u8], index: I, loaded: Loaded, mut path: 
                         continue
                     },
                 }
-                value = match try resolve_window(file, id, LengthReader {}, window) {
+                value = match try resolve_window(file, id, ScalarReader {}, window) {
                     .Ok(.Found { value: next, .. }) => next,
                     .Ok(.Null(reason)) => fail .MissingLength(reason),
                     .Err(e) => fail .Resolve(e),
@@ -141,14 +141,20 @@ priv fn stream_length<I: Index>(file: [u8], index: I, loaded: Loaded, mut path: 
     }
 }
 
+@derive(Copy, Eq)
+priv enum WindowRole { Ordinary, Owner, Parent }
+
 priv fn read_window<I: Index>(file: [u8], index: I, id: Reference, window: Window,
-                              limits: LoadLimits, mut path: Path, owner: bool)
+                              limits: LoadLimits, mut path: Path, role: WindowRole)
         -> Resolution<Loaded> fails { LoadError } {
     let input = file[..window.limit]
     let at = window.start
     let value = read_value(input, mut at, limits)?
     let root = value.nodes[0].value
-    if owner && !is_object_stream(value) { fail .ObjectStream(.Type) }
+    // An optional collection link can end in null or an alias. Still
+    // validate its complete physical wrapper before using that value.
+    if role != .Ordinary && !is_object_stream(value) &&
+       !(role == .Parent && (root == .Null || root is .Reference { .. })) { fail .ObjectStream(.Type) }
     if root == .Dictionary {
         let look = at
         if visceral.lexer.next_boundary(input, mut look) is .Some(word) {
@@ -157,7 +163,7 @@ priv fn read_window<I: Index>(file: [u8], index: I, id: Reference, window: Windo
                 if (window.reused || id.generation != 0) && is_object_stream(value) {
                     fail .Resolve(.InvalidEntry)
                 }
-                let length = stream_length(file, index, value, mut path, limits, owner)?
+                let length = stream_length(file, index, value, mut path, limits, role != .Ordinary)?
                 let span = match try visceral.streams.frame(input, word.start, length) {
                     .Ok(range) => range,
                     .Err(e) => fail .Stream(e),
@@ -187,7 +193,7 @@ priv fn read_indexed<I: Index>(file: [u8], index: I, mut path: Path, limits: Loa
             .Ok(.Null(reason)) => return .Null(reason),
             .Err(e) => fail .Resolve(e),
         }
-        let found = read_window(file, index, id, window, limits, mut path, false)?
+        let found = read_window(file, index, id, window, limits, mut path, .Ordinary)?
         // Validate the entire wrapper even for an intermediate alias.
         if chase && found is .Found { value, .. } &&
            value.nodes[0].value is .Reference { object, generation } {

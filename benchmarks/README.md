@@ -680,7 +680,7 @@ extraction step. The [document profile](../docs/specification.md#whole-document-
 also resolves page resources and interprets content streams.
 
 The [Indexed image case](features/saved_index.blood) resolves three indirect
-array elements and an internal palette on an open reader, checks the two
+array elements and a stream or hexadecimal palette on an open reader, checks the two
 surrounding characters and counts decoded content bytes. Run
 `blood --frozen bench -k bench_inline_indexed`.
 
@@ -691,8 +691,8 @@ count the decoded content bytes on an open reader. Run
 `blood --frozen bench -k bench_ordered_document`.
 
 [Object collection lookups](features/saved_index.blood) check the selected
-member and owner end with direct lengths (three hops) or one shared indirect
-length (five hops). Count the entire file once, excluding index construction
+member and owner end with direct lengths (three hops), one shared indirect
+length (five hops) or two optional fields sharing a null (five hops). Count the entire file once, excluding index construction
 from the timed loop. Run `blood --frozen bench -k bench_object_collection`.
 
 [`bench_indexed_stream`](features/loader.blood) loads an eight-node dictionary and

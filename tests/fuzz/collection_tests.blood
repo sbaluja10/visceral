@@ -5,10 +5,11 @@ namespace visceral.resolver
 test "packed collection compares reachable links against simple paths" {
     check_collections("5", 4)?
     check_collections("7 0 R", 7)?
+    check_collections("7 0 R", 8, "/Extends 8 0 R")?
 }
 
-priv fn check_collections(length: str, hops: u64) fails { std.NotFound } {
-    let links = ["", "/Extends 2 0 R", "/Extends 3 0 R", "/Extends 4 0 R"]
+priv fn check_collections(length: str, hops: u64, terminal: str = "") fails { std.NotFound } {
+    let links = [terminal.clone(), "/Extends 2 0 R", "/Extends 3 0 R", "/Extends 4 0 R"]
     let accepted = 0u64
     for a in 0u64..4 {
         for b in 0u64..4 {
@@ -20,7 +21,11 @@ priv fn check_collections(length: str, hops: u64) fails { std.NotFound } {
                     file.push_str("$number 0 obj <</Type/ObjStm/N 1/First 4/Length $length${links[link]}>>stream\n")
                     file.push_str("$member 0 7\nendstream endobj\n")
                 }
-                if hops == 7 {
+                if hops == 8 {
+                    index.insert(8, .{ id: .{ object: 8, generation: 0 }, location: .InUse { offset: file.len() } })
+                    file.push_str("8 0 obj null endobj\n")
+                }
+                if hops >= 7 {
                     index.insert(7, .{ id: .{ object: 7, generation: 0 }, location: .InUse { offset: file.len() } })
                     file.push_str("7 0 obj 5 endobj")
                 }

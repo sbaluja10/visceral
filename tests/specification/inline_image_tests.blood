@@ -294,15 +294,16 @@ test "inline image defaults ignore null parameters while requiring effective fax
     }
 }
 
-priv fn indexed_sample(space: str, a: str, b: str, c: str, lookups: u64) -> bool fails { visceral.reader.Error } {
-    let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1/BPC 1/CS/#50 ID X EI BT (B) Tj ET"
+priv fn indexed_sample(space: str, a: str, b: str, c: str, lookups: u64,
+                       key: str = "P", use_key: str = "#50", file_field: str = "") -> bool fails { visceral.reader.Error } {
+    let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1/BPC 1/CS/$use_key ID X EI BT (B) Tj ET"
     let font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
     let objects = [
         "<</Type/Catalog/Pages 2 0 R>>",
         "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]>>",
-        "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</ColorSpace<</P $space>>/Font<</F $font>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</ColorSpace<</$key $space>>/Font<</F $font>>>>>>",
         "<</Length ${source.len()}>>\nstream\n$source\nendstream",
-        a.clone(), b.clone(), c.clone(), "<</Length 6>>\nstream\nabcdef\nendstream",
+        a.clone(), b.clone(), c.clone(), "<</Length 6$file_field>>\nstream\nabcdef\nendstream",
     ]
     let reader = visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{})?
     let limits = visceral.document_text.page_limits()
@@ -351,5 +352,40 @@ test "inline equivalent empty filters preserve exact samples and reject active p
     for p in ["<<>>", "[<<>>]", "<</Unused null>>"] {
         let source = "BI/W 1/H 1/IM true/F/AHx/DP$p ID FF> EI BT/F 9 Tf(A)Tj ET"
         assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [65u32]
+    }
+}
+
+// §§7.3.4, 8.6.6.3. Count decoded bytes, not literal or hex source bytes.
+test "palette and collection byte strings preserve Indexed sample text" {
+    for table in ["(abcdef)", "<616263646566>", "(a\\142cdef)", "<61 62 63 64 65 6>"] {
+        assert indexed_sample("[/Indexed /DeviceRGB 1 $table]", "null", "null", "null", 1)?
+        let indirect = "[/Indexed /DeviceRGB 1 5 0 R]"
+        assert indexed_sample(indirect, table, "null", "null", 2)?
+        assert !indexed_sample(indirect, table, "null", "null", 1)?
+        assert indexed_sample(indirect, "6 0 R", table, "null", 3)?
+    }
+    assert indexed_sample("[5 0 R 6 0 R 7 0 R (ab)]", "/Indexed", "/DeviceGray", "1", 4)?
+    assert indexed_sample("[/Indexed /DeviceCMYK 1 (abcdefgh)]", "null", "null", "null", 1)?
+    for bad in ["(abcde)", "(abcdefg)", "<61>", "/abcdef", "null", "[]"] {
+        assert !indexed_sample("[/Indexed /DeviceRGB 1 $bad]", "null", "null", "null", 8)?
+        assert !indexed_sample("[/Indexed /DeviceRGB 1 5 0 R]", bad, "null", "null", 8)?
+    }
+}
+
+test "palette and collection empty resource name requires a defined key" {
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    assert indexed_sample(space, "null", "null", "null", 2, "", "")?
+    assert !indexed_sample(space, "null", "null", "null", 2, "P", "")?
+    assert !indexed_sample(space, "null", "null", "null", 2, "", "P")?
+}
+
+test "palette and collection optional palette file accepts only effective null" {
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    assert indexed_sample(space, "null", "null", "null", 2, "P", "P", "/F null")?
+    assert indexed_sample(space, "null", "null", "null", 3, "P", "P", "/F 5 0 R")?
+    assert indexed_sample(space, "6 0 R", "null", "null", 4, "P", "P", "/F 5 0 R")?
+    assert !indexed_sample(space, "6 0 R", "null", "null", 3, "P", "P", "/F 5 0 R")?
+    for bad in ["(file)", "5 0 R", "6 0 R", "8 0 R", "<<>>"] {
+        assert !indexed_sample(space, bad, "5 0 R", "null", 12, "P", "P", "/F 5 0 R")?
     }
 }

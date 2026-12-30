@@ -82,16 +82,21 @@ pub fn bench_object_collection_shared_length(mut b: std.perf.Bencher) -> u64 {
     collection_lookup(mut b, "4 0 R", 5)
 }
 
-priv fn collection_lookup(mut b: std.perf.Bencher, length: str, hops: u64) -> u64 {
+pub fn bench_object_collection_null_parent(mut b: std.perf.Bencher) -> u64 {
+    collection_lookup(mut b, "5", 5, "/F 4 0 R/Extends 4 0 R")
+}
+
+priv fn collection_lookup(mut b: std.perf.Bencher, length: str, hops: u64, fields: str = "") -> u64 {
     let owner = "2 0 obj <</Type/ObjStm/N 1/First 4/Length $length/Extends 3 0 R>>stream\n1 0 7\nendstream endobj\n"
-    let file = "${owner}3 0 obj <</Type/ObjStm/N 1/First 4/Length $length>>stream\n5 0 8\nendstream endobj"
+    let file = "${owner}3 0 obj <</Type/ObjStm/N 1/First 4/Length $length$fields>>stream\n5 0 8\nendstream endobj"
     let index = Map.new<u64, visceral.resolver.Entry>()
     index.insert(1, .{ id: .{ object: 1, generation: 0 }, location: .Compressed { stream: 2, index: 0 } })
     index.insert(2, .{ id: .{ object: 2, generation: 0 }, location: .InUse { offset: 0 } })
     index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: owner.len() } })
     if hops == 5 {
         index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: file.len() + 1 } })
-        file.push("\n4 0 obj 5 endobj")
+        if fields.len() == 0 { file.push("\n4 0 obj 5 endobj") }
+        else { file.push("\n4 0 obj null endobj") }
     }
     b.set_bytes_per_iter(file.len())
     let total = 0u64
@@ -106,6 +111,14 @@ priv fn collection_lookup(mut b: std.perf.Bencher, length: str, hops: u64) -> u6
 }
 
 pub fn bench_inline_indexed(mut b: std.perf.Bencher) -> u64 {
+    indexed_table(mut b, "<</Length 6>>\nstream\nabcdef\nendstream")
+}
+
+pub fn bench_inline_indexed_string(mut b: std.perf.Bencher) -> u64 {
+    indexed_table(mut b, "<616263646566>")
+}
+
+priv fn indexed_table(mut b: std.perf.Bencher, palette: str) -> u64 {
     let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1/BPC 1/CS/P/F[] ID X EI BT (B) Tj ET"
     let font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
     let objects = [
@@ -113,7 +126,7 @@ pub fn bench_inline_indexed(mut b: std.perf.Bencher) -> u64 {
         "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]>>",
         "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</ColorSpace<</P[5 0 R 6 0 R 7 0 R 8 0 R]>>/Font<</F $font>>>>>>",
         "<</Length ${source.len()}>>\nstream\n$source\nendstream",
-        "/Indexed", "/DeviceRGB", "1", "<</Length 6>>\nstream\nabcdef\nendstream",
+        "/Indexed", "/DeviceRGB", "1", palette.clone(),
     ]
     let file = visceral.page_text_cases.eight_objects(objects)
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }

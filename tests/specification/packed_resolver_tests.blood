@@ -243,3 +243,37 @@ test "packed collection charges shared length paths without reporting a cycle" {
     index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: owner.len() + looped.len() } })
     assert (try load("$owner${looped}4 0 obj 5 endobj", index, id, limits)) is .Err(.Cycle)
 }
+
+// §§7.3.9–10 and 7.5.7. An optional null ends the chain, never supplies a slot.
+test "palette and collection indirect null links charge every lookup" {
+    let index = member_index()
+    let id = index.get(1)?.id
+    let owner = "2 0 obj <</Type/ObjStm/N 1/First 4/Length 5/Extends 3 0 R>>stream\n1 0 7\nendstream endobj\n"
+    index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: owner.len() } })
+    let limits = LoadLimits { allow_object_collections: true, hops: 16 }
+    for (fields, hops) in [("/Extends null", 3u64), ("/Extends 4 0 R", 4), ("/Extends 5 0 R", 5),
+                           ("/F 4 0 R", 4), ("/FFilter 5 0 R/FDecodeParms 4 0 R/Extends 4 0 R", 7)] {
+        let prefix = "${owner}3 0 obj <</Type/ObjStm/N 1/First 4/Length 5$fields>>stream\n6 0 8\nendstream endobj\n"
+        let body = "${prefix}4 0 obj null endobj\n"
+        let file = "${body}5 0 obj 4 0 R endobj"
+        index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: prefix.len() } })
+        index.insert(5, .{ id: .{ object: 5, generation: 0 }, location: .InUse { offset: body.len() } })
+        let tables = Tables {}
+        for _ in 0u64..2 {
+            let remaining = hops
+            let result = follow_cached(file, index, id, limits, mut remaining, mut tables)?
+            assert result is .Found { value, .. } && value.nodes[0].value == .Number(.Integer(7))
+            assert remaining == 0
+        }
+        let short = hops - 1
+        assert (try follow_cached(file, index, id, limits, mut short, mut tables)) is .Err(.HopLimit)
+        assert short == 0
+    }
+    for key in ["F", "FFilter", "FDecodeParms", "Extends"] {
+        let prefix = "${owner}3 0 obj <</Type/ObjStm/N 1/First 4/Length 5/$key 4 0 R>>stream\n6 0 8\nendstream endobj\n"
+        index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: prefix.len() } })
+        for bad in ["2 0 R", "3 0 R", "4 0 R", "(external)", "null true", "7"] {
+            assert (try load("${prefix}4 0 obj $bad endobj", index, id, limits)) is .Err(_)
+        }
+    }
+}
