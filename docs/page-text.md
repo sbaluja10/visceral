@@ -31,6 +31,33 @@ match page.extraction {
 }
 ```
 
+## Repeated codes
+
+Within one mapped batch the page reader can reuse a validated single
+scalar for the same resolved font and complete one- or two-byte code.
+A fixed 256-slot table uses the last byte as the slot. Each hit checks
+the font, width and any leading byte, charges the scalar limit and keeps
+a distinct source record. Recoveries, sequences and misses still consult
+the provider. The public extraction API makes no stability assumption
+about caller-supplied font maps. [Tests](../tests/specification/extraction_tests.blood)
+exercise collisions, font changes, leading zeroes and budget exhaustion.
+
+### Whole-document layout and resource reuse
+
+For display, a leading `TJ` displacement can separate words when a
+preceding show establishes the cursor. A graphics-only Form preserves the
+caller’s last text baseline. Separate multi-character labels across Form
+boundaries without forcing a break between individual glyph fragments.
+The [layout tests](../tests/specification/document_lines_tests.blood) check
+word boundaries after reordering as well as order and spacing.
+
+Resource lookups can reuse validated object stream tables during one
+page extraction with a single reader and fixed limits. A hit still checks
+the requested member and charges the lookup path. The caller can lend
+a decoded table to a Form. Each invocation resolves names in its own
+resource scope. Graphics state lookups cache whether a font survives
+the operation, including negative answers.
+
 ## What the result means
 
 Reading or decoding a page can fail with a [reader error](file-reader.md#local-limits-and-errors).
@@ -47,6 +74,53 @@ Use `out.fonts[record.piece.font - 1]` for the resolved identity and mapping pol
 Font IDs are local to one selection. Missing maps, unmapped codes and codes outside
 a map's codespace have distinct records and emit no scalars. Empty strings and
 numeric adjustments also have records. No layout, spaces or line breaks are inferred.
+
+## Document reading order
+
+`extract_document` can restore rows on pages painted in reverse order
+or by columns. It can also reunite headings, body text and annotations
+painted in separate font and size passes. The [ordering check](../src/document_order.blood)
+considers three to 2,048 independently positioned horizontal `Tj` or
+`TJ` shows in one coordinate system. A shared quarter turn or a single
+form occurrence can supply that system. Mixed frames, split shows in a
+text object, strong RTL characters and replacement scopes disable the pass.
+
+A whole table needs repeated tab stops and numeric cells. For a table
+within a page, at least three columns must each traverse the same three
+or more baselines, with numeric evidence. A group of late headings
+must align with separate paragraphs in the same order. Where baselines
+are slightly staggered, compare each with the start of its row to avoid
+chaining small shifts. Distinct font and size passes need at least two
+upward jumps. Small field labels can precede larger values in aligned
+columns. Paired titles with a smaller subtitle need a clear measured
+gutter. Parallel sections of prose need two aligned margins with a change
+of style after their headings. Additional stops and numeric body cells
+exclude that interpretation. These are display heuristics. Neighbouring columns of prose,
+sidebars and untagged forms can still be ambiguous.
+
+Tabs, spaces and line breaks count against the scalar limit. Each record
+keeps its original code and source offsets. Numeric adjustments and their
+word gaps travel with the show. See the [regressions](../tests/specification/document_lines_tests.blood)
+and [randomized provenance check](../tests/fuzz/document_order_tests.blood).
+
+The whole-document profile permits a saved path-only clip under a mark
+whose only inline property is a nonnegative integer `MCID`
+(`allow_mcid_clip_save`). The leading save must balance later and the
+[scope restrictions](../tests/specification/artifact_clip_tests.blood) still apply.
+
+For a top-level `Artifact` without properties, `allow_hidden_clip` also
+recognizes a saved path clip followed by a single text object in inherited
+invisible mode. A leading restore can precede the new save. Both operations
+still use the real graphics stack. Require one nonempty show, preserve its
+text and reject additional shows or clipping text in this exception.
+
+With `allow_hidden_metadata`, an outer inline mark with a single
+nonnegative integer property (for example, OCR confidence) can close
+inside a text object after an invisible show. The mark must start outside
+text. Visible paint, clipping, nested sequences, replacements and
+`ReversedChars` disqualify it. The reader still requires the final `ET`
+and preserves the text, source spans and font checks. The standalone
+marked reader retains its strict crossing rule.
 
 ## Inline image masks
 
@@ -68,6 +142,20 @@ The reader checks the height against the remaining source before multiplying,
 then requires whitespace and a delimited `EI` at the computed end. It never
 searches the samples or allocates a pixel buffer. The page source limit also
 bounds image bytes. An invalid tail discards the entire extraction.
+
+With `allow_hex_masks`, a mask may use `ASCIIHexDecode` or `AHx` as a
+name or a single-filter array. Require exactly the decoded sample length
+from the dimensions and the ASCIIHex `>` terminator before the separate
+`EI`. Whitespace and a final odd nibble follow §7.4.2. No pixel buffer
+is allocated.
+
+With `allow_group4_masks`, a stencil may instead use `CCITTFaxDecode`
+or `CCF` with only a negative `K` and explicit `Columns` equal to its width.
+The reader checks the T.6 end-of-facsimile-block marker at any bit alignment,
+at least one bit per row, zero padding and a separate `EI`. An earlier ambiguous
+terminator fails. This validates framing only. It neither decodes nor
+certifies the pixel data. [Tests](../tests/fuzz/inline_image_tests.blood)
+exercise all eight alignments and truncation.
 
 The original, redistributable [inline-mask case](../tests/specification/content.json)
 contains two 17-bit rows at [54,60), hex `61 20 45 49 20 62`. The spaced `EI`
@@ -281,6 +369,13 @@ retain the loader error. Failed optional program lookup leaves a missing map.
 A selected ToUnicode map bypasses these lookups unless the optional
 [gap policy](#tounicode-gaps) checks an explicit secondary encoding.
 
+The whole-document profile enables `allow_subset_descriptor` for an
+explicit, direct WinAnsi or MacRoman encoding. When an indirect descriptor
+omits the six uppercase letters and plus sign of a subset prefix, require
+an exact remaining face name, nonsymbolic flags and one nonempty, internal
+TrueType or Type1C stream of the expected kind. This exception does not
+apply to a different prefix or to gap recovery. The default remains off.
+
 In the [original synthetic example](../fixtures/synthetic/font_names.blood)
 both entries point to object 6, `/Helvet#69ca`. With explicit WinAnsi and
 flags 32, `BT /F 9 Tf <80> Tj ET` ends at byte 21. The string at [11, 15)
@@ -353,6 +448,16 @@ check. Empty lines and whole lines starting with `%` may precede the prologue
 or separate dictionary fields. Only those comments may contain non-ASCII
 UTF-8. CR and other ASCII controls except LF invalidate the program.
 The slot array still requires exact lines.
+
+In whole-document mode a [fully enumerated vector](../tests/specification/type1_program_tests.blood)
+can confirm a symbolic Type 1 font’s explicit MacRoman base under a PDF
+Differences array. Require flags 4 or 68, the typed descriptor, a matching
+FontFile and exactly 256 consecutive literal assignments from 0 to 255.
+For this vector only, a whole-line comment can contain single-byte credits.
+Require each inherited slot to agree with the MacRoman scalar. Preserve
+every PDF override, reject incomplete vectors and leave disagreements
+unmapped. The result records the confirmed slot mask in `ConfirmedMacRoman`.
+The standalone page paths and ToUnicode gap rules are unchanged.
 
 The outer dictionary uses `dict begin` with size 9–13 or 20, or the literal
 `13 dict dup begin`. One or two spaces can separate the font name from
@@ -1137,6 +1242,16 @@ Pairs cannot cross strings in a `TJ` array. Unicode comes from ToUnicode, includ
 its usual unmapped and out-of-codespace outcomes. An explicit option enables
 [additional composite mappings](#adobe-cid-maps).
 
+With `fonts.allow_pair_encoding`, a Type 0 font with ToUnicode can use
+an [embedded horizontal encoding](../src/encoding_stream.blood) (§9.7.6.2).
+The stream and program must agree on a CMap name. Require CMapType 1,
+one full 0000–FFFF codespace, ascending disjoint `cidchar` or `cidrange`
+assignments and 16-bit CID destinations. Reject external and inherited
+maps. The stream consumes the same encoded and cumulative decoded
+budgets as ToUnicode. The encoding determines pair boundaries only.
+CID advances and Adobe collection fallback do not apply. The [test](../tests/specification/encoding_stream_tests.blood)
+maps 0041 to CID 23 and obtains X from the ToUnicode entry for 0041.
+
 Membership follows §14.6.3 independently at each nesting level. A sequence
 containing a clipping object and no visible object includes its clips and
 forbids `q` and `Q` inside it. With visible content, ordinary `7 Tr` text and paths ending
@@ -1256,7 +1371,9 @@ failure (`PropertyLimit`). A dangling string reference fails even though an
 explicit null string field is absent (§7.3.9). Extraction fails atomically.
 
 A `/Span` with inline or named `/ActualText` emits its text once (§14.9.4). This includes
-graphic-only scopes. An empty value suppresses the covered text. Adjacent
+graphic-only scopes. The document profile also enables `allow_figure_actual_text`
+for `/Figure` with the same replacement, membership, nesting and scalar rules.
+An empty value suppresses the covered text. Adjacent
 replacements concatenate directly. The [text string decoder](../src/actual_text.blood)
 uses UTF-16BE after an initial `FE FF`, including surrogate pairs, and PDFDocEncoding
 otherwise (§7.9.2.2, Table D.2). Undefined bytes, malformed UTF-16, Unicode language
@@ -1392,3 +1509,11 @@ The [reference checks](../tests/differential/reference.py) use pypdf for
 both strings and the Microsoft codec. GB1 meanings come from Adobe's
 published CID table. The checks compare the expanded assignments and
 holes with independent digests of all four resources.
+
+The document profile also accepts unfiltered inline images with an explicit
+sample depth and device colour space, or a named Indexed colour space
+with a device base and a framed internal palette. Each row is rounded
+up to bytes independently. The parser resolves named resources using the
+page's shared property lookup budget and consumes exactly the sample extent.
+It does not render the palette or search the data for an EI token.
+See the [framing cases](../tests/specification/inline_image_tests.blood).

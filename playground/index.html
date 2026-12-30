@@ -269,7 +269,7 @@
       <details>
         <summary>What are we timing?</summary>
         <p id="method"></p>
-        <p id="textTiming" hidden>Both readers open the same local PDF and extract text once, page by page. Timing includes opening and extraction. Worker startup, display and comparison are outside the timer. Visceral uses strict settings and reopens the file for each page. PDF.js keeps it open and joins text items without adding line breaks. A speed comparison requires identical text on every page and no reported errors.</p>
+        <p id="textTiming" hidden>Both readers open the same local PDF and extract text once, page by page. Timing includes opening and extraction. Worker startup, display and comparison are outside the timer. Visceral uses the same compatibility settings as full-document extraction and reopens the file for each page. PDF.js keeps it open and joins text items without adding line breaks. A speed comparison requires identical nonempty text on every page and no reported errors. Check spacing, order and form values against the original. Neither reader performs OCR.</p>
         <div id="scanTiming">
           <p>For your PDF, pdf-lib locates the first page. If its decoded instructions fit the simple grammar, both readers tokenize them. Otherwise they classify every byte in the original file as whitespace, a delimiter or regular data. You can always compare whole-file bytes.</p>
           <p>Each worker checks the full batch after warmup, at each update and at the finish. A mismatch cancels the result. Counts include only batches finished before the same deadline. MB/s counts input bytes in decimal megabytes per second. The strips show a short sample. File loading, page extraction and drawing are outside the timed loops.</p>
@@ -340,6 +340,10 @@
               <button class="quiet" id="cancelExtraction" hidden>Cancel</button>
               <a id="downloadText" hidden>Download .txt</a>
             </div>
+            <label class="inspectionOption">
+              <input type="checkbox" id="usePageSettings" autocomplete="off">
+              Use the page inspector settings instead of automatic compatibility
+            </label>
             <progress id="documentProgress" aria-label="Pages processed" hidden></progress>
             <div id="documentStatus" role="status"></div>
             <ul id="documentIssues" hidden></ul>

@@ -1,7 +1,7 @@
 namespace visceral.page_text
 
 @derive(Copy, Eq, Show)
-pub enum Base { Standard, WinAnsi, MacRoman, Unresolved, Type1C(Overrides), ConfirmedWinAnsi(Overrides) }
+pub enum Base { Standard, WinAnsi, MacRoman, Unresolved, Type1C(Overrides), ConfirmedWinAnsi(Overrides), ConfirmedMacRoman(Overrides) }
 
 // Preserve code provenance after dropping the bound glyph tables. An
 // unsupported name still shadows the base, independently of scalar lookup.
@@ -65,7 +65,7 @@ priv fn decode_code(changes: Changes, bytes: [u8], sequences: bool) -> visceral.
     if !changes.overrides.contains(code) {
         let scalar: Option<u32> = match changes.base {
             .Unresolved => return .MissingMap,
-            .Type1C(mask) | .ConfirmedWinAnsi(mask) => {
+            .Type1C(mask) | .ConfirmedWinAnsi(mask) | .ConfirmedMacRoman(mask) => {
                 if !mask.contains(code) { return .MissingMap }
                 return decode_glyph(changes.values[code.to_u64()], sequences)
             },
@@ -100,6 +100,7 @@ priv fn base_name(tree: visceral.resolver.Loaded, i: u64, evidence: Evidence, at
                      else if value == b"MacExpertEncoding" { .Unresolved }
                      else { fail .Encoding(at, .Encoding) }
     if evidence.latin { return base }
+    if evidence.symbolic_roman && base == .MacRoman { return .ConfirmedMacRoman(.{}) }
     // Inherited Differences slots use the existing compact-program rule.
     // The symbolic_compact option applies only to standalone WinAnsi.
     if evidence.compact && base == .WinAnsi { return .ConfirmedWinAnsi(.{}) }
@@ -195,11 +196,12 @@ priv fn confirm_picture(mut changes: Changes, slots: Changes) {
 // Keep the PDF override mask exact, even when the named glyph has no
 // scalar. An explicit base can only contribute its own text value.
 priv fn confirm_changes(move changes: Changes, move program: Option<Program>, allow_dot: bool) -> Changes {
-    let compact = changes.base is .Type1C(_) | .ConfirmedWinAnsi(_)
+    let roman = changes.base is .ConfirmedMacRoman(_)
+    let confirm = roman || changes.base is .Type1C(_) | .ConfirmedWinAnsi(_)
     if changes.picture_codes != .{} && program is .Some(.Encoding(slots)) {
         confirm_picture(mut changes, slots)
     }
-    if !compact { return move changes }
+    if !confirm { return move changes }
     let win = changes.base is .ConfirmedWinAnsi(_)
     changes.base = .Unresolved
     if program is .Some(.BookMaster) {
@@ -212,14 +214,18 @@ priv fn confirm_changes(move changes: Changes, move program: Option<Program>, al
     let .Some(.Encoding(slots)) = program else { return move changes }
     // A matching Type1C declaration confirms the exact PDF override.
     // Neither the program slot alone nor a WinAnsi base can supply it.
-    if allow_dot && !win && changes.dot_candidate && slots.dot_candidate {
+    if allow_dot && !win && !roman && changes.dot_candidate && slots.dot_candidate {
         changes.values[98] = .Scalar(0x2022)
     }
     let inherited = Overrides {}
     for i in 0u64..256 {
         let code = i.to_u8()
         if changes.overrides.contains(code) || !slots.overrides.contains(code) { continue }
-        if win {
+        if roman {
+            let .Some(value) = mac_roman(code) else { continue }
+            if slots.values[i] != .Scalar(value) { continue }
+            changes.values[i] = .Scalar(value)
+        } else if win {
             let .Some(ch) = visceral.winansi.character(code) else { continue }
             if slots.values[i] != .Scalar(ch.glyph) { continue }
             changes.values[i] = .Scalar(ch.text)
@@ -228,6 +234,7 @@ priv fn confirm_changes(move changes: Changes, move program: Option<Program>, al
         }
         inherited.insert(code)
     }
-    changes.base = if win { .ConfirmedWinAnsi(inherited) } else { .Type1C(inherited) }
+    changes.base = if roman { .ConfirmedMacRoman(inherited) }
+                   else if win { .ConfirmedWinAnsi(inherited) } else { .Type1C(inherited) }
     move changes
 }

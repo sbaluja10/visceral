@@ -94,7 +94,7 @@ All font, width, UTF-16 and byte limits still apply. The option leaves Type 1 fa
 unchanged. Check `page.extraction` for success. A page can retain decoded bytes after a font
 error without returning any extracted text.
 
-The same limits expose four further independent, default-off ToUnicode options.
+The same limits expose further independent, default-off ToUnicode options.
 [`allow_bmp_identity_holes`](specification.md#complete-bmp-identity-maps) applies only
 to composite fonts. Surrogate codes have outcome `Unmapped`. Callers requiring complete
 text must check every record. [`allow_legacy_cid_info`](specification.md#legacy-cidsysteminfo-headers)
@@ -103,6 +103,11 @@ accepts two leading dictionary spellings in the decoded CMap stream.
 wrapped resource name containing an absolute font path.
 [`allow_legacy_cmap_wrapper`](specification.md#legacy-cmap-wrappers) recognises
 specific Adobe/UCS resource names and the split registration operator.
+For a wrapped map it also accepts a bounded name with spaces when it
+reproduces the declared registry, ordering and zero supplement. A version 1
+type-zero header must explicitly specify horizontal writing. The normal
+ToUnicode block parser still requires valid bf mappings and rejects CID
+operators, overlapping assignments and invalid UTF-16.
 [`allow_large_cmap_dict`](specification.md#cmap-wrapper-capacity) accepts an outer
 wrapper dictionary capacity up to 256. These options preserve font selection,
 fallback and all mapping counts.
@@ -202,3 +207,9 @@ Both pages share object 5. The second page overrides the resources with
 [Generated cases](../tests/fuzz/page_fonts_tests.blood) vary names,
 generations, destinations and budgets. The [finite proof](../tests/verification/README.md#page-font-refinement)
 checks a smaller pair of contexts.
+
+For opt-in horizontal two-byte Encoding streams, `cidchar` and `cidrange`
+assignments may appear in any order. A single 8 KiB bitmap tracks all
+65,536 possible source codes across blocks. Overlaps fail even if their
+CID values agree. [Encoding tests](../tests/specification/encoding_stream_tests.blood)
+check both endpoints and preserve the original bytes for ToUnicode.

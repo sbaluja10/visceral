@@ -12,6 +12,8 @@ pub struct Entry {
     pub location: Location,
     /// The current physical object reuses a previously free number.
     pub reused: bool = false,
+    /// The document index validated this exact offset as a revision boundary.
+    pub joined_footer: bool = false,
 }
 
 @derive(Copy, Eq, Show)
@@ -142,7 +144,12 @@ priv fn open_body<I: Index>(file: [u8], index: I, id: Reference, max_bytes: u64)
     if entry.id.generation == 65535 { fail .InvalidEntry }
     if entry.id.generation != id.generation { return .Null(.Stale) }
 
-    let at = header_end(file, offset, id, max_bytes)?
+    let at = if entry.joined_footer {
+        if offset < 5 || offset >= file.len() || !std.bytes.eq(file[offset - 5..offset], b"%%EOF") {
+            fail .Offset
+        }
+        offset + header_end(file[offset..], 0, id, max_bytes)?
+    } else { header_end(file, offset, id, max_bytes)? }
     let clipped = max_bytes < file.len() - offset
     let limit = if clipped { offset + max_bytes } else { file.len() }
     let input = file[..limit]

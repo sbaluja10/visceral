@@ -30,7 +30,7 @@ test "compatibility rejects unbalanced sections and keeps known instructions str
     for tagged in [false, true] {
         for source in [
             "EX", "BX", "BX BX EX", "1 BX EX", "BX (bad) EX", "ZZ BX EX", "BX EX ZZ",
-            "BX 1 2 3 4 5 6 7 ZZ EX", "BX 1 0 R Foo EX", "BX /P MP EX", "BX /P /N DP EX",
+            "BX 1 2 3 4 5 6 7 ZZ EX", "BX 1 0 R Foo EX", "BX 1 MP EX", "BX /P /N DP EX",
             "BX 1 2 d0 EX", "BX 1 2 3 4 5 6 d1 EX", "BX 42 sh EX", "BX BT /Sh0 sh ET EX", "BX BI EX", "BX ID EX",
             "BX EI EX", "BX 1 Tj EX", "BX (A) Tj EX", "BX BT (A) Tj ET EX", "BX Q EX",
             "BX /Missing 9 Tf EX", "BX /Missing Do EX", "BX 0 0 m W ZZ q n EX", "BX 1 2 EXtra",
@@ -51,6 +51,8 @@ test "compatibility rejects unbalanced sections and keeps known instructions str
     }
     let actual = compatibility_page("BX /Span<</ActualText(X)>>BDC BT/F 9 Tf(A)Tj ET EMC EX", true)?
     assert actual is .Ok(out) && out.codes == [65] && out.text.scalars == [88]
+    assert compatibility_page("BX /P MP EX", true)? is .Ok(out) && out.codes.is_empty()
+    assert compatibility_page("BX /P MP EX", false)? is .Err(.Content(.Operator(_, .Unsupported)))
     assert compatibility_page("BX /P BMC EMC EX", false)? is .Err(.Content(.Operator(_, .Unsupported)))
 }
 

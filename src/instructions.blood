@@ -40,6 +40,8 @@ pub struct State {
     pub path: Path = .Empty,
     /// Opt in before the first token. TextOnly still rejects all path words.
     pub allow_path_recovery: bool = false,
+    /// With path recovery, allow gs during ordinary path construction.
+    pub allow_path_state: bool = false,
     pub saved: u64 = 0,
     pub spaces: ColourSpaces = .{},
     pub saved_spaces: [ColourSpaces; 32] = [ColourSpaces {}; 32],
@@ -283,7 +285,7 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         .Extension => {},
         // During ordinary construction the opt-in runs these through their
         // normal parameter checks below. Neither a clip nor a mark can move.
-        _ if state.path != .Empty && !path_style(state.path, state.allow_path_recovery, op) => state.path = continue_path(state.path, op)?,
+        _ if state.path != .Empty && !path_style(state.path, state.allow_path_recovery, state.allow_path_state, op) => state.path = continue_path(state.path, op)?,
         .Save => {
             if state.in_text { fail .TextScope }
             if state.depth >= 32 { fail .StackLimit }

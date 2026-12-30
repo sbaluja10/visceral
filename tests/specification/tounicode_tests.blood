@@ -513,3 +513,75 @@ test "ToUnicode legacy wrapper charges original bytes and leaves gaps unmapped" 
     limits.fonts.total_decoded = 357
     assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(1, .Filter(_)))
 }
+
+// Original §9.10.3 composite map. Some writers express one inclusive
+// integer interval instead of the byte rectangles in §9.7.6.2.
+test "ToUnicode bounded two-byte interval repair preserves endpoints and holes" {
+    let head = "begincmap 1 begincodespacerange <0140><0320> endcodespacerange"
+    let rect = "begincmap 1 begincodespacerange <0140><0360> endcodespacerange"
+    let body = "1 beginbfchar <0201><0041> endbfchar 1 beginbfrange <01fe><01ff><0042> endbfrange endcmap"
+    let source = "$rect $body"
+    rejected(source, .Range)
+    let options = visceral.tounicode.Options { allow_two_byte_interval: true }
+    let result = try visceral.tounicode.read(source, options)
+    let .Ok(map) = result else { assert false; return }
+    assert map.end == source.len()
+    hit(map, b"\x02\x01", [65])
+    hit(map, b"\x01\xff", [67])
+    for code in [b"\x01\x40", b"\x02\x00", b"\x03\x60"] {
+        assert visceral.tounicode.lookup(map, code) == .Unmapped
+    }
+    for code in [b"\x01\x3f", b"\x03\x61"] {
+        assert visceral.tounicode.lookup(map, code) == .OutsideCodespace
+    }
+    assert visceral.tounicode.lookup(map, b"A") == .OutsideCodespace
+    for bad in ["$head $body", "$rect 1 beginbfchar <0361><0041> endbfchar endcmap",
+                "$rect 1 beginbfchar <013f><0041> endbfchar endcmap",
+                "$rect 1 beginbfrange <01ff><0200><0041> endbfrange endcmap",
+                "$rect 1 begincodespacerange <0400><04ff> endcodespacerange $body"] {
+        assert (try visceral.tounicode.read(bad, options)) is .Err(.Range)
+    }
+    let strict = visceral.tounicode.read("$rect 1 beginbfchar <0245><0041> endbfchar endcmap", options)?
+    assert visceral.tounicode.lookup(strict, b"\x02\x01") == .OutsideCodespace
+}
+
+test "ToUnicode wrapping low byte requires both numeric endpoints in a single interval" {
+    let header = "begincmap 1 begincodespacerange <02fe><0401> endcodespacerange"
+    let body = "2 beginbfchar <0401><0059> <02fe><0058> endbfchar 1 beginbfrange <0300><0302><0041> endbfrange endcmap"
+    let opts = visceral.tounicode.Options { allow_two_byte_interval: true }
+    rejected("$header $body", .Range)
+    let map = visceral.tounicode.read("$header $body", opts)?
+    hit(map, b"\x02\xfe", [88])
+    hit(map, b"\x03\x01", [66])
+    hit(map, b"\x04\x01", [89])
+    assert visceral.tounicode.lookup(map, b"\x03\xff") == .Unmapped
+    for code in [b"\x02\xfd", b"\x04\x02"] { assert visceral.tounicode.lookup(map, code) == .OutsideCodespace }
+    for bad in [body.replace("0401", "0400"), body.replace("02fe", "02ff"), body.replace("02fe", "02fd"),
+                body.replace("0401", "0402"), body.replace("0302", "0400"), body.replace("0300", "ff"),
+                "1 begincodespacerange <0500><05ff> endcodespacerange $body"] {
+        assert (try visceral.tounicode.read("$header $bad", opts)) is .Err(.Range)
+    }
+}
+
+test "ToUnicode inert resource headers require a complete version or a matching collection name" {
+    let begin = "/CIDInit /ProcSet findresource begin 9 dict begin begincmap"
+    let system = "/CIDSystemInfo 3 dict dup begin /Registry (Vendor) def /Ordering (Book Face-Italic) def /Supplement 0 def end def"
+    let full = "/CMapName /Vendor-Book Face-Italic-0 def /CMapType 2 def"
+    let version = "/CMapName /Title def /CMapVersion 1 def /CMapType 0 def /WMode 0 def"
+    let end = "1 begincodespacerange <0000><ffff> endcodespacerange 1 beginbfchar <0123><00410042> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end"
+    let opts = visceral.tounicode.Options { allow_legacy_cmap_wrapper: true }
+    for header in [full.clone(), version.clone()] {
+        let data = "$begin $system $header $end"
+        assert (try visceral.tounicode.read(data)) is .Err(_)
+        hit(visceral.tounicode.read(data, opts)?, b"\x01\x23", [65,66])
+        for bad in [data.replace("endbfchar", "endcidchar"), data.replace("end end", "end"),
+                    data.replace("endcmap", "/CMapType 2 def endcmap"), data.replace("endcmap", "usecmap endcmap")] {
+            assert (try visceral.tounicode.read(bad, opts)) is .Err(_)
+        }
+    }
+    for bad in [full.replace("Vendor", "Other"), full.replace("Face", "Faces"), full.replace("-0", "-1"),
+                version.replace("Version 1", "Version 2"), version.replace("WMode 0", "WMode 1"),
+                version.replace("Type 0", "Type 1"), version.replace("/Title", "/UseCMap")] {
+        assert (try visceral.tounicode.read("$begin $system $bad $end", opts)) is .Err(_)
+    }
+}

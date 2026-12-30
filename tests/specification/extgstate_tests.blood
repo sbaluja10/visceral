@@ -98,3 +98,19 @@ test "resolved gs keeps Identity-H code boundaries" {
     let .Ok(out) = page.extraction else { assert false; return }
     assert out.codes == [0u8, 33] && out.text.scalars == [65u32] && out.text.records.len() == 1
 }
+
+namespace visceral.fonts
+
+test "graphics states reuse one category per invocation but inspect each selected dictionary" {
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", "", b"", "",
+        "<</ExtGState 6 0 R>>", .Some("<</Alpha<</ca .4>>/Change<</Font null>>/Blank<<>>>>"))
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let scope = reader.pages()[0].resources
+    let fonts = Fonts.new(.{})
+    let cached: Option<Category> = .None
+    for name in ["Alpha", "Change", "Blank", "Unknown"] {
+        let keep = state_preserves_font(reader.bytes(), reader.document().index, scope, name, mut fonts, mut cached)?
+        assert keep == (name == "Alpha" || name == "Blank")
+        assert cached is .Some(group) && group.owner.id.object == 6
+    }
+}

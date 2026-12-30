@@ -1,0 +1,40 @@
+namespace visceral.page_text_tests
+
+// Compare display against the source independently of any assumed
+// reading order. Every shown byte must occur once, with its own offset.
+// TJ word breaks and adjustment records travel with their parent show.
+test "saved extraction permutes complete shows without losing codes or word breaks" (seed: u64, mut t: std.Tape) {
+    let source = ""
+    let count = 3 + t.pick(15)
+    for i in 0u64..count {
+        let x = t.pick(4) * 80
+        let y = t.pick(5) * 25
+        let size = 8 + t.pick(4)
+        let digit = i % 10
+        source.push("BT /F $size Tf $x $y Td [(A) -300 ($digit)] TJ ET ")
+    }
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.records.len() == 3 * count && out.codes.len() == 2 * count
+    let seen = Vec.filled<bool>(count, false)
+    let next = 0u64
+    for i in 0u64..count {
+        let a = out.text.records[i * 3]
+        let adjust = out.text.records[i * 3 + 1]
+        let b = out.text.records[i * 3 + 2]
+        let .Code(span) = a.piece.item else { assert false; return }
+        let show = span.start / 2
+        assert !seen[show] && span.start == 2 * show
+        seen[show] = true
+        assert b.piece.item == .Code(.{ start: span.start + 1, end: span.start + 2 })
+        assert adjust.outcome == .Adjustment && adjust.scalars.start == a.scalars.end && adjust.scalars.end == a.scalars.end
+        assert a.scalars.start >= next && b.scalars.start == a.scalars.end + 1
+        assert out.text.scalars[a.scalars.start] == 65 && out.text.scalars[a.scalars.end] == 32
+        assert out.text.scalars[b.scalars.start] == out.codes[span.start + 1].to_u32()
+        assert page.decoded.bytes[b.piece.source.start + 1] == out.codes[span.start + 1]
+        next = b.scalars.end
+    }
+    assert next == out.text.scalars.len()
+}

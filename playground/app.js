@@ -42,6 +42,7 @@ const inspectionOptions = [...inspectionCheckboxes, $("flateEol")];
 function resetInspectionOptions() {
   for (const option of inspectionCheckboxes) option.checked = false;
   $("flateEol").value = "strict";
+  $("usePageSettings").checked = false;
 }
 const FILE_LIMIT = 8 * 1024 * 1024;
 const EDIT_LIMIT = 16 * 1024;
@@ -667,6 +668,9 @@ function extractDocument() {
     $("documentValue").textContent = preview.slice(0, previewLimit).replace(/[\uD800-\uDBFF]$/, "");
     stopDocument(`${done} of ${total} ${total === 1 ? "page" : "pages"} processed · ${blank} without text` +
       (partial ? ` · ${issues.childElementCount} with errors or missing characters` : "") +
+      (partial ? " · Incomplete extraction" : "") +
+      (blank ? " · Text may be missing. Scanned pages need OCR." : "") +
+      " · Check word spacing, reading order and form values against the PDF." +
       (clipped ? " · Preview shortened. Download for all pages." : ""));
   }
 
@@ -681,7 +685,7 @@ function extractDocument() {
       job.timer = setTimeout(() => {
         if (documentJob === job) stopDocument(`Stopped on page ${done + 1}. Reading took longer than five seconds.`);
       }, 5000);
-      worker.postMessage({ action: "documentPage", index: done, ...(done ? {} : inspectionInput()) });
+      worker.postMessage({ action: "documentPage", index: done, ...(done ? {} : { ...inspectionInput(), usePageSettings: $("usePageSettings").checked }) });
     }
     worker.onerror = worker.onmessageerror = () => {
       if (documentJob === job) stopDocument(`The reader stopped on page ${done + 1}.`);
@@ -702,7 +706,7 @@ function extractDocument() {
         issues.append(item);
         issues.hidden = false;
         section += `[${item.textContent}]\n`;
-      } else if (!value) blank++;
+      } else if (!value.trim()) blank++;
       section += value;
       const encoded = encoder.encode(section);
       size += encoded.length;
@@ -720,6 +724,7 @@ function extractDocument() {
   }
 }
 
+$("usePageSettings").onchange = clearDocument;
 $("extractAll").onclick = extractDocument;
 $("cancelExtraction").onclick = () => {
   clearDocument();

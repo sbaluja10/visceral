@@ -1,0 +1,21 @@
+namespace visceral.reader_tests
+
+// Indirection may change framing offsets, never the decoded bytes or error.
+test "indexed content filter · compare direct and indexed declarations" (seed: u64, mut t: std.Tape) {
+    let name = ["/ASCII85Decode", "[/ASCII85Decode]", "/FlateDecode", "[/FlateDecode]",
+                "[/ASCII85Decode/FlateDecode]", "/Unsupported"][t.pick(6)]
+    let body = std.bytes.of_str("z~>")
+    if t.pick(2) == 0 { body[t.pick(3)] = t.pick(256).to_u8() }
+    let a = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", body, b"", "/Filter $name")
+    let b = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", body, b"", "/Filter 6 0 R",
+                                         "<<>>", .Some(name.clone()))
+    let direct = visceral.reader.open(move a.bytes, .{})?
+    let indexed = visceral.reader.open(move b.bytes, .{})?
+    let limits = visceral.document_text.page_limits().decode
+    limits.filters = .{ filters: t.pick(3), intermediate: t.pick(6), output: t.pick(6) }
+    let actual = try indexed.contents(0, limits)
+    match try direct.contents(0, limits) {
+        .Err(e) => assert actual is .Err(other) && e == other,
+        .Ok(page) => assert actual is .Ok(other) && std.bytes.eq(other.bytes, page.bytes),
+    }
+}

@@ -10,9 +10,9 @@ pub enum Path {
 }
 
 @inline(always)
-priv fn path_style(path: Path, allow: bool, op: Operator) -> bool {
+priv fn path_style(path: Path, allow: bool, state: bool, op: Operator) -> bool {
     allow && path == .Building &&
-        (op is .Width | .FillGray | .StrokeGray | .FillRGB | .StrokeRGB | .FillCMYK | .StrokeCMYK)
+        ((state && op == .ExtGState) || op is .Width | .FillGray | .StrokeGray | .FillRGB | .StrokeRGB | .FillCMYK | .StrokeCMYK)
 }
 
 @inline(always)

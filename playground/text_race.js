@@ -62,7 +62,7 @@ function compareTextResults() {
       left.value === right.value ? "Match" : "Different";
     if (status === "Match") matched++;
     else if (firstIssue < 0) firstIssue = i;
-    if (left?.value) hasText = true;
+    if (left?.value?.trim()) hasText = true;
     $("resultPage").add(new Option(`${i + 1} · ${status}`));
   }
   $("textResults").hidden = !total;
@@ -76,6 +76,9 @@ function compareTextResults() {
     const difference = Math.abs(a.elapsed - b.elapsed);
     verdict = !hasText ? "No text on any page · No winner" :
       (difference < 0.1 ? "Within 0.1 ms" : `${faster} finished ${difference.toFixed(1)} ms sooner`) + " · Text matched";
+  }
+  if (total && [a, b].some(r => r.pages?.some(p => !p.issue && !p.value.trim()))) {
+    verdict = "Pages without text · Extraction may be incomplete. Scans need OCR. · No winner";
   }
   $("verdict").textContent = verdict;
 }

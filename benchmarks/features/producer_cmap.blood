@@ -1,0 +1,45 @@
+namespace visceral.benchmarks
+
+// Count all decoded stream bytes. Include validation, sorting and the
+// lookup of the last declaration, but build the table only once.
+pub fn bench_complete_byte_bfchar(mut b: std.perf.Bencher) -> u64 {
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap 1 begincodespacerange <00><7F> endcodespacerange 128 beginbfchar ")
+    for i in 0u64..128 {
+        data.push_byte('<')
+        data.push_hex(i, 2, .Upper)
+        data.push_str("><")
+        data.push_hex(256 + i, 4, .Upper)
+        data.push_str(">\n")
+    }
+    data.push_str("endbfchar endcmap")
+    b.set_bytes_per_iter(data.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.tounicode.read(data.view_of()[0u64.black_box()..], allow_complete_byte_bfchar: true)
+        let .Ok(map) = result else { assert false; return 0 }
+        assert map.end == data.len()
+        assert visceral.tounicode.lookup(map, b"\x7f") is .Mapped { scalars, .. } && scalars == [0x17fu32]
+        total = total.wrapping_add(map.end)
+    }
+    total
+}
+
+// Count whole PDF bytes once. Open the document, load the composite map,
+// and extract both a range carry and a supplementary scalar on every call.
+pub fn bench_scalar_destinations_page(mut b: std.perf.Bencher) -> u64 {
+    let font = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange<0000><ffff>endcodespacerange 1 beginbfrange<0062><00ff><00a0>endbfrange 1 beginbfchar<1720><1f643>endbfchar endcmap CMapName currentdict /CMap defineresource pop end end"
+    let file = visceral.page_text_cases.build(font, b"BT /F 9 Tf <00ff1720> Tj ET", cmap)
+    let limits = visceral.page_text.Limits { fonts: .{ allow_mupdf_scalar_destinations: true } }
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x13d, 0x1f643] && out.text.records.len() == 2
+        total = total.wrapping_add(out.text.scalars[1].to_u64())
+    }
+    total
+}

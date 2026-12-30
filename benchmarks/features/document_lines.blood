@@ -1,0 +1,73 @@
+namespace visceral.benchmarks
+
+// Count the decoded stream once, including a split word and two line changes.
+pub fn bench_document_lines(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 12 Tf 14 TL (A) Tj [(B) -30 (C)] TJ T* (D) Tj 0 -14 Td (E) Tj ET"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 66, 67, 10, 68, 10, 69] && std.bytes.eq(out.codes, b"ABCDE")
+        assert out.text.records[5].scalars == .{ start: 6, end: 7 }
+        total = total.wrapping_add(out.text.records[5].scalars.end + out.text.scalars[6].to_u64())
+    }
+    total
+}
+
+// Count decoded content bytes on an open reader, including both translations.
+pub fn bench_document_layout(mut b: std.perf.Bencher) -> u64 {
+    let first = "q 1 0 0 1 5 90 cm BT /F 10 Tf [(A) -250 (B)] TJ ET Q"
+    let source = "$first q 1 0 0 1 5 75 cm BT /F 10 Tf (C) Tj ET Q"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 32, 66, 10, 67] && std.bytes.eq(out.codes, b"ABC")
+        total = total.wrapping_add(out.text.records[3].scalars.end + out.text.scalars[4].to_u64())
+    }
+    total
+}
+
+// Count the entire file, including the original absolute xref address.
+pub fn bench_document_inline_xref(mut b: std.perf.Bencher) -> u64 {
+    let file = "%PDF-1.7\n1 0 obj\n<<>>\nendobj xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n29\n%%EOF\n"
+    let limits = visceral.document_text.reader_limits()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(doc) = try visceral.document.load(file, visceral.objects.Bare {}, limits.document) else { assert false; return 0 }
+        assert doc.size == 2 && doc.root.object == 1
+        total = total.wrapping_add(doc.index.len() + doc.trailer_end)
+    }
+    total
+}
+
+// Count decoded content bytes. Each extraction resolves the indirect Widths
+// table, joins the split word and inserts one space before the final show.
+pub fn bench_document_positioned(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 10 Tf 10 20 Td (A) Tj 5 0 Td (B) Tj 1 0 0 1 24 20 Tm (C) Tj ET"
+    let fields = "Encoding/WinAnsiEncoding/FirstChar 65/LastChar 67/Widths 6 0 R"
+    let file = visceral.page_text_cases.metadata(fields, "[500 600.5 700]", source)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 66, 32, 67] && std.bytes.eq(out.codes, b"ABC")
+        assert out.text.records[2].scalars == .{ start: 3, end: 4 }
+        total = total.wrapping_add(out.text.records[2].scalars.end + out.text.scalars[2].to_u64())
+    }
+    total
+}

@@ -1,0 +1,324 @@
+namespace visceral.index_cases
+
+// Original, redistributable ISO 32000-1 §§7.5.4, 7.5.8 and Annex F examples.
+// Offsets count bytes from the first percent. No body or footer search.
+pub fn classic() -> Vec<u8> {
+    std.bytes.of_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\nxref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n0000000000 00000 n \ntrailer\n<</Root 1 0 R/Size 3>>\nstartxref\n29\n%%EOF\n")
+}
+
+test "index compatibility classic placeholder cannot name a live body" {
+    let file = classic()
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_zero_offset_placeholders: true, entries: 3 }
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Malformed)
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.size == 3 && doc.trailer_end == 128 && doc.revisions == 1
+    assert doc.index.get(1)?.location == .InUse { offset: 9 }
+    assert doc.index.get(2)?.location == .Free
+    assert (try visceral.resolver.load(file, doc.index, .{ object: 2, generation: 0 }, .{})) is .Ok(.Null(.Free))
+    for (at, byte) in [(87u64, 49u8), (93, '1'), (114, '2'), (55, 'n'), (47, '2')] {
+        let bad = file.clone()
+        assert bad[at] != byte
+        bad[at] = byte
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+    }
+    assert (try visceral.document.load(file, reader, .{ allow_zero_offset_placeholders: true, entries: 2 })) is .Err(.Limit)
+}
+
+pub fn compact() -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n2 0 obj\n<</Type/XRef/Size 5/Root 1 0 R/W[1 2 1]/Length 20>>\nstream\n")
+    file.push_bytes([0u8,0,3,0, 1,0,9,0, 1,0,29,0, 0,0,0,0, 0,0,0,0])
+    file.push_str("\nendstream\nendobj\nstartxref\n29\n%%EOF\n")
+    std.bytes.Bytes.into_vec(move file)
+}
+
+test "index compatibility complete compact head validates every nonempty free link" {
+    let file = compact()
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_compact_object_zero: true, entries: 5, decoded: 20 }
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Malformed)
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.size == 5 && doc.trailer_end == 88 && doc.revisions == 1
+    assert doc.index.get(0)? == .{ id: .{ object: 0, generation: 0 }, location: .Free }
+    assert doc.index.get(2)?.location == .InUse { offset: 29 }
+    assert doc.index.get(3)?.location == .Free && doc.index.get(4)?.location == .Free
+    for (at, byte) in [(96u64, 1u8), (98, 1), (99, 1), (110, 3), (114, 3), (115, 1), (55, '6')] {
+        let bad = file.clone()
+        assert bad[at] != byte
+        bad[at] = byte
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+    }
+    file[98] = 0
+    assert (try visceral.document.load(file, reader, limits)) is .Ok(_)
+}
+
+// The stream at 309 replaces only object 3, a retired main-table placeholder.
+// Strict pypdf 6.21.4 returns catalog 5, slot (2, 0) and the integer 42.
+pub fn overlay() -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.4\n4 0 obj\n<</Linearized 1/L 774/H[257 52]/O 6/E 518/N 1/T 654>>\nendobj\n")
+    file.push_str("xref\n4 5\n0000000009 00000 n \n0000000396 00000 n \n0000000441 00000 n \n")
+    file.push_str("0000000309 00000 n \n0000000257 00000 n \ntrailer\n<</Root 5 0 R/Size 9/Prev 646/XRefStm 309>>\n")
+    file.push_str("startxref\n0\n%%EOF\n8 0 obj\n<</Length 1/S 0>>\nstream\nX\nendstream\nendobj\n")
+    file.push_str("7 0 obj\n<</Type/XRef/Size 4/Index[3 1]/W[1 1 1]/Length 3>>\nstream\n")
+    file.push_bytes([2u8, 2, 0])
+    file.push_str("\nendstream\nendobj\n5 0 obj\n<</Type/Catalog/Pages 1 0 R>>\nendobj\n")
+    file.push_str("6 0 obj\n<</Type/Page/Parent 1 0 R/MediaBox[0 0 20 20]/Resources<<>>>>\nendobj\n")
+    file.push_str("1 0 obj\n<</Type/Pages/Kids[6 0 R]/Count 1>>\nendobj\n")
+    file.push_str("2 0 obj\n<</Type/ObjStm/N 1/First 4/Length 6>>\nstream\n3 0 42\nendstream\nendobj\n")
+    file.push_str("xref\n0 4\n0000000000 65535 f \n0000000518 00000 n \n0000000569 00000 n \n0000000000 65535 f \n")
+    file.push_str("trailer\n<</Size 4>>\nstartxref\n78\n%%EOF\n")
+    std.bytes.Bytes.into_vec(move file)
+}
+
+test "index compatibility linearized hybrid preserves visible rows and resolves a hidden member" {
+    let file = overlay()
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_linearized: true, allow_hybrid: true, entries: 10, encoded: 3, decoded: 3 }
+    assert file.len() == 774
+    assert (try visceral.document.load(file, reader, .{ allow_linearized: true })) is .Err(.UnsupportedHybrid)
+    assert (try visceral.document.load(file, reader, .{ allow_hybrid: true })) is .Err(.Malformed)
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.trailer_end == 238 && doc.index.len() == 9 && doc.revisions == 1
+    assert doc.index.get(7)?.location == .InUse { offset: 309 }
+    assert doc.index.get(3)?.location == .Compressed { stream: 2, index: 0 }
+    let packed = visceral.resolver.load(file, doc.index, .{ object: 3, generation: 0 }, .{})?
+    let .Found { value, .. } = packed else { assert false; return }
+    assert value.nodes[0].value == .Number(.Integer(42))
+    for (at, byte) in [(235u64, 56u8), (335, '5'), (343, '2'), (375, 1), (376, 1), (377, 1),
+                       (594, '2'), (724, '1'), (730, '4'), (309, '9')] {
+        let bad = file.clone()
+        assert bad[at] != byte
+        bad[at] = byte
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+    }
+    for short in [visceral.document.Limits { allow_linearized: true, allow_hybrid: true, entries: 9 },
+                  .{ allow_linearized: true, allow_hybrid: true, decoded: 2 },
+                  .{ allow_linearized: true, allow_hybrid: true, encoded: 2 }] {
+        assert (try visceral.document.load(file, reader, short)) is .Err(.Limit)
+    }
+}
+
+// A new stream replaces object 1 at 153 or tries to reuse 3 at that offset.
+// The zero-generation convention is restricted to an unchanged free list.
+priv fn history(number: u8) -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    file.push_bytes(compact())
+    file.push_byte('0' + number)
+    file.push_str(" 0 obj\n<<>>\nendobj\n5 0 obj\n<</Type/XRef/Size 6/Root 1 0 R/W[1 2 1]/Index[")
+    file.push_byte('0' + number)
+    file.push_str(" 1 5 1]/Prev 29/Length 8>>\nstream\n")
+    file.push_bytes([1u8,0,153,0, 1,0,173,0])
+    file.push_str("\nendstream\nendobj\nstartxref\n173\n%%EOF\n")
+    std.bytes.Bytes.into_vec(move file)
+}
+
+test "compact base preserves free rows across live replacements only" {
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_compact_object_zero: true, entries: 7, revisions: 2 }
+    let file = history(1)
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Malformed)
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.index.len() == 6 && doc.revisions == 2 && doc.trailer_end == 254
+    assert doc.index.get(1)?.location == .InUse { offset: 153 }
+    assert doc.index.get(3)?.location == .Free
+    for number in [3u8, 4] {
+        assert (try visceral.document.load(history(number), reader, limits)) is .Err(.Malformed)
+    }
+}
+
+test "index compatibility rejects extra authorities and charges all indexed bodies" {
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_linearized: true, allow_hybrid: true }
+    for key in ["/Encrypt 1", "/Prev 123 ", "/Root 1 0R", "/XRefStm 9"] {
+        let file = overlay()
+        assert std.bytes.eq(file[336..347], b"/Index[3 1]")
+        for i in 0u64..11 { file[336 + i] = if i < key.len() { key.byte(i) } else { ' ' } }
+        let result = try visceral.document.load(file, reader, limits)
+        assert result.is_err()
+        if key == "/Encrypt 1" { assert result is .Err(.UnsupportedEncrypted) }
+    }
+    let file = overlay()
+    file[7] = '2'
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.UnsupportedStream)
+    file[7] = '3'
+    assert (try visceral.document.load(file, reader, limits)) is .Ok(_)
+    file[7] = '7'
+    assert (try visceral.document.load(file, reader, limits)) is .Ok(_)
+    let prior = classic()
+    let updated = prior[..126].to_vec()
+    updated.push_bytes(b"/Prev 9")
+    updated.push_bytes(prior[126..])
+    assert (try visceral.document.load(updated, reader, .{ allow_zero_offset_placeholders: true })) is .Err(.Malformed)
+}
+
+// §7.5.8.3. A complete compact index with no other free rows can
+// unambiguously encode the empty list using an all-ones next field.
+test "index compatibility empty free list sentinel requires complete live coverage" {
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_compact_object_zero: true, entries: 3, decoded: 15 }
+    let data = std.bytes.Bytes.new()
+    data.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n2 0 obj\n<</Type/XRef/Size 3/Root 1 0 R/W[1 3 1]/Length 15>>\nstream\n")
+    let first = data.len()
+    data.push_bytes([0u8,255,255,255,0, 1,0,0,9,0, 1,0,0,29,0])
+    data.push_str("\nendstream\nendobj\nstartxref\n29\n%%EOF\n")
+    let file = std.bytes.Bytes.into_vec(move data)
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Malformed)
+    let result = try visceral.document.load(file, reader, limits)
+    let .Ok(doc) = result else { assert false; return }
+    assert doc.index.get(0)? == .{ id: .{ object: 0, generation: 0 }, location: .Free }
+    assert doc.index.get(1)?.location == .InUse { offset: 9 }
+    assert doc.trailer_end == 88
+    for (offset, byte) in [(1u64, 254u8), (2, 0), (3, 254), (4, 255), (0, 1)] {
+        let bad = file.clone()
+        bad[first + offset] = byte
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(.Malformed)
+    }
+    for i in 5u64..10 { file[first + i] = 0 }
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.Malformed)
+}
+
+test "single stream zero placeholders never alias the file header or catalog" {
+    let raw = std.bytes.Bytes.new()
+    raw.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n3 0 obj\n<</Type/XRef/Size 4/Root 1 0 R/W[1 2 2]/Length 20>>\nstream\n")
+    let start = raw.len()
+    raw.push_bytes([0u8,0,0,255,255, 1,0,9,0,0, 1,0,0,0,0, 1,0,29,0,0])
+    raw.push_str("\nendstream\nendobj\nstartxref\n29\n%%EOF\n")
+    let file = std.bytes.Bytes.into_vec(move raw)
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_zero_offset_placeholders: true, entries: 4 }
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Identity)
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.index.get(2)?.location == .Free
+    assert doc.index.get(3)?.location == .InUse { offset: 29 }
+    for (offset, byte) in [(7u64, 0u8), (14, 1), (17, 0), (2, 2), (12, 1)] {
+        let bad = file.clone()
+        bad[start + offset] = byte
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+    }
+}
+
+test "retired stream self entry must match an independently verified final header" {
+    let raw = std.bytes.Bytes.new()
+    raw.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n2 0 obj\n<</Type/XRef/Size 3/Root 1 0 R/W[1 2 2]/Length 15>>\nstream\n")
+    let first = raw.len()
+    raw.push_bytes([0u8,0,0,255,255, 1,0,9,0,0, 0,0,0,255,255])
+    raw.push_str("\nendstream\nendobj\nstartxref\n29\n%%EOF\n")
+    let file = std.bytes.Bytes.into_vec(move raw)
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_retired_xref_stream: true, entries: 3 }
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Identity)
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.index.get(2)? == .{ id: .{ object: 2, generation: 65535 }, location: .Free }
+    assert doc.index.get(1)?.location == .InUse { offset: 9 }
+    for (at, byte) in [(29u64, 49u8), (31, 49), (first + 14, 0), (first + 12, 1), (first + 10, 1)] {
+        let bad = file.clone()
+        bad[at] = byte
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+    }
+    limits.header_bytes = 3
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.Limit)
+}
+
+test "compact additions keep new unused numbers outside the original free list" {
+    let raw = std.bytes.Bytes.new()
+    raw.push_bytes(compact())
+    assert raw.len() == 153
+    raw.push_str("6 0 obj\n<</Type/XRef/Size 7/Root 1 0 R/Prev 29/Index[5 2]/W[1 2 1]/Length 8>>\nstream\n")
+    let first = raw.len()
+    raw.push_bytes([0u8, 0, 0, 0, 1, 0, 153, 0])
+    raw.push_str("\nendstream\nendobj\nstartxref\n153\n%%EOF\n")
+    let file = std.bytes.Bytes.into_vec(move raw)
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_compact_object_zero: true, entries: 7 }
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.Malformed)
+    limits.allow_sparse_additions = true
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.index.get(3)?.location == .Free && doc.index.get(5)?.location == .Free
+    assert doc.index.get(6)?.location == .InUse { offset: 153 }
+    for field in [2u64, 3] {
+        let broken = file.clone()
+        broken[first + field] = 1
+        assert (try visceral.document.load(broken, reader, limits)) is .Err(_)
+    }
+    assert (try visceral.document.load(history(3), reader, limits)) is .Err(.Malformed)
+}
+
+test "initial wide zero head needs an empty free list and a complete live index" {
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_compact_object_zero: true, entries: 3, decoded: 18 }
+    let data = std.bytes.Bytes.new()
+    data.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n2 0 obj\n<</Type/XRef/Size 3/Root 1 0 R/W[1 3 2]/Length 18>>\nstream\n")
+    let first = data.len()
+    data.push_bytes([0u8,0,0,0,0,0, 1,0,0,9,0,0, 1,0,0,29,0,0])
+    data.push_str("\nendstream\nendobj\nstartxref\n29\n%%EOF\n")
+    let file = std.bytes.Bytes.into_vec(move data)
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Malformed)
+    let .Ok(doc) = try visceral.document.load(file, reader, limits) else { assert false; return }
+    assert doc.index.get(0)? == .{ id: .{ object: 0, generation: 0 }, location: .Free }
+    assert doc.index.get(1)?.location == .InUse { offset: 9 }
+    for at in 0u64..6 {
+        let bad = file.clone()
+        bad[first + at] = 1
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(.Malformed)
+    }
+    for i in 6u64..12 { file[first + i] = 0 }
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.Malformed)
+}
+
+// In a complete index a writer can leave a second free list unconnected
+// to object zero. Its entries still cannot supply object bodies.
+test "disconnected compact chains must terminate without sharing any free row" {
+    let file = compact()
+    file[98] = 0
+    file[110] = 4
+    file[115] = 1
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_compact_object_zero: true, entries: 5, decoded: 20 }
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Malformed)
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.index.get(3)?.location == .Free
+    assert doc.index.get(4)? == .{ id: .{ object: 4, generation: 1 }, location: .Free }
+    assert (try visceral.resolver.load(file, doc.index, .{ object: 4, generation: 1 }, .{})) is .Ok(.Null(.Free))
+    for (at, byte) in [(98u64, 4u8), (110, 1), (110, 3), (110, 5), (114, 3), (114, 4), (110, 0)] {
+        let bad = file.clone()
+        bad[at] = byte
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+    }
+    for number in [3u8, 4] {
+        let update = history(number)
+        update[98] = 0
+        update[110] = 4
+        assert (try visceral.document.load(update, reader, .{ allow_compact_object_zero: true })) is .Err(.Malformed)
+    }
+}
+
+// A full rewrite leaves an unused number. An incremental save may
+// replace the catalog, but cannot give that number a body or a new role.
+priv fn saved_placeholder(number: u64, head: u64 = 0) -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    let base = classic()
+    base[47] = '0' + head.to_u8()
+    file.push_bytes(base)
+    let offset = file.len()
+    file.push_str("$number 0 obj\n<<>>\nendobj\n")
+    let table = file.len()
+    file.push_str("xref\n$number 1\n0000000$offset 00000 n \ntrailer\n<</Root 1 0 R/Size 3/Prev 29>>\nstartxref\n$table\n%%EOF\n")
+    std.bytes.Bytes.into_vec(move file)
+}
+
+test "historical classic placeholders remain unavailable across saves" {
+    let file = saved_placeholder(1)
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_zero_offset_placeholders: true, entries: 4 }
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Malformed)
+    let result = try visceral.document.load(file, reader, limits)
+    let .Ok(doc) = result else { assert false; return }
+    assert doc.revisions == 2 && doc.index.get(2)?.location == .Free
+    assert doc.index.get(1)?.location == .InUse { offset: classic().len() }
+    assert (try visceral.document.load(saved_placeholder(2), reader, limits)).is_err()
+    assert (try visceral.document.load(saved_placeholder(1, 2), reader, limits)).is_err()
+    limits.entries = 3
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.Limit)
+}

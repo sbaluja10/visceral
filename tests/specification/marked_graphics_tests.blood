@@ -6,7 +6,7 @@ test "marked graphics reject boundaries, gs and device colours inside a path" {
     let scratch = Vec.filled(16, 0u8)
     let nodes = Vec.filled<visceral.objects.Node>(3, .{})
     for path in ["0 0 m", "0 0 m W", "0 0 m W*"] {
-        for (suffix, width) in [("/T BMC", 3u64), ("/T/N BDC", 3), ("/T<<>>BDC", 3), ("EMC", 3), ("/G gs", 2),
+        for (suffix, width) in [("/T MP", 2u64), ("/T BMC", 3), ("/T/N BDC", 3), ("/T<<>>BDC", 3), ("EMC", 3), ("/G gs", 2),
                                 ("0 g", 1), ("1 G", 1), ("0 0 0 rg", 2), ("1 0 0 RG", 2),
                                 ("0 1 1 0 k", 1), ("1 0 0 1 K", 1), ("[1] 0 d", 1), ("/X Do", 2), ("/S sh", 2),
                                 ("/DeviceRGB cs", 2), ("/DeviceCMYK CS", 2), ("1 sc", 2), ("0 SC", 2),
@@ -38,6 +38,7 @@ test "marked graphics clip and colour before nested replacement text" {
         let .Some(event) = next(input, mut at, mut state, mut scratch, mut nodes, 2)? else { break }
         ends.push(at)
         match event {
+            .Point { .. } => assert false,
             .Begin { tag, properties, word } => {
                 if state.depth == 1 {
                     assert word.start == 5 && std.bytes.eq(tag.data, "P") && properties == .None

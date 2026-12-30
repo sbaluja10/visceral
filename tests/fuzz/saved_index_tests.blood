@@ -1,0 +1,39 @@
+namespace visceral.tests
+
+test "saved extraction mutates the base and update without creating stale addresses" (seed: u64, mut t: std.Tape) {
+    let kinds: Vec<visceral.saved_index_cases.Base> = [.Tables, .Streams, .Hybrid]
+    let selected = t.pick(5)
+    let file = if selected < 3 { visceral.saved_index_cases.file(kinds[selected], t.pick(2) == 1) }
+               else { visceral.saved_index_cases.padded(selected == 4) }
+    let at = t.pick(file.len())
+    let limits = visceral.document_text.reader_limits().document
+    limits.entries = 18
+    limits.nodes = 64
+    limits.bytes = 256
+    assert (try visceral.document.load(file, visceral.objects.Full {}, limits)) is .Ok(_)
+    file[at] = t.pick(256).to_u8()
+    let .Ok(doc) = try visceral.document.load(file, visceral.objects.Full {}, limits) else { return }
+    assert doc.index.len() == doc.size && doc.size <= limits.entries
+    assert doc.index.get(0)?.location == .Free
+    let root = doc.index.get(doc.root.object)?
+    assert root.id == doc.root && root.location != .Free
+    for n in 0u64..doc.size {
+        let entry = doc.index.get(n)?
+        assert entry.id.object == n
+        if entry.location is .InUse { offset } {
+            assert offset < file.len()
+            assert (try visceral.resolver.header_end(file, offset, entry.id, 1024)) is .Ok(_)
+        }
+    }
+}
+
+test "saved extraction interval coverage follows the two byte numeric bounds" (seed: u64, mut t: std.Tape) {
+    let source = "begincmap 1 begincodespacerange <0140><0360> endcodespacerange 1 beginbfchar <0201><0041> endbfchar endcmap"
+    let map = visceral.tounicode.read(source, .{ allow_two_byte_interval: true })?
+    let n = t.pick(1024)
+    let code = [(n / 256).to_u8(), (n % 256).to_u8()]
+    let result = visceral.tounicode.lookup(map, code)
+    if n == 0x201 { assert result is .Mapped { scalars, .. } && scalars == [65u32] }
+    else if n >= 0x140 && n <= 0x360 { assert result == .Unmapped }
+    else { assert result == .OutsideCodespace }
+}

@@ -23,26 +23,11 @@ priv struct NamedText { origin: PropertySource, data: Vec<u8> }
 // own decoded name span, scope, record interval and scalar charge.
 priv struct Properties {
     budget: PropertyLimits,
+    tables: PropertyTables = .{},
     bindings: Map<Key, Option<u64>> = Map.new<Key, Option<u64>>(),
     // Both vectors use the same zero-based index. Only origins escape.
     values: Vec<Vec<u8>> = [],
     origins: Vec<PropertySource> = [],
-}
-
-priv struct PropertyObject {
-    owner: visceral.resolver.Reference,
-    tree: visceral.resolver.Loaded,
-    root: u64 = 0,
-}
-
-priv fn property_object(reader: visceral.reader.Reader, id: visceral.resolver.Reference, mut budget: PropertyLimits)
-        -> PropertyObject fails { ReplacementError } {
-    match try visceral.resolver.follow_bounded(reader.bytes(), reader.document().index, id, budget.load, mut budget.lookups) {
-        .Err(.HopLimit) => fail .PropertyLimit,
-        .Err(e) => fail .PropertyLoad(e),
-        .Ok(.Null(_)) => fail .NamedProperties,
-        .Ok(.Found { id: owner, value, .. }) => .{ owner, tree: move value },
-    }
 }
 
 @derive(Copy, Eq)
@@ -51,9 +36,10 @@ priv enum PropertyField { Category, List, ActualText }
 // §§7.8.3, 14.6.2. The page tree and form executor have already selected
 // the effective Resources. Only the inline form owner can itself be a stream.
 priv fn resolve_property(reader: visceral.reader.Reader, scope: visceral.pages.Located<visceral.pages.Resource>,
-        name: [u8], nodes: u64, mut budget: PropertyLimits) -> Option<NamedText> fails { ReplacementError } {
+        name: [u8], nodes: u64, mut budget: PropertyLimits,
+        mut tables: PropertyTables) -> Option<NamedText> fails { ReplacementError } {
     let id = match scope.value { .Inline => scope.owner, .Dictionary(ref) => ref }
-    let obj = property_object(reader, id.reference(), mut budget)?
+    let obj = property_object(reader, id.reference(), mut budget, mut tables)?
     if scope.value == .Inline {
         let .Some(at) = entry(obj.tree, 0, "Resources") else { fail .NamedProperties }
         obj.root = at
@@ -71,7 +57,7 @@ priv fn resolve_property(reader: visceral.reader.Reader, scope: visceral.pages.L
         }
         if obj.tree.nodes[i].value is .Reference { object, generation } {
             let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
-            obj = property_object(reader, ref, mut budget)?
+            obj = property_object(reader, ref, mut budget, mut tables)?
             if ancestors.contains(obj.owner) { fail .PropertyLoad(.Cycle) }
             // §7.3.9. A null target is absent, just like a direct null.
             if obj.tree.nodes[0].value == .Null {
@@ -95,7 +81,7 @@ priv fn named_property(reader: visceral.reader.Reader, scope: visceral.pages.Loc
     if name.len() > 127 { fail .PropertyLimit }
     let key = Key { owner: scope.owner, name: move name }
     if properties.bindings.lookup(key) is .Some(cached) { return cached }
-    let result = resolve_property(reader, scope, key.name, nodes, mut properties.budget)?
+    let result = resolve_property(reader, scope, key.name, nodes, mut properties.budget, mut properties.tables)?
     let index: Option<u64> = .None
     if result is .Some(text) {
         index = .Some(properties.values.len())

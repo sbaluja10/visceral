@@ -1,0 +1,61 @@
+namespace visceral.page_text_tests
+
+// Original redistributable example (§§9.7.6.2 and 9.10.3). CID 23
+// selects the glyph for code 0041. The Unicode mapping uses 0041 itself.
+priv fn coded_page(encoding: str, text: str, limits: visceral.page_text.Limits, extra: str = "",
+                   unicode: str = "/ToUnicode 6 0 R") -> Result<visceral.page_text.Output, visceral.page_text.Error>
+                   fails { visceral.reader.Error } {
+    let source = "BT /F 12 Tf $text ET"
+    let system = "<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+    let font = "<</Type/Font/Subtype/Type0/BaseFont/Example/Encoding 7 0 R/DescendantFonts[8 0 R]$unicode>>"
+    let map = "begincmap 1 begincodespacerange <0000><ffff> endcodespacerange 2 beginbfchar <0041><0058> <0102><0059> endbfchar endcmap"
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream", font,
+        "<</Length ${map.len()}>>\nstream\n$map\nendstream",
+        "<</Type/CMap/CMapName/Examples/CIDSystemInfo$system$extra/Length ${encoding.len()}>>\nstream\n$encoding\nendstream",
+        "<</Type/Font/Subtype/CIDFontType2/BaseFont/Example/CIDSystemInfo$system>>",
+    ]
+    let reader = visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    move page.extraction
+}
+
+test "encoding stream · only the Encoding determines pair boundaries" {
+    let header = "begincmap /CMapName /Examples def /CMapType 1 def 1 begincodespacerange <0000><ffff> endcodespacerange"
+    let data = "$header 1 begincidchar <0041> 23 endcidchar 1 begincidrange <0100><0103> 6 endcidrange endcmap"
+    let source = "<00410102> Tj"
+    assert coded_page(data, source, .{})? is .Err(_)
+    let limits = visceral.document_text.page_limits()
+    let .Ok(out) = coded_page(data, source, limits)? else { assert false; return }
+    std.test.assert_eq("source code not CID", out.text.scalars, [88u32,89])
+    assert out.codes == [0u8,65,1,2] && out.text.records[1].piece.item == .Code(.{ start: 2, end: 4 })
+    assert coded_page(data, "[<00><41>] TJ", limits)? is .Err(.Runs(e)) && e.reason == .OddCodeLength
+    for field in ["/WMode 1", "/UseCMap/Identity-H", "/F(file)"] {
+        assert coded_page(data, source, limits, field)? is .Err(_)
+    }
+    assert coded_page(data, source, limits, "", "")? is .Err(_)
+    for block in ["1 begincidchar <41> 4 endcidchar", "1 begincidrange <0001><0003> 65535 endcidrange",
+                  "2 begincidchar <0000> 1 <0000> 2 endcidchar", "1 begincidchar <0000> 1 endcidchar usecmap"] {
+        assert coded_page("$header $block endcmap", source, limits)? is .Err(_)
+    }
+    limits.fonts.total_decoded = data.len() + 20
+    assert coded_page(data, source, limits)? is .Err(_)
+}
+
+test "encoding stream · unordered CID assignments require disjoint source intervals" {
+    let header = "begincmap /CMapName /Examples def /CMapType 1 def 1 begincodespacerange <0000><ffff> endcodespacerange"
+    let ranges = "2 begincidrange <fffe><ffff> 65534 <0100><0103> 0 endcidrange"
+    let chars = "2 begincidchar <0041> 33 <0000> 0 endcidchar"
+    let limits = visceral.document_text.page_limits()
+    for blocks in ["$ranges $chars", "$chars $ranges"] {
+        let .Ok(out) = coded_page("$header $blocks endcmap", "<01020041> Tj", limits)? else { assert false; return }
+        assert out.text.scalars == [89u32, 88] && out.codes == [1u8,2,0,65]
+        for extra in ["1 begincidchar <0000> 0 endcidchar", "1 begincidchar <ffff> 9 endcidchar",
+                      "1 begincidrange <00ff><0100> 20 endcidrange", "1 begincidrange <0040><0042> 11 endcidrange"] {
+            assert coded_page("$header $blocks $extra endcmap", "<0041> Tj", limits)? is .Err(_)
+        }
+    }
+}

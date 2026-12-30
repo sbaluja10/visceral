@@ -74,9 +74,20 @@ pub struct Overlay {
 }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum DocAction { Hybrid(Overlay), Paired(Paired), Split(Split), Load(DocUpdate), Stream(StreamRequest), Links(Links), Idle }
+pub enum SavedBase { Tables, Streams, Hybrid }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Shortfall { None, Rows, Revisions }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum DocAction { Save(SavedBase, bool, Shortfall), Hybrid(Overlay), Paired(Paired), Split(Split), Load(DocUpdate), Stream(StreamRequest), Links(Links), Idle }
 
 priv fn document_updates(mut out: Vec<DocAction>) {
+    for base in [SavedBase.Tables, .Streams, .Hybrid] {
+        for deleted in [false, true] {
+            for short in [Shortfall.None, .Rows, .Revisions] { out.push(.Save(base, deleted, short)) }
+        }
+    }
     for enabled in [false, true] {
         for budget in [WireBudget.Exact, .ShortRows, .ShortInput, .ShortOutput] {
             for fault in [OverlayFault.None, .Reusable, .Conflict, .WrongOwner, .WrongSlot] {
@@ -135,7 +146,7 @@ priv fn document_updates(mut out: Vec<DocAction>) {
 }
 
 @derive(Copy)
-pub struct Documents { pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false,
+pub struct Documents { pub stale_base: bool = false, pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false,
                        pub latest_only: bool = false, pub trust_split: bool = false, pub omit_main_self: bool = false,
                        pub accept_nearby: bool = false, pub reuse_hidden: bool = false,
                        pub reject_null: bool = false }
@@ -168,6 +179,18 @@ impl verify.Model<DocState, DocAction> for Documents {
     }
     fn step(m: Self, s: DocState, a: DocAction) -> Option<DocState> {
         match a {
+            .Save(base, deleted, short) => {
+                // One replacement or deletion, plus a self entry for a stream.
+                let initial = match base { .Tables => 6u64, .Streams => 7, .Hybrid => 17 }
+                let rows = initial + (if base == .Streams { 2 } else { 1 })
+                let prior = if base == .Hybrid { 2u64 } else { 1 }
+                let budget = rows - (if short == .Rows { 1 } else { 0 })
+                let revisions = prior + (if short == .Revisions { 0 } else { 1 })
+                let result: DocOutcome = if budget < rows || revisions <= prior { .OverBudget }
+                    else if m.stale_base { .Original }
+                    else if deleted { .Freed } else { .Replacement }
+                .Some(.Done(a, result))
+            },
             .Hybrid(q) => {
                 let rows = if q.budget == .ShortRows { 16u64 } else { 17 }
                 let wire = if q.budget == .ShortInput { 39u64 } else { 40 }
@@ -226,6 +249,12 @@ impl verify.Model<DocState, DocAction> for Documents {
         }
     }
     fn check(_m: Self, s: DocState, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Save(_, deleted, short), result) {
+            let expected: DocOutcome = if short != .None { .OverBudget }
+                else if deleted { .Freed } else { .Replacement }
+            obligation(result == expected, "saved-index", mut broken)
+            return
+        }
         if s is .Done(.Hybrid(q), result) {
             let absent = (q.original is .Omitted | .Null) && (q.update is .Omitted | .Null) &&
                          (q.supplement is .Omitted | .Null)
@@ -311,6 +340,8 @@ impl verify.Temporal<DocState, DocAction, Goal, Law> for Documents {
 test "model document" {
     provide { std.sys.Host } {
         verify_model<Documents, DocState, DocAction>("document", Documents {})
+        assert_mutant<Documents, DocState, DocAction>("trust-base", Documents { stale_base: true },
+            "saved-index", [.Save(.Tables, false, .None)])
         assert_mutant<Documents, DocState, DocAction>("reject-null-info", Documents { reject_null: true },
             "hidden-placeholder", [.Hybrid(.{ supplement: .Null })])
         assert_mutant<Documents, DocState, DocAction>("reuse-hidden", Documents { reuse_hidden: true },

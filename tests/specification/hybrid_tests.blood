@@ -97,3 +97,156 @@ test "hybrid null metadata has the same meaning as omission" {
     assert (try visceral.document.load(file, reader, .{})) is .Err(.UnsupportedHybrid)
     assert (try visceral.document.load(file, reader, .{ allow_hybrid: true, nodes: 11 })) is .Err(.Limit)
 }
+
+// An original §7.5.8.4 index. Only objects 3 and 5 are compressed.
+// The direct length follows its stream physically despite the gap in IDs.
+priv fn complementary(index: str = "3 1 5 1", slot: u8 = 1, length: u64 = 6,
+                      gap: str = "\n", save: bool = false) -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n")
+    let owner = file.len()
+    file.push_str("2 0 obj\n<</Type/ObjStm/N 2/First 8/Length $length 0 R>>\nstream\n3 0 5 2 7 8\nendstream\nendobj\n")
+    let integer = file.len()
+    file.push_str("6 0 obj\n11\nendobj\n")
+    let middle = file.len()
+    file.push_str("4 0 obj\n11\nendobj\n")
+    let stream = file.len()
+    file.push_str("7 0 obj\n<</Type/XRef/Size 8/Index[$index]/W[1 1 1]/Length 6>>\nstream\n")
+    file.push_bytes([2u8, 2, 0, 2, 2, slot])
+    file.push_str("\nendstream\nendobj\n")
+    let table = file.len()
+    file.push_str("xref\n0 3\n0000000000 65535 f \n0000000009 00000 n \n00000000$owner 00000 n \n")
+    file.push_str("4 1\n0000000$middle 00000 n \n6 2\n0000000$integer 00000 n \n0000000$stream 00000 n \n")
+    file.push_str("trailer\n<</Root 1 0 R/Size 8>>\nstartxref\n$table\n%%EOF\n$gap")
+    let update = file.len()
+    file.push_str("xref\n0 0\ntrailer\n<</Root 1 0 R/Size 8/Prev $table/XRefStm $stream>>\nstartxref\n$update\n%%EOF\n")
+    if save {
+        let added = file.len()
+        file.push_str("11 0 obj\n17\nendobj\n")
+        let latest = file.len()
+        file.push_str("xref\n11 1\n0000000$added 00000 n \ntrailer\n<</Root 1 0 R/Size 12/Prev $update>>\nstartxref\n$latest\n%%EOF\n")
+    }
+    std.bytes.Bytes.into_vec(move file)
+}
+
+test "complementary hybrid tables validate every row, member and charged addition" {
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document_text.reader_limits().document
+    limits.entries = 8
+    let source = complementary()
+    let result = try visceral.document.load(source, reader, limits)
+    let .Ok(doc) = result else { assert false; return }
+    assert doc.index.len() == 8 && doc.revisions == 2
+    assert doc.index.get(3)?.location == .Compressed { stream: 2, index: 0 }
+    let member = visceral.resolver.load(source, doc.index, doc.index.get(5)?.id, .{})?
+    assert member is .Found { value, .. } && value.nodes[0].value == .Number(.Integer(8))
+    assert (try visceral.document.load(source, reader, .{ allow_hybrid: true })).is_err()
+    for bad in [complementary("3 1 4 1"), complementary("3 1 5 1", 0),
+                complementary("3 1 5 1", 1, 4), complementary("3 1 5 1", 1, 6, "X\n")] {
+        assert (try visceral.document.load(bad, reader, limits)).is_err()
+    }
+    let saved = complementary("3 1 5 1", 1, 6, "", true)
+    limits.entries = 12
+    let next = visceral.document.load(saved, reader, limits)?
+    assert next.revisions == 3 && next.index.len() == 12 && next.index.get(8)?.location == .Free
+    limits.entries = 11
+    assert (try visceral.document.load(saved, reader, limits)) is .Err(.Limit)
+    limits.entries = 7
+    assert (try visceral.document.load(source, reader, limits)) is .Err(.Limit)
+}
+
+// One incremental save. A zero-only trailer points at both the visible
+// table and the stream that supplies a new packed version of object 5.
+priv fn paired_save(shadow: str = "0000000000 65535 f ", owner: u8 = 6, outer: str = "0000000000 65535 f ",
+                    extra: str = "", duplicate: bool = false, reverse: bool = false) -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    file.push_bytes(visceral.linear_cases.file())
+    file.push_str("6 0 obj\n<</Type/ObjStm/N 1/First 4/Length 6>>\nstream\n5 0 42\nendstream\nendobj\n")
+    let stream = file.len()
+    let metadata = if reverse { "/Root 3 0 R" } else { "" }
+    file.push_str("7 0 obj\n<</Type/XRef/Size 8$metadata/Index[5 3]/W[1 2 1]/Length 12>>\nstream\n")
+    file.push_bytes([2u8, 0, owner, 0, 1])
+    file.push_u16_be(if duplicate { 539u16 } else { 538u16 })
+    file.push_bytes([0u8, 1])
+    file.push_u16_be(stream.to_u16())
+    file.push_byte(0)
+    file.push_str("\nendstream\nendobj\n$extra")
+    let table = file.len()
+    if reverse {
+        file.push_str("xref\n5 3\n$shadow\n0000000005 65535 f \n0000000006 65535 f \n")
+    } else {
+        file.push_str("xref\n0 1\n0000000000 65535 f \n5 3\n$shadow\n0000000538 00000 n \n0000000$stream 00000 n \n")
+    }
+    file.push_str("trailer\n<</Root 3 0 R/Size 8/Prev 78>>\n")
+    let last = file.len()
+    let footer = if reverse { "0 0" } else { "0 1\n$outer" }
+    file.push_str("xref\n$footer\ntrailer\n<</Root 3 0 R/Size 8/Prev $table/XRefStm $stream>>\nstartxref\n$last\n%%EOF\n")
+    std.bytes.Bytes.into_vec(move file)
+}
+
+test "saved hybrid update checks both tables, matching owners, physical walk and cumulative budgets" {
+    let file = paired_save()
+    let limits = visceral.document_text.reader_limits().document
+    limits.entries = 14
+    limits.revisions = 3
+    let reader = visceral.objects.Full {}
+    let result = try visceral.document.load(file, reader, limits)
+    let .Ok(doc) = result else { assert false; return }
+    assert doc.revisions == 3 && doc.index.len() == 8
+    assert doc.index.get(5)?.location == .Compressed { stream: 6, index: 0 }
+    let item = visceral.resolver.load(file, doc.index, doc.index.get(5)?.id, .{})?
+    assert item is .Found { value, .. } && value.nodes[0].value == .Number(.Integer(42))
+    let zero = "0000000000 65535 f "
+    for bad in [paired_save("0000000001 65535 f "), paired_save(zero, 4), paired_save(zero, 6, "0000000001 65535 f "),
+                paired_save(zero, 6, zero, "8 0 obj\n2\nendobj\n"), paired_save(zero, 6, zero, "", true)] {
+        assert (try visceral.document.load(bad, reader, limits)).is_err()
+    }
+    limits.revisions = 2
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.Limit)
+    limits.revisions = 3
+    limits.entries = 13
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.Limit)
+}
+
+test "empty hybrid save with a reverse chain accounts for every hidden row" {
+    let zero = "0000000000 65535 f "
+    let file = paired_save(zero, 6, zero, "", false, true)
+    let limits = visceral.document_text.reader_limits().document
+    limits.entries = 12
+    let reader = visceral.objects.Full {}
+    let result = try visceral.document.load(file, reader, limits)
+    let .Ok(doc) = result else { assert false; return }
+    assert doc.revisions == 3 && doc.index.len() == 8
+    assert doc.index.get(5)?.location == .Compressed { stream: 6, index: 0 }
+    for bad in [paired_save("0000000001 65535 f ", 6, zero, "", false, true),
+                paired_save(zero, 6, zero, "", true, true)] {
+        assert (try visceral.document.load(bad, reader, limits)).is_err()
+    }
+    limits.entries = 11
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.Limit)
+}
+
+// The same paired save over an ordinary classic base. Both versions
+// have the same addresses, but only a previously live 5 may be packed.
+priv fn classic_before_pair(live: bool) -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    file.push_str("%PDF-1.7\n3 0 obj\n<<>>\nendobj\n")
+    if live { file.push_str("5 0 obj\n17\nendobj\n") }
+    while file.len() < 77 { file.push_byte(' ') }
+    file.push_str("\nxref\n0 6\n0000000000 65535 f \n0000000000 65535 f \n0000000000 65535 f \n")
+    file.push_str("0000000009 00000 n \n0000000000 65535 f \n")
+    file.push_str(if live { "0000000029 00000 n \n" } else { "0000000000 00000 f \n" })
+    file.push_str("trailer\n<</Size 6/Root 3 0 R>>\nstartxref\n78\n%%EOF\n")
+    while file.len() < 537 { file.push_byte(' ') }
+    file.push_byte('\n')
+    let save = paired_save()
+    file.push_bytes(save[538..])
+    std.bytes.Bytes.into_vec(move file)
+}
+
+test "paired supplements never compress previously free numbers" {
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document_text.reader_limits().document
+    assert (try visceral.document.load(classic_before_pair(true), reader, limits)).is_ok()
+    assert (try visceral.document.load(classic_before_pair(false), reader, limits)) is .Err(.Identity)
+}

@@ -269,3 +269,44 @@ test "TrueType overrides reject absent bases ambiguous flags and invalid runs" {
         assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Encoding(1, .Differences))
     }
 }
+
+test "TrueType subset prefix can be absent from the embedded descriptor only" {
+    let source = "BT/F 12 Tf <4180> Tj ET"
+    for face in ["ABCDEF+Example", "ABCDE+Example", "AbCDEF+Example", "ABCDEF+Other", "ABCDEF+ABCDEF+Example"] {
+        let file = visceral.page_text_cases.eight_objects([
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+            "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+            "<</Type/Font/Subtype/TrueType/BaseFont/$face/Encoding/MacRomanEncoding/FontDescriptor 6 0 R>>",
+            "<</Type/FontDescriptor/FontName/Example/Flags 32/FontFile2 7 0 R>>",
+            "<</Length 1>>\nstream\nx\nendstream", "null",
+        ])
+        let reader = visceral.reader.open(move file, .{})?
+        assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Metadata(1))
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        if face == "ABCDEF+Example" {
+            assert page.extraction is .Ok(out) && out.text.scalars == [65u32, 196]
+        } else { assert page.extraction is .Err(.Metadata(1)) }
+    }
+}
+
+test "Type1 subset descriptor confirms compact program subtype before accepting name" {
+    let source = "BT/F 9 Tf (A) Tj ET"
+    for kind in ["Type1C", "CIDFontType0C", "OpenType"] {
+        let file = visceral.page_text_cases.eight_objects([
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+            "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+            "<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+Example/Encoding/WinAnsiEncoding/FontDescriptor 6 0 R>>",
+            "<</Type/FontDescriptor/FontName/Example/Flags 32/FontFile3 7 0 R>>",
+            "<</Subtype/$kind/Length 1>>\nstream\nx\nendstream", "null",
+        ])
+        let reader = visceral.reader.open(move file, .{})?
+        assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Metadata(1))
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        if kind == "Type1C" { assert page.extraction is .Ok(out) && out.text.scalars == [65u32] }
+        else { assert page.extraction is .Err(.Metadata(1)) }
+    }
+}

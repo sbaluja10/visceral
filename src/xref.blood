@@ -21,6 +21,7 @@ pub struct Pending {
     pub dictionary: u64,
     pub footer: Option<u64>,
     entries: Option<Vec<Entry>>,
+    pub has_placeholders: bool = false,
 }
 
 @derive(Copy)
@@ -61,8 +62,15 @@ priv fn line_start(input: [u8], end: u64) -> u64 {
 /// §7.5.5. In the latest revision the dictionary must precede startxref.
 /// Its closing position comes back from the dictionary reader in finish.
 pub fn read_latest(input: [u8], max_entries: u64) -> Pending fails { Error } {
+    read_latest_table(input, max_entries, false)?
+}
+
+/// Only the document loader can verify that this table has no earlier revision.
+/// The zero address is never used as a pointer into the file header.
+pub fn read_latest_table(input: [u8], max_entries: u64, placeholders: bool,
+                         after_endobj: bool = false) -> Pending fails { Error } {
     let (offset, footer) = suffix(input)?
-    let section = read_at(input[..footer], offset, max_entries)?
+    let section = parse_at(input[..footer], offset, max_entries, offset, placeholders, after_endobj)?
     section.footer = .Some(footer)
     section
 }
@@ -91,10 +99,10 @@ pub struct FirstPage {
     pub rows: Vec<Entry>,
 }
 
-pub fn first_page(input: [u8], max_entries: u64) -> FirstPage fails { Error } {
+pub fn first_page(input: [u8], max_entries: u64, after_endobj: bool = false) -> FirstPage fails { Error } {
     let (offset, footer) = suffix(input)?
     if !starts(input[..footer], offset, b"xref") { fail .Malformed }
-    let section = parse_at(input[..footer], offset, max_entries, footer)?
+    let section = parse_at(input[..footer], offset, max_entries, footer, false, after_endobj)?
     let .Some(rows) = section.entries else { fail .Malformed }
     if rows.len() == 0 || rows[rows.len() - 1].source - rows[0].source != 20 * (rows.len() - 1) {
         fail .Malformed
@@ -119,7 +127,8 @@ priv fn unsigned(input: [u8], mut at: u64) -> u64 fails { Error } {
     decimal(input[start..at])?
 }
 
-priv fn entry(row: [u8], source: u64, object: u64, address_end: u64) -> Entry fails { Error } {
+priv fn entry(row: [u8], source: u64, object: u64, address_end: u64,
+              placeholders: bool, mut has_placeholders: bool) -> Entry fails { Error } {
     if row[10] != ' ' || row[16] != ' ' ||
        !((row[18] == ' ' && eol(row[19])) || (row[18] == '\r' && row[19] == '\n')) {
         fail .Malformed
@@ -133,6 +142,10 @@ priv fn entry(row: [u8], source: u64, object: u64, address_end: u64) -> Entry fa
             .Free { next: field }
         },
         'n' => {
+            if placeholders && object != 0 && field == 0 && generation == 0 {
+                has_placeholders = true
+                return .{ source, object, generation, target: .Free { next: 0 } }
+            }
             // Only F.3.4 permits an address beyond the section.
             if object == 0 || generation == 65535 || field == 0 || field >= address_end { fail .Malformed }
             .InUse { offset: field }
@@ -163,25 +176,37 @@ priv fn indirect(input: [u8], offset: u64) -> Pending fails { Error } {
 
 /// Read one section at an absolute byte offset, including a supplied /Prev.
 /// No storage indexed by object number, no allocation from an untrusted count.
-pub fn read_at(input: [u8], offset: u64, max_entries: u64) -> Pending fails { Error } {
-    parse_at(input, offset, max_entries, offset)?
+pub fn read_at(input: [u8], offset: u64, max_entries: u64, after_endobj: bool = false) -> Pending fails { Error } {
+    parse_at(input, offset, max_entries, offset, false, after_endobj)?
 }
 
-priv fn parse_at(input: [u8], offset: u64, max_entries: u64, address_end: u64) -> Pending fails { Error } {
+priv fn parse_at(input: [u8], offset: u64, max_entries: u64, address_end: u64,
+                 placeholders: bool, after_endobj: bool = false) -> Pending fails { Error } {
     if offset >= input.len() || (offset > 0 && !visceral.lexer.is_whitespace(input[offset - 1])) {
         fail .Malformed
     }
     let classic = starts(input, offset, b"xref")
-    // The keyword needs its own line. Indirect objects may follow other
-    // tokens, but an earlier percent on this line could hide the header.
-    for byte in input[line_start(input, offset)..offset] {
-        if byte == '%' || (classic && !visceral.lexer.is_whitespace(byte)) { fail .Malformed }
+    let prefix = input[line_start(input, offset)..offset]
+    if !classic {
+        // A percent on this line could hide an indirect object header.
+        for byte in prefix { if byte == '%' { fail .Malformed } }
+        return indirect(input, offset)?
     }
-    if !classic { return indirect(input, offset)? }
+    // §7.5.4. Some writers separate endobj and xref with horizontal
+    // whitespace. Permit just this token, never comments or arbitrary text.
+    let i = 0u64
+    while i < prefix.len() && visceral.lexer.is_whitespace(prefix[i]) { i = i + 1 }
+    if i < prefix.len() {
+        if !after_endobj || !starts(prefix, i, b"endobj") { fail .Malformed }
+        for byte in prefix[i + 6..] {
+            if byte != ' ' && byte != '\t' { fail .Malformed }
+        }
+    }
     let at = offset + 4
     header_end(input, mut at)?
     let entries: Vec<Entry> = []
     let seen = std.Set.new<u64>()
+    let has_placeholders = false
     while true {
         let first = unsigned(input, mut at)?
         if at == input.len() || input[at] != ' ' { fail .Malformed }
@@ -197,7 +222,7 @@ priv fn parse_at(input: [u8], offset: u64, max_entries: u64, address_end: u64) -
         }
         for object in first..first + count {
             if !seen.insert(object) { fail .Malformed }
-            entries.push(entry(input[at..at + 20], at, object, address_end)?)
+            entries.push(entry(input[at..at + 20], at, object, address_end, placeholders, mut has_placeholders)?)
             at = at + 20
         }
         // Another subsection must start here, before any trailer separators.
@@ -208,7 +233,7 @@ priv fn parse_at(input: [u8], offset: u64, max_entries: u64, address_end: u64) -
     let .Some(token) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
     if token.end - token.start != 7 || !starts(input, token.start, b"trailer") { fail .Malformed }
     let dictionary = dictionary_at(input, mut at)?
-    Pending { offset, dictionary, footer: .None, entries: .Some(entries) }
+    Pending { offset, dictionary, footer: .None, entries: .Some(entries), has_placeholders }
 }
 
 /// Check only the trailer boundary. An empty hybrid update needs this

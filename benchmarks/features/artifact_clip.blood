@@ -1,0 +1,20 @@
+namespace visceral.benchmarks
+
+// Count all 81 decoded stream bytes once per extraction from an open reader.
+pub fn bench_artifact_clip_save(mut b: std.perf.Bencher) -> u64 {
+    let source = b"/Artifact BMC q 0 0 20 30 re W* n EMC /P<</MCID 0>>BDC BT /F 9 Tf (A) Tj ET EMC Q"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.page_text.Limits { allow_artifact_clip_save: true }
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65] && std.bytes.eq(out.codes, b"A")
+        assert out.text.records.len() == 1 && out.text.records[0].piece.source == .{ start: 66, end: 69 }
+        total = total.wrapping_add(out.text.records[0].piece.source.end + out.text.scalars[0].to_u64())
+    }
+    total
+}

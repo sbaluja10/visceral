@@ -1,0 +1,468 @@
+namespace visceral.page_text
+
+// Display order only (§9.4). A complete, independently positioned string
+// can move as a unit. Never sort individual glyphs, fragmented words,
+// substituted text, mixed frames or a mixture of writing directions.
+@derive(Copy)
+priv struct Cell {
+    first: u64, end: u64, x: f64, y: f64, height: f64,
+    anchor: u64, interior: u64, font: u64, paint: u64 = 0, extent: Option<f64>,
+}
+
+priv struct Layout {
+    // Three independent shows are required before any rule can apply.
+    // Keep the first two inline to avoid allocating on short or split text.
+    first: Option<Cell> = .None,
+    second: Option<Cell> = .None,
+    cells: Vec<Cell> = [],
+    reverse: bool = true,
+    columns: bool = true,
+    backward: bool = false,
+    offset: bool = false,
+    resized: bool = false,
+    disabled: bool = false,
+    stream_end: u64 = 0,
+    space: u64 = 0,
+}
+
+// The row band cannot reach into a smaller line a full line-height
+// below its heading. Otherwise sorting by x can put that line first.
+priv fn separate_rows(top: Cell, cell: Cell) -> bool {
+    let drop = top.y - cell.y
+    drop >= 0.6 * std.num.max(top.height, cell.height) ||
+    (cell.height < top.height && drop >= cell.height && cell.x <= top.x)
+}
+
+// Each invoked form has a distinct appended source range. Local axes
+// suffice within one occurrence, never across two coordinate frames.
+priv fn placed(mut layout: Layout, cell: Cell, stream_end: u64, space: u64) {
+    let .Some(first) = layout.first else {
+        layout.stream_end = stream_end
+        layout.space = space
+        layout.first = .Some(cell)
+        return
+    }
+    if layout.stream_end != stream_end || layout.space != space {
+        layout.disabled = true
+        return
+    }
+    if layout.cells.is_empty() {
+        let .Some(second) = layout.second else { layout.second = .Some(cell); return }
+        layout.cells.push(first)
+        add_cell(mut layout, second)
+    }
+    add_cell(mut layout, cell)
+}
+
+priv fn add_cell(mut layout: Layout, cell: Cell) {
+    let last = layout.cells[layout.cells.len() - 1]
+    layout.reverse = layout.reverse && earlier(cell, last) == .Less
+    layout.columns = layout.columns && (last.x < cell.x || (last.x == cell.x && last.y > cell.y))
+    if earlier(cell, last) == .Less { layout.backward = true }
+    if cell.y < last.y && cell.height != last.height { layout.resized = true }
+    if cell.y < last.y && !separate_rows(last, cell) &&
+       last.x - cell.x > 2.0 * cell.height { layout.offset = true }
+    let item = cell
+    item.paint = layout.cells.len()
+    layout.cells.push(item)
+}
+
+priv fn earlier(a: Cell, b: Cell) -> std.Ordering {
+    if a.y > b.y { return .Less }
+    if a.y < b.y { return .Greater }
+    if a.x < b.x { return .Less }
+    if a.x > b.x { return .Greater }
+    .Equal
+}
+
+// A number embedded in a sentence is not a numeric cell. Allow
+// decimal/grouping marks, signs, currency, percentages and clock times.
+priv fn numeric_cell(text: visceral.extraction.Text, cell: Cell) -> bool {
+    let digits = false
+    let start = text.records[cell.first].scalars.start
+    let end = text.records[cell.end - 1].scalars.end
+    for c in text.scalars[start..end] {
+        if c >= 48 && c <= 57 { digits = true; continue }
+        if c == 32 || c == 36 || c == 37 || c == 40 || c == 41 || (c >= 43 && c <= 46) ||
+           c == 58 || c == 160 || c == 163 || c == 165 || (c >= 0x20a0 && c <= 0x20c0) { continue }
+        return false
+    }
+    digits
+}
+
+// Every baseline starts at one margin. For column painting, require
+// repeated aligned tab stops and numeric cells, so two columns of
+// running prose do not become alternating rows.
+priv fn whole_page(cells: [Cell], text: visceral.extraction.Text, reverse: bool) -> bool {
+    let numeric = 0u64
+    let margin = cells[0].x
+    let rows = 1u64
+    let aligned = 0u64
+    let tab = 0.0
+    for i in 1u64..cells.len() {
+        let a = cells[i - 1]
+        let b = cells[i]
+        let em = std.num.max(a.height, b.height)
+        if a.y != b.y {
+            if a.y - b.y < 0.6 * em || b.x != margin { return false }
+            rows = rows + 1
+        } else {
+            if b.x - a.x < 3.0 * em || a.height != b.height { return false }
+            if !reverse && numeric_cell(text, b) { numeric = numeric + 1 }
+            if a.x == margin {
+                if aligned != 0 && b.x != tab { return false }
+                tab = b.x
+                aligned = aligned + 1
+            }
+        }
+    }
+    if rows < 2 || (aligned == 0 && rows < 3) || (!reverse && (aligned < 2 || numeric < 2)) { return false }
+    true
+}
+
+// Starting at a possible header, follow each column in paint order.
+// Each row must occupy a common baseline, in disjoint column bands.
+// A return to an earlier paint position starts a separate block even
+// if two tables happen to share their baselines.
+priv fn grid_end(cells: [Cell], rank: [u64], start: u64, end: u64) -> u64 {
+    let rows = 1u64
+    let first = cells[start]
+    let previous = first.y
+    while rows < cells[start + 1].paint - first.paint && cells[end - 1].paint + rows < cells.len() {
+        let a = cells[rank[first.paint + rows]]
+        if a.x != first.x || previous - a.y < 0.6 * a.height { break }
+        let left = a.x
+        for col in start + 1..end {
+            let head = cells[col]
+            let b = cells[rank[head.paint + rows]]
+            if b.y != a.y || b.height != a.height || b.x - left < a.height ||
+               b.x <= cells[col - 1].x || left >= head.x { return rows }
+            left = b.x
+        }
+        rows = rows + 1
+        previous = a.y
+    }
+    rows
+}
+
+priv fn grid_rows(mut cells: Vec<Cell>, text: visceral.extraction.Text, headings: bool) -> bool {
+    let found = headings
+    if cells.len() >= 9 {
+        let rank = Vec.filled<u64>(cells.len(), 0)
+        for i in 0u64..cells.len() { rank[cells[i].paint] = i }
+        let start = 0u64
+        while start < cells.len() {
+            let end = start + 1
+            while end < cells.len() && cells[end].y == cells[start].y &&
+                  cells[end].height == cells[start].height && cells[end].x - cells[end - 1].x >= cells[end].height &&
+                  cells[end].paint >= cells[end - 1].paint + 3 { end = end + 1 }
+            if end - start >= 3 && cells[start + 1].anchor == cells[start + 1].first {
+                let rows = grid_end(cells, rank, start, end)
+                if rows >= 3 {
+                    let numeric = 0u64
+                    for col in start + 1..end {
+                        for row in 1u64..rows {
+                            if numeric_cell(text, cells[rank[cells[col].paint + row]]) { numeric = numeric + 1 }
+                        }
+                    }
+                    if numeric >= 2 {
+                        found = true
+                        for col in start + 1..end {
+                            for row in 0u64..rows {
+                                let index = rank[cells[col].paint + row]
+                                let key = cells[rank[cells[start].paint + row]].first
+                                cells[index].anchor = key
+                            }
+                        }
+                    }
+                }
+            }
+            start = end
+        }
+    }
+    if found {
+        cells.sort_unstable_by({ a, b => if a.anchor == b.anchor { earlier(a, b) }
+                                         else { std.num.by_key(a, b, { cell => cell.anchor }) } })
+    }
+    found
+}
+
+// A writer can emit all headings, then all body text, then annotations.
+// Require distinct contiguous font/size passes with multiple upward
+// jumps. Limit the search to a small number of distinct styles.
+priv fn style_passes(cells: [Cell]) -> bool {
+    if cells.len() < 6 { return false }
+    let jumps = 0u64
+    let groups: Vec<u64> = [0]
+    for i in 1u64..cells.len() {
+        let cell = cells[i]
+        let last = cells[i - 1]
+        if cell.font == last.font && cell.height == last.height { continue }
+        if groups.len() == 32 { return false }
+        for j in groups {
+            if cells[j].font == cell.font && cells[j].height == cell.height { return false }
+        }
+        if cell.y - last.y > std.num.max(last.height, cell.height) { jumps = jumps + 1 }
+        groups.push(i)
+    }
+    jumps >= 2
+}
+
+// Compare each baseline with the first in its band. Pairwise tolerances
+// would be non-transitive in a sort and could chain into the next row.
+priv fn band_rows(mut cells: Vec<Cell>) -> bool {
+    let start = 0u64
+    for i in 0u64..cells.len() {
+        let top = cells[start]
+        if separate_rows(top, cells[i]) { start = i }
+        cells[i].anchor = start
+    }
+    cells.sort_unstable_by({ a, b => if a.anchor != b.anchor { std.num.by_key(a, b, { cell => cell.anchor }) }
+                                     else if a.x < b.x { .Less } else if a.x > b.x { .Greater } else { .Equal } })
+    for i in 1u64..cells.len() {
+        let left = cells[i - 1]
+        let right = cells[i]
+        if left.anchor == right.anchor && right.x - left.x < std.num.min(left.height, right.height) { return false }
+    }
+    true
+}
+
+priv fn band_end(cells: [Cell], start: u64) -> u64 {
+    let end = start + 1
+    while end < cells.len() && cells[end].anchor == cells[start].anchor { end = end + 1 }
+    end
+}
+
+// Small labels over larger values often form a horizontal strip of
+// fields. Require a shared left edge for every pair, visible gutters,
+// and a break before the next section. Reject uniform table rows.
+priv fn field_end(cells: [Cell], start: u64, middle: u64) -> u64 {
+    let count = middle - start
+    if count < 2 || middle == cells.len() { return middle }
+    let stop = band_end(cells, middle)
+    if stop - middle != count { return middle }
+    for i in start..middle {
+        let a = cells[i]
+        let b = cells[i + count]
+        if a.height >= b.height || a.x != b.x || a.y - b.y > 2.5 * b.height { return middle }
+        if i > start && a.x - cells[i - 1].x < 5.0 * b.height { return middle }
+    }
+    if stop < cells.len() && cells[middle].y - cells[stop].y < 2.0 * cells[middle].height {
+        if band_end(cells, stop) - stop != count { return middle }
+        for i in middle..stop {
+            if cells[i + count].x != cells[i].x || cells[i + count].height >= cells[i].height { return middle }
+        }
+        return stop + count
+    }
+    stop
+}
+
+// A title and its smaller subtitle can sit beside a separate heading
+// or contact block. Require aligned margins, a shared wide gutter and
+// a vertical break below both blocks. Use measured extents only.
+priv fn heading_pair(cells: [Cell], start: u64, middle: u64, text: visceral.extraction.Text) -> bool {
+    if middle - start != 2 || middle == cells.len() { return false }
+    let a = cells[start]
+    let b = cells[start + 1]
+    let sub = cells[middle]
+    let end = band_end(cells, middle)
+    // A matching pair on one baseline with only a left description
+    // can be a single labelled row. Keep its right-hand label in place.
+    if end == middle + 1 && a.height == b.height && a.y == b.y { return false }
+    if end - middle > 2 || a.height <= sub.height || magnitude(a.x - sub.x) > 0.3 * sub.height ||
+       a.y - sub.y > 2.0 * sub.height || b.x - a.x < 8.0 * sub.height || numeric_cell(text, b) { return false }
+    if end < cells.len() && sub.y - cells[end].y < 2.5 * sub.height { return false }
+    let .Some(top) = a.extent else { return false }
+    let .Some(bottom) = sub.extent else { return false }
+    let edge = b.x
+    if end == middle + 2 {
+        let other = cells[middle + 1]
+        if other.height > b.height { return false }
+        if magnitude(b.x - other.x) > 0.3 * other.height {
+            let .Some(w) = b.extent else { return false }
+            let .Some(v) = other.extent else { return false }
+            if magnitude((b.x + w) - (other.x + v)) > 0.3 * other.height { return false }
+        }
+        edge = std.num.min(edge, other.x)
+    }
+    edge - std.num.max(a.x + top, sub.x + bottom) > 2.0 * sub.height
+}
+
+// Two headings at the same level can introduce separate columns.
+// Follow only lines with a measurable gutter. Require a change in style
+// and consecutive text at each margin, so a price column is insufficient.
+priv fn section_end(cells: [Cell], start: u64, middle: u64, text: visceral.extraction.Text) -> u64 {
+    if middle - start != 2 || middle == cells.len() { return middle }
+    let left = cells[start]
+    let right = cells[start + 1]
+    if left.height != right.height || left.font != right.font || right.x - left.x < 10.0 * left.height ||
+       left.y != right.y || left.height < cells[middle].height ||
+       (left.height == cells[middle].height && left.font == cells[middle].font) ||
+       numeric_cell(text, left) || numeric_cell(text, right) { return middle }
+    let split = right.x - right.height
+    let l = 0u64
+    let r = 0u64
+    let end = start
+    // Bound the work even on a page full of unsuccessful candidates.
+    while end < cells.len() && end - start < 256 {
+        let cell = cells[end]
+        if end > start && cells[end - 1].y - cell.y > 3.0 * std.num.max(cell.height, cells[end - 1].height) { break }
+        let .Some(width) = cell.extent else { return middle }
+        if cell.x < split && cell.x + width >= split { break }
+        if end >= middle {
+            if numeric_cell(text, cell) { return middle }
+            if magnitude(cell.x - left.x) <= cell.height { l = l + 1 }
+            else if magnitude(cell.x - right.x) <= cell.height { r = r + 1 }
+            else { return middle }
+        }
+        end = end + 1
+    }
+    if l < 2 || r < 2 || end - start == 256 || (end < cells.len() && cells[end].anchor == cells[end - 1].anchor) {
+        return middle
+    }
+    end
+}
+
+priv fn field_groups(mut cells: Vec<Cell>, text: visceral.extraction.Text) -> bool {
+    let changed = false
+    let start = 0u64
+    while start < cells.len() {
+        let middle = band_end(cells, start)
+        let stop = section_end(cells, start, middle, text)
+        if stop > middle {
+            let split = cells[start + 1].x - cells[start + 1].height
+            let key = start
+            for side in [false, true] {
+                for j in start..stop {
+                    if (cells[j].x >= split) == side {
+                        cells[j].paint = key
+                        key = key + 1
+                    }
+                }
+            }
+            start = stop
+            changed = true
+            continue
+        }
+        if heading_pair(cells, start, middle, text) {
+            let end = band_end(cells, middle)
+            for i in start..end { cells[i].paint = i }
+            cells[start + 1].paint = middle
+            cells[middle].paint = start + 1
+            start = end
+            changed = true
+            continue
+        }
+        let end = field_end(cells, start, middle)
+        let columns = middle - start
+        let rows = (end - start) / columns
+        if rows > 1 { changed = true }
+        for i in start..end {
+            cells[i].paint = start + (i - start) % columns * rows + (i - start) / columns
+        }
+        start = end
+    }
+    if changed { cells.sort_unstable_by({ a, b => std.num.by_key(a, b, { cell => cell.paint }) }) }
+    changed
+}
+
+// Some text objects are added after the body and its footer. Only
+// reconnect a whole pass of headings when each one exactly shares a
+// margin with a unique, smaller paragraph of at least two lines.
+priv fn late_headings(mut cells: Vec<Cell>) -> bool {
+    let bottom = cells[0].y
+    for start in 1u64..cells.len() {
+        let heading = cells[start]
+        bottom = std.num.min(bottom, cells[start - 1].y)
+        if start < 4 || heading.height <= cells[start - 1].height || heading.y - bottom < 3.0 * heading.height {
+            continue
+        }
+        let end = start + 1
+        while end < cells.len() && cells[end].font == heading.font && cells[end].height == heading.height {
+            end = end + 1
+        }
+        if end - start < 2 || end - start > 32 { continue }
+        let targets: Vec<u64> = []
+        for h in cells[start..end] {
+            let target: Option<u64> = .None
+            for i in 0u64..start - 1 {
+                let line = cells[i]
+                let next = cells[i + 1]
+                if h.x != line.x || h.height <= line.height || next.x != line.x || next.height != line.height { continue }
+                let gap = h.y - line.y
+                let lead = line.y - next.y
+                if gap < h.height || gap > 2.5 * h.height || lead < line.height || lead > 2.0 * line.height { continue }
+                if target.is_some() { return false }
+                target = .Some(line.first)
+            }
+            let .Some(key) = target else { return false }
+            if !targets.is_empty() && targets[targets.len() - 1] >= key { return false }
+            targets.push(key)
+        }
+        for i in start..end { cells[i].anchor = targets[i - start] }
+        return true
+    }
+    false
+}
+
+priv fn visual_order(move layout: Layout, mut text: visceral.extraction.Text, mut breaks: Vec<Boundary>) {
+    if layout.disabled || (!layout.backward && !layout.offset && !layout.resized) { return }
+    let cells = move layout.cells
+    if cells.len() < 3 { return }
+    for scalar in text.scalars {
+        // Keep strong RTL text, bidi controls and explicit line breaks
+        // out of the heuristic. Latin text can include punctuation and
+        // currency signs beyond the Latin, Greek and Cyrillic blocks.
+        if (scalar >= 0x2010 && scalar <= 0x2027) || (scalar >= 0x2030 && scalar <= 0x205e) ||
+           (scalar >= 0x20a0 && scalar <= 0x20c0) { continue }
+        if scalar < 32 || (scalar >= 127 && scalar < 160) || scalar >= 0x590 { return }
+    }
+    let bands = if layout.backward { style_passes(cells) } else { layout.offset }
+    let fields_only = !layout.backward && !layout.offset
+    let headings = !fields_only && !bands && !layout.reverse && late_headings(mut cells)
+    cells.sort_unstable_by({ a, b => earlier(a, b) })
+    let whole = (layout.reverse || layout.columns) && whole_page(cells, text, layout.reverse)
+    let regroup = !whole && (bands || fields_only)
+    if regroup {
+        if !band_rows(mut cells) { return }
+        if !field_groups(mut cells, text) && fields_only { return }
+    } else if !whole && !grid_rows(mut cells, text, headings) { return }
+    // Permute records in linear time. Scalar spans still address the
+    // original pool until format_lines emits it in the new order.
+    let target = Vec.filled<u64>(text.records.len(), 0)
+    let reordered: Vec<Boundary> = []
+    let at = 0u64
+    for i in 0u64..cells.len() {
+        let cell = cells[i]
+        if i != 0 {
+            let last = cells[i - 1]
+            if last.end == cell.first {
+                if cell.interior > 0 && breaks[cell.interior - 1].index == cell.first {
+                    let boundary = breaks[cell.interior - 1]
+                    boundary.index = at
+                    reordered.push(boundary)
+                }
+            } else {
+                let same = if regroup { last.anchor == cell.anchor } else { last.y == cell.y }
+                reordered.push(.{ index: at, scalar: if same { 9 } else { 10 } })
+            }
+        }
+        let k = cell.interior
+        while k < breaks.len() && breaks[k].index < cell.end {
+            reordered.push(.{ index: at + (breaks[k].index - cell.first), scalar: breaks[k].scalar })
+            k = k + 1
+        }
+        for j in cell.first..cell.end {
+            target[j] = at
+            at = at + 1
+        }
+    }
+    breaks = move reordered
+    for i in 0u64..target.len() {
+        while target[i] != i {
+            let j = target[i]
+            text.records.swap(i, j)
+            target.swap(i, j)
+        }
+    }
+}

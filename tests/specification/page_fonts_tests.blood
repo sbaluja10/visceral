@@ -466,3 +466,30 @@ test "page fonts reject a used F000 range or a different split" {
     assert composite.info(id) is .Some(info) && !info.repaired_codespace
     assert visceral.extraction.FontMap.lookup(composite, id, b"\xf0\x00") is .Mapped(hit) && hit == [240u32]
 }
+
+// §9.7.6.2. A numeric split at 256 can omit the leading zero byte
+// from the first codespace, even though every actual key is two bytes.
+test "composite split interval requires unambiguous two byte mappings" {
+    let head = "begincmap 2 begincodespacerange <00><FF><0100><FFFF> endcodespacerange"
+    let data = "$head 1 beginbfchar <0003><0020> endbfchar 1 beginbfrange <0101><0102><0061> endbfrange endcmap"
+    let o = width_objects(data)
+    let strict = Fonts {}
+    assert (try o.select(1, "C", mut strict)) == .Err(.CMap(.Overlap))
+    let fonts = Fonts.new(visceral.document_text.page_limits().fonts.clone())
+    assert (try o.select(1, "F", mut fonts)) == .Err(.CMap(.Overlap))
+    assert o.select(1, "C", mut fonts)? == 1
+    assert fonts.entries[0].info.repaired_codespace
+    let .Some(map) = fonts.entries[0].map else { assert false; return }
+    assert visceral.tounicode.lookup(map, b"\x00\x03") is .Mapped { scalars, .. } && scalars == [32u32]
+    assert visceral.tounicode.lookup(map, b"\x01\x02") is .Mapped { scalars, .. } && scalars == [98u32]
+    assert visceral.tounicode.lookup(map, b"\x03") == .OutsideCodespace
+    assert visceral.tounicode.lookup(map, b"\x00\x04") == .Unmapped
+    for bad in ["$head 1 beginbfchar <03><0041> endbfchar endcmap",
+                "$head 2 beginbfchar <0003><0041><0003><0042> endbfchar endcmap",
+                "$head 1 begincodespacerange <01><02> endcodespacerange 1 beginbfchar <0003><0041> endbfchar endcmap"] {
+        let other = width_objects(bad)
+        let table = Fonts.new(visceral.document_text.page_limits().fonts.clone())
+        assert (try other.select(1, "C", mut table)) is .Err(.CMap(_))
+        assert table.entries.is_empty()
+    }
+}

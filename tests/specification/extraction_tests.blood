@@ -138,3 +138,42 @@ test "extraction rejects malformed ranges and invalid destinations atomically" {
     let priority = try extract(b"!", [good], BadFont { value: 0xdc00 }, .{ pieces: 1, scalars: 1 })
     assert priority == .Err(.{ at: 0, reason: .ScalarLimit })
 }
+
+test "page scalar reuse preserves font identity, records and per-hit limits" {
+    let pieces: Vec<Piece> = [
+        part(3, 0, 1, 2, .Code(.{ start: 0, end: 1 })),
+        part(3, 1, 5, 6, .Code(.{ start: 1, end: 2 })),
+        part(8, 2, 8, 9, .Code(.{ start: 2, end: 3 })),
+        part(8, 2, 9, 10, .Code(.{ start: 3, end: 4 })),
+    ]
+    let calls = 0u64
+    let limit = Limits { pieces: 4, scalars: 6 }
+    let value = extract_with(b"!!!!", pieces, limit, { id, code =>
+        calls = calls + 1
+        FontMap.lookup(Atlas {}, id, code)
+    }, true)?
+    assert value == extract(b"!!!!", pieces, Atlas {}, limit)?
+    assert calls == 3
+    limit.scalars = 1
+    let short = try extract_with(b"!!!!", pieces, limit, { id, code => FontMap.lookup(Atlas {}, id, code) }, true)
+    assert short is .Err(e) && e == .{ at: 1, reason: .ScalarLimit }
+}
+
+test "page scalar reuse distinguishes a leading zero and never caches recovered text" {
+    let pieces: Vec<Piece> = [
+        part(1, 0, 1, 2, .Code(.{ start: 0, end: 1 })),
+        part(1, 0, 2, 4, .Code(.{ start: 1, end: 3 })),
+        part(1, 0, 4, 6, .Code(.{ start: 1, end: 3 })),
+        part(1, 0, 6, 7, .Code(.{ start: 3, end: 4 })),
+        part(1, 0, 7, 8, .Code(.{ start: 3, end: 4 })),
+    ]
+    let calls = 0u64
+    let value = extract_with(b"A\x00AB", pieces, .{ pieces: 5, scalars: 5 }, { _id, code =>
+        calls = calls + 1
+        if code.len() == 2 { Mapping.Mapped([0x5c71]) }
+        else if code[0] == 'A' { Mapping.Mapped([0]) }
+        else { Mapping.Recovered([66], .WinAnsi) }
+    }, true)?
+    assert calls == 4 && value.scalars == [0u32, 0x5c71, 0x5c71, 66, 66]
+    for i in 3u64..5 { assert value.records[i].gap_source == .Some(.WinAnsi) }
+}

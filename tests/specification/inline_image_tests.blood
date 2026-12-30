@@ -96,3 +96,95 @@ test "page resource regression accepts numeric mask endpoints" {
         assert image_page(source, true)? is .Err(.Marked(e)) && e.at == 0 && e.reason == .Syntax(.Token(.InlineImage))
     }
 }
+
+priv fn fax_bytes(header: str, data: [u8]) -> Vec<u8> {
+    let source = std.bytes.Bytes.new()
+    source.push_str(header)
+    source.push_bytes(data)
+    source.push_str(" BT /F 10 Tf (A) Tj ET")
+    std.bytes.Bytes.into_vec(move source)
+}
+
+// ISO 32000-1 §§7.4.6, 8.9.7 and ITU-T T.6 §2.2. Two white rows
+// (vertical zero twice), 24-bit EOFB, then six zero pad bits.
+test "inline Group 4 mask resumes only after the exact block terminator" {
+    let head = "BI/IM true/W 8/H 2/F/CCF/DP<</K -1/Columns 8>> ID "
+    let end = b"\xC0\x04\x00\x40 EI"
+    let source = fax_bytes(head, end)
+    let result = clip_text(source, visceral.document_text.page_limits())?
+    let .Ok(out) = result else { assert false; return }
+    assert out.text.scalars == [65u32]
+    assert out.text.records[0].piece.source.start == source.len() - 9
+    assert clip_text(source)? is .Err(.Marked(_))
+    let long = "BI/ImageMask true/Width 8/Height 2/Filter/CCITTFaxDecode/DecodeParms<</Columns 8/K -2>> ID "
+    assert clip_text(fax_bytes(long, end), visceral.document_text.page_limits())? is .Ok(_)
+    for tail in [b"\xC0\x04 EI".to_vec(), b"\xC0\x04\x00\x41 EI".to_vec(), b"\xC0\x04\x00\x40EI".to_vec(),
+                 b"\xC0\x04\x00\x40 xx EI".to_vec(), b"\x80\x08\x00\x80 EI".to_vec(), b"xx EI BT (fake) Tj ET".to_vec()] {
+        assert clip_text(fax_bytes(head, tail), visceral.document_text.page_limits())? is .Err(.Marked(e)) && e.at == 0
+    }
+    for params in ["/Columns 8/K 0", "/Columns 8/K 1", "/Columns 7/K -1", "/Columns 8",
+                   "/Columns 8/K -1/K -1", "/Columns 8/K -1/EndOfBlock false", "/K -1"] {
+        let bad = "BI/IM true/W 8/H 2/F/CCF/DP<<$params>> ID "
+        assert clip_text(fax_bytes(bad, end), visceral.document_text.page_limits())? is .Err(.Marked(e)) && e.at == 0
+    }
+}
+
+// §§7.4.2, 8.9.7. Two rows of nine mask bits require four decoded
+// bytes including row padding. A final odd nibble gets a zero low nibble.
+test "inline ASCIIHex masks require a complete encoded sample and terminator" {
+    let head = "BI /W 9 /H 2 /IM true"
+    let limits = visceral.document_text.page_limits()
+    for filter in ["/F [/AHx]", "/Filter /ASCIIHexDecode"] {
+        for data in ["00 11\r\nAA f>", "0011aaff>"] {
+            let source = "$head $filter ID\r\n$data EI BT /F 8 Tf (x) Tj ET"
+            assert clip_text(source)? is .Err(.Marked(_))
+            assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [120u32] &&
+                o.text.records[0].piece.source.start == source.find("(x)")?
+        }
+    }
+    for bad in ["/F /AHx ID 000000> EI", "/F /AHx ID 000000000> EI", "/F /AHx ID 0000000X> EI",
+                "/F /AHx ID 00000000 EI", "/F /AHx ID 00000000>EI", "/F [/AHx /AHx] ID 00000000> EI",
+                "/F /AHx /Filter /AHx ID 00000000> EI", "/F /AHx ID 00 EI 000000> EI"] {
+        assert clip_text("$head $bad", limits)? is .Err(.Marked(e)) && e.at == 0
+    }
+}
+
+priv fn palette_page(image: str, space: str, lookups: u64 = 12) -> bool fails { visceral.reader.Error } {
+    let source = "BT /F 9 Tf (A) Tj ET $image BT (B) Tj ET"
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources 5 0 R>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        "<</ColorSpace<</P 6 0 R>>/Font<</F 7 0 R>>>>",
+        space.clone(),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+        "<</Length 6>>\nstream\nabcdef\nendstream",
+    ]
+    let reader = visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.properties.lookups = lookups
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { return false }
+    assert out.text.scalars == [65u32,66]
+    assert out.text.records[1].piece.source.start == source.len() - 9
+    true
+}
+
+test "inline unfiltered samples frame padded RGB and resource selected Indexed rows" {
+    let rgb = "BI /W 1/H 2/CS/RGB/BPC 4 ID a EI EI"
+    let pal = "BI /W 3/H 2/CS/P/BPC 8 ID a EI b EI"
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    assert palette_page(rgb, space, 0)?
+    assert palette_page(pal, space, 3)?
+    assert !palette_page(pal, space, 2)?
+    for bad in [pal.replace("W 3", "W 2"), pal.replace("EI b", "EI"), pal.replace("P/", "Q/"),
+                pal.replace("CS/P", "CS/P/CS/G"), pal.replace("ID ", "IM true ID "),
+                rgb.replace("BPC 4", "BPC 3"), rgb.replace("W 1", "W 9223372036854775807")] {
+        assert !palette_page(bad, space)?
+    }
+    for bad in ["[/Indexed /DeviceRGB 256 8 0 R]", "[/Indexed /DeviceRGB 1 6 0 R]",
+                "[/Indexed /DeviceRGB 1]", "[/Unknown /DeviceRGB 1 8 0 R]", "/DeviceRGB"] {
+        assert !palette_page(pal, bad)?
+    }
+}

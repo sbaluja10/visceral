@@ -253,3 +253,55 @@ test "path recovery reaches forms without leaking colour or changing caller text
     assert std.bytes.eq(a.codes, b"AB") && a.text.scalars == [65u32, 66] && a.text == b.text && b.codes == a.codes
     assert a.text.records[0].piece.source.start > source.len() && a.text.records[1].piece.source.start < source.len()
 }
+
+test "marked point between shows does not open a sequence or consume a glyph" {
+    let source = "BT /F 10 Tf (A) Tj /P#74 MP (B) Tj ET"
+    let result = clip_text(source, .{ marked_depth: 0 })?
+    let .Ok(out) = result else { assert false; return }
+    assert out.text.scalars == [65u32, 66]
+    assert out.text.records[1].piece.source.start == source.find("(B)")?
+    assert clip_text("/P BMC /Point MP EMC")? is .Ok(_)
+    assert clip_text("/Point MP EMC")? is .Err(.Marked(e)) && e.reason == .Underflow
+    for bad in ["MP", "1 MP", "(P) MP", "/P /N MP"] {
+        assert clip_text(bad)? is .Err(.Marked(e)) && e.reason == .Operands
+    }
+    assert clip_text("0 0 m /P MP n")? is .Err(.Marked(e)) && e.reason == .Operator(.PathScope)
+}
+
+// §§8.4.5 and 8.5. Keep the path and process the graphics state normally.
+// An unresolved gs can invalidate the current font, even before the paint.
+test "path state changes between construction and paint preserve font checks" {
+    let shape = "1 2 3 4 re /G gs"
+    let source = "q $shape f Q BT /F 8 Tf (x) Tj ET"
+    let limits = visceral.document_text.page_limits()
+    assert clip_text(source, .{ allow_path_recovery: true })? is .Err(.Marked(e)) && e.reason == .Operator(.PathScope)
+    assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [120u32]
+    assert clip_text("/F 8 Tf $shape f BT (x) Tj ET", limits)? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    assert clip_text("/F 8 Tf q $shape f Q BT (x) Tj ET", limits)? is .Ok(o) && o.text.scalars == [120u32]
+    for bad in ["1 2 3 4 re W /G gs n", "W 0 0 m /G gs n", "0 0 m /G gs BT ET"] {
+        assert clip_text(bad, limits)? is .Err(.Marked(e)) && e.reason == .Operator(.PathScope)
+    }
+    assert clip_text("0 0 m 7 gs n", limits)? is .Err(.Marked(e)) && e.reason == .Operator(.Operands)
+}
+
+// Some OCR writers mark a confidence value before BT and close it after
+// the first invisible word. The remaining shows still belong to the BT.
+test "invisible text metadata may end after the first hidden show" {
+    let start = "/OCR <</Score 80>> BDC BT /F 9 Tf 3 Tr (one) Tj"
+    let source = "$start EMC (two) Tj ET"
+    let limits = visceral.document_text.page_limits()
+    assert clip_text(source)? is .Err(.Marked(e)) && e.reason == .Crossing
+    let .Ok(out) = clip_text(source, limits)? else { assert false; return }
+    assert std.bytes.eq(out.codes, b"onetwo")
+    assert out.text.scalars == [111u32,110,101,116,119,111]
+    assert out.text.records[3].piece.source.start == source.find("(two)")?
+    for bad in ["/OCR <</Score 80>> BDC BT /F 9 Tf (a) Tj EMC ET",
+                "/OCR <</Score 80>> BDC BT /F 9 Tf (a) Tj 3 Tr (b) Tj EMC ET",
+                "/Span <</ActualText(X)>> BDC BT /F 9 Tf 3 Tr (a) Tj EMC ET",
+                "/ReversedChars <</Score 80>> BDC BT /F 9 Tf 3 Tr (a) Tj EMC ET",
+                "/OCR <</Score 80>> BDC BT 3 Tr EMC ET",
+                "BT /OCR <</Score 80>> BDC /F 9 Tf 3 Tr (a) Tj ET EMC"] {
+        assert clip_text(bad, limits)? is .Err(.Marked(e)) && e.reason == .Crossing
+    }
+    assert clip_text("$start EMC", limits)? is .Err(.Marked(e)) && e.reason == .Incomplete
+}

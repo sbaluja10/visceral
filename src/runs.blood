@@ -2,7 +2,7 @@ namespace visceral.runs
 
 /// Composite bindings require a resolved Type 0 font and the exact named CMap.
 @derive(Copy, Eq, Show)
-pub enum Encoding { Simple, IdentityH, IdentityV, RksjMs, RksjPv, Unsupported }
+pub enum Encoding { Simple, IdentityH, IdentityV, FixedTwo, RksjMs, RksjPv, Unsupported }
 
 /// One resource context, strictly increasing by decoded name bytes (no slash).
 pub struct Binding { pub name: Vec<u8>, pub font: u64, pub encoding: Encoding }
@@ -37,7 +37,7 @@ priv fn binding_index(name: [u8], bindings: [Binding], at: u64) -> u64 fails { E
             .Less => hi = mid,
             .Greater => lo = mid + 1,
             .Equal => match bindings[mid].encoding {
-                .Simple | .IdentityH | .IdentityV | .RksjMs | .RksjPv => return mid,
+                .Simple | .IdentityH | .IdentityV | .FixedTwo | .RksjMs | .RksjPv => return mid,
                 .Unsupported => fail Error { at, reason: .UnsupportedEncoding },
             },
         }
@@ -100,7 +100,7 @@ priv fn string(mut out: Runs, show: Showing, span: visceral.pipeline.Span, bytes
     }
     if bytes.is_empty() { emit(mut out, show, span, .EmptyString, limit)? }
     // §9.7.5.2 requires complete high-byte-first pairs in *this* string.
-    if show.encoding is .IdentityH | .IdentityV {
+    if show.encoding is .IdentityH | .IdentityV | .FixedTwo {
         if bytes.len() % 2 != 0 { fail Error { at: show.at, reason: .OddCodeLength } }
         for i in 0u64..(bytes.len() / 2) {
             let start = out.bytes.len()

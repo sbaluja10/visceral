@@ -32,12 +32,14 @@ def split_page(length, separator=b"", first=b"BT\n", *, extra_pages=False, refs=
     return classic_pdf(objects)
 
 
-def classic_pdf(objects):
+def classic_pdf(objects, *, leading_lf=False):
     size = len(objects) + 1
     pdf = b"%PDF-1.7\n"
     xref = b"xref\n0 %d\n0000000000 65535 f \n" % size
     for i, obj in enumerate(objects, 1):
         xref += b"%010d 00000 n \n" % len(pdf)
+        if leading_lf:
+            pdf += b"\n"
         pdf += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
     return pdf + xref + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, len(pdf))
 
@@ -71,6 +73,22 @@ def type3_font_data():
                   b"/FirstChar 65/LastChar 66/Widths[500 500]/Encoding<</Type/Encoding/Differences[65/A/B]>>"
                   b"/CharProcs<</A 7 0 R/B 7 0 R>>/Resources<<>>/ToUnicode 6 0 R>>")
     return cmap, latin, glyph_font
+
+
+def ts1_objects(stream):
+    objects = identity_objects(stream, type3_font_data()[0])
+    # 600 dpi pdfTeX output from Knappen and Schwarz's EC fonts, see docs/page-text.md.
+    mask = bytes.fromhex("001fe000 00fffc00 01fffe00 07ffff80 0fffffc0 1fffffe0 3ffffff0 3ffffff0"
+                         " 7ffffff8 7ffffff8 7ffffff8") + bytes.fromhex("fffffffc") * 5
+    rows = [mask[i:i+4] for i in range(0, len(mask), 4)]
+    glyph = (b"41.52 0 5 5 36 37 d1\nq\n30 0 0 32 5 5 cm\nBI\n/W 30\n/H 32\n/IM true\n"
+             b"/BPC 1\n/D [1 0]\nID " + mask + b"".join(reversed(rows)) + b"\nEI\nQ\n")
+    objects[4] = (b"<</Type/Font/Subtype/Type3/Name/F51/Resources<</ProcSet[/PDF/ImageB]>>"
+                  b"/FontBBox[5 5 36 37]/FontMatrix[.01204 0 0 .01204 0 0]/FirstChar 136/LastChar 136"
+                  b"/Widths 7 0 R/Encoding 8 0 R/CharProcs 9 0 R>>")
+    objects.extend([b"[41.52]", b"<</Type/Encoding/Differences[136/a136]>>", b"<</a136 10 0 R>>",
+                    payload(zlib.compress(glyph), b"/Filter/FlateDecode")])
+    return objects
 
 
 def type3_form_pdf():
@@ -1069,6 +1087,7 @@ class PlaygroundTests(unittest.TestCase):
         self.get("#extractRace").click(timeout=5000)
         expect(self.get("#documentStatus")).to_contain_text("3 of 3 pages")
         expect(self.get("#documentStatus")).to_contain_text("1 without text")
+        expect(self.get("#documentStatus")).to_contain_text("Scanned pages need OCR")
         expected = "First\n\f\n\n\f\nA€"
         self.assertEqual(self.get("#documentValue").text_content(), expected)
         with self.page.expect_download() as download:
@@ -1086,6 +1105,7 @@ class PlaygroundTests(unittest.TestCase):
         self.get("#extractAll").click(timeout=3000)
         expect(self.get("#documentStatus")).to_contain_text("4 of 4 pages")
         expect(self.get("#documentIssues li")).to_contain_text(["Page 1", "Page 2", "Page 3"])
+        expect(self.get("#documentStatus")).to_contain_text("Incomplete extraction")
         self.assertIn("External streams", self.get("#documentIssues").text_content())
         self.assertIn("unmapped", self.get("#documentIssues").text_content())
         with self.page.expect_download() as download:
@@ -1110,8 +1130,63 @@ class PlaygroundTests(unittest.TestCase):
             self.get("#downloadText").click()
         self.assertEqual(download.value.path().read_bytes(), b"\n\f\n".join([text] * 9))
 
+    def test_text_race_compatible_compact_file(self):
+        self.page.goto(OUTPUT.as_uri() + "#text-race")
+        expect(self.get("#textMode")).to_have_attribute("aria-pressed", "true")
+        self.page.set_input_files("#raceUpload", ROOT / "fixtures/synthetic/hello-compact.pdf")
+        expect(self.get("#raceName")).to_have_text("hello-compact.pdf")
+        expect(self.get(".blood .raceText")).to_have_text("Hello, Blood!")
+
+    def test_document_indirect_filter(self):
+        stream = zlib.compress(b"BT /F 9 Tf (A B) Tj ET")
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F<</Type/Font"
+            b"/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>>>",
+            payload(stream, b"/Filter 5 0 R"), b"[/FlateDecode]",
+        ])
+        file = {"name": "indirect.pdf", "mimeType": "application/pdf", "buffer": raw}
+        self.page.set_input_files("#upload", file)
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "A B")
+        self.page.goto(OUTPUT.as_uri() + "#text-race")
+        self.page.set_input_files("#raceUpload", file)
+        expect(self.get(".blood .raceText")).to_have_text("A B")
+
+    def test_document_lines_keep_words_separate(self):
+        raw = self.document_pdf(payload(b"BT /F 9 Tf 12 TL (Now) Tj T* (he) Tj (re) Tj ET"))
+        self.page.set_input_files("#upload", {"name": "lines.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Now\nhere")
+
+    def test_document_lines_in_scaled_reflections(self):
+        stream = b" ".join(
+            b"q .8 0 0 -.8 %d %d cm BT 14 0 0 -14 0 0 Tm /F 1 Tf [(%s)] TJ ET Q" % position
+            for position in [(5, 90, b"Alpha"), (5, 71, b"B"), (70, 71, b"C"), (78, 71, b"D")]
+        )
+        raw = self.document_pdf(payload(stream))
+        self.page.set_input_files("#upload", {"name": "frames.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Alpha\nB\tCD")
+
+    def test_entire_pdf_long_page_without_inspection_records(self):
+        text = b"0123456789" * 4000
+        raw = self.document_pdf(payload(b"BT /F 9 Tf (" + text + b") Tj ET"))
+        self.page.set_input_files("#upload", {"name": "wide.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#documentValue")).to_have_text(text.decode(), timeout=10000)
+
     def test_entire_pdf_options_and_view_change(self):
         self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello-compact.pdf")
+        self.get("#extractAll").click()
+        expect(self.get("#documentValue")).to_have_text("Hello, Blood!")
+        expect(self.get("#allowCompactObjectZero")).not_to_be_checked()
+        self.get("#usePageSettings").check()
+        expect(self.get("#downloadText")).to_be_hidden()
         self.get("#extractAll").click()
         expect(self.get("#documentStatus")).to_contain_text("malformed")
         self.page.check("#allowCompactObjectZero")
@@ -1349,6 +1424,146 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#inspectPage")
         expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
         expect(self.get("#pageSources button")).to_have_text("5 0 R · Decoded [0, 44) → file [379, 423)")
+
+    def test_saved_indexes_link_the_replacement_stream(self):
+        self.page.click('[data-view="explore"]')
+        for kind, option, number, size, root, prev in (
+            ("linearized", "#allowLinearized", 7, 8, 3, 216),
+            ("hybrid", "#allowHybrid", 5, 9, 1, 883),
+        ):
+            with self.subTest(kind=kind):
+                base = (ROOT / f"fixtures/synthetic/hello-{kind}.pdf").read_bytes()
+                text = b"BT /F1 18 Tf 72 720 Td (Revised) Tj ET"
+                raw = base + b"%d 0 obj\n" % number + payload(text) + b"\nendobj\n"
+                start = raw.index(text, len(base))
+                raw += (b"xref\n%d 1\n%010d 00000 n \ntrailer\n<</Size %d/Root %d 0 R/Prev %d>>\n"
+                        b"startxref\n%d\n%%%%EOF\n") % (number, len(base), size, root, prev, len(raw))
+                self.open_for_inspection(raw)
+                self.get(option).check()
+                self.page.click("#inspectPage")
+                expect(self.get("#pageTextValue")).to_have_text("Revised")
+                expect(self.get("#pageSources button")).to_have_text(
+                    f"{number} 0 R · Decoded [0, 38) → file [{start}, {start + len(text)})")
+
+    def test_document_classic_boundaries_and_unused_empty_map(self):
+        cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap "
+                b"1 begincodespacerange <00><ff> endcodespacerange endcmap "
+                b"CMapName currentdict /CMap defineresource pop end end")
+        source = b"BT /F 10 Tf /G 10 Tf (Original) Tj ET"
+        objects = identity_objects(source, cmap)
+        objects[2] = objects[2].replace(b"/F 5 0 R", b"/F 5 0 R/G 7 0 R")
+        objects[4] = b"<</Type/Font/Subtype/TrueType/ToUnicode 6 0 R>>"
+        objects.append(type3_font_data()[1])
+        base = classic_pdf(objects).rstrip(b"\n")
+        prev = int(base.splitlines()[-2])
+        updated = base + b"4 0 obj\n" + payload(source.replace(b"Original", b"Updated")) + b"\nendobj\n"
+        updated += (b"xref\n4 1\n%010d 00000 n \ntrailer\n<</Size 8/Root 1 0 R/Prev %d>>\n"
+                    b"startxref\n%d\n%%%%EOF\n") % (len(base), prev, len(updated))
+        for raw, answer in [(classic_pdf(objects, leading_lf=True), "Original"), (updated, "Updated")]:
+            self.page.set_input_files("#upload", {"name": answer + ".pdf", "mimeType": "application/pdf",
+                                                   "buffer": raw})
+            self.get("#extractAll").click()
+            expect(self.get("#downloadText")).to_be_visible()
+            expect(self.get("#documentValue")).to_have_text(answer)
+
+    def test_document_reads_indexed_font_in_an_object_collection(self):
+        objects = {
+            1: b"<</Type/Catalog/Pages 2 0 R>>",
+            2: b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            3: b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>",
+            4: payload(b"BT /F 9 Tf (Current) Tj ET"),
+            6: payload(b"5 0 <</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+                       b"/Type/ObjStm/N 1/First 4/Extends 7 0 R"),
+            7: payload(b"8 0 42", b"/Type/ObjStm/N 1/First 4"),
+        }
+        raw = b"%PDF-1.7\n"
+        rows = [b"\0\0\0\xff\xff"]
+        for number in range(1, 10):
+            if number in (5, 8):
+                rows.append(b"\x02\0" + bytes([6 if number == 5 else 7]) + b"\0\0")
+            else:
+                rows.append(b"\x01" + len(raw).to_bytes(2, "big") + b"\0\0")
+                if number != 9:
+                    raw += b"%d 0 obj\n" % number + objects[number] + b"\nendobj\n"
+        offset = len(raw)
+        raw += b"9 0 obj\n" + payload(b"".join(rows), b"/Type/XRef/Size 10/Root 1 0 R/W[1 2 2]")
+        raw += b"\nendobj\nstartxref\n%d\n%%%%EOF\n" % offset
+        self.page.set_input_files("#upload", {"name": "collection.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Current")
+
+    def test_document_mixed_size_title_and_mapped_list_marker(self):
+        source = (b"BT /H 26 Tf 55 95 Td (AB) Tj /T 11 Tf -42 -15 Td (CD) Tj "
+                  b"/S 7 Tf 0 -20 Td <0f> Tj /T 11 Tf 10 -1.8 Td (CD) Tj ET")
+        mapping = (b"begincmap 1 begincodespacerange <00><ff> endcodespacerange "
+                   b"5 beginbfchar <0f><2022> <41><0041> <42><0042> <43><0043> <44><0044> endbfchar endcmap")
+        objects = identity_objects(source, mapping)
+        objects[2] = objects[2].replace(b"/F 5 0 R", b"/H 5 0 R/T 7 0 R/S 8 0 R")
+        objects[4] = b"<</Type/Font/Subtype/Type1/FirstChar 65/LastChar 66/Widths[700 600]/ToUnicode 6 0 R>>"
+        objects.append(b"<</Type/Font/Subtype/TrueType/FirstChar 67/LastChar 68/Widths[600 500]/ToUnicode 6 0 R>>")
+        objects.append(b"<</Type/Font/Subtype/Type1/FirstChar 15/LastChar 15/Widths[500]/ToUnicode 6 0 R>>")
+        raw = classic_pdf(objects)
+        self.page.set_input_files("#upload", {"name": "sizes.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AB\nCD\n• CD")
+
+        # In separate text objects the row pass must keep the title first.
+        objects[3] = payload(b"BT /H 26 Tf 55 95 Td (AB) Tj ET BT /T 11 Tf 20 80 Td (CD) Tj ET "
+                             b"BT /H 26 Tf 20 50 Td (BA) Tj ET BT /T 11 Tf 30.85 36 Td (DC) Tj ET")
+        self.page.set_input_files("#upload", {"name": "titles.pdf", "mimeType": "application/pdf",
+                                               "buffer": classic_pdf(objects)})
+        self.get("#extractAll").click()
+        expect(self.get("#documentValue")).to_have_text("AB\nCD\nBA\nDC", use_inner_text=False)
+        self.assertEqual(self.get("#documentValue").text_content(), "AB\nCD\nBA\nDC")
+
+    def test_document_type3_advances(self):
+        objects = ts1_objects(b"BT /F 10 Tf 8 80 Td [<88>] TJ /B 10 Tf 9 0 Td (Go) Tj ET")
+        objects[2] = objects[2].replace(b"/F 5 0 R", b"/F 5 0 R/B 11 0 R")
+        objects.append(type3_font_data()[1])
+        self.page.set_input_files("#upload", {"name": "marker.pdf", "mimeType": "application/pdf",
+                                               "buffer": classic_pdf(objects)})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "• Go")
+
+    def test_document_encoding_stream_and_figure_replacement(self):
+        source = b"BT /F 9 Tf <0021> Tj ET /Figure<</ActualText(Map)>>BDC 0 0 10 5 re f EMC"
+        codes = b"1 begincodespacerange <0000><ffff> endcodespacerange "
+        mapping = b"begincmap " + codes + b"1 beginbfchar <0021><0041> endbfchar endcmap"
+        program = (b"begincmap /CMapName /Local def /CMapType 1 def " + codes +
+                   b"1 begincidchar <0021> 4 endcidchar endcmap")
+        objects = identity_objects(source, mapping)
+        objects[4] = objects[4].replace(b"/Identity-H", b" 7 0 R/DescendantFonts[8 0 R]")
+        system = b"/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+        objects.append(payload(program, b"/Type/CMap/CMapName/Local" + system))
+        objects.append(b"<</Type/Font/Subtype/CIDFontType2/BaseFont/Local" + system + b">>")
+        raw = classic_pdf(objects)
+        self.page.set_input_files("#upload", {"name": "map.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AMap")
+
+    def test_document_restores_style_passes_with_adjusted_words(self):
+        stream = (b"BT /F 15 Tf 10 95 Td (H) Tj ET BT 10 50 Td (J) Tj ET "
+                  b"BT /F 10 Tf 10 75 Td [(a) -250 (b)] TJ ET BT 10 30 Td (d) Tj ET "
+                  b"BT /F 8 Tf 70 75 Td (1) Tj ET BT 70 30 Td (2) Tj ET")
+        raw = self.document_pdf(payload(stream))
+        self.page.set_input_files("#upload", {"name": "labels.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "H\na b\t1\nJ\nd\t2")
+
+    def test_document_order_after_marked_clip_and_group4_mask(self):
+        stream = (b"/Point MP /Span<</MCID 7>>BDC q 0 0 m 50 0 l 50 40 l 0 40 l h W n EMC "
+                  b"BI/IM true/W 8/H 2/F/CCF/DP<</K -1/Columns 8>> ID \xc0\x04\x00\x40 EI Q "
+                  b"BT /F 10 Tf 5 10 Td (C) Tj ET BT 5 30 Td (B) Tj ET BT 5 50 Td (A) Tj ET")
+        raw = self.document_pdf(payload(stream))
+        self.page.set_input_files("#upload", {"name": "order.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "A\nB\nC")
 
     def test_linearized_tables_need_opt_in_and_link_the_original_stream(self):
         self.page.click('[data-view="explore"]')
@@ -1758,18 +1973,7 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click('[data-view="explore"]')
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
         stream = next(c["stream"] for c in cases if c["id"] == "type3-ts1-bullet").encode("ascii")
-        objects = identity_objects(stream, type3_font_data()[0])
-        # 600 dpi pdfTeX output from Knappen and Schwarz's EC fonts, see docs/page-text.md.
-        mask = bytes.fromhex("001fe000 00fffc00 01fffe00 07ffff80 0fffffc0 1fffffe0 3ffffff0 3ffffff0"
-                             " 7ffffff8 7ffffff8 7ffffff8") + bytes.fromhex("fffffffc") * 5
-        rows = [mask[i:i+4] for i in range(0, len(mask), 4)]
-        glyph = (b"41.52 0 5 5 36 37 d1\nq\n30 0 0 32 5 5 cm\nBI\n/W 30\n/H 32\n/IM true\n"
-                 b"/BPC 1\n/D [1 0]\nID " + mask + b"".join(reversed(rows)) + b"\nEI\nQ\n")
-        objects[4] = (b"<</Type/Font/Subtype/Type3/Name/F51/Resources<</ProcSet[/PDF/ImageB]>>"
-                      b"/FontBBox[5 5 36 37]/FontMatrix[.01204 0 0 .01204 0 0]/FirstChar 136/LastChar 136"
-                      b"/Widths 7 0 R/Encoding 8 0 R/CharProcs 9 0 R>>")
-        objects.extend([b"[41.52]", b"<</Type/Encoding/Differences[136/a136]>>", b"<</a136 10 0 R>>",
-                        payload(zlib.compress(glyph), b"/Filter/FlateDecode")])
+        objects = ts1_objects(stream)
         self.open_for_inspection(classic_pdf(objects))
         option = self.get("#allowTs1")
         expect(option).not_to_be_checked()
@@ -3200,7 +3404,8 @@ class PlaygroundTests(unittest.TestCase):
                                 payload(b"BT /F 9 Tf <4180> Tj ET"))
         self.page.set_input_files("#raceUpload", {"name": "three.pdf", "mimeType": "application/pdf", "buffer": raw})
         expect(self.get("#matchStatus")).to_have_text("3 of 3 pages matched exactly")
-        expect(self.get("#verdict")).to_contain_text("Text matched")
+        expect(self.get("#verdict")).to_contain_text("Extraction may be incomplete")
+        expect(self.get("#verdict")).to_contain_text("No winner")
         expect(self.get(".laneName h2")).to_have_text(["Visceral", "PDF.js"])
         expect(self.get(".raceText")).to_have_text(["Page one", "Page one"])
         self.page.select_option("#resultPage", index=1)
@@ -3228,7 +3433,7 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_input_files("#raceUpload", {"name": "space.pdf", "mimeType": "application/pdf", "buffer": raw})
         expect(self.get("#verdict")).to_contain_text("No winner")
         expect(self.get("#matchStatus")).to_have_text("1 of 2 pages matched exactly")
-        expect(self.get(".raceText")).to_have_text(["AB", "A B"])
+        self.assertEqual(self.get(".raceText").all_text_contents(), ["A\tB", "A B"])
         raw = self.document_pdf(payload(b"", b"/F (external)"), first)
         self.page.set_input_files("#raceUpload", {"name": "partial.pdf", "mimeType": "application/pdf", "buffer": raw})
         expect(self.get(".blood .batch")).to_contain_text("External streams")

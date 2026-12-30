@@ -1,0 +1,21 @@
+namespace visceral.page_text_tests
+
+// Moving q across only the opening mark leaves the graphics and text
+// unchanged. Both streams keep identical source offsets after the move.
+test "artifact clip save matches a conforming save outside the mark" (seed: u64, mut t: std.Tape) {
+    let mark = ["/Artifact BMC", "/Arti#66act BMC", "/Artifact<</Type/Page>>BDC"][t.pick(3)]
+    let gap = [" ", "% q EMC\r", "\x00", "\n"][t.pick(4)]
+    let path = "0 0 m"
+    for _ in 0u64..t.pick(8) {
+        path.push(gap)
+        path.push(["1 2 l", "0 0 m", "3 4 5 6 re", "h", "1 2 3 4 v", "5 6 7 8 y", "1 2 3 4 5 6 c"][t.pick(7)])
+    }
+    let clip = if t.pick(2) == 0 { "W" } else { "W*" }
+    let scope = ["/P BMC", "/ReversedChars BMC", "/Span<</ActualText(X)>>BDC"][t.pick(3)]
+    let suffix = "$path$gap$clip n EMC $scope BT /F 9 Tf (AB) Tj ET EMC Q"
+    let normal = clip_text("q$gap$mark$gap$suffix")?
+    let recovered = clip_text("$mark${gap}q$gap$suffix", .{ allow_artifact_clip_save: true })?
+    let .Ok(a) = normal else { assert false; return }
+    let .Ok(b) = recovered else { assert false; return }
+    assert a.text == b.text && a.replacements == b.replacements && std.bytes.eq(b.codes, "AB")
+}

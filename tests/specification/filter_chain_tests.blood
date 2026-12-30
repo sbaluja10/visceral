@@ -135,3 +135,54 @@ test "stream filter chain validates supplied node bounds and uses decoded name b
     nodes[1].next = 1
     assert (try visceral.filters.decode(b"", nodes, bytes, .Some(0), .None, limits)) is .Err(.MalformedFilter)
 }
+
+test "PDF LZW codes use MSB order, clear, next-entry and strict EOD framing" {
+    let dictionary = b"<</Filter/LZWDecode>>"
+    let limits = visceral.filters.Limits { filters: 1, intermediate: 0, output: 7, allow_lzw: true }
+    // 256, A, B, 258 (AB), 260 (ABA), 257 at nine bits per code.
+    let data = b"\x80\x10\x48\x50\x28\x24\x04"
+    assert filter_example(dictionary, data, limits)? == b"ABABABA"
+    assert filter_example(dictionary, b"\x80\x10\x60\x50\x02\x14\x0a\x02", limits)? == b"AAABBB"
+    assert filter_example(dictionary, b"\x80\x40\x40", limits)?.is_empty()
+    for end in 0u64..data.len() {
+        assert (try filter_example(dictionary, data[..end], limits)) is .Err(_)
+    }
+    for bad in [b"\x80\x40\xe0\x20".to_vec(), b"\x80\x10\x60\x70\x10".to_vec(), b"\x80\x10\x60\x21".to_vec(), b"\x80\x10\x60\x20\n".to_vec()] {
+        assert (try filter_example(dictionary, bad, limits)) is .Err(_)
+    }
+    limits.output = 6
+    assert (try filter_example(dictionary, data, limits)) is .Err(.OutputLimit)
+    limits.filters = 2
+    assert (try filter_example("<</Filter[/LZWDecode/FlateDecode]>>", data, limits)) is .Err(.IntermediateLimit)
+    limits.allow_lzw = false
+    assert (try filter_example(dictionary, data, limits)) is .Err(.UnsupportedFilter)
+}
+
+// Encode a sequence of literals at the independently tabulated width
+// boundaries, then clear and emit a short phrase using a fresh dictionary.
+test "PDF LZW transitions at every code width under both EarlyChange settings" {
+    let limits = visceral.filters.Limits { filters: 1, intermediate: 0, output: 3840, allow_lzw: true }
+    for early in [0u64, 1] {
+        let dictionary = "<</Filter/LZWDecode/DecodeParms<</EarlyChange $early>>>>"
+        let bytes = Vec.new<u8>()
+        let pending = 0u64
+        let bits = 0u64
+        for i in 0u64..3842 {
+            let width = if i < 255 - early { 9u64 } else if i < 767 - early { 10 }
+                        else if i < 1791 - early { 11 } else if i <= 3839 { 12 } else { 9 }
+            let code = if i == 3839 { 256u64 } else if i == 3841 { 257 } else { i % 256 }
+            pending = (pending << width) | code
+            bits = bits + width
+            while bits >= 8 {
+                bits = bits - 8
+                bytes.push((pending >> bits).to_u8())
+                pending = pending & ((1u64 << bits) - 1)
+            }
+        }
+        if bits != 0 { bytes.push((pending << (8 - bits)).to_u8()) }
+        let decoded = filter_example(dictionary, bytes, limits)?
+        assert decoded.len() == 3840
+        for i in 0u64..3839 { assert decoded[i] == (i % 256).to_u8() }
+        assert decoded[3839] == 0
+    }
+}

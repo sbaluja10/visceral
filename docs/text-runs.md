@@ -18,7 +18,8 @@ The standalone assembler lacks an XObject provider and rejects the call.
    same opaque font IDs as the independent `FontMap` provider. Different pages may bind the same
    name to different IDs. Use `.Simple` for known simple fonts. For Type 0 fonts,
    `.IdentityH`, `.IdentityV`, `.RksjMs` and `.RksjPv` require the exact named Encoding
-   [described here](page-text.md#adobe-cid-maps). Use `.Unsupported` for
+   [described here](page-text.md#adobe-cid-maps). Use `.FixedTwo` for a
+   verified full two-byte Encoding stream with independent ToUnicode. Use `.Unsupported` for
    everything else. ToUnicode plays no part in
    selecting an encoding or finding code boundaries.
 3. Call `visceral.runs.assemble(page, source, instructions, bindings, limits)`. Pass the returned

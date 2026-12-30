@@ -287,3 +287,17 @@ test "named XObject null external entries" {
         assert (try resolve(s.file, s.index, scope, b"I", .{})) is .Err(.Load(.Cycle))
     }
 }
+
+test "named XObject borrows page tables only at equal parse limits and charges lookups" {
+    provide { std.sys.Host } {
+        let reader = visceral.reader.open(std.sys.Fs.read("fixtures/synthetic/hello-packed.pdf")?, .{})?
+        let scope = reader.pages()[0].resources
+        let limits = Limits { lookups: 1 }
+        let prior = object_tables(reader, limits)
+        assert prior.len() == 1
+        let result = try bound_program(reader.bytes(), reader.document().index, scope, false, "A", limits, prior)
+        assert result is .Err(.LookupLimit)
+        limits.load.members = 2
+        assert object_tables(reader, limits).is_empty()
+    }
+}

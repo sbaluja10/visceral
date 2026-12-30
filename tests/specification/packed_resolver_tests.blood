@@ -76,3 +76,129 @@ test "packed owners reject unsupported dependencies and invalid siblings" {
     let broken = "2 0 obj <</Type/ObjStm/N 2/First 8/Length 11>>stream\n1 0 3 2 7 [\nendstream endobj"
     assert (try load(broken, index, id, .{})) is .Err(.ObjectStream(.Object(.Unfinished)))
 }
+
+// §7.5.7. The collection does not supply inherited slots. The member
+// always comes from its indexed owner, even if other streams have slot 0.
+test "packed collection validates physical parents but reads only the indexed slot" {
+    let index = member_index()
+    let id = index.get(1)?.id
+    let owner = "2 0 obj <</Type/ObjStm/N 1/First 4/Length 5/Extends 3 0 R>>stream\n1 0 7\nendstream endobj\n"
+    let parent = "3 0 obj <</Type/ObjStm/N 1/First 4/Length 5/Extends 4 0 R>>stream\n5 0 8\nendstream endobj\n"
+    let prefix = "$owner$parent"
+    let last = "4 0 obj <</Type/ObjStm/N 1/First 4/Length 5>>stream\n6 0 9\nendstream endobj"
+    let file = "$prefix$last"
+    let limits = LoadLimits { allow_object_collections: true, hops: 4 }
+    index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: owner.len() } })
+    index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: prefix.len() } })
+    assert (try load(file, index, id, .{})) is .Err(.Resolve(.Unsupported))
+    let budget = 4u64
+    let .Found { value, start, end, .. } = follow_bounded(file, index, id, limits, mut budget)?
+        else { assert false; return }
+    assert budget == 0 && start == 0 && end == owner.len() - 1
+    assert value.nodes[0].value == .Number(.Integer(7))
+    assert value.packed is .Some(p) && p.owner.object == 2 && p.index == 0
+    budget = 3
+    assert (try follow_bounded(file, index, id, limits, mut budget)) is .Err(.HopLimit)
+    assert budget == 0
+    let absent = last.replace("/Length", "/Extends null/Length")
+    assert (try load("$prefix$absent", index, id, limits)) is .Ok(_)
+    for link in ["2 0 R", "3 0 R", "4 0 R", "5 1 R", "42"] {
+        let bad = last.replace("/Length", "/Extends $link/Length")
+        assert (try load("$prefix$bad", index, id, limits)) is .Err(_)
+    }
+    for bad in [last.replace("ObjStm", "XObject"), last.replace("/Length", "/F(x)/Length"), last.replace("endobj", "X")] {
+        assert (try load("$prefix$bad", index, id, limits)) is .Err(_)
+    }
+    index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .Compressed { stream: 3, index: 0 } })
+    assert (try load(file, index, id, limits)) is .Err(.ObjectStream(.Location))
+}
+
+test "page table reuse validates each member and charges every owner hop" {
+    let index = member_index()
+    let id = index.get(1)?.id
+    let other = Reference { object: 3, generation: 0 }
+    index.insert(3, .{ id: other, location: .Compressed { stream: 2, index: 1 } })
+    let wrong = Reference { object: 4, generation: 0 }
+    index.insert(4, .{ id: wrong, location: .Compressed { stream: 2, index: 1 } })
+    let file = "2 0 obj <</Type/ObjStm/N 2/First 8/Length 13>>stream\n1 0 3 2 7 (B)\nendstream endobj"
+    let tables = Tables {}
+    let budget = 7u64
+    let first = follow_cached(file, index, id, .{}, mut budget, mut tables)?
+    assert first == follow(file, index, id, .{})?
+    assert tables.entries.len() == 1 && budget == 5
+    let second = follow_cached(file, index, other, .{}, mut budget, mut tables)?
+    assert second == follow(file, index, other, .{})?
+    assert tables.entries.len() == 1 && budget == 3
+    assert (try follow_cached(file, index, wrong, .{}, mut budget, mut tables)) is .Err(.ObjectStream(.Identity))
+    assert budget == 1
+    assert (try follow_cached(file, index, id, .{}, mut budget, mut tables)) is .Err(.HopLimit)
+    assert budget == 0
+}
+
+test "packed scratch growth still validates late siblings under both aggregate bounds" {
+    let body = "1 0 3 2 7 ["
+    for _ in 0u64..160 { body.push("/a ") }
+    body.push("]")
+    let file = "2 0 obj <</Type/ObjStm/N 2/First 8/Length ${body.len()}>>stream\n$body\nendstream endobj"
+    let index = member_index()
+    let id = index.get(1)?.id
+    let limits = LoadLimits { nodes: 162, bytes: 160 }
+    let .Found { value, .. } = load(file, index, id, limits)? else { assert false; return }
+    assert value.nodes[0].value == .Number(.Integer(7))
+    limits.nodes = 161
+    assert (try load(file, index, id, limits)) is .Err(.ObjectStream(.Object(.NodesFull)))
+    limits.nodes = 162
+    limits.bytes = 159
+    assert (try load(file, index, id, limits)) is .Err(.ObjectStream(.Object(.OutputTooSmall)))
+}
+
+test "page table eviction preserves identical slot numbers in different streams" {
+    let index = member_index()
+    let file = ""
+    for owner in [2u64, 4, 6] {
+        let object = owner - 1
+        index.insert(owner, .{ id: .{ object: owner, generation: 0 }, location: .InUse { offset: file.len() } })
+        index.insert(object, .{ id: .{ object, generation: 0 }, location: .Compressed { stream: owner, index: 0 } })
+        file.push("$owner 0 obj <</Type/ObjStm/N 1/First 4/Length 5>>stream\n$object 0 $owner\nendstream endobj\n")
+    }
+    let tables = Tables {}
+    let budget = 12u64
+    for n in [1u64, 3, 1, 5, 3, 1] {
+        let id = index.get(n)?.id
+        let cached = follow_cached(file, index, id, .{}, mut budget, mut tables)?
+        assert cached == follow(file, index, id, .{})?
+        assert tables.entries.len() <= 2
+        if n == 5 { assert tables.entries[0].owner.object == 2 }
+    }
+    assert tables.entries.len() == 2 && budget == 0
+}
+
+test "one large packed table can use both slots without growing the aggregate allowance" {
+    let index = member_index()
+    let body = "1 0 3 2 7 ["
+    for _ in 0u64..17 {
+        body.push("[")
+        for _ in 0u64..1000 { body.push("0 ") }
+        body.push("]")
+    }
+    body.push("]")
+    let file = "2 0 obj <</Type/ObjStm/N 2/First 8/Length ${body.len()}>>stream\n$body\nendstream endobj\n"
+    for owner in [4u64, 6] {
+        let object = owner + 1
+        index.insert(owner, .{ id: .{ object: owner, generation: 0 }, location: .InUse { offset: file.len() } })
+        index.insert(object, .{ id: .{ object, generation: 0 }, location: .Compressed { stream: owner, index: 0 } })
+        file.push("$owner 0 obj <</Type/ObjStm/N 1/First 4/Length 5>>stream\n$object 0 $owner\nendstream endobj\n")
+    }
+    let tables = Tables {}
+    let budget = 12u64
+    for n in [5u64, 7, 1, 1, 5, 7] {
+        let id = index.get(n)?.id
+        let cached = follow_cached(file, index, id, .{}, mut budget, mut tables)?
+        assert cached == follow(file, index, id, .{})?
+        let nodes = 0u64
+        for entry in tables.entries { nodes = nodes + entry.nodes.len() }
+        assert nodes <= 32768 && tables.entries.len() <= 2
+        if n == 1 { assert tables.entries.len() == 1 && tables.entries[0].owner.object == 2 }
+    }
+    assert budget == 0 && tables.entries.len() == 2
+}

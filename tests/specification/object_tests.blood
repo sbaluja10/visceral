@@ -217,3 +217,19 @@ test "object every unescaped single byte key and its duplicate" {
     }
     assert checked == 239
 }
+
+test "large dictionary checks decoded duplicates after nested dictionaries and bucket collisions" {
+    let nodes = Vec.filled<visceral.objects.Node>(900, .{})
+    let bytes = Vec.filled<u8>(16384, 0)
+    let keys = ""
+    for n in 0u64..120 { keys.push("/Key$n null") }
+    let start = "<<$keys/Child <<$keys>>/Tail 1"
+    let at = 0u64
+    for duplicate in ["/Key0", "/#4Bey117", "/Child", "/Tail"] {
+        let result = try visceral.objects.read("$start$duplicate false>>", mut at, mut nodes, mut bytes, visceral.objects.Full {})
+        assert result == .Err(.DuplicateKey) && at == 0
+    }
+    // These two distinct decoded names share the same 13-bit bucket.
+    let parsed = visceral.objects.read("$start/Aa 3/@#E4 4>>", mut at, mut nodes, mut bytes, visceral.objects.Full {})?
+    assert parsed.count == 489
+}

@@ -19,3 +19,25 @@ test "inline mask generated rows keep arbitrary bytes opaque" (seed: u64, mut t:
     assert out.codes == [90] && out.text.scalars == [90] && out.text.records.len() == 1
     assert out.text.records[0].piece.source == .{ start, end: start + 3 }
 }
+
+test "saved extraction Group 4 framing checks all bit alignments" {
+    // Each white row is one V(0) bit. Move EOFB through every alignment.
+    for rows in 1u64..9 {
+        let header = "BI/IM true/W 8/H $rows/F/CCF/DP<</K -1/Columns 8>> ID "
+        let data = [0u8; 7]
+        for i in 0u64..rows + 24 {
+            if i < rows || i == rows + 11 || i == rows + 23 {
+                data[i / 8] = data[i / 8] | (128u8 >> (i % 8).to_u8())
+            }
+        }
+        data[4] = ' '
+        data[5] = 'E'
+        data[6] = 'I'
+        let limits = visceral.document_text.page_limits()
+        assert clip_text(fax_bytes(header, data), limits)? is .Ok(o) && o.text.scalars == [65u32]
+        for cut in 0u64..4 {
+            assert clip_text(fax_bytes(header, data[..cut]), limits)? is .Err(.Marked(_))
+        }
+        assert clip_text(fax_bytes("${header}x EI ", data), limits)? is .Err(.Marked(_))
+    }
+}

@@ -55,7 +55,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Objects](object_model_tests.blood) | 7.3.6–7, 7.3.9–10, 7.5.4 | 217 | 432 | [Complete reads](#object-refinement) |
 | [Operators](operator_tests.blood) | 7.8.2, 9.3.1, 9.4.1–3 | 1,176 | 2,184 | [Instruction refinement](#instruction-refinement) |
 | [Compatibility sections](compatibility_model_tests.blood) | 7.8.2 | 133 | 727 | [Decoded groups](#compatibility-refinement) |
-| [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 91 | [Marked content refinement](#marked-content-refinement) |
+| [Marked content](marked_model_tests.blood) | 14.6, 14.9.4 | 19 | 100 | [Marked content refinement](#marked-content-refinement) |
 | [Graphics](graphics_model_tests.blood) | 7.8.2, 8.2, 8.4, 8.6.8, 8.7.4.2, 9.3–4 | 1,290 | 13,886 | [Graphics refinement](#graphics-refinement) |
 | [Paths](path_model_tests.blood) | 8.2, 8.5, 8.6.8 and local recovery | 1,782 | 27,361 | [Path refinement](#path-refinement) |
 | [Colour spaces](colour_space_model_tests.blood) | 8.4.2, 8.6.8 | 2,625 | 40,375 | [Typed selections and colour settings](#colour-space-refinement) |
@@ -65,7 +65,7 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [PNG prediction](png_model_tests.blood) | 7.4.4.4 and local budget policy | 769 | 1,536 | [Two tagged rows](#png-refinement) |
 | [TJ arrays](tj_model_tests.blood) | 7.3.6, 9.4.3 | 937 | 1,872 | [Assembly with supplied strings](#tj-array-refinement) |
 | [ASCII85](ascii85_tests.blood) | 7.4.3 and local budget policy | 2,634 | 5,058 | [Group refinement](#ascii85-refinement) |
-| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 2,412 | 4,802 | [Read and look up](#tounicode-refinement) |
+| [ToUnicode](tounicode_tests.blood) | 9.7.6.2, 9.10.2–3 | 2,441 | 4,852 | [Read and look up](#tounicode-refinement) |
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
@@ -77,14 +77,14 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,937 | 3,872 | [Classic updates and stream sections](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,955 | 3,908 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **73,577** | **214,945** | |
+| **Model totals** | | **73,624** | **215,040** | |
 
 These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -254,6 +254,19 @@ and successor are Ready, with zero stutter. Results are replaced on each call.
 This assumes each call terminates and covers neither arbitrary metadata nor codec internals.
 [Longer chains and binary inputs](../../docs/specification.md#filter-chains) have separate differential tests.
 
+### Indirect content filter checks
+
+The filter model begins with resolved metadata. Indexed resolution and decoding
+have separate models. Their composition for arbitrary files remains outside
+those proofs. The [reader checks](../specification/indirect_filter_tests.blood)
+enumerate 80 combinations of the opt-in flag, singleton versus array, two
+stage limits and ten cumulative output budgets with a repeated stream.
+Each ASCII85 zero group contributes four bytes. The expected result depends
+only on the flag and budgets. Other cases exercise stale and missing references,
+cycles, nulls, invalid shapes, parameters, Flate and exact source spans.
+[Generated checks](../fuzz/indirect_filter_tests.blood) compare the direct
+and indirect results with varied payloads and limits.
+
 ## PNG refinement
 
 The [model](png_model_tests.blood) offers two rows of two one-byte pixels. The first row uses None.
@@ -328,7 +341,7 @@ cross-group extraction, paths, form isolation and tagged replacement text.
 ## Marked content refinement
 
 The [model](marked_model_tests.blood) counts marks outside and inside a text object separately.
-Its local cap of two admits three states outside text and six inside. Each offers `BMC`, named or
+Its local cap of two admits three states outside text and six inside. Each offers `MP`, `BMC`, named or
 inline `BDC`, `EMC`, `BT`, `ET`, a string tag, an unknown word and EOF. Each rejection preserves
 both counts. Nine failed states and one successful terminal state loop on idle. The model checks
 balanced EOF, inverse push/pop, nesting and the cap. Strongly fair EOF forces termination.
@@ -337,12 +350,12 @@ Accepting EOF with an open mark violates `marked-eof` after `Plain`.
 The [adapter](marked_refinement_tests.blood) calls the actual reader once per complete fragment from
 offset zero, retaining the full parser state between calls. It projects depth and the depth at `BT`
 to the two counts. It checks cursor, exact events, bytes, ranges, errors and instruction state with
-zero stutter across **19 states and 91 transitions**. Dropping the first inline event gives
+zero stutter across **19 states and 100 transitions**. The point controls detect an incorrect push or omitted event. Dropping the first inline event gives
 `ConformOutput` after `Inline`. Calls are assumed to return. The proof excludes arbitrary spellings,
 cross-fragment offsets, other instructions and larger budgets. Concrete tests exercise those cases.
 
-The [combined tests](../specification/marked_graphics_tests.blood) separately check all 60 pairs
-of three unfinished path states and 20 interruptions (four boundary forms, `gs`, `d`, `Do`, `sh`, six device
+The [combined tests](../specification/marked_graphics_tests.blood) separately check all 63 pairs
+of three unfinished path states and 21 interruptions (five mark forms, `gs`, `d`, `Do`, `sh`, six device
 words and six colour space words). They require the exact error offset and unchanged cursor and state. The graphs for marked content,
 paths and graphics remain separate. Their totals do not include this cross-check.
 
@@ -976,10 +989,13 @@ Retired entries, reuse and longer chains are outside this finite domain.
 
 The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
 adapters serialize 105 classic updates, 103 hybrid files, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files and
-72 two-revision histories. Each calls the Blood
+72 two-revision histories and 18 saves over a paired table, paired stream or
+hybrid base. Each save replaces or deletes object 5 with exact resources,
+one fewer row or one fewer revision. The controls detect trusting a stale
+base and returning an obsolete row. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-1,936 edges, zero stutter and no concrete idle call. The check assumes calls return.
+1,954 edges, zero stutter and no concrete idle call. The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.
@@ -1055,11 +1071,14 @@ query 03B2, D7FF, D800, DFFF and E000 against the complete BMP identity map in b
 modes and a map with a changed final row in compatibility mode.
 An invariant enumerates expected values and checks exact rejection, width and membership
 independently of the model's offset arithmetic. After one observation, Release must retain the
-result. Each of the 20 terminal results idles. No fairness assumption is needed.
-The graph has 1 + 2,391 + 20 states and 2,391 + 2,391 + 20 edges.
+result. Seven additional forms each add three queries. A complete 128-entry byte map
+is enabled, denied or ends with a duplicate. Four full-width maps exercise a
+scalar carry, a supplementary destination, overflow and a surrogate crossing.
+Each of the 28 terminal results idles. No fairness assumption is needed.
+The graph has 1 + 2,412 + 28 states and 2,412 + 2,412 + 28 edges.
 
 The [adapter](tounicode_refinement_tests.blood) serializes each request, calls the actual reader and,
-on success, looks up the original code bytes. A single Ready state has 2,391 self-loops. Snapshots
+on success, looks up the original code bytes. A single Ready state has 2,412 self-loops. Snapshots
 have no retained input or cursor. The output checks complete consumption, exact errors, misses and
 all scalar values. Release and Idle are model bookkeeping. No stutter is allowed. Two negative
 controls use code `11` queried as `0011`. The model forgets width and the adapter strips the
@@ -1071,7 +1090,9 @@ pair joins a split font path or forces path handling in strict mode. Both pairs
 query code 10 against 11. Another pair widens a mapping block or accepts capacity 256
 in strict mode, also querying 10 against 11. The last pair accepts a double
 space in `define  resource` or disables the legacy wrapper option for a
-flattened path. All fourteen controls must fail on their exact first requests.
+flattened path. Four further controls skip byte ordering, check only the first
+destination or disable one of the two new options. Each fails on query zero
+in its respective map. All eighteen controls require exact first requests.
 These checks assume each call returns. They exclude mapping spans, arbitrary syntax and
 lengths, other metadata, other resource limits and Wasm.
 
@@ -1346,7 +1367,7 @@ For lexical boundaries, plain tokens, literals, operators, graphics, paths, colo
 
 A cleanup action can change the reader to another *valid* state. A state count alone cannot detect this error. The [proof driver](proof_tests.blood) now checks the source and actual destination of every `Release` before merging equivalent states. A refusal or an incorrect result reaches a dedicated failure state. Each model states which fields must survive and which observations must clear.
 
-The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 45,579 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
+The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 45,600 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
 Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 

@@ -55,13 +55,18 @@ pub enum Reason { PieceLimit, ScalarLimit, InvalidSource, InvalidCode, InvalidSc
 @derive(Copy, Eq, Show)
 pub struct Error { pub at: u64, pub reason: Reason }
 
-priv fn append(mapping: Mapping, mut scalars: Vec<u32>, limit: u64, at: u64) -> Outcome fails { Error } {
+priv fn append(mapping: Mapping, mut scalars: Vec<u32>, limit: u64, at: u64, remaining: u64) -> Outcome fails { Error } {
     match mapping {
         .MissingMap => .MissingMap,
         .OutsideCodespace => .OutsideCodespace,
         .Unmapped => .Unmapped,
         .Mapped(values) | .Recovered(values, _) => {
             if values.len() > limit - scalars.len() { fail Error { at, reason: .ScalarLimit } }
+            // Reserve only on the first nonempty mapping. Adjustment-only
+            // runs and missing maps never need a scalar buffer.
+            if scalars.is_empty() && !values.is_empty() && remaining > 8 {
+                scalars = Vec.with_capacity<u32>(std.num.min(4096u64, std.num.min(remaining, limit)))
+            }
             for value in values {
                 if value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff) {
                     fail Error { at, reason: .InvalidScalar }
@@ -82,11 +87,19 @@ pub fn extract<M: FontMap>(bytes: [u8], pieces: [Piece], fonts: M, limit: Limits
 
 // The page reader can resolve deferred evidence during this same pass.
 // Both providers share validation, scalar accounting and record assembly.
-priv fn extract_with(bytes: [u8], pieces: [Piece], limit: Limits, lookup: (u64, [u8]) -> Mapping)
+priv fn extract_with(bytes: [u8], pieces: [Piece], limit: Limits, lookup: (u64, [u8]) -> Mapping,
+                     stable: bool = false)
         -> Text fails { Error } {
     if pieces.len() > limit.pieces { fail Error { at: limit.pieces, reason: .PieceLimit } }
+    // Only the page provider guarantees stable primary hits. Index by
+    // the last byte and store the font and optional leading byte above
+    // the scalar. A zero tag is empty. Misses, recovered mappings and
+    // sequences always go through the provider for their full provenance.
+    let single = [0u64; 256]
     let scalars: Vec<u32> = []
-    let records: Vec<Record> = []
+    // Exactly one record per validated piece. Bound the initial reserve
+    // for a large caller-supplied batch that could fail on its first item.
+    let records = Vec.with_capacity<Record>(std.num.min(pieces.len(), 4096))
     for at in 0u64..pieces.len() {
         let piece = pieces[at]
         let source = piece.source
@@ -102,9 +115,25 @@ priv fn extract_with(bytes: [u8], pieces: [Piece], limit: Limits, lookup: (u64, 
                 if span.end > bytes.len() || span.start >= span.end || span.end - span.start > 4 {
                     fail Error { at, reason: .InvalidCode }
                 }
-                let mapping = lookup(piece.font, bytes[span.start..span.end])
-                if mapping is .Recovered(_, source) { gap_source = .Some(source) }
-                append(mapping, mut scalars, limit.scalars, at)?
+                let code = bytes[span.start..span.end]
+                let slot = code[code.len() - 1].to_u64()
+                // Nine bits distinguish a one-byte code from all 256 high bytes.
+                let tag = if stable && piece.font > 0 && piece.font <= 0x7fffff && code.len() <= 2 {
+                    (piece.font << 9) | (if code.len() == 1 { 0u64 } else { code[0].to_u64() + 1 })
+                } else { 0u64 }
+                if tag != 0 && single[slot] >> 32 == tag {
+                    if start == limit.scalars { fail Error { at, reason: .ScalarLimit } }
+                    scalars.push((single[slot] & 0xffffffff).to_u32())
+                    Outcome.Mapped
+                } else {
+                    let mapping = lookup(piece.font, code)
+                    if mapping is .Recovered(_, source) { gap_source = .Some(source) }
+                    let result = append(mapping, mut scalars, limit.scalars, at, pieces.len() - at)?
+                    if tag != 0 && gap_source.is_none() && scalars.len() == start + 1 {
+                        single[slot] = (tag << 32) | scalars[start].to_u64()
+                    }
+                    result
+                }
             },
         }
         records.push(.{ piece, outcome, gap_source, scalars: .{ start, end: scalars.len() } })
@@ -117,7 +146,7 @@ namespace visceral.page_text
 priv fn mapped(reader: visceral.reader.Reader, run: visceral.runs.Runs, mut maps: Maps, first: u64, end: u64, cap: u64)
         -> visceral.extraction.Text fails { Error } {
     let result = try visceral.extraction.extract_with(run.bytes, run.pieces[first..end],
-        .{ pieces: end - first, scalars: cap }, { id, code => lookup(reader, mut maps, id, code) })
+        .{ pieces: end - first, scalars: cap }, { id, code => lookup(reader, mut maps, id, code) }, true)
     match move result {
         .Err(e) => fail .Extraction(.{ at: first + e.at, reason: e.reason }),
         .Ok(value) => move value,

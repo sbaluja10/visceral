@@ -1,0 +1,729 @@
+namespace visceral.page_text_tests
+
+// Original redistributable PDF programs, ISO 32000-1 §§9.4.2–3.
+// The LF is a document presentation choice, never a decoded glyph.
+priv fn document_lines(source: [u8], cap: u64 = 1048576)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.scalars = cap
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    assert std.bytes.eq(page.decoded.bytes, source)
+    move page.extraction
+}
+
+test "document lines · explicit line moves preserve split words" {
+    let source = "BT /F 12 Tf 14 TL (A) Tj [(B) -30 (C)] TJ T* (D) Tj (E) ' 0 0 (F) \" ET"
+    let raw = clip_text(source, visceral.document_text.page_limits())?
+    assert raw is .Ok(o) && o.text.scalars == [65u32, 66, 67, 68, 69, 70]
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("document scalars", out.text.scalars, [65u32, 66, 67, 10, 68, 10, 69, 10, 70])
+    assert std.bytes.eq(out.codes, b"ABCDEF") && out.text.records.len() == 7
+    assert out.text.records[6].scalars == .{ start: 8, end: 9 }
+    assert out.text.records[6].piece.source.start == source.find("(F)")?
+}
+
+test "document lines · compare baselines across shows and text objects" {
+    let start = "BT /F 10 Tf 1 0 0 1 30 72 Tm (A) Tj"
+    for same in ["", "10 0 Td", "0 -1.5 Td", "1 0 0 1 50 72.00 Tm",
+                 "ET BT 50 72 Td", "ET BT 1 0 0 1 40 72 Tm", "/F 8 Tf", "0 -12 Td 0 12 Td",
+                 "0 1 -1 0 20 42 Tm", "ET 1 0 0 1 0 12 cm BT 5 60 Td"] {
+        let result = document_lines("$start $same (B) Tj ET")?
+        std.test.assert_eq(same, result is .Ok(out) && out.text.scalars == [65u32, 66], true)
+    }
+    for line in ["0 -10 Td", "-15 -12.5 TD", "1 0 0 1 30 60 Tm",
+                 "ET BT 30 85 Td", "ET BT 1 0 0 1 30 60 Tm", "12 TL T* () Tj [] TJ"] {
+        let result = document_lines("$start $line (B) Tj ET")?
+        std.test.assert_eq(line, result is .Ok(out) && out.text.scalars == [65u32, 10, 66], true)
+    }
+    let scaled = "BT /F 1 Tf 12 0 0 12 0 45 Tm (A) Tj 0 -.1 Td (B) Tj 0 -1 Td (C) Tj ET"
+    assert document_lines(scaled)? is .Ok(out) && out.text.scalars == [65u32, 66, 10, 67]
+}
+
+test "document lines · substitutions are indivisible and source breaks survive" {
+    let mark = "/Span<</ActualText(XY)>>BDC (B) Tj T* (C) Tj EMC"
+    let source = "BT /F 10 Tf 12 TL (A) Tj T* $mark (D) Tj T* /ReversedChars BMC (FE) Tj EMC ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert out.text.scalars == [65u32, 10, 88, 89, 68, 10, 69, 70]
+    assert out.replacements[0].scalars == .{ start: 2, end: 4 }
+    assert out.text.records[1].scalars == .{ start: 4, end: 4 }
+    assert out.text.records[5].scalars == .{ start: 7, end: 8 }
+    // PDFDocEncoding carries line controls explicitly, unlike WinAnsi glyphs.
+    let existing = "BT /F 10 Tf T* /Span<</ActualText(A\\n)>>BDC (a) Tj EMC T* (B) Tj T* /Span<</ActualText(\\rC)>>BDC (c) Tj EMC T* ET"
+    assert document_lines(existing)? is .Ok(o) && o.text.scalars == [65u32, 10, 66, 13, 67]
+}
+
+test "document lines · scalar cap includes inserted LF and rejects partial text" {
+    let source = "BT /F 10 Tf 12 TL (A) Tj T* (B) Tj ET"
+    assert document_lines(source, 3)? is .Ok(out) && out.text.scalars == [65u32, 10, 66]
+    assert document_lines(source, 2)? is .Err(.Extraction(e)) && e == .{ at: 1, reason: .ScalarLimit }
+    assert document_lines(source, 1)? is .Err(.Extraction(e)) && e == .{ at: 1, reason: .ScalarLimit }
+}
+
+test "document lines · separate distant cells and repeated coordinate frames" {
+    let same = "q 1 0 0 -1 0 100 cm BT /F 10 Tf 1 0 0 1"
+    let first = "$same 10 80 Tm (AB) Tj ET Q"
+    let source = "$first $same 100 80 Tm (C) Tj ET Q $same 10 65 Tm (D) Tj ET Q"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("column and row", out.text.scalars, [65u32, 66, 9, 67, 10, 68])
+    assert out.text.records[2].scalars == .{ start: 3, end: 4 }
+    assert document_lines(source, 5)? is .Err(.Extraction(_))
+    let shifted = "$first q 1 0 0 -1 0 120 cm BT /F 10 Tf 100 100 Td (C) Tj ET Q"
+    assert document_lines(shifted)? is .Ok(o) && o.text.scalars == [65u32, 66, 67]
+    let close = "BT /F 10 Tf 10 100 Td (A) Tj (BCDEFGH) Tj 50 0 Td (I) Tj ET"
+    assert document_lines(close)? is .Ok(o) && o.text.scalars.len() == 9
+}
+
+test "document lines · TJ forward word gaps retain adjustment records" {
+    let source = "BT /F 10 Tf [ (AB) -300 (C) 250 (D) -35 (E) ] TJ ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("word gap", out.text.scalars, [65u32, 66, 32, 67, 68, 69])
+    assert out.text.records[2].outcome == .Adjustment
+    assert out.text.records[2].scalars == .{ start: 2, end: 2 }
+    assert out.text.records[3].scalars == .{ start: 3, end: 4 }
+    assert document_lines(source, 5)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+    assert clip_text(source, visceral.document_text.page_limits())? is .Ok(o) && o.text.scalars == [65u32, 66, 67, 68, 69]
+}
+
+test "document lines · spacing respects adjustment sums and substitutions" {
+    let prefix = "BT /F 10 Tf"
+    for array in ["-250 (A) -199.9 (B) -300", "(A) -300 () 110 (B)", "(A) 500 (B)"] {
+        assert document_lines("$prefix [$array] TJ ET")? is .Ok(o) && o.text.scalars == [65u32, 66]
+    }
+    for array in ["(A) -200 (B)", "(A) -99.5 () -100.5 (B)", "(A ) -250 (B)", "(A) -250 ( B)"] {
+        assert document_lines("$prefix [$array] TJ ET")? is .Ok(o) && o.text.scalars == [65u32, 32, 66]
+    }
+    let tagged = "$prefix /Span <</ActualText(AB)>> BDC [(A) -400 (B)] TJ EMC (C) Tj ET"
+    assert document_lines(tagged)? is .Ok(o) && o.text.scalars == [65u32, 66, 67]
+}
+
+test "document lines · siblings translated to position rows and columns" {
+    let text = "BT /F 10 Tf 0 0 Td"
+    let start = "q 1 0 0 1 5 100 cm $text (AB) Tj ET Q"
+    let next = "q 1 0 0 1 80 100 cm $text (C) Tj ET Q"
+    let row = "q 1 0 0 1 5 85 cm $text (D) Tj ET Q"
+    let .Ok(out) = document_lines("$start $next $row")? else { assert false; return }
+    std.test.assert_eq("translated rows", out.text.scalars, [65u32, 66, 9, 67, 10, 68])
+    let near = "q 1 0 0 1 18 100 cm $text (C) Tj ET Q"
+    assert document_lines("$start $near")? is .Ok(o) && o.text.scalars == [65u32, 66, 67]
+}
+
+// Original redistributable programs. Object 6 supplies optional simple-font
+// widths in thousandths of an em (§§9.4.4, 9.6.2).
+priv fn positioned(source: [u8], widths: str = "[500 600.5 700]", field: str = "6 0 R",
+                   cap: u64 = 100)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let fields = "Encoding/WinAnsiEncoding/FirstChar 65/LastChar 67/Widths $field"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, widths, source), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.scalars = cap
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    assert std.bytes.eq(page.decoded.bytes, source)
+    move page.extraction
+}
+
+test "document lines · positioned shows use indirect widths" {
+    let source = "BT /F 10 Tf 10 20 Td (A) Tj 5 0 Td (B) Tj 1 0 0 1 24 20 Tm (C) Tj ET"
+    let .Ok(out) = positioned(source)? else { assert false; return }
+    std.test.assert_eq("positioned word boundary", out.text.scalars, [65u32, 66, 32, 67])
+    assert std.bytes.eq(out.codes, b"ABC") && out.text.records.len() == 3
+    assert out.text.records[2].scalars == .{ start: 3, end: 4 }
+    assert out.text.records[2].piece.source.start == source.find("(C)")?
+    assert positioned(source, "[500 600.5 700]", "6 0 R", 3)? is .Err(.Extraction(e)) && e == .{ at: 2, reason: .ScalarLimit }
+    let fields = "Encoding/WinAnsiEncoding/FirstChar 65/LastChar 67/Widths 6 0 R"
+    let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, "[500 600.5 700]", source), .{})?
+    let limits = visceral.document_text.page_limits()
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Ok(t) && t.text.scalars == [65u32, 66, 67]
+    assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Ok(p) && p.text.scalars == [65u32, 66, 67]
+}
+
+test "document lines · positioned gaps include spacing and text matrix scale" {
+    let prefix = "BT /F 10 Tf"
+    for fragment in ["(A) Tj 6.999 0 Td", "3 Tc (A) Tj 8 0 Td", "200 Tz (A) Tj 13 0 Td",
+                     "1 0 0 1 0 0 Tm (A) Tj 5 0 Td", "2 0 0 2 0 0 Tm (A) Tj 6 0 Td",
+                     "12 TL 0 3 (A) \" 8 0 Td", "(A) Tj 8 -2 Td", "(A) Tj 2 Ts 8 0 Td",
+                     "(A) Tj -8 0 Td", "(A) Tj 0 1 -1 0 8 0 Tm"] {
+        let result = positioned("$prefix $fragment (B) Tj ET")?
+        std.test.assert_eq(fragment, result is .Ok(o) && o.text.scalars == [65u32, 66], true)
+    }
+    for fragment in ["(A) Tj 7 0 Td", "3 Tc (A) Tj 10 0 Td", "50 Tz (A) Tj 3.5 0 Td",
+                     "2 0 0 2 0 0 Tm (A) Tj 7 0 Td", "(A) Tj ET BT 8 0 Td"] {
+        let result = positioned("$prefix $fragment (B) Tj ET", "null", "[500 600 700]")?
+        std.test.assert_eq(fragment, result is .Ok(o) && o.text.scalars == [65u32, 32, 66], true)
+    }
+    let widths = "[250 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 500 600]"
+    let fields = "Encoding/WinAnsiEncoding/FirstChar 32/LastChar 66/Widths 6 0 R"
+    for source in ["$prefix 3 Tw ( A) Tj 10.5 0 Td (B) Tj ET", "$prefix 3 0 ( A) \" 10.5 0 Td (B) Tj ET"] {
+        let reader = visceral.reader.open(visceral.page_text_cases.metadata(fields, widths, source), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        assert page.extraction is .Ok(o) && o.text.scalars == [32u32, 65, 66]
+    }
+}
+
+test "document lines · TJ cursor and explicit positioning" {
+    let prefix = "BT /F 10 Tf"
+    let array = positioned("$prefix [(A) -300 (B)] TJ 14.005 0 Td (C) Tj ET")?
+    assert array is .Ok(o) && o.text.scalars == [65u32, 32, 66, 67]
+    for fragment in ["[(A) -300] TJ (B) Tj 14.005 0 Td",
+                     "(A) Tj [-300] TJ (B) Tj 14.005 0 Td", "(A) Tj (B) Tj 11.005 0 Td"] {
+        let result = positioned("$prefix $fragment (C) Tj ET")?
+        std.test.assert_eq(fragment, result is .Ok(o) && o.text.scalars == [65u32, 66, 67], true)
+    }
+    for fragment in ["[(A) -400] TJ 8 0 Td (B) Tj", "(A) Tj 5 0 Td [-300 (B)] TJ",
+                     "(A) Tj 5 0 Td [-300] TJ (B) Tj"] {
+        let result = positioned("$prefix $fragment ET")?
+        std.test.assert_eq(fragment, result is .Ok(o) && o.text.scalars == [65u32, 32, 66], true)
+    }
+    assert positioned("$prefix (A) Tj 8 0 Td [300 (B)] TJ ET")? is .Ok(o) && o.text.scalars == [65u32, 66]
+}
+
+test "document lines · optional metrics and replacement spans" {
+    let source = "BT /F 10 Tf (A) Tj 8 0 Td (B) Tj ET"
+    for widths in ["null", "<<>>", "[500 600]", "[500 600 700 800]", "[500 null 700]", "[0 600 700]",
+                   "[-500 600 700]", "[500 600 [700]]", "6 0 R"] {
+        let result = positioned(source, widths)?
+        std.test.assert_eq(widths, result is .Ok(o) && o.text.scalars == [65u32, 66], true)
+    }
+    let tagged = "BT /F 10 Tf /Span <</ActualText(XY)>> BDC (A) Tj 8 0 Td (B) Tj EMC 9 0 Td (C) Tj ET"
+    let .Ok(out) = positioned(tagged)? else { assert false; return }
+    assert out.text.scalars == [88u32, 89, 32, 67]
+    assert out.replacements[0].scalars == .{ start: 0, end: 2 }
+    assert out.text.records[1].scalars == .{ start: 2, end: 2 }
+    assert out.text.records[2].scalars == .{ start: 3, end: 4 }
+    let spaced = "BT /F 10 Tf /Span <</ActualText(X )>> BDC (A) Tj EMC 8 0 Td (B) Tj ET"
+    assert positioned(spaced)? is .Ok(o) && o.text.scalars == [88u32, 32, 66]
+}
+
+test "document lines · widths use original codes and selected fonts" {
+    let f = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/ToUnicode 6 0 R/FirstChar 65/LastChar 65/Widths[300]>>"
+    let g = "/G<</Type/Font/Subtype/TrueType/BaseFont/Test/ToUnicode 6 0 R/FirstChar 66/LastChar 66/Widths[800]>>"
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 2 beginbfchar <41><00660069> <42><0042> endbfchar endcmap"
+    let source = "BT /F 10 Tf (A) Tj /G 10 Tf 6 0 Td (B) Tj /F 10 Tf 8 0 Td (A) Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.build("$f$g", source, cmap), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [102u32, 105, 32, 66, 102, 105]
+    assert out.text.records[0].scalars == .{ start: 0, end: 2 }
+    assert out.text.records[2].scalars == .{ start: 4, end: 6 }
+}
+
+// Original redistributable programs, §§9.3.3, 9.4.4, 9.7.4.3, 9.7.5.2.
+// CID 32 is a two-byte code for A. Word spacing must not move it.
+priv fn positioned_cids(source: [u8], descendants: str, encoding: str = "Identity-H",
+                        cap: u64 = 100, tagged: bool = false)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let font = "/F<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/$encoding/ToUnicode 6 0 R/DescendantFonts $descendants>>"
+    let cmap = "begincmap 1 begincodespacerange <0000><ffff> endcodespacerange 3 beginbfchar <0020><0041> <0120><0042> <ffff><0043> endbfchar endcmap"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, cmap), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.scalars = cap
+    let page = if tagged { visceral.page_text.extract_tagged(reader, 0, limits)? }
+               else { visceral.page_text.extract_document(reader, 0, limits)? }
+    assert std.bytes.eq(page.decoded.bytes, source)
+    move page.extraction
+}
+
+test "document lines · Identity-H uses both explicit CID width forms" {
+    let source = "BT /F 10 Tf 9 Tw <0020> Tj 7 0 Td <0120> Tj 9 0 Td <ffff> Tj ET"
+    let child = "[<</Type/Font/Subtype/CIDFontType2/W[31[800 500] 287 65535 750.5]>>]"
+    let .Ok(out) = positioned_cids(source, child)? else { assert false; return }
+    std.test.assert_eq("CID word boundary", out.text.scalars, [65u32, 32, 66, 67])
+    assert out.codes == [0, 32, 1, 32, 255, 255] && out.text.records.len() == 3
+    assert out.text.records[1].scalars == .{ start: 2, end: 3 }
+    assert out.text.records[1].piece.source.start == source.find("<0120>")?
+    assert out.text.records[2].piece.item == .Code(.{ start: 4, end: 6 })
+    assert positioned_cids(source, child, "Identity-H", 3)? is .Err(.Extraction(e)) && e == .{ at: 2, reason: .ScalarLimit }
+    assert positioned_cids(source, child, "Identity-H", 100, true)? is .Ok(t) && t.text.scalars == [65u32, 66, 67]
+    assert positioned_cids(source, child, "Identity-V")? is .Ok(v) && v.text.scalars == [65u32, 66, 67]
+}
+
+test "document lines · Identity-H indexes the full CID through indirect metrics" {
+    let source = "BT /F 10 Tf <0120> Tj 7 0 Td <0020> Tj 7 0 Td <0120> Tj ET"
+    let font = "<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/Identity-H/ToUnicode 6 0 R/DescendantFonts 5 0 R>>"
+    let cmap = "begincmap 1 begincodespacerange <0000><ffff> endcodespacerange 2 beginbfchar <0020><0041> <0120><00660069> endbfchar endcmap"
+    let file = visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F $font>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        "[7 0 R]", "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Type/Font/Subtype/CIDFontType0/W 8 0 R>>", "[32 32 900 288[500]]",
+    ])
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.document_text.page_limits()
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("CID 288 advances once for fi", out.text.scalars, [102u32, 105, 32, 65, 102, 105])
+    assert out.text.records[2].scalars == .{ start: 4, end: 6 }
+    assert visceral.page_text.extract(reader, 0, limits)?.extraction is .Err(.Composite(1))
+}
+
+test "document lines · Identity-H rejects incomplete or ambiguous optional metrics" {
+    let source = "BT /F 10 Tf <0020> Tj 8 0 Td <0120> Tj ET"
+    let fields = "/Type/Font/Subtype/CIDFontType2/DW 500"
+    for widths in ["null", "6 0 R", "99 0 R", "[]", "[32[500]]", "[288[500]]", "[32[0]288[500]]",
+                   "[32 288 500 289]", "[32 288 500 289 290]", "[32 288 500 289[]]", "[32 288 500 289[null]]",
+                   "[32 288 500 288[400]]", "[32 288 500 1 2 500]", "[32 288 500 65535[1 2]]",
+                   "[32 288 500 65536[1]]", "[32 288 500 300 299 500]", "[32 288 500 300 65536 1]",
+                   "[32 288 500 300[4000.1]]", "[32 288 500 300[-1]]", "[32.0 288 500]", "[-1 288 500]"] {
+        let result = positioned_cids(source, "[<<$fields/W $widths>>]")?
+        std.test.assert_eq(widths, result is .Ok(o) && o.text.scalars == [65u32, 66], true)
+    }
+    let child = "<<$fields/W[0 65535 500]>>"
+    for descendants in ["[]", "[$child$child]", child.clone(), "[99 0 R]", "[6 0 R]", "[<<$fields>>]",
+                        "[<</Type/Font/Subtype/Type1/W[0 65535 500]>>]"] {
+        assert positioned_cids(source, descendants)? is .Ok(o) && o.text.scalars == [65u32, 66]
+    }
+    assert positioned_cids(source, "[$child]")? is .Ok(o) && o.text.scalars == [65u32, 32, 66]
+    assert positioned_cids(source, "[$child]", "Unknown")? is .Err(.Composite(1))
+    let odd = "BT /F 10 Tf [<00><20>] TJ ET"
+    assert positioned_cids(odd, "[$child]")? is .Err(.Runs(e)) && e.reason == .OddCodeLength
+}
+
+test "document lines · Identity-H respects text state and missing widths" {
+    let child = "[<</Type/Font/Subtype/CIDFontType2/W[32[500] 288[500]]>>]"
+    for fragment in ["<0020> Tj 6.999 0 Td", "1 Tc <0020> Tj 7 0 Td", "200 Tz <0020> Tj 13 0 Td",
+                     "[<0020> -300] TJ <0020> Tj 14 0 Td", "<0020ffff> Tj 16 0 Td", "3 Ts <0020> Tj 8 0 Td"] {
+        let result = positioned_cids("BT /F 10 Tf $fragment <0120> Tj ET", child)?
+        assert result is .Ok(o) && !o.text.scalars.contains(32)
+    }
+    let advance = "BT /F 10 Tf [<0020> -300] TJ <0020> Tj 15 0 Td <0120> Tj ET"
+    assert positioned_cids(advance, child)? is .Ok(o) && o.text.scalars == [65u32, 65, 32, 66]
+    let tagged = "BT /F 10 Tf /Span<</ActualText(X)>>BDC <0020> Tj 8 0 Td <0120> Tj EMC 8 0 Td <0020> Tj ET"
+    assert positioned_cids(tagged, child)? is .Ok(o) && o.text.scalars == [88u32, 32, 65]
+}
+
+test "document lines · only Identity-H can index CID widths by the shown code" {
+    let source = "BT /F 10 Tf <0F06> Tj 8 0 Td <041A> Tj ET"
+    let descriptor = "<</Type/FontDescriptor/FontName/Test/Flags 4/FontFile2 6 0 R>>"
+    let system = "<</Registry(Adobe)/Ordering(GB1)/Supplement 5>>"
+    let child = "<</Type/Font/Subtype/CIDFontType2/BaseFont/Test/CIDSystemInfo$system/FontDescriptor$descriptor/W[0 65535 500]>>"
+    let font = "/F<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/Identity-H/DescendantFonts[$child]>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b"font"), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    assert page.extraction is .Ok(o) && o.text.scalars == [0x897fu32, 32, 0x5317]
+    let strict = visceral.page_text.extract_document(reader, 0, .{})?
+    assert strict.extraction is .Err(.Composite(1))
+    let rksj = "BT /F 10 Tf <8141> Tj 8 0 Td <8141> Tj ET"
+    let map = "begincmap 1 begincodespacerange <8100><81ff> endcodespacerange 1 beginbfchar <8141><0041> endbfchar endcmap"
+    let other = "/F<</Type/Font/Subtype/Type0/Encoding/90ms-RKSJ-H/ToUnicode 6 0 R/DescendantFonts[$child]>>"
+    let japanese = visceral.reader.open(visceral.page_text_cases.build(other, rksj, map), .{})?
+    let result = visceral.page_text.extract_document(japanese, 0, visceral.document_text.page_limits())?
+    assert result.extraction is .Ok(o) && o.text.scalars == [65u32, 65]
+}
+
+test "document lines · restore anchored rows without losing code provenance" {
+    let source = "BT /F 10 Tf 5 10 Td (end) Tj ET BT 5 30 Td (B) Tj ET BT 5 50 Td (A) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("reverse paint", out.text.scalars, [65u32, 10, 66, 10, 101, 110, 100])
+    assert std.bytes.eq(out.codes, b"endBA")
+    assert out.text.records[0].piece.source.start == source.find("(A)")?
+    assert out.text.records[0].piece.item == .Code(.{ start: 4, end: 5 })
+    assert out.text.records[4].scalars == .{ start: 6, end: 7 }
+    let grid = "BT /F 10 Tf 5 50 Td (A) Tj ET BT 5 30 Td (B) Tj ET BT 80 50 Td (12) Tj ET BT 80 30 Td (3) Tj ET"
+    let .Ok(cells) = document_lines(grid)? else { assert false; return }
+    std.test.assert_eq("column paint", cells.text.scalars, [65u32, 9, 49, 50, 10, 66, 9, 51])
+    assert cells.text.records[3].piece.source.start == grid.find("(B)")?
+    assert cells.text.records[3].scalars == .{ start: 5, end: 6 }
+    assert document_lines(grid, 7)? is .Err(.Extraction(_))
+    assert clip_text(grid, visceral.document_text.page_limits())? is .Ok(o) && o.text.scalars == [65u32, 66, 49, 50, 51]
+    // Two columns of narrative, mixed orientations and overprints remain in paint order.
+    let prose = "BT /F 10 Tf 5 50 Td (A) Tj ET BT 5 30 Td (B) Tj ET BT 80 50 Td (C) Tj ET BT 80 30 Td (D) Tj ET"
+    assert document_lines(prose)? is .Ok(o) && o.text.scalars == [65u32, 10, 66, 10, 67, 10, 68]
+    for other in ["5 30 Td", "0 1 -1 0 5 50 Tm", "5 31 Td", "6 50 Td"] {
+        let uncertain = "BT /F 10 Tf 5 10 Td (A) Tj ET BT 5 30 Td (B) Tj ET BT $other (C) Tj ET"
+        assert document_lines(uncertain)? is .Ok(o) && o.text.scalars[0] == 65
+    }
+}
+
+test "document lines · neutral punctuation and currency retain Latin row order" {
+    let prefix = "BT /F 10 Tf 5 10 Td (Z) Tj ET BT 5 30 Td (B) Tj ET BT 5 50 Td"
+    let result = document_lines("$prefix (\\223A\\224 \\2005) Tj ET")?
+    let .Ok(out) = result else { assert false; return }
+    std.test.assert_eq("quoted price", out.text.scalars, [0x201cu32, 65, 0x201d, 32, 0x20ac, 53, 10, 66, 10, 90])
+}
+
+test "document lines · numbers inside parallel prose do not imply tabular rows" {
+    let source = "BT /F 10 Tf 5 50 Td (1. West) Tj ET BT 5 30 Td (Costs \\2005) Tj ET BT 95 50 Td (2. East) Tj ET BT 95 30 Td (Page 6) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert out.text.records[7].piece.source.start == source.find("(Costs")?
+    assert out.text.scalars[7] == 10
+}
+
+test "document lines separate distant labels with slightly different baselines" {
+    let first = "BT /F 16 Tf 10 80 Td (Title) Tj ET"
+    for offset in ["140 78", "140 83", "140 80"] {
+        let .Ok(out) = document_lines("$first BT /F 9 Tf $offset Td (Item) Tj ET")?
+            else { assert false; return }
+        assert out.text.scalars == [84u32,105,116,108,101,9,73,116,101,109]
+        assert out.text.records[5].scalars == .{ start: 6, end: 7 }
+    }
+    let close = "$first BT /F 9 Tf 48 83 Td (2) Tj ET"
+    assert document_lines(close)? is .Ok(o) && o.text.scalars.len() == 6
+}
+
+test "document lines · standard advances separate independently placed labels and bullets" {
+    let prefix = "BT /F 10 Tf 10 90 Td"
+    let label = "$prefix [(ill) -278 (ill)] TJ ET BT 42 90 Td (X) Tj ET"
+    let .Ok(out) = document_lines(label)? else { assert false; return }
+    std.test.assert_eq("narrow letters", out.text.scalars, [105u32,108,108,32,105,108,108,9,88])
+    assert out.text.records[7].scalars == .{ start: 8, end: 9 }
+    // A wide label almost fills the same space. Preserve the tighter join.
+    assert document_lines("$prefix (WMWM) Tj ET BT 46 90 Td (X) Tj ET")? is .Ok(o) && o.text.scalars.len() == 5
+    for marker in ["\\177", "\\225"] {
+        let list = "$prefix ($marker) Tj ET BT 22 90 Td (X) Tj ET"
+        assert document_lines(list)? is .Ok(o) && o.text.scalars == [0x2022u32,32,88]
+    }
+    let close = "$prefix (\\225) Tj ET BT 14 90 Td (X) Tj ET"
+    assert document_lines(close)? is .Ok(o) && o.text.scalars == [0x2022u32,88]
+}
+
+test "document lines · independent objects with a short margin or a leftward reset" {
+    let start = "BT /F 10 Tf 100 72 Td (14) Tj ET BT"
+    for next in ["119 72", "127 75"] {
+        let .Ok(out) = document_lines("$start $next Td (ABC) Tj ET")? else { assert false; return }
+        std.test.assert_eq("compact labels", out.text.scalars, [49u32,52,32,65,66,67])
+    }
+    let .Ok(row) = document_lines("$start 20 70 Td (Due) Tj ET")? else { assert false; return }
+    assert row.text.scalars == [49u32,52,10,68,117,101]
+    assert document_lines("$start 111.2 72 Td (Due) Tj ET")? is .Ok(o) && o.text.scalars.len() == 5
+    assert document_lines("$start 90 72 Td (Due) Tj ET")? is .Ok(o) && o.text.scalars.len() == 5
+}
+
+test "document lines · use remapped standard glyph advances without changing code identity" {
+    let fields = "/BaseEncoding/WinAnsiEncoding/Differences[87 /i 105 /W]"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<<$fields>>>>"
+    let source = "BT /F 10 Tf (WWWW) Tj ET BT 35 0 Td (iiii) Tj ET BT 73 0 Td (X) Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("remapped widths", out.text.scalars, [105u32,105,105,105,9,87,87,87,87,88])
+    assert std.bytes.eq(out.codes, b"WWWWiiiiX")
+    assert out.text.records[4].scalars == .{ start: 5, end: 6 }
+}
+
+test "document lines · weave aligned numeric columns around intervening prose" {
+    let before = "BT /F 10 Tf 0 110 Td (H) Tj ET BT 0 90 Td (A) Tj ET BT 0 70 Td (B) Tj ET BT 0 50 Td (C) Tj ET"
+    let notes = "BT 10 20 Td (Z) Tj ET"
+    let middle = "BT 50 90 Td [(a) -250 (b)] TJ ET BT 50 70 Td (X) Tj ET BT 50 50 Td (Y) Tj ET"
+    let last = "BT 100 90 Td (N) Tj ET BT 100 70 Td (10) Tj ET BT 106 50 Td (3) Tj ET"
+    let source = "$before $notes $middle $last"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("local table", out.text.scalars,
+        [72u32,10,65,9,97,32,98,9,78,10,66,9,88,9,49,48,10,67,9,89,9,51,10,90])
+    assert std.bytes.eq(out.codes, b"HABCZabXYN103")
+    assert out.text.records[3].outcome == .Adjustment && out.text.records[3].scalars == .{ start: 5, end: 5 }
+    assert out.text.records[6].piece.source.start == source.find("(B)")?
+    assert document_lines(source, 23)? is .Err(.Extraction(_))
+    let prose = "BT 100 90 Td (D) Tj ET BT 100 70 Td (E) Tj ET BT 100 50 Td (F) Tj ET"
+    assert document_lines("$before $notes $middle $prose")? is .Ok(o) && o.text.scalars[4] == 66
+}
+
+test "document lines · ToUnicode owns text while Differences supply advances" {
+    let fields = "/BaseEncoding/WinAnsiEncoding/Differences[87 /i]"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<<$fields>>/ToUnicode 6 0 R>>"
+    let source = "BT /F 10 Tf (WWWW) Tj ET BT 35 0 Td (W) Tj ET"
+    let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <57><0058> endbfchar endcmap"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, map), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("glyph width and Unicode", out.text.scalars, [88u32,88,88,88,9,88])
+}
+
+test "document lines · one local coordinate frame for the entire table" {
+    let grid = "BT /F 10 Tf 5 50 Td (A) Tj ET BT 5 30 Td (B) Tj ET BT 80 50 Td (1) Tj ET BT 80 30 Td (2) Tj ET"
+    let expected: Vec<u32> = [65u32,9,49,10,66,9,50]
+    let .Ok(rotated) = document_lines("0 1 -1 0 200 0 cm $grid")? else { assert false; return }
+    std.test.assert_eq("quarter turn", rotated.text.scalars, expected)
+    let reader = visceral.reader.open(visceral.invocations.build("/X Do", grid, ""), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    assert page.extraction is .Ok(o) && o.text.scalars == expected
+    let mixed = visceral.reader.open(visceral.invocations.build("/X Do /X Do", grid, ""), .{})?
+    let both = visceral.page_text.extract_document(mixed, 0, visceral.document_text.page_limits())?
+    assert both.extraction is .Ok(o) && o.text.scalars[2] == 66
+    let first = "BT /F 10 Tf 5 50 Td (A) Tj ET BT 5 30 Td (B) Tj ET"
+    let second = "BT 80 50 Td (1) Tj ET BT 80 30 Td (2) Tj ET"
+    assert document_lines("$first 0 1 -1 0 200 0 cm $second")? is .Ok(o) && o.text.scalars[2] == 66
+}
+
+test "document lines · reunite style passes and preserve every intervening separator" {
+    let titles = "BT /F 15 Tf 10 100 Td (H) Tj ET BT 10 50 Td (J) Tj ET"
+    let body = "BT /F 10 Tf 10 80 Td [(a) -250 (b)] TJ ET BT 10 30 Td (d) Tj ET"
+    let labels = "BT /F 8 Tf 70 80 Td (1) Tj ET BT 70 30 Td (2) Tj ET"
+    let source = "$titles $body $labels"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("style passes", out.text.scalars, [72u32,10,97,32,98,9,49,10,74,10,100,9,50])
+    assert out.text.records[2].outcome == .Adjustment
+    assert out.text.records[4].piece.source.start == source.find("(1)")?
+    assert out.text.records[5].scalars == .{ start: 8, end: 9 }
+    assert std.bytes.eq(out.codes, b"HJabd12")
+    // Reusing the title style is evidence against independent passes.
+    let again = "$source BT /F 15 Tf 10 10 Td (K) Tj ET"
+    assert document_lines(again)? is .Ok(o) && o.text.scalars[2] == 74
+}
+
+test "document lines · a scan across offset baselines keeps a margin marker separate" {
+    let first = "BT /F 11 Tf 45 80 Td (Lab) Tj ET BT 13 76 Td (A) Tj ET"
+    let second = "BT 45 40 Td (Desk) Tj ET BT 13 36 Td (B) Tj ET"
+    let .Ok(out) = document_lines("$first $second")? else { assert false; return }
+    std.test.assert_eq("offset runs", out.text.scalars, [65u32,9,76,97,98,10,66,9,68,101,115,107])
+    assert out.text.records[4].scalars == .{ start: 6, end: 7 }
+}
+
+test "document lines · late headings stay with their own text column" {
+    let left = "BT /F 9 Tf 10 70 Td (a) Tj ET BT 10 57 Td (b) Tj ET"
+    let right = "BT 130 70 Td (c) Tj ET BT 130 57 Td (d) Tj ET"
+    let end = "BT 10 10 Td (Z) Tj ET"
+    let heading = "BT /F 12 Tf 10 89 Td (A) Tj ET"
+    let source = "$left $right $end $heading BT 130 89 Td (B) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("late headings", out.text.scalars, [65u32,10,97,10,98,10,66,10,99,10,100,10,90])
+    assert std.bytes.eq(out.codes, b"abcdZAB")
+    assert out.text.records[3].piece.source.start == source.find("(B)")?
+    let single = "$left $right $end $heading"
+    assert document_lines(single)? is .Ok(o) && o.text.scalars[0] == 97
+}
+
+test "document lines · adjacent grids with shared row baselines stay distinct" {
+    let first = "BT /F 9 Tf 0 70 Td (a) Tj ET BT 0 50 Td (b) Tj ET BT 0 30 Td (c) Tj ET"
+    let second = "BT 130 70 Td (d) Tj ET BT 130 50 Td (e) Tj ET BT 130 30 Td (f) Tj ET"
+    let prices = "BT 40 70 Td (X) Tj ET BT 40 50 Td (1) Tj ET BT 40 30 Td (2) Tj ET"
+    let other = "BT 170 70 Td (Y) Tj ET BT 170 50 Td (3) Tj ET BT 170 30 Td (4) Tj ET"
+    let units = "BT 75 70 Td (U) Tj ET BT 75 50 Td (5) Tj ET BT 75 30 Td (6) Tj ET"
+    let rest = "BT 205 70 Td (V) Tj ET BT 205 50 Td (7) Tj ET BT 205 30 Td (8) Tj ET"
+    let source = "$first $second $prices $other $units $rest"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("independent tables", out.text.scalars,
+        [97u32,9,88,9,85,10,98,9,49,9,53,10,99,9,50,9,54,10,100,9,89,9,86,10,101,9,51,9,55,10,102,9,52,9,56])
+    assert out.text.records[9].piece.source.start == source.find("(d)")?
+}
+
+test "document lines · delayed headings after a column reset and intervening label" {
+    let left = "BT /F 9 Tf 10 90 Td (a) Tj ET BT 10 74 Td (b) Tj ET BT 10 58 Td (c) Tj ET"
+    let right = "BT 120 90 Td (d) Tj ET BT 120 74 Td (e) Tj ET BT 120 58 Td (f) Tj ET"
+    let footer = "BT /F 8 Tf 10 10 Td (Z) Tj ET BT 200 130 Td (!) Tj ET"
+    let headings = "BT /F 12 Tf 10 110 Td (L) Tj ET BT 120 110 Td (R) Tj ET"
+    let .Ok(out) = document_lines("$left $right $footer $headings")? else { assert false; return }
+    std.test.assert_eq("late label pass", out.text.scalars, [76u32,10,97,10,98,10,99,10,82,10,100,10,101,10,102,10,90,10,33])
+}
+
+test "document lines · stacked field values stay with the labels above them" {
+    let keys = "BT /F 8 Tf 10 90 Td (A) Tj ET BT 100 90 Td (B) Tj ET BT 190 90 Td (C) Tj ET"
+    let data = "BT /F 13 Tf 10 70 Td (23) Tj ET BT 100 70 Td (12) Tj ET BT 190 70 Td (90) Tj ET"
+    let .Ok(out) = document_lines("$keys $data")? else { assert false; return }
+    std.test.assert_eq("key and value", out.text.scalars, [65u32,10,50,51,10,66,10,49,50,10,67,10,57,48])
+    let same = "BT /F 8 Tf 10 70 Td (23) Tj ET BT 100 70 Td (12) Tj ET BT 190 70 Td (90) Tj ET"
+    assert document_lines("$keys $same")? is .Ok(o) && o.text.scalars[2] == 66
+    let stagger = "BT /F 13 Tf 10 70 Td (23) Tj ET BT 60 70 Td (12) Tj ET BT 190 70 Td (90) Tj ET"
+    assert document_lines("$keys $stagger")? is .Ok(o) && o.text.scalars[2] == 66
+}
+
+test "document lines · pair adjacent heading blocks across a clear gutter" {
+    let left = "BT /F 18 Tf 10 92 Td (Shop) Tj ET"
+    let right = "BT /F 16 Tf 180 91 Td (Note) Tj ET"
+    let below = "BT /F 10 Tf 10 74 Td (Town) Tj ET BT 180 74 Td (Date) Tj ET"
+    let after = "BT 10 25 Td (End) Tj ET"
+    let .Ok(out) = document_lines("$left $right $below $after")? else { assert false; return }
+    std.test.assert_eq("title and subtitle", out.text.scalars,
+        [83u32,104,111,112,10,84,111,119,110,10,78,111,116,101,10,68,97,116,101,10,69,110,100])
+    let long = "BT /F 18 Tf 10 92 Td (WWWWWWWWWW) Tj ET"
+    let .Ok(ambiguous) = document_lines("$long $right $below $after")? else { assert false; return }
+    assert ambiguous.text.records[10].piece.source.start == "$long $right".find("(Note)")?
+}
+
+test "document lines · numeric totals and widely spaced rows are not headings" {
+    let big = "BT /F 16 Tf 10 92 Td (Due) Tj ET"
+    let below = "BT /F 10 Tf 10 74 Td (Paid) Tj ET BT 180 74 Td (50) Tj ET"
+    let .Ok(money) = document_lines("$big BT 180 92 Td (50) Tj ET $below")? else { assert false; return }
+    std.test.assert_eq("keep price", money.text.scalars[4], 53u32)
+    let gap = "$big BT 180 92 Td (Key) Tj ET BT /F 10 Tf 10 68 Td (Next) Tj ET"
+    let .Ok(rows) = document_lines(gap)? else { assert false; return }
+    assert rows.text.scalars[4] == 75
+}
+
+test "document lines · read parallel headed sections down independent columns" {
+    let head = "BT /F 14 Tf 10 95 Td (A) Tj ET BT 170 95 Td (B) Tj ET"
+    let one = "BT /F 10 Tf 10 75 Td (Here) Tj ET BT 170 75 Td (Else) Tj ET"
+    let two = "BT 10 60 Td (Now) Tj ET BT 170 60 Td (Then) Tj ET"
+    let footer = "BT 10 10 Td (End) Tj ET"
+    let source = "$head $one $two $footer"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("two headed sections", out.text.scalars,
+        [65u32,10,72,101,114,101,10,78,111,119,10,66,10,69,108,115,101,10,84,104,101,110,10,69,110,100])
+    assert out.text.records[8].piece.source.start == source.find("(B)")?
+    let prices = "BT /F 10 Tf 10 75 Td (Pen) Tj ET BT 170 75 Td (2) Tj ET BT 10 60 Td (Book) Tj ET BT 170 60 Td (6) Tj ET"
+    assert document_lines("$head $prices")? is .Ok(o) && o.text.scalars[2] == 66
+}
+
+test "document lines · intervening prices preclude two columns of prose" {
+    let title = "BT /F 12 Tf 10 90 Td (Open) Tj ET BT 190 90 Td (Two) Tj ET"
+    let one = "BT /F 10 Tf 10 72 Td (Food) Tj ET BT 190 72 Td (Tax) Tj ET"
+    let data = "BT 10 54 Td (Apple) Tj ET BT 115 54 Td (25) Tj ET BT 190 54 Td (30) Tj ET"
+    let two = "BT 10 36 Td (Goods) Tj ET BT 190 36 Td (Tax) Tj ET"
+    let .Ok(out) = document_lines("$title $one $data $two")? else { assert false; return }
+    std.test.assert_eq("two margins with a third stop", out.text.scalars[5], 84u32)
+}
+
+// Original synthetic fonts with explicit advances and a shared Unicode
+// table. The symbol code is intentionally unrelated to its Unicode value.
+priv fn mixed_sizes(source: [u8], marker: str = "2022", cap: u64 = 1024)
+        -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let heading = "/H<</Type/Font/Subtype/Type1/BaseFont/Example/FirstChar 65/LastChar 66/Widths[700 600]/ToUnicode 6 0 R>>"
+    let symbol = "/S<</Type/Font/Subtype/Type1/BaseFont/Marks/FirstChar 15/LastChar 15/Widths[500]/ToUnicode 6 0 R>>"
+    let body = "/T<</Type/Font/Subtype/TrueType/BaseFont/Body/FirstChar 67/LastChar 68/Widths[600 500]/ToUnicode 6 0 R>>"
+    let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 5 beginbfchar <0f><$marker> <41><0041> <42><0042> <43><0043> <44><0044> endbfchar endcmap"
+    let file = visceral.page_text_cases.build("$heading$symbol$body", source, map)
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.scalars = cap
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    move page.extraction
+}
+
+test "document lines · leftward reset from a large title uses the new line height" {
+    let title = "BT /H 26 Tf 95 200 Td (AB) Tj /T 11 Tf"
+    let source = "$title -48 -15 Td (CD) Tj ET"
+    let .Ok(out) = mixed_sizes(source)? else { assert false; return }
+    std.test.assert_eq("body below title", out.text.scalars, [65u32,66,10,67,68])
+    assert out.text.records[2].scalars == .{ start: 3, end: 4 }
+    assert out.text.records[2].piece.source.start == source.find("(CD)")?
+    assert mixed_sizes(source, "2022", 4)? is .Err(.Extraction(_))
+    for inline in ["", "-48 -4 Td", "33 11 Td", "33 -11 Td", "-3 -12 Td"] {
+        let .Ok(same) = mixed_sizes("$title $inline (C) Tj ET")? else { assert false; return }
+        assert same.text.scalars == [65u32,66,67]
+    }
+}
+
+test "document lines · raised mapped bullet keeps its gap inside one text object" {
+    let prefix = "BT /S 7 Tf 24 110 Td [<0F> -15] TJ /T 11 Tf"
+    let source = "$prefix 10 -1.8 Td (CD) Tj ET"
+    let .Ok(out) = mixed_sizes(source)? else { assert false; return }
+    std.test.assert_eq("raised list marker", out.text.scalars, [0x2022u32,32,67,68])
+    assert out.text.records[1].outcome == .Adjustment && out.text.records[1].scalars == .{ start: 1, end: 1 }
+    assert out.text.records[2].scalars == .{ start: 2, end: 3 }
+    assert std.bytes.eq(out.codes, b"\x0fCD")
+    assert mixed_sizes(source, "2022", 3)? is .Err(.Extraction(_))
+    // Same metrics and geometry, but the first glyph is a superscript.
+    assert mixed_sizes(source, "00B2")? is .Ok(o) && o.text.scalars == [0xb2u32,67,68]
+    for tight in ["4 -1.8", "5 0", "4 1.5"] {
+        assert mixed_sizes("$prefix $tight Td (CD) Tj ET")? is .Ok(o) && o.text.scalars == [0x2022u32,67,68]
+    }
+}
+
+test "document lines · a smaller line below a centred heading stays below it after grouping" {
+    let title = "BT /H 26 Tf 95 200 Td (AB) Tj ET"
+    let middle = "BT /T 11 Tf 65 185 Td (CD) Tj ET"
+    let last = "BT /T 11 Tf 15 150 Td (DC) Tj ET"
+    let .Ok(out) = mixed_sizes("$title $middle $last")? else { assert false; return }
+    std.test.assert_eq("keep heading first", out.text.scalars, [65u32,66,10,67,68,10,68,67])
+    assert out.text.records[2].scalars == .{ start: 3, end: 4 }
+}
+
+test "document lines · overlapping centred and flush subtitles need a line break" {
+    let title = "BT /H 26 Tf 35 100 Td (AB) Tj /T 11 Tf"
+    for shift in ["0", "10.85", "-1.25"] {
+        let source = "$title $shift -14 Td (CD) Tj ET"
+        let .Ok(out) = mixed_sizes(source)? else { assert false; return }
+        std.test.assert_eq("subtitle", out.text.scalars, [65u32,66,10,67,68])
+        assert out.text.records[2].piece.source.start == source.find("(CD)")?
+    }
+    // Adjacent subscripts and a slight baseline shift do not start a line.
+    for move_by in ["32 -14", "0 -5", "10.85 14"] {
+        assert mixed_sizes("$title $move_by Td (CD) Tj ET")? is .Ok(o) && o.text.scalars == [65u32,66,67,68]
+    }
+}
+
+test "document lines · an aligned trailing label stays with its row above the description" {
+    let row = "BT /F 12 Tf 10 90 Td (City) Tj ET BT 190 90 Td (West) Tj ET"
+    let detail = "BT /F 10 Tf 10 74 Td (Station) Tj ET"
+    let source = "$row $detail"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("peer label before detail", out.text.scalars,
+        [67u32,105,116,121,9,87,101,115,116,10,83,116,97,116,105,111,110])
+    assert out.text.records[4].piece.source.start == source.find("(West)")?
+}
+
+// ISO 32000-1 §§8.3.3–4 and 9.4.2. Each text object gets a fresh CTM.
+// The reflected text matrix restores upright glyphs. Its origin can also
+// compensate a change to the CTM translation.
+test "document lines compare upright text in scaled reflected sibling frames" {
+    let basis = "q .8 0 0 -.8"
+    let text = "cm BT 14 0 0 -14 0 0 Tm /F 1 Tf"
+    let a = "$basis 15 100 $text [(Alpha)] TJ ET Q"
+    let b = "$basis 15 81 $text [(B)] TJ ET Q"
+    let c = "$basis 180 81 $text [(C)] TJ ET Q"
+    let d = "$basis 188 81 $text [(D)] TJ ET Q"
+    let .Ok(out) = document_lines("$a $b $c $d")? else { assert false; return }
+    std.test.assert_eq("row, column and inline", out.text.scalars, [65u32,108,112,104,97,10,66,9,67,68])
+    assert std.bytes.eq(out.codes, b"AlphaBCD")
+    assert out.text.records[5].scalars == .{ start: 6, end: 7 }
+    assert out.text.records[6].scalars == .{ start: 8, end: 9 }
+    assert document_lines("$a $b $c $d", 9)? is .Err(.Extraction(_))
+    let same = "$basis 100 121 cm BT 14 0 0 -14 -99 50 Tm /F 1 Tf [(C)] TJ ET Q"
+    for next in [same, "q .7 0 0 -.7 180 100 $text [(C)] TJ ET Q",
+                 "q .8 .1 0 -.8 180 100 $text [(C)] TJ ET Q",
+                 "q 0 1 -1 0 0 0 cm $c Q"] {
+        assert document_lines("$b $next")? is .Ok(o) && o.text.scalars == [66u32, 67]
+    }
+}
+
+test "document lines · leading TJ displacement continues a painted run" {
+    let start = "BT /F 10 Tf (A) Tj 0 g"
+    let .Ok(out) = document_lines("$start [-290 () 40 (BC)] TJ ET")? else { assert false; return }
+    assert out.text.scalars == [65u32, 32, 66, 67]
+    assert out.text.records[1].outcome == .Adjustment
+    assert out.text.records[1].scalars == .{ start: 1, end: 1 }
+    assert out.text.records[4].scalars == .{ start: 2, end: 3 }
+    for fragment in ["[-290 110 (BC)] TJ", "[(B) 300] TJ [-300 (C)] TJ",
+                     "ET BT /F 10 Tf [-300 (BC)] TJ"] {
+        assert document_lines("$start $fragment ET")? is .Ok(o) && o.text.scalars == [65u32, 66, 67]
+    }
+}
+
+test "document lines · preserve baselines across graphic-only forms" {
+    let source = "BT /F 10 Tf 10 80 Td (A) Tj ET q 2 0 0 2 0 0 cm /X Do Q BT 10 60 Td (B) Tj ET"
+    let file = visceral.invocations.build(source, "0 0 10 10 re f", "")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    assert page.extraction is .Ok(o) && o.text.scalars == [65u32, 10, 66]
+    let nested = visceral.invocations.build(source, "/Y Do", "BT /F 10 Tf (C) Tj ET")
+    let other = visceral.reader.open(move nested, .{})?
+    let child = visceral.page_text.extract_document(other, 0, visceral.document_text.page_limits())?
+    assert child.extraction is .Ok(o) && o.text.scalars == [65u32, 67, 66]
+}
+
+test "document lines · an indirect vector of CID advances measures the gap" {
+    let source = "BT /F 10 Tf <0100> Tj 7 0 Td <0101> Tj ET"
+    let font = "<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/Identity-H/ToUnicode 6 0 R/DescendantFonts[7 0 R]>>"
+    let cmap = "begincmap 1 begincodespacerange <0000><ffff> endcodespacerange 2 beginbfchar <0100><0041> <0101><0042> endbfchar endcmap"
+    for vector in ["[500 600]", "[500 -1]", "[500 600 null]", "8 0 R"] {
+        let file = visceral.page_text_cases.eight_objects([
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F $font>>>>>>",
+            "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+            "null", "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+            "<</Type/Font/Subtype/CIDFontType0/W[256 8 0 R]>>", vector.clone(),
+        ])
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if vector == "[500 600]" { assert out.text.scalars == [65u32, 32, 66] }
+        else { assert out.text.scalars == [65u32, 66] }
+    }
+}
+
+test "document lines · preserve word boundaries on either side of a form label" {
+    let source = "BT /F 10 Tf 20 20 Td (AB) Tj ET q .5 0 0 .5 0 0 cm /X Do Q BT 10 70 Td (CD) Tj ET"
+    for label in ["XY", "X"] {
+        let file = visceral.invocations.build(source, "BT /F 12 Tf ($label) Tj ET", "")
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if label == "XY" {
+            assert out.text.scalars == [65u32, 66, 10, 88, 89, 10, 67, 68]
+            assert out.text.records[4].scalars == .{ start: 6, end: 7 }
+        } else { assert out.text.scalars == [65u32, 66, 88, 67, 68] }
+    }
+}

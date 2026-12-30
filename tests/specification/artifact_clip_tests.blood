@@ -1,0 +1,118 @@
+namespace visceral.page_text_tests
+
+// Original redistributable program. ISO 32000-1 §14.6.3 forbids q in
+// clipping-only marks. The opt-in keeps the save active until the real Q.
+test "artifact clip save · tagged text after a saved page clip" {
+    let source = b"/Artifact BMC q 0 0 20 30 re W* n EMC /P<</MCID 0>>BDC BT /F 9 Tf (A) Tj ET EMC Q"
+    assert source.len() == 81
+    assert clip_text(source)? is .Err(.Marked(e)) && e == .{ at: 14, reason: .ClippingState }
+    let result = clip_text(source, .{ allow_artifact_clip_save: true })?
+    let error: Option<visceral.page_text.Error> = if result is .Err(e) { .Some(e) } else { .None }
+    std.test.assert_eq("expected A, got $error", error, .None)
+    let .Ok(out) = result else { assert false; return }
+    assert std.bytes.eq(out.codes, b"A") && out.text.scalars == [65u32]
+    assert out.text.records.len() == 1 && out.text.records[0].piece.source == .{ start: 66, end: 69 }
+}
+
+test "artifact clip save requires a single uninterrupted clipping path" {
+    let limits = visceral.page_text.Limits { allow_artifact_clip_save: true }
+    let clip = "0 0 m W n"
+    for bad in ["/P BMC q $clip EMC Q", "/artifact BMC q $clip EMC Q",
+                "/ReversedChars BMC q $clip EMC Q", "/Span<</ActualText(X)>>BDC q $clip EMC Q",
+                "/Artifact BMC q $clip Q EMC", "q /Artifact BMC Q $clip EMC",
+                "/Artifact BMC q q $clip EMC Q Q", "/Artifact BMC $clip q EMC Q",
+                "/Artifact BMC q $clip $clip EMC Q", "/Artifact BMC 1 w q $clip EMC Q",
+                "/Artifact BMC q /P BMC EMC $clip EMC Q", "/Artifact BMC q $clip /P BMC EMC EMC Q",
+                "/Artifact BMC q BT /F 9 Tf 7 Tr (A) Tj ET EMC Q",
+                "/Artifact BMC q $clip BT /F 9 Tf 3 Tr (A) Tj ET EMC Q",
+                "/P BMC /Artifact BMC q $clip EMC Q EMC"] {
+        let result = clip_text(bad, limits)?
+        std.test.assert_eq(bad, result is .Err(.Marked(e)) && e.reason == .ClippingState, true)
+    }
+    // The option never drops Artifact text. Mixed marks already permit q/Q.
+    let mixed = "/Artifact BMC q $clip BT /F 9 Tf (A) Tj ET Q EMC"
+    assert clip_text(mixed, limits)? is .Ok(out) && out.text.scalars == [65u32]
+}
+
+test "artifact clip save keeps graphics, scope and property validation" {
+    let limits = visceral.page_text.Limits { allow_artifact_clip_save: true }
+    let mark = "/Artifact BMC q 0 0 m W n EMC"
+    assert clip_text(mark, limits)? is .Err(.Marked(e)) && e == .{ at: mark.len(), reason: .Incomplete }
+    assert clip_text("$mark Q Q", limits)? is .Err(.Marked(e)) && e.reason == .Operator(.Underflow)
+    assert clip_text("$mark /F 9 Tf Q BT (B) Tj ET", limits)? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    assert clip_text("/Artifact BMC q 0 0 m W EMC Q", limits)? is .Err(.Marked(e)) && e.reason == .Operator(.PathScope)
+    assert clip_text("/Artifact BMC q 0 0 re W n EMC Q", limits)? is .Err(.Marked(e)) && e.reason == .Operator(.Operands)
+    assert clip_text("/Artifact<</ActualText(X)>>BDC q 0 0 m W n EMC Q", limits)? is .Err(.ActualText(_, .WrongTag))
+    assert clip_text("$mark Q", .{ allow_artifact_clip_save: true, marked_depth: 0 })? is .Err(.Marked(e)) &&
+        e.reason == .DepthLimit
+}
+
+test "artifact clip save keeps form offsets and caller font" {
+    let caller = "/F 9 Tf /X Do BT (B) Tj ET"
+    let form = "/Artifact BMC q 0 0 m 1 1 l h W n EMC BT (A) Tj ET Q"
+    let reader = visceral.reader.open(visceral.invocations.build(caller, form, ""), .{})?
+    let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert strict.extraction is .Err(.Marked(e)) && e == .{ at: caller.len() + 14, reason: .ClippingState }
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ allow_artifact_clip_save: true })?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65u32, 66] && std.bytes.eq(out.codes, "AB")
+    assert out.text.records[0].piece.source.start == caller.len() + form.find("(A)")?
+    assert out.text.records[1].piece.source.start == caller.find("(B)")?
+}
+
+// Exhaust the 120 combinations of tag, geometry, winding rule, save
+// position and policy. All streams are balanced and contain a pure clip.
+test "artifact clip save accepts exactly the leading Artifact save in recovery" {
+    for mark in ["/Artifact BMC", "/Artifact<</Type/Page>>BDC", "/P BMC"] {
+        for shape in ["0 0 m 1 1 l h", "1 2 3 4 re"] {
+            for rule in ["W", "W*"] {
+                let clip = "$shape $rule n"
+                for (body, leading) in [("q $clip EMC Q", true), ("$clip q EMC Q", false),
+                                        ("q $clip Q EMC", false), ("q q $clip EMC Q Q", false),
+                                        ("q $clip n EMC Q", false)] {
+                    let program = "$mark $body BT /F 9 Tf (A) Tj ET"
+                    for recover in [false, true] {
+                        let result = clip_text(program, .{ allow_artifact_clip_save: recover })?
+                        if recover && leading && mark != "/P BMC" {
+                            assert result is .Ok(out) && out.text.scalars == [65u32]
+                        } else {
+                            assert result is .Err(.Marked(e)) && e.reason == .ClippingState
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "saved path clip with a structure id leaves text and graphics state intact" {
+    let limits = visceral.document_text.page_limits()
+    let path = "q 0 0 m 50 0 l 50 40 l 0 40 l h W n EMC"
+    let source = "/Span<</MCID 7>>BDC $path BT /F 9 Tf (A) Tj ET Q"
+    assert clip_text(source)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    let result = clip_text(source, limits)?
+    let .Ok(out) = result else { assert false; return }
+    assert out.text.scalars == [65u32] && out.text.records[0].piece.source.start == source.find("(A)")?
+    for prop in ["/MCID -1", "/MCID null", "/MCID (7)", "/MCID 7/ActualText(X)"] {
+        assert clip_text("/Span<<$prop>>BDC $path Q", limits)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    }
+    assert clip_text("/Link<</MCID 0>>BDC $path", limits)? is .Err(.Marked(e)) && e.reason == .Incomplete
+    assert clip_text("/ReversedChars<</MCID 7>>BDC $path Q", limits)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    assert clip_text("/Link<</MCID 1>>BDC q $path Q Q", limits)? is .Err(.Marked(e)) && e.reason == .ClippingState
+}
+
+// A saved clip may be followed by a complete invisible text object.
+// Some writers restore the previous clip at the start of the next mark.
+test "saved artifact clips preserve invisible text and restore adjacent states" {
+    let start = "/F 9 Tf 3 Tr /Artifact BMC q 0 0 20 10 re W n"
+    let text = "BT 2 2 Td (A) Tj ET"
+    let next = "/Artifact BMC Q q 20 0 20 10 re W n BT 22 2 Td (B) Tj ET EMC Q"
+    let stream = "$start $text EMC $next"
+    let limits = visceral.document_text.page_limits()
+    assert clip_text(stream, .{ allow_artifact_clip_save: true })? is .Err(.Marked(e)) && e.reason == .ClippingState
+    assert clip_text(stream, limits)? is .Ok(o) && o.text.scalars == [65u32,66]
+    for bad in ["$start $text Q EMC", "$start $text $text EMC Q", "$start BT 7 Tr (A) Tj ET EMC Q",
+                "$start $text EMC /Artifact BMC Q 0 0 m W n EMC", "$start $text EMC Q Q"] {
+        assert clip_text(bad, limits)? is .Err(.Marked(_))
+    }
+}

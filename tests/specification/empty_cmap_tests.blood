@@ -104,3 +104,27 @@ test "ToUnicode empty blocks and wide simple codespaces need separate opt ins" {
     let .Ok(out) = page.extraction else { assert false; return }
     assert out.fonts[0].info.repaired_codespace && out.text.scalars == [1491] && out.codes == [34]
 }
+
+test "wrapped simple codespace alone never invents a character mapping" {
+    let fonts = "/F<</Type/Font/Subtype/TrueType/ToUnicode 6 0 R>>/G<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+    let prefix = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap "
+    let suffix = " endcmap CMapName currentdict /CMap defineresource pop end end"
+    let space = "1 begincodespacerange <00><FF> endcodespacerange"
+    let cmap = "$prefix$space$suffix"
+    let limits = visceral.page_text.Limits { fonts: .{ allow_codespace_only: true, allow_wide_simple_codespace: true } }
+    let source = b"BT /F 9 Tf /G 10 Tf (A) Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, source, cmap), .{})?
+    assert visceral.page_text.extract(reader, 0, .{})?.extraction is .Err(.Font(_, .CMap(.Missing)))
+    let page = visceral.page_text.extract_tagged(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [65] && out.codes == [65]
+    let used = visceral.reader.open(visceral.page_text_cases.build(fonts, b"BT /F 9 Tf (A) Tj ET", cmap), .{})?
+    let selected = visceral.page_text.extract(used, 0, limits)?
+    let .Ok(value) = selected.extraction else { assert false; return }
+    assert value.text.records[0].outcome == .Unmapped && value.text.scalars.is_empty()
+    for bad in ["$prefix$suffix", "begincmap $space endcmap", "$cmap trailing",
+                "${prefix}1 begincodespacerange <0000><FFFF> endcodespacerange$suffix"] {
+        let file = visceral.reader.open(visceral.page_text_cases.build(fonts, source, bad), .{})?
+        assert visceral.page_text.extract(file, 0, limits)?.extraction is .Err(.Font(_, .CMap(_)))
+    }
+}

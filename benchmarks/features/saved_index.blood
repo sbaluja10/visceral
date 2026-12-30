@@ -1,0 +1,72 @@
+namespace visceral.benchmarks
+
+// Count the complete original file and its appended §7.5.6 revision.
+pub fn bench_saved_index(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.saved_index_cases.file(.Streams, false)
+    let limits = visceral.document.Limits { allow_linearized: true, entries: 9, revisions: 2 }
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.document.load(file, visceral.objects.Full {}, limits)
+        let .Ok(doc) = result else { assert false; return 0 }
+        let .Some(row) = doc.index.lookup(5u64.black_box()) else { assert false; return 0 }
+        assert row.location == .InUse { offset: 403 } && doc.revisions == 2 && doc.size == 8
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}
+
+pub fn bench_ordered_document(mut b: std.perf.Bencher) -> u64 {
+    let content = std.bytes.Bytes.new()
+    content.push_str("/Point MP /Span<</MCID 7>>BDC q 0 0 m 50 0 l 50 40 l 0 40 l h W n EMC ")
+    content.push_bytes(b"BI/IM true/W 8/H 2/F/CCF/DP<</K -1/Columns 8>> ID \xC0\x04\x00\x40 EI Q ")
+    content.push_str("BT /F 10 Tf 5 10 Td (C) Tj ET BT 5 30 Td (B) Tj ET BT 5 50 Td (A) Tj ET")
+    let source = std.bytes.Bytes.into_vec(move content)
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 10, 66, 10, 67] && std.bytes.eq(out.codes, b"CBA")
+        total = total.wrapping_add(out.text.records[0].piece.source.start)
+    }
+    total
+}
+
+pub fn bench_interval_cmap(mut b: std.perf.Bencher) -> u64 {
+    let source = "begincmap 1 begincodespacerange <0140><0360> endcodespacerange 1 beginbfchar <0201><0041> endbfchar endcmap"
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.tounicode.read(source, .{ allow_two_byte_interval: true.black_box() })
+        let .Ok(map) = result else { assert false; return 0 }
+        assert visceral.tounicode.lookup(map, b"\x02\x01") is .Mapped { scalars, .. } && scalars == [65u32]
+        total = total.wrapping_add(map.end)
+    }
+    total
+}
+
+// Load one compressed member. The parent wrapper is checked, but its
+// payload is unrelated to the requested slot.
+pub fn bench_object_collection(mut b: std.perf.Bencher) -> u64 {
+    let owner = "2 0 obj <</Type/ObjStm/N 1/First 4/Length 5/Extends 3 0 R>>stream\n1 0 7\nendstream endobj\n"
+    let file = "${owner}3 0 obj <</Type/ObjStm/N 1/First 4/Length 5>>stream\n5 0 8\nendstream endobj"
+    let index = Map.new<u64, visceral.resolver.Entry>()
+    index.insert(1, .{ id: .{ object: 1, generation: 0 }, location: .Compressed { stream: 2, index: 0 } })
+    index.insert(2, .{ id: .{ object: 2, generation: 0 }, location: .InUse { offset: 0 } })
+    index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: owner.len() } })
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let id = visceral.resolver.Reference { object: 1u64.black_box(), generation: 0 }
+        let result = try visceral.resolver.load(file, index, id, .{ allow_object_collections: true, hops: 3 })
+        let .Ok(.Found { value, end, .. }) = result else { assert false; return 0 }
+        assert value.nodes[0].value == .Number(.Integer(7)) && end == owner.len() - 1
+        total = total.wrapping_add(end)
+    }
+    total
+}

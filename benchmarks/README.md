@@ -83,6 +83,22 @@ remain independent.
 
 ## Workloads
 
+[Indirect filter](features/indirect_filter.blood) counts eleven encoded bytes per
+iteration. It reloads a page stream and its indirect length, resolves a separate
+one-element filter array and checks the three decoded bytes on an open reader.
+
+[Document lines](features/document_lines.blood) and [Artifact clipping](features/artifact_clip.blood)
+count decoded content bytes on an open reader. The document layout workload
+checks a translated row and a space inside a text array. The positioned show
+workload counts 68 decoded bytes and resolves indirect simple-font widths for
+each extraction on an open reader. The [Identity-H workload](features/document_cid_widths.blood)
+counts 63 decoded bytes and checks both explicit CID width forms, a two-byte
+code ending in 32 and the resulting word boundary. The inline xref workload
+counts the entire input and loads the index on each iteration. [Producer CMaps](features/producer_cmap.blood)
+counts decoded map bytes for a full byte table and whole PDF bytes for a composite
+scalar extraction. [Index compatibility](features/index_compatibility.blood)
+counts all bytes across three complete inputs. These new workloads lack historical timings.
+
 [`bench_picture_differences`](features/picture.blood) copies and opens one
 synthetic PDF. It extracts tagged text with a LINE10 program and PDF
 Differences, checks both heads, one repeated assignment and one unresolved

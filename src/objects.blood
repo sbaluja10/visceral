@@ -130,6 +130,48 @@ priv fn find_key(nodes: [Node], bytes: [u8], first: u64, end: u64, key: [u8]) ->
     .None
 }
 
+// Only a negative bucket test is conclusive. All possible duplicates
+// still go through find_key, including decoded names with hash collisions.
+// One temporary bitmap per parse, rebuilt if a large nested dictionary
+// displaced its parent. Never retain a key or a view into caller scratch.
+priv struct KeyFilter { first: u64 = 0, bits: Vec<u64> = [] }
+
+priv fn mark_key(mut filter: KeyFilter, key: [u8]) -> bool {
+    let bucket = 0u64
+    for byte in key { bucket = (bucket * 131 + byte.to_u64()) & 8191 }
+    let index = bucket / 64
+    let bit = 1u64 << (bucket % 64)
+    let present = (filter.bits[index] & bit) != 0
+    filter.bits[index] = filter.bits[index] | bit
+    present
+}
+
+priv fn possible_duplicate(mut filter: KeyFilter, nodes: [Node], bytes: [u8],
+                           first: u64, end: u64, key: [u8]) -> bool fails { Error } {
+    // At 4095 direct pairs the scan must enforce the existing entry cap.
+    if end - first >= 8190 { return true }
+    if filter.first != first {
+        let i = first
+        // A large subtree alone does not warrant allocating a bitmap.
+        let pairs = 0u64
+        while i < end && pairs < 32 {
+            i = nodes[i + 1].next
+            pairs = pairs + 1
+        }
+        if pairs < 32 { return true }
+        filter.first = first
+        if filter.bits.is_empty() { filter.bits = Vec.filled<u64>(128, 0) }
+        else { for j in 0u64..128u64 { filter.bits[j] = 0 } }
+        i = first
+        while i < end {
+            let .Bytes(.Name, span) = nodes[i].value else { fail .InvalidToken }
+            mark_key(mut filter, bytes[span.start..span.end])
+            i = nodes[i + 1].next
+        }
+    }
+    mark_key(mut filter, key)
+}
+
 /// Find a decoded key, including explicit nulls. Only a successful miss
 /// establishes absence when validating a resource dictionary.
 pub fn lookup_raw(nodes: [Node], bytes: [u8], dictionary: u64, key: [u8]) -> Option<u64> fails { Error } {
@@ -159,6 +201,7 @@ pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [
     let depth = 0u64
     let open = nodes.len()
     let want_key = false
+    let filter = KeyFilter {}
     while count == 0 || depth != 0 {
         let .Some(boundary) = visceral.lexer.next_boundary(input, mut cursor) else { fail .Unfinished }
         let start = boundary.start
@@ -197,7 +240,9 @@ pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [
                 let span = Span { start: written, end: written + decoded.written }
                 if want_key {
                     let key = bytes[written..span.end]
-                    if find_key(nodes, bytes, open + 1, count, key)?.is_some() { fail .DuplicateKey }
+                    if count - open <= 64 || possible_duplicate(mut filter, nodes, bytes, open + 1, count, key)? {
+                        if find_key(nodes, bytes, open + 1, count, key)?.is_some() { fail .DuplicateKey }
+                    }
                 }
                 cursor = decoded.end
                 written = span.end

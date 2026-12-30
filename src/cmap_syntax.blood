@@ -278,3 +278,43 @@ priv fn legacy_font_header(input: [u8], mut at: u64) fails { Error } {
         expect(input, mut at, word)?
     }
 }
+
+// Some writers emit a literal Registry-Ordering-Supplement name, spaces
+// included. Require the preceding dictionary to attest every byte. Never
+// interpret a name as PostScript or consume an arbitrary sequence up to def.
+priv fn collection_part(input: [u8], mut at: u64, mut name: Vec<u8>) fails { Error } {
+    let part = token(input, mut at)?
+    if input[part.start] != '(' || part.end - part.start <= 2 { fail .Malformed }
+    for c in input[part.start + 1..part.end - 1] {
+        if name.len() >= 127 || (!letter(c) && !(c >= '0' && c <= '9') &&
+            c != ' ' && c != '-' && c != '*' && c != '.' && c != '_') { fail .Malformed }
+        name.push(c)
+    }
+    name.push('-')
+}
+
+priv fn resource_header(input: [u8], mut at: u64) fails { Error } {
+    for word in ["/CIDSystemInfo", "3", "dict", "dup", "begin", "/Registry"] { expect(input, mut at, word)? }
+    let name = Vec.new<u8>()
+    collection_part(input, mut at, mut name)?
+    expect(input, mut at, "def")?
+    expect(input, mut at, "/Ordering")?
+    collection_part(input, mut at, mut name)?
+    for word in ["def", "/Supplement", "0", "def", "end", "def", "/CMapName"] { expect(input, mut at, word)? }
+    name.push('0')
+    let t = token(input, mut at)?
+    if input[t.start] != '/' || t.end - t.start > 128 { fail .Malformed }
+    let start = t.start + 1
+    if name.len() <= 127 && name.len() <= input.len() - start && input[start..start + name.len()] == name &&
+       at < start + name.len() && input[at] == ' ' {
+        at = start + name.len()
+        if at >= input.len() || !visceral.lexer.is_whitespace(input[at]) { fail .Malformed }
+        for word in ["def", "/CMapType", "2", "def"] { expect(input, mut at, word)? }
+        return
+    }
+    // A versioned type-zero resource can still carry an explicit bf map.
+    // The normal block parser rejects CID operators and invalid destinations.
+    for word in ["def", "/CMapVersion", "1", "def", "/CMapType", "0", "def", "/WMode", "0", "def"] {
+        expect(input, mut at, word)?
+    }
+}

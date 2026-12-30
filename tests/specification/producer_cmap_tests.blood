@@ -1,0 +1,151 @@
+namespace visceral.tests
+
+// Original §9.10.3 examples. Both compatibility policies are off by default.
+priv fn byte_table(n: u64) -> str {
+    let data = std.bytes.Bytes.new()
+    data.push_str("begincmap\n1 begincodespacerange\n<00> <")
+    data.push_hex(n - 1, 2, .Upper)
+    data.push_str(">\nendcodespacerange\n$n beginbfchar\n")
+    for i in 0u64..n {
+        data.push_byte('<')
+        data.push_hex(i, 2, .Upper)
+        data.push_str("> <")
+        data.push_hex(256 + i, 4, .Upper)
+        data.push_str(">\n")
+    }
+    data.push_str("endbfchar\nendcmap\n")
+    data.to_str() ?? ""
+}
+
+test "ToUnicode complete byte bfchar maps the final byte" {
+    let data = byte_table(128)
+    rejected(data, .Limit)
+    let parsed = try visceral.tounicode.read(data, allow_complete_byte_bfchar: true)
+    if parsed is .Err(e) { std.test.assert_eq("expected a map, got $e", std.text.show(e), "success"); return }
+    let .Ok(map) = parsed else { assert false; return }
+    assert map.end == 1630
+    std.test.assert_eq("final byte", visceral.tounicode.lookup(map, b"\x7f"),
+                       .Mapped { scalars: [0x17f], start: 1600, end: 1611 })
+    assert visceral.tounicode.lookup(map, b"\x80") == .OutsideCodespace
+}
+
+priv fn scalar_table() -> str {
+    r#"/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo <</Registry(Adobe)/Ordering(UCS)/Supplement 0>> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+1 beginbfrange
+<0062> <00ff> <00a0>
+endbfrange
+1 beginbfchar
+<1720> <1f643>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+"#
+}
+
+test "ToUnicode scalar destinations carry and preserve supplementary values" {
+    let data = scalar_table()
+    rejected(data, .Overflow)
+    let parsed = try visceral.tounicode.read(data, allow_mupdf_scalar_destinations: true)
+    if parsed is .Err(e) { std.test.assert_eq("expected a map, got $e", std.text.show(e), "success"); return }
+    let .Ok(map) = parsed else { assert false; return }
+    assert map.end == 380
+    std.test.assert_eq("carry", visceral.tounicode.lookup(map, b"\x00\xff"),
+                       .Mapped { scalars: [0x13d], start: 247, end: 267 })
+    std.test.assert_eq("supplementary", visceral.tounicode.lookup(map, b"\x17\x20"),
+                       .Mapped { scalars: [0x1f643], start: 293, end: 307 })
+}
+
+test "ToUnicode complete byte bfchar requires ordered and exhaustive coverage" {
+    let opts = visceral.tounicode.Options { allow_complete_byte_bfchar: true }
+    for n in [100u64, 101, 128, 129, 137, 255, 256] {
+        let data = byte_table(n)
+        if n > 100 { rejected(data, .Limit) }
+        else { assert visceral.tounicode.read(data)?.end == data.len() }
+        let map = visceral.tounicode.read(data, opts)?
+        assert map.end == data.len()
+        for i in 0u64..n { hit(map, [i.to_u8()], [256 + i.to_u32()]) }
+    }
+    let data = byte_table(128)
+    for bad in [data.replace("<00> <7F>", "<00> <FF>"), data.replace("<00> <7F>", "<01> <80>"),
+                data.replace("<00> <7F>", "<0000> <007F>"), data.replace("128 beginbfchar", "257 beginbfchar"),
+                data.replace("128 beginbfchar", "127 beginbfchar"), data.replace("bfchar", "bfrange"),
+                data.replace("1 begincodespacerange", "128 begincodespacerange"),
+                data.replace("128 beginbfchar", "1 beginbfchar<00><0041>endbfchar 128 beginbfchar"),
+                data.replace("1 begincodespacerange", "1 begincodespacerange<80><FF>endcodespacerange 1 begincodespacerange")] {
+        assert (try visceral.tounicode.read(bad, opts)) is .Err(.Limit)
+    }
+    for bad in [data.replace("<7F> <017F>", "<7E> <017F>"), data.replace("<7F> <017F>", "<007F> <017F>"),
+                data.replace("<7E> <017E>\n<7F> <017F>", "<7F> <017F>\n<7E> <017E>")] {
+        assert (try visceral.tounicode.read(bad, opts)) is .Err(.Range)
+    }
+    for bad in [data.replace("<7F> <017F>", ""), data.replace("endbfchar", "endbfrange"),
+                data.replace("endbfchar", "<80><1234>endbfchar")] {
+        assert (try visceral.tounicode.read(bad, opts)) is .Err(.Malformed)
+    }
+    assert (try visceral.tounicode.read(data.replace("017F", "D800"), opts)) is .Err(.Utf16)
+    assert (try visceral.tounicode.read(data.replace("endcmap", "1 beginbfchar<01><FFFF>endbfchar endcmap"), opts)) is .Err(.Overlap)
+    assert (try visceral.tounicode.read(data, allow_mupdf_scalar_destinations: true)) is .Err(.Limit)
+}
+
+test "ToUnicode scalar destinations check every interval and keep ordinary UTF16 rules" {
+    let opts = visceral.tounicode.Options { allow_mupdf_scalar_destinations: true }
+    let data = scalar_table()
+    let no_carry = data.replace("<00a0>", "<0000>")
+    rejected(no_carry, .Utf16)
+    for bad in ["00000", "01f643", "1f 643", "d800", "0041aa", ""] {
+        assert (try visceral.tounicode.read(data.replace("1f643", bad), opts)) is .Err(.Utf16)
+    }
+    for bad in ["d7ff", "d800", "dfff"] {
+        assert (try visceral.tounicode.read(data.replace("00a0", bad), opts)) is .Err(.Utf16)
+    }
+    for bad in ["10ff63", "10ffff", "110000", "ffffff", "004100ff", "d800dcff"] {
+        assert (try visceral.tounicode.read(data.replace("00a0", bad), opts)) is .Err(.Overflow)
+    }
+    let limit = visceral.tounicode.read(data.replace("00a0", "10ff62"), opts)?
+    hit(limit, b"\x00\xff", [0x10ffff])
+    let valid = visceral.tounicode.read(data.replace("00a0", "ffff").replace("1f643", "d83dde43"), opts)?
+    hit(valid, b"\x00\x63", [0x10000])
+    hit(valid, b"\x17\x20", [0x1f643])
+    let narrow = data.replace("<FFFF>", "<7FFF>")
+    let bare = data.replace("/CIDInit /ProcSet findresource begin\n12 dict begin\n", "")
+                   .replace("CMapName currentdict /CMap defineresource pop\nend\nend\n", "")
+    for bad in [narrow, bare] { assert (try visceral.tounicode.read(bad, opts)) is .Err(.Overflow) }
+    let array = data.replace("<0062> <00ff> <00a0>", "<0062> <0062> [<1f643>]")
+    assert (try visceral.tounicode.read(array, opts)) is .Err(.Utf16)
+    assert (try visceral.tounicode.read(data.replace("<00ff>", "<0100>"), opts)) is .Err(.Range)
+    assert (try visceral.tounicode.read(data.replace("<1720>", "<00ff>"), opts)) is .Err(.Overlap)
+    assert (try visceral.tounicode.read(data, allow_complete_byte_bfchar: true)) is .Err(.Overflow)
+}
+
+test "ToUnicode producer compatibility is local to a page and font subtype" {
+    let simple = "/F<</Type/Font/Subtype/TrueType/ToUnicode 6 0 R>>"
+    let composite = "/F<</Type/Font/Subtype/Type0/Encoding/Identity-H/ToUnicode 6 0 R>>"
+    let opts = visceral.page_text.Limits { fonts: .{
+        allow_complete_byte_bfchar: true, allow_mupdf_scalar_destinations: true } }
+    let one = visceral.reader.open(visceral.page_text_cases.build(simple, b"BT /F 9 Tf <007f> Tj ET", byte_table(128)), .{})?
+    let two = visceral.reader.open(visceral.page_text_cases.build(composite, b"BT /F 9 Tf <00ff1720> Tj ET", scalar_table()), .{})?
+    for tagged in [true, false] {
+        let a = if tagged { visceral.page_text.extract_tagged(one, 0, opts)? } else { visceral.page_text.extract(one, 0, opts)? }
+        assert a.extraction is .Ok(x) && x.text.scalars == [0x100u32, 0x17f]
+    }
+    let b = visceral.page_text.extract_tagged(two, 0, opts)?
+    assert b.extraction is .Ok(y) && y.text.scalars == [0x13du32, 0x1f643]
+    assert visceral.page_text.extract(two, 0, opts)?.extraction is .Err(.Composite(_))
+    assert visceral.page_text.extract(one, 0, .{})?.extraction is .Err(.Font(_, .CMap(.Limit)))
+    assert visceral.page_text.extract(two, 0, .{})?.extraction is .Err(.Font(_, .CMap(.Overflow)))
+    let content = b"BT /F 9 Tf <0020> Tj ET"
+    let wrong = visceral.reader.open(visceral.page_text_cases.build(composite, content, byte_table(128)), .{})?
+    let other = visceral.reader.open(visceral.page_text_cases.build(simple, content, scalar_table()), .{})?
+    assert visceral.page_text.extract_tagged(wrong, 0, opts)?.extraction is .Err(.Font(_, .CMap(.Limit)))
+    assert visceral.page_text.extract_tagged(other, 0, opts)?.extraction is .Err(.Font(_, .CMap(.Overflow)))
+}

@@ -1,0 +1,16 @@
+namespace visceral.benchmarks
+
+pub fn bench_indirect_filter(mut b: std.perf.Bencher) -> u64 {
+    let z = b"\x78\x9c\x2b\x54\x08\x04\x00\x01\xe7\x00\xe3"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", z, b"", "/Filter 6 0 R", "<<>>", .Some("[/FlateDecode]"))
+    let .Ok(reader) = try visceral.reader.open(move file.bytes, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits().decode
+    b.set_bytes_per_iter(z.len())
+    let sum = 0u64
+    while b.step() {
+        let .Ok(page) = try reader.contents(0u64.black_box(), limits) else { assert false; return 0 }
+        assert std.bytes.eq(page.bytes, b"q Q") && page.sources.len() == 1
+        sum = sum.wrapping_add(page.sources[0].end + page.bytes[2].to_u64())
+    }
+    sum
+}

@@ -31,6 +31,17 @@ def tagged_capabilities():
                 yield (*((common,) * 7), *flags, ec, hybrid)
 
 
+class DocumentProfile(unittest.TestCase):
+    def test_explicit_document_api_only(self):
+        root = Path(__file__).resolve().parents[2]
+        code = adapter_source(root, tagged=True, document_profile=True)
+        for value in ("document_text.page_limits()", "document_text.reader_limits()", "extract_document("):
+            self.assertIn(value, code)
+            self.assertNotIn(value, adapter_source(root, tagged=True))
+        with self.assertRaises(ValueError):
+            adapter_source(root, tagged=False, document_profile=True)
+
+
 class TextGate(unittest.TestCase):
     def setUp(self):
         self.text = describe(["abc", ""])

@@ -198,19 +198,22 @@ Each [worker](text_worker.js) receives the original bytes before either timer
 starts. Both signal readiness before opening the PDF. Each measures its own
 elapsed time through the end of text extraction, including page progress
 messages and UTF-8 size checks. The final transfer, comparison and display
-are outside the timer. Visceral reopens the file per page with the strict
-[inspector](#inspect-bytes) settings. PDF.js keeps one open document and
+are outside the timer. Visceral reopens the file per page using the shared
+[document profile](../src/document_text.blood). This profile also resolves
+[indirect content filters](../docs/file-reader.md#indirect-content-filters)
+during full-document extraction. The single-page inspector keeps its strict defaults.
+PDF.js keeps one open document and
 concatenates text items without inserting line breaks. It runs without
 external CMaps, system fonts or other fetched assets.
 
 The [comparison](text_race.js) checks strings exactly, including whitespace,
 and opens the first differing or incomplete page. **Compare page** shows both
-outputs side by side. The result names a faster reader only for nonempty text
+outputs side by side. The result names a faster reader only for nonempty text on every page
 with equal page counts, no reported issues and identical text on every page.
 Agreement does not prove correctness. Timing reflects one run on this device.
 
 The race allows two minutes, 4,096 pages and 32 MiB of UTF-8 text per reader.
-The Blood inspector limits still apply. PDF.js allows up to 1,048,576 UTF-16
+Visceral allows 1,048,576 Unicode scalars per page. PDF.js allows up to 1,048,576 UTF-16
 code units per page. An unreadable page or unmapped code prevents a winner.
 **Extract entire PDF** starts a separate [Visceral download](#extract-an-entire-pdf).
 
@@ -252,18 +255,24 @@ Use the [native benchmarks](../benchmarks/README.md) to measure regressions.
 
 Open **Inspect bytes → Open PDF** or [choose a PDF in the race](https://visceral-playground.vercel.app/#compare).
 Select **Extract entire PDF**. The explorer shows progress and lets you cancel.
-It reads each page in document order with the same Blood reader and options
-as **Inspect page 1**. Use the explorer to change options before running again.
-The race shortcut opens the file with strict defaults.
+The default and race shortcut use the same [compatibility settings](../docs/specification.md#whole-document-text-compatibility)
+as **Full PDF text**. They read tagged text directly without building a token
+preview. **Use the page inspector settings** switches the download to the
+inspector's options and limits. The single-page inspector starts in strict mode.
 
-**Download .txt** saves UTF-8 in content order. A form feed between two
-line feeds separates pages, including pages without text. There is no OCR
-or layout reconstruction. If a page fails to decode, fails text extraction
+**Download .txt** saves UTF-8 text. A form feed between two
+line feeds separates pages, including pages without text. Automatic mode
+[infers line and column separators](../src/document_lines.blood) and can restore
+[display order](../docs/page-text.md#document-reading-order) for some layouts. It cannot guarantee
+reading order, detect all missing text, read form fields or recognize scans.
+The status warns when a page has no text and marks reported failures incomplete. If a page fails to decode, fails text extraction
 or has unmapped codes, the reader lists that page and continues. The
 **Download partial .txt** file marks the affected pages with bracketed
 diagnostics before any recovered text.
 
-The [page inspector limits](#inspect-bytes) apply, including 8 MiB per file.
+Files are limited to 8 MiB. Automatic mode allows 65,536 index entries,
+16,384 document dictionary nodes and 65,536 bytes for their decoded data,
+up to 4,096 pages and 1,048,576 output scalars per page.
 One offline worker reopens the PDF for each page and returns only text
 and status. The preview shows up to 131,072 UTF-16 code units. The download
 includes the remaining text. A document open failure, worker failure,
@@ -330,6 +339,11 @@ Check **Allow linearized indexes** and inspect page 1 to see
 needs **Allow linearized indexes** and **Allow compact object zero**.
 Blood reports **Object 0 free, generation 0** and links to [836, 880).
 Uploading the file again restores strict mode.
+These options also apply to the original index of an incrementally saved
+file. The inspector links the replacement stream to its new file offsets.
+Whole-document extraction also supports [reserved index slots](../docs/document.md#saved-indexes-and-reserved-numbers),
+[document reading order](../docs/page-text.md#document-reading-order) and
+[Group 4 mask framing](../docs/page-text.md#inline-image-masks).
 See the [supported subset](../docs/document.md#linearized-classic-tables).
 
 **Allow a wide ToUnicode codespace** separately enables

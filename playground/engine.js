@@ -115,13 +115,8 @@ function readStream(file, offset, flate, budget) {
   } finally { api.blood_free(p, size); }
 }
 
-// Called only in a disposable worker. The page inspector never loads pdf-lib.
-// The bridge returns Unicode scalars, never a byte string for JS to decode.
-// Records from one string share a source range. Group adjacent like outcomes.
-function inspectedText(words, length) {
-  const [status, count, records] = words;
-  if (status) {
-    const message = [
+function textIssue(status) {
+  const message = [
       "", "Unsupported or malformed page instructions.", "Unsupported Type 0 encoding or missing Unicode mapping.",
       "Unsupported or unverified font encoding.", "Missing font resource.",
       "Page exceeds a text extraction limit.", "Couldn’t load this font or its ToUnicode map.",
@@ -129,9 +124,52 @@ function inspectedText(words, length) {
       "Recursive form XObject.", "Missing, malformed or unsupported XObject.",
       "Couldn’t decode a form XObject.",
     ][status];
-    if (!message) throw Error("Invalid page text status.");
-    return { message };
-  }
+  if (!message) throw Error("Invalid page text status.");
+  return message;
+}
+
+// No token preview or source spans in document mode. Both full-text paths
+// use this exact Blood export and report missing mappings independently.
+function documentPage(raw, index) {
+  const words = 4 + 1048576, size = 4 * words + raw.length;
+  const p = api.blood_alloc(size, 16) >>> 0;
+  if (!p) throw Error("Cannot allocate the document reader.");
+  try {
+    const input = p + 4 * words;
+    new Uint8Array(api.memory.buffer, input, raw.length).set(raw);
+    const status = api.document_page(input, raw.length, index, p, words);
+    const data = new Uint32Array(api.memory.buffer, p, words);
+    const [count, issue, length, missed] = data;
+    if (status) {
+      const note = [
+        "", "Unsupported or malformed PDF, or a document limit was reached.",
+        "Encrypted files are unsupported.", "Unsupported cross-reference stream or hybrid file.",
+        "Page unavailable or document exceeds 4,096 pages.", "External streams are unsupported.",
+        "Decoded page or text exceeds the document limit.", "Too many streams or encoded bytes.",
+        "Unsupported or malformed stream or filter.", "Cross-reference index exceeds the reader limit.",
+        "Malformed or unsupported cross-reference index.", "Could not resolve a document object.",
+        "Could not read the page tree.",
+      ][status];
+      return { count, note: note || "Cannot read the page." };
+    }
+    if (!count || count > 4096 || index >= count || length > words - 4) throw Error("Invalid page metadata.");
+    if (issue) return { count, note: textIssue(issue) };
+    const scalars = data.subarray(4, 4 + length);
+    for (const c of scalars) {
+      if (c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) throw Error("Invalid Unicode scalar.");
+    }
+    let value = "";
+    for (let i = 0; i < length; i += 4096) value += String.fromCodePoint(...scalars.subarray(i, i + 4096));
+    return { count, value, missed };
+  } finally { api.blood_free(p, size); }
+}
+
+// Called only in a disposable worker. The page inspector never loads pdf-lib.
+// The bridge returns Unicode scalars, never a byte string for JS to decode.
+// Records from one string share a source range. Group adjacent like outcomes.
+function inspectedText(words, length) {
+  const [status, count, records] = words;
+  if (status) return { message: textIssue(status) };
   if (count > 32768 || records > 16384 + 4096) throw Error("Invalid page text size.");
   const scalars = words.subarray(3, 3 + count);
   for (const value of scalars) {
@@ -432,7 +470,8 @@ self.onmessage = async ({ data }) => {
         load(data.wasm);
         documentInput = data;
       }
-      self.postMessage(inspectPageBytes(documentInput, data.index, true));
+      self.postMessage(documentInput.usePageSettings
+        ? inspectPageBytes(documentInput, data.index, true) : documentPage(documentInput.raw, data.index));
     } else if (action === "inspect") {
       load(data.wasm);
       const page = inspectPageBytes(data, data.index);

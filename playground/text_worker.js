@@ -15,7 +15,7 @@
     for (let index = 0; ; index++) {
       let value = "", issue = "";
       if (blood) {
-        const result = inspectPageBytes({ raw, flateEol: "strict" }, index, true);
+        const result = documentPage(raw, index);
         if (!result.count || (index && total !== result.count)) throw Error(result.note || "Invalid page count.");
         total = result.count;
         value = result.value || "";
