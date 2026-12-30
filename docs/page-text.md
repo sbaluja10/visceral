@@ -143,6 +143,10 @@ then requires whitespace and a delimited `EI` at the computed end. It never
 searches the samples or allocates a pixel buffer. The page source limit also
 bounds image bytes. An invalid tail discards the entire extraction.
 
+Filter values follow the same §7.3.5 name rules as dictionary keys.
+For example, `/AH#78` means `/AHx` and `/CC#46` means `/CCF`. A space or
+comment immediately after the slash ends the name and fails at `BI`.
+
 With `allow_hex_masks`, a mask may use `ASCIIHexDecode` or `AHx` as a
 name or a single-filter array. Require exactly the decoded sample length
 from the dimensions and the ASCIIHex `>` terminator before the separate

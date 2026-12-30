@@ -107,7 +107,11 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
             let first = mask_token(source, mut at)?
             let array = first == b"["
             if (if array { mask_token(source, mut at)? } else { first }) != b"/" { fail InvalidMask {} }
-            let filter = mask_token(source, mut at)?
+            // §7.3.5. The slash starts the name. Separators end it.
+            let decoded = [0u8; 16]
+            let .Ok(value) = try visceral.names.read(source, at - 1, mut decoded) else { fail InvalidMask {} }
+            at = value.end
+            let filter = decoded[..value.written]
             if allow_hex && (filter == b"AHx" || filter == b"ASCIIHexDecode") {
                 if array && mask_token(source, mut at)? != b"]" { fail InvalidMask {} }
                 hex = true

@@ -188,3 +188,31 @@ test "inline unfiltered samples frame padded RGB and resource selected Indexed r
         assert !palette_page(pal, bad)?
     }
 }
+
+// §§7.3.5, 8.9.7. Compare decoded names, keeping original source ranges.
+test "inline filter names decode escapes without skipping separators after the slash" {
+    let limits = visceral.document_text.page_limits()
+    let before = "BT /F 9 Tf (A) Tj ET\n"
+    let mask = "BI /W 1 /H 1 /IM true /F"
+    for filter in ["/AH#78", "[/AH#78]", "/ASCIIHex#44ecode", "[% name\n/#41#48#78]", "/AHx% trailing\n"] {
+        let source = "$before$mask $filter ID FF> EI\nBT /F 9 Tf (B) Tj ET"
+        let result = clip_text(source, limits)?
+        let .Ok(out) = result else { assert false; return }
+        assert out.text.scalars == [65u32, 66] && out.codes == [65, 66]
+        assert out.text.records.len() == 2
+        assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+        assert out.text.records[1].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
+        assert clip_text(source)? is .Err(.Marked(e)) && e.at == before.len()
+    }
+    for filter in ["/ AHx", "/%not-a-name\nAHx", "[/ AHx]", "[/%comment\nAHx]", "/AH#7", "/AH#GG",
+                   "/AH#00x", "/AH#78x", "[/AH#78 /AHx]", "/AH#78 /Filter /AHx"] {
+        let source = "$before$mask $filter ID FF> EI\nBT /F 9 Tf (B) Tj ET"
+        assert clip_text(source, limits)? is .Err(.Marked(e)) && e.at == before.len() &&
+            e.reason == .Syntax(.Token(.InlineImage))
+    }
+    for filter in ["/CC#46", "/CCITTFax#44ecode", "/CCITTFaxDecod#65"] {
+        let source = fax_bytes("BI/IM true/W 8/H 2/F$filter/DP<</K -1/Columns 8>> ID ", b"\xC0\x04\x00\x40 EI")
+        assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [65u32] &&
+            o.text.records[0].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
+    }
+}

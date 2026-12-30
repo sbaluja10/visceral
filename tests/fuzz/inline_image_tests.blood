@@ -41,3 +41,19 @@ test "saved extraction Group 4 framing checks all bit alignments" {
         assert clip_text(fax_bytes("${header}x EI ", data), limits)? is .Err(.Marked(_))
     }
 }
+
+test "inline filter names cover all escaped AHx spellings and array forms" {
+    let limits = visceral.document_text.page_limits()
+    for a in ["A", "#41"] {
+        for h in ["H", "#48"] {
+            for x in ["x", "#78"] {
+                for filter in ["/$a$h$x", "[/$a$h$x]"] {
+                    let source = "BI/W 1/H 1/IM true/F$filter ID FF> EI BT/F 9 Tf(Z)Tj ET"
+                    let result = clip_text(source, limits)?
+                    assert result is .Ok(out) && out.text.scalars == [90u32] &&
+                        out.text.records[0].piece.source.start == source.find("(Z)")?
+                }
+            }
+        }
+    }
+}

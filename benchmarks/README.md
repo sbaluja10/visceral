@@ -677,6 +677,11 @@ code to a supplementary scalar in another font. Throughput counts three decoded 
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.
 Run it with `blood --frozen bench -k bench_extraction`. No whole-document extraction path exists yet.
 
+[Ordered document extraction](features/saved_index.blood) checks text and
+source order around a Group 4 mask spelled `/CCF` or `/CC#46`. Both variants
+count the decoded content bytes on an open reader. Run
+`blood --frozen bench -k bench_ordered_document`.
+
 [Object collection lookups](features/saved_index.blood) check the selected
 member and owner end with direct lengths (three hops) or one shared indirect
 length (five hops). Count the entire file once, excluding index construction
