@@ -23,7 +23,7 @@ priv fn follow_cached<I: Index>(file: [u8], index: I, id: Reference, limits: Loa
     if hops == 0 { fail .HopLimit }
     let path = Path { first: id, more: Set.new<Reference>(), hops }
     let result = try read_indexed(file, index, mut path, limits, true, mut cache, prior)
-    remaining = remaining - path_count(path)
+    remaining = remaining - path.used
     match result {
         .Ok(found) => move found,
         .Err(e) => fail e,

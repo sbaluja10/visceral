@@ -202,3 +202,44 @@ test "one large packed table can use both slots without growing the aggregate al
     }
     assert budget == 0 && tables.entries.len() == 2
 }
+
+// §§7.3.8, 7.5.7. The two payloads share a length, not a collection edge.
+test "packed collection charges shared length paths without reporting a cycle" {
+    let index = member_index()
+    let id = index.get(1)?.id
+    let owner = "2 0 obj <</Type/ObjStm/N 1/First 4/Length 4 0 R/Extends 3 0 R>>stream\n1 0 7\nendstream endobj\n"
+    let parent = "3 0 obj <</Type/ObjStm/N 1/First 4/Length 4 0 R>>stream\n5 0 8\nendstream endobj\n"
+    let prefix = "$owner$parent"
+    let file = "${prefix}4 0 obj 5 endobj"
+    index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: owner.len() } })
+    index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: prefix.len() } })
+    let limits = LoadLimits { allow_object_collections: true, hops: 5 }
+    let budget = 5u64
+    let expected = follow_bounded(file, index, id, limits, mut budget)?
+    assert expected is .Found { value, .. } && value.nodes[0].value == .Number(.Integer(7))
+    assert budget == 0
+    let tables = Tables {}
+    budget = 14
+    for left in [9u64, 4] {
+        assert follow_cached(file, index, id, limits, mut budget, mut tables)? == expected
+        assert tables.entries.len() == 1 && budget == left
+    }
+    assert (try follow_cached(file, index, id, limits, mut budget, mut tables)) is .Err(.HopLimit)
+    assert budget == 0
+    limits.hops = 4
+    budget = 5
+    assert (try follow_bounded(file, index, id, limits, mut budget)) is .Err(.HopLimit)
+    assert budget == 1
+    limits.hops = 7
+    let alias = "${prefix}4 0 obj 6 0 R endobj\n"
+    index.insert(6, .{ id: .{ object: 6, generation: 0 }, location: .InUse { offset: alias.len() } })
+    budget = 7
+    assert follow_bounded("${alias}6 0 obj 5 endobj", index, id, limits, mut budget)? == expected
+    assert budget == 0
+    for target in [2u64, 4] {
+        assert (try load("${alias}6 0 obj $target 0 R endobj", index, id, limits)) is .Err(.Cycle)
+    }
+    let looped = parent.replace("/Length", "/Extends 2 0 R/Length")
+    index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: owner.len() + looped.len() } })
+    assert (try load("$owner${looped}4 0 obj 5 endobj", index, id, limits)) is .Err(.Cycle)
+}

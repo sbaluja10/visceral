@@ -3,6 +3,11 @@ namespace visceral.resolver
 // Exhaust the 4^3 choices of no parent or a link to one of three
 // owners. Only the chain reachable from the indexed owner is relevant.
 test "packed collection compares reachable links against simple paths" {
+    check_collections("5", 4)?
+    check_collections("7 0 R", 7)?
+}
+
+priv fn check_collections(length: str, hops: u64) fails { std.NotFound } {
     let links = ["", "/Extends 2 0 R", "/Extends 3 0 R", "/Extends 4 0 R"]
     let accepted = 0u64
     for a in 0u64..4 {
@@ -12,11 +17,15 @@ test "packed collection compares reachable links against simple paths" {
                 let file = std.bytes.Bytes.new()
                 for (number, member, link) in [(2u64, 1u64, a), (3, 5, b), (4, 6, c)] {
                     index.insert(number, .{ id: .{ object: number, generation: 0 }, location: .InUse { offset: file.len() } })
-                    file.push_str("$number 0 obj <</Type/ObjStm/N 1/First 4/Length 5${links[link]}>>stream\n")
+                    file.push_str("$number 0 obj <</Type/ObjStm/N 1/First 4/Length $length${links[link]}>>stream\n")
                     file.push_str("$member 0 7\nendstream endobj\n")
                 }
+                if hops == 7 {
+                    index.insert(7, .{ id: .{ object: 7, generation: 0 }, location: .InUse { offset: file.len() } })
+                    file.push_str("7 0 obj 5 endobj")
+                }
                 let data = std.bytes.Bytes.into_vec(move file)
-                let limits = LoadLimits { allow_object_collections: true, hops: 4 }
+                let limits = LoadLimits { allow_object_collections: true, hops }
                 let result = try load(data, index, index.get(1)?.id, limits)
                 let ok = a == 0 || (a == 2 && (b == 0 || (b == 3 && c == 0))) ||
                         (a == 3 && (c == 0 || (c == 2 && b == 0)))

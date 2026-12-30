@@ -1245,8 +1245,8 @@ its usual unmapped and out-of-codespace outcomes. An explicit option enables
 With `fonts.allow_pair_encoding`, a Type 0 font with ToUnicode can use
 an [embedded horizontal encoding](../src/encoding_stream.blood) (§9.7.6.2).
 The stream and program must agree on a CMap name. Require CMapType 1,
-one full 0000–FFFF codespace, ascending disjoint `cidchar` or `cidrange`
-assignments and 16-bit CID destinations. Reject external and inherited
+one full 0000–FFFF codespace, disjoint `cidchar` or `cidrange`
+assignments in any order and 16-bit CID destinations. Reject external and inherited
 maps. The stream consumes the same encoded and cumulative decoded
 budgets as ToUnicode. The encoding determines pair boundaries only.
 CID advances and Adobe collection fallback do not apply. The [test](../tests/specification/encoding_stream_tests.blood)

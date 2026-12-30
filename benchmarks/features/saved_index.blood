@@ -53,17 +53,29 @@ pub fn bench_interval_cmap(mut b: std.perf.Bencher) -> u64 {
 // Load one compressed member. The parent wrapper is checked, but its
 // payload is unrelated to the requested slot.
 pub fn bench_object_collection(mut b: std.perf.Bencher) -> u64 {
-    let owner = "2 0 obj <</Type/ObjStm/N 1/First 4/Length 5/Extends 3 0 R>>stream\n1 0 7\nendstream endobj\n"
-    let file = "${owner}3 0 obj <</Type/ObjStm/N 1/First 4/Length 5>>stream\n5 0 8\nendstream endobj"
+    collection_lookup(mut b, "5", 3)
+}
+
+pub fn bench_object_collection_shared_length(mut b: std.perf.Bencher) -> u64 {
+    collection_lookup(mut b, "4 0 R", 5)
+}
+
+priv fn collection_lookup(mut b: std.perf.Bencher, length: str, hops: u64) -> u64 {
+    let owner = "2 0 obj <</Type/ObjStm/N 1/First 4/Length $length/Extends 3 0 R>>stream\n1 0 7\nendstream endobj\n"
+    let file = "${owner}3 0 obj <</Type/ObjStm/N 1/First 4/Length $length>>stream\n5 0 8\nendstream endobj"
     let index = Map.new<u64, visceral.resolver.Entry>()
     index.insert(1, .{ id: .{ object: 1, generation: 0 }, location: .Compressed { stream: 2, index: 0 } })
     index.insert(2, .{ id: .{ object: 2, generation: 0 }, location: .InUse { offset: 0 } })
     index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: owner.len() } })
+    if hops == 5 {
+        index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: file.len() + 1 } })
+        file.push("\n4 0 obj 5 endobj")
+    }
     b.set_bytes_per_iter(file.len())
     let total = 0u64
     while b.step() {
         let id = visceral.resolver.Reference { object: 1u64.black_box(), generation: 0 }
-        let result = try visceral.resolver.load(file, index, id, .{ allow_object_collections: true, hops: 3 })
+        let result = try visceral.resolver.load(file, index, id, .{ allow_object_collections: true, hops })
         let .Ok(.Found { value, end, .. }) = result else { assert false; return 0 }
         assert value.nodes[0].value == .Number(.Integer(7)) && end == owner.len() - 1
         total = total.wrapping_add(end)

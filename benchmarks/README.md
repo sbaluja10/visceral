@@ -677,6 +677,11 @@ code to a supplementary scalar in another font. Throughput counts three decoded 
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.
 Run it with `blood --frozen bench -k bench_extraction`. No whole-document extraction path exists yet.
 
+[Object collection lookups](features/saved_index.blood) check the selected
+member and owner end with direct lengths (three hops) or one shared indirect
+length (five hops). Count the entire file once, excluding index construction
+from the timed loop. Run `blood --frozen bench -k bench_object_collection`.
+
 [`bench_indexed_stream`](features/loader.blood) loads an eight-node dictionary and
 its indirect length, checks the decoded strings, encoded range and object end,
 and consumes a source offset. Allocation and disposal are included. Count 89

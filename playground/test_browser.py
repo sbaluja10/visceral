@@ -1467,6 +1467,12 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#documentValue")).to_have_text(answer)
 
     def test_document_reads_indexed_font_in_an_object_collection(self):
+        self.check_collection_font(shared=False)
+
+    def test_document_reads_collection_with_shared_indirect_length(self):
+        self.check_collection_font(shared=True)
+
+    def check_collection_font(self, shared):
         objects = {
             1: b"<</Type/Catalog/Pages 2 0 R>>",
             2: b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
@@ -1476,17 +1482,27 @@ class PlaygroundTests(unittest.TestCase):
                        b"/Type/ObjStm/N 1/First 4/Extends 7 0 R"),
             7: payload(b"8 0 42", b"/Type/ObjStm/N 1/First 4"),
         }
+        if shared:
+            # Both owners use the same ordinary integer for /Length.
+            for owner in (6, 7):
+                header, body = objects[owner].split(b">>\nstream\n")
+                data = body.removesuffix(b"\nendstream").ljust(80)
+                self.assertEqual(len(data), 80)
+                objects[owner] = header.split(b"/Length")[0] + b"/Length 9 0 R>>\nstream\n" + data + b"\nendstream"
+            objects[9] = b"80"
+        xref = 10 if shared else 9
         raw = b"%PDF-1.7\n"
         rows = [b"\0\0\0\xff\xff"]
-        for number in range(1, 10):
+        for number in range(1, xref + 1):
             if number in (5, 8):
                 rows.append(b"\x02\0" + bytes([6 if number == 5 else 7]) + b"\0\0")
             else:
                 rows.append(b"\x01" + len(raw).to_bytes(2, "big") + b"\0\0")
-                if number != 9:
+                if number != xref:
                     raw += b"%d 0 obj\n" % number + objects[number] + b"\nendobj\n"
         offset = len(raw)
-        raw += b"9 0 obj\n" + payload(b"".join(rows), b"/Type/XRef/Size 10/Root 1 0 R/W[1 2 2]")
+        fields = b"/Type/XRef/Size %d/Root 1 0 R/W[1 2 2]" % (xref + 1)
+        raw += b"%d 0 obj\n" % xref + payload(b"".join(rows), fields)
         raw += b"\nendobj\nstartxref\n%d\n%%%%EOF\n" % offset
         self.page.set_input_files("#upload", {"name": "collection.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
