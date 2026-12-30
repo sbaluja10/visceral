@@ -157,6 +157,11 @@ With `allow_group4_masks`, a stencil may instead use `CCITTFaxDecode`
 or `CCF` with only a negative `K` and explicit `Columns` equal to its width.
 The filter name and parameter dictionary may each appear directly or
 inside a one-element array. Empty, nested and multi-element arrays fail.
+A null `DecodeParms` acts as an omitted entry. A single null array item
+can stand for the ASCIIHex filter's absent parameters. Group 4 still
+requires both `K` and `Columns`. The parameter dictionary allows up to
+16 entries and 256 decoded name bytes, including null entries. Duplicate
+names and other non-null parameters fail.
 The reader checks the T.6 end-of-facsimile-block marker at any bit alignment,
 at least one bit per row, zero padding and a separate `EI`. An earlier ambiguous
 terminator fails. This validates framing only. It neither decodes nor
@@ -1518,7 +1523,10 @@ holes with independent digests of all four resources.
 
 The document profile also accepts unfiltered inline images with an explicit
 sample depth and device colour space, or a named Indexed colour space
-with a device base and a framed internal palette. Each row is rounded
+with a device base and a framed internal palette. Explicit `ImageMask false`
+and default `Decode` arrays are equivalent to omission (§8.9.5.2). Each
+device component takes a pair from 0 to 1. Indexed samples use one pair
+from 0 to 2^BPC − 1. Check these after reading all keys. Each row is rounded
 up to bytes independently. The parser resolves named resources using the
 page's shared property lookup budget and consumes exactly the sample extent.
 It does not render the palette or search the data for an EI token.

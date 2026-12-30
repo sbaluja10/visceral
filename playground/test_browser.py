@@ -1581,6 +1581,20 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AB")
 
+    def test_document_preserves_text_with_inline_image_defaults(self):
+        stream = (b"BT /F 9 Tf (A) Tj ET\n"
+                  b"BI/W 1/H 1/CS/G/BPC 8/IM false/D[0.0 1.0] ID a EI\n"
+                  b"BI/W 1/H 1/D[0 1 0 1 0 1]/CS/RGB/BPC 8 ID abc EI\n"
+                  b"BI/W 1/H 1/CS/CMYK/BPC 8/D[0 1 0 1 0 1 0 1] ID abcd EI\n"
+                  b"BI/W 1/H 1/IM true/DP null/F/AHx ID FF> EI\n"
+                  b"BI/IM true/W 8/H 2/F/CCF/DP<</K -1/Rows null/Columns 8>> ID \xc0\x04\x00\x40 EI\n"
+                  b"BT /F 9 Tf (B) Tj ET")
+        raw = self.document_pdf(payload(stream))
+        self.page.set_input_files("#upload", {"name": "defaults.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AB")
+
     def test_document_reads_group4_singleton_arrays(self):
         stream = (b"BT /F 9 Tf (A) Tj ET\n"
                   b"BI/IM true/W 8/H 2/F[/CCF]/DP<</K -1/Columns 8>> ID \xc0\x04\x00\x40 EI\n"

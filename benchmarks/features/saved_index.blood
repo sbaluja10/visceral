@@ -28,10 +28,19 @@ pub fn bench_ordered_document_array_mask(mut b: std.perf.Bencher) -> u64 {
     ordered_mask(mut b, "[/CCF]")
 }
 
-priv fn ordered_mask(mut b: std.perf.Bencher, filter: str) -> u64 {
+pub fn bench_ordered_document_image_defaults(mut b: std.perf.Bencher) -> u64 {
+    ordered_mask(mut b, "/CCF", true)
+}
+
+priv fn ordered_mask(mut b: std.perf.Bencher, filter: str, defaults: bool = false) -> u64 {
     let content = std.bytes.Bytes.new()
     content.push_str("/Point MP /Span<</MCID 7>>BDC q 0 0 m 50 0 l 50 40 l 0 40 l h W n EMC ")
-    content.push_str("BI/IM true/W 8/H 2/F$filter/DP<</K -1/Columns 8>> ID ")
+    if defaults {
+        content.push_str("BI/W 1/H 1/IM false/D[0 1 0 1 0 1]/CS/RGB/BPC 8 ID abc EI ")
+        content.push_str("BI/W 1/H 1/IM true/DP null/F/AHx ID FF> EI ")
+    }
+    let extra = if defaults { "/Rows null" } else { "" }
+    content.push_str("BI/IM true/W 8/H 2/F$filter/DP<</K -1/Columns 8$extra>> ID ")
     content.push_bytes(b"\xC0\x04\x00\x40 EI Q ")
     content.push_str("BT /F 10 Tf 5 10 Td (C) Tj ET BT 5 30 Td (B) Tj ET BT 5 50 Td (A) Tj ET")
     let source = std.bytes.Bytes.into_vec(move content)

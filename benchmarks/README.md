@@ -678,7 +678,8 @@ the numeric adjustment record, provider calls, output allocation and result chec
 Run it with `blood --frozen bench -k bench_extraction`. No whole-document extraction path exists yet.
 
 [Ordered document extraction](features/saved_index.blood) checks text and
-source order around a Group 4 mask spelled `/CCF`, `/CC#46` or `[/CCF]`. All variants
+source order around a Group 4 mask spelled `/CCF`, `/CC#46` or `[/CCF]`. The defaults case also
+includes RGB samples, an ASCIIHex mask and null parameters. All variants
 count the decoded content bytes on an open reader. Run
 `blood --frozen bench -k bench_ordered_document`.
 

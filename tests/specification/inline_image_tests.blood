@@ -248,3 +248,48 @@ test "inline Group 4 singleton arrays preserve text and require exactly one filt
             e.reason == .Syntax(.Token(.InlineImage))
     }
 }
+
+// §§8.9.5.2, 8.9.7. Default sample values are independent of key order.
+test "inline image defaults preserve device samples and source offsets" {
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    for (color, decode, data) in [("G", "0.0 1.0", "a"), ("DeviceGray", "0 1", "a"),
+                                  ("RGB", "0 1 0 1 0 1", "abc"), ("DeviceCMYK", "0 1 0 1 0 1 0 1", "abcd")] {
+        for fields in ["/CS/$color/IM false", "/CS/$color/Decode[$decode]",
+                       "/D[$decode]/ImageMask false/CS/$color", "/IM null/CS/$color/D null/I null/F null"] {
+            assert palette_page("BI/W 1/H 1/BPC 8$fields ID $data EI", space, 0)?
+        }
+    }
+    assert palette_page("BI/W 1/H 1/D[0 255]/CS/P/BPC 8/IM false ID x EI", space, 3)?
+    for bad in ["/IM true", "/IM false/ImageMask false", "/IM null/IM false", "/IM 0",
+                "/D[]", "/D[0]", "/D[0 1 0 1]", "/D[1 0]", "/D[0 255]", "/D[0 1]/Decode null"] {
+        assert !palette_page("BI/W 1/H 1/CS/G/BPC 8$bad ID x EI", space)?
+    }
+    assert !palette_page("BI/W 1/H 1/CS/RGB/BPC 8/D[0 1] ID abc EI", space)?
+    assert !palette_page("BI/W 1/H 1/CS/P/BPC 8/D[0 1] ID x EI", space)?
+    assert !palette_page("BI/W 1/H 1/IM true/D[0 1 0 1] ID x EI", space)?
+}
+
+// §§7.3.9, 8.9.7. Null does not supply parameters or override a duplicate.
+test "inline image defaults ignore null parameters while requiring effective fax entries" {
+    let limits = visceral.document_text.page_limits()
+    let mask = "BI/W 1/H 1/IM true"
+    for filter in ["/DP null/F/AHx", "/Filter/ASCIIHexDecode/DecodeParms null", "/F[/AHx]/DP[null]"] {
+        let source = "$mask$filter ID FF> EI BT/F 9 Tf(A)Tj ET"
+        assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [65u32] &&
+            o.text.records[0].piece.source.start == source.find("(A)")?
+    }
+    for bad in ["/DP null/DP null", "/DP null/DecodeParms[null]", "/DP[null null]", "/DP<</K -1/Columns 1>>"] {
+        assert clip_text("$mask/F/AHx$bad ID FF> EI", limits)? is .Err(.Marked(e)) && e.at == 0
+    }
+    let head = "BI/W 8/H 2/IM true/F/CCF/DP"
+    let end = b"\xC0\x04\x00\x40 EI"
+    for params in ["<</K -1/Columns 8/Rows null>>", "[<</Rows null/K -1/BlackIs1 null/Columns 8>>]"] {
+        let source = fax_bytes("$head$params ID ", end)
+        assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [65u32] &&
+            o.text.records[0].piece.source.start == source.len() - 9
+    }
+    for params in [" null", "[null]", "<</K null/Columns 8>>", "<</K -1/Columns null>>",
+                   "<</K -1/Columns 8/Rows null/Rows 2>>", "<</K -1/Columns 8/Rows null/BlackIs1 true>>"] {
+        assert clip_text(fax_bytes("$head$params ID ", end), limits)? is .Err(.Marked(e)) && e.at == 0
+    }
+}

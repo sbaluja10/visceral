@@ -62,3 +62,22 @@ test "inline filter names cover all escaped AHx spellings and array forms" {
         }
     }
 }
+
+test "inline image default pairs match only the declared channel count" {
+    let limits = visceral.document_text.page_limits()
+    let pairs = ["", "0 1", "0 1 0 1", "0 1 0 1 0 1", "0 1 0 1 0 1 0 1", "0 1 0 1 0 1 0 1 0 1"]
+    for (space, samples) in [("G", "a"), ("RGB", "abc"), ("CMYK", "abcd")] {
+        for i in 0u64..pairs.len() {
+            let fields = "/Decode[${pairs[i]}]/IM false"
+            for keys in ["$fields/CS/$space", "/CS/$space$fields"] {
+                let source = "BI/W 1/H 1/BPC 8$keys ID $samples EI BT/F 9 Tf(Z)Tj ET"
+                let result = clip_text(source, limits)?
+                if i == samples.len() {
+                    assert result is .Ok(o) && o.text.scalars == [90u32]
+                } else {
+                    assert result is .Err(.Marked(e)) && e.at == 0
+                }
+            }
+        }
+    }
+}
