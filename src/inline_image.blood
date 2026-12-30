@@ -112,10 +112,10 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
             let .Ok(value) = try visceral.names.read(source, at - 1, mut decoded) else { fail InvalidMask {} }
             at = value.end
             let filter = decoded[..value.written]
+            if array && mask_token(source, mut at)? != b"]" { fail InvalidMask {} }
             if allow_hex && (filter == b"AHx" || filter == b"ASCIIHexDecode") {
-                if array && mask_token(source, mut at)? != b"]" { fail InvalidMask {} }
                 hex = true
-            } else if allow_fax && !array && (filter == b"CCF" || filter == b"CCITTFaxDecode") {
+            } else if allow_fax && (filter == b"CCF" || filter == b"CCITTFaxDecode") {
                 fax = true
             } else { fail InvalidMask {} }
         } else if allow_fax && columns == 0 && (k == b"DP" || k == b"DecodeParms") {
@@ -188,13 +188,16 @@ priv fn hex_end(source: [u8], start: u64, bytes: u64) -> u64 fails { InvalidMask
 // Only Group 4 with an explicit row width. Other fax parameters can
 // change alignment, termination or the two-dimensional coding mode.
 priv fn fax_columns(source: [u8], mut at: u64) -> u64 fails { InvalidMask } {
-    let nodes = [visceral.objects.Node {}; 5]
+    // One dictionary, either bare or the sole item in a parameter array.
+    let nodes = [visceral.objects.Node {}; 6]
     let names = [0u8; 16]
     let .Ok(parsed) = try visceral.objects.read(source, mut at, mut nodes, mut names, visceral.objects.Full {})
         else { fail InvalidMask {} }
-    if parsed.count != 5 { fail InvalidMask {} }
-    let .Some(k) = visceral.objects.lookup(nodes, names, 0, "K") else { fail InvalidMask {} }
-    let .Some(w) = visceral.objects.lookup(nodes, names, 0, "Columns") else { fail InvalidMask {} }
+    let root = if nodes[0].value == .Array { 1u64 } else { 0 }
+    if parsed.count != root + 5 || nodes[root].value != .Dictionary ||
+       nodes[root].next != parsed.count { fail InvalidMask {} }
+    let .Some(k) = visceral.objects.lookup(nodes, names, root, "K") else { fail InvalidMask {} }
+    let .Some(w) = visceral.objects.lookup(nodes, names, root, "Columns") else { fail InvalidMask {} }
     let .Number(.Integer(mode)) = nodes[k].value else { fail InvalidMask {} }
     let .Number(.Integer(columns)) = nodes[w].value else { fail InvalidMask {} }
     if mode >= 0 || columns <= 0 { fail InvalidMask {} }

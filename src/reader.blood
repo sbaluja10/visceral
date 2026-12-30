@@ -18,7 +18,8 @@ pub struct Limits {
 }
 
 /// The output and encoded allowances cover the entire selected page.
-/// flate_eol applies only to sole FlateDecode page, Form and ToUnicode streams.
+/// flate_eol controls counted separators for a sole framed FlateDecode
+/// or enabled LZWDecode stage. Raw filter chains still consume every byte.
 @derive(Copy)
 pub struct DecodeLimits {
     pub flate_eol: visceral.filters.FlateEol = .Strict,

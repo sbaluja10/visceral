@@ -155,6 +155,8 @@ is allocated.
 
 With `allow_group4_masks`, a stencil may instead use `CCITTFaxDecode`
 or `CCF` with only a negative `K` and explicit `Columns` equal to its width.
+The filter name and parameter dictionary may each appear directly or
+inside a one-element array. Empty, nested and multi-element arrays fail.
 The reader checks the T.6 end-of-facsimile-block marker at any bit alignment,
 at least one bit per row, zero padding and a separate `EI`. An earlier ambiguous
 terminator fails. This validates framing only. It neither decodes nor

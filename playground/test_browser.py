@@ -1581,6 +1581,17 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AB")
 
+    def test_document_reads_group4_singleton_arrays(self):
+        stream = (b"BT /F 9 Tf (A) Tj ET\n"
+                  b"BI/IM true/W 8/H 2/F[/CCF]/DP<</K -1/Columns 8>> ID \xc0\x04\x00\x40 EI\n"
+                  b"BI/IM true/W 8/H 2/F[/CC#46]/DP[<</K -1/Columns 8>>] ID \xc0\x04\x00\x40 EI\n"
+                  b"BT /F 9 Tf (B) Tj ET")
+        raw = self.document_pdf(payload(stream))
+        self.page.set_input_files("#upload", {"name": "fax.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AB")
+
     def test_document_order_after_marked_clip_and_group4_mask(self):
         stream = (b"/Point MP /Span<</MCID 7>>BDC q 0 0 m 50 0 l 50 40 l 0 40 l h W n EMC "
                   b"BI/IM true/W 8/H 2/F/CCF/DP<</K -1/Columns 8>> ID \xc0\x04\x00\x40 EI Q "

@@ -23,23 +23,28 @@ test "inline mask generated rows keep arbitrary bytes opaque" (seed: u64, mut t:
 test "saved extraction Group 4 framing checks all bit alignments" {
     // Each white row is one V(0) bit. Move EOFB through every alignment.
     for rows in 1u64..9 {
-        let header = "BI/IM true/W 8/H $rows/F/CCF/DP<</K -1/Columns 8>> ID "
-        let data = [0u8; 7]
-        for i in 0u64..rows + 24 {
-            if i < rows || i == rows + 11 || i == rows + 23 {
-                data[i / 8] = data[i / 8] | (128u8 >> (i % 8).to_u8())
-            }
-        }
-        data[4] = ' '
-        data[5] = 'E'
-        data[6] = 'I'
-        let limits = visceral.document_text.page_limits()
-        assert clip_text(fax_bytes(header, data), limits)? is .Ok(o) && o.text.scalars == [65u32]
-        for cut in 0u64..4 {
-            assert clip_text(fax_bytes(header, data[..cut]), limits)? is .Err(.Marked(_))
-        }
-        assert clip_text(fax_bytes("${header}x EI ", data), limits)? is .Err(.Marked(_))
+        check_fax_alignment(rows, "/CCF/DP<</K -1/Columns 8>>")?
+        check_fax_alignment(rows, "[/CC#46]/DP[<</K -1/Columns 8>>]")?
     }
+}
+
+priv fn check_fax_alignment(rows: u64, fields: str) needs { std.test.Asserts } fails { visceral.reader.Error } {
+    let header = "BI/IM true/W 8/H $rows/F$fields ID "
+    let data = [0u8; 7]
+    for i in 0u64..rows + 24 {
+        if i < rows || i == rows + 11 || i == rows + 23 {
+            data[i / 8] = data[i / 8] | (128u8 >> (i % 8).to_u8())
+        }
+    }
+    data[4] = ' '
+    data[5] = 'E'
+    data[6] = 'I'
+    let limits = visceral.document_text.page_limits()
+    assert clip_text(fax_bytes(header, data), limits)? is .Ok(o) && o.text.scalars == [65u32]
+    for cut in 0u64..4 {
+        assert clip_text(fax_bytes(header, data[..cut]), limits)? is .Err(.Marked(_))
+    }
+    assert clip_text(fax_bytes("${header}x EI ", data), limits)? is .Err(.Marked(_))
 }
 
 test "inline filter names cover all escaped AHx spellings and array forms" {

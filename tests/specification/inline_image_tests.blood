@@ -216,3 +216,35 @@ test "inline filter names decode escapes without skipping separators after the s
             o.text.records[0].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
     }
 }
+
+// §§7.3.8.2, 8.9.7. The same two white rows and surrounding text
+// must survive either spelling of a single Group 4 filter.
+test "inline Group 4 singleton arrays preserve text and require exactly one filter and dictionary" {
+    let limits = visceral.document_text.page_limits()
+    let before = "BT /F 9 Tf (B) Tj ET\n"
+    let mask = "BI/W 8/H 2/IM true"
+    let dict = "<</K -1/Columns 8>>"
+    let end = b"\xC0\x04\x00\x40 EI"
+    for name in ["CCF", "CC#46", "CCITTFaxDecode"] {
+        for fields in ["/F/$name/DP$dict", "/F[/$name]/DP$dict",
+                       "/Filter[/$name]/DecodeParms[$dict]", "/DP[% only\n$dict]/F[/$name % end\n]"] {
+            let source = fax_bytes("$before$mask$fields ID ", end)
+            let result = clip_text(source, limits)?
+            let .Ok(out) = result else { assert false; return }
+            assert out.text.scalars == [66u32, 65] && out.codes == [66, 65]
+            assert out.text.records.len() == 2
+            assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+            assert out.text.records[1].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
+            assert clip_text(source)? is .Err(.Marked(e)) && e.at == before.len()
+        }
+    }
+    for fields in ["/F[]/DP$dict", "/F[[/CCF]]/DP$dict", "/F[/CCF/CCF]/DP$dict",
+                   "/F[/CCF/AHx]/DP$dict", "/F[/CCF/DP$dict", "/F[/CCF]/Filter/CCF/DP$dict",
+                   "/F[/CCF]/DP[]", "/F[/CCF]/DP[[$dict]]", "/F[/CCF]/DP[$dict null]",
+                   "/F[/CCF]/DP[$dict", "/F[/CCF]/DP[<</K 0/Columns 8>>]",
+                   "/F[/CCF]/DP[<</K -1/Columns 9>>]", "/F[/CCF]/DP[$dict]/DP$dict"] {
+        let source = fax_bytes("$before$mask$fields ID ", end)
+        assert clip_text(source, limits)? is .Err(.Marked(e)) && e.at == before.len() &&
+            e.reason == .Syntax(.Token(.InlineImage))
+    }
+}
