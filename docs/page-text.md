@@ -143,6 +143,9 @@ then requires whitespace and a delimited `EI` at the computed end. It never
 searches the samples or allocates a pixel buffer. The page source limit also
 bounds image bytes. An invalid tail discards the entire extraction.
 
+An empty filter array declares zero stages (Table 5). The same unfiltered
+framing applies to samples and masks, with absent, null or zero-length
+parameter lists. An explicit null `Intent` is equivalent to omission.
 Filter values follow the same §7.3.5 name rules as dictionary keys.
 For example, `/AH#78` means `/AHx` and `/CC#46` means `/CCF`. A space or
 comment immediately after the slash ends the name and fails at `BI`.
@@ -156,9 +159,11 @@ is allocated.
 With `allow_group4_masks`, a stencil may instead use `CCITTFaxDecode`
 or `CCF` with only a negative `K` and explicit `Columns` equal to its width.
 The filter name and parameter dictionary may each appear directly or
-inside a one-element array. Empty, nested and multi-element arrays fail.
+inside a one-element array. Nested and multi-element filter arrays fail.
+An empty filter list cannot take Group 4 parameters.
 A null `DecodeParms` acts as an omitted entry. A single null array item
-can stand for the ASCIIHex filter's absent parameters. Group 4 still
+or an empty parameter dictionary can stand for the ASCIIHex filter's
+absent parameters. Group 4 still
 requires both `K` and `Columns`. The parameter dictionary allows up to
 16 entries and 256 decoded name bytes, including null entries. Duplicate
 names and other non-null parameters fail.
@@ -1529,5 +1534,9 @@ device component takes a pair from 0 to 1. Indexed samples use one pair
 from 0 to 2^BPC − 1. Check these after reading all keys. Each row is rounded
 up to bytes independently. The parser resolves named resources using the
 page's shared property lookup budget and consumes exactly the sample extent.
+In a named Indexed resource the family, device base and maximum index
+may be indirect. Each lookup and alias uses the same budget. Only a
+terminal `/Indexed`, a full device name and an integer from 0 to 255
+are accepted for these three elements.
 It does not render the palette or search the data for an EI token.
 See the [framing cases](../tests/specification/inline_image_tests.blood).

@@ -1581,6 +1581,23 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AB")
 
+    def test_document_reads_indirect_indexed_elements_and_empty_filters(self):
+        data = (b"BT /F 9 Tf (A) Tj ET\nBI/W 1/H 1/BPC 1/CS/P/F[] ID \x80 EI\n"
+                b"BI/W 1/H 1/IM true/Filter[% no stages\n]/Intent null ID X EI\n"
+                b"BI/W 1/H 1/IM true/F/AHx/DP<<>> ID FF> EI\nBT /F 9 Tf (B) Tj ET")
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F 5 0 R>>/ColorSpace<</P 6 0 R>>>>>>",
+            payload(data),
+            b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+            b"[7 0 R 8 0 R 9 0 R 10 0 R]", b"/Indexed", b"/DeviceRGB", b"1", payload(b"abcdef"),
+        ])
+        self.page.set_input_files("#upload", {"name": "indexed.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AB")
+
     def test_document_preserves_text_with_inline_image_defaults(self):
         stream = (b"BT /F 9 Tf (A) Tj ET\n"
                   b"BI/W 1/H 1/CS/G/BPC 8/IM false/D[0.0 1.0] ID a EI\n"

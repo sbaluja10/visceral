@@ -675,7 +675,14 @@ resolution and Unicode mapping are outside the timer. The document harness stops
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.
-Run it with `blood --frozen bench -k bench_extraction`. No whole-document extraction path exists yet.
+Run it with `blood --frozen bench -k bench_extraction`. This measures the presegmented
+extraction step. The [document profile](../docs/specification.md#whole-document-text-compatibility)
+also resolves page resources and interprets content streams.
+
+The [Indexed image case](features/saved_index.blood) resolves three indirect
+array elements and an internal palette on an open reader, checks the two
+surrounding characters and counts decoded content bytes. Run
+`blood --frozen bench -k bench_inline_indexed`.
 
 [Ordered document extraction](features/saved_index.blood) checks text and
 source order around a Group 4 mask spelled `/CCF`, `/CC#46` or `[/CCF]`. The defaults case also

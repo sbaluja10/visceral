@@ -81,3 +81,19 @@ test "inline image default pairs match only the declared channel count" {
         }
     }
 }
+
+test "inline Indexed resource checks every direct and indirect mix at the lookup bound" {
+    for a in 0u64..2 {
+        for b in 0u64..2 {
+            for c in 0u64..2 {
+                let kind = ["/Indexed", "5 0 R"][a]
+                let base = ["/DeviceRGB", "6 0 R"][b]
+                let high = ["1", "7 0 R"][c]
+                let space = "[$kind $base $high 8 0 R]"
+                let budget = 2 + a + b + c
+                assert indexed_sample(space, "/Indexed", "/DeviceRGB", "1", budget)?
+                assert !indexed_sample(space, "/Indexed", "/DeviceRGB", "1", budget - 1)?
+            }
+        }
+    }
+}

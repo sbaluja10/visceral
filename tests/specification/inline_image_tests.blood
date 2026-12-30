@@ -293,3 +293,63 @@ test "inline image defaults ignore null parameters while requiring effective fax
         assert clip_text(fax_bytes("$head$params ID ", end), limits)? is .Err(.Marked(e)) && e.at == 0
     }
 }
+
+priv fn indexed_sample(space: str, a: str, b: str, c: str, lookups: u64) -> bool fails { visceral.reader.Error } {
+    let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1/BPC 1/CS/#50 ID X EI BT (B) Tj ET"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</ColorSpace<</P $space>>/Font<</F $font>>>>>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        a.clone(), b.clone(), c.clone(), "<</Length 6>>\nstream\nabcdef\nendstream",
+    ]
+    let reader = visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.properties.lookups = lookups
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { return false }
+    assert out.text.scalars == [65u32, 66] && out.codes == [65, 66]
+    assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+    assert out.text.records[1].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
+    true
+}
+
+// §§7.3.10 and 8.6.6.3. Count the page, each scalar or alias and the palette.
+test "inline equivalent Indexed elements use the shared resource budget" {
+    let all = "[5 0 R 6 0 R 7 0 R 8 0 R]"
+    assert indexed_sample("[/Indexed /DeviceRGB 1 8 0 R]", "null", "null", "null", 2)?
+    assert indexed_sample(all, "/Ind#65xed", "/DeviceRGB", "1", 5)?
+    assert !indexed_sample(all, "/Indexed", "/DeviceRGB", "1", 4)?
+    let high = "[/Indexed /DeviceRGB 5 0 R 8 0 R]"
+    assert indexed_sample(high, "6 0 R", "7 0 R", "1", 5)?
+    assert !indexed_sample(high, "6 0 R", "7 0 R", "1", 4)?
+    for bad in ["null", "-1", "256", "1.0", "5 0 R", "6 0 R", "6 1 R", "9 0 R", "8 0 R", "[1]"] {
+        assert !indexed_sample(high, bad, "5 0 R", "1", 20)?
+    }
+    assert !indexed_sample(all, "/Unknown", "/DeviceRGB", "1", 8)?
+    assert !indexed_sample(all, "/Indexed", "/RGB", "1", 8)?
+    assert !indexed_sample(all, "/Indexed", "null", "1", 8)?
+}
+
+// Tables 5 and 93. An empty filter array has zero stages.
+test "inline equivalent empty filters preserve exact samples and reject active parameters" {
+    let limits = visceral.document_text.page_limits()
+    for image in ["/IM true", "/CS/G/BPC 8"] {
+        for fields in ["/F[]", "/Filter[ % zero\n ]/Intent null", "/DP null/F[]", "/F[]/DP[]"] {
+            let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1$image$fields ID X EI BT (B) Tj ET"
+            let result = clip_text(source, limits)?
+            assert result is .Ok(o) && o.text.scalars == [65u32,66] &&
+                o.text.records[1].piece.source.start == source.len() - 9
+        }
+        for tail in ["/F[]/Filter null ID X EI", "/F[[]] ID X EI", "/F[]/DP[null] ID X EI",
+                     "/F[]/DP<</K -1/Columns 1>> ID X EI", "/F[] ID XX EI", "/F[] ID XEI",
+                     "/Intent null/Intent null ID X EI", "/F[] ID X EIbad"] {
+            assert clip_text("BI/W 1/H 1$image$tail", limits)? is .Err(.Marked(e)) && e.at == 0
+        }
+    }
+    for p in ["<<>>", "[<<>>]", "<</Unused null>>"] {
+        let source = "BI/W 1/H 1/IM true/F/AHx/DP$p ID FF> EI BT/F 9 Tf(A)Tj ET"
+        assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [65u32]
+    }
+}

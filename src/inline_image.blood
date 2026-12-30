@@ -49,6 +49,22 @@ priv fn components(key: [u8]) -> u64 {
     0
 }
 
+// §7.3.10. Validate each Indexed scalar in its own object tree, so
+// decoded name spans never address bytes in the referring array.
+priv fn indexed_scalar(tree: visceral.resolver.Loaded, at: u64, slot: u64) fails { InvalidMask } {
+    if slot == 3 {
+        let .Number(.Integer(high)) = tree.nodes[at].value else { fail InvalidMask {} }
+        if high < 0 || high > 255 { fail InvalidMask {} }
+        return
+    }
+    let .Ok(value) = try name(tree, at, 0) else { fail InvalidMask {} }
+    if slot == 1 {
+        if value != b"Indexed" { fail InvalidMask {} }
+    } else if value != b"DeviceRGB" && value != b"DeviceGray" && value != b"DeviceCMYK" {
+        fail InvalidMask {}
+    }
+}
+
 // §8.6.6.3. An Indexed image has one component regardless of the
 // palette's base. Resolve only within this frame, charging every lookup
 // to the shared named-resource budget. Never decode palette samples.
@@ -77,11 +93,16 @@ priv fn image_components(reader: visceral.reader.Reader, scope: visceral.pages.L
     let root = obj.root
     let array = obj.tree.nodes[root]
     if array.value != .Array || array.next - root != 5 { fail InvalidMask {} }
-    let .Ok(kind) = try name(obj.tree, root + 1, 0) else { fail InvalidMask {} }
-    let .Ok(base) = try name(obj.tree, root + 2, 0) else { fail InvalidMask {} }
-    if kind != b"Indexed" || (base != b"DeviceRGB" && base != b"DeviceGray" && base != b"DeviceCMYK") { fail InvalidMask {} }
-    let .Number(.Integer(high)) = obj.tree.nodes[root + 3].value else { fail InvalidMask {} }
-    if high < 0 || high > 255 { fail InvalidMask {} }
+    for slot in 1u64..4 {
+        let at = root + slot
+        if obj.tree.nodes[at].next != at + 1 { fail InvalidMask {} }
+        if obj.tree.nodes[at].value is .Reference { object, generation } {
+            let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
+            let .Ok(scalar) = try property_object(reader, ref, mut props.budget, mut props.tables)
+                else { fail InvalidMask {} }
+            indexed_scalar(scalar.tree, scalar.root, slot)?
+        } else { indexed_scalar(obj.tree, at, slot)? }
+    }
     let .Reference { object, generation } = obj.tree.nodes[root + 4].value else { fail InvalidMask {} }
     let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
     let .Ok(palette) = try property_object(reader, ref, mut props.budget, mut props.tables) else { fail InvalidMask {} }
@@ -102,7 +123,7 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
     let height = 0u64
     let fax = false
     let hex = false
-    let columns = 0u64
+    let params = ImageParams.Omitted
     let mask = false
     let bits = 0u64
     let channels = 0u64
@@ -113,7 +134,7 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
     let mask_seen = false
     let filter_seen = false
     let params_seen = false
-    let null_slot = false
+    let intent_seen = false
     let bits_seen = false
     let color_seen = false
     let decode_seen = false
@@ -139,7 +160,10 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
             at = next
             if absent { continue }
             let array = first == b"["
-            if (if array { mask_token(source, mut at)? } else { first }) != b"/" { fail InvalidMask {} }
+            let item = if array { mask_token(source, mut at)? } else { first }
+            // Table 5 allows zero stages. Keep filter_seen set for aliases.
+            if array && item == b"]" { continue }
+            if item != b"/" { fail InvalidMask {} }
             // §7.3.5. The slash starts the name. Separators end it.
             let decoded = [0u8; 16]
             let .Ok(value) = try visceral.names.read(source, at - 1, mut decoded) else { fail InvalidMask {} }
@@ -154,8 +178,10 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
         } else if !params_seen && (k == b"DP" || k == b"DecodeParms") {
             params_seen = true
             if absent { at = next; continue }
-            columns = fax_columns(source, mut at)?
-            null_slot = columns == 0
+            params = image_params(source, mut at)?
+        } else if !intent_seen && k == b"Intent" && absent {
+            intent_seen = true
+            at = next
         } else if width == 0 && (k == b"W" || k == b"Width") {
             width = dimension(first)?
             at = next
@@ -187,8 +213,6 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
             interpolate_seen = true
         } else { fail InvalidMask {} }
     }
-    // A null array item must correspond to a filter without parameters.
-    if null_slot && !hex { fail InvalidMask {} }
     if mask {
         if channels != 0 || bits > 1 { fail InvalidMask {} }
         bits = 1
@@ -208,12 +232,16 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
     // Consume exactly one separator. The next byte can itself be whitespace.
     at = at + 1
     if fax {
-        if columns != width { fail InvalidMask {} }
+        if params != .Fax(width) { fail InvalidMask {} }
         at = fax_end(source, at, height)?
     } else {
         if width > std.u64.MAX / channels / bits { fail InvalidMask {} }
         let row = 1 + (width * channels * bits - 1) / 8
-        if columns != 0 || height > (source.len() - at) / row { fail InvalidMask {} }
+        // A null or empty slot corresponds to one parameterless filter.
+        if params != .Omitted && params != (if hex { ImageParams.EmptySlot } else { ImageParams.ZeroStages }) {
+            fail InvalidMask {}
+        }
+        if height > (source.len() - at) / row { fail InvalidMask {} }
         let bytes = row * height
         if hex { at = hex_end(source, at, bytes)? } else { at = at + bytes }
     }
@@ -238,9 +266,12 @@ priv fn hex_end(source: [u8], start: u64, bytes: u64) -> u64 fails { InvalidMask
     fail InvalidMask {}
 }
 
+@derive(Copy, Eq)
+priv enum ImageParams { Omitted, ZeroStages, EmptySlot, Fax(u64) }
+
 // Only Group 4 with an explicit row width. Other fax parameters can
 // change alignment, termination or the two-dimensional coding mode.
-priv fn fax_columns(source: [u8], mut at: u64) -> u64 fails { InvalidMask } {
+priv fn image_params(source: [u8], mut at: u64) -> ImageParams fails { InvalidMask } {
     // Allow up to 16 entries including nulls. The object reader rejects
     // duplicate keys even if one value is null (§7.3.9).
     let nodes = [visceral.objects.Node {}; 34]
@@ -248,21 +279,25 @@ priv fn fax_columns(source: [u8], mut at: u64) -> u64 fails { InvalidMask } {
     let .Ok(parsed) = try visceral.objects.read(source, mut at, mut nodes, mut names, visceral.objects.Full {})
         else { fail InvalidMask {} }
     let root = if nodes[0].value == .Array { 1u64 } else { 0 }
-    if root >= parsed.count || nodes[root].next != parsed.count { fail InvalidMask {} }
-    if nodes[root].value == .Null { return 0 }
+    if root == parsed.count { return .ZeroStages }
+    if nodes[root].next != parsed.count { fail InvalidMask {} }
+    if nodes[root].value == .Null { return .EmptySlot }
     if nodes[root].value != .Dictionary { fail InvalidMask {} }
-    let .Some(k) = visceral.objects.lookup(nodes, names, root, "K") else { fail InvalidMask {} }
-    let .Some(w) = visceral.objects.lookup(nodes, names, root, "Columns") else { fail InvalidMask {} }
+    let active = 0u64
     let i = root + 1
     while i < parsed.count {
         let value = i + 1
-        if value != k && value != w && nodes[value].value != .Null { fail InvalidMask {} }
+        if nodes[value].value != .Null { active = active + 1 }
         i = nodes[value].next
     }
+    if active == 0 { return .EmptySlot }
+    if active != 2 { fail InvalidMask {} }
+    let .Some(k) = visceral.objects.lookup(nodes, names, root, "K") else { fail InvalidMask {} }
+    let .Some(w) = visceral.objects.lookup(nodes, names, root, "Columns") else { fail InvalidMask {} }
     let .Number(.Integer(mode)) = nodes[k].value else { fail InvalidMask {} }
     let .Number(.Integer(columns)) = nodes[w].value else { fail InvalidMask {} }
     if mode >= 0 || columns <= 0 { fail InvalidMask {} }
-    columns.to_u64()
+    .Fax(columns.to_u64())
 }
 
 // T.6 §2.2. The reserved EOFB is two 12-bit EOLs at any bit offset.
