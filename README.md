@@ -1,42 +1,63 @@
-# Visceral PDF text extraction results
+# Visceral
 
-[Parser b339b30](https://github.com/sbaluja10/visceral/commit/b339b30d02b819e0968e46dea65afb7eb89172cc) · [Latest coverage report](https://github.com/sbaluja10/visceral/tree/pdf-coverage)
+**Extract text from downloaded PDFs, one page at a time.** Visceral is a
+[Blood](https://github.com/anomalyco/blood) library for crawlers, search
+indexers and document pipelines. Give it PDF bytes and keep each page’s
+text with its source URL and page number. Extraction runs locally.
 
-## Accuracy against known text
+**Alpha** · [Install](docs/crawler.md) · [Embed in a crawler](docs/crawler.md#call-from-python) ·
+[Agent setup](AGENTS.md#install-or-embed-visceral) · [Coverage](https://github.com/sbaluja10/visceral/tree/pdf-coverage) · [MIT](LICENSE)
 
-An **exact match** means Visceral recovered all the expected text in order, with nothing extra.
-For **character accuracy**, we count the fewest insertions, deletions and substitutions needed to match the expected text. We divide that count by the expected character count and subtract the error rate from 100%.
+## Try a PDF
 
-| Test | Exact matches | Character accuracy | What we compare |
-|---|---:|---:|---|
-| Generated invoices | 1,000 / 1,000 | **100%** | 7,206,447 characters from the original invoice rows, preserving spaces and page boundaries but ignoring line breaks. |
-| Generated tables, equations and multilingual text | 36 / 36 | **100%** | 1,392 characters in drawing order, including spaces, symbols and ligatures, across six embedded fonts. |
-| Published RFC abstracts | 9 / 10 | **87.85%** | 3,481 characters from the RFC Editor’s HTML abstracts versus the corresponding PDF abstracts, ignoring whitespace and expanding ligatures such as ﬁ to fi. |
+Use Python 3.12 and [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
+on Linux. The [Linux setup](docs/crawler.md#install-on-linux-x86-64) includes
+a checksum-verified compiler install. There are no Python packages to install.
 
-Visceral could not open [RFC 9000](https://www.rfc-editor.org/rfc/rfc9000.pdf). Its 423 missing characters account for all the errors in the RFC sample.
-These [known-text tests](tests/ci/README.md#checks-against-known-text) measure accuracy only on the samples above.
+```sh
+git clone https://github.com/sbaluja10/visceral.git
+cd visceral
+blood pkg fetch
+python3.12 -IS examples/crawler.py --build
+python3.12 -IS examples/crawler.py < fixtures/synthetic/hello.pdf
+```
 
-## Coverage on 11,597 public PDFs
+```json
+{"pages": ["Hello, Blood!"]}
+```
 
-The [public corpus](tests/ci/README.md#follow-coverage-after-each-merge) contains 6,597 TeX Live documents and 5,000 DocLayNet PDFs.
+Build once. Then pipe **one downloaded PDF** into the [example](examples/crawler.py)
+for each job. The first item is physical page 1. Blank pages keep their place.
+A failed page produces a nonzero exit and an error without partial text.
 
-| Metric | Result | What counts |
-|---|---:|---|
-| PDFs with text | **68.17%** | 7,906 of 11,597 PDFs completed every page without missing character mappings and returned some text. |
-| Pages with text | **81.60%** | 94,880 of 116,272 pages returned text, including successful pages in partially readable PDFs. |
+```sh
+python3.12 -IS examples/crawler.py < report.pdf
+```
 
-## Agreement with other readers
+## Where it fits
 
-The public corpus has no verified transcripts. These scores measure how closely Visceral matches PyMuPDF and PDFium. The readers can disagree with each other.
+- **Index digital PDFs.** The example accepts up to 8 MiB per file. Keep
+  download limits, concurrency and retries in your crawler.
+- **Route exceptional files.** Send image-only scans to OCR. Keep a retry
+  path for unsupported PDFs. The example includes neither OCR nor a second reader.
+- **Check text quality.** Text follows drawing order. Columns can interleave,
+  words can join and tables can lose their structure. Sample pages before
+  indexing at scale. A successful parse does not certify the text.
 
-| Character agreement | Pages compared | All characters | Ignore line breaks | Ignore all whitespace |
-|---|---:|---:|---:|---:|
-| Visceral vs PyMuPDF | 96,208 | 85.00% | 88.17% | **99.80%** |
-| Visceral vs PDFium | 96,202 | 82.37% | 86.37% | **99.10%** |
+## Speed on public PDFs
 
-We count character edits page by page and divide the total by the number of characters from each reader. Agreement is 100% minus that error rate.
-Visceral reads encoded text in drawing order. Other readers can infer spaces and line breaks from the positions of letters, which explains much of the gap between columns.
-We include 1,328 completed blank pages and exclude 20,064 failed pages. PDFium could not decode six additional pages.
+Two **unreleased development builds** processed the same 462 PDFs with
+identical per-document output hashes. Total cold extraction time fell from
+**202.16 to 25.93 seconds native** and **395.85 to 59.68 seconds in WebAssembly**.
+That is **7.8× and 6.6× the throughput** on those files.
 
-**Whole-PDF match was 4.10%** (324 of 7,906 PDFs with text). Every page must match both readers after removing only line breaks. One extra space makes the whole PDF a mismatch.
-PyMuPDF and PDFium returned matching nonempty text on only 773 of those PDFs, so **9.78% was the highest possible score** on this test.
+The later build delivered 470 of 600 attempted PDFs. PDFium and PDF.js each
+delivered all 600. These measurements exclude downloads and use dedicated
+benchmark adapters. They do not measure this checkout or the Python example.
+[Timing details and comparisons](docs/crawler.md#performance-and-coverage)
+
+## Go deeper
+
+[Library guide](docs/getting-started.md) · [File reader](docs/file-reader.md) ·
+[Page text](docs/page-text.md) · [Browser playground](playground/README.md) ·
+[Historical accuracy checks](docs/extraction-results.md) · [Contributing](AGENTS.md)
