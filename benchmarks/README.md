@@ -683,7 +683,8 @@ The [Indexed image case](features/saved_index.blood) resolves three indirect
 array elements and a stream or hexadecimal palette on an open reader. One variant
 uses a singleton device array and an undefined file reference. Each checks the two
 surrounding characters and counts decoded content bytes. Run
-`blood --frozen bench -k bench_inline_indexed`.
+`blood --frozen bench -k bench_inline_indexed`. The companion `bench_inline_named_device`
+resolves a named RGB device and validates three default Decode pairs.
 
 [Ordered document extraction](features/saved_index.blood) checks text and
 source order around a Group 4 mask spelled `/CCF`, `/CC#46` or `[/CCF]`. The defaults case also

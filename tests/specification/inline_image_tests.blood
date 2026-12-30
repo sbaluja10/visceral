@@ -149,14 +149,15 @@ test "inline ASCIIHex masks require a complete encoded sample and terminator" {
     }
 }
 
-priv fn palette_page(image: str, space: str, lookups: u64 = 12) -> bool fails { visceral.reader.Error } {
+priv fn palette_page(image: str, space: str, lookups: u64 = 12,
+                     binding: str = "6 0 R") -> bool fails { visceral.reader.Error } {
     let source = "BT /F 9 Tf (A) Tj ET $image BT (B) Tj ET"
     let objects = [
         "<</Type/Catalog/Pages 2 0 R>>",
         "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources 5 0 R>>",
         "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
         "<</Length ${source.len()}>>\nstream\n$source\nendstream",
-        "<</ColorSpace<</P 6 0 R>>/Font<</F 7 0 R>>>>",
+        "<</ColorSpace<</P $binding>>/Font<</F 7 0 R>>>>",
         space.clone(),
         "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
         "<</Length 6>>\nstream\nabcdef\nendstream",
@@ -425,5 +426,33 @@ test "equivalent resource undefined optional file still costs a lookup" {
         assert !indexed_sample(space, "null", "(file)", "null", 2, "P", "P", "/F $target")?
         assert indexed_sample(space, target, "(file)", "null", 4, "P", "P", "/F 5 0 R")?
         assert !indexed_sample("[/Indexed /DeviceRGB 1 $target]", "null", "(abcdef)", "null", 4)?
+    }
+}
+
+// §§7.8.3, 8.6.3, 8.9.7. The resource determines row width and Decode.
+test "inline named device spaces preserve source spans and default endpoints" {
+    for (device, data, pairs) in [("/DeviceGray", "a", "0 1"),
+                                  ("/DeviceRGB", "abc", "0 1 0 1 0 1"),
+                                  ("/DeviceCMYK", "abcd", "0 1 0 1 0 1 0 1")] {
+        let sample = "BI/W 1/H 1/BPC 8/CS/#50 ID $data EI"
+        let decode = "BI/W 1/H 1/D[$pairs]/CS/P/BPC 8 ID $data EI"
+        for image in [sample.clone(), decode.clone()] {
+            for form in [device.clone(), "[$device]"] {
+                assert palette_page(image, "null", 1, form)?
+                assert !palette_page(image, "null", 0, form)?
+                assert palette_page(image, form, 2)?
+                assert !palette_page(image, form, 1)?
+            }
+            assert palette_page(image, device, 2, "[6 0 R]")?
+            assert !palette_page(image, device, 1, "[6 0 R]")?
+        }
+        assert !palette_page(decode.replace("0 1", "0 255"), device)?
+        assert !palette_page(sample.replace(" EI", "Z EI"), device)?
+    }
+    let gray = "BI/W 1/H 1/CS/P/BPC 8 ID X EI"
+    assert palette_page(gray, "[/DeviceGr#61y]")?
+    for bad in ["[]", "[/DeviceGray null]", "[[/DeviceGray]]", "/G", "null", "[8 0 R]",
+                "[6 0 R]", "[9 0 R]", "[6 1 R]", "[null]", "[/Indexed]", "(/DeviceGray)"] {
+        assert !palette_page(gray, bad)?
     }
 }

@@ -325,7 +325,9 @@ The inspector starts each file in strict mode. To try the
 and choose **Inspect page 1** again. Blood accepts the
 [compact free head](../docs/xref-streams.md#compact-object-zero) with two-, three-
 or four-byte offsets and reports **Object 0 free, generation 255**. A nonzero
-link must lead through a valid free list. The [linked variant](../docs/file-reader.md#compact-object-zero)
+link must lead through a valid free list. The same option admits a validated
+generation-zero head in an initial stream with two- or three-byte offsets.
+This case requires no linearization. The [linked variant](../docs/file-reader.md#compact-object-zero)
 produces the same greeting. A link to the packed catalog fails. Select
 the stream link to see the greeting at file byte 144. The option applies to all pages of this file. Changing it cancels
 an active read, clears cached page data and returns to the original bytes.

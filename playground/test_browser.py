@@ -1594,6 +1594,24 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AB")
 
+    def test_document_reads_named_device_samples_and_default_decode(self):
+        data = (b"BT /F 9 Tf (A) Tj ET BI/W 1/H 1/CS/#50/BPC 8 ID X EI "
+                b"BI/W 1/H 1/D[0 1 0 1 0 1]/CS/Q/BPC 8 ID abc EI "
+                b"BI/W 1/H 1/CS/R/BPC 8 ID abcd EI BT /F 9 Tf (B) Tj ET")
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F 5 0 R>>/ColorSpace<<"
+            b"/P /DeviceGray /Q 6 0 R /R [/DeviceCMYK]>>>>>>",
+            payload(data),
+            b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+            b"[7 0 R]", b"/DeviceRGB",
+        ])
+        self.page.set_input_files("#upload", {"name": "devices.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AB")
+
     def test_document_reads_indexed_device_arrays_and_undefined_file(self):
         data = (b"BT /F 9 Tf (A) Tj ET BI/W 1/H 1/BPC 1/CS/#49 ID X EI "
                 b"BI/W 1/H 1/BPC 1/CS/Indexed ID X EI BT /F 9 Tf (B) Tj ET")
@@ -1770,20 +1788,28 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#inspectPage")).to_be_enabled()
 
     def test_compact_object_zero_with_shorter_offsets(self):
+        self.check_short_offsets(255)
+
+    def test_initial_zero_generation_with_shorter_offsets(self):
+        self.check_short_offsets(0)
+
+    def check_short_offsets(self, generation):
         self.page.click('[data-view="explore"]')
         raw = (ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes()
         for width in (2, 3):
-            with self.subTest(width=width):
+            with self.subTest(width=width, generation=generation):
                 # Keep every object offset, rewriting only the final xref stream.
                 rows = b"".join(raw[i:i+1] + raw[i+5-width:i+6] for i in range(504, 552, 6))
+                rows = rows[:width+1] + bytes([generation]) + rows[width+2:]
                 header = b"/W[1 %d 1]/Length %d>>\nstream\n" % (width, len(rows))
                 pdf = raw[:raw.index(b"/W[1 4 1]")] + header + rows + raw[552:]
                 self.open_for_inspection(pdf)
                 expect(self.get("#allowCompactObjectZero")).not_to_be_checked()
                 expect(self.get("#error")).to_contain_text("malformed PDF")
+                expect(self.get("#allowLinearized")).not_to_be_checked()
                 self.get("#allowCompactObjectZero").check()
                 self.page.click("#inspectPage")
-                expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 255")
+                expect(self.get("#filesize")).to_contain_text(f"Object 0 free, generation {generation}")
                 expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
                 self.get("#pageSources button").click()
                 expect(self.get("#position")).to_have_text("Byte 144")

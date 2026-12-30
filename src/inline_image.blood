@@ -49,35 +49,38 @@ priv fn components(key: [u8]) -> u64 {
     0
 }
 
-// §7.3.10. Validate each Indexed scalar in its own object tree, so
-// decoded name spans never address bytes in the referring array.
-priv fn indexed_scalar(tree: visceral.resolver.Loaded, at: u64, slot: u64) -> u64 fails { InvalidMask } {
-    if slot == 3 {
-        let .Number(.Integer(high)) = tree.nodes[at].value else { fail InvalidMask {} }
-        if high < 0 || high > 255 { fail InvalidMask {} }
-        return high.to_u64() + 1
-    }
-    let .Ok(value) = try name(tree, at, 0) else { fail InvalidMask {} }
+// §7.3.10. Resolve each Indexed element in its own object tree.
+priv fn indexed_element(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
+                        at: u64, slot: u64, mut props: Properties) -> u64 fails { InvalidMask } {
     if slot == 1 {
+        let .Ok(value) = try name(tree, at, 0) else { fail InvalidMask {} }
         if value != b"Indexed" { fail InvalidMask {} }
         return 1
     }
+    if slot == 2 { return named_device(reader, tree, at, mut props)? }
+    let .Number(.Integer(high)) = tree.nodes[at].value else { fail InvalidMask {} }
+    if high < 0 || high > 255 { fail InvalidMask {} }
+    high.to_u64() + 1
+}
+
+priv fn device_channels(tree: visceral.resolver.Loaded, at: u64) -> u64 fails { InvalidMask } {
+    let .Ok(value) = try name(tree, at, 0) else { fail InvalidMask {} }
     if value != b"DeviceRGB" && value != b"DeviceGray" && value != b"DeviceCMYK" { fail InvalidMask {} }
     components(value)
 }
 
-// §8.6.3. A device base may wrap exactly one name in an array.
-// Resolve its element once, without admitting another array.
-priv fn indexed_element(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
-                        at: u64, slot: u64, mut props: Properties) -> u64 fails { InvalidMask } {
-    if slot != 2 || tree.nodes[at].value != .Array { return indexed_scalar(tree, at, slot)? }
+// §8.6.3. Both named devices and Indexed bases may wrap exactly one
+// device name in an array. A second level of arrays is invalid.
+priv fn named_device(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
+                     at: u64, mut props: Properties) -> u64 fails { InvalidMask } {
+    if tree.nodes[at].value != .Array { return device_channels(tree, at)? }
     if tree.nodes[at].next != at + 2 { fail InvalidMask {} }
     if tree.nodes[at + 1].value is .Reference { object, generation } {
         let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
         let .Ok(base) = try property_object(reader, ref, mut props.budget, mut props.tables) else { fail InvalidMask {} }
-        return indexed_scalar(base.tree, base.root, slot)?
+        return device_channels(base.tree, base.root)?
     }
-    indexed_scalar(tree, at + 1, slot)?
+    device_channels(tree, at + 1)?
 }
 
 // A byte string has already been decoded by the object reader. Its source
@@ -87,13 +90,16 @@ priv fn palette_string(value: visceral.objects.Value, expected: u64) fails { Inv
     if format == .Name || span.end - span.start != expected { fail InvalidMask {} }
 }
 
+@derive(Copy)
+priv struct ImageColor { channels: u64, indexed: bool = false }
+
 // §8.6.6.3. An Indexed image has one component regardless of the
 // palette's base. Resolve only within this frame, charging every lookup
 // to the shared named-resource budget. Never decode palette samples.
 priv fn image_components(reader: visceral.reader.Reader, scope: visceral.pages.Located<visceral.pages.Resource>,
-                         key: [u8], mut props: Properties) -> u64 fails { InvalidMask } {
+                         key: [u8], mut props: Properties) -> ImageColor fails { InvalidMask } {
     let direct = components(key)
-    if direct != 0 { return direct }
+    if direct != 0 { return ImageColor { channels: direct } }
     let id = match scope.value { .Inline => scope.owner, .Dictionary(ref) => ref }
     let .Ok(obj) = try property_object(reader, id.reference(), mut props.budget, mut props.tables) else { fail InvalidMask {} }
     if scope.value == .Inline {
@@ -113,7 +119,11 @@ priv fn image_components(reader: visceral.reader.Reader, scope: visceral.pages.L
     }
     let root = obj.root
     let array = obj.tree.nodes[root]
-    if array.value != .Array { fail InvalidMask {} }
+    // Resource names can designate a device directly or via a
+    // singleton array. Only a full Indexed definition uses index bounds.
+    if array.value != .Array || array.next == root + 2 {
+        return ImageColor { channels: named_device(reader, obj.tree, root, mut props)? }
+    }
     // At most four device components and 256 entries (§8.6.6.3).
     let expected = 1u64
     let at = root + 1
@@ -131,7 +141,7 @@ priv fn image_components(reader: visceral.reader.Reader, scope: visceral.pages.L
     let lookup = obj.tree.nodes[at].value
     let .Reference { object, generation } = lookup else {
         palette_string(lookup, expected)?
-        return 1
+        return ImageColor { channels: 1, indexed: true }
     }
     let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
     let .Ok(palette) = try property_object(reader, ref, mut props.budget, mut props.tables) else { fail InvalidMask {} }
@@ -145,7 +155,7 @@ priv fn image_components(reader: visceral.reader.Reader, scope: visceral.pages.L
         let .Ok(file) = try optional_property(reader, file_id, mut props.budget, mut props.tables) else { fail InvalidMask {} }
         if file is .Some(target) && target.tree.nodes[target.root].value != .Null { fail InvalidMask {} }
     }
-    1
+    ImageColor { channels: 1, indexed: true }
 }
 
 // ISO 32000-1 §§8.9.2, 8.9.6–7. Each key may appear only once across
@@ -239,8 +249,9 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
             let pool = [0u8; 127]
             let .Ok(color) = try visceral.names.read(source, at - 1, mut pool) else { fail InvalidMask {} }
             at = color.end
-            indexed = components(pool[..color.written]) == 0
-            channels = image_components(reader, frame.resources, pool[..color.written], mut props)?
+            let space = image_components(reader, frame.resources, pool[..color.written], mut props)?
+            channels = space.channels
+            indexed = space.indexed
         } else if !decode_seen && (k == b"D" || k == b"Decode") {
             decode_seen = true
             if absent { at = next; continue }

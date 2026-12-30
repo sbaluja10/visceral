@@ -1534,6 +1534,12 @@ device component takes a pair from 0 to 1. Indexed samples use one pair
 from 0 to 2^BPC − 1. Check these after reading all keys. Each row is rounded
 up to bytes independently. The parser resolves named resources using the
 page's shared property lookup budget and consumes exactly the sample extent.
+A device colour space can be named through the resource dictionary.
+A full device name or singleton array there uses the same channel count
+and default Decode pairs as the direct device operand. Only the inline
+operand may abbreviate a device name. The shared budget covers the
+resource dictionary, the binding and any indirect array element.
+
 In a named Indexed resource the family, device base and maximum index
 may be indirect. Each lookup and alias uses the same budget. Only a
 terminal `/Indexed`, a full device name and an integer from 0 to 255

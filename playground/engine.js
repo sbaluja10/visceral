@@ -245,8 +245,10 @@ function inspectPageBytes({ raw, allowCompactObjectZero, allowWideSimpleCodespac
     const contents = info[header - 1];
     if (index >= count || !object || length > capacity || parts > 64 || contents > parts)
       throw Error("Invalid page metadata.");
+    // Blood validates the index type, offset widths and free links. An
+    // initial stream can also carry generation zero without linearization.
     const compactHead = allowCompactObjectZero === true &&
-      (zeroGeneration === 255 || (allowLinearized === true && zeroGeneration === 0));
+      (zeroGeneration === 255 || zeroGeneration === 0);
     if (zeroGeneration !== 65535 && !compactHead)
       throw Error("Invalid generation for object zero.");
     const sources = [];

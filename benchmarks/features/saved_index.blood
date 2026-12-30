@@ -126,13 +126,21 @@ pub fn bench_inline_indexed_device_array(mut b: std.perf.Bencher) -> u64 {
     indexed_table(mut b, "<</Length 6/F 9 0 R>>\nstream\nabcdef\nendstream", "[/DeviceRGB]")
 }
 
+pub fn bench_inline_named_device(mut b: std.perf.Bencher) -> u64 {
+    color_sample(mut b, "6 0 R", "/DeviceRGB", "null", "/D[0 1 0 1 0 1]/CS/#50/BPC 8 ID abc")
+}
+
 priv fn indexed_table(mut b: std.perf.Bencher, palette: str, base: str = "/DeviceRGB") -> u64 {
-    let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1/BPC 1/CS/P/F[] ID X EI BT (B) Tj ET"
+    color_sample(mut b, "[5 0 R 6 0 R 7 0 R 8 0 R]", base, palette, "/BPC 1/CS/P/F[] ID X")
+}
+
+priv fn color_sample(mut b: std.perf.Bencher, binding: str, base: str, palette: str, fields: str) -> u64 {
+    let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1$fields EI BT (B) Tj ET"
     let font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
     let objects = [
         "<</Type/Catalog/Pages 2 0 R>>",
         "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]>>",
-        "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</ColorSpace<</P[5 0 R 6 0 R 7 0 R 8 0 R]>>/Font<</F $font>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</ColorSpace<</P $binding>>/Font<</F $font>>>>>>",
         "<</Length ${source.len()}>>\nstream\n$source\nendstream",
         "/Indexed", base.clone(), "1", palette.clone(),
     ]
