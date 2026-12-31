@@ -1403,6 +1403,10 @@ For example, a 20 pt replacement followed by 10 pt text needs a 12 pt
 displacement for this break. The replacement contributes no glyph width. Empty strings
 between shows preserve a continuing cursor for a leading `TJ` displacement.
 An intervening trailing adjustment still disqualifies that inference.
+A line advance (`T*` or either quote operator) resets the cursor just as
+`Td` does. Even if a glyph-free replacement consumes the line break,
+a leading adjustment cannot separate words until a code has been shown
+at the new position.
 
 No finite model establishes visual layout from these heuristics. [Concrete tests](../tests/specification/document_lines_tests.blood)
 check equivalent transforms, different transforms, same-line split words, explicit

@@ -1011,3 +1011,60 @@ test "replacement cursor · preserve the leading TJ displacement after an empty 
     }
     assert document_lines("$start [100] TJ EMC [-200 (B)] TJ ET")? is .Ok(o) && o.text.scalars == [65u32, 88, 66]
 }
+
+// §9.4.2 Table 108. A replacement consumes the line advance for
+// display, but the cursor is still at the new line's origin.
+test "position continuity · leading TJ after a line move has no preceding glyph" {
+    let start = "BT /F 10 Tf 12 TL 10 80 Td (A) Tj"
+    for step in ["T*", "0 -12 Td", "0 -12 TD", "T* 0 0 Td", "() '", "0 0 () \""] {
+        for body in ["", "() Tj", "[] TJ", "[-1] TJ"] {
+            for gap in ["199", "200", "201"] {
+                let source = "$start $step /Span<</ActualText(X)>>BDC $body EMC [-$gap (B)] TJ ET"
+                let .Ok(out) = document_lines(source, 4)? else { assert false; return }
+                assert out.text.scalars == [65u32, 10, 88, 66] && std.bytes.eq(out.codes, "AB")
+                assert out.replacements[0].scalars == .{ start: 2, end: 3 }
+                assert out.text.records[out.text.records.len() - 1].scalars == .{ start: 3, end: 4 }
+                assert document_lines(source, 3)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+            }
+        }
+    }
+    for gap in ["199", "200"] {
+        let source = "$start T* (C) Tj [-$gap (B)] TJ ET"
+        if gap == "199" { assert document_lines(source, 4)? is .Ok(o) && o.text.scalars == [65u32, 10, 67, 66] }
+        else { assert document_lines(source, 5)? is .Ok(o) && o.text.scalars == [65u32, 10, 67, 32, 66] }
+    }
+}
+
+// §§8.10, 9.4.3–4. Neither rotation nor an empty ActualText scope
+// between shows moves the cursor or turns a label into a lone glyph.
+test "position continuity · Form fragments do not depend on horizontal metrics" {
+    for matrix in ["0 1 -1 0", "1 0.2 0 1", "1 0 0 1"] {
+        for split in ["", "/Span<</ActualText()>>BDC EMC", "/Span<</ActualText()>>BDC () Tj EMC"] {
+            let a = "BT /F 10 Tf $matrix 20 10 Tm (Firs) Tj $split (t) Tj ET"
+            let b = "BT /F 10 Tf $matrix 70 10 Tm (S) Tj $split (econd) Tj ET"
+            for source in ["/X Do /Y Do", "/X Do"] {
+                let file = if source == "/X Do" {
+                    visceral.invocations.build(source, "$a /Y Do", b)
+                } else { visceral.invocations.build(source, a, b) }
+                let reader = visceral.reader.open(move file, .{})?
+                let limits = visceral.document_text.page_limits()
+                limits.scalars = 12
+                let page = visceral.page_text.extract_document(reader, 0, limits)?
+                let .Ok(out) = page.extraction else { assert false; return }
+                assert std.bytes.eq(out.codes, "FirstSecond")
+                assert out.text.scalars == [70u32, 105, 114, 115, 116, 10, 83, 101, 99, 111, 110, 100]
+                let index = if split.contains("() Tj") { 6u64 } else { 5u64 }
+                assert out.text.records[index].scalars == .{ start: 6, end: 7 }
+                assert out.text.records[out.text.records.len() - 1].scalars == .{ start: 11, end: 12 }
+                limits.scalars = 11
+                let small = visceral.page_text.extract_document(reader, 0, limits)?
+                assert small.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+            }
+        }
+        let a = "BT /F 10 Tf $matrix 20 10 Tm (AB) Tj ET"
+        let b = "BT /F 10 Tf $matrix 70 10 Tm (C) Tj () Tj ET"
+        let reader = visceral.reader.open(visceral.invocations.build("/X Do /Y Do", a, b), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        assert page.extraction is .Ok(o) && o.text.scalars == [65u32, 66, 67]
+    }
+}

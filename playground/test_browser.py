@@ -1621,7 +1621,7 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "\n\f\n".join(["AXB", "AXB", "AX\nB"] * 2 + ["AX B"]))
 
-    def check_form_labels(self, first, second):
+    def check_form_labels(self, first, second, matrix=b"1 0 0 1"):
         form = b"/Subtype/Form/BBox[0 0 100 100]"
         raw = classic_pdf([
             b"<</Type/Catalog/Pages 2 0 R>>",
@@ -1630,13 +1630,27 @@ class PlaygroundTests(unittest.TestCase):
             b"/XObject<</X 5 0 R/Y 6 0 R>>>>>>",
             b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
             payload(b"/X Do /Y Do"),
-            payload(b"BT /F 10 Tf 10 80 Td " + first + b" ET", form),
-            payload(b"BT /F 10 Tf 10 30 Td " + second + b" ET", form),
+            payload(b"BT /F 10 Tf " + matrix + b" 10 80 Tm " + first + b" ET", form),
+            payload(b"BT /F 10 Tf " + matrix + b" 10 30 Tm " + second + b" ET", form),
         ])
         self.page.set_input_files("#upload", {"name": "labels.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "First\nSecond")
+
+    def test_position_continuity_rotated_and_empty_form_fragments(self):
+        self.check_form_labels(b"(Firs) Tj (t) Tj", b"(S) Tj (econd) Tj", b"0 1 -1 0")
+        self.check_form_labels(b"(First) Tj", b"(S) Tj /Span<</ActualText()>>BDC EMC (econd) Tj")
+
+    def test_position_continuity_after_explicit_line_move(self):
+        start = b"BT /F 10 Tf 12 TL 10 80 Td (A) Tj "
+        tail = b" /Span<</ActualText(X)>>BDC EMC [-200 (B)] TJ ET"
+        moves = (b"T*", b"0 -12 Td", b"() '", b'0 0 () "')
+        raw = self.document_pdf(*(payload(start + move + tail) for move in moves))
+        self.page.set_input_files("#upload", {"name": "cursor.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "\n\f\n".join(["A\nXB"] * len(moves)))
 
     def test_release_layout_sibling_form_labels(self):
         self.check_form_labels(b"(First) Tj", b"(Second) Tj")

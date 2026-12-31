@@ -56,7 +56,10 @@ boundaries without forcing a break between individual glyph fragments.
 Carry the pending boundary through sibling and nested invocations until
 the next show with character codes. Count consecutive shows on a continuing
 cursor as one label. If its first show has just one code, a second code
-confirms the break belongs before the first. For example, two Forms showing
+confirms the break belongs before the first. This also applies to rotated
+or skewed text and to shows separated by an empty replacement. A new text
+object or a positioning instruction ends the continuation. For example,
+two Forms showing
 `First` and `Second` produce `First` followed by LF and `Second`, even
 with a graphics-only Form between them.
 The [layout tests](../tests/specification/document_lines_tests.blood) check

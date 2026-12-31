@@ -42,6 +42,7 @@ priv enum FormText { None, Across, Fragment(u64), Label }
 priv struct Lines {
     x: f64 = 0.0,
     x_scale: f64 = 1.0,
+    // Set by each text positioning operation. Only a code consumes it.
     anchored: bool = false,
     offset: Option<f64> = .Some(0.0),
     y: f64 = 0.0,
@@ -251,7 +252,9 @@ priv fn cross_form(lines: Lines) -> FormText {
 // §§8.10, 9.4.3–4. Consecutive shows can split a label after any code.
 // No interior boundary can precede the second code of a one-code show.
 priv fn form_break(mut lines: Lines, first: u64, painted: u64, mut breaks: Vec<Boundary>) -> bool {
-    let continuing = !lines.anchored && !lines.advance && lines.previous is .Some(last) && !last.replacement
+    // A rotated baseline can be unmeasurable. An empty substitution
+    // can replace it. Neither operation repositions the text cursor.
+    let continuing = !lines.anchored
     if continuing && lines.form is .Fragment(start) {
         breaks.push(.{ index: start, scalar: 10, line_before: true })
     }
@@ -329,6 +332,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
                 style.character = coordinate(args[1])
             }
             lines.offset = .Some(0.0)
+            lines.anchored = true
             lines.y = lines.y - style.leading * lines.scale
             lines.advance = true
         },
