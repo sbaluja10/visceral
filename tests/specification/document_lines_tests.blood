@@ -863,3 +863,68 @@ test "release equivalence · compare successive replacement origins between near
         assert out.replacements[0].scalars == .{ start: 1, end: 2 }
     }
 }
+
+// ISO 32000-1 §§9.4.2, 14.9.4. Moving a positioning instruction
+// across BDC leaves the first painted glyph at the same coordinates.
+test "release layout · position the first replacement glyph before choosing its line" {
+    let mark = "/Span<</ActualText(X)>>BDC"
+    for initial in ["(A) Tj", "/Span<</ActualText(A)>>BDC (A) Tj EMC"] {
+        let start = "BT /F 10 Tf 10 80 Td $initial ET BT /F 10 Tf"
+        for step in ["17 80 Td", "1 0 0 1 17 80 Tm"] {
+            for positioned in ["$mark $step", "$step $mark", "$mark () Tj $step", "$mark [-5] TJ $step"] {
+                let source = "$start $positioned (C) Tj EMC (B) Tj ET"
+                let .Ok(out) = document_lines(source, 3)? else { assert false; return }
+                assert out.text.scalars == [65u32, 88, 66] && std.bytes.eq(out.codes, "ACB")
+                let last = out.replacements[out.replacements.len() - 1]
+                assert last.scalars == .{ start: 1, end: 2 }
+                assert last.records == .{ start: 1, end: out.text.records.len() - 1 }
+                assert out.text.records[last.records.end - 1].piece.source.start == source.find("(C)")?
+                assert out.text.records[last.records.end].scalars == .{ start: 2, end: 3 }
+                assert document_lines(source, 2)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+            }
+        }
+        for positioned in ["$mark 17 68 Td", "17 68 Td $mark", "12 TL T* $mark 1 0 0 1 17 80 Tm"] {
+            let source = "$start $positioned (C) Tj EMC (B) Tj ET"
+            assert document_lines(source, 4)? is .Ok(o) && o.text.scalars == [65u32, 10, 88, 66]
+        }
+    }
+}
+
+test "release layout · preserve label boundaries across sibling and nested forms" {
+    let first = "BT /F 10 Tf 10 80 Td (First) Tj ET"
+    let second = "BT /F 10 Tf 10 30 Td (Second) Tj ET"
+    for source in ["/X Do /Y Do", "/X Do /A Do /Y Do", "/X Do", "/Y Do /X Do"] {
+        let outer = if source == "/X Do" { "$first /Y Do" } else { first.clone() }
+        let extra = "<</Subtype/Form/BBox[0 0 100 100]/Length 3>>\nstream\nq Q\nendstream"
+        let file = visceral.invocations.build(source, outer, second, .{ extra })
+        let reader = visceral.reader.open(move file, .{})?
+        let limits = visceral.document_text.page_limits()
+        limits.scalars = 12
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if source == "/Y Do /X Do" {
+            assert out.text.scalars == [83u32, 101, 99, 111, 110, 100, 10, 70, 105, 114, 115, 116]
+            assert std.bytes.eq(out.codes, "SecondFirst")
+        } else {
+            assert out.text.scalars == [70u32, 105, 114, 115, 116, 10, 83, 101, 99, 111, 110, 100]
+            assert std.bytes.eq(out.codes, "FirstSecond")
+            assert out.text.records[5].scalars == .{ start: 6, end: 7 }
+        }
+        assert out.text.records[10].scalars == .{ start: 11, end: 12 }
+        limits.scalars = 11
+        let small = visceral.page_text.extract_document(reader, 0, limits)?
+        assert small.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+    }
+}
+
+test "release layout · repeated forms separate labels and join glyph fragments" {
+    for label in ["AB", "A"] {
+        let source = "/X Do 1 0 0 1 0 -20 cm /X Do BT /F 10 Tf (CD) Tj ET"
+        let file = visceral.invocations.build(source, "/Y Do", "BT /F 10 Tf ($label) Tj ET")
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if label == "AB" { assert out.text.scalars == [65u32, 66, 10, 65, 66, 10, 67, 68] }
+        else { assert out.text.scalars == [65u32, 65, 67, 68] }
+    }
+}

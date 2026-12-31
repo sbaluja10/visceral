@@ -1597,6 +1597,35 @@ class PlaygroundTests(unittest.TestCase):
                   b"/Supplement -0 def end def /CMapName /Local def /CMapType 1 def 1")
         self.check_encoding_stream(b"/Type/CMap/CMapName 9 0 R", [b"/Lo#63al"], header, wrapped=True)
 
+    def test_release_layout_position_inside_actual_text(self):
+        start = b"BT /F 10 Tf 10 80 Td (A) Tj ET BT /F 10 Tf "
+        mark = b"/Span<</ActualText(X)>>BDC "
+        streams = [start + prefix + b"(C) Tj EMC (B) Tj ET"
+                   for move in (b"17 80 Td ", b"1 0 0 1 17 80 Tm ")
+                   for prefix in (move + mark, mark + move, mark + b"() Tj " + move)]
+        raw = self.document_pdf(*(payload(s) for s in streams))
+        self.page.set_input_files("#upload", {"name": "position.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "\n\f\n".join(["AXB"] * len(streams)))
+
+    def test_release_layout_sibling_form_labels(self):
+        form = b"/Subtype/Form/BBox[0 0 100 100]"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources"
+            b"<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>"
+            b"/XObject<</X 5 0 R/Y 6 0 R>>>>>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            payload(b"/X Do /Y Do"),
+            payload(b"BT /F 10 Tf 10 80 Td (First) Tj ET", form),
+            payload(b"BT /F 10 Tf 10 30 Td (Second) Tj ET", form),
+        ])
+        self.page.set_input_files("#upload", {"name": "labels.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "First\nSecond")
+
     def test_release_equivalence_at_implicit_text_origins(self):
         start = b"BT /F 10 Tf 10 80 Td (A) Tj ET 1 0 0 1 10 68 cm BT /F 10 Tf "
         mark = b" /Span<</ActualText(X)>>BDC EMC "

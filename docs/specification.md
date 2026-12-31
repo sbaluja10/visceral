@@ -1385,20 +1385,21 @@ bytes `41 42 43` and the final scalar span [3, 4). Malformed optional widths
 leave the stream and decoding result available.
 No inferred separator becomes part of the original code records. ActualText stays
 indivisible and inserted scalars consume the output budget. Consecutive
-replacements admit no inferred separator (§14.9.4). Preserve an explicit
-line advance in execution order even around zero-record scopes. At the
-start of a replacement inside text, compare the initial identity origin
-at `BT` or the final origin after `Td`, `TD` or `Tm` against the previous
-baseline with the same 60% rule. This includes inherited translations. A
-qualifying displacement sets the new baseline before emitting any text
-(§9.4.2, Table 108). A replacement without glyphs contributes no width
-for word spacing. Its origin becomes the baseline for the next comparison
-even when the first move was too small to insert a break. Empty strings
+replacements suppress inferred word and column gaps (§14.9.4). Preserve
+explicit line advances in execution order even around zero-record scopes.
+For a painted replacement, use the first painted show's position, skipping
+empty strings and adjustment-only shows. Moving a `Td`, `TD` or `Tm` across
+`BDC` leaves the result unchanged when the glyph positions are identical.
+Keep a qualifying vertical line change even between replacements. Ignore
+subsequent boundaries inside the same replacement.
+
+For a replacement without glyphs inside text, use the origin at `BDC`,
+including the identity matrix at `BT` and inherited translations (§9.4.2,
+Table 108). Compare it with the previous baseline using the same 60% rule.
+It supplies a baseline for the next comparison even when the first move
+was too small to insert a break. It contributes no glyph width. Empty strings
 between shows preserve a continuing cursor for a leading `TJ` displacement.
-An intervening trailing adjustment still disqualifies that inference. For
-positioned text, take the boundary of the first painted show, skipping
-empty strings and adjustment-only shows. Ignore subsequent boundaries
-inside that replacement.
+An intervening trailing adjustment still disqualifies that inference.
 
 No finite model establishes visual layout from these heuristics. [Concrete tests](../tests/specification/document_lines_tests.blood)
 check equivalent transforms, different transforms, same-line split words, explicit

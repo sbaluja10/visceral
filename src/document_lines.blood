@@ -17,7 +17,7 @@ priv struct LineStyle { size: f64 = 0.0, leading: f64 = 0.0, space: Space = .{},
                        character: f64 = 0.0, word: f64 = 0.0, rise: f64 = 0.0 }
 
 @derive(Copy)
-priv struct Boundary { index: u64, scalar: u32, after_bullet: bool = false, explicit: bool = false }
+priv struct Boundary { index: u64, scalar: u32, after_bullet: bool = false, line_before: bool = false }
 
 @derive(Copy)
 priv struct Baseline { x: f64, y: f64, height: f64, width: f64, space: Space, em: f64, end: Option<f64>,
@@ -224,31 +224,23 @@ priv fn moved_line(delta: f64, height: f64, previous: f64) -> bool {
     delta >= 0.6 * std.num.max(height, previous)
 }
 
-// §9.4.2 Table 108. Compare the final text origin at BDC, after any
-// cancelling moves. A record-free replacement establishes a baseline
-// for the next line but has no glyph width from which to infer a space.
+// §9.4.2 Table 108. A positioning instruction inside BDC can still
+// move the first glyph. Save the opening origin only for an empty scope.
 priv fn replacement_line(mut lines: Lines, style: LineStyle) -> bool {
+    let advance = lines.advance
+    lines.advance = false
     let height = magnitude(style.size * lines.scale)
-    let y = lines.y + style.space.dy
-    let upright = lines.scale < 0.0 && lines.x_scale > 0.0 && style.size > 0.0 && style.stretch > 0.0
-    let line = lines.advance
-    if lines.anchored && height > 0.0 && lines.previous is .Some(last) &&
-       same_space(last.space, style.space, last.upright && upright) &&
-       moved_line(magnitude(y - last.y), height, last.height) {
-        line = true
+    if height > 0.0 && (lines.anchored || advance || lines.previous.is_none()) {
+        let upright = lines.scale < 0.0 && lines.x_scale > 0.0 && style.size > 0.0 && style.stretch > 0.0
+        lines.unpainted = .Some(.{ x: lines.x + style.space.dx, y: lines.y + style.space.dy,
+            height, width: 0.0, space: style.space, em: 0.0, end: .None,
+            implicit: false, single: true, upright, replacement: true })
     }
-    // BT itself anchors the identity matrix (§9.4.2). If the first
-    // glyph is still on this line, retain its predecessor's measured
-    // width for spacing. An empty scope instead commits its own origin.
-    let origin: Option<Baseline> = if height > 0.0 {
-        .Some(.{ x: lines.x + style.space.dx, y, height, width: 0.0, space: style.space, em: 0.0,
-                 end: .None, implicit: false, single: true, upright, replacement: true })
-    } else { .None }
-    if line || lines.previous.is_none() {
-        lines.advance = false
-        lines.previous = origin
-    } else if lines.anchored { lines.unpainted = origin }
-    line
+    advance
+}
+
+priv fn form_label(lines: Lines) -> bool {
+    lines.across_form || (lines.previous is .Some(last) && !last.single)
 }
 
 // Compare only horizontal baselines in the same coordinate system. Ignore
@@ -333,7 +325,8 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
     let height = magnitude(style.size * lines.scale)
     // Parent and child text matrices need not share any basis. Separate
     // independent labels but preserve single-glyph form fragments.
-    let separator = if lines.advance || (lines.across_form && painted > 1) { 10u32 } else { 0u32 }
+    let line_before = lines.advance || (lines.across_form && painted > 1)
+    let separator = if line_before { 10u32 } else { 0u32 }
     lines.across_form = false
     let em = magnitude(style.size * lines.x_scale * style.stretch)
     // Approximate occupied width, accumulating split shows at one origin.
@@ -347,7 +340,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
         // height and a new line origin, never just an inline size change.
         let reset = !last.replacement && lines.anchored && lines.scale > 0.0 && style.rise == 0.0 && height < last.height &&
                     em > 0.0 && last.y - y >= height && starts_below(last, show, x, em)
-        if reset || moved_line(delta, height, last.height) { separator = 10 }
+        if reset || moved_line(delta, height, last.height) { separator = 10; line_before = true }
         else if !last.replacement && !lines.anchored {
             width = width + last.width
             // A new TJ array can continue the previous show after a colour
@@ -393,7 +386,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
         }
     }
     if separator != 0 && (first > 0 || separator == 10) {
-        breaks.push(.{ index: first, scalar: separator, after_bullet, explicit: lines.advance })
+        breaks.push(.{ index: first, scalar: separator, after_bullet, line_before })
     }
     lines.advance = false
     lines.anchored = false
@@ -465,7 +458,7 @@ priv fn format_lines(mut text: visceral.extraction.Text, mut replacements: Vec<R
                 let first = i
                 while first < boundary.index && text.records[first].outcome != .Covered { first = first + 1 }
                 // §14.9.4. Never infer a word break between replacements.
-                if first == boundary.index && (!adjacent || boundary.explicit) {
+                if first == boundary.index && (!adjacent || boundary.line_before) {
                     queue_break(boundary, output, mut pending)
                 }
                 while next < breaks.len() && breaks[next].index < item.records.end { next = next + 1 }

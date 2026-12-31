@@ -99,8 +99,10 @@ The second workload also resolves an undefined parameter reference to PDF null.
 count decoded content bytes on an open reader. `bench_document_marks`
 checks a saved MCID clip, invisible metadata with a null entry, a line
 advance, adjacent substitutions and a record-free replacement at a translated
-text origin.
-It checks the resulting scalar ranges.
+text origin. It checks the resulting scalar ranges.
+`bench_document_form_labels` counts the page stream and both sibling Form
+streams. It checks the position of a replacement, the LF between labels
+and the first scalar range after the break.
 The document layout workload
 checks a translated row and a space inside a text array. The positioned show
 workload counts 68 decoded bytes and resolves indirect simple-font widths for

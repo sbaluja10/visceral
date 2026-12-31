@@ -53,6 +53,10 @@ For display, a leading `TJ` displacement can separate words when a
 preceding show establishes the cursor. A graphics-only Form preserves the
 caller’s last text baseline. Separate multi-character labels across Form
 boundaries without forcing a break between individual glyph fragments.
+Carry the pending boundary through sibling and nested invocations until
+the next show with character codes. For example, two Forms showing
+`First` and `Second` produce `First` followed by LF and `Second`, even
+with a graphics-only Form between them.
 The [layout tests](../tests/specification/document_lines_tests.blood) check
 word boundaries after reordering as well as order and spacing.
 

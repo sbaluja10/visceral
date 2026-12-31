@@ -97,3 +97,25 @@ pub fn bench_document_marks(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+// Count all three decoded streams. The first Form positions a replacement
+// on the preceding line. Its last show and the next Form are both labels.
+pub fn bench_document_form_labels(mut b: std.perf.Bencher) -> u64 {
+    let source = "/X Do /Y Do"
+    let first = "BT /F 10 Tf 10 80 Td (AB) Tj ET BT /F 10 Tf /Span<</ActualText(X)>>BDC 22 80 Td (CD) Tj EMC ET"
+    let second = "BT /F 10 Tf 10 30 Td (EF) Tj ET"
+    let file = visceral.invocations.build(source, first, second)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len() + first.len() + second.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 66, 88, 10, 69, 70] && std.bytes.eq(out.codes, b"ABCDEF")
+        assert out.replacements[0].scalars == .{ start: 2, end: 3 }
+        assert out.text.records[4].scalars == .{ start: 4, end: 5 }
+        total = total.wrapping_add(out.text.records[4].scalars.end + out.text.scalars[3].to_u64())
+    }
+    total
+}
