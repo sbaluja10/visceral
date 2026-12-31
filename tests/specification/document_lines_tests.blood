@@ -894,9 +894,10 @@ test "release layout · preserve label boundaries across sibling and nested form
     let first = "BT /F 10 Tf 10 80 Td (First) Tj ET"
     let second = "BT /F 10 Tf 10 30 Td (Second) Tj ET"
     for source in ["/X Do /Y Do", "/X Do /A Do /Y Do", "/X Do", "/Y Do /X Do"] {
-        let outer = if source == "/X Do" { "$first /Y Do" } else { first.clone() }
         let extra = "<</Subtype/Form/BBox[0 0 100 100]/Length 3>>\nstream\nq Q\nendstream"
-        let file = visceral.invocations.build(source, outer, second, .{ extra })
+        let file = if source == "/X Do" {
+            visceral.invocations.build(source, "$first /Y Do", second, .{ extra })
+        } else { visceral.invocations.build(source, first, second, .{ extra }) }
         let reader = visceral.reader.open(move file, .{})?
         let limits = visceral.document_text.page_limits()
         limits.scalars = 12
