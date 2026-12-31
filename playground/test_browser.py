@@ -1597,6 +1597,18 @@ class PlaygroundTests(unittest.TestCase):
                   b"/Supplement -0 def end def /CMapName /Local def /CMapType 1 def 1")
         self.check_encoding_stream(b"/Type/CMap/CMapName 9 0 R", [b"/Lo#63al"], header, wrapped=True)
 
+    def test_document_record_free_replacement_baselines(self):
+        start = b"BT /F 10 Tf 10 80 Td 12 TL (A) Tj "
+        end = b" /Span<</ActualText(X)>>BDC "
+        streams = [start + move + end + body + b" EMC " + tail + b" ET"
+                   for move in (b"T*", b"0 -12 Td", b"0 -12 TD")
+                   for body, tail in ((b"", b"(B) Tj"), (b"() Tj", b""), (b"[] TJ", b"(B) Tj"))]
+        raw = self.document_pdf(*(payload(s) for s in streams))
+        self.page.set_input_files("#upload", {"name": "lines.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "\n\f\n".join(["A\nXB", "A\nX", "A\nXB"] * 3))
+
     def test_document_marked_replacement_and_null_properties(self):
         streams = [
             b"BT /F 10 Tf /Span<</ActualText(A)>>BDC (a) Tj EMC /Span<</ActualText(B)>>BDC [-200 (b)] TJ EMC ET",

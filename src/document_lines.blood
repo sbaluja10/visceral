@@ -21,7 +21,7 @@ priv struct Boundary { index: u64, scalar: u32, after_bullet: bool = false, expl
 
 @derive(Copy)
 priv struct Baseline { x: f64, y: f64, height: f64, width: f64, space: Space, em: f64, end: Option<f64>,
-                       implicit: bool, single: bool, upright: bool }
+                       implicit: bool, single: bool, upright: bool, replacement: bool = false }
 
 priv fn same_space(a: Space, b: Space, upright: bool) -> bool {
     if a.id == b.id { return true }
@@ -38,6 +38,7 @@ priv struct Lines {
     x: f64 = 0.0,
     x_scale: f64 = 1.0,
     anchored: bool = false,
+    positioned: bool = false,
     offset: Option<f64> = .Some(0.0),
     y: f64 = 0.0,
     scale: f64 = 1.0,
@@ -219,6 +220,33 @@ priv fn starts_below(last: Baseline, show: Measurement, x: f64, em: f64) -> bool
     magnitude(x - last.x + (start + end - previous) * 0.5) <= 0.2 * em
 }
 
+priv fn moved_line(delta: f64, height: f64, previous: f64) -> bool {
+    delta >= 0.6 * std.num.max(height, previous)
+}
+
+// §9.4.2 Table 108. Compare the final text origin at BDC, after any
+// cancelling moves. A record-free replacement establishes a baseline
+// for the next line but has no glyph width from which to infer a space.
+priv fn replacement_line(mut lines: Lines, style: LineStyle) -> bool {
+    let height = magnitude(style.size * lines.scale)
+    let y = lines.y + style.space.dy
+    let upright = lines.scale < 0.0 && lines.x_scale > 0.0 && style.size > 0.0 && style.stretch > 0.0
+    let line = lines.advance
+    if lines.positioned && height > 0.0 && lines.previous is .Some(last) &&
+       same_space(last.space, style.space, last.upright && upright) &&
+       moved_line(magnitude(y - last.y), height, last.height) {
+        line = true
+    }
+    if line || lines.previous.is_none() {
+        lines.advance = false
+        lines.previous = if height > 0.0 {
+            .Some(.{ x: lines.x + style.space.dx, y, height, width: 0.0, space: style.space, em: 0.0,
+                     end: .None, implicit: false, single: true, upright, replacement: true })
+        } else { .None }
+    }
+    line
+}
+
 // Compare only horizontal baselines in the same coordinate system. Ignore
 // small displacements such as rounding or a raised character. A show with
 // no codes cannot consume a pending line advance.
@@ -264,6 +292,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
             lines.x = coordinate(args[4])
             lines.x_scale = coordinate(args[0])
             lines.anchored = true
+            lines.positioned = true
             lines.offset = .Some(0.0)
             lines.y = coordinate(args[5])
             lines.scale = if coordinate(args[1]) == 0.0 && coordinate(args[2]) == 0.0 {
@@ -273,6 +302,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
         .Td | .TD => {
             lines.x = lines.x + coordinate(args[0]) * lines.x_scale
             lines.anchored = true
+            lines.positioned = true
             lines.offset = .Some(0.0)
             let dy = coordinate(args[1])
             lines.y = lines.y + dy * lines.scale
@@ -312,10 +342,10 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
         // A smaller line can start below a large heading before it
         // clears 0.6 of the heading height. Require a full new line
         // height and a new line origin, never just an inline size change.
-        let reset = lines.anchored && lines.scale > 0.0 && style.rise == 0.0 && height < last.height &&
+        let reset = !last.replacement && lines.anchored && lines.scale > 0.0 && style.rise == 0.0 && height < last.height &&
                     em > 0.0 && last.y - y >= height && starts_below(last, show, x, em)
-        if reset || delta >= 0.6 * std.num.max(height, last.height) { separator = 10 }
-        else if !lines.anchored {
+        if reset || moved_line(delta, height, last.height) { separator = 10 }
+        else if !last.replacement && !lines.anchored {
             width = width + last.width
             // A new TJ array can continue the previous show after a colour
             // change. Count leading displacement only at a known cursor,
@@ -330,7 +360,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
                 if separator == 0 && gap >= 200.0 { separator = 32 }
             }
         }
-        else if separator == 0 && em > 0.0 {
+        else if !last.replacement && separator == 0 && em > 0.0 {
             // Independent labels can use different font sizes or slightly
             // staggered baselines. Require a clear column gap there, while
             // keeping the tighter baseline check for ordinary word gaps.
@@ -357,11 +387,12 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
             }
         }
     }
-    if separator != 0 && (first > 0 || lines.advance) {
+    if separator != 0 && (first > 0 || separator == 10) {
         breaks.push(.{ index: first, scalar: separator, after_bullet, explicit: lines.advance })
     }
     lines.advance = false
     lines.anchored = false
+    lines.positioned = false
     lines.previous = if height > 0.0 {
         .Some(.{ x, y, height, width, space: style.space, em, end: show.end, implicit, single: painted == 1, upright })
     } else { .None }

@@ -98,7 +98,8 @@ The second workload also resolves an undefined parameter reference to PDF null.
 [Document lines](features/document_lines.blood) and [Artifact clipping](features/artifact_clip.blood)
 count decoded content bytes on an open reader. `bench_document_marks`
 checks a saved MCID clip, invisible metadata with a null entry, a line
-advance and adjacent substitutions including their scalar ranges.
+advance, adjacent substitutions and a record-free replacement after a vertical move.
+It checks the resulting scalar ranges.
 The document layout workload
 checks a translated row and a space inside a text array. The positioned show
 workload counts 68 decoded bytes and resolves indirect simple-font widths for

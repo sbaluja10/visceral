@@ -243,13 +243,8 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
                     if !figure && !std.bytes.eq(tag.data, b"Span") { fail .ActualText(at, .WrongTag) }
                     if marks.actual { fail .ActualText(at, .Nested) }
                     if marks.scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
-                    // A replacement can emit text without any show records.
-                    // Consume a preceding T* here so a later glyph cannot
-                    // move that LF past the replacement or duplicate it.
-                    if frame.lines.advance {
-                        scope.line_before = true
-                        frame.lines.advance = false
-                        frame.lines.previous = .None
+                    if frame.state.instructions.in_text {
+                        scope.line_before = replacement_line(mut frame.lines, frame.graphics.current.style)
                     }
                     marks.actual = true
                     marks.stack.push(.{ start: order, reverse: marks.reverse, actual: true })

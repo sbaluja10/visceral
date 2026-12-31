@@ -1386,7 +1386,12 @@ leave the stream and decoding result available.
 No inferred separator becomes part of the original code records. ActualText stays
 indivisible and inserted scalars consume the output budget. Consecutive
 replacements admit no inferred separator (§14.9.4). Preserve an explicit
-line advance in execution order even around zero-record scopes. For
+line advance in execution order even around zero-record scopes. At the
+start of a replacement inside text, compare the final origin after `Td`,
+`TD` or `Tm` against the previous baseline with the same 60% rule. A
+qualifying displacement sets the new baseline before emitting any text
+(§9.4.2, Table 108). A replacement without glyphs contributes no width
+for word spacing. Small and cancelled moves do not force a line break. For
 positioned text, take the boundary of the first painted show, skipping
 empty strings and adjustment-only shows. Ignore subsequent boundaries
 inside that replacement.

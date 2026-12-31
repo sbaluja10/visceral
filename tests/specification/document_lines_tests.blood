@@ -788,3 +788,39 @@ test "document lines · explicit moves after record-free or displaced shows" {
     let displaced = "BT /F 10 Tf (A) Tj T* [-200 (B)] TJ ET"
     assert document_lines(displaced)? is .Ok(o) && o.text.scalars == [65u32, 10, 66]
 }
+
+// ISO 32000-1 §9.4.2 Table 108 and §14.9.4. The replacement is the
+// first emitted text at the new origin, even if no glyph is painted there.
+test "replacement baseline · equivalent vertical moves before ActualText" {
+    let start = "BT /F 10 Tf 10 80 Td 12 TL (A) Tj"
+    for step in ["0 -12 Td", "0 -12 TD", "T*", "0 -6 Td", "1 0 0 1 10 68 Tm"] {
+        for body in ["", "() Tj", "[] TJ", "[-5] TJ", "(C) Tj"] {
+            let source = "$start $step /Span<</ActualText(X)>>BDC $body EMC"
+            let .Ok(out) = document_lines("$source (B) Tj ET", 4)? else { assert false; return }
+            std.test.assert_eq(source, out.text.scalars, [65u32, 10, 88, 66])
+            assert out.replacements[0].scalars == .{ start: 2, end: 3 }
+            assert out.replacements[0].records == .{ start: 1, end: out.text.records.len() - 1 }
+            assert out.text.records[out.text.records.len() - 1].scalars == .{ start: 3, end: 4 }
+            assert document_lines("$source (B) Tj ET", 3)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+            assert document_lines("$source ET", 3)? is .Ok(o) && o.text.scalars == [65u32, 10, 88]
+            assert document_lines("$source ET", 2)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+        }
+    }
+    for step in ["0 -5.9 Td", "12 0 Td", "0 -12 Td 0 12 Td", "0 -12 TD 0 12 TD"] {
+        let source = "$start $step /Span<</ActualText(X)>>BDC EMC (B) Tj ET"
+        assert document_lines(source, 3)? is .Ok(o) && o.text.scalars == [65u32, 88, 66]
+    }
+}
+
+test "replacement baseline · consecutive lines with no painted member" {
+    let start = "BT /F 10 Tf 10 80 Td 12 TL"
+    let mark = "/Span<</ActualText(X)>>BDC EMC"
+    for step in ["0 -12 Td", "0 -12 TD", "T*"] {
+        let source = "$start $mark $step $mark 0 -12 Td (B) Tj ET"
+        let .Ok(out) = document_lines(source, 5)? else { assert false; return }
+        assert out.text.scalars == [88u32, 10, 88, 10, 66]
+        assert out.replacements[0].records == .{ start: 0, end: 0 }
+        assert out.replacements[1].scalars == .{ start: 2, end: 3 }
+        assert out.text.records[0].scalars == .{ start: 4, end: 5 }
+    }
+}
