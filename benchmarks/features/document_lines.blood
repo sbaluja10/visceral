@@ -71,3 +71,26 @@ pub fn bench_document_positioned(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+// Count the decoded stream including a saved path, OCR metadata and
+// the show records on both sides of a replacement boundary.
+pub fn bench_document_marks(mut b: std.perf.Bencher) -> u64 {
+    let clip = "/Span<</MCID 7/ActualText null>>BDC q 0 0 10 10 re W n EMC"
+    let text = "/OCR<</Lang null/Score 80>>BDC BT /F 10 Tf 3 Tr (A) Tj EMC 12 TL T*"
+    let first = "/Span<</ActualText(X)>>BDC () Tj (c) Tj EMC"
+    let source = "$clip $text $first /Span<</ActualText(Y)>>BDC [-200 (d)] TJ EMC ET Q"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 10, 88, 89] && std.bytes.eq(out.codes, b"Acd")
+        assert out.replacements[1].scalars == .{ start: 3, end: 4 }
+        total = total.wrapping_add(out.replacements[1].scalars.end + out.text.scalars[3].to_u64())
+    }
+    total
+}

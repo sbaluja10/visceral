@@ -305,3 +305,16 @@ test "invisible text metadata may end after the first hidden show" {
     }
     assert clip_text("$start EMC", limits)? is .Err(.Marked(e)) && e.reason == .Incomplete
 }
+
+test "release marks · invisible metadata counts effective integer properties" {
+    let limits = visceral.document_text.page_limits()
+    let body = "BT /F 10 Tf 3 Tr (one) Tj EMC (two) Tj ET"
+    for props in ["/Score 80/ActualText null", "/Lang null/Score 80", "/A null/Score 0/B null"] {
+        let source = "/OCR<<$props>>BDC $body"
+        assert clip_text(source, limits)? is .Ok(out) && std.bytes.eq(out.codes, "onetwo")
+        assert clip_text(source)? is .Err(.Marked(e)) && e.reason == .Crossing
+    }
+    for props in ["/Score 80/Lang 1", "/A []/Score 80", "/Score null", "/Score -1/A null", "/A null/Score 0.5"] {
+        assert clip_text("/OCR<<$props>>BDC $body", limits)? is .Err(.Marked(e)) && e.reason == .Crossing
+    }
+}

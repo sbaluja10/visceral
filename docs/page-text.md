@@ -9,6 +9,11 @@ dash patterns and colour instructions without painting. Named colour spaces rece
 For [marked content](specification.md#marked-content)
 and composite fonts, use [`extract_tagged`](#tagged-page-text) with the same arguments.
 
+The [crawler example](../examples/crawler.py) uses the tagged profile.
+To evaluate document formatting in the [corpus adapter](../tests/text_corpus/runner.py),
+pass `tagged=True, document_profile=True` to `build`. This selects
+`extract_document` and the whole-document reader and page limits.
+
 Both calls accept `.{ allow_path_recovery: true }` for [empty fills, device colour
 and line width changes during construction, and leading clips](specification.md#path-recovery).
 The option follows each Form call. Each Form still has its own path and
@@ -121,6 +126,10 @@ text. Visible paint, clipping, nested sequences, replacements and
 `ReversedChars` disqualify it. The reader still requires the final `ET`
 and preserves the text, source spans and font checks. The standalone
 marked reader retains its strict crossing rule.
+
+Both the MCID and invisible metadata checks ignore direct null properties
+(§7.3.9). They still count toward the property node limit. A second active
+property, including an empty array or dictionary, disqualifies the mark.
 
 ## Inline image masks
 
@@ -1404,7 +1413,9 @@ A `/Span` with inline or named `/ActualText` emits its text once (§14.9.4). Thi
 graphic-only scopes. The document profile also enables `allow_figure_actual_text`
 for `/Figure` with the same replacement, membership, nesting and scalar rules.
 An empty value suppresses the covered text. Adjacent
-replacements concatenate directly. The [text string decoder](../src/actual_text.blood)
+replacements concatenate directly, even across a displaced show. In the
+document profile an explicit line advance before a replacement precedes
+its text, including when the scope starts with empty shows or has no records. The [text string decoder](../src/actual_text.blood)
 uses UTF-16BE after an initial `FE FF`, including surrogate pairs, and PDFDocEncoding
 otherwise (§7.9.2.2, Table D.2). Undefined bytes, malformed UTF-16, Unicode language
 escapes, other tags with `ActualText` and nested replacements

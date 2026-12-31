@@ -1294,8 +1294,12 @@ object boundaries and identities and reports missing text mappings.
   interaction. A [differential test](../tests/fuzz/artifact_clip_tests.blood)
   moves the save before the mark and compares extracted records and ranges.
   A separate 120-program matrix checks the permitted shapes and strict rejection.
-  The [MCID variant](../tests/specification/marked_clip_tests.blood) requires
-  an inline MCID-only property list. A named `MP` marks one point without
+  The [MCID variant](../tests/specification/artifact_clip_tests.blood) requires
+  an inline MCID-only property list. This check and the
+  [invisible metadata exception](../tests/specification/marked_clip_tests.blood)
+  ignore null values (§7.3.9). Concrete tests vary key order and additional
+  properties because the marked-content model omits property trees and paint.
+  A named `MP` marks one point without
   changing the scope stack. [Group 4 masks](page-text.md) use a separate
   inline-image framing check without decoding image pixels.
 
@@ -1380,7 +1384,12 @@ and 6.005. The result is `AB C` (also observed with pypdf 6.21.4), with code
 bytes `41 42 43` and the final scalar span [3, 4). Malformed optional widths
 leave the stream and decoding result available.
 No inferred separator becomes part of the original code records. ActualText stays
-indivisible and inserted scalars consume the output budget.
+indivisible and inserted scalars consume the output budget. Consecutive
+replacements admit no inferred separator (§14.9.4). Preserve an explicit
+line advance in execution order even around zero-record scopes. For
+positioned text, take the boundary of the first painted show, skipping
+empty strings and adjustment-only shows. Ignore subsequent boundaries
+inside that replacement.
 
 No finite model establishes visual layout from these heuristics. [Concrete tests](../tests/specification/document_lines_tests.blood)
 check equivalent transforms, different transforms, same-line split words, explicit

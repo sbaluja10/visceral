@@ -17,7 +17,7 @@ priv struct LineStyle { size: f64 = 0.0, leading: f64 = 0.0, space: Space = .{},
                        character: f64 = 0.0, word: f64 = 0.0, rise: f64 = 0.0 }
 
 @derive(Copy)
-priv struct Boundary { index: u64, scalar: u32, after_bullet: bool = false }
+priv struct Boundary { index: u64, scalar: u32, after_bullet: bool = false, explicit: bool = false }
 
 @derive(Copy)
 priv struct Baseline { x: f64, y: f64, height: f64, width: f64, space: Space, em: f64, end: Option<f64>,
@@ -327,7 +327,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
                     if piece.item is .Code(_) { break }
                     if piece.item is .Adjustment(n) { gap = gap - decimal(n) }
                 }
-                if gap >= 200.0 { separator = 32 }
+                if separator == 0 && gap >= 200.0 { separator = 32 }
             }
         }
         else if separator == 0 && em > 0.0 {
@@ -357,7 +357,9 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
             }
         }
     }
-    if separator != 0 && first > 0 { breaks.push(.{ index: first, scalar: separator, after_bullet }) }
+    if separator != 0 && (first > 0 || lines.advance) {
+        breaks.push(.{ index: first, scalar: separator, after_bullet, explicit: lines.advance })
+    }
     lines.advance = false
     lines.anchored = false
     lines.previous = if height > 0.0 {
@@ -394,36 +396,56 @@ priv fn line_end(value: u32) -> bool {
     value == 10 || value == 13 || value == 0x2028 || value == 0x2029
 }
 
-// Merge ordered record boundaries with the ordered replacement ranges.
-// Each record and scalar is visited once. Never split an ActualText value.
+priv fn queue_break(boundary: Boundary, output: [u32], mut pending: u32) {
+    if boundary.after_bullet && (output.is_empty() || output[output.len() - 1] != 0x2022) { return }
+    let scalar = boundary.scalar
+    if scalar != 32 || pending == 0 {
+        pending = if pending == 32 { scalar } else { std.num.max(pending, scalar) }
+    }
+}
+
+// Merge boundaries and non-overlapping replacements in execution order.
+// A record-free scope precedes the next show at the same record index.
 priv fn format_lines(mut text: visceral.extraction.Text, mut replacements: Vec<Replacement>,
-                     breaks: [Boundary], cap: u64) fails { Error } {
-    if breaks.is_empty() { return }
-    // Each boundary can insert at most one extra scalar.
-    let output = Vec.with_capacity<u32>(text.scalars.len() + std.num.min(breaks.len(), cap - text.scalars.len()))
+                     scopes: [Scope], breaks: [Boundary], cap: u64) fails { Error } {
+    let boundaries = breaks.len()
+    for scope in scopes {
+        if scope.line_before { boundaries = boundaries + 1 }
+    }
+    if boundaries == 0 { return }
+    let extra = std.num.min(boundaries, cap - text.scalars.len())
+    let output = Vec.with_capacity<u32>(text.scalars.len() + extra)
     let next = 0u64
     let replacement = 0u64
     let pending = 0u32
-    let covered = 0u64
+    let adjacent = false
     for i in 0u64..text.records.len() + 1 {
-        if next < breaks.len() && breaks[next].index == i {
-            if i >= covered && (!breaks[next].after_bullet ||
-               (!output.is_empty() && output[output.len() - 1] == 0x2022)) {
-                let scalar = breaks[next].scalar
-                if scalar != 32 || pending == 0 {
-                    pending = if pending == 32 { scalar } else { std.num.max(pending, scalar) }
-                }
-            }
-            next = next + 1
-        }
         while replacement < replacements.len() && replacements[replacement].records.start == i {
             let item = replacements[replacement]
-            covered = item.records.end
+            if scopes[replacement].line_before { pending = 10 }
+            // Empty strings and adjustment-only shows can precede the
+            // first painted show. Only its leading boundary can survive.
+            if next < breaks.len() && breaks[next].index < item.records.end {
+                let boundary = breaks[next]
+                let first = i
+                while first < boundary.index && text.records[first].outcome != .Covered { first = first + 1 }
+                // §14.9.4. Never infer a word break between replacements.
+                if first == boundary.index && (!adjacent || boundary.explicit) {
+                    queue_break(boundary, output, mut pending)
+                }
+                while next < breaks.len() && breaks[next].index < item.records.end { next = next + 1 }
+            }
             replacements[replacement].scalars = append_line(mut output, text.scalars, item.scalars, mut pending, i, cap)?
             replacement = replacement + 1
+            adjacent = true
+        }
+        if next < breaks.len() && breaks[next].index == i {
+            queue_break(breaks[next], output, mut pending)
+            next = next + 1
         }
         if i < text.records.len() {
             let span = text.records[i].scalars
+            if text.records[i].piece.item is .Code(_) && text.records[i].outcome != .Covered { adjacent = false }
             text.records[i].scalars = append_line(mut output, text.scalars, span, mut pending, i, cap)?
         }
     }

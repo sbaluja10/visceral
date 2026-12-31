@@ -727,3 +727,64 @@ test "document lines · preserve word boundaries on either side of a form label"
         } else { assert out.text.scalars == [65u32, 66, 88, 67, 68] }
     }
 }
+
+// ISO 32000-1 §14.9.4. Advance the cursor normally but concatenate
+// adjacent substitutions, even if the glyphs look like separate words.
+test "release marks · adjacent replacements preserve authored text" {
+    let start = "BT /F 10 Tf /Span<</ActualText(A)>>BDC (a) Tj EMC"
+    for show in ["[-200 (b)] TJ", "30 0 Td (b) Tj", "80 0 Td (b) Tj", "() Tj 30 0 Td (b) Tj"] {
+        let source = "$start /Span<</ActualText(B)>>BDC $show EMC ET"
+        let .Ok(out) = document_lines(source, 2)? else { assert false; return }
+        assert out.text.scalars == [65u32, 66] && std.bytes.eq(out.codes, "ab")
+        assert out.replacements[1].scalars == .{ start: 1, end: 2 }
+        assert out.replacements[1].records == .{ start: 1, end: out.text.records.len() }
+        assert document_lines(source, 1)? is .Err(.ActualText(_, .ScalarLimit))
+    }
+    let space = "$start /Span<</ActualText( B)>>BDC 80 0 Td (b) Tj EMC ET"
+    assert document_lines(space)? is .Ok(o) && o.text.scalars == [65u32, 32, 66]
+    assert document_lines("$start [-200 (b)] TJ ET")? is .Ok(o) && o.text.scalars == [65u32, 32, 98]
+}
+
+test "release marks · line advance belongs before the first painted member" {
+    let start = "BT /F 10 Tf 10 80 Td 12 TL (A) Tj T* /Span<</ActualText(X)>>BDC"
+    for prefix in ["() Tj", "<> Tj", "[()] TJ", "[-5] TJ", "() Tj [-5] TJ", "[] TJ", ""] {
+        let source = "$start $prefix (C) Tj EMC (B) Tj ET"
+        let .Ok(out) = document_lines(source, 4)? else { assert false; return }
+        std.test.assert_eq(prefix, out.text.scalars, [65u32, 10, 88, 66])
+        let item = out.replacements[0]
+        assert item.scalars == .{ start: 2, end: 3 }
+        assert item.records == .{ start: 1, end: out.text.records.len() - 1 }
+        for record in out.text.records[1..item.records.end] {
+            assert record.scalars == .{ start: 3, end: 3 }
+        }
+        assert out.text.records[item.records.end - 1].piece.source.start == source.find("(C)")?
+        assert document_lines(source, 3)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+    }
+    let empty = "BT /F 10 Tf 12 TL (A) Tj /Span<</ActualText(X)>>BDC EMC T* (B) Tj ET"
+    assert document_lines(empty)? is .Ok(o) && o.text.scalars == [65u32, 88, 10, 66]
+    let inside = "BT /F 10 Tf 12 TL (A) Tj /Span<</ActualText(X)>>BDC (C) Tj T* (D) Tj EMC (B) Tj ET"
+    assert document_lines(inside)? is .Ok(o) && o.text.scalars == [65u32, 88, 66]
+}
+
+test "document lines · empty scopes retain execution order around explicit moves" {
+    let start = "BT /F 10 Tf 12 TL (A) Tj"
+    let x = "/Span<</ActualText(X)>>BDC EMC"
+    let y = "/Span<</ActualText(Y)>>BDC EMC"
+    let .Ok(out) = document_lines("$start $x T* $y (B) Tj ET", 5)? else { assert false; return }
+    assert out.text.scalars == [65u32, 88, 10, 89, 66]
+    assert out.replacements[0].records == out.replacements[1].records
+    assert out.replacements[1].scalars == .{ start: 3, end: 4 }
+    assert document_lines("$start T* $x ET", 3)? is .Ok(o) && o.text.scalars == [65u32, 10, 88]
+    assert document_lines("$start T* $x ET", 2)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+    for first in ["() Tj", "[-1] TJ", "[] TJ"] {
+        let line = "$start 0 -14 Td /Span<</ActualText(X)>>BDC $first (x) Tj EMC (B) Tj ET"
+        assert document_lines(line)? is .Ok(o) && o.text.scalars == [65u32, 10, 88, 66]
+    }
+}
+
+test "document lines · explicit moves after record-free or displaced shows" {
+    let first = "BT /F 10 Tf 12 TL /Span<</ActualText(A)>>BDC EMC"
+    assert document_lines("$first T* (B) Tj ET")? is .Ok(o) && o.text.scalars == [65u32, 10, 66]
+    let displaced = "BT /F 10 Tf (A) Tj T* [-200 (B)] TJ ET"
+    assert document_lines(displaced)? is .Ok(o) && o.text.scalars == [65u32, 10, 66]
+}

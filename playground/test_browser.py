@@ -1597,6 +1597,19 @@ class PlaygroundTests(unittest.TestCase):
                   b"/Supplement -0 def end def /CMapName /Local def /CMapType 1 def 1")
         self.check_encoding_stream(b"/Type/CMap/CMapName 9 0 R", [b"/Lo#63al"], header, wrapped=True)
 
+    def test_document_marked_replacement_and_null_properties(self):
+        streams = [
+            b"BT /F 10 Tf /Span<</ActualText(A)>>BDC (a) Tj EMC /Span<</ActualText(B)>>BDC [-200 (b)] TJ EMC ET",
+            b"BT /F 10 Tf 10 80 Td 12 TL (A) Tj T* /Span<</ActualText(X)>>BDC () Tj (C) Tj EMC (B) Tj ET",
+            b"/Span<</MCID 7/ActualText null>>BDC q 0 0 10 10 re W n EMC BT /F 10 Tf (OK) Tj ET Q",
+            b"/OCR<</Lang null/Score 80>>BDC BT /F 10 Tf 3 Tr (one) Tj EMC (two) Tj ET",
+        ]
+        raw = self.document_pdf(*(payload(s) for s in streams))
+        self.page.set_input_files("#upload", {"name": "marks.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AB\n\f\nA\nXB\n\f\nOK\n\f\nonetwo")
+
     def test_document_encoding_hex_collection_strings(self):
         for info in (b"<</Registry<41646F6265>/Ordering<4964656E74697479>/Supplement -0>>",
                      b"+3 dict dup begin /Registry <41 64 6f 62 65> def /Ordering (Identity) def /Supplement -0 def end"):

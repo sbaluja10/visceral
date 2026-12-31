@@ -116,3 +116,16 @@ test "saved artifact clips preserve invisible text and restore adjacent states" 
         assert clip_text(bad, limits)? is .Err(.Marked(_))
     }
 }
+
+test "release marks · saved clip counts effective MCID properties" {
+    let limits = visceral.document_text.page_limits()
+    let body = "q 0 0 10 10 re W n EMC BT /F 10 Tf (OK) Tj ET Q"
+    for props in ["/MCID 7/ActualText null", "/Lang null/MCID 7", "/A null/MC#49D 0/B null"] {
+        let source = "/Span<<$props>>BDC $body"
+        assert clip_text(source, limits)? is .Ok(out) && out.text.scalars == [79u32, 75]
+        assert clip_text(source)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    }
+    for props in ["/MCID 7/Lang ()", "/MCID 7/A [null]", "/MCID null/Lang 7", "/MCID -1/A null"] {
+        assert clip_text("/Span<<$props>>BDC $body", limits)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    }
+}

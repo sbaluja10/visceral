@@ -756,7 +756,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
     if document && marks.scopes.is_empty() && marks.include_clip.is_empty() {
         visual_order(move layout, mut text, mut breaks)
     }
-    if document { format_lines(mut text, mut replacements, breaks, limits.scalars)? }
+    if document { format_lines(mut text, mut replacements, marks.scopes, breaks, limits.scalars)? }
     Output { codes: move run.bytes, text, fonts: move table.fonts, replacements,
              property_sources: move marks.properties.origins }
 }
