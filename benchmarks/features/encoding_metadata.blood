@@ -1,0 +1,24 @@
+namespace visceral.benchmarks
+
+pub fn bench_encoding_metadata_direct(mut b: std.perf.Bencher) -> u64 {
+    encoding_lookup(mut b, "/Type/CMap/CMapName/Examples/WMode 0")
+}
+
+pub fn bench_encoding_metadata_indirect(mut b: std.perf.Bencher) -> u64 {
+    encoding_lookup(mut b, "/Type 9 0 R/CMapName 10 0 R/WMode 12 0 R")
+}
+
+priv fn encoding_lookup(mut b: std.perf.Bencher, fields: str) -> u64 {
+    let bytes = visceral.page_text_cases.encoding_metadata(fields)
+    let .Ok(reader) = try visceral.reader.open(move bytes, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(4)
+    let sum = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [88u32, 89] && out.codes == [0u8, 65, 1, 2]
+        sum = sum.wrapping_add(out.text.records[1].piece.source.start)
+    }
+    sum
+}

@@ -83,6 +83,11 @@ remain independent.
 
 ## Workloads
 
+[Embedded Encoding metadata](features/encoding_metadata.blood) compares direct
+and indirect horizontal CMap entries. Each iteration reads one page from an
+open document, checks four original bytes and two Unicode scalars, and counts
+the four source code bytes. Run `blood --frozen bench -k bench_encoding_metadata`.
+
 [Indirect filter](features/indirect_filter.blood) counts eleven encoded bytes per
 iteration. It reloads a page stream and its indirect length, resolves a separate
 one-element filter array and checks the three decoded bytes on an open reader.

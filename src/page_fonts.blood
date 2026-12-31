@@ -166,15 +166,49 @@ priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, kind: StreamKind =
     move data
 }
 
-priv fn pair_encoding(file: [u8], obj: Object, mut fonts: Fonts) fails { Error } {
-    let .Some(kind) = obj.entry("Type") else { fail .Malformed }
-    let .Some(key) = obj.entry("CMapName") else { fail .Malformed }
-    let .Bytes(.Name, tag) = obj.tree.nodes[kind].value else { fail .Malformed }
-    if obj.tree.bytes[tag.start..tag.end] != b"CMap" { fail .Malformed }
-    let .Bytes(.Name, span) = obj.tree.nodes[key].value else { fail .Malformed }
-    if obj.entry("WMode") is .Some(i) && obj.tree.nodes[i].value != .Number(.Integer(0)) { fail .Unsupported }
-    let data = decoded_stream(file, obj, fonts)?
-    check_encoding(data, obj.tree.bytes[span.start..span.end])?
+// §9.7.5.3, Table 120. Use the bytes belonging to the resolved
+// name. Optional WMode is horizontal when omitted or null.
+priv fn encoding_field(tree: visceral.resolver.Loaded, at: u64, key: str, mut declared: Vec<u8>) fails { Error } {
+    let value = tree.nodes[at].value
+    if key == "Type" || key == "CMapName" {
+        let .Bytes(.Name, span) = value else { fail .Malformed }
+        let bytes = tree.bytes[span.start..span.end]
+        if key == "Type" {
+            if bytes != b"CMap" { fail .Malformed }
+        } else { declared.push_bytes(bytes) }
+    } else if value != .Null && !(key == "WMode" && value == .Number(.Integer(0))) {
+        fail .Unsupported
+    }
+}
+
+priv fn pair_encoding(reader: visceral.reader.Reader, mut obj: Object, mut fonts: Fonts) fails { Error } {
+    let remaining = fonts.limits.load.hops
+    let declared: Vec<u8> = []
+    for key in ["Type", "CMapName", "WMode", "F", "UseCMap", "DecodeParms"] {
+        let required = key == "Type" || key == "CMapName"
+        let .Some(i) = obj.entry(key) else {
+            if required { fail .Malformed }
+            continue
+        }
+        let value = obj.tree.nodes[i].value
+        if value is .Reference { .. } {
+            let id = reference(value)?
+            let found = try bounded_resource(reader.bytes(), reader.document().index, id,
+                fonts.limits, mut fonts.resources, mut remaining)
+            match move found {
+                .Err(.Undefined(_)) => { if required { fail .Malformed } },
+                .Err(e) => fail e,
+                .Ok(field) => encoding_field(field.tree, 0, key, mut declared)?,
+            }
+            // The stream decoder checks F, UseCMap and DecodeParms in
+            // this private copy. Only effective null passed for those keys.
+            if !required && key != "WMode" { obj.tree.nodes[i].value = .Null }
+        } else if required || key == "WMode" {
+            encoding_field(obj.tree, i, key, mut declared)?
+        }
+    }
+    let data = decoded_stream(reader.bytes(), obj, fonts)?
+    check_encoding(data, declared)?
     fonts.decoded = fonts.decoded + data.len()
 }
 
@@ -387,7 +421,7 @@ priv fn composite_encoding(reader: visceral.reader.Reader, tree: visceral.resolv
                   catch { e => fail .Font(at, e) }
         if obj.tree.stream.is_some() {
             if !mapped || !fonts.limits.allow_pair_encoding { fail .Metadata(at) }
-            try { visceral.fonts.pair_encoding(reader.bytes(), obj, mut fonts)? }
+            try { visceral.fonts.pair_encoding(reader, mut obj, mut fonts)? }
             catch { e => fail .Font(at, e) }
             return .FixedTwo
         }

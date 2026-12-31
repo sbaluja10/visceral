@@ -59,3 +59,56 @@ test "encoding stream · unordered CID assignments require disjoint source inter
         }
     }
 }
+
+priv fn metadata_page(fields: str, hops: u64, kind: str = "/CMap", name: str = "/Examples",
+                      mode: str = "0", alias: str = "11 0 R") -> bool fails { visceral.reader.Error } {
+    let file = visceral.page_text_cases.encoding_metadata(fields, kind, name, mode, alias)
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.fonts.load.hops = hops
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { return false }
+    assert out.text.scalars == [88u32, 89] && out.codes == [0u8, 65, 1, 2]
+    assert out.text.records[1].piece.item == .Code(.{ start: 2, end: 4 })
+    true
+}
+
+// §§7.3.9–10 and 9.7.5.3. Direct and indirect dictionary names have
+// different storage. Each reference, including a missing one, costs a hop.
+test "encoding stream · metadata resolves names in their own trees" {
+    assert metadata_page("/Type/CMap/CMapName/Examples/WMode 0", 1)?
+    assert metadata_page("/Type 9 0 R/CMapName/Examples", 1)?
+    assert metadata_page("/Type/CMap/CMapName 10 0 R", 1)?
+    let fields = "/Type 9 0 R/CMapName 10 0 R/WMode 12 0 R"
+    assert metadata_page(fields, 4, "/CM#61p", "/Ex#61mples")?
+    assert !metadata_page(fields, 3)?
+    assert metadata_page("/Type 12 0 R/CMapName/Examples", 2, "/CMap", "/Examples", "0", "9 0 R")?
+    assert metadata_page("/Type/CMap/CMapName 12 0 R", 2, "/CMap", "/Examples", "0", "10 0 R")?
+    for missing in ["/Type/CMap", "/CMapName/Examples", "/Type null/CMapName/Examples", "/Type/CMap/CMapName null"] {
+        assert !metadata_page(missing, 8)?
+    }
+    for bad in ["null", "(CMap)", "/Font", "7 0 R", "9 0 R", "9 1 R", "13 0 R"] {
+        assert !metadata_page(fields, 8, bad)?
+    }
+    for bad in ["null", "(Examples)", "/Other", "7 0 R", "10 0 R", "10 1 R", "13 0 R"] {
+        assert !metadata_page(fields, 8, "/CMap", bad)?
+    }
+}
+
+test "encoding stream · metadata defaults horizontal and excludes inherited maps" {
+    let fields = "/Type/CMap/CMapName/Examples"
+    for mode in ["0", "null", "11 1 R", "13 0 R"] {
+        assert metadata_page("$fields/WMode 11 0 R", 3, "/CMap", "/Examples", mode)?
+    }
+    for mode in ["1", "-1", "/Zero", "0.0", "11 0 R", "12 0 R", "7 0 R"] {
+        assert !metadata_page("$fields/WMode 11 0 R", 8, "/CMap", "/Examples", mode)?
+    }
+    let shared = "$fields/WMode 11 0 R/F 11 0 R/UseCMap 11 0 R/DecodeParms 11 0 R"
+    assert metadata_page(shared, 4, "/CMap", "/Examples", "null")?
+    assert !metadata_page(shared, 3, "/CMap", "/Examples", "null")?
+    for key in ["F", "UseCMap", "DecodeParms"] {
+        assert metadata_page("$fields/$key 12 0 R", 2, "/CMap", "/Examples", "null")?
+        assert !metadata_page("$fields/$key 12 0 R", 1, "/CMap", "/Examples", "null")?
+        assert !metadata_page("$fields/$key 12 0 R", 2, "/CMap", "/Examples", "/Identity-H")?
+    }
+}

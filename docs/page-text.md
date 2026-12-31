@@ -1260,7 +1260,11 @@ its usual unmapped and out-of-codespace outcomes. An explicit option enables
 
 With `fonts.allow_pair_encoding`, a Type 0 font with ToUnicode can use
 an [embedded horizontal encoding](../src/encoding_stream.blood) (§9.7.6.2).
-The stream and program must agree on a CMap name. Require CMapType 1,
+The stream and program must agree on a CMap name. The stream dictionary
+requires `/Type /CMap` and a name for `/CMapName`. Both may be indirect.
+`/WMode` must be integer zero or absent. Null, including a reference
+resolving to null, has the same effect as omission. All metadata references
+share the font loader's hop limit for this stream. Require CMapType 1,
 one full 0000–FFFF codespace, disjoint `cidchar` or `cidrange`
 assignments in any order and 16-bit CID destinations. Reject external and inherited
 maps. The stream consumes the same encoded and cumulative decoded

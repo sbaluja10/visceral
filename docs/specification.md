@@ -1234,6 +1234,12 @@ object boundaries and identities and reports missing text mappings.
   blocks. Selecting an unused font can succeed. Every code lookup still
   returns unmapped unless the separate fallback rules provide evidence.
   The [strict parser](../tests/specification/empty_cmap_tests.blood) still requires mappings.
+* Under §§7.3.9–10 and 9.7.5.3, Table 120, an embedded horizontal
+  Encoding stream may use indirect Type, CMapName and WMode values.
+  [Concrete tests](../tests/specification/encoding_stream_tests.blood)
+  check aliases, escaped names, nulls and hop limits. The ToUnicode model
+  starts after lookup. These tests check the original code bytes and
+  Unicode output separately from the CID assignments.
 * Under §§7.3.8–10 and 7.4.4 the document profile resolves an indirect
   `/Filter` name or array for internal page and Form contents without separate
   non-null decode parameters. A top-level parameter reference resolving

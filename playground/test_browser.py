@@ -1582,6 +1582,13 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual(self.get("#documentValue").text_content(), "• Go")
 
     def test_document_encoding_stream_and_figure_replacement(self):
+        self.check_encoding_stream(b"/Type/CMap/CMapName/Local", [])
+
+    def test_document_encoding_indirect_metadata_and_null_mode(self):
+        self.check_encoding_stream(b"/Type 9 0 R/CMapName 10 0 R/WMode 11 0 R",
+                                   [b"/CM#61p", b"/Lo#63al", b"12 0 R", b"null"])
+
+    def check_encoding_stream(self, fields, targets):
         source = b"BT /F 9 Tf <0021> Tj ET /Figure<</ActualText(Map)>>BDC 0 0 10 5 re f EMC"
         codes = b"1 begincodespacerange <0000><ffff> endcodespacerange "
         mapping = b"begincmap " + codes + b"1 beginbfchar <0021><0041> endbfchar endcmap"
@@ -1590,8 +1597,9 @@ class PlaygroundTests(unittest.TestCase):
         objects = identity_objects(source, mapping)
         objects[4] = objects[4].replace(b"/Identity-H", b" 7 0 R/DescendantFonts[8 0 R]")
         system = b"/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
-        objects.append(payload(program, b"/Type/CMap/CMapName/Local" + system))
+        objects.append(payload(program, fields + system))
         objects.append(b"<</Type/Font/Subtype/CIDFontType2/BaseFont/Local" + system + b">>")
+        objects.extend(targets)
         raw = classic_pdf(objects)
         self.page.set_input_files("#upload", {"name": "map.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
