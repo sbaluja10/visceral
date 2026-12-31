@@ -151,3 +151,42 @@ class ReviewPolicyTests(unittest.TestCase):
         for invalid in ("quoted\n" + body, body + "\n" + body, body + "\n  - Blocking: defect"):
             with self.assertRaises(ValueError):
                 gate.require_public_approval(invalid, PR, HEAD_SHA)
+
+
+class ReleaseExtensionTests(unittest.TestCase):
+    def test_only_the_release_pr_gets_two_more_rounds(self):
+        release = "https://github.com/sbaluja10/visceral/pull/97"
+        for url in (release, release + "0", release.replace("sbaluja10", "other"), PR):
+            limit = 5 if url == release else 3
+            for number in (3, 4, 5, 6):
+                with self.subTest(url=url, number=number):
+                    payload = {"pr": url, "round": number, "reviews": make_passing_panel()}
+                    with tempfile.TemporaryDirectory() as directory:
+                        source, output = Path(directory) / "input.json", Path(directory) / "report.md"
+                        source.write_text(json.dumps(payload), encoding="utf-8")
+                        with redirect_stdout(io.StringIO()):
+                            code = gate.main(["--input", str(source), "--pr", url, "--head-sha", HEAD_SHA,
+                                              "--round", str(number), "--markdown-out", str(output)])
+                        self.assertEqual(code, int(number > limit))
+                        body = output.read_text(encoding="utf-8").rstrip()
+                    self.assertIn(f"{number} / {limit}", body)
+                    if number > limit:
+                        with self.assertRaises(ValueError):
+                            gate.require_public_approval(body, url, HEAD_SHA)
+                    else:
+                        gate.require_public_approval(body, url, HEAD_SHA)
+                        for bad in (body.replace(f"{number} / {limit}", f"{limit + 1} / {limit}"),
+                                    body.replace(f"{number} / {limit}", f"{number} / 7"),
+                                    body.replace("9.5 / 10 |", "9.4 / 10 |"),
+                                    body.replace(" | 0 | PASS", " | 1 | PASS")):
+                            with self.assertRaises(ValueError):
+                                gate.require_public_approval(bad, url, HEAD_SHA)
+
+    def test_extended_result_cannot_be_published_for_another_pr(self):
+        url = "https://github.com/sbaluja10/visceral/pull/97"
+        result = gate.evaluate_gate(make_passing_panel(), HEAD_SHA, round_num=4, pr_ref=url)
+        with self.assertRaises(ValueError):
+            gate.render_markdown(result, pr_ref=PR)
+        body = gate.render_markdown(result, pr_ref=url).rstrip()
+        with self.assertRaises(ValueError):
+            gate.require_public_approval(body.replace(url, PR), PR, HEAD_SHA)

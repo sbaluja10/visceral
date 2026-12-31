@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BRIEF = ROOT / ".agents/skills/pr-multi-model-review/reviewer.md"
 # Reuse the live response contract without applying the publication threshold.
 sys.path.insert(0, str(BRIEF.parent / "scripts"))
-from check_review_gate import review_fields
+from check_review_gate import review_fields, round_limit
 
 CASES = Path(__file__).with_name("cases.json")
 SHA = re.compile("[0-9a-f]{40}")
@@ -156,7 +156,8 @@ def outcomes(records):
         seen.add(pr)
         require(SHA.fullmatch(row["merged_sha"]) and row["observed_through"].strip(),
                 f"PR {pr} needs a merge SHA and observation date")
-        require(type(rounds) is int and 1 <= rounds <= 3, f"PR {pr} invalid round count")
+        limit = round_limit(f"https://github.com/sbaluja10/visceral/pull/{pr}")
+        require(type(rounds) is int and 1 <= rounds <= limit, f"PR {pr} invalid round count")
         reasons, defects = row["avoidable_rounds"], row["escaped_defects"]
         for entries in (reasons, defects):
             require(isinstance(entries, list) and all(isinstance(e, str) and e.strip() for e in entries)

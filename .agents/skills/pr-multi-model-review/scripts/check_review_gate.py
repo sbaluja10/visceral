@@ -29,6 +29,11 @@ BACKTICK_RUN_RE = re.compile(r"`+")
 ASTRA = ("codex", "gpt-6.3-astra")
 
 
+def round_limit(pr_ref: str | None) -> int:
+    """The maintainer extended only the existing release PR after its third review."""
+    return 5 if pr_ref == "https://github.com/sbaluja10/visceral/pull/97" else MAX_ROUNDS
+
+
 def _is_valid_sha40(value: Any) -> bool:
     return isinstance(value, str) and bool(SHA40_RE.match(value.strip().lower()))
 
@@ -210,22 +215,22 @@ def _format_readiness_cell(value: Decimal | None) -> str:
 
 def _parse_round_value(round_raw: Any) -> int:
     if round_raw is None or isinstance(round_raw, bool):
-        raise ValueError("'round' is required and must be a positive integer (1..3).")
+        raise ValueError("'round' is required and must be a positive integer.")
     if isinstance(round_raw, Decimal):
         if not round_raw.is_finite() or not _is_exact_integer(round_raw) or round_raw < Decimal("1"):
-            raise ValueError("'round' must be a positive integer (1..3).")
+            raise ValueError("'round' must be a positive integer.")
         if round_raw > MAX_SAFE_ROUND_VALUE:
             raise ValueError(
-                f"'round' ({_format_decimal_exact(round_raw)}) exceeds safe bounds; expected integer 1..{MAX_ROUNDS}."
+                f"'round' ({_format_decimal_exact(round_raw)}) exceeds safe bounds."
             )
         return int(round_raw)
     if isinstance(round_raw, int):
         if round_raw < 1:
-            raise ValueError("'round' must be a positive integer (1..3).")
+            raise ValueError("'round' must be a positive integer.")
         if round_raw > int(MAX_SAFE_ROUND_VALUE):
-            raise ValueError(f"'round' exceeds safe bounds; expected integer 1..{MAX_ROUNDS}.")
+            raise ValueError("'round' exceeds safe bounds.")
         return round_raw
-    raise ValueError("'round' must be a positive integer (1..3).")
+    raise ValueError("'round' must be a positive integer.")
 
 
 def _load_payload(path: Path) -> tuple[list[dict[str, Any]], int, str | None]:
@@ -349,6 +354,7 @@ def evaluate_gate(
     expected_head_sha: str,
     *,
     round_num: int,
+    pr_ref: str | None = None,
 ) -> dict[str, Any]:
     """Require exactly one independent Astra approval for the live head."""
     if not _is_valid_sha40(expected_head_sha):
@@ -360,9 +366,10 @@ def evaluate_gate(
     seen: set[tuple[str, str]] = set()
     evaluated: list[dict[str, Any]] = []
 
-    if validated_round > MAX_ROUNDS:
+    limit = round_limit(pr_ref)
+    if validated_round > limit:
         errors.append(
-            f"Round {validated_round} exceeds the maximum allowed {MAX_ROUNDS} rounds; "
+            f"Round {validated_round} exceeds the maximum allowed {limit} rounds; "
             "keep the PR as Draft and escalate to the user."
         )
 
@@ -439,7 +446,7 @@ def evaluate_gate(
     return {
         "passed": len(errors) == 0,
         "threshold": float(THRESHOLD),
-        "max_rounds": MAX_ROUNDS,
+        "max_rounds": limit,
         "round": validated_round,
         "head_sha": target_sha,
         "required_panel_size": 1,
@@ -460,13 +467,16 @@ def render_markdown(
         raise ValueError("Cannot render a different review round.")
     validated_pr = _validate_pr_ref(pr_ref) if pr_ref is not None else None
 
+    if result["max_rounds"] != round_limit(validated_pr):
+        raise ValueError("Review round limit does not match the target PR.")
+
     lines: list[str] = [
         f"## Astra PR Review Gate: {status_text}",
         "",
         f"- **Commit SHA**: {_md_code_span(str(result['head_sha']))}",
         f"- **Readiness threshold**: `{result['threshold']:.1f} / 10.0` "
         "(zero blocking findings)",
-        f"- **Round**: `{result['round']} / {MAX_ROUNDS}`",
+        f"- **Round**: `{result['round']} / {result['max_rounds']}`",
     ]
     if validated_pr:
         lines.append(f"- **PR**: {_md_code_span(validated_pr)}")
@@ -542,11 +552,12 @@ def require_public_approval(body: str, pr_url: str, head: str) -> None:
     # Keep the public format strict. A quoted table, a second vote or a failure
     # appended to the report must not authorize a merge.
     provider, model = map(re.escape, ASTRA)
+    limit = round_limit(pr_url)
     match = re.fullmatch(
         r"## Astra PR Review Gate: PASSED\n\n"
         rf"- \*\*Commit SHA\*\*: `{re.escape(head)}`\n"
         rf"- \*\*Readiness threshold\*\*: `{re.escape(str(THRESHOLD))} / 10\.0` \(zero blocking findings\)\n"
-        rf"- \*\*Round\*\*: `([1-9]) / {MAX_ROUNDS}`\n"
+        rf"- \*\*Round\*\*: `([1-9]) / {limit}`\n"
         rf"- \*\*PR\*\*: `{re.escape(pr_url)}`\n\n"
         r"\| Reviewer \| Provider / Model \| Readiness \| Confidence \| Verdict \| Blocking Findings \| Status \|\n"
         r"\| --- \| --- \| ---: \| --- \| --- \| ---: \| --- \|\n"
@@ -557,7 +568,7 @@ def require_public_approval(body: str, pr_url: str, head: str) -> None:
         r"(?:\n  - (?:Residual risk|Note): \S[^\n]*)*",
         body,
     )
-    if not match or int(match[1]) > MAX_ROUNDS or not THRESHOLD <= Decimal(match[2]) <= MAX_READINESS:
+    if not match or int(match[1]) > limit or not THRESHOLD <= Decimal(match[2]) <= MAX_READINESS:
         raise ValueError("Expected a passing Astra report for this PR and head")
 
 
@@ -604,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Review report is missing 'pr' or does not match --pr.")
         if args.round is not None and round_num != args.round:
             raise ValueError("Review report does not match --round.")
-        result = evaluate_gate(reviews, args.head_sha, round_num=round_num)
+        result = evaluate_gate(reviews, args.head_sha, round_num=round_num, pr_ref=pr_ref)
         markdown = render_markdown(result, pr_ref=pr_ref)
         if args.markdown_out is not None:
             args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
