@@ -85,7 +85,8 @@ remain independent.
 
 [Embedded Encoding metadata](features/encoding_metadata.blood) compares direct
 and indirect horizontal CMap entries and a wrapped program with signed
-dictionary capacities and a signed zero Supplement. Each iteration reads one page from an
+dictionary capacities and a signed zero Supplement. A second wrapped case uses
+hexadecimal Registry and Ordering strings. Each iteration reads one page from an
 open document, checks four original bytes and two Unicode scalars, and counts
 the four source code bytes. Run `blood --frozen bench -k bench_encoding_metadata`.
 
@@ -692,6 +693,8 @@ uses a singleton device array and an undefined file reference. Each checks the t
 surrounding characters and counts decoded content bytes. Run
 `blood --frozen bench -k bench_inline_indexed`. The companion `bench_inline_named_device`
 resolves a named RGB device and validates three default Decode pairs.
+`bench_inline_direct_device_array` measures the same RGB sample and endpoints
+with the family supplied directly as `[/DeviceRGB]`.
 
 [Ordered document extraction](features/saved_index.blood) checks text and
 source order around a Group 4 mask spelled `/CCF`, `/CC#46` or `[/CCF]`. The defaults case also

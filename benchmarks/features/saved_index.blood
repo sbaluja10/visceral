@@ -130,6 +130,10 @@ pub fn bench_inline_named_device(mut b: std.perf.Bencher) -> u64 {
     color_sample(mut b, "6 0 R", "/DeviceRGB", "null", "/D[0 1 0 1 0 1]/CS/#50/BPC 8 ID abc")
 }
 
+pub fn bench_inline_direct_device_array(mut b: std.perf.Bencher) -> u64 {
+    color_sample(mut b, "null", "null", "null", "/D[0 1 0 1 0 1]/CS[/DeviceRGB]/BPC 8 ID abc")
+}
+
 priv fn indexed_table(mut b: std.perf.Bencher, palette: str, base: str = "/DeviceRGB") -> u64 {
     color_sample(mut b, "[5 0 R 6 0 R 7 0 R 8 0 R]", base, palette, "/BPC 1/CS/P/F[] ID X")
 }

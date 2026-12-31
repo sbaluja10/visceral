@@ -245,11 +245,20 @@ priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, li
             color_seen = true
             at = next
             if absent { continue }
-            if !limits.allow_sample_images || first != b"/" { fail InvalidMask {} }
+            if !limits.allow_sample_images { fail InvalidMask {} }
+            let array = first == b"["
+            let item = if array { mask_token(source, mut at)? } else { first }
+            if item != b"/" { fail InvalidMask {} }
             let pool = [0u8; 127]
             let .Ok(color) = try visceral.names.read(source, at - 1, mut pool) else { fail InvalidMask {} }
             at = color.end
-            let space = image_components(reader, frame.resources, pool[..color.written], mut props)?
+            // A singleton names a device family. Only a bare name can
+            // select a colour space from the surrounding resources.
+            let family = pool[..color.written]
+            if array && (components(family) == 0 || mask_token(source, mut at)? != b"]") {
+                fail InvalidMask {}
+            }
+            let space = image_components(reader, frame.resources, family, mut props)?
             channels = space.channels
             indexed = space.indexed
         } else if !decode_seen && (k == b"D" || k == b"Decode") {

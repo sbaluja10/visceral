@@ -595,6 +595,8 @@ test "ToUnicode wrapper capacity keeps unsigned metadata syntax" {
                                    "3 dict dup begin /Registry (Adobe) def /Ordering (UCS) def /Supplement 0 def end")
     hit(visceral.tounicode.read(constructed)?, b"\x00\x22", [960])
     rejected(constructed.replace("3 dict", "+3 dict"), .Malformed)
+    rejected(data.replace("(Adobe)", "<41646F6265>"), .Unsupported)
+    rejected(constructed.replace("(UCS)", "<554353>"), .Unsupported)
     for value in ["+0", "-0", "+1"] {
         rejected(data.replace("/Supplement 0", "/Supplement $value"), .Malformed)
     }

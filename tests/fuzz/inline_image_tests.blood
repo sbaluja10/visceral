@@ -69,7 +69,7 @@ test "inline image default pairs match only the declared channel count" {
     for (space, samples) in [("G", "a"), ("RGB", "abc"), ("CMYK", "abcd")] {
         for i in 0u64..pairs.len() {
             let fields = "/Decode[${pairs[i]}]/IM false"
-            for keys in ["$fields/CS/$space", "/CS/$space$fields"] {
+            for keys in ["$fields/CS/$space", "/CS/$space$fields", "$fields/CS[/$space]", "/CS[/$space]$fields"] {
                 let source = "BI/W 1/H 1/BPC 8$keys ID $samples EI BT/F 9 Tf(Z)Tj ET"
                 let result = clip_text(source, limits)?
                 if i == samples.len() {

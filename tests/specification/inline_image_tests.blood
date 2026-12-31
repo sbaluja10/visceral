@@ -456,3 +456,21 @@ test "inline named device spaces preserve source spans and default endpoints" {
         assert !palette_page(gray, bad)?
     }
 }
+
+// ISO 32000-1 §§8.6.3, 8.9.7. The singleton is a family, not a resource lookup.
+test "release spelling · direct inline device arrays retain surrounding text" {
+    for (device, alias, data, pairs) in [("DeviceGray", "G", "a", "0 1"),
+                                         ("DeviceRGB", "RGB", "abc", "0 1 0 1 0 1"),
+                                         ("DeviceCMYK", "CMYK", "abcd", "0 1 0 1 0 1 0 1")] {
+        for name in [device.clone(), alias.clone()] {
+            let image = "BI/W 1/H 1/BPC 8/CS[/$name]/D[$pairs] ID $data EI"
+            assert palette_page(image, "null", 0)?
+            assert !palette_page(image.replace(" EI", "X EI"), "null")?
+            assert !palette_page(image.replace("0 1", "0 2"), "null")?
+        }
+    }
+    assert palette_page("BI/W 1/H 1/BPC 8/CS[ % comment\n/DeviceGr#61y ] ID A EI", "null", 0)?
+    for bad in ["[]", "[/G", "[/G /G]", "[[/G]]", "[null]", "[/P]", "[/Indexed]", "[/G#]"] {
+        assert !palette_page("BI/W 1/H 1/BPC 8/CS$bad ID X EI", "/DeviceGray")?
+    }
+}

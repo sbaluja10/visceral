@@ -172,9 +172,10 @@ test "encoding stream · program bounds signed CID operands" {
 
 // §§9.7.5.3–4. A resource wrapper and either CIDSystemInfo spelling
 // describe the same two-code map. Only the Encoding accepts signs.
-priv fn wrapped_pair(fields: str, outer: str, inner: str, supplement: str) -> bool fails { visceral.reader.Error } {
-    let info = if inner == "" { "<</Registry(Adobe)/Ordering(Identity)/Supplement $supplement>>" }
-               else { "$inner dict dup begin /Registry (Adobe) def /Ordering (Identity) def /Supplement $supplement def end" }
+priv fn wrapped_pair(fields: str, outer: str, inner: str, supplement: str,
+                     registry: str = "(Adobe)", ordering: str = "(Identity)") -> bool fails { visceral.reader.Error } {
+    let info = if inner == "" { "<</Registry $registry/Ordering $ordering/Supplement $supplement>>" }
+               else { "$inner dict dup begin /Registry $registry def /Ordering $ordering def /Supplement $supplement def end" }
     let header = "/CIDSystemInfo $info def /CMapName /Examples def /CMapType 1 def 1"
     let file = visceral.page_text_cases.encoding_program(fields, header, ["/CMap", "/Ex#61mples", "0", "11 0 R"], outer)
     metadata_output(move file, 4)?
@@ -203,6 +204,22 @@ test "encoding stream · signed metadata validates inline and constructed Supple
             for bad in ["-", "+", "--0", "+-0", "-01", "+0x", "0.0", "0e0", "+2147483648", "99999999999999999999"] {
                 assert !wrapped_pair(fields, "12", inner, bad)?
             }
+        }
+    }
+}
+
+// ISO 32000-1 §§9.7.3, 9.7.5.3. Registry and Ordering are opaque byte strings.
+test "release spelling · Encoding collection strings keep the two original codes" {
+    let fields = "/Type/CMap/CMapName/Examples"
+    for inner in ["+3", ""] {
+        for registry in ["(Adobe)", "<41646F6265>", "<41 64 6f 62 65>"] {
+            for ordering in ["(Identity)", "<4964656E74697479>"] {
+                assert wrapped_pair(fields, "+12", inner, "-0", registry, ordering)?
+            }
+        }
+        for bad in ["<41zz>", "<41", "<4%1>", "<<41>>", "/Adobe", "[<41>]"] {
+            assert !wrapped_pair(fields, "+12", inner, "-0", bad, "(Identity)")?
+            assert !wrapped_pair(fields, "+12", inner, "-0", "(Adobe)", bad)?
         }
     }
 }

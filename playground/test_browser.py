@@ -1597,7 +1597,16 @@ class PlaygroundTests(unittest.TestCase):
                   b"/Supplement -0 def end def /CMapName /Local def /CMapType 1 def 1")
         self.check_encoding_stream(b"/Type/CMap/CMapName 9 0 R", [b"/Lo#63al"], header, wrapped=True)
 
-    def check_encoding_stream(self, fields, targets, header=b"/CMapName /Local def /CMapType 1 def 1", *, wrapped=False):
+    def test_document_encoding_hex_collection_strings(self):
+        for info in (b"<</Registry<41646F6265>/Ordering<4964656E74697479>/Supplement -0>>",
+                     b"+3 dict dup begin /Registry <41 64 6f 62 65> def /Ordering (Identity) def /Supplement -0 def end"):
+            header = b"/CIDSystemInfo " + info + b" def /CMapName /Local def /CMapType 1 def 1"
+            self.check_encoding_stream(b"/Type/CMap/CMapName/Local", [], header, wrapped=True)
+            self.check_encoding_stream(b"/Type/CMap/CMapName/Local", [], header.replace(b"<41", b"<4Z"),
+                                       wrapped=True, invalid=True)
+
+    def check_encoding_stream(self, fields, targets, header=b"/CMapName /Local def /CMapType 1 def 1", *,
+                              wrapped=False, invalid=False):
         source = b"BT /F 9 Tf <0021> Tj ET /Figure<</ActualText(Map)>>BDC 0 0 10 5 re f EMC"
         codes = b" begincodespacerange <0000><ffff> endcodespacerange "
         mapping = b"begincmap 1" + codes + b"1 beginbfchar <0021><0041> endbfchar endcmap"
@@ -1615,6 +1624,10 @@ class PlaygroundTests(unittest.TestCase):
         raw = classic_pdf(objects)
         self.page.set_input_files("#upload", {"name": "map.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
+        if invalid:
+            expect(self.get("#documentIssues")).to_contain_text("Couldn’t load this font")
+            self.assertEqual(self.get("#documentValue").text_content(), "")
+            return
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AMap")
 
@@ -1637,6 +1650,16 @@ class PlaygroundTests(unittest.TestCase):
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AB")
+
+    def test_document_inline_device_arrays_preserve_only_valid_pages(self):
+        samples = (b"BT /F 9 Tf (A) Tj ET BI/W 1/H 1/CS[/G]/BPC 8 ID X EI "
+                   b"BI/W 1/H 1/D[0 1 0 1 0 1]/CS[/DeviceRGB]/BPC 8 ID abc EI "
+                   b"BI/W 1/H 1/CS[/CMYK]/BPC 8 ID abcd EI BT /F 9 Tf (B) Tj ET")
+        raw = self.document_pdf(payload(samples), payload(samples.replace(b"[/G]", b"[/G /RGB]")))
+        self.page.set_input_files("#upload", {"name": "arrays.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#documentIssues li")).to_contain_text(["Page 2"])
+        self.assertEqual(self.get("#documentValue").text_content().strip(), "AB")
 
     def test_document_reads_named_device_samples_and_default_decode(self):
         data = (b"BT /F 9 Tf (A) Tj ET BI/W 1/H 1/CS/#50/BPC 8 ID X EI "

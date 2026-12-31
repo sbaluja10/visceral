@@ -1272,7 +1272,9 @@ operands by value, allowing leading zeroes and a single sign. Reject
 negative values and real numbers. The same rule applies to both dictionary
 capacities (1–100) and to the nonnegative PostScript integer
 `/Supplement` (0–2147483647) in either form of `/CIDSystemInfo`.
-ToUnicode retains its separate unsigned syntax. Require CMapType 1,
+The Encoding accepts literal or hexadecimal strings for `/Registry` and
+`/Ordering` in either form. These strings are inert. ToUnicode retains its
+separate unsigned syntax and literal metadata strings. Require CMapType 1,
 one full 0000–FFFF codespace, disjoint `cidchar` or `cidrange`
 assignments in any order and 16-bit CID destinations. Reject external and inherited
 maps. The stream consumes the same encoded and cumulative decoded
@@ -1546,6 +1548,9 @@ device component takes a pair from 0 to 1. Indexed samples use one pair
 from 0 to 2^BPC − 1. Check these after reading all keys. Each row is rounded
 up to bytes independently. The parser resolves named resources using the
 page's shared property lookup budget and consumes exactly the sample extent.
+The inline operand may spell a device as a name or a singleton array
+such as `/CS [/RGB]`. Nested arrays, extra entries and resource aliases
+inside the array fail before any sample bytes are consumed.
 A device colour space can be named through the resource dictionary.
 A full device name or singleton array there uses the same channel count
 and default Decode pairs as the direct device operand. Only the inline

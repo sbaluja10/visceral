@@ -16,6 +16,14 @@ pub fn bench_encoding_metadata_signed(mut b: std.perf.Bencher) -> u64 {
     encoding_lookup(mut b, move bytes)
 }
 
+pub fn bench_encoding_metadata_hex(mut b: std.perf.Bencher) -> u64 {
+    let info = "/CIDSystemInfo <</Registry<41646F6265>/Ordering<4964656E74697479>/Supplement -0>> def"
+    let header = "$info /CMapName /Examples def /CMapType 1 def 1"
+    let bytes = visceral.page_text_cases.encoding_program("/Type/CMap/CMapName 10 0 R", header,
+                                                          ["/CMap", "/Examples", "0", "11 0 R"], "+12")
+    encoding_lookup(mut b, move bytes)
+}
+
 priv fn encoding_lookup(mut b: std.perf.Bencher, move bytes: Vec<u8>) -> u64 {
     let .Ok(reader) = try visceral.reader.open(move bytes, .{}) else { assert false; return 0 }
     let limits = visceral.document_text.page_limits()

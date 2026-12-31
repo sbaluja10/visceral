@@ -118,7 +118,12 @@ priv fn system_info(input: [u8], mut at: u64, syntax: CMapSyntax) fails { Error 
         if is_word(key, input, if inline { ">>" } else { "end" }) { return }
         let v = token(input, mut at)?
         if is_word(key, input, "/Registry") || is_word(key, input, "/Ordering") {
-            if input[v.start] != '(' { fail .Unsupported }
+            if syntax == .Encoding && is_word(v, input, "<") {
+                // Metadata is opaque. Validate through the closing delimiter
+                // within the already bounded decoded Encoding stream.
+                let bytes: Vec<u8> = []
+                hex_string(input, mut at, v, mut bytes, input.len())?
+            } else if input[v.start] != '(' { fail .Unsupported }
         } else if is_word(key, input, "/Supplement") {
             if syntax == .Encoding {
                 let _supplement = encoding_number(input, v, 2147483647)?
