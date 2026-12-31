@@ -1,5 +1,5 @@
 {
-  "revision": "1a2aa33e4a084ecea810c1ad885cfe9cd744a779",
+  "revision": "eb81ded8f3b6f3ffc6798b2ad6daa68cbba1684e",
   "documents": {
     "total": 11597,
     "nonempty": 9380,
@@ -127,15 +127,15 @@
     "pdfium": {
       "pages": 106853,
       "unavailable": 11,
-      "raw_reference": 196099458,
+      "raw_reference": 196099437,
       "raw_output": 163409272,
-      "raw_edits": 34804510,
-      "lines_reference": 186768721,
+      "raw_edits": 34804539,
+      "lines_reference": 186768698,
       "lines_output": 163408373,
-      "lines_edits": 25593908,
-      "compact_reference": 161753451,
+      "lines_edits": 25593931,
+      "compact_reference": 161753430,
       "compact_output": 161900702,
-      "compact_edits": 1601745
+      "compact_edits": 1601766
     }
   },
   "rapidfuzz": "4.0.1",
@@ -194,5 +194,5 @@
   "allow_ts1": true,
   "allow_pstricks_bullet": true,
   "allow_missing_descriptor_type": true,
-  "run": 52562362061
+  "run": 52868326140
 }
