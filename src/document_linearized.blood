@@ -176,27 +176,30 @@ priv fn linearized_stream<R: visceral.objects.Reader>(
     join_sections(input, front, end, .Some(at), reader, remaining, mut nodes, mut bytes)?
 }
 
-// F.3.11 allows no second trailer authority. In addition to stream
-// framing keys, allow only exact copies of the first trailer's metadata.
+// F.3.11. Strict tables allow Size and the checked duplicate ID only.
+// Compatibility tables and streams can repeat matching references.
+@derive(Copy, Eq)
+priv enum MainTrailer { Table, CompatibleTable, Stream }
+
 priv fn main_keys(nodes: [visceral.objects.Node], bytes: [u8], root: visceral.resolver.Reference,
-                  info: visceral.objects.Value, classic: bool = false) fails { Error } {
+                  info: visceral.objects.Value, kind: MainTrailer) fails { Error } {
     let i = 1u64
     while i < nodes[0].next {
         let .Bytes(.Name, span) = nodes[i].value else { fail .Trailer }
         // §7.3.9. The dictionary reader has already charged and checked
         // the physical entry. A direct null adds no trailer authority.
-        if !classic && nodes[i + 1].value == .Null {
+        if nodes[i + 1].value == .Null {
             i = nodes[i + 1].next
             continue
         }
         let key = bytes[span.start..span.end]
-        if std.bytes.eq(key, b"Root") {
+        if kind != .Table && std.bytes.eq(key, b"Root") {
             if nodes[i + 1].value != (.Reference { object: root.object.to_i64(), generation: 0 }) { fail .Root }
-        } else if std.bytes.eq(key, b"Info") {
+        } else if kind != .Table && std.bytes.eq(key, b"Info") {
             if !(info is .Reference { .. }) || nodes[i + 1].value != info { fail .Trailer }
         } else if std.bytes.eq(key, b"Size") || std.bytes.eq(key, b"ID") {
             // Already checked against the first section.
-        } else if classic || (!std.bytes.eq(key, b"Type") &&
+        } else if kind != .Stream || (!std.bytes.eq(key, b"Type") &&
                   !std.bytes.eq(key, b"Length") && !std.bytes.eq(key, b"W") &&
                   !std.bytes.eq(key, b"Index") && !std.bytes.eq(key, b"Filter") &&
                   !std.bytes.eq(key, b"DecodeParms")) { fail .Trailer }
@@ -276,14 +279,13 @@ priv fn join_sections<R: visceral.objects.Reader>(
         // Table F.1 specifies the header itself. qpdf also writes the
         // preceding EOL. Only /Prev locates the verified stream.
         if params.zero != main && !(params.zero == main - 1 && eol(input[main - 1])) { fail .Prev }
-        main_keys(nodes, bytes, root, info)?
+        main_keys(nodes, bytes, root, info, .Stream)?
         let remaining = budget
         let entries = decode_rows(prefix, mut stop, nodes, bytes, mut remaining, .Main)?
         if visceral.lexer.next_boundary(prefix, mut stop).is_some() { fail .Malformed }
         move entries
     } else {
-        if classic { main_keys(nodes, bytes, root, info, true)? }
-        else if nodes[0].next != (if repeated.is_some() { 7u64 } else { 3u64 }) { fail .Trailer }
+        main_keys(nodes, bytes, root, info, if classic { .CompatibleTable } else { .Table })?
         section.footer = .Some(front.footer)
         let parsed = visceral.xref.Dictionary.Trailer { end: stop, has_xref_stm: false }
         match try visceral.xref.finish(input, move section, parsed) {

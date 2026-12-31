@@ -79,7 +79,8 @@ pub fn bench_document_marks(mut b: std.perf.Bencher) -> u64 {
     let text = "/OCR<</Lang null/Score 80>>BDC BT /F 10 Tf 3 Tr (A) Tj EMC 12 TL T*"
     let first = "/Span<</ActualText(X)>>BDC () Tj (c) Tj EMC"
     let second = "/Span<</ActualText(Y)>>BDC [-200 (d)] TJ EMC"
-    let source = "$clip $text $first $second 0 -12 Td /Span<</ActualText(Z)>>BDC EMC ET Q"
+    let end = "ET 1 0 0 1 0 -24 cm BT /F 10 Tf /Span<</ActualText(Z)>>BDC EMC ET Q"
+    let source = "$clip $text $first $second $end"
     let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
     let file = visceral.page_text_cases.build(font, source, b"")
     let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }

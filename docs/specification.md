@@ -25,7 +25,7 @@
 | 7.4.3 [ASCII85Decode](#ascii85decode) | [Groups, budgets, markers, exhaustive pairs and composition](../tests/specification/ascii85_tests.blood) | [Single groups](../tests/verification/ascii85_tests.blood) | [2,425 bounded calls](../tests/verification/ascii85_refinement_tests.blood) |
 | 7.4.4 FlateDecode | Exact limit, checksum failure, [all one-byte replacements and limits 0–64](../tests/fuzz/exhaustive.py) on one stream | Abstract output bursts only | [Four short zlib members](../tests/verification/stream_refinement_tests.blood), no DEFLATE proof |
 | 7.5.6 [Updates to paired and hybrid indexes](document.md#saved-indexes-and-reserved-numbers) | [Revised streams, generations and budgets](../tests/specification/saved_index_tests.blood) | [Three bases, two changes and three budgets](../tests/verification/document_model_tests.blood) | [18 loads](../tests/verification/README.md#document-refinement). Reserved slots, stale parameters and alternate hint bounds have concrete and mutation tests. |
-| F.3.3–4, F.3.11 [Linearized classic tables](document.md#linearized-classic-tables) | [Two tables, hint extent, page identity and optional first-row spelling](../tests/specification/linearized_tests.blood) | [Split ranges, row budget, exact offsets and identity](../tests/verification/document_model_tests.blood) | [48 loads](../tests/verification/README.md#document-refinement) |
+| F.3.3–4, F.3.11 [Linearized classic tables](document.md#linearized-classic-tables) | [Two tables, hint extent, page identity and optional first-row spelling](../tests/specification/linearized_tests.blood) | [Split ranges, row budget, exact offsets and identity](../tests/verification/document_model_tests.blood) | [48 loads](../tests/verification/README.md#document-refinement). [Null trailer entries before and after a save](../tests/specification/saved_index_tests.blood) use concrete tests outside the model. |
 | F.3.1, F.3.4, F.3.6, F.3.11 [Linearized streams](document.md#linearized-streams) | [Self entries, budgets, packed slots, hints and trailer agreement](../tests/specification/linearized_tests.blood) | [Paired unfiltered sections, heads, budgets and self entries](../tests/verification/document_model_tests.blood) | [72 loads](../tests/verification/README.md#document-refinement). Packed slots and repeated metadata have concrete tests. |
 | 7.5.2–6 [Classic documents](document.md) | [Headers, trailers, updates, identity and limits](../tests/specification/document_tests.blood) | [Newest rows across two revisions](../tests/verification/document_model_tests.blood) | [105 complete loads](../tests/verification/README.md#document-refinement) |
 | 7.5.4–5, 7.5.8 [Stream-indexed documents](document.md#cross-reference-streams) | [Flate, identity, updates and limits](../tests/specification/document_stream_tests.blood), [compact free head through page text](../tests/specification/compact_reader_tests.blood) | [Version, budgets, free links across updates, self-entry and root](../tests/verification/document_stream_model_tests.blood) | [1,536 single sections and 72 linked histories](../tests/verification/README.md#document-refinement) |
@@ -1387,11 +1387,15 @@ No inferred separator becomes part of the original code records. ActualText stay
 indivisible and inserted scalars consume the output budget. Consecutive
 replacements admit no inferred separator (§14.9.4). Preserve an explicit
 line advance in execution order even around zero-record scopes. At the
-start of a replacement inside text, compare the final origin after `Td`,
-`TD` or `Tm` against the previous baseline with the same 60% rule. A
+start of a replacement inside text, compare the initial identity origin
+at `BT` or the final origin after `Td`, `TD` or `Tm` against the previous
+baseline with the same 60% rule. This includes inherited translations. A
 qualifying displacement sets the new baseline before emitting any text
 (§9.4.2, Table 108). A replacement without glyphs contributes no width
-for word spacing. Small and cancelled moves do not force a line break. For
+for word spacing. Its origin becomes the baseline for the next comparison
+even when the first move was too small to insert a break. Empty strings
+between shows preserve a continuing cursor for a leading `TJ` displacement.
+An intervening trailing adjustment still disqualifies that inference. For
 positioned text, take the boundary of the first painted show, skipping
 empty strings and adjustment-only shows. Ignore subsequent boundaries
 inside that replacement.

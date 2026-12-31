@@ -273,6 +273,10 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
                     marks.reverse = mark.reverse
                 }
                 if mark.actual {
+                    if frame.lines.unpainted is .Some(origin) {
+                        frame.lines.previous = .Some(origin)
+                        frame.lines.unpainted = .None
+                    }
                     marks.actual = false
                     let i = marks.scopes.len() - 1
                     if marks.clip >= mark.start && !clipping {

@@ -216,6 +216,9 @@ accepts a subset of ISO 32000-1 Annex F.3.1, F.3.3–4, F.3.6 and F.3.11. It use
   Its single subsection exactly fills the lower range. Both tables share the row
   budget and count as one revision. The main trailer contains only `/Size`,
   with an exception for an identical copy of the front `/ID` array.
+  Direct null values in optional entries are absent (§7.3.9), including
+  when a later save references this pair of tables. Physical entries still
+  count toward the node budget and duplicate keys are rejected.
   With `allow_xref_after_endobj`, both tables can follow a bare `endobj` on
   the same line. The low trailer may repeat the exact `/Root` and `/Info`
   references. If `/E` is immediately after `endobj` and before its EOL,

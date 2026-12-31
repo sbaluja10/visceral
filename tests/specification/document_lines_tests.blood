@@ -824,3 +824,42 @@ test "replacement baseline · consecutive lines with no painted member" {
         assert out.text.records[0].scalars == .{ start: 4, end: 5 }
     }
 }
+
+// ISO 32000-1 §9.4.2. BT starts at the identity text matrix.
+test "release equivalence · implicit text origins preserve replacement line order" {
+    let start = "BT /F 10 Tf 10 80 Td (A) Tj ET 1 0 0 1 10"
+    for origin in ["", "0 0 Td", "0 0 TD", "1 0 0 1 0 0 Tm"] {
+        for body in ["", "() Tj", "[] TJ", "[-5] TJ", "(C) Tj"] {
+            let rest = "cm BT /F 10 Tf $origin /Span<</ActualText(X)>>BDC $body EMC"
+            for y in ["68", "74", "86"] {
+                let source = "$start $y $rest"
+                let .Ok(out) = document_lines("$source (B) Tj ET", 4)? else { assert false; return }
+                std.test.assert_eq(source, out.text.scalars, [65u32, 10, 88, 66])
+                assert out.replacements[0].scalars == .{ start: 2, end: 3 }
+                assert out.text.records[out.text.records.len() - 1].scalars == .{ start: 3, end: 4 }
+                assert document_lines("$source ET", 3)? is .Ok(o) && o.text.scalars == [65u32, 10, 88]
+                assert document_lines("$source ET", 2)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+            }
+            assert document_lines("$start 74.1 $rest (B) Tj ET", 3)? is .Ok(o) && o.text.scalars == [65u32, 88, 66]
+        }
+    }
+}
+
+test "release equivalence · empty strings preserve a continuing TJ cursor" {
+    let start = "BT /F 10 Tf (A) Tj"
+    for gap in ["() Tj", "<> Tj", "[()] TJ", "() Tj [] TJ () Tj", "[] TJ", ""] {
+        let .Ok(out) = document_lines("$start $gap [-250 (B)] TJ ET", 3)? else { assert false; return }
+        assert out.text.scalars == [65u32, 32, 66]
+        assert out.text.records[out.text.records.len() - 1].scalars == .{ start: 2, end: 3 }
+        assert document_lines("$start [100] TJ $gap [-250 (B)] TJ ET")? is .Ok(o) && o.text.scalars == [65u32, 66]
+    }
+}
+
+test "release equivalence · compare successive replacement origins between nearby lines" {
+    for body in ["", "() Tj", "(C) Tj"] {
+        let source = "BT /F 10 Tf 10 80 Td (A) Tj 0 5 Td /Span<</ActualText(X)>>BDC $body EMC 0 -10 Td (B) Tj ET"
+        let .Ok(out) = document_lines(source, 4)? else { assert false; return }
+        assert out.text.scalars == [65u32, 88, 10, 66]
+        assert out.replacements[0].scalars == .{ start: 1, end: 2 }
+    }
+}

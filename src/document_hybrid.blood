@@ -50,7 +50,7 @@ priv fn hybrid<R: visceral.objects.Reader>(
     read_dictionary(body_bytes, mut at, reader, mut nodes, mut bytes)?
     if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
     let declared = positive(value(nodes, bytes, b"Size"))?
-    main_keys(nodes, bytes, base.root, info)?
+    main_keys(nodes, bytes, base.root, info, .Stream)?
     let rows = if complementary {
         if declared != size { fail .Size }
         if value(nodes, bytes, b"Root") != .Null || value(nodes, bytes, b"Info") != .Null ||
@@ -168,7 +168,7 @@ priv fn packed_suffix<R: visceral.objects.Reader>(
     if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
     if positive(value(nodes, bytes, b"Size"))? != rows.len() { fail .Size }
     if value(nodes, bytes, b"Root") != .Null || value(nodes, bytes, b"ID") != .Null { fail .Trailer }
-    main_keys(nodes, bytes, doc.root, .Null)?
+    main_keys(nodes, bytes, doc.root, .Null, .Stream)?
     let remaining = limits
     let packed = decode_rows(prefix, mut at, nodes, bytes, mut remaining, .Supplement)?
     // Exactly one range ending at /Size. Every replaced classic row must
@@ -245,7 +245,7 @@ priv fn saved_section<R: visceral.objects.Reader>(input: [u8], move pending: vis
         if value(nodes, bytes, b"Root") != root { fail .Root }
         hybrid_metadata(input, nodes, bytes, info, serial)?
     } else if value(nodes, bytes, b"ID") != .Null { fail .Trailer }
-    main_keys(nodes, bytes, section.root, info)?
+    main_keys(nodes, bytes, section.root, info, .Stream)?
     let part = if reverse { StreamPart.SavedSupplement } else { StreamPart.Complement }
     let overlay = decode_rows(before, mut at, nodes, bytes, mut remaining, part)?
     let head = section.rows[0]

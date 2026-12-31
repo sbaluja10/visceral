@@ -38,13 +38,13 @@ priv struct Lines {
     x: f64 = 0.0,
     x_scale: f64 = 1.0,
     anchored: bool = false,
-    positioned: bool = false,
     offset: Option<f64> = .Some(0.0),
     y: f64 = 0.0,
     scale: f64 = 1.0,
     advance: bool = false,
     across_form: bool = false,
     previous: Option<Baseline> = .None,
+    unpainted: Option<Baseline> = .None,
 }
 
 // Approximate only for display. The bounded decimal exponent fits f64
@@ -232,18 +232,22 @@ priv fn replacement_line(mut lines: Lines, style: LineStyle) -> bool {
     let y = lines.y + style.space.dy
     let upright = lines.scale < 0.0 && lines.x_scale > 0.0 && style.size > 0.0 && style.stretch > 0.0
     let line = lines.advance
-    if lines.positioned && height > 0.0 && lines.previous is .Some(last) &&
+    if lines.anchored && height > 0.0 && lines.previous is .Some(last) &&
        same_space(last.space, style.space, last.upright && upright) &&
        moved_line(magnitude(y - last.y), height, last.height) {
         line = true
     }
+    // BT itself anchors the identity matrix (§9.4.2). If the first
+    // glyph is still on this line, retain its predecessor's measured
+    // width for spacing. An empty scope instead commits its own origin.
+    let origin: Option<Baseline> = if height > 0.0 {
+        .Some(.{ x: lines.x + style.space.dx, y, height, width: 0.0, space: style.space, em: 0.0,
+                 end: .None, implicit: false, single: true, upright, replacement: true })
+    } else { .None }
     if line || lines.previous.is_none() {
         lines.advance = false
-        lines.previous = if height > 0.0 {
-            .Some(.{ x: lines.x + style.space.dx, y, height, width: 0.0, space: style.space, em: 0.0,
-                     end: .None, implicit: false, single: true, upright, replacement: true })
-        } else { .None }
-    }
+        lines.previous = origin
+    } else if lines.anchored { lines.unpainted = origin }
     line
 }
 
@@ -292,7 +296,6 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
             lines.x = coordinate(args[4])
             lines.x_scale = coordinate(args[0])
             lines.anchored = true
-            lines.positioned = true
             lines.offset = .Some(0.0)
             lines.y = coordinate(args[5])
             lines.scale = if coordinate(args[1]) == 0.0 && coordinate(args[2]) == 0.0 {
@@ -302,7 +305,6 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
         .Td | .TD => {
             lines.x = lines.x + coordinate(args[0]) * lines.x_scale
             lines.anchored = true
-            lines.positioned = true
             lines.offset = .Some(0.0)
             let dy = coordinate(args[1])
             lines.y = lines.y + dy * lines.scale
@@ -323,6 +325,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
     let show = measure(mut lines, style, run, first, widths)
     let painted = show.count
     if painted == 0 { return 0 }
+    lines.unpainted = .None
     let implicit = widths[run.pieces[first].font - 1].face != .None
     let after_bullet = false
     let x = lines.x + style.space.dx
@@ -350,7 +353,9 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
             // A new TJ array can continue the previous show after a colour
             // change. Count leading displacement only at a known cursor,
             // never across a reposition or a pending trailing adjustment.
-            if op.operator == .TJ && first > 0 && run.pieces[first - 1].item is .Code(_) &&
+            let cursor = first
+            while cursor > 0 && run.pieces[cursor - 1].item == .EmptyString { cursor = cursor - 1 }
+            if op.operator == .TJ && cursor > 0 && run.pieces[cursor - 1].item is .Code(_) &&
                lines.x_scale > 0.0 && style.stretch > 0.0 && style.size > 0.0 {
                 let gap = 0.0
                 for piece in run.pieces[first..] {
@@ -392,7 +397,6 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
     }
     lines.advance = false
     lines.anchored = false
-    lines.positioned = false
     lines.previous = if height > 0.0 {
         .Some(.{ x, y, height, width, space: style.space, em, end: show.end, implicit, single: painted == 1, upright })
     } else { .None }

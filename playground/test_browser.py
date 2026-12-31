@@ -1597,6 +1597,32 @@ class PlaygroundTests(unittest.TestCase):
                   b"/Supplement -0 def end def /CMapName /Local def /CMapType 1 def 1")
         self.check_encoding_stream(b"/Type/CMap/CMapName 9 0 R", [b"/Lo#63al"], header, wrapped=True)
 
+    def test_release_equivalence_at_implicit_text_origins(self):
+        start = b"BT /F 10 Tf 10 80 Td (A) Tj ET 1 0 0 1 10 68 cm BT /F 10 Tf "
+        mark = b" /Span<</ActualText(X)>>BDC EMC "
+        streams = [start + origin + mark + tail + b" ET"
+                   for origin in (b"", b"0 0 Td", b"1 0 0 1 0 0 Tm") for tail in (b"(B) Tj", b"")]
+        streams.extend([b"BT /F 10 Tf (A) Tj () Tj [-250 (B)] TJ ET",
+                        b"BT /F 10 Tf 10 80 Td (A) Tj 0 5 Td" + mark + b"0 -10 Td (B) Tj ET"])
+        raw = self.document_pdf(*(payload(s) for s in streams))
+        self.page.set_input_files("#upload", {"name": "origins.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        expected = ["A\nXB", "A\nX"] * 3 + ["A B", "AX\nB"]
+        self.assertEqual(self.get("#documentValue").text_content(), "\n\f\n".join(expected))
+
+    def test_release_equivalence_in_classic_main_trailer(self):
+        base = (ROOT / "fixtures/synthetic/hello-linearized.pdf").read_bytes()
+        self.assertEqual(base[1114:1117], b"/ID")
+        base = base[:1114] + b"/Root null/Info null".ljust(74) + base[1188:]
+        saved = base + (b"7 0 obj\n<</Length 38>>\nstream\nBT /F1 18 Tf 72 720 Td (Revised) Tj ET\nendstream\nendobj\n"
+                        b"xref\n7 1\n0000001212 00000 n \ntrailer\n<</Size 8/Root 3 0 R/Prev 216>>\nstartxref\n1298\n%%EOF\n")
+        for raw, expected in ((base, "Hello, Blood!"), (saved, "Revised")):
+            self.page.set_input_files("#upload", {"name": "linear.pdf", "mimeType": "application/pdf", "buffer": raw})
+            self.get("#extractAll").click()
+            expect(self.get("#documentValue")).to_have_text(expected)
+            expect(self.get("#downloadText")).to_be_visible()
+
     def test_document_record_free_replacement_baselines(self):
         start = b"BT /F 10 Tf 10 80 Td 12 TL (A) Tj "
         end = b" /Span<</ActualText(X)>>BDC "

@@ -300,3 +300,38 @@ test "compact saved retirement closes a whole reserved suffix or an unlinked liv
         assert (try visceral.document.load(file, reader, limits)) is .Err(.Limit)
     }
 }
+
+// F.3.11 and §7.3.9. Keep the original xref addresses and physical length.
+test "release equivalence · classic null trailer entries before and after a save" {
+    provide { std.sys.Host } {
+        let base = std.sys.Fs.read("fixtures/synthetic/hello-linearized.pdf")?
+        assert base.len() == 1212 && std.bytes.eq(base[1114..1117], b"/ID")
+        let reader = visceral.objects.Full {}
+        for prop in ["/Info null", "/Root null", "/ID null", "/Info null/Ro#6ft null", "/Other null", ""] {
+            let file = base.clone()
+            for i in 0u64..74 { file[1114 + i] = if i < prop.len() { prop.byte(i) } else { 32u8 } }
+            for compatible in [false, true] {
+                let limits = visceral.document.Limits { allow_linearized: true, allow_xref_after_endobj: compatible,
+                                                        entries: 9, revisions: 2 }
+                let result = try visceral.document.load(file, reader, limits)
+                let .Ok(doc) = result else { assert false; return }
+                assert doc.size == 8 && doc.revisions == 1 && doc.trailer_end == 481
+                assert doc.index.get(7)?.location == .InUse { offset: 894 }
+                let raw = revised(file.clone(), 7)
+                raw.push_str("xref\n7 1\n0000001212 00000 n \ntrailer\n<</Size 8/Root 3 0 R/Prev 216>>\nstartxref\n1298\n%%EOF\n")
+                let saved = std.bytes.Bytes.into_vec(move raw)
+                let latest = visceral.document.load(saved, reader, limits)?
+                assert latest.revisions == 2 && latest.trailer_end == 1366
+                assert latest.index.get(7)?.location == .InUse { offset: 1212 }
+                let opened = visceral.reader.open(move saved, .{ document: limits })?
+                assert std.bytes.eq(opened.contents(0, .{})?.bytes, b"BT /F1 18 Tf 72 720 Td (Revised) Tj ET")
+            }
+        }
+        let limits = visceral.document_text.reader_limits().document
+        for prop in ["/Info 1 0 R", "/Root 4 0 R", "/Other 0", "/Info null/Info null", "/Size null", "/ID [()]"] {
+            let bad = base.clone()
+            for i in 0u64..74 { bad[1114 + i] = if i < prop.len() { prop.byte(i) } else { 32u8 } }
+            assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+        }
+    }
+}

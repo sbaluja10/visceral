@@ -98,7 +98,8 @@ The second workload also resolves an undefined parameter reference to PDF null.
 [Document lines](features/document_lines.blood) and [Artifact clipping](features/artifact_clip.blood)
 count decoded content bytes on an open reader. `bench_document_marks`
 checks a saved MCID clip, invisible metadata with a null entry, a line
-advance, adjacent substitutions and a record-free replacement after a vertical move.
+advance, adjacent substitutions and a record-free replacement at a translated
+text origin.
 It checks the resulting scalar ranges.
 The document layout workload
 checks a translated row and a space inside a text array. The positioned show
@@ -730,6 +731,8 @@ checks the two bodies of a 538-byte Annex F exercise. Each iteration counts
 the entire file once and checks the catalog, low object address and trailer end.
 [`bench_linearized_row_start`](features/linearized.blood) changes the last digit
 of `/T` from 8 to 9 and enables the exact first-row option.
+[`bench_linearized_main_nulls`](features/linearized.blood) counts the
+558-byte table pair with null Info and Root entries in the main trailer.
 [`bench_linearized_streams`](features/linearized.blood) loads a 403-byte
 pair of unfiltered streams. It checks both self entries, all seven rows by
 count and the front dictionary end. Inputs are prepared outside the loop.
