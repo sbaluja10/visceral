@@ -23,7 +23,13 @@ env:
 jobs:
   unit:
     name: Unit tests and lint
-    runs-on: ubuntu-24.04
+    # Boat accepts owner jobs only. Keep forks on GitHub even on an owner rerun.
+    runs-on: &compute >-
+      ${{ github.repository == 'sbaluja10/visceral' &&
+          github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+          vars.VISCERAL_CI_RUNNER != 'github' &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+          'boat' || 'ubuntu-24.04' }}
     timeout-minutes: 12
     steps:
       - &checkout
@@ -41,7 +47,7 @@ jobs:
 
   fuzz:
     name: Fuzz and exhaustive tests
-    runs-on: ubuntu-24.04
+    runs-on: *compute
     timeout-minutes: 40
     steps:
       - *checkout
@@ -51,7 +57,7 @@ jobs:
 
   browser:
     name: Playground browser tests
-    runs-on: ubuntu-24.04
+    runs-on: *compute
     timeout-minutes: 12
     steps:
       - *checkout
@@ -63,7 +69,7 @@ jobs:
 
   wasm:
     name: Wasm performance
-    runs-on: ubuntu-24.04
+    runs-on: *compute
     timeout-minutes: 10
     steps:
       - &history
@@ -88,7 +94,7 @@ jobs:
 
   native:
     name: Native benchmarks
-    runs-on: ubuntu-24.04
+    runs-on: *compute
     timeout-minutes: 15
     steps:
       - *history
@@ -108,7 +114,7 @@ jobs:
 
   text-corpus:
     name: Full-document text extraction
-    runs-on: ubuntu-24.04
+    runs-on: *compute
     timeout-minutes: 5
     steps:
       - *history
@@ -128,7 +134,7 @@ jobs:
 
   examples:
     name: Reference examples
-    runs-on: ubuntu-24.04
+    runs-on: *compute
     timeout-minutes: 5
     steps:
       - *checkout
@@ -136,10 +142,12 @@ jobs:
       - uses: ./.github/actions/blood
       - run: python -m pip install --require-hashes -r tests/requirements.txt --only-binary=":all:"
       - run: make reference
+      - run: python -IS examples/crawler.py --build
+      - run: python -IS examples/test_crawler.py -v
 
   verification:
     name: Formal verification
-    runs-on: ubuntu-24.04
+    runs-on: *compute
     timeout-minutes: 15
     steps:
       - *checkout

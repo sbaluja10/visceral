@@ -194,3 +194,28 @@ class VerifyMerge(unittest.TestCase):
                 self.assertIsNone(verify_merge.tested_run(BASE, PUSH))
         self.jobs.pop()
         self.assertIsNone(verify_merge.tested_run(BASE, PUSH))
+
+
+class RunnerBoundary(unittest.TestCase):
+    def test_only_read_only_workloads_use_boat(self):
+        # Inspect the workflow declarations without requiring a YAML package in CI.
+        workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
+        compute, signing = (workflows / "ci.yml").read_text().split("\n  tests:\n")
+        scope, coverage = (workflows / "full-corpus.yml").read_text().split("\n  measure:\n")
+        measure, publish = coverage.split("\n  publish:\n")
+        self.assertEqual(compute.count("runs-on: &compute"), 1)
+        self.assertEqual(compute.count("runs-on: *compute"), len(verify_merge.CI_JOBS) - 2)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", compute)
+        for jobs in (compute, measure):
+            self.assertIn("github.repository == 'sbaluja10/visceral'", jobs)
+            self.assertIn("github.actor == github.repository_owner", jobs)
+            self.assertIn("github.triggering_actor == github.repository_owner", jobs)
+            self.assertIn("vars.VISCERAL_CI_RUNNER != 'github'", jobs)
+            self.assertIn("'boat' || 'ubuntu-24.04'", jobs)
+            self.assertNotIn(": write", jobs)
+            self.assertEqual(jobs.count("uses: actions/checkout@"), jobs.count("persist-credentials: false"))
+        for job in (scope, publish, signing, (workflows / "review.yml").read_text(),
+                    (workflows / "main.yml").read_text()):
+            self.assertIn("runs-on: ubuntu-24.04", job)
+            self.assertNotIn("boat", job)
+            self.assertNotIn("*compute", job)
