@@ -1239,7 +1239,11 @@ object boundaries and identities and reports missing text mappings.
   [Concrete tests](../tests/specification/encoding_stream_tests.blood)
   check aliases, escaped names, nulls and hop limits. Under §9.7.5.4
   and Adobe Technical Note 5014 §7, the same cases exercise decimal
-  operands, signed bounds and literal names versus inheritance. The
+  operands, signed bounds and literal names versus inheritance. They
+  pair direct and indirect names with signed dictionary capacities and
+  both forms of CIDSystemInfo, including signed zero. The
+  [ToUnicode controls](../tests/specification/tounicode_tests.blood)
+  check unsigned metadata independently. The
   program syntax lies outside the ToUnicode model. The model
   starts after lookup. These tests check the original code bytes and
   Unicode output separately from the CID assignments.

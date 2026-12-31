@@ -1592,12 +1592,20 @@ class PlaygroundTests(unittest.TestCase):
         self.check_encoding_stream(b"/Type/CMap/CMapName 9 0 R", [b"/Use#43Map"],
                                    b"/CMapName /UseCMap def /CMapType 01 def /WMode 00 def 01")
 
-    def check_encoding_stream(self, fields, targets, header=b"/CMapName /Local def /CMapType 1 def 1"):
+    def test_document_encoding_signed_wrapper_and_supplement(self):
+        header = (b"/CIDSystemInfo +3 dict dup begin /Registry (Adobe) def /Ordering (Identity) def "
+                  b"/Supplement -0 def end def /CMapName /Local def /CMapType 1 def 1")
+        self.check_encoding_stream(b"/Type/CMap/CMapName 9 0 R", [b"/Lo#63al"], header, wrapped=True)
+
+    def check_encoding_stream(self, fields, targets, header=b"/CMapName /Local def /CMapType 1 def 1", *, wrapped=False):
         source = b"BT /F 9 Tf <0021> Tj ET /Figure<</ActualText(Map)>>BDC 0 0 10 5 re f EMC"
         codes = b" begincodespacerange <0000><ffff> endcodespacerange "
         mapping = b"begincmap 1" + codes + b"1 beginbfchar <0021><0041> endbfchar endcmap"
         program = (b"begincmap " + header + codes +
                    b"1 begincidchar <0021> 4 endcidchar endcmap")
+        if wrapped:
+            program = (b"/CIDInit /ProcSet findresource begin +12 dict begin " + program +
+                       b" CMapName currentdict /CMap defineresource pop end end")
         objects = identity_objects(source, mapping)
         objects[4] = objects[4].replace(b"/Identity-H", b" 7 0 R/DescendantFonts[8 0 R]")
         system = b"/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"

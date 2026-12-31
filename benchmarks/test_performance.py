@@ -183,5 +183,6 @@ class NativeTests(unittest.TestCase):
                     after = native.workloads(root)
                     changed = {key.split(".")[-1] for key in before if before[key] != after[key]}
                     expected = ({"bench_index_compatibility"} if name.startswith("tests/") else
-                                {"bench_encoding_metadata_direct", "bench_encoding_metadata_indirect"})
+                                {"bench_encoding_metadata_direct", "bench_encoding_metadata_indirect",
+                                 "bench_encoding_metadata_signed"})
                     self.assertEqual(changed, expected)

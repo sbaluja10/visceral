@@ -7,11 +7,15 @@ pub fn encoding_metadata(fields: str, kind: str = "/CMap", name: str = "/Example
     encoding_program(fields, "/CMapName /Examples def /CMapType 1 def 1", [kind.clone(), name.clone(), mode.clone(), alias.clone()])
 }
 
-pub fn encoding_program(fields: str, header: str, targets: [str]) -> Vec<u8> {
+pub fn encoding_program(fields: str, header: str, targets: [str], capacity: str = "") -> Vec<u8> {
     assert targets.len() == 4
     let text = "<00410102> Tj"
     let unicode = "/ToUnicode 6 0 R"
     let encoding = "begincmap $header begincodespacerange <0000><ffff> endcodespacerange 2 begincidchar <0041> 23 <0102> 6 endcidchar endcmap"
+    if capacity != "" {
+        let start = "/CIDInit /ProcSet findresource begin $capacity dict begin"
+        encoding = "$start $encoding CMapName currentdict /CMap defineresource pop end end"
+    }
     let source = "BT /F 12 Tf $text ET"
     let system = "<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
     let font = "<</Type/Font/Subtype/Type0/BaseFont/Example/Encoding 7 0 R/DescendantFonts[8 0 R]$unicode>>"

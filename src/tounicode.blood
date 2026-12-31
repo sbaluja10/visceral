@@ -360,7 +360,7 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
               allow_padding: bool = false, allow_codespace_only: bool = false) -> CMap fails { Error } {
     if input.len() > 4194304 { fail .Limit }
     let at = 0u64
-    let wrapped = prologue(input, mut at, options.allow_large_cmap_dict)?
+    let wrapped = prologue(input, mut at, if options.allow_large_cmap_dict { .LargeToUnicode } else { .ToUnicode })?
     let block_options = options
     block_options.allow_mupdf_scalar_destinations = wrapped && options.allow_mupdf_scalar_destinations
     let header = at

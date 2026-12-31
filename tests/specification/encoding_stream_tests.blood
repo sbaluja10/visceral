@@ -169,3 +169,40 @@ test "encoding stream · program bounds signed CID operands" {
         assert coded_page(wrong, "<0041> Tj", limits)? is .Err(_)
     }
 }
+
+// §§9.7.5.3–4. A resource wrapper and either CIDSystemInfo spelling
+// describe the same two-code map. Only the Encoding accepts signs.
+priv fn wrapped_pair(fields: str, outer: str, inner: str, supplement: str) -> bool fails { visceral.reader.Error } {
+    let info = if inner == "" { "<</Registry(Adobe)/Ordering(Identity)/Supplement $supplement>>" }
+               else { "$inner dict dup begin /Registry (Adobe) def /Ordering (Identity) def /Supplement $supplement def end" }
+    let header = "/CIDSystemInfo $info def /CMapName /Examples def /CMapType 1 def 1"
+    let file = visceral.page_text_cases.encoding_program(fields, header, ["/CMap", "/Ex#61mples", "0", "11 0 R"], outer)
+    metadata_output(move file, 4)?
+}
+
+test "encoding stream · signed metadata validates both dictionary capacities" {
+    for fields in ["/Type/CMap/CMapName/Examples", "/Type 9 0 R/CMapName 10 0 R/WMode 12 0 R"] {
+        assert wrapped_pair(fields, "12", "3", "00")?
+        assert wrapped_pair(fields, "+12", "3", "00")?
+        assert wrapped_pair(fields, "12", "+3", "00")?
+        assert wrapped_pair(fields, "+0100", "+100", "-00")?
+        for bad in ["0", "+0", "-0", "-01", "+101", "101", "+", "++3", "+-3", "3x", "3.0", "99999999999999999999"] {
+            assert !wrapped_pair(fields, bad, "3", "0")?
+            assert !wrapped_pair(fields, "12", bad, "0")?
+        }
+    }
+}
+
+test "encoding stream · signed metadata validates inline and constructed Supplements" {
+    for fields in ["/Type/CMap/CMapName/Examples", "/Type 9 0 R/CMapName 10 0 R/WMode 12 0 R"] {
+        for inner in ["3", ""] {
+            for value in ["00", "+0", "-0", "+01", "+2147483647"] {
+                assert wrapped_pair(fields, "12", inner, value)?
+                assert wrapped_pair(fields, "", inner, value)?
+            }
+            for bad in ["-", "+", "--0", "+-0", "-01", "+0x", "0.0", "0e0", "+2147483648", "99999999999999999999"] {
+                assert !wrapped_pair(fields, "12", inner, bad)?
+            }
+        }
+    }
+}

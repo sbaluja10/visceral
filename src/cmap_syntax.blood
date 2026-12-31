@@ -54,9 +54,23 @@ priv fn count(input: [u8], t: Token, allow_zero: bool = false, maximum: u64 = 10
     n
 }
 
+// The two programs share the wrapper grammar. Only Encoding accepts
+// signed decimal operands. A larger ToUnicode wrapper never changes
+// the CIDSystemInfo limit or the syntax of its numbers.
+@derive(Copy, Eq)
+priv enum CMapSyntax { Encoding, ToUnicode, LargeToUnicode }
+
+priv fn dictionary_capacity(input: [u8], t: Token, syntax: CMapSyntax) fails { Error } {
+    if syntax == .Encoding {
+        if encoding_number(input, t, 100)? == 0 { fail .Malformed }
+    } else {
+        let _size = count(input, t, false, if syntax == .LargeToUnicode { 256 } else { 100 })?
+    }
+}
+
 // Recognise the standard resource wrapper as syntax only. No dictionary,
 // PostScript execution, resource lookup or external input is involved.
-priv fn prologue(input: [u8], mut at: u64, large_dict: bool) -> bool fails { Error } {
+priv fn prologue(input: [u8], mut at: u64, syntax: CMapSyntax) -> bool fails { Error } {
     let t = token(input, mut at)?
     if is_word(t, input, "begincmap") { return false }
     if !is_word(t, input, "/CIDInit") { fail .Unsupported }
@@ -65,7 +79,7 @@ priv fn prologue(input: [u8], mut at: u64, large_dict: bool) -> bool fails { Err
     expect(input, mut at, "begin")?
     // Only the resource wrapper has a separate capacity policy. This
     // operand never controls iteration, memory use or a mapping count.
-    let _size = count(input, token(input, mut at)?, false, if large_dict { 256 } else { 100 })?
+    dictionary_capacity(input, token(input, mut at)?, syntax)?
     expect(input, mut at, "dict")?
     expect(input, mut at, "begin")?
     expect(input, mut at, "begincmap")?
@@ -90,11 +104,11 @@ priv fn epilogue(input: [u8], mut at: u64, wrapped: bool, legacy: bool) fails { 
     if visceral.lexer.next_boundary(input, mut at) is .Some(_) { fail .Unsupported }
 }
 
-priv fn system_info(input: [u8], mut at: u64) fails { Error } {
+priv fn system_info(input: [u8], mut at: u64, syntax: CMapSyntax) fails { Error } {
     let t = token(input, mut at)?
     let inline = is_word(t, input, "<<")
     if !inline {
-        let _size = count(input, t)?
+        dictionary_capacity(input, t, syntax)?
         expect(input, mut at, "dict")?
         expect(input, mut at, "dup")?
         expect(input, mut at, "begin")?
@@ -106,8 +120,12 @@ priv fn system_info(input: [u8], mut at: u64) fails { Error } {
         if is_word(key, input, "/Registry") || is_word(key, input, "/Ordering") {
             if input[v.start] != '(' { fail .Unsupported }
         } else if is_word(key, input, "/Supplement") {
-            for c in input[v.start..v.end] {
-                if c < '0' || c > '9' { fail .Malformed }
+            if syntax == .Encoding {
+                let _supplement = encoding_number(input, v, 2147483647)?
+            } else {
+                for c in input[v.start..v.end] {
+                    if c < '0' || c > '9' { fail .Malformed }
+                }
             }
         } else { fail .Unsupported }
         if !inline { expect(input, mut at, "def")? }
@@ -115,7 +133,7 @@ priv fn system_info(input: [u8], mut at: u64) fails { Error } {
 }
 
 priv fn metadata(input: [u8], mut at: u64, key: Token) fails { Error } {
-    if is_word(key, input, "/CIDSystemInfo") { system_info(input, mut at)? }
+    if is_word(key, input, "/CIDSystemInfo") { system_info(input, mut at, .ToUnicode)? }
     else if is_word(key, input, "/CMapName") {
         let name = token(input, mut at)?
         if input[name.start] != '/' { fail .Malformed }

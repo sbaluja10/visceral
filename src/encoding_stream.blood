@@ -18,7 +18,7 @@ priv fn encoding_number(input: [u8], t: Token, maximum: u64) -> u64 fails { Erro
 // lookup, program execution, inherited maps or CID fallback.
 priv fn pair_program(input: [u8], name: [u8]) fails { Error } {
     let at = 0u64
-    let wrapped = prologue(input, mut at, false)?
+    let wrapped = prologue(input, mut at, .Encoding)?
     let named = false
     let typed = false
     let mode = false
@@ -42,7 +42,7 @@ priv fn pair_program(input: [u8], name: [u8]) fails { Error } {
             if encoding_number(input, token(input, mut at)?, 1)? != 0 { fail .Malformed }
             mode = true
         } else if is_word(key, input, "/CIDSystemInfo") && !system {
-            system_info(input, mut at)?
+            system_info(input, mut at, .Encoding)?
             system = true
         } else { fail .Unsupported }
         expect(input, mut at, "def")?

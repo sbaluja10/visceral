@@ -1269,7 +1269,10 @@ a literal `/UseCMap` as the value of `/CMapName` names the resource.
 The `/UseCMap` dictionary entry and `usecmap` operator request inheritance
 and remain unsupported. Read decimal CMapType, WMode, codespace and CID
 operands by value, allowing leading zeroes and a single sign. Reject
-negative values and real numbers. Require CMapType 1,
+negative values and real numbers. The same rule applies to both dictionary
+capacities (1–100) and to the nonnegative PostScript integer
+`/Supplement` (0–2147483647) in either form of `/CIDSystemInfo`.
+ToUnicode retains its separate unsigned syntax. Require CMapType 1,
 one full 0000–FFFF codespace, disjoint `cidchar` or `cidrange`
 assignments in any order and 16-bit CID destinations. Reject external and inherited
 maps. The stream consumes the same encoded and cumulative decoded

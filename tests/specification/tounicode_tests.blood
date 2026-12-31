@@ -585,3 +585,17 @@ test "ToUnicode inert resource headers require a complete version or a matching 
         assert (try visceral.tounicode.read("$begin $system $bad $end", opts)) is .Err(_)
     }
 }
+
+test "ToUnicode wrapper capacity keeps unsigned metadata syntax" {
+    let data = capacity_cmap().replace("256 dict", "12 dict")
+    let map = visceral.tounicode.read(data)?
+    hit(map, b"\x00\x22", [960])
+    rejected(data.replace("12 dict", "+12 dict"), .Malformed)
+    let constructed = data.replace("<< /Registry (Adobe) /Ordering (UCS) /Supplement 0 >>",
+                                   "3 dict dup begin /Registry (Adobe) def /Ordering (UCS) def /Supplement 0 def end")
+    hit(visceral.tounicode.read(constructed)?, b"\x00\x22", [960])
+    rejected(constructed.replace("3 dict", "+3 dict"), .Malformed)
+    for value in ["+0", "-0", "+1"] {
+        rejected(data.replace("/Supplement 0", "/Supplement $value"), .Malformed)
+    }
+}

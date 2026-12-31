@@ -84,7 +84,8 @@ remain independent.
 ## Workloads
 
 [Embedded Encoding metadata](features/encoding_metadata.blood) compares direct
-and indirect horizontal CMap entries. Each iteration reads one page from an
+and indirect horizontal CMap entries and a wrapped program with signed
+dictionary capacities and a signed zero Supplement. Each iteration reads one page from an
 open document, checks four original bytes and two Unicode scalars, and counts
 the four source code bytes. Run `blood --frozen bench -k bench_encoding_metadata`.
 
