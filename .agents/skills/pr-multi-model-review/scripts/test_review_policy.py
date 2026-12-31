@@ -154,11 +154,11 @@ class ReviewPolicyTests(unittest.TestCase):
 
 
 class ReleaseExtensionTests(unittest.TestCase):
-    def test_only_the_release_pr_gets_two_more_rounds(self):
+    def test_only_the_release_pr_gets_six_rounds(self):
         release = "https://github.com/sbaluja10/visceral/pull/97"
         for url in (release, release + "0", release.replace("sbaluja10", "other"), PR):
-            limit = 5 if url == release else 3
-            for number in (3, 4, 5, 6):
+            limit = 6 if url == release else 3
+            for number in (3, 4, 5, 6, 7):
                 with self.subTest(url=url, number=number):
                     payload = {"pr": url, "round": number, "reviews": make_passing_panel()}
                     with tempfile.TemporaryDirectory() as directory:
@@ -184,7 +184,7 @@ class ReleaseExtensionTests(unittest.TestCase):
 
     def test_extended_result_cannot_be_published_for_another_pr(self):
         url = "https://github.com/sbaluja10/visceral/pull/97"
-        result = gate.evaluate_gate(make_passing_panel(), HEAD_SHA, round_num=4, pr_ref=url)
+        result = gate.evaluate_gate(make_passing_panel(), HEAD_SHA, round_num=6, pr_ref=url)
         with self.assertRaises(ValueError):
             gate.render_markdown(result, pr_ref=PR)
         body = gate.render_markdown(result, pr_ref=url).rstrip()

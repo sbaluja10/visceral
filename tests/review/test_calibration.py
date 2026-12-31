@@ -113,6 +113,7 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual(summary["escaped_defects"], 2)
         self.assertEqual(summary["avoidable_extra_rounds"], cal.rate(1, 2))
         self.assertEqual(cal.outcomes([pr | {"pr": 97, "rounds": 5}])["extra_rounds"], 4)
-        for invalid in ([pr | {"pr": 97, "rounds": 6}], [pr | {"rounds": 4}], [pr, pr], [other | {"rounds": 1}], [pr | {"escaped_defects": [""]}]):
+        self.assertEqual(cal.outcomes([pr | {"pr": 97, "rounds": 6}])["extra_rounds"], 5)
+        for invalid in ([pr | {"pr": 97, "rounds": 7}], [pr | {"rounds": 4}], [pr, pr], [other | {"rounds": 1}], [pr | {"escaped_defects": [""]}]):
             with self.assertRaises(ValueError):
                 cal.outcomes(invalid)
