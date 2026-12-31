@@ -264,6 +264,8 @@ stage limits and ten cumulative output budgets with a repeated stream.
 Each ASCII85 zero group contributes four bytes. The expected result depends
 only on the flag and budgets. Other cases exercise stale and missing references,
 cycles, nulls, invalid shapes, parameters, Flate and exact source spans.
+A separate table checks indirect nulls, aliases, stale and absent parameter
+references with direct and indirect filters at exact and one-short hop limits.
 [Generated checks](../fuzz/indirect_filter_tests.blood) compare the direct
 and indirect results with varied payloads and limits.
 

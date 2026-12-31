@@ -86,6 +86,7 @@ remain independent.
 [Indirect filter](features/indirect_filter.blood) counts eleven encoded bytes per
 iteration. It reloads a page stream and its indirect length, resolves a separate
 one-element filter array and checks the three decoded bytes on an open reader.
+The second workload also resolves an undefined parameter reference to PDF null.
 
 [Document lines](features/document_lines.blood) and [Artifact clipping](features/artifact_clip.blood)
 count decoded content bytes on an open reader. The document layout workload

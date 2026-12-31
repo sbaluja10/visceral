@@ -57,8 +57,12 @@ The document text profile sets `DecodeLimits.indirect_filter`. For a page or
 Form stream with an indirect `/Filter` and no non-null `/DecodeParms`, the reader
 follows the reference against the current index. The resolved name or array
 uses the same filter planner, tail policy and page budgets as a direct declaration.
-Missing targets, cycles, invalid filter types and nested references fail. When
-parameters are present the reader leaves the reference unresolved. The default
+A top-level parameter reference may end at null or an absent, free or stale
+target. This applies to both direct and indirect filters. The parameters and
+filter share the object hop limit for each stream occurrence. Cycles, missing
+filter targets, invalid filter types and nested filter references fail.
+Non-null indirect parameters remain unsupported, as do separate non-null
+parameters with an indirect filter. The default
 is off. See the [worked case](../tests/specification/indirect_filter_tests.blood).
 
 ## Counted Flate line endings
@@ -136,7 +140,8 @@ Complete initial streams with a two- or three-byte offset and a one-byte generat
 may also use generation zero under the [document compatibility constraints](specification.md#whole-document-text-compatibility).
 Other ordinary compact streams require a free object 0 with generation 255. Its link may
 be zero or start a [validated free list](document.md#cross-reference-streams).
-The only accepted compact layouts are `/W [1 2 1]`, `/W [1 3 1]` and `/W [1 4 1]`.
+For dense initial streams, `/W [1 2 2]` and `/W [1 3 2]` also admit an all-zero
+free head if every other row is live. The one-byte generation layouts are `/W [1 2 1]`, `/W [1 3 1]` and `/W [1 4 1]`.
 The index keeps the encoded generation and marks the object free. Classic tables,
 other entries, revision checks and budgets use the same rules in both modes.
 Omit the option on the next open to return to strict handling.

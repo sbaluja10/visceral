@@ -77,3 +77,44 @@ test "indexed content filter · two occurrences share the page budget" {
         }
     }
 }
+
+priv fn parameter_reader(filter: str, parameter: str, target: str, hops: u64) -> visceral.reader.Reader fails { visceral.reader.Error } {
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]>>",
+        "<</Type/Page/Parent 2 0 R/Resources<<>>/Contents 4 0 R>>",
+        "<</Length 3/Filter $filter/DecodeParms $parameter>>\nstream\nz~>\nendstream",
+        "/ASCII85Decode", target.clone(), "null", "7 0 R",
+    ]
+    visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{ object: .{ hops } })?
+}
+
+// §§7.3.7–10 and Table 5. Every reference costs a hop, including a
+// missing target. The filter remains required even when parameters vanish.
+test "indexed content filter · effective null parameters share metadata hops" {
+    let limits = visceral.document_text.page_limits().decode
+    for (parameter, cost) in [("7 0 R", 1u64), ("8 0 R", 2), ("6 0 R", 3), ("7 1 R", 1), ("9 0 R", 1)] {
+        for (filter, extra) in [("5 0 R", 1u64), ("/ASCII85Decode", 0)] {
+            let reader = parameter_reader(filter, parameter, "8 0 R", cost + extra)?
+            assert (try reader.contents(0, .{})) is .Err(.Decode(_, .Unresolved))
+            let .Ok(page) = try reader.contents(0, limits) else { assert false; return }
+            assert page.bytes == [0u8, 0, 0, 0] && page.sources.len() == 1
+            let source = page.sources[0]
+            assert source.start == 0 && source.end == 4 && source.encoded.length() == 3
+            if cost + extra > 1 {
+                let short = parameter_reader(filter, parameter, "8 0 R", cost + extra - 1)?
+                assert (try short.contents(0, limits)) is .Err(.Object(_, .HopLimit))
+            }
+        }
+    }
+    let direct = parameter_reader("5 0 R", "null", "null", 1)?
+    assert direct.contents(0, limits)?.bytes == [0u8, 0, 0, 0]
+    for value in ["<<>>", "[null]", "42", "/Unknown", "4 0 R"] {
+        let invalid = parameter_reader("5 0 R", "6 0 R", value, 8)?
+        assert (try invalid.contents(0, limits)) is .Err(.Decode(_, .Unresolved))
+    }
+    let looped = parameter_reader("5 0 R", "6 0 R", "6 0 R", 8)?
+    assert (try looped.contents(0, limits)) is .Err(.Object(_, .Cycle))
+    let absent = parameter_reader("9 0 R", "7 0 R", "null", 8)?
+    assert (try absent.contents(0, limits)) is .Err(.Decode(_, .Unresolved))
+}

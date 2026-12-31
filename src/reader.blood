@@ -25,7 +25,8 @@ pub struct DecodeLimits {
     pub flate_eol: visceral.filters.FlateEol = .Strict,
     /// Only with CountedEol, accept LF inside and LF or CRLF outside /Length.
     pub allow_flate_lf_before_eol: bool = false,
-    /// Resolve a top-level /Filter reference without separate /DecodeParms.
+    /// Resolve a top-level /Filter with no effective /DecodeParms.
+    /// Optional parameters and filter share the object hop limit.
     pub indirect_filter: bool = false,
     pub streams: u64 = 4096,
     pub encoded: u64 = 67108864,
@@ -146,10 +147,25 @@ priv fn decode_stream(reader: Reader, id: visceral.pages.Ref, value: visceral.re
                       span: visceral.streams.Encoded, limits: DecodeLimits) -> Vec<u8> fails { Error } {
     let filter = visceral.objects.lookup(value.nodes, value.bytes, 0, b"Filter")
     let parms = visceral.objects.lookup(value.nodes, value.bytes, 0, b"DecodeParms")
+    // A stream's optional parameters can be an alias for null even
+    // with a direct filter. Never use a foreign tree as a parameter index.
+    let remaining = reader.limits.hops
+    if limits.indirect_filter && parms is .Some(i) &&
+       value.nodes[i].value is .Reference { object, generation } {
+        let key = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
+        match try visceral.resolver.follow_bounded(reader.file, reader.doc.index, key, reader.limits, mut remaining) {
+            .Err(e) => fail .Object(key, e),
+            .Ok(.Null(_)) => {},
+            .Ok(.Found { value: tree, .. }) => {
+                if tree.nodes[0].value != .Null { fail .Decode(id, .Unresolved) }
+            },
+        }
+        parms = .None
+    }
     if limits.indirect_filter && parms.is_none() && filter is .Some(at) &&
        value.nodes[at].value is .Reference { object, generation } {
         let key = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
-        let target = match try visceral.resolver.follow(reader.file, reader.doc.index, key, reader.limits) {
+        let target = match try visceral.resolver.follow_bounded(reader.file, reader.doc.index, key, reader.limits, mut remaining) {
             .Err(e) => fail .Object(key, e),
             .Ok(.Null(_)) => fail .Decode(id, .Unresolved),
             .Ok(.Found { value: tree, .. }) => move tree,

@@ -1236,7 +1236,9 @@ object boundaries and identities and reports missing text mappings.
   The [strict parser](../tests/specification/empty_cmap_tests.blood) still requires mappings.
 * Under §§7.3.8–10 and 7.4.4 the document profile resolves an indirect
   `/Filter` name or array for internal page and Form contents without separate
-  decode parameters. In the [synthetic case](../tests/specification/indirect_filter_tests.blood)
+  non-null decode parameters. A top-level parameter reference resolving
+  to null counts as omitted and shares the filter hop budget.
+  In the [synthetic case](../tests/specification/indirect_filter_tests.blood)
   object 5 names object 6, which holds `/FlateDecode`. The eleven bytes
   `78 9c 2b 54 08 04 00 01 e7 00 e3` expand to `71 20 51` at output range
   [0, 3). The encoded span excludes the LF before `endstream`. Its cursor

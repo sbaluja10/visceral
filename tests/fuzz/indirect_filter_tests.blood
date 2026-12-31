@@ -7,7 +7,8 @@ test "indexed content filter · compare direct and indexed declarations" (seed: 
     let body = std.bytes.of_str("z~>")
     if t.pick(2) == 0 { body[t.pick(3)] = t.pick(256).to_u8() }
     let a = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", body, b"", "/Filter $name")
-    let b = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", body, b"", "/Filter 6 0 R",
+    let optional = ["", "/DecodeParms null", "/DecodeParms 9 0 R", "/DecodeParms 6 1 R"][seed % 4]
+    let b = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", body, b"", "/Filter 6 0 R$optional",
                                          "<<>>", .Some(name.clone()))
     let direct = visceral.reader.open(move a.bytes, .{})?
     let indexed = visceral.reader.open(move b.bytes, .{})?

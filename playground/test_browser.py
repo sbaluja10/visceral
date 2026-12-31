@@ -1155,6 +1155,30 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_input_files("#raceUpload", file)
         expect(self.get(".blood .raceText")).to_have_text("A B")
 
+    def test_document_indirect_null_decode_parameters_on_pages_and_forms(self):
+        data = zlib.compress(b"BT /F1 12 Tf (AB) Tj ET")
+        for form in (False, True):
+            with self.subTest(form=form):
+                fields = b"/Filter 6 0 R/DecodeParms 7 0 R"
+                if form:
+                    fields += b"/Subtype/Form/BBox[0 0 100 100]/Resources<</Font<</F1 5 0 R>>>>"
+                objects = [
+                    b"<</Type/Catalog/Pages 2 0 R>>",
+                    b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+                    b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</XObject<</X 8 0 R>>/Font<</F1 5 0 R>>>>>>"
+                    if form else b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+                    payload(b"/X Do") if form else payload(data, fields),
+                    b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+                    b"/FlateDecode", b"null",
+                ]
+                if form:
+                    objects.append(payload(data, fields))
+                file = {"name": f"parameters-{form}.pdf", "mimeType": "application/pdf", "buffer": classic_pdf(objects)}
+                self.page.set_input_files("#upload", file)
+                self.get("#extractAll").click()
+                expect(self.get("#downloadText")).to_be_visible()
+                self.assertEqual(self.get("#documentValue").text_content(), "AB")
+
     def test_document_lines_keep_words_separate(self):
         raw = self.document_pdf(payload(b"BT /F 9 Tf 12 TL (Now) Tj T* (he) Tj (re) Tj ET"))
         self.page.set_input_files("#upload", {"name": "lines.pdf", "mimeType": "application/pdf", "buffer": raw})
