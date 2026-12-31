@@ -10,7 +10,7 @@ priv fn is_word(t: Token, input: [u8], word: [u8]) -> bool {
     std.bytes.eq(input[t.start..t.end], word)
 }
 
-priv fn token(input: [u8], mut at: u64) -> Token fails { Error } {
+priv fn raw_token(input: [u8], mut at: u64) -> Token fails { Error } {
     let .Some(b) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
     let c = input[b.start]
     if c == '/' {
@@ -29,7 +29,11 @@ priv fn token(input: [u8], mut at: u64) -> Token fails { Error } {
             else if byte == ')' { depth = depth - 1 }
         }
     }
-    let t = Token { start: b.start, end: at }
+    Token { start: b.start, end: at }
+}
+
+priv fn token(input: [u8], mut at: u64) -> Token fails { Error } {
+    let t = raw_token(input, mut at)?
     if is_word(t, input, "usecmap") || is_word(t, input, "/UseCMap") { fail .Unsupported }
     t
 }

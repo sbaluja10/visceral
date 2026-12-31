@@ -1588,11 +1588,15 @@ class PlaygroundTests(unittest.TestCase):
         self.check_encoding_stream(b"/Type 9 0 R/CMapName 10 0 R/WMode 11 0 R",
                                    [b"/CM#61p", b"/Lo#63al", b"12 0 R", b"null"])
 
-    def check_encoding_stream(self, fields, targets):
+    def test_document_encoding_padded_operands_and_literal_name(self):
+        self.check_encoding_stream(b"/Type/CMap/CMapName 9 0 R", [b"/Use#43Map"],
+                                   b"/CMapName /UseCMap def /CMapType 01 def /WMode 00 def 01")
+
+    def check_encoding_stream(self, fields, targets, header=b"/CMapName /Local def /CMapType 1 def 1"):
         source = b"BT /F 9 Tf <0021> Tj ET /Figure<</ActualText(Map)>>BDC 0 0 10 5 re f EMC"
-        codes = b"1 begincodespacerange <0000><ffff> endcodespacerange "
-        mapping = b"begincmap " + codes + b"1 beginbfchar <0021><0041> endbfchar endcmap"
-        program = (b"begincmap /CMapName /Local def /CMapType 1 def " + codes +
+        codes = b" begincodespacerange <0000><ffff> endcodespacerange "
+        mapping = b"begincmap 1" + codes + b"1 beginbfchar <0021><0041> endbfchar endcmap"
+        program = (b"begincmap " + header + codes +
                    b"1 begincidchar <0021> 4 endcidchar endcmap")
         objects = identity_objects(source, mapping)
         objects[4] = objects[4].replace(b"/Identity-H", b" 7 0 R/DescendantFonts[8 0 R]")

@@ -1237,7 +1237,10 @@ object boundaries and identities and reports missing text mappings.
 * Under §§7.3.9–10 and 9.7.5.3, Table 120, an embedded horizontal
   Encoding stream may use indirect Type, CMapName and WMode values.
   [Concrete tests](../tests/specification/encoding_stream_tests.blood)
-  check aliases, escaped names, nulls and hop limits. The ToUnicode model
+  check aliases, escaped names, nulls and hop limits. Under §9.7.5.4
+  and Adobe Technical Note 5014 §7, the same cases exercise decimal
+  operands, signed bounds and literal names versus inheritance. The
+  program syntax lies outside the ToUnicode model. The model
   starts after lookup. These tests check the original code bytes and
   Unicode output separately from the CID assignments.
 * Under §§7.3.8–10 and 7.4.4 the document profile resolves an indirect

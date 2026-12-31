@@ -4,9 +4,14 @@ namespace visceral.page_text_cases
 // while object 6 maps the original codes to X and Y independently of CID.
 pub fn encoding_metadata(fields: str, kind: str = "/CMap", name: str = "/Examples",
                          mode: str = "0", alias: str = "11 0 R") -> Vec<u8> {
+    encoding_program(fields, "/CMapName /Examples def /CMapType 1 def 1", [kind.clone(), name.clone(), mode.clone(), alias.clone()])
+}
+
+pub fn encoding_program(fields: str, header: str, targets: [str]) -> Vec<u8> {
+    assert targets.len() == 4
     let text = "<00410102> Tj"
     let unicode = "/ToUnicode 6 0 R"
-    let encoding = "begincmap /CMapName /Examples def /CMapType 1 def 1 begincodespacerange <0000><ffff> endcodespacerange 2 begincidchar <0041> 23 <0102> 6 endcidchar endcmap"
+    let encoding = "begincmap $header begincodespacerange <0000><ffff> endcodespacerange 2 begincidchar <0041> 23 <0102> 6 endcidchar endcmap"
     let source = "BT /F 12 Tf $text ET"
     let system = "<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
     let font = "<</Type/Font/Subtype/Type0/BaseFont/Example/Encoding 7 0 R/DescendantFonts[8 0 R]$unicode>>"
@@ -19,6 +24,6 @@ pub fn encoding_metadata(fields: str, kind: str = "/CMap", name: str = "/Example
         "<</Length ${map.len()}>>\nstream\n$map\nendstream",
         "<<$fields/CIDSystemInfo$system/Length ${encoding.len()}>>\nstream\n$encoding\nendstream",
         "<</Type/Font/Subtype/CIDFontType2/BaseFont/Example/CIDSystemInfo$system>>",
-        kind.clone(), name.clone(), mode.clone(), alias.clone(),
+        targets[0].clone(), targets[1].clone(), targets[2].clone(), targets[3].clone(),
     ])
 }
