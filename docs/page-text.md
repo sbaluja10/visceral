@@ -61,7 +61,9 @@ or skewed text and to shows separated by an empty replacement. A new text
 object or a positioning instruction ends the continuation. For example,
 two Forms showing
 `First` and `Second` produce `First` followed by LF and `Second`, even
-with a graphics-only Form between them.
+with a graphics-only Form between them. If the first fragment also
+crosses a baseline, both reasons produce one LF. Later line advances
+still separate their own lines.
 The [layout tests](../tests/specification/document_lines_tests.blood) check
 word boundaries after reordering as well as order and spacing.
 

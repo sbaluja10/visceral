@@ -1391,7 +1391,12 @@ For a painted replacement, use the first painted show's position, skipping
 empty strings and adjustment-only shows. Moving a `Td`, `TD` or `Tm` across
 `BDC` leaves the result unchanged when the glyph positions are identical.
 Keep a qualifying vertical line change even between replacements. Ignore
-subsequent boundaries inside the same replacement.
+subsequent boundaries inside the same replacement. When a split Form
+label and a baseline change both require a break at the same record,
+emit a single LF and preserve all later advances. For example, after
+an empty ActualText scope at the origin, showing `S` and `econd` at
+(10, 70) in 10 pt text after a sibling Form showing `First` gives
+`First\nSecond\nNext\nEnd` when `T*` precedes each of the last two words.
 
 For a replacement without glyphs inside text, use the origin at `BDC`,
 including the identity matrix at `BT` and inherited translations (§9.4.2,

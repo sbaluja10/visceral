@@ -1068,3 +1068,36 @@ test "position continuity · Form fragments do not depend on horizontal metrics"
         assert page.extraction is .Ok(o) && o.text.scalars == [65u32, 66, 67]
     }
 }
+
+// §§8.10, 9.4.2–4. The geometric and Form separators can refer to
+// the same record. Both subsequent explicit advances must survive.
+test "coincident boundaries · split Form labels preserve later lines" {
+    let a = "BT /F 10 Tf 10 80 Td (First) Tj ET"
+    let start = "BT /F 10 Tf 12 TL /Span<</ActualText()>>BDC EMC"
+    for y in ["5.99", "6", "70"] {
+        for label in ["(S) Tj (econd) Tj", "(Second) Tj"] {
+            for tail in ["T* (Next) Tj T* (End) Tj", "(Next) ' 0 0 (End) \""] {
+                let b = "$start 10 $y Td $label $tail ET"
+                for source in ["/X Do /Y Do", "/X Do"] {
+                    let file = if source == "/X Do" {
+                        visceral.invocations.build(source, "$a /Y Do", b)
+                    } else { visceral.invocations.build(source, a, b) }
+                    let reader = visceral.reader.open(move file, .{})?
+                    let limits = visceral.document_text.page_limits()
+                    limits.scalars = 21
+                    let page = visceral.page_text.extract_document(reader, 0, limits)?
+                    let .Ok(out) = page.extraction else { assert false; return }
+                    assert std.bytes.eq(out.codes, "FirstSecondNextEnd")
+                    assert out.text.scalars == [70u32, 105, 114, 115, 116, 10, 83, 101, 99, 111, 110, 100, 10, 78, 101, 120, 116, 10, 69, 110, 100]
+                    assert out.text.records[5].scalars == .{ start: 6, end: 7 }
+                    assert out.text.records[11].scalars == .{ start: 13, end: 14 }
+                    assert out.text.records[15].scalars == .{ start: 18, end: 19 }
+                    assert out.text.records[17].scalars == .{ start: 20, end: 21 }
+                    limits.scalars = 20
+                    let small = visceral.page_text.extract_document(reader, 0, limits)?
+                    assert small.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+                }
+            }
+        }
+    }
+}

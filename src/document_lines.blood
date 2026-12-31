@@ -256,7 +256,12 @@ priv fn form_break(mut lines: Lines, first: u64, painted: u64, mut breaks: Vec<B
     // can replace it. Neither operation repositions the text cursor.
     let continuing = !lines.anchored
     if continuing && lines.form is .Fragment(start) {
-        breaks.push(.{ index: start, scalar: 10, line_before: true })
+        // The first fragment may already have crossed a baseline.
+        // Upgrade its separator in place so each record has one boundary.
+        let line = Boundary { index: start, scalar: 10, line_before: true }
+        if !breaks.is_empty() && breaks[breaks.len() - 1].index == start {
+            breaks[breaks.len() - 1] = line
+        } else { breaks.push(line) }
     }
     let across = lines.form is .Across
     if painted > 1 || continuing {
@@ -483,8 +488,9 @@ priv fn format_lines(mut text: visceral.extraction.Text, mut replacements: Vec<R
                 let first = i
                 while first < boundary.index && text.records[first].outcome != .Covered { first = first + 1 }
                 // §14.9.4. Never infer a word break between replacements.
-                if first == boundary.index && (!adjacent || boundary.line_before) {
-                    queue_break(boundary, output, mut pending)
+                while first == boundary.index && next < breaks.len() && breaks[next].index == first {
+                    if !adjacent || breaks[next].line_before { queue_break(breaks[next], output, mut pending) }
+                    next = next + 1
                 }
                 while next < breaks.len() && breaks[next].index < item.records.end { next = next + 1 }
             }
@@ -492,7 +498,7 @@ priv fn format_lines(mut text: visceral.extraction.Text, mut replacements: Vec<R
             replacement = replacement + 1
             adjacent = true
         }
-        if next < breaks.len() && breaks[next].index == i {
+        while next < breaks.len() && breaks[next].index == i {
             queue_break(breaks[next], output, mut pending)
             next = next + 1
         }

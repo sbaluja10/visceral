@@ -104,7 +104,7 @@ text origin. It checks the resulting scalar ranges.
 streams. It checks the position of a replacement, the LF between labels
 and the first scalar range after the break. The `bench_document_fragments`
 workload counts the same three kinds of streams. It checks a rotated split
-label, a font change before a glyph-free replacement and a leading `TJ`
+label, coincident Form and baseline breaks, a font change before a glyph-free replacement and a leading `TJ`
 adjustment after an explicit line advance.
 The document layout workload
 checks a translated row and a space inside a text array. The positioned show

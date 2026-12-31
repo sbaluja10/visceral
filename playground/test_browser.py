@@ -1621,7 +1621,7 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "\n\f\n".join(["AXB", "AXB", "AX\nB"] * 2 + ["AX B"]))
 
-    def check_form_labels(self, first, second, matrix=b"1 0 0 1"):
+    def check_form_labels(self, first, second, matrix=b"1 0 0 1", expected="First\nSecond"):
         form = b"/Subtype/Form/BBox[0 0 100 100]"
         raw = classic_pdf([
             b"<</Type/Catalog/Pages 2 0 R>>",
@@ -1636,7 +1636,14 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_input_files("#upload", {"name": "labels.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
-        self.assertEqual(self.get("#documentValue").text_content(), "First\nSecond")
+        self.assertEqual(self.get("#documentValue").text_content(), expected)
+
+    def test_coincident_boundaries_preserve_later_advances(self):
+        self.check_form_labels(
+            b"(First) Tj",
+            b"12 TL /Span<</ActualText()>>BDC EMC 0 -6 Td (S) Tj (econd) Tj T* (Next) Tj (End) '",
+            expected="First\nSecond\nNext\nEnd",
+        )
 
     def test_position_continuity_rotated_and_empty_form_fragments(self):
         self.check_form_labels(b"(Firs) Tj (t) Tj", b"(S) Tj (econd) Tj", b"0 1 -1 0")
