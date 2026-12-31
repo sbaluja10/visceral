@@ -33,6 +33,11 @@ priv fn same_space(a: Space, b: Space, upright: bool) -> bool {
     false
 }
 
+// A single code at a Form boundary may be the start of a split label.
+// Remember its record until a second code confirms the label.
+@derive(Copy)
+priv enum FormText { None, Across, Fragment(u64), Label }
+
 @derive(Copy)
 priv struct Lines {
     x: f64 = 0.0,
@@ -42,7 +47,7 @@ priv struct Lines {
     y: f64 = 0.0,
     scale: f64 = 1.0,
     advance: bool = false,
-    across_form: bool = false,
+    form: FormText = .None,
     previous: Option<Baseline> = .None,
     unpainted: Option<Baseline> = .None,
 }
@@ -230,7 +235,7 @@ priv fn replacement_line(mut lines: Lines, style: LineStyle) -> bool {
     let advance = lines.advance
     lines.advance = false
     let height = magnitude(style.size * lines.scale)
-    if height > 0.0 && (lines.anchored || advance || lines.previous.is_none()) {
+    if height > 0.0 {
         let upright = lines.scale < 0.0 && lines.x_scale > 0.0 && style.size > 0.0 && style.stretch > 0.0
         lines.unpainted = .Some(.{ x: lines.x + style.space.dx, y: lines.y + style.space.dy,
             height, width: 0.0, space: style.space, em: 0.0, end: .None,
@@ -239,8 +244,24 @@ priv fn replacement_line(mut lines: Lines, style: LineStyle) -> bool {
     advance
 }
 
-priv fn form_label(lines: Lines) -> bool {
-    lines.across_form || (lines.previous is .Some(last) && !last.single)
+priv fn cross_form(lines: Lines) -> FormText {
+    if lines.form is .Label || lines.form is .Across { .Across } else { .None }
+}
+
+// §§8.10, 9.4.3–4. Consecutive shows can split a label after any code.
+// No interior boundary can precede the second code of a one-code show.
+priv fn form_break(mut lines: Lines, first: u64, painted: u64, mut breaks: Vec<Boundary>) -> bool {
+    let continuing = !lines.anchored && !lines.advance && lines.previous is .Some(last) && !last.replacement
+    if continuing && lines.form is .Fragment(start) {
+        breaks.push(.{ index: start, scalar: 10, line_before: true })
+    }
+    let across = lines.form is .Across
+    if painted > 1 || continuing {
+        lines.form = .Label
+        return across
+    }
+    lines.form = if across && !lines.advance { .Fragment(first) } else { .None }
+    false
 }
 
 // Compare only horizontal baselines in the same coordinate system. Ignore
@@ -283,7 +304,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
         .Tz => style.stretch = coordinate(args[0]) / 100.0,
         .Tf => style.size = if vertical { 0.0 } else { coordinate(args[1]) },
         .TL => style.leading = coordinate(args[0]),
-        .BT => { lines = .{ previous: lines.previous, anchored: true, across_form: lines.across_form } },
+        .BT => { lines = .{ previous: lines.previous, anchored: true, form: lines.form } },
         .Tm => {
             lines.x = coordinate(args[4])
             lines.x_scale = coordinate(args[0])
@@ -325,9 +346,9 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
     let height = magnitude(style.size * lines.scale)
     // Parent and child text matrices need not share any basis. Separate
     // independent labels but preserve single-glyph form fragments.
-    let line_before = lines.advance || (lines.across_form && painted > 1)
+    let label_break = form_break(mut lines, first, painted, mut breaks)
+    let line_before = lines.advance || label_break
     let separator = if line_before { 10u32 } else { 0u32 }
-    lines.across_form = false
     let em = magnitude(style.size * lines.x_scale * style.stretch)
     // Approximate occupied width, accumulating split shows at one origin.
     // Without font metrics only infer large gaps at explicit positions.
@@ -341,7 +362,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
         let reset = !last.replacement && lines.anchored && lines.scale > 0.0 && style.rise == 0.0 && height < last.height &&
                     em > 0.0 && last.y - y >= height && starts_below(last, show, x, em)
         if reset || moved_line(delta, height, last.height) { separator = 10; line_before = true }
-        else if !last.replacement && !lines.anchored {
+        else if !lines.anchored {
             width = width + last.width
             // A new TJ array can continue the previous show after a colour
             // change. Count leading displacement only at a known cursor,

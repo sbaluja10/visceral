@@ -1397,7 +1397,10 @@ For a replacement without glyphs inside text, use the origin at `BDC`,
 including the identity matrix at `BT` and inherited translations (§9.4.2,
 Table 108). Compare it with the previous baseline using the same 60% rule.
 It supplies a baseline for the next comparison even when the first move
-was too small to insert a break. It contributes no glyph width. Empty strings
+was too small to insert a break. Use the font height at the opening of
+the replacement even when the cursor continues from a previous show.
+For example, a 20 pt replacement followed by 10 pt text needs a 12 pt
+displacement for this break. The replacement contributes no glyph width. Empty strings
 between shows preserve a continuing cursor for a leading `TJ` displacement.
 An intervening trailing adjustment still disqualifies that inference.
 

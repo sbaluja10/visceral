@@ -1609,7 +1609,19 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "\n\f\n".join(["AXB"] * len(streams)))
 
-    def test_release_layout_sibling_form_labels(self):
+    def test_document_fragments_at_font_size_change(self):
+        start = b"BT /F 10 Tf 10 80 Td (A) Tj /F 20 Tf "
+        mark = b" /Span<</ActualText(X)>>BDC () Tj EMC /F 10 Tf 1 0 0 1 10 "
+        streams = [start + origin + mark + y + b" Tm (B) Tj ET"
+                   for origin in (b"", b"6.67 0 Td") for y in (b"73", b"68.1", b"68")]
+        streams.append(start + b"/Span<</ActualText(X)>>BDC EMC /F 10 Tf [-200 (B)] TJ ET")
+        raw = self.document_pdf(*(payload(s) for s in streams))
+        self.page.set_input_files("#upload", {"name": "height.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "\n\f\n".join(["AXB", "AXB", "AX\nB"] * 2 + ["AX B"]))
+
+    def check_form_labels(self, first, second):
         form = b"/Subtype/Form/BBox[0 0 100 100]"
         raw = classic_pdf([
             b"<</Type/Catalog/Pages 2 0 R>>",
@@ -1618,13 +1630,19 @@ class PlaygroundTests(unittest.TestCase):
             b"/XObject<</X 5 0 R/Y 6 0 R>>>>>>",
             b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
             payload(b"/X Do /Y Do"),
-            payload(b"BT /F 10 Tf 10 80 Td (First) Tj ET", form),
-            payload(b"BT /F 10 Tf 10 30 Td (Second) Tj ET", form),
+            payload(b"BT /F 10 Tf 10 80 Td " + first + b" ET", form),
+            payload(b"BT /F 10 Tf 10 30 Td " + second + b" ET", form),
         ])
         self.page.set_input_files("#upload", {"name": "labels.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "First\nSecond")
+
+    def test_release_layout_sibling_form_labels(self):
+        self.check_form_labels(b"(First) Tj", b"(Second) Tj")
+
+    def test_document_fragments_split_form_labels(self):
+        self.check_form_labels(b"(Firs) Tj (t) Tj", b"(S) Tj () Tj (econd) Tj")
 
     def test_release_equivalence_at_implicit_text_origins(self):
         start = b"BT /F 10 Tf 10 80 Td (A) Tj ET 1 0 0 1 10 68 cm BT /F 10 Tf "

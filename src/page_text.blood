@@ -661,11 +661,11 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
             // A graphics-only form cannot interrupt the caller's text
             // baseline. Include codes emitted by nested invocations.
             let painted = run.bytes.len() != frame.code_start
-            let label = form_label(frame.lines)
+            let label = cross_form(frame.lines)
             frame = move parent
             if painted {
                 frame.lines.previous = .None
-                frame.lines.across_form = label
+                frame.lines.form = label
             }
             continue
         }
@@ -677,10 +677,10 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
             let .Name(name) = op.group.operands[0].value else { fail .Metadata(at) }
             let child = enter(reader, index, name, at, frame, stack, mut decoded, mut decode, limits)?
             if child is .Some(active) {
-                let label = form_label(frame.lines)
+                let label = cross_form(frame.lines)
                 stack.push(move frame)
                 frame = move active
-                frame.lines.across_form = label
+                frame.lines.form = label
                 frame.code_start = run.bytes.len()
                 let length = frame.end - frame.cursor
                 if scratch.len() < length { scratch.resize_u8(length, 0) }

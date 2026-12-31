@@ -102,7 +102,9 @@ advance, adjacent substitutions and a record-free replacement at a translated
 text origin. It checks the resulting scalar ranges.
 `bench_document_form_labels` counts the page stream and both sibling Form
 streams. It checks the position of a replacement, the LF between labels
-and the first scalar range after the break.
+and the first scalar range after the break. The `bench_document_fragments`
+workload counts the same three kinds of streams with split labels and a
+change of font size before a glyph-free replacement.
 The document layout workload
 checks a translated row and a space inside a text array. The positioned show
 workload counts 68 decoded bytes and resolves indirect simple-font widths for

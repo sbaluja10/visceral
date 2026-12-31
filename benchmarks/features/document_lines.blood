@@ -119,3 +119,25 @@ pub fn bench_document_form_labels(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+// Count the page and both Form streams. The first label ends in a
+// one-code show and the second starts with one.
+pub fn bench_document_fragments(mut b: std.perf.Bencher) -> u64 {
+    let source = "/X Do /Y Do"
+    let first = "BT /F 10 Tf (A) Tj (B) Tj ET"
+    let second = "BT /F 10 Tf 10 80 Td (C) Tj (D) Tj /F 20 Tf /Span<</ActualText(X)>>BDC EMC /F 10 Tf 0 -7 Td (E) Tj ET"
+    let file = visceral.invocations.build(source, first, second)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len() + first.len() + second.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 66, 10, 67, 68, 88, 69] && std.bytes.eq(out.codes, b"ABCDE")
+        assert out.replacements[0].scalars == .{ start: 5, end: 6 }
+        assert out.text.records[2].scalars == .{ start: 3, end: 4 }
+        total = total.wrapping_add(out.text.records[4].scalars.end + out.text.scalars[2].to_u64())
+    }
+    total
+}

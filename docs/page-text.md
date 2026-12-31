@@ -54,7 +54,9 @@ preceding show establishes the cursor. A graphics-only Form preserves the
 caller’s last text baseline. Separate multi-character labels across Form
 boundaries without forcing a break between individual glyph fragments.
 Carry the pending boundary through sibling and nested invocations until
-the next show with character codes. For example, two Forms showing
+the next show with character codes. Count consecutive shows on a continuing
+cursor as one label. If its first show has just one code, a second code
+confirms the break belongs before the first. For example, two Forms showing
 `First` and `Second` produce `First` followed by LF and `Second`, even
 with a graphics-only Form between them.
 The [layout tests](../tests/specification/document_lines_tests.blood) check
@@ -1417,9 +1419,10 @@ A `/Span` with inline or named `/ActualText` emits its text once (§14.9.4). Thi
 graphic-only scopes. The document profile also enables `allow_figure_actual_text`
 for `/Figure` with the same replacement, membership, nesting and scalar rules.
 An empty value suppresses the covered text. Adjacent
-replacements concatenate directly, even across a displaced show. In the
-document profile an explicit line advance before a replacement precedes
-its text, including when the scope starts with empty shows or has no records. The [text string decoder](../src/actual_text.blood)
+replacements concatenate across horizontal gaps. In the document profile,
+explicit advances and qualifying vertical baseline changes put a line break
+before the replacement, including when the scope starts with empty shows
+or has no records. The [text string decoder](../src/actual_text.blood)
 uses UTF-16BE after an initial `FE FF`, including surrogate pairs, and PDFDocEncoding
 otherwise (§7.9.2.2, Table D.2). Undefined bytes, malformed UTF-16, Unicode language
 escapes, other tags with `ActualText` and nested replacements

@@ -929,3 +929,85 @@ test "release layout · repeated forms separate labels and join glyph fragments"
         else { assert out.text.scalars == [65u32, 65, 67, 68] }
     }
 }
+
+// §§9.4.2–4 and 14.9.4. Helvetica A advances 6.67 at 10 pt.
+// The opening height of an unpainted replacement governs the next line.
+test "document fragments · a continuing replacement uses its own font height" {
+    let start = "BT /F 10 Tf 10 80 Td (A) Tj /F 20 Tf"
+    for origin in ["", "6.67 0 Td", "1 0 0 1 16.67 80 Tm"] {
+        for body in ["", "() Tj", "[] TJ", "[-5] TJ"] {
+            let prefix = "$start $origin /Span<</ActualText(X)>>BDC $body EMC /F 10 Tf 1 0 0 1 10"
+            for y in ["73", "74", "68.1", "91.9"] {
+                let source = "$prefix $y Tm (B) Tj ET"
+                let .Ok(out) = document_lines(source, 3)? else { assert false; return }
+                assert std.bytes.eq(out.codes, "AB") && out.text.scalars == [65u32, 88, 66]
+                assert out.replacements[0].scalars == .{ start: 1, end: 2 }
+                assert out.replacements[0].records == .{ start: 1, end: out.text.records.len() - 1 }
+                assert out.text.records[out.text.records.len() - 1].scalars == .{ start: 2, end: 3 }
+                assert document_lines(source, 2)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+            }
+            for y in ["68", "67.9", "92"] {
+                let source = "$prefix $y Tm (B) Tj ET"
+                assert document_lines(source, 4)? is .Ok(o) && o.text.scalars == [65u32, 88, 10, 66]
+                assert document_lines(source, 3)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+            }
+        }
+    }
+    let smaller = "BT /F 20 Tf 10 80 Td (A) Tj /F 10 Tf /Span<</ActualText(X)>>BDC EMC 0 -7 Td (B) Tj ET"
+    assert document_lines(smaller, 4)? is .Ok(o) && o.text.scalars == [65u32, 88, 10, 66]
+}
+
+// §§8.10, 9.4.3–4. A split show with an unchanged cursor is one label.
+test "document fragments · separate split labels across sibling and nested forms" {
+    for a in ["(First) Tj", "(Firs) Tj (t) Tj", "[(Firs)(t)] TJ", "(Firs) Tj () Tj (t) Tj"] {
+        for b in ["(S) Tj (econd) Tj", "(Second) Tj", "[(S)(econd)] TJ", "(S) Tj () Tj (econd) Tj"] {
+            let first = "BT /F 10 Tf 10 80 Td $a ET"
+            let second = "BT /F 10 Tf 10 30 Td $b ET"
+            for source in ["/X Do /Y Do", "/X Do"] {
+                let file = if source == "/X Do" {
+                    visceral.invocations.build(source, "$first /Y Do", second)
+                } else { visceral.invocations.build(source, first, second) }
+                let reader = visceral.reader.open(move file, .{})?
+                let limits = visceral.document_text.page_limits()
+                limits.scalars = 12
+                let page = visceral.page_text.extract_document(reader, 0, limits)?
+                let .Ok(out) = page.extraction else { assert false; return }
+                assert std.bytes.eq(out.codes, "FirstSecond")
+                assert out.text.scalars == [70u32, 105, 114, 115, 116, 10, 83, 101, 99, 111, 110, 100]
+                let index = if a.contains("()") { 6u64 } else { 5u64 }
+                assert out.text.records[index].scalars == .{ start: 6, end: 7 }
+                assert out.text.records[out.text.records.len() - 1].scalars == .{ start: 11, end: 12 }
+                limits.scalars = 11
+                let small = visceral.page_text.extract_document(reader, 0, limits)?
+                assert small.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+            }
+        }
+    }
+}
+
+test "document fragments · distinguish continued labels from independently positioned glyphs" {
+    let first = "BT /F 10 Tf (A) Tj (B) Tj ET"
+    for step in ["", "() Tj", "[] TJ", "0 -12 Td", "T*", "ET BT /F 10 Tf 0 -12 Td"] {
+        let second = "BT /F 10 Tf (C) Tj $step (D) Tj ET"
+        let file = visceral.invocations.build("/X Do /Y Do", first, second)
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if step == "" || step == "() Tj" || step == "[] TJ" {
+            assert out.text.scalars == [65u32, 66, 10, 67, 68]
+        } else { assert out.text.scalars == [65u32, 66, 67, 10, 68] }
+    }
+}
+
+test "replacement cursor · preserve the leading TJ displacement after an empty scope" {
+    let start = "BT /F 10 Tf (A) Tj /F 20 Tf /Span<</ActualText(X)>>BDC"
+    for body in ["", "() Tj", "[] TJ"] {
+        let source = "$start $body EMC /F 10 Tf [-200 (B)] TJ ET"
+        let .Ok(out) = document_lines(source, 4)? else { assert false; return }
+        assert out.text.scalars == [65u32, 88, 32, 66]
+        assert out.replacements[0].scalars == .{ start: 1, end: 2 }
+        assert out.text.records[out.text.records.len() - 1].scalars == .{ start: 3, end: 4 }
+        assert document_lines(source, 3)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+    }
+    assert document_lines("$start [100] TJ EMC [-200 (B)] TJ ET")? is .Ok(o) && o.text.scalars == [65u32, 88, 66]
+}
