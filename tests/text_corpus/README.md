@@ -13,7 +13,7 @@ There are no PDFs or extracted strings in the artifact.
 
 The existing [page-tree checks](../corpus/README.md) and native performance
 comparisons run independently. This job measures text coverage and agreement.
-It has no speed threshold. This workflow uses GitHub-hosted Ubuntu 24.04.
+It has no speed threshold. See [CI runner selection](../ci/README.md#choose-a-runner).
 A separate job runs the full public corpus when [coverage inputs change](../ci/README.md#follow-coverage-after-each-merge).
 
 ## Inputs and coverage

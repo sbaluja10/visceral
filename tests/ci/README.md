@@ -31,6 +31,20 @@ settings. It requires a PR, a merge commit and the **Astra approval** status fro
 Actions. It grants no bypass. When updating this rule, edit the existing ruleset.
 To roll back the new requirement, disable only **Visceral Astra review**.
 
+## Choose a runner
+
+GitHub Actions sends the eight read-only CI jobs and the full PDF measurement
+to Boat for owner runs of `sbaluja10/visceral`. Both the original actor and
+the person requesting a rerun must be the owner. Fork PRs and other actors use
+GitHub-hosted Ubuntu 24.04. Keep the Boat app's public repository access limited
+to the owner. A PR can change its workflow, so the app must enforce this limit.
+
+GitHub hosts the **Blood tests** aggregate, signing, review, merge verification,
+coverage selection and publication. Check names and required results stay the same.
+If Boat is unavailable, set the repository Actions variable `VISCERAL_CI_RUNNER`
+to `github` before starting a fresh run. Remove it to restore Boat. A queued
+job cannot switch runners. Both paths depend on GitHub Actions dispatch.
+
 ## Verify the merge
 
 [CI](../../.github/workflows/ci.yml) runs eight jobs on the PR. **Blood tests** requires
