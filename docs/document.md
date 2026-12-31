@@ -42,6 +42,70 @@ points just past the newest trailer’s closing `>>`.
    Generation 65,535 is reserved for permanently free entries. Standalone tables have no
    history against which to check previously reused numbers.
 
+**Text extraction compatibility.** With `allow_xref_after_endobj`, a final classic
+table may start on the line ending the last object (§§7.5.4–5). The only preceding
+token on the line must be `endobj` followed by spaces or tabs. Keep the original
+`startxref` offset and all row and trailer checks. Comments, other tokens and
+historical table lookups receive no exception. The option defaults to off.
+
+### Saved indexes and reserved numbers
+
+For a [saved index](../src/document_history.blood), keep the latest trailer,
+root and entries, including deletions. A classic update can follow the
+validated empty hybrid overlay or a pair of linearized tables. A stream
+update can follow a pair of linearized streams. The usual opt-ins apply.
+The original `/L` must delimit a complete revision whose `startxref` matches
+the oldest update’s `/Prev`. A rewritten ordinary file can retain a stale
+parameter dictionary. An offset inside a body cannot establish a revision.
+The loader checks the original physical layout, charges both parts against
+the remaining limits and applies generation and root checks across the join.
+The saved page tree can differ from the original, so the reader applies the
+original `/N` and `/O` assertions only to an unsaved file.
+
+The [whole-document profile](../src/document_text.blood) enables these
+bounded compatibility rules. Each option defaults to off in the loader.
+
+- `allow_joined_footer` accepts a classic update whose first indexed
+  object starts immediately after the preceding complete `%%EOF`. Verify
+  the historical footer, offset, object number and generation. Only the
+  matching entry carries this boundary into resolution. This also applies
+  after a checked empty hybrid overlay.
+- `allow_leading_lf` accepts a standalone dense classic table when every
+  object address includes a separating LF and the first LF directly follows
+  the header line. Advance all live addresses together and validate each
+  header. Mixed conventions fail.
+- `allow_compact_object_zero` also permits an all-zero object zero in a
+  complete initial stream with `/W [1 n 2]` for n equal to 2 or 3. Every
+  other row must be in use or compressed.
+- `allow_sparse_additions` fills gaps only between newly allocated numbers
+  in a sorted, live-only final classic update that includes its highest row.
+  Each missing number consumes one entry and the gap count cannot exceed
+  the physical row count. In compact stream histories a new all-zero slot
+  must stay free and unlinked.
+- `allow_zero_offset_placeholders` treats a zero address at generation zero
+  as unavailable in the initial classic table or an initial ordinary stream
+  with a standard empty head. Later revisions cannot activate that slot.
+  In a saved classic history with such placeholders, all non-head free rows
+  in the original table must be unlinked and remain unchanged.
+- `allow_retired_xref_stream` accepts a standalone stream with a standard
+  empty head, live intervening rows and a retired final row. Its generation-zero
+  header must match the final object number at `startxref`. The row stays free.
+- `allow_linearized_padding` accepts a consecutive live range ending at the
+  primary hint, then a final all-zero slot. Charge any intervening gap against
+  the row budget and bound it by the front row count. A compact update may
+  reserve new unlinked zero slots or retire the terminal slot at generation
+  one. None may supply an object body.
+- With padding enabled, `allow_compact_retirement` also permits a single
+  unlinked deletion of a live generation-zero member or a reverse chain
+  over the whole reserved suffix in one save. The chain must end at zero.
+  Changes to object zero, repeated deletions and reuse are rejected.
+- `allow_absolute_hint_end` permits the second primary hint value in a paired
+  stream index to equal the independently parsed end of the hint object plus
+  one line ending. The loader still checks the stream extent and `/S`.
+
+See the [saved greeting and boundary cases](../tests/specification/saved_index_tests.blood)
+and [compact stream tests](../tests/specification/index_compatibility_tests.blood).
+
 **Local limits.** The defaults allow 128 revisions and 1,000,000 rows in total, counting
 superseded rows too. `nodes` (256) and `bytes` (4,096) cap the reusable trailer scratch space
 in nodes and decoded bytes. `header_bytes` (1,024) bounds each header check, including its
@@ -63,7 +127,7 @@ Set `allow_hybrid: true` in `document.Limits` or `reader.Limits.document`
 to accept the following PDF 1.5–1.7 subset of §7.5.8.4. The
 [loader](../src/document_hybrid.blood) follows the final classic table, its
 `/XRefStm` stream and its `/Prev` table in that order of precedence.
-Only the empty final table (`0 0`) is supported. It must immediately follow
+The basic profile requires an empty final table (`0 0`). It must immediately follow
 the original table’s complete footer. Both trailers have the same size and
 both repeat the stream’s root, optional info reference and exact ID pair.
 
@@ -84,8 +148,33 @@ the entire physical body with the configured object bounds, checks owner
 type, member count and unique slots, and charges both sets of rows and the
 encoded and decoded stream bytes. The resolver checks each requested member
 against its object stream. Index validation does not certify every semantic
-visibility requirement for legacy readers. Additional updates, mixed
-histories, linearized hybrids and encryption remain unsupported.
+visibility requirement for legacy readers. Later classic updates use the [saved index rules](#saved-indexes-and-reserved-numbers).
+Arbitrary mixed histories and encryption remain unsupported.
+
+The whole-document profile adds two [tested compatibility options](../tests/specification/hybrid_tests.blood).
+Both require `allow_hybrid` and default to off.
+
+- `allow_disjoint_hybrid` accepts a sparse original table and a supplement
+  containing only compressed members. Their sorted union must cover every
+  number exactly once. The table indexes the stream itself. The supplement
+  uses the same size and supplies no root, info or ID. A stream length may
+  refer to the immediately following indexed integer. The physical walk
+  checks that adjacency even when object numbers differ. At most one extra
+  line ending may separate the original footer from the empty update.
+- `allow_paired_updates` accepts an incremental pair whose outer table
+  contains only the empty free-list head. Its `/Prev` points to an adjacent
+  classic trailer without an intervening footer. That table points to the
+  prior save. The supplement replaces retired rows, repeats visible owner
+  addresses and indexes itself. Over a validated linearized base, an empty
+  outer table may instead use a complete descending chain of retired rows
+  for hidden members, owners and the stream. The base length and previous
+  offset must identify the original revision.
+
+Charge both tables, all supplementary rows and the stream budgets.
+Check matching trailer metadata, new owners, unique slots, member counts
+and the physical extent of every indexed body in the save. A compressed
+member cannot reuse a previously free number. Neither option permits
+arbitrary mixing of table and stream histories.
 
 The original, redistributable [hybrid greeting](../fixtures/synthetic/hello-hybrid.pdf)
 reuses the project’s greeting through byte 440. Its owner at 441 holds
@@ -103,13 +192,17 @@ comparison. Required entries must still have valid values.
 
 ## Linearized classic tables
 
-For a PDF 1.1–1.7 file with one revision, set `allow_linearized: true` in
+For a PDF 1.1–1.7 base revision, set `allow_linearized: true` in
 `document.Limits` or `reader.Limits.document`. The [loader](../src/document_linearized.blood)
 accepts a subset of ISO 32000-1 Annex F.3.1, F.3.3–4, F.3.6 and F.3.11. It uses the same final
 `startxref` address as the strict reader. It never scans for replacement tables.
 
 * The first indirect object is a direct-valued parameter dictionary within the
-  first 1,024 bytes. Require integer version 1, exact file length, one primary
+  first 1,024 bytes. With `allow_linearized_final_eol`, the complete
+  `%%EOF` can lack its last EOL byte if `/L` exceeds the file length by
+  exactly one. One extra CRLF after a terminated footer is also acceptable
+  if the original terminated length equals `/L`. Never scan for an earlier
+  footer. Otherwise require exact length. Require integer version 1, one primary
   hint stream and page number zero. The primary hint stream must end at or
   before `/E`. The alternate placement after the first-page section permitted
   by F.3.6 is unsupported. Check the hint stream’s framing, extent,
@@ -122,11 +215,26 @@ accepts a subset of ISO 32000-1 Annex F.3.1, F.3.3–4, F.3.6 and F.3.11. It use
   may be free, with generation 65535 and link zero. Other generations must be zero.
   Its single subsection exactly fills the lower range. Both tables share the row
   budget and count as one revision. The main trailer contains only `/Size`,
-  with one compatibility exception for an identical copy of the front `/ID` array.
+  with an exception for an identical copy of the front `/ID` array.
+  Direct null values in optional entries are absent (§7.3.9), including
+  when a later save references this pair of tables. Physical entries still
+  count toward the node budget and duplicate keys are rejected.
+  With `allow_xref_after_endobj`, both tables can follow a bare `endobj` on
+  the same line. The low trailer may repeat the exact `/Root` and `/Info`
+  references. If `/E` is immediately after `endobj` and before its EOL,
+  consume that one EOL and require the first low row there.
 * The reader walks both bodies in physical order, split at `/E` after an EOL.
   Every object must match a row and parse under the existing per-object scratch
-  limits for objects following an index. Indirect lengths, extra bodies, overflow
-  hints and incremental updates to this layout are unsupported.
+  limits for objects following an index. With `allow_linearized_lengths`,
+  a standalone pair of classic tables can reference an integer length in
+  either adjacent numbered live row in the same section. No alias, packed
+  length or cross-revision lookup is allowed. A hint with this layout must
+  be followed immediately by its length object and `/H` must cover both
+  objects through the final EOL. A first low row containing a page may
+  start before `/E` if it ends exactly at `/E` and the next row starts
+  there. The walker checks both physical bodies against the tables.
+  Extra bodies, overflow hints and mixed table and stream updates are
+  unsupported.
   Opening the page tree also checks `/N` and the first page identity `/O`.
 
 [hello-linearized.pdf](../fixtures/synthetic/hello-linearized.pdf) is the project's
@@ -172,7 +280,8 @@ the immediately preceding EOL byte used by qpdf. The independently checked
 repeat an identical `/ID` array or the same `/Root` or `/Info` reference.
 Conflicting values, another `/Prev`, mixed layouts and encryption fail.
 An [all-zero free head](xref-streams.md#linearized-main-stream) additionally
-requires `allow_compact_object_zero`.
+requires `allow_compact_object_zero`. An all-zero head with four-byte offsets
+and a one-byte generation also needs `allow_four_byte_main`.
 
 [hello-linearized-stream.pdf](../fixtures/synthetic/hello-linearized-stream.pdf)
 is the same redistributable greeting rewritten by qpdf 11.9.0 with
@@ -201,7 +310,17 @@ Object zero normally requires generation 65,535 (§7.5.4). To accept the
 `read_with_compact_object_zero` after bounded decoding in every stream revision.
 An invalid head returns `Malformed`. The loader never retries a failed strict read.
 
-For a linked compact head, the initial section must contain the complete
+A complete initial stream with a zero-generation compact head can use an
+all-ones next field for an empty list only if it lies outside `/Size` and all
+other rows are live. The compact head option is required.
+
+The same dense zero-generation layout can contain disjoint free lists.
+Require each nonzero link to name a free row with no other predecessor.
+Every list must terminate at zero. An isolated row must have generation zero.
+Keep all free rows unavailable and reject changes to their links or reuse.
+This fallback uses one byte per row and two linear passes over the index.
+
+For a generation-255 linked compact head, the initial section must contain the complete
 chain. The loader saves free links and possible reuses from updates during
 the backward merge. It replays these changes in file order against the
 initial free rows. Each effective list must end at zero and cover every

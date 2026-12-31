@@ -216,7 +216,7 @@
     <section id="race" hidden>
       <div class="intro">
         <div><h1>Live race</h1>
-          <p>Visceral vs. JavaScript on the same bytes for five seconds.</p>
+          <p>Race Visceral against PDF.js on every page, or compare scanning speed for five seconds.</p>
         </div>
         <div class="tools">
           <button id="choose" class="quiet" disabled>
@@ -228,18 +228,23 @@
       </div>
       <div class="racePanel panel">
         <div class="raceInput">
+          <div id="raceMode" class="switch" role="group" aria-label="Race mode">
+            <button id="textMode" aria-pressed="false" disabled>Full PDF text</button>
+            <button id="scanMode" aria-pressed="true" disabled>Scan speed</button>
+          </div>
           <div class="inputRow">
             <strong id="raceName">hello.pdf</strong>
             <span id="workload"></span>
             <span class="grow"></span>
             <div id="pickMode" class="switch" role="group" aria-label="Compare" hidden>
               <button id="pageTokens" aria-pressed="true">Page 1 tokens</button>
-              <button id="whole" aria-pressed="false">Whole file</button>
+              <button id="whole" aria-pressed="false">Whole file bytes</button>
             </div>
+            <button class="quiet" id="extractRace" hidden disabled>Extract entire PDF</button>
             <button id="inspectRace" hidden disabled>Inspect page 1</button>
             <button id="useSample" hidden>Use sample</button>
           </div>
-          <p id="raceNote">Choose or drop a PDF up to 8 MiB. Your file stays on this device.</p>
+          <p id="raceNote">Choose or drop a PDF up to 8 MiB. Select Full PDF text to race both readers on every page. Your file stays on this device.</p>
         </div>
         <div class="board">
           <div class="raceMeta">
@@ -248,7 +253,11 @@
           <div class="rail"><div id="raceTime"></div></div>
           <div id="lanes"></div>
         </div>
-        <div class="plot" aria-label="Completed copies over five seconds">
+        <div id="textResults" hidden>
+          <label>Compare page <select id="resultPage"></select></label>
+          <span id="matchStatus"></span>
+        </div>
+        <div class="plot" id="scanPlot" aria-label="Completed copies over five seconds">
           <div class="plotLabel">Copies completed <span id="scale">5 seconds</span></div>
           <svg id="plot" viewBox="0 0 900 130" preserveAspectRatio="none" aria-hidden="true">
             <path class="gridlines" d="M0 1H900M0 44H900M0 87H900M0 129H900M180 0V130M360 0V130M540 0V130M720 0V130"/>
@@ -260,16 +269,19 @@
       <details>
         <summary>What are we timing?</summary>
         <p id="method"></p>
-        <p>For your PDF, pdf-lib locates the first page. If its decoded instructions fit the simple grammar, both readers tokenize them. Otherwise they classify every byte in the original file as whitespace, a delimiter or regular data. You can always compare whole-file bytes.</p>
-        <p>Each worker checks the full batch after warmup, at each update and at the finish. A mismatch cancels the result. Counts include only batches finished before the same deadline. MB/s counts input bytes in decimal megabytes per second. The strips show a short sample. File loading, page extraction and drawing are outside the timed loops.</p>
-        <p>This measures repeated scans on this device. Neither reader interprets the instructions or renders the document.</p>
+        <p id="textTiming" hidden>Both readers open the same local PDF and extract text once, page by page. Timing includes opening and extraction. Worker startup, display and comparison are outside the timer. Visceral uses the same compatibility settings as full-document extraction and reopens the file for each page. PDF.js keeps it open and joins text items without adding line breaks. A speed comparison requires identical nonempty text on every page and no reported errors. Check spacing, order and form values against the original. Neither reader performs OCR.</p>
+        <div id="scanTiming">
+          <p>For your PDF, pdf-lib locates the first page. If its decoded instructions fit the simple grammar, both readers tokenize them. Otherwise they classify every byte in the original file as whitespace, a delimiter or regular data. You can always compare whole-file bytes.</p>
+          <p>Each worker checks the full batch after warmup, at each update and at the finish. A mismatch cancels the result. Counts include only batches finished before the same deadline. MB/s counts input bytes in decimal megabytes per second. The strips show a short sample. File loading, page extraction and drawing are outside the timed loops.</p>
+          <p>This measures repeated scans on this device. The scan race does not extract text. Choose Full PDF text to time extraction instead.</p>
+        </div>
       </details>
     </section>
     <section id="explore" hidden>
     <div class="intro">
       <div>
         <h1 id="title">Byte explorer</h1>
-        <p id="subtitle">Open a PDF to explore its bytes. Inspect page 1, then choose a page to see its tokens.</p>
+        <p id="subtitle">Open a PDF to extract its text or inspect a single page. Your file stays on this device.</p>
       </div>
       <button class="primary" id="open">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>
@@ -322,6 +334,21 @@
         <div id="file" hidden>
           <strong id="filename"></strong>
           <p id="filesize" role="status"></p>
+          <section id="documentText" aria-label="Full document text">
+            <div class="tools">
+              <button class="primary" id="extractAll" disabled>Extract entire PDF</button>
+              <button class="quiet" id="cancelExtraction" hidden>Cancel</button>
+              <a id="downloadText" hidden>Download .txt</a>
+            </div>
+            <label class="inspectionOption">
+              <input type="checkbox" id="usePageSettings" autocomplete="off">
+              Use the page inspector settings instead of automatic compatibility
+            </label>
+            <progress id="documentProgress" aria-label="Pages processed" hidden></progress>
+            <div id="documentStatus" role="status"></div>
+            <ul id="documentIssues" hidden></ul>
+            <div id="documentValue" dir="auto" tabindex="0" aria-label="Combined text"></div>
+          </section>
           <div id="pageText" hidden>
             <strong id="pageTextStatus" role="status"></strong>
             <div id="pageTextValue" dir="auto"></div>
@@ -359,7 +386,7 @@
           <label class="inspectionOption">
             <input type="checkbox" id="allowCompactObjectZero" autocomplete="off" disabled>
             Allow compact object zero
-            <small>Allow generation 255 with a validated link. With linearized indexes enabled, also allow an all-zero free head in a paired stream.</small>
+            <small>Allow generation 255 or a validated generation-zero head in an initial stream with two- or three-byte offsets. Paired streams also require linearized indexes.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowWideSimpleCodespace" autocomplete="off" disabled>
@@ -520,6 +547,11 @@
   </main>
   <div id="drop" hidden>Drop a PDF to compare</div>
   <script id="pdf" type="text/plain"><!--PDF--></script>
+  <script id="pdfjs" type="text/plain"><!--PDFJS--></script>
+  <script id="textWorker" type="text/plain">/*
+<!--PDFJS_LICENSE-->
+*/
+<!--TEXT_WORKER--></script>
   <script id="engine" type="text/plain"><!--ENGINE--></script>
   <script>
     const wasm = "<!--WASM-->";
@@ -533,9 +565,16 @@
     <!--PAGE_TREE-->
     <!--RUNS-->
     <!--XOBJECTS-->
+    <!--TEXT_RACE-->
     <!--RACE-->
     boot();
-    window.onhashchange = () => show(location.hash === "#compare" ? "race" : "tour");
+    window.onhashchange = () => {
+      const text = location.hash === "#text-race";
+      if (!text && location.hash !== "#compare") return show("tour");
+      show("race");
+      if (ready) changeRaceMode(text);
+      else textMode = text;
+    };
     window.onhashchange();
   </script>
 </body>

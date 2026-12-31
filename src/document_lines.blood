@@ -1,0 +1,528 @@
+namespace visceral.page_text
+
+/// Tagged extraction for display. Only this entry point inserts unowned
+/// LF, space and tab scalars between lines and distant text columns. Record and ActualText spans index the result.
+pub fn extract_document(reader: visceral.reader.Reader, index: u64, limits: Limits) -> Page fails { visceral.reader.Error } {
+    extract_page(reader, index, limits, true, true)?
+}
+
+// ISO 32000-1 §§9.3–4. The text line matrix resets at BT, while font
+// size and leading are graphics state and survive between text objects.
+@derive(Copy)
+priv struct Space { id: u64 = 0, parent: u64 = 0, reflected: Option<f64> = .None, quarter: bool = false,
+                    dx: f64 = 0.0, dy: f64 = 0.0, flip_scale: f64 = 0.0 }
+
+@derive(Copy)
+priv struct LineStyle { size: f64 = 0.0, leading: f64 = 0.0, space: Space = .{}, stretch: f64 = 1.0,
+                       character: f64 = 0.0, word: f64 = 0.0, rise: f64 = 0.0 }
+
+@derive(Copy)
+priv struct Boundary { index: u64, scalar: u32, after_bullet: bool = false, line_before: bool = false }
+
+@derive(Copy)
+priv struct Baseline { x: f64, y: f64, height: f64, width: f64, space: Space, em: f64, end: Option<f64>,
+                       implicit: bool, single: bool, upright: bool, replacement: bool = false }
+
+priv fn same_space(a: Space, b: Space, upright: bool) -> bool {
+    if a.id == b.id { return true }
+    if a.parent != b.parent { return false }
+    // Siblings with cancelling vertical flips share a basis even when
+    // their origins differ. Other text still requires identical reflections.
+    if upright && a.flip_scale > 0.0 && a.flip_scale == b.flip_scale { return true }
+    if a.reflected is .Some(y) && b.reflected is .Some(z) { return y == z }
+    false
+}
+
+// A single code at a Form boundary may be the start of a split label.
+// Remember its record until a second code confirms the label.
+@derive(Copy)
+priv enum FormText { None, Across, Fragment(u64), Label }
+
+@derive(Copy)
+priv struct Lines {
+    x: f64 = 0.0,
+    x_scale: f64 = 1.0,
+    // Set by each text positioning operation. Only a code consumes it.
+    anchored: bool = false,
+    offset: Option<f64> = .Some(0.0),
+    y: f64 = 0.0,
+    scale: f64 = 1.0,
+    advance: bool = false,
+    form: FormText = .None,
+    previous: Option<Baseline> = .None,
+    unpainted: Option<Baseline> = .None,
+}
+
+// Approximate only for display. The bounded decimal exponent fits f64
+// even after multiplication by the vertical text matrix scale.
+priv fn coordinate(arg: visceral.pipeline.Operand) -> f64 {
+    if arg.value is .Number(n) { decimal(n) } else { 0.0 }
+}
+
+priv fn decimal(n: visceral.numbers.Number) -> f64 {
+    match n {
+        .Integer(integer) => integer.to_f64(),
+        .Real { coefficient, exponent } => {
+            let value = coefficient.to_f64()
+            let power = exponent
+            while power > 0 { value = value * 10.0; power = power - 1 }
+            while power < 0 { value = value / 10.0; power = power + 1 }
+            value
+        },
+    }
+}
+
+priv fn magnitude(n: f64) -> f64 { if n < 0.0 { -n } else { n } }
+
+// §§9.6.2–4, 9.7.4.3. Cache one validated table per font. Missing or
+// malformed optional metrics never affect decoding or font selection.
+priv struct Widths { face: Face = .None, slots: Vec<u8> = [], first: u64 = 0, values: Vec<f64> = [], ranges: Vec<CidWidth> = [] }
+
+@derive(Copy)
+priv struct CidWidth { first: u64, last: u64, width: f64 }
+
+priv fn metric(value: visceral.objects.Value) -> Option<f64> {
+    let .Number(n) = value else { return .None }
+    let width = decimal(n)
+    if width < 0.0 || width > 4000.0 { return .None }
+    .Some(width)
+}
+
+priv fn width_array(tree: visceral.resolver.Loaded, at: u64, first: u64, count: u64) -> Widths {
+    if tree.nodes[at].value != .Array || tree.nodes[at].next != at + 1 + count { return .{} }
+    let values: Vec<f64> = []
+    for i in at + 1..at + 1 + count {
+        let .Some(width) = metric(tree.nodes[i].value) else { return .{} }
+        values.push(width)
+    }
+    .{ first, values }
+}
+
+priv fn simple_widths(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
+                      root: u64, mut fonts: visceral.fonts.Fonts, bound: Fallback) -> Widths {
+    let .Some(a) = entry(tree, root, "FirstChar") else { return standard_widths(tree, root, bound) }
+    let .Some(b) = entry(tree, root, "LastChar") else { return .{} }
+    let .Number(.Integer(first)) = tree.nodes[a].value else { return .{} }
+    let .Number(.Integer(last)) = tree.nodes[b].value else { return .{} }
+    if first < 0 || last < first || last > 255 { return .{} }
+    let count = (last - first + 1).to_u64()
+    let .Some(w) = entry(tree, root, "Widths") else { return .{} }
+    if tree.nodes[w].value == .Array { return width_array(tree, w, first.to_u64(), count) }
+    let .Some(array) = optional_object(reader, tree, root, "Widths", mut fonts) else { return .{} }
+    width_array(array, 0, first.to_u64(), count)
+}
+
+// §9.7.4.3. Accept sorted, disjoint c [w ...] and cfirst clast w
+// entries. Count source nodes across the page, including rejected tables.
+// A constant range always occupies one slot, even for all 65,536 CIDs.
+priv fn cid_width_array(tree: visceral.resolver.Loaded, at: u64, mut remaining: u64) -> Widths {
+    let end = tree.nodes[at].next
+    if tree.nodes[at].value != .Array || end - at > remaining { return .{} }
+    remaining = remaining - (end - at)
+    let ranges: Vec<CidWidth> = []
+    let i = at + 1
+    let floor = 0i64
+    while i < end {
+        let .Number(.Integer(start)) = tree.nodes[i].value else { return .{} }
+        if start < floor || start > 65535 || i + 1 == end { return .{} }
+        let first = start.to_u64()
+        i = i + 1
+        if tree.nodes[i].value == .Array {
+            let stop = tree.nodes[i].next
+            i = i + 1
+            if i == stop || stop - i > 65536 - first { return .{} }
+            floor = start
+            while i < stop {
+                let .Some(width) = metric(tree.nodes[i].value) else { return .{} }
+                ranges.push(.{ first: floor.to_u64(), last: floor.to_u64(), width })
+                floor = floor + 1
+                i = i + 1
+            }
+        } else {
+            let .Number(.Integer(last)) = tree.nodes[i].value else { return .{} }
+            if last < start || last > 65535 || i + 1 == end { return .{} }
+            let .Some(width) = metric(tree.nodes[i + 1].value) else { return .{} }
+            ranges.push(.{ first, last: last.to_u64(), width })
+            floor = last + 1
+            i = i + 2
+        }
+    }
+    .{ ranges }
+}
+
+
+priv fn code_width(table: Widths, bytes: [u8]) -> f64 {
+    if bytes.len() == 1 {
+        let code = bytes[0].to_u64()
+        if table.face != .None { return standard_advance(table.face, slot(table, bytes[0]).to_u64()) }
+        if code < table.first || code - table.first >= table.values.len() { return 0.0 }
+        return table.values[code - table.first]
+    }
+    if bytes.len() != 2 { return 0.0 }
+    let cid = bytes[0].to_u64() * 256 + bytes[1].to_u64()
+    if !table.values.is_empty() {
+        if cid < table.first || cid - table.first >= table.values.len() { return 0.0 }
+        return table.values[cid - table.first]
+    }
+    let lo = 0u64
+    let hi = table.ranges.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        let range = table.ranges[mid]
+        if cid < range.first { hi = mid }
+        else if cid > range.last { lo = mid + 1 }
+        else { return range.width }
+    }
+    0.0
+}
+
+// §9.4.4. Keep the text cursor separate from the line origin. A trailing
+// TJ number moves the next unpositioned show, but Td or Tm discards it.
+@derive(Copy)
+priv struct Measurement { count: u64 = 0, start: Option<f64> = .None, end: Option<f64> = .None }
+
+priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, first: u64,
+                widths: [Widths]) -> Measurement {
+    let result = Measurement {}
+    let scale = lines.x_scale * style.stretch
+    let em = style.size * scale
+    for piece in run.pieces[first..] {
+        match piece.item {
+            .Adjustment(n) => {
+                if lines.offset is .Some(x) { lines.offset = .Some(x - decimal(n) * em / 1000.0) }
+            },
+            .Code(span) => {
+                result.count = result.count + 1
+                let offset = lines.offset
+                lines.offset = .None
+                result.end = .None
+                let .Some(x) = offset else { continue }
+                if lines.scale == 0.0 || lines.x_scale <= 0.0 || style.size <= 0.0 ||
+                   style.stretch <= 0.0 || style.rise != 0.0 { continue }
+                let bytes = run.bytes[span.start..span.end]
+                let width = code_width(widths[piece.font - 1], bytes)
+                let spacing = style.character + if bytes.len() == 1 && bytes[0] == 32 { style.word } else { 0.0 }
+                let advance = width * em / 1000.0 + spacing * scale
+                if width == 0.0 || advance <= 0.0 { continue }
+                if result.count == 1 { result.start = .Some(x) }
+                lines.offset = .Some(x + advance)
+                result.end = lines.offset
+            },
+            .EmptyString => {},
+        }
+    }
+    result
+}
+
+// A subtitle can be narrower or wider than a heading. Check both
+// margins and measured centres, keeping individual subscripts inline.
+priv fn starts_below(last: Baseline, show: Measurement, x: f64, em: f64) -> bool {
+    if last.x - x >= em { return true }
+    if last.single || show.count < 2 { return false }
+    if magnitude(x - last.x) <= 0.2 * em { return true }
+    let .Some(previous) = last.end else { return false }
+    let .Some(start) = show.start else { return false }
+    let .Some(end) = show.end else { return false }
+    magnitude(x - last.x + (start + end - previous) * 0.5) <= 0.2 * em
+}
+
+priv fn moved_line(delta: f64, height: f64, previous: f64) -> bool {
+    delta >= 0.6 * std.num.max(height, previous)
+}
+
+// §9.4.2 Table 108. A positioning instruction inside BDC can still
+// move the first glyph. Save the opening origin only for an empty scope.
+priv fn replacement_line(mut lines: Lines, style: LineStyle) -> bool {
+    let advance = lines.advance
+    lines.advance = false
+    let height = magnitude(style.size * lines.scale)
+    if height > 0.0 {
+        let upright = lines.scale < 0.0 && lines.x_scale > 0.0 && style.size > 0.0 && style.stretch > 0.0
+        lines.unpainted = .Some(.{ x: lines.x + style.space.dx, y: lines.y + style.space.dy,
+            height, width: 0.0, space: style.space, em: 0.0, end: .None,
+            implicit: false, single: true, upright, replacement: true })
+    }
+    advance
+}
+
+priv fn cross_form(lines: Lines) -> FormText {
+    if lines.form is .Label || lines.form is .Across { .Across } else { .None }
+}
+
+// §§8.10, 9.4.3–4. Consecutive shows can split a label after any code.
+// No interior boundary can precede the second code of a one-code show.
+priv fn form_break(mut lines: Lines, first: u64, painted: u64, mut breaks: Vec<Boundary>) -> bool {
+    // A rotated baseline can be unmeasurable. An empty substitution
+    // can replace it. Neither operation repositions the text cursor.
+    let continuing = !lines.anchored
+    if continuing && lines.form is .Fragment(start) {
+        // The first fragment may already have crossed a baseline.
+        // Upgrade its separator in place so each record has one boundary.
+        let line = Boundary { index: start, scalar: 10, line_before: true }
+        if !breaks.is_empty() && breaks[breaks.len() - 1].index == start {
+            breaks[breaks.len() - 1] = line
+        } else { breaks.push(line) }
+    }
+    let across = lines.form is .Across
+    if painted > 1 || continuing {
+        lines.form = .Label
+        return across
+    }
+    lines.form = if across && !lines.advance { .Fragment(first) } else { .None }
+    false
+}
+
+// Compare only horizontal baselines in the same coordinate system. Ignore
+// small displacements such as rounding or a raised character. A show with
+// no codes cannot consume a pending line advance.
+priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.Instruction,
+                 at: u64, first: u64, run: visceral.runs.Runs, widths: [Widths], vertical: bool,
+                 mut breaks: Vec<Boundary>) -> u64 {
+    let args = op.group.operands
+    match op.operator {
+        .Concat => {
+            let scale = coordinate(args[0])
+            let axis = coordinate(args[1]) == 0.0 && coordinate(args[2]) == 0.0
+            let dx = coordinate(args[4])
+            let dy = coordinate(args[5])
+            if axis && scale == 1.0 && coordinate(args[3]) == 1.0 {
+                // Keep the parent's basis for translations. The line matrix
+                // remains local, so Td and q/Q cannot double-count this offset.
+                style.space.dx = style.space.dx + dx
+                style.space.dy = style.space.dy + dy
+            } else {
+                // Express the origin in local units so that advances, Tm,
+                // Td and the distance thresholds retain the same scale.
+                if axis && scale > 0.0 && coordinate(args[3]) == -scale {
+                    let x = style.space.dx + dx
+                    let y = style.space.dy + dy
+                    style.space = .{ id: at + 1, parent: style.space.id, flip_scale: scale,
+                                     dx: x / scale, dy: -y / scale,
+                                     reflected: if scale == 1.0 && dx == 0.0 { .Some(y) } else { .None } }
+                    return 0
+                }
+                let quarter = style.space.id == 0 && coordinate(args[0]) == 0.0 && coordinate(args[3]) == 0.0 &&
+                              magnitude(coordinate(args[1])) == 1.0 && coordinate(args[1]) == -coordinate(args[2])
+                style.space = .{ id: at + 1, quarter, parent: style.space.id, dx: style.space.dx }
+            }
+        },
+        .Tc => style.character = coordinate(args[0]),
+        .Tw => style.word = coordinate(args[0]),
+        .Ts => style.rise = coordinate(args[0]),
+        .Tz => style.stretch = coordinate(args[0]) / 100.0,
+        .Tf => style.size = if vertical { 0.0 } else { coordinate(args[1]) },
+        .TL => style.leading = coordinate(args[0]),
+        .BT => { lines = .{ previous: lines.previous, anchored: true, form: lines.form } },
+        .Tm => {
+            lines.x = coordinate(args[4])
+            lines.x_scale = coordinate(args[0])
+            lines.anchored = true
+            lines.offset = .Some(0.0)
+            lines.y = coordinate(args[5])
+            lines.scale = if coordinate(args[1]) == 0.0 && coordinate(args[2]) == 0.0 {
+                coordinate(args[3])
+            } else { 0.0 }
+        },
+        .Td | .TD => {
+            lines.x = lines.x + coordinate(args[0]) * lines.x_scale
+            lines.anchored = true
+            lines.offset = .Some(0.0)
+            let dy = coordinate(args[1])
+            lines.y = lines.y + dy * lines.scale
+            if op.operator == .TD { style.leading = -dy }
+        },
+        .NextLine | .Quote | .DoubleQuote => {
+            if op.operator == .DoubleQuote {
+                style.word = coordinate(args[0])
+                style.character = coordinate(args[1])
+            }
+            lines.offset = .Some(0.0)
+            lines.anchored = true
+            lines.y = lines.y - style.leading * lines.scale
+            lines.advance = true
+        },
+        _ => {},
+    }
+    if first == run.pieces.len() { return 0 }
+    let show = measure(mut lines, style, run, first, widths)
+    let painted = show.count
+    if painted == 0 { return 0 }
+    lines.unpainted = .None
+    let implicit = widths[run.pieces[first].font - 1].face != .None
+    let after_bullet = false
+    let x = lines.x + style.space.dx
+    let y = lines.y + style.space.dy
+    let height = magnitude(style.size * lines.scale)
+    // Parent and child text matrices need not share any basis. Separate
+    // independent labels but preserve single-glyph form fragments.
+    let label_break = form_break(mut lines, first, painted, mut breaks)
+    let line_before = lines.advance || label_break
+    let separator = if line_before { 10u32 } else { 0u32 }
+    let em = magnitude(style.size * lines.x_scale * style.stretch)
+    // Approximate occupied width, accumulating split shows at one origin.
+    // Without font metrics only infer large gaps at explicit positions.
+    let width = 0.75 * painted.to_f64() * em
+    let upright = lines.scale < 0.0 && lines.x_scale > 0.0 && style.size > 0.0 && style.stretch > 0.0
+    if lines.previous is .Some(last) && same_space(last.space, style.space, last.upright && upright) && height > 0.0 {
+        let delta = magnitude(y - last.y)
+        // A smaller line can start below a large heading before it
+        // clears 0.6 of the heading height. Require a full new line
+        // height and a new line origin, never just an inline size change.
+        let reset = !last.replacement && lines.anchored && lines.scale > 0.0 && style.rise == 0.0 && height < last.height &&
+                    em > 0.0 && last.y - y >= height && starts_below(last, show, x, em)
+        if reset || moved_line(delta, height, last.height) { separator = 10; line_before = true }
+        else if !lines.anchored {
+            width = width + last.width
+            // A new TJ array can continue the previous show after a colour
+            // change. Count leading displacement only at a known cursor,
+            // never across a reposition or a pending trailing adjustment.
+            let cursor = first
+            while cursor > 0 && run.pieces[cursor - 1].item == .EmptyString { cursor = cursor - 1 }
+            if op.operator == .TJ && cursor > 0 && run.pieces[cursor - 1].item is .Code(_) &&
+               lines.x_scale > 0.0 && style.stretch > 0.0 && style.size > 0.0 {
+                let gap = 0.0
+                for piece in run.pieces[first..] {
+                    if piece.item is .Code(_) { break }
+                    if piece.item is .Adjustment(n) { gap = gap - decimal(n) }
+                }
+                if separator == 0 && gap >= 200.0 { separator = 32 }
+            }
+        }
+        else if !last.replacement && separator == 0 && em > 0.0 {
+            // Independent labels can use different font sizes or slightly
+            // staggered baselines. Require a clear column gap there, while
+            // keeping the tighter baseline check for ordinary word gaps.
+            let unit = std.num.max(last.em, em)
+            let independent = first > 0 && run.pieces[first - 1].object != run.pieces[first].object
+            if independent && last.x - x > 3.0 * unit { separator = 10 }
+            else if last.end is .Some(end) && show.start is .Some(start) {
+                let gap = (x - last.x) + start - end
+                if gap > unit && x - last.x > 3.0 * unit { separator = 9 }
+                else if independent && painted > 1 && gap >= 0.5 * unit { separator = 32 }
+                else if gap >= 0.2 * unit {
+                    let aligned = delta < 0.1 * std.num.min(height, last.height)
+                    if aligned && (!last.implicit || x - last.x > 2.0 * unit) { separator = 32 }
+                    else if last.single && (aligned || (height > last.height && delta < 0.5 * height)) {
+                        // A smaller raised glyph can be a bullet or part
+                        // of a word. Decide only after Unicode mapping.
+                        separator = 32
+                        after_bullet = true
+                    }
+                }
+            } else {
+                let threshold = if delta < 0.1 * height { em } else { unit }
+                if x - last.x > std.num.max(3.0 * threshold, last.width + threshold) { separator = 9 }
+            }
+        }
+    }
+    if separator != 0 && (first > 0 || separator == 10) {
+        breaks.push(.{ index: first, scalar: separator, after_bullet, line_before })
+    }
+    lines.advance = false
+    lines.anchored = false
+    lines.previous = if height > 0.0 {
+        .Some(.{ x, y, height, width, space: style.space, em, end: show.end, implicit, single: painted == 1, upright })
+    } else { .None }
+    painted
+}
+
+// §9.4.3. Negative TJ adjustments advance horizontal text. Sum the
+// displacement between consecutive codes, ignoring empty string operands.
+// Neither a leading offset nor one left at the end separates two words.
+priv fn word_gaps(pieces: [visceral.extraction.Piece], first: u64, mut breaks: Vec<Boundary>) {
+    let shown = false
+    let gap: f64 = 0.0
+    for i in first..pieces.len() {
+        match pieces[i].item {
+            .Code(_) => {
+                if shown && gap >= 200.0 { breaks.push(.{ index: i, scalar: 32 }) }
+                shown = true
+                gap = 0.0
+            },
+            .Adjustment(n) => gap = gap - decimal(n),
+            .EmptyString => {},
+        }
+    }
+}
+
+priv fn separated(value: u32) -> bool {
+    line_end(value) || value == 9 || value == 32 || value == 0xa0 ||
+    (value >= 0x2000 && value <= 0x200a) || value == 0x202f || value == 0x3000
+}
+
+priv fn line_end(value: u32) -> bool {
+    value == 10 || value == 13 || value == 0x2028 || value == 0x2029
+}
+
+priv fn queue_break(boundary: Boundary, output: [u32], mut pending: u32) {
+    if boundary.after_bullet && (output.is_empty() || output[output.len() - 1] != 0x2022) { return }
+    let scalar = boundary.scalar
+    if scalar != 32 || pending == 0 {
+        pending = if pending == 32 { scalar } else { std.num.max(pending, scalar) }
+    }
+}
+
+// Merge boundaries and non-overlapping replacements in execution order.
+// A record-free scope precedes the next show at the same record index.
+priv fn format_lines(mut text: visceral.extraction.Text, mut replacements: Vec<Replacement>,
+                     scopes: [Scope], breaks: [Boundary], cap: u64) fails { Error } {
+    let boundaries = breaks.len()
+    for scope in scopes {
+        if scope.line_before { boundaries = boundaries + 1 }
+    }
+    if boundaries == 0 { return }
+    let extra = std.num.min(boundaries, cap - text.scalars.len())
+    let output = Vec.with_capacity<u32>(text.scalars.len() + extra)
+    let next = 0u64
+    let replacement = 0u64
+    let pending = 0u32
+    let adjacent = false
+    for i in 0u64..text.records.len() + 1 {
+        while replacement < replacements.len() && replacements[replacement].records.start == i {
+            let item = replacements[replacement]
+            if scopes[replacement].line_before { pending = 10 }
+            // Empty strings and adjustment-only shows can precede the
+            // first painted show. Only its leading boundary can survive.
+            if next < breaks.len() && breaks[next].index < item.records.end {
+                let boundary = breaks[next]
+                let first = i
+                while first < boundary.index && text.records[first].outcome != .Covered { first = first + 1 }
+                // §14.9.4. Never infer a word break between replacements.
+                while first == boundary.index && next < breaks.len() && breaks[next].index == first {
+                    if !adjacent || breaks[next].line_before { queue_break(breaks[next], output, mut pending) }
+                    next = next + 1
+                }
+                while next < breaks.len() && breaks[next].index < item.records.end { next = next + 1 }
+            }
+            replacements[replacement].scalars = append_line(mut output, text.scalars, item.scalars, mut pending, i, cap)?
+            replacement = replacement + 1
+            adjacent = true
+        }
+        while next < breaks.len() && breaks[next].index == i {
+            queue_break(breaks[next], output, mut pending)
+            next = next + 1
+        }
+        if i < text.records.len() {
+            let span = text.records[i].scalars
+            if text.records[i].piece.item is .Code(_) && text.records[i].outcome != .Covered { adjacent = false }
+            text.records[i].scalars = append_line(mut output, text.scalars, span, mut pending, i, cap)?
+        }
+    }
+    text.scalars = move output
+}
+
+priv fn append_line(mut output: Vec<u32>, source: [u32], span: visceral.extraction.Span, mut pending: u32,
+                    at: u64, cap: u64) -> visceral.extraction.Span fails { Error } {
+    if pending != 0 && span.start < span.end {
+        if !output.is_empty() && !line_end(output[output.len() - 1]) && !line_end(source[span.start]) &&
+           (pending != 32 || (!separated(output[output.len() - 1]) && !separated(source[span.start]))) {
+            if output.len() == cap { fail .Extraction(.{ at, reason: .ScalarLimit }) }
+            output.push(pending)
+        }
+        pending = 0
+    }
+    let start = output.len()
+    if span.end - span.start > cap - start { fail .Extraction(.{ at, reason: .ScalarLimit }) }
+    for u in source[span.start..span.end] { output.push(u) }
+    .{ start, end: output.len() }
+}

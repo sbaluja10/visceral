@@ -8,36 +8,185 @@ priv fn mask_token(source: [u8], mut at: u64) -> [u8] fails { InvalidMask } {
     source[token.start..at]
 }
 
-priv fn dimension(source: [u8], mut at: u64) -> u64 fails { InvalidMask } {
-    let word = mask_token(source, mut at)?
+priv fn dimension(word: [u8]) -> u64 fails { InvalidMask } {
     let .Ok(.Integer(value)) = try visceral.numbers.read(word) else { fail InvalidMask {} }
     if value <= 0 { fail InvalidMask {} }
     value.to_u64()
 }
 
-// Table 89 takes numbers. Normalized real zero and one both have
-// exponent zero, so a fraction or power of ten cannot alias an endpoint.
-priv fn mask_bit(source: [u8], mut at: u64) -> bool fails { InvalidMask } {
-    let .Ok(number) = try visceral.numbers.read(mask_token(source, mut at)?) else { fail InvalidMask {} }
+// Tables 89 and 90. A device default ends at 1, an Indexed default
+// at 2^BPC - 1. None of those numbers has trailing decimal zeroes.
+priv fn decode_endpoint(word: [u8]) -> i64 fails { InvalidMask } {
+    let .Ok(number) = try visceral.numbers.read(word) else { fail InvalidMask {} }
     match number {
-        .Integer(0) | .Real { coefficient: 0, exponent: 0 } => false,
-        .Integer(1) | .Real { coefficient: 1, exponent: 0 } => true,
+        .Integer(n) => n,
+        .Real { coefficient, exponent: 0 } => coefficient,
         _ => fail InvalidMask {},
     }
 }
 
-// ISO 32000-1 §§8.9.2, 8.9.6–7. Only direct, unfiltered stencil masks.
-// Accept each key once across long and short spellings. No resource lookup,
-// filter inference, declared length or search for a plausible end marker.
-priv fn mask_end(source: [u8], start: u64) -> u64 fails { InvalidMask } {
+// Colour space, depth and ImageMask may all follow Decode. Save at
+// most four pairs and validate them once the dictionary is complete.
+priv fn image_decode(source: [u8], mut at: u64, mut values: [i64]) -> u64 fails { InvalidMask } {
+    if mask_token(source, mut at)? != b"[" { fail InvalidMask {} }
+    let count = 0u64
+    loop {
+        let token = mask_token(source, mut at)?
+        if token == b"]" {
+            if count == 0 || count % 2 != 0 { fail InvalidMask {} }
+            return count
+        }
+        if count == values.len() { fail InvalidMask {} }
+        values[count] = decode_endpoint(token)?
+        count = count + 1
+    }
+}
+
+priv fn components(key: [u8]) -> u64 {
+    if key == b"G" || key == b"DeviceGray" { return 1 }
+    if key == b"RGB" || key == b"DeviceRGB" { return 3 }
+    if key == b"CMYK" || key == b"DeviceCMYK" { return 4 }
+    0
+}
+
+// §7.3.10. Resolve each Indexed element in its own object tree.
+priv fn indexed_element(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
+                        at: u64, slot: u64, mut props: Properties) -> u64 fails { InvalidMask } {
+    if slot == 1 {
+        let .Ok(value) = try name(tree, at, 0) else { fail InvalidMask {} }
+        if value != b"Indexed" { fail InvalidMask {} }
+        return 1
+    }
+    if slot == 2 { return named_device(reader, tree, at, mut props)? }
+    let .Number(.Integer(high)) = tree.nodes[at].value else { fail InvalidMask {} }
+    if high < 0 || high > 255 { fail InvalidMask {} }
+    high.to_u64() + 1
+}
+
+priv fn device_channels(tree: visceral.resolver.Loaded, at: u64) -> u64 fails { InvalidMask } {
+    let .Ok(value) = try name(tree, at, 0) else { fail InvalidMask {} }
+    if value != b"DeviceRGB" && value != b"DeviceGray" && value != b"DeviceCMYK" { fail InvalidMask {} }
+    components(value)
+}
+
+// §8.6.3. Both named devices and Indexed bases may wrap exactly one
+// device name in an array. A second level of arrays is invalid.
+priv fn named_device(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
+                     at: u64, mut props: Properties) -> u64 fails { InvalidMask } {
+    if tree.nodes[at].value != .Array { return device_channels(tree, at)? }
+    if tree.nodes[at].next != at + 2 { fail InvalidMask {} }
+    if tree.nodes[at + 1].value is .Reference { object, generation } {
+        let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
+        let .Ok(base) = try property_object(reader, ref, mut props.budget, mut props.tables) else { fail InvalidMask {} }
+        return device_channels(base.tree, base.root)?
+    }
+    device_channels(tree, at + 1)?
+}
+
+// A byte string has already been decoded by the object reader. Its source
+// length may include escapes, whitespace or an odd final hex nibble.
+priv fn palette_string(value: visceral.objects.Value, expected: u64) fails { InvalidMask } {
+    let .Bytes(format, span) = value else { fail InvalidMask {} }
+    if format == .Name || span.end - span.start != expected { fail InvalidMask {} }
+}
+
+@derive(Copy)
+priv struct ImageColor { channels: u64, indexed: bool = false }
+
+// §8.6.6.3. An Indexed image has one component regardless of the
+// palette's base. Resolve only within this frame, charging every lookup
+// to the shared named-resource budget. Never decode palette samples.
+priv fn image_components(reader: visceral.reader.Reader, scope: visceral.pages.Located<visceral.pages.Resource>,
+                         key: [u8], mut props: Properties) -> ImageColor fails { InvalidMask } {
+    let direct = components(key)
+    if direct != 0 { return ImageColor { channels: direct } }
+    let id = match scope.value { .Inline => scope.owner, .Dictionary(ref) => ref }
+    let .Ok(obj) = try property_object(reader, id.reference(), mut props.budget, mut props.tables) else { fail InvalidMask {} }
+    if scope.value == .Inline {
+        let .Some(at) = entry(obj.tree, 0, "Resources") else { fail InvalidMask {} }
+        obj.root = at
+    }
+    for category in [true, false] {
+        if obj.tree.nodes[obj.root].value != .Dictionary || (obj.root == 0 && obj.tree.stream.is_some()) { fail InvalidMask {} }
+        let field: [u8] = if category { b"ColorSpace" } else { key }
+        let .Some(i) = entry(obj.tree, obj.root, field) else { fail InvalidMask {} }
+        if obj.tree.nodes[i].value is .Reference { object, generation } {
+            let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
+            let .Ok(next) = try property_object(reader, ref, mut props.budget, mut props.tables) else { fail InvalidMask {} }
+            if next.owner == obj.owner || next.owner == id.reference() || next.tree.stream.is_some() { fail InvalidMask {} }
+            obj = move next
+        } else { obj.root = i }
+    }
+    let root = obj.root
+    let array = obj.tree.nodes[root]
+    // Resource names can designate a device directly or via a
+    // singleton array. Only a full Indexed definition uses index bounds.
+    if array.value != .Array || array.next == root + 2 {
+        return ImageColor { channels: named_device(reader, obj.tree, root, mut props)? }
+    }
+    // At most four device components and 256 entries (§8.6.6.3).
+    let expected = 1u64
+    let at = root + 1
+    for slot in 1u64..4 {
+        if at >= array.next { fail InvalidMask {} }
+        if obj.tree.nodes[at].value is .Reference { object, generation } {
+            let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
+            let .Ok(scalar) = try property_object(reader, ref, mut props.budget, mut props.tables)
+                else { fail InvalidMask {} }
+            expected = expected * indexed_element(reader, scalar.tree, scalar.root, slot, mut props)?
+        } else { expected = expected * indexed_element(reader, obj.tree, at, slot, mut props)? }
+        at = obj.tree.nodes[at].next
+    }
+    if at >= array.next || obj.tree.nodes[at].next != array.next { fail InvalidMask {} }
+    let lookup = obj.tree.nodes[at].value
+    let .Reference { object, generation } = lookup else {
+        palette_string(lookup, expected)?
+        return ImageColor { channels: 1, indexed: true }
+    }
+    let ref = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
+    let .Ok(palette) = try property_object(reader, ref, mut props.budget, mut props.tables) else { fail InvalidMask {} }
+    if palette.tree.stream.is_none() {
+        palette_string(palette.tree.nodes[palette.root].value, expected)?
+    } else if entry(palette.tree, 0, "F") is .Some(i) {
+        // An external file is unsupported. Only resolve the optional field
+        // far enough to establish nullness, charging the same page budget.
+        let .Reference { object: number, generation: gen } = palette.tree.nodes[i].value else { fail InvalidMask {} }
+        let file_id = visceral.resolver.Reference { object: number.to_u64(), generation: gen.to_u64() }
+        let .Ok(file) = try optional_property(reader, file_id, mut props.budget, mut props.tables) else { fail InvalidMask {} }
+        if file is .Some(target) && target.tree.nodes[target.root].value != .Null { fail InvalidMask {} }
+    }
+    ImageColor { channels: 1, indexed: true }
+}
+
+// ISO 32000-1 §§8.9.2, 8.9.6–7. Each key may appear only once across
+// aliases. Compute the extent without searching sample bytes for EI.
+priv fn image_end(source: [u8], frame: Frame, reader: visceral.reader.Reader, limits: Limits,
+                  mut props: Properties) -> u64 fails { InvalidMask } {
+    let start = frame.cursor
+    let allow_fax = limits.allow_group4_masks
+    let allow_hex = limits.allow_hex_masks
     let at = start
     if mask_token(source, mut at)? != b"BI" { fail InvalidMask {} }
     let width = 0u64
     let height = 0u64
+    let fax = false
+    let hex = false
+    let params = ImageParams.Omitted
     let mask = false
-    let bits = false
-    let decode = false
-    let interpolate = false
+    let bits = 0u64
+    let channels = 0u64
+    let indexed = false
+    let endpoints = [0i64; 8]
+    let count = 0u64
+    // Explicit null values act as omissions but still occupy their key.
+    let mask_seen = false
+    let filter_seen = false
+    let params_seen = false
+    let intent_seen = false
+    let bits_seen = false
+    let color_seen = false
+    let decode_seen = false
+    let interpolate_seen = false
     loop {
         let token = mask_token(source, mut at)?
         if token == b"ID" { break }
@@ -46,38 +195,191 @@ priv fn mask_end(source: [u8], start: u64) -> u64 fails { InvalidMask } {
         let .Ok(key) = try visceral.names.read(source, at - 1, mut name) else { fail InvalidMask {} }
         at = key.end
         let k = name[..key.written]
-        if !mask && (k == b"IM" || k == b"ImageMask") {
-            if mask_token(source, mut at)? != b"true" { fail InvalidMask {} }
-            mask = true
+        let next = at
+        let first = mask_token(source, mut next)?
+        let absent = first == b"null"
+        if !mask_seen && (k == b"IM" || k == b"ImageMask") {
+            mask_seen = true
+            if !absent && first != b"true" && first != b"false" { fail InvalidMask {} }
+            mask = first == b"true"
+            at = next
+        } else if !filter_seen && (k == b"F" || k == b"Filter") {
+            filter_seen = true
+            at = next
+            if absent { continue }
+            let array = first == b"["
+            let item = if array { mask_token(source, mut at)? } else { first }
+            // Table 5 allows zero stages. Keep filter_seen set for aliases.
+            if array && item == b"]" { continue }
+            if item != b"/" { fail InvalidMask {} }
+            // §7.3.5. The slash starts the name. Separators end it.
+            let decoded = [0u8; 16]
+            let .Ok(value) = try visceral.names.read(source, at - 1, mut decoded) else { fail InvalidMask {} }
+            at = value.end
+            let filter = decoded[..value.written]
+            if array && mask_token(source, mut at)? != b"]" { fail InvalidMask {} }
+            if allow_hex && (filter == b"AHx" || filter == b"ASCIIHexDecode") {
+                hex = true
+            } else if allow_fax && (filter == b"CCF" || filter == b"CCITTFaxDecode") {
+                fax = true
+            } else { fail InvalidMask {} }
+        } else if !params_seen && (k == b"DP" || k == b"DecodeParms") {
+            params_seen = true
+            if absent { at = next; continue }
+            params = image_params(source, mut at)?
+        } else if !intent_seen && k == b"Intent" && absent {
+            intent_seen = true
+            at = next
         } else if width == 0 && (k == b"W" || k == b"Width") {
-            width = dimension(source, mut at)?
+            width = dimension(first)?
+            at = next
         } else if height == 0 && (k == b"H" || k == b"Height") {
-            height = dimension(source, mut at)?
-        } else if !bits && (k == b"BPC" || k == b"BitsPerComponent") {
-            if dimension(source, mut at)? != 1 { fail InvalidMask {} }
-            bits = true
-        } else if !decode && (k == b"D" || k == b"Decode") {
-            if mask_token(source, mut at)? != b"[" { fail InvalidMask {} }
-            let a = mask_bit(source, mut at)?
-            let b = mask_bit(source, mut at)?
-            if a == b || mask_token(source, mut at)? != b"]" { fail InvalidMask {} }
-            decode = true
-        } else if !interpolate && (k == b"I" || k == b"Interpolate") {
-            let value = mask_token(source, mut at)?
-            if value != b"true" && value != b"false" { fail InvalidMask {} }
-            interpolate = true
+            height = dimension(first)?
+            at = next
+        } else if !bits_seen && (k == b"BPC" || k == b"BitsPerComponent") {
+            bits_seen = true
+            if absent { at = next; continue }
+            bits = dimension(first)?
+            at = next
+        } else if !color_seen && (k == b"CS" || k == b"ColorSpace") {
+            color_seen = true
+            at = next
+            if absent { continue }
+            if !limits.allow_sample_images { fail InvalidMask {} }
+            let array = first == b"["
+            let item = if array { mask_token(source, mut at)? } else { first }
+            if item != b"/" { fail InvalidMask {} }
+            let pool = [0u8; 127]
+            let .Ok(color) = try visceral.names.read(source, at - 1, mut pool) else { fail InvalidMask {} }
+            at = color.end
+            // A singleton names a device family. Only a bare name can
+            // select a colour space from the surrounding resources.
+            let family = pool[..color.written]
+            if array && (components(family) == 0 || mask_token(source, mut at)? != b"]") {
+                fail InvalidMask {}
+            }
+            let space = image_components(reader, frame.resources, family, mut props)?
+            channels = space.channels
+            indexed = space.indexed
+        } else if !decode_seen && (k == b"D" || k == b"Decode") {
+            decode_seen = true
+            if absent { at = next; continue }
+            count = image_decode(source, mut at, mut endpoints)?
+        } else if !interpolate_seen && (k == b"I" || k == b"Interpolate") {
+            if !absent && first != b"true" && first != b"false" { fail InvalidMask {} }
+            at = next
+            interpolate_seen = true
         } else { fail InvalidMask {} }
     }
-    if !mask || width == 0 || height == 0 || at == source.len() ||
+    if mask {
+        if channels != 0 || bits > 1 { fail InvalidMask {} }
+        bits = 1
+        channels = 1
+    } else if channels == 0 || fax || hex ||
+              (bits != 1 && bits != 2 && bits != 4 && bits != 8 && bits != 16) { fail InvalidMask {} }
+    if count != 0 {
+        if count != channels * 2 { fail InvalidMask {} }
+        let high = if indexed { (1i64 << bits.to_i64()) - 1 } else { 1i64 }
+        for i in 0u64..channels {
+            if mask && endpoints[0] == 1 && endpoints[1] == 0 { continue }
+            if endpoints[2 * i] != 0 || endpoints[2 * i + 1] != high { fail InvalidMask {} }
+        }
+    }
+    if width == 0 || height == 0 || at == source.len() ||
        !visceral.lexer.is_whitespace(source[at]) { fail InvalidMask {} }
     // Consume exactly one separator. The next byte can itself be whitespace.
     at = at + 1
-    let row = 1 + (width - 1) / 8
-    if height > (source.len() - at) / row { fail InvalidMask {} }
-    at = at + row * height
+    if fax {
+        if params != .Fax(width) { fail InvalidMask {} }
+        at = fax_end(source, at, height)?
+    } else {
+        if width > std.u64.MAX / channels / bits { fail InvalidMask {} }
+        let row = 1 + (width * channels * bits - 1) / 8
+        // A null or empty slot corresponds to one parameterless filter.
+        if params != .Omitted && params != (if hex { ImageParams.EmptySlot } else { ImageParams.ZeroStages }) {
+            fail InvalidMask {}
+        }
+        if height > (source.len() - at) / row { fail InvalidMask {} }
+        let bytes = row * height
+        if hex { at = hex_end(source, at, bytes)? } else { at = at + bytes }
+    }
     if at == source.len() || !visceral.lexer.is_whitespace(source[at]) { fail InvalidMask {} }
     while at < source.len() && visceral.lexer.is_whitespace(source[at]) { at = at + 1 }
     if source.len() - at < 2 || source[at..at + 2] != b"EI" ||
        (at + 2 < source.len() && visceral.lexer.is_regular(source[at + 2])) { fail InvalidMask {} }
     at + 2
+}
+
+// §7.4.2. Count nibbles without allocating a second sample buffer.
+// The EOD marker pads an odd last digit. Any earlier EI is invalid hex.
+priv fn hex_end(source: [u8], start: u64, bytes: u64) -> u64 fails { InvalidMask } {
+    let digits = 0u64
+    for i in start..source.len() {
+        let c = source[i]
+        if visceral.lexer.is_whitespace(c) { continue }
+        if c == '>' && (digits + 1) / 2 == bytes { return i + 1 }
+        if digits / 2 >= bytes || std.enc.hex_nibble(c).is_none() { fail InvalidMask {} }
+        digits = digits + 1
+    }
+    fail InvalidMask {}
+}
+
+@derive(Copy, Eq)
+priv enum ImageParams { Omitted, ZeroStages, EmptySlot, Fax(u64) }
+
+// Only Group 4 with an explicit row width. Other fax parameters can
+// change alignment, termination or the two-dimensional coding mode.
+priv fn image_params(source: [u8], mut at: u64) -> ImageParams fails { InvalidMask } {
+    // Allow up to 16 entries including nulls. The object reader rejects
+    // duplicate keys even if one value is null (§7.3.9).
+    let nodes = [visceral.objects.Node {}; 34]
+    let names = [0u8; 256]
+    let .Ok(parsed) = try visceral.objects.read(source, mut at, mut nodes, mut names, visceral.objects.Full {})
+        else { fail InvalidMask {} }
+    let root = if nodes[0].value == .Array { 1u64 } else { 0 }
+    if root == parsed.count { return .ZeroStages }
+    if nodes[root].next != parsed.count { fail InvalidMask {} }
+    if nodes[root].value == .Null { return .EmptySlot }
+    if nodes[root].value != .Dictionary { fail InvalidMask {} }
+    let active = 0u64
+    let i = root + 1
+    while i < parsed.count {
+        let value = i + 1
+        if nodes[value].value != .Null { active = active + 1 }
+        i = nodes[value].next
+    }
+    if active == 0 { return .EmptySlot }
+    if active != 2 { fail InvalidMask {} }
+    let .Some(k) = visceral.objects.lookup(nodes, names, root, "K") else { fail InvalidMask {} }
+    let .Some(w) = visceral.objects.lookup(nodes, names, root, "Columns") else { fail InvalidMask {} }
+    let .Number(.Integer(mode)) = nodes[k].value else { fail InvalidMask {} }
+    let .Number(.Integer(columns)) = nodes[w].value else { fail InvalidMask {} }
+    if mode >= 0 || columns <= 0 { fail InvalidMask {} }
+    .Fax(columns.to_u64())
+}
+
+// T.6 §2.2. The reserved EOFB is two 12-bit EOLs at any bit offset.
+// Frame the encoded data only, without decoding pixels. Require at least
+// one coded bit per row, zero padding, and a separate EI immediately
+// afterwards. Reject an ambiguous earlier EI instead of crossing it.
+priv fn fax_end(source: [u8], start: u64, height: u64) -> u64 fails { InvalidMask } {
+    let window = 0u32
+    let bits = 0u64
+    for i in start..source.len() {
+        if source[i] == 'E' && source.len() - i >= 3 && source[i + 1] == 'I' &&
+           visceral.lexer.is_whitespace(source[i - 1]) && !visceral.lexer.is_regular(source[i + 2]) {
+            fail InvalidMask {}
+        }
+        let mask = 128u8
+        while mask != 0 {
+            window = ((window << 1) & 0xffffff) | (if (source[i] & mask) == 0 { 0u32 } else { 1 })
+            bits = bits + 1
+            if bits >= 24 && window == 0x001001 {
+                if bits - 24 < height || (source[i] & (mask - 1)) != 0 { fail InvalidMask {} }
+                return i + 1
+            }
+            mask = mask >> 1
+        }
+    }
+    fail InvalidMask {}
 }

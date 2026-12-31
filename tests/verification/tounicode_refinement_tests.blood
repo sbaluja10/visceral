@@ -44,6 +44,25 @@ priv fn spelling(q: Query) -> str {
     let b = "<${prefix}1${q.first % 16 + 2}>"
     let body = match q.form {
         .Identity | .StrictIdentity | .AlteredIdentity => return identity_spelling(q),
+        .Complete | .Denied | .Duplicate => {
+            let data = std.bytes.Bytes.new()
+            data.push_str("begincmap 1 begincodespacerange<00><7f>endcodespacerange 128 beginbfchar")
+            for i in 0u64..128 {
+                data.push_byte('<')
+                data.push_hex(if i == 127 && q.form == .Duplicate { 126u64 } else { i }, 2, .Upper)
+                data.push_str("><")
+                data.push_hex(i + 256, 4, .Upper)
+                data.push_byte('>')
+            }
+            data.push_str("endbfchar endcmap")
+            return data.to_str() ?? ""
+        },
+        .ScalarCarry | .Extended | .OverMax | .CrossSurrogate => {
+            let dst = match q.form {
+                .ScalarCarry => "00fe", .Extended => "1f643", .OverMax => "10fffe", _ => "d7fe",
+            }
+            return "/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange<0000><ffff>endcodespacerange 1 beginbfrange<0000><0002><$dst>endbfrange endcmap CMapName currentdict /CMap defineresource pop end end"
+        },
         .ExcessBlock => "101 beginbfchar $a<05D0> endbfchar",
         .Single | .Bare | .Inline | .StrictBare | .MissingField |
         .FlatName | .SpacedName | .Horizontal | .SplitResource | .StrictFlat | .BrokenName | .BrokenResource |
@@ -107,6 +126,8 @@ pub struct CMapReader {
     pub ignore_header: bool = false,
     pub force_capacity: bool = false,
     pub ignore_wrapper: bool = false,
+    pub deny_byte: bool = false,
+    pub deny_scalar: bool = false,
     pub force_path: bool = false,
 }
 
@@ -126,6 +147,8 @@ impl verify.Sut<Ready, Request> for CMapReader {
         let wrapper = q.form is .FlatName | .SpacedName | .Horizontal | .SplitResource | .BrokenName | .BrokenResource
         let capacity = q.form is .LargeDict | .ExcessDict | .ExcessBlock
         let parsed = try visceral.tounicode.read(data, allow_empty_cmap_blocks: opt || sut.always_allow,
+                                                allow_complete_byte_bfchar: (q.form is .Complete | .Duplicate) && !sut.deny_byte,
+                                                allow_mupdf_scalar_destinations: (q.form is .ScalarCarry | .Extended | .OverMax | .CrossSurrogate) && !sut.deny_scalar,
                                                 allow_legacy_cmap_wrapper: wrapper && !sut.ignore_wrapper,
                                                 allow_large_cmap_dict: capacity || sut.force_capacity,
                                                 allow_font_path_cmap_name: path || sut.force_path,
@@ -176,10 +199,24 @@ test "refinement ToUnicode" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 2391
+            assert states == 1 && edges == 2412
             std.sys.Stdio.eprintln("REFINEMENT tounicode states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
 
+        for wide in [false, true] {
+            let control = if wide { "disabled-scalar-map" } else { "disabled-byte-map" }
+            let bad = CMapReader { deny_byte: !wide, deny_scalar: wide }
+            let neg = sp.try_refine_out(walk.space, mut bad, .{ name: control.clone() },
+                                        { state: Ready => state }, matches_cmap)
+            witness(control, neg)
+            verify.breaks(control.clone(), neg, op: .Some("read-cmap"), kind: .Some(.ConformOutput)).assert_caught()
+            if neg is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+                let form = if wide { Form.ScalarCarry } else { Form.Complete }
+                assert id.suite_name() == .Some(control)
+                assert steps == [Request.Lookup(.{ form, wide, first: 0, query_wide: wide, code: 0 })]
+                assert stutters.len() == 0
+            } else { assert false }
+        }
         let strict = CMapReader { ignore_identity: true }
         let lost = sp.try_refine_out(walk.space, mut strict, .{ name: "ignore-identity" },
                                      { state: Ready => state }, matches_cmap)

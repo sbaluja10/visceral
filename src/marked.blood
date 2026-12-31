@@ -18,6 +18,7 @@ pub enum Properties {
 
 @derive(Eq, Show)
 pub enum Event {
+    Point { tag: Bytes, word: visceral.pipeline.Span },
     Begin { tag: Bytes, properties: Option<Properties>, word: visceral.pipeline.Span },
     End(visceral.pipeline.Span),
     Ordinary(visceral.pipeline.Instruction),
@@ -90,6 +91,10 @@ priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: 
     let word = group.word
     let op = input[word.start..word.end]
     let count = group.operands.len()
+    if std.bytes.eq(op, "MP") {
+        if count != 1 { fail Error { at: word.start, reason: .Operands } }
+        return .Some(.Point { tag: name(group.operands[0])?, word })
+    }
     if std.bytes.eq(op, "EMC") {
         if count != 0 { fail Error { at: word.start, reason: .Operands } }
         return .Some(.End(word))
@@ -119,32 +124,5 @@ priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: 
 /// leave the cursor and state unchanged. Keep max_depth fixed per source.
 pub fn next(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
             mut nodes: [visceral.objects.Node], max_depth: u64) -> Option<Event> fails { Error } {
-    let cursor = at
-    let pending = state.clone()
-    let event = read_event(input, mut cursor, mut pending, mut scratch, mut nodes)?
-    match event {
-        // §14.6.1: a mark may surround a path, but cannot split it.
-        .Some(.Begin { word, .. }) | .Some(.End(word)) if pending.instructions.path != .Empty =>
-            fail Error { at: word.start, reason: .Operator(.PathScope) },
-        .Some(.Begin { word, .. }) => {
-            if pending.depth >= max_depth { fail Error { at: word.start, reason: .DepthLimit } }
-            pending.depth = pending.depth + 1
-        },
-        .Some(.End(word)) => {
-            if pending.depth == 0 { fail Error { at: word.start, reason: .Underflow } }
-            if pending.instructions.in_text && pending.depth == pending.text_base {
-                fail Error { at: word.start, reason: .Crossing }
-            }
-            pending.depth = pending.depth - 1
-        },
-        .Some(.Ordinary(_)) => {},
-        .None => {
-            if pending.depth != 0 || !visceral.instructions.complete(pending.instructions) {
-                fail Error { at: cursor, reason: .Incomplete }
-            }
-        },
-    }
-    state = pending
-    at = cursor
-    event
+    next_for_page(input, mut at, mut state, mut scratch, mut nodes, max_depth, false)?
 }

@@ -16,14 +16,50 @@ pub struct Limits {
     pub encoded: u64 = 33554432,
     pub decoded: u64 = 33554432,
     /// Accept generation 255 with /W [1 n 1] (n = 2, 3 or 4). In paired
-    /// streams also allow an all-zero head with /W [1 2|3 0|1].
+    /// streams also allow an all-zero head with /W [1 2|3 0|1]. A complete
+    /// initial /W [1 2|3 1] stream may have a zero-generation head if
+    /// later revisions leave its free list untouched. With /W [1 2|3 2],
+    /// an all-zero initial head requires live rows for all other numbers.
     pub allow_compact_object_zero: bool = false,
-    /// Accept one linearized revision with paired tables or paired streams (Annex F).
+    /// Extend compact paired empty heads to four-byte offsets with a one-byte generation.
+    pub allow_four_byte_main: bool = false,
+    /// Accept a linearized base revision with paired tables or paired streams (Annex F).
     pub allow_linearized: bool = false,
     /// With allow_linearized, accept a classic /T naming the first row itself.
     pub allow_linearized_row_start: bool = false,
-    /// Accept a complete hybrid overlay in an empty classic update (§7.5.8.4).
+    /// Permit an unlinked, zero-filled suffix after a final primary hint row.
+    pub allow_linearized_padding: bool = false,
+    /// Accept one-time generation-one deletions under a compact paired head.
+    pub allow_compact_retirement: bool = false,
+    /// In a standalone classic Annex F pair, allow adjacent indexed
+    /// integer lengths and a first low page ending at /E.
+    pub allow_linearized_lengths: bool = false,
+    /// Allow a single missing final EOL byte or one extra CRLF after
+    /// a terminated Annex F footer. Never search for an earlier footer.
+    pub allow_linearized_final_eol: bool = false,
+    /// Accept a primary stream hint ending exactly at the declared absolute offset.
+    pub allow_absolute_hint_end: bool = false,
+    /// Accept a complete hybrid overlay in an empty classic update (§7.5.8.4)
+    /// or, with allow_linearized, a packed suffix in the main table.
     pub allow_hybrid: bool = false,
+    /// Also permit a complementary table and compressed-only stream,
+    /// with a physically adjacent integer for each indirect stream length.
+    pub allow_disjoint_hybrid: bool = false,
+    /// Permit a zero-head save over a validated table and matching supplement.
+    pub allow_paired_updates: bool = false,
+    /// Treat generation-zero, zero-offset live rows as missing in a standalone table or initial stream.
+    pub allow_zero_offset_placeholders: bool = false,
+    /// Permit bounded classic gaps and newly reserved, unlinked compact stream slots.
+    pub allow_sparse_additions: bool = false,
+    /// Allow a standalone xref stream to retire its own final row.
+    pub allow_retired_xref_stream: bool = false,
+    /// Permit a final or paired classic xref keyword on an otherwise bare endobj line.
+    pub allow_xref_after_endobj: bool = false,
+    /// A classic update can start its first indexed object at the byte
+    /// directly following a complete historical %%EOF marker.
+    pub allow_joined_footer: bool = false,
+    /// Accept a complete table whose live addresses all include a leading LF.
+    pub allow_leading_lf: bool = false,
 }
 
 pub struct Document {
@@ -37,6 +73,7 @@ pub struct Document {
 }
 
 priv struct Revision {
+    paired: bool = false,
     offset: u64,
     end: u64,
     // End of the last object before a stream revision’s footer.
@@ -125,7 +162,7 @@ priv fn historical_end(input: [u8], section: Revision) -> u64 fails { Error } {
     footer_end(input, section.stream_end ?? section.end, section.offset)?
 }
 
-priv fn footer_end(input: [u8], start: u64, expected: u64) -> u64 fails { Error } {
+priv fn footer_end(input: [u8], start: u64, expected: u64, joined: bool = false) -> u64 fails { Error } {
     let at = start
     let .Some(word) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
     if !eol(input[word.start - 1]) || !std.bytes.eq(input[word.start..at], b"startxref") { fail .Malformed }
@@ -136,6 +173,7 @@ priv fn footer_end(input: [u8], start: u64, expected: u64) -> u64 fails { Error 
     if address.to_u64() != expected { fail .Malformed }
     at = after_line(input, at)?
     if input.len() - at < 5 || !std.bytes.eq(input[at..at + 5], b"%%EOF") { fail .Malformed }
+    if joined && at + 5 < input.len() && input[at + 5] >= '1' && input[at + 5] <= '9' { return at + 5 }
     after_line(input, at + 5)?
 }
 
@@ -174,7 +212,8 @@ priv struct History {
 }
 
 priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u64, window: u64,
-                   mut history: History, mut index: std.Map<u64, visceral.resolver.Entry>) fails { Error } {
+                   mut history: History, mut index: std.Map<u64, visceral.resolver.Entry>,
+                   reserved: u64 = 0, placeholders: bool = false, joined: bool = false) fails { Error } {
     if section.size < previous_size { fail .Size }
     // Older trailers can name different roots. Each request must match the
     // first row at or before its own revision, irrespective of newer rows.
@@ -182,7 +221,8 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
     if history.roots.lookup(root.object) is .Some(generation) && generation != root.generation { fail .Root }
     history.roots.insert(root.object, root.generation)
     let wrong_root = false
-    let added = 0u64
+    let added = reserved
+    let confirmed = false
     for row in section.rows {
         let number = row.object
         // Table 15 treats numbers greater than Size as missing.
@@ -196,7 +236,14 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
             added = added + 1
         }
         let id = visceral.resolver.Reference { object: number, generation: row.generation }
+        // Only the initial stream can supply a zero-address placeholder.
+        // Never treat it as a prior generation for a replacement or reuse.
+        let joined_footer = false
         let location: visceral.resolver.Location = match row.target {
+            .InUse { offset } if placeholders && offset == 0 && row.generation == 0 => {
+                if history.changed.contains(number) || history.packed.contains(number) { fail .Identity }
+                .Free
+            },
             .Compressed { stream, index: slot } => .Compressed { stream, index: slot },
             .Free { next } => {
                 if next >= section.size { fail .Size }
@@ -205,7 +252,13 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
             .InUse { offset } => {
                 // Only the stream's own header can occur at startxref.
                 let stop = if offset >= section.offset { section.stream_end ?? section.offset } else { section.offset }
-                check_address(input[..stop], start, id, offset, window)?
+                if joined && offset == start {
+                    // The exact first address is independently attested by
+                    // the new table. No search or other suffix is allowed.
+                    check_address(input[start..stop], 0, id, 0, window)?
+                    joined_footer = true
+                    confirmed = true
+                } else { check_address(input[..stop], start, id, offset, window)? }
                 .InUse { offset }
             },
         }
@@ -220,16 +273,16 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
                 // A type 1 row alone cannot distinguish ordinary reuse
                 // from an unreferenced /ObjStm. Check that on body load.
                 if index.lookup(number) is .Some(current) && current.location is .InUse { .. } {
-                    index.insert(number, .{ id: current.id, location: current.location, reused: true })
+                    index.insert(number, .{ id: current.id, location: current.location, reused: true, joined_footer: current.joined_footer })
                 }
             }
         }
         if number < previous_size { history.changed.insert(number, .{ id, location }) }
-        if !index.contains(number) { index.insert(number, .{ id, location }) }
+        if !index.contains(number) { index.insert(number, .{ id, location, joined_footer }) }
     }
     // Record requirements for older revisions only, independently of row
     // order. Numbers introduced here cannot have an earlier free row.
-    if previous_size != 0 && section.stream_end.is_some() {
+    if previous_size != 0 && (section.stream_end.is_some() || section.paired) {
         for row in section.rows {
             if row.target is .Compressed { stream, .. } {
                 if row.object < previous_size { history.packed.insert(row.object) }
@@ -239,8 +292,30 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
     }
     // read_at proved uniqueness in the section. Cardinality therefore
     // proves coverage of the entire new interval without iterating Size.
+    if joined && !confirmed { fail .Identity }
     if added != section.size - previous_size { fail .Size }
     if wrong_root { fail .Root }
+}
+
+// Some writers take every address before emitting a separating LF.
+// Only accept one uniform convention in a standalone, dense classic
+// table. The first physical object must directly follow the PDF header.
+// merge_rows still verifies every object number and generation.
+priv fn leading_lf(input: [u8], start: u64, mut section: Revision) {
+    if section.rows.len() < 3 || section.rows.len() != section.size ||
+       section.rows[0].target != (.Free { next: 0 }) { return }
+    let first = false
+    for row in section.rows[1..] {
+        let .InUse { offset } = row.target else { return }
+        if offset < start || offset >= section.offset || input[offset] != '\n' { return }
+        if offset == start { first = true }
+    }
+    if !first { return }
+    for i in 1u64..section.rows.len() {
+        if section.rows[i].target is .InUse { offset } {
+            section.rows[i].target = .InUse { offset: offset + 1 }
+        }
+    }
 }
 
 /// Read a file with classic tables or cross-reference streams.
@@ -251,8 +326,15 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
     if input.len() < 9 || !std.bytes.eq(input[..7], b"%PDF-1.") ||
        input[7] < '0' || input[7] > '7' || !eol(input[8]) { fail .Header }
     if limits.revisions == 0 { fail .Limit }
-    let pending = try visceral.xref.read_latest(input, limits.entries)
+    let pending = try visceral.xref.read_latest_table(input, limits.entries, limits.allow_zero_offset_placeholders,
+                                                       limits.allow_xref_after_endobj)
     if limits.allow_linearized && pending is .Err(.Malformed) {
+        // The original /L must describe the complete terminated file.
+        // Discard only a second, fixed CRLF after the terminal line.
+        let n = input.len()
+        if limits.allow_linearized_final_eol && std.bytes.eq(input[n - 2..], b"\r\n") && eol(input[n - 3]) {
+            return linearized(input[..n - 2], reader, limits)?
+        }
         return linearized(input, reader, limits)?
     }
     let latest = match pending {
@@ -264,18 +346,27 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
     let remaining = limits
     let end = latest.dictionary
     let .Some(footer) = latest.footer else { fail .Malformed }
+    let paired_base: Option<u64> = if limits.allow_hybrid && limits.allow_paired_updates && limits.allow_linearized &&
+                         visceral.xref.row_count(latest) == .Some(0) {
+        original_length(input[..latest.offset], reader, mut nodes, mut bytes)
+    } else { .None }
     read_dictionary(input[..footer], mut end, reader, mut nodes, mut bytes)?
     if limits.allow_linearized && visceral.xref.row_count(latest).is_none() &&
        value(nodes, bytes, b"Prev") is .Number(.Integer(prev)) && prev > 0 && prev.to_u64() > latest.offset {
         return linearized_stream(input, latest, footer, end, reader, limits, mut nodes, mut bytes)?
     }
-    if limits.allow_hybrid && visceral.xref.row_count(latest) == .Some(0) &&
+    if limits.allow_hybrid && paired_base.is_none() && visceral.xref.row_count(latest) == .Some(0) &&
        value(nodes, bytes, b"XRefStm") != .Null {
-        return hybrid(input, latest, end, reader, limits, mut nodes, mut bytes)?
+        return hybrid(input, latest, end, reader, mut remaining, mut nodes, mut bytes)?
     }
-    let section = revision(input, move latest, end, nodes, bytes, mut remaining)?
+    if latest.has_placeholders && (value(nodes, bytes, b"Prev") != .Null ||
+       value(nodes, bytes, b"XRefStm") != .Null) { fail .Malformed }
+    let placeholders = latest.has_placeholders
+    let section = saved_section(input, move latest, end, reader, mut remaining, mut nodes, mut bytes, paired_base)?
+    if section.paired && limits.revisions < 2 { fail .Limit }
+    if placeholders && section.rows[0].target != (.Free { next: 0 }) { fail .Malformed }
     let doc = Document {
-        header_minor: input[7] - '0', root: section.root, size: section.size, revisions: 1,
+        header_minor: input[7] - '0', root: section.root, size: section.size, revisions: if section.paired { 2 } else { 1 },
         trailer_end: section.end, index: std.Map.new<u64, visceral.resolver.Entry>(),
     }
     let history = History {
@@ -283,35 +374,100 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
         packed: Set.new<u64>(),
     }
     let updates = Vec.new<Vec<LinkChange>>()
+    let original: Option<u64> = if limits.allow_linearized && section.prev.is_some() {
+        original_length(input[..section.offset], reader, mut nodes, mut bytes)
+    } else { .None }
     while section.prev is .Some(prev) {
         if doc.revisions == limits.revisions { fail .Limit }
         let prefix = input[..section.offset]
-        let pending = match try visceral.xref.read_at(prefix, prev, remaining.entries) {
+        if original is .Some(length) && prev < length {
+            if length > prefix.len() { fail .Prev }
+            let base = original_pair(prefix[..length], prev, section.stream_end.is_some(), reader,
+                                     remaining, mut nodes, mut bytes)?
+            merge_base(input, section, length, base, limits, mut history, mut updates, mut doc)?
+            return doc
+        }
+        let pending = match try visceral.xref.historical(prefix, prev, remaining.entries, limits.allow_zero_offset_placeholders) {
             .Ok(p) => p,
             .Err(e) => fail xref_error(e),
         }
         // An indirect dictionary alone is not evidence of a mixed history.
         let stop = pending.dictionary
         read_dictionary(prefix, mut stop, reader, mut nodes, mut bytes)?
-        let older = revision(prefix, move pending, stop, nodes, bytes, mut remaining)?
+        let prior_slots = pending.has_placeholders
+        if prior_slots && (value(nodes, bytes, b"Prev") != .Null ||
+                           value(nodes, bytes, b"XRefStm") != .Null) { fail .Malformed }
+        // An empty hybrid overlay is the second half of the original
+        // index even when later classic sections replace visible objects.
+        if limits.allow_hybrid && visceral.xref.row_count(pending) == .Some(0) &&
+           value(nodes, bytes, b"XRefStm") != .Null {
+            if section.stream_end.is_some() { fail .UnsupportedHybrid }
+            let start = footer_end(prefix, stop, prev, limits.allow_joined_footer)?
+            remaining.revisions = limits.revisions - doc.revisions
+            let before = remaining.entries
+            let base = hybrid(prefix[..start], pending, stop, reader, mut remaining, mut nodes, mut bytes)?
+            // Complementary tables charge exactly Size rows. Their complete
+            // physical walk also bounds reserved slots in one live-only save.
+            let holes = if limits.allow_disjoint_hybrid && limits.allow_sparse_additions &&
+                           before - remaining.entries == base.size && doc.revisions == 1 && section.size > base.size {
+                reserved_numbers(section, base.size, mut remaining, mut doc.index, base.size)?
+            } else { 0u64 }
+            merge_base(input, section, start, base, limits, mut history, mut updates, mut doc, holes)?
+            return doc
+        }
+        let older = saved_section(prefix, move pending, stop, reader, mut remaining, mut nodes, mut bytes)?
+        if older.paired && limits.revisions - doc.revisions < 2 { fail .Limit }
         if older.stream_end.is_some() != section.stream_end.is_some() { fail .UnsupportedHybrid }
-        let start = historical_end(prefix, older)?
-        merge_rows(input, section, start, older.size, limits.header_bytes, mut history, mut doc.index)?
+        let start = footer_end(prefix, older.stream_end ?? older.end, prev,
+                               limits.allow_joined_footer && section.stream_end.is_none())?
+        check_save(input, section, start, older.size, limits)?
+        let joined = prefix[start - 1] == 'F'
+        let reserved = if remaining.allow_sparse_additions && doc.revisions == 1 &&
+                          section.stream_end.is_none() && section.size > older.size {
+            reserved_numbers(section, older.size, mut remaining, mut doc.index)?
+        } else { 0u64 }
+        merge_rows(input, section, start, older.size, limits.header_bytes, mut history, mut doc.index, reserved, false, joined)?
+        if prior_slots {
+            if older.rows[0].target != (.Free { next: 0 }) { fail .Malformed }
+            // The classic parser has converted each zero address to an
+            // unavailable slot. Require an empty list and reject changes
+            // to any non-head free row, including in the current save.
+            for row in older.rows {
+                if row.object != 0 && row.target is .Free { next } &&
+                   (next != 0 || doc.index.contains(row.object)) { fail .Identity }
+            }
+        }
         if limits.allow_compact_object_zero && section.stream_end.is_some() {
             remember_links(section, older.size, mut updates)
         }
         section = move older
-        doc.revisions = doc.revisions + 1
+        doc.revisions = doc.revisions + (if section.paired { 2 } else { 1 })
     }
     // The original table has one contiguous subsection beginning at zero.
     let rows = section.rows.len()
     if section.stream_end.is_none() && (section.rows[0].object != 0 ||
        section.rows[rows - 1].source - section.rows[0].source != 20 * (rows - 1)) { fail .Size }
-    merge_rows(input, section, after_line(input, 8)?, 0, limits.header_bytes, mut history, mut doc.index)?
+    let initial_placeholders = limits.allow_zero_offset_placeholders && section.stream_end.is_some() &&
+        section.rows[0].object == 0 && section.rows[0].generation == 65535 &&
+        section.rows[0].target == (.Free { next: 0 })
+    let start = after_line(input, 8)?
+    if limits.allow_leading_lf && doc.revisions == 1 && section.stream_end.is_none() {
+        leading_lf(input, start, mut section)
+    }
+    merge_rows(input, section, start, 0, limits.header_bytes,
+               mut history, mut doc.index, 0, initial_placeholders)?
     if history.roots.len() != 0 { fail .Root }
     // Coverage and generation checks imply a stable, present head.
-    if !updates.is_empty() && section.rows[0].generation == 255 {
-        check_link_history(section, mut updates)?
+    if !updates.is_empty() && section.rows[0].generation != 65535 {
+        check_link_history(section, mut updates, doc, limits.allow_sparse_additions)?
     }
     doc
+}
+
+namespace visceral.xref
+
+// Provisional history lookup. The loader must verify that any
+// placeholders belong to the original table and were never reused.
+priv fn historical(input: [u8], offset: u64, max_entries: u64, placeholders: bool) -> Pending fails { Error } {
+    parse_at(input, offset, max_entries, offset, placeholders)?
 }

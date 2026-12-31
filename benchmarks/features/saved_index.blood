@@ -1,0 +1,163 @@
+namespace visceral.benchmarks
+
+// Count the complete original file and its appended §7.5.6 revision.
+pub fn bench_saved_index(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.saved_index_cases.file(.Streams, false)
+    let limits = visceral.document.Limits { allow_linearized: true, entries: 9, revisions: 2 }
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.document.load(file, visceral.objects.Full {}, limits)
+        let .Ok(doc) = result else { assert false; return 0 }
+        let .Some(row) = doc.index.lookup(5u64.black_box()) else { assert false; return 0 }
+        assert row.location == .InUse { offset: 403 } && doc.revisions == 2 && doc.size == 8
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}
+
+pub fn bench_ordered_document(mut b: std.perf.Bencher) -> u64 {
+    ordered_mask(mut b, "/CCF")
+}
+
+pub fn bench_ordered_document_escaped_mask(mut b: std.perf.Bencher) -> u64 {
+    ordered_mask(mut b, "/CC#46")
+}
+
+pub fn bench_ordered_document_array_mask(mut b: std.perf.Bencher) -> u64 {
+    ordered_mask(mut b, "[/CCF]")
+}
+
+pub fn bench_ordered_document_image_defaults(mut b: std.perf.Bencher) -> u64 {
+    ordered_mask(mut b, "/CCF", true)
+}
+
+priv fn ordered_mask(mut b: std.perf.Bencher, filter: str, defaults: bool = false) -> u64 {
+    let content = std.bytes.Bytes.new()
+    content.push_str("/Point MP /Span<</MCID 7>>BDC q 0 0 m 50 0 l 50 40 l 0 40 l h W n EMC ")
+    if defaults {
+        content.push_str("BI/W 1/H 1/IM false/D[0 1 0 1 0 1]/CS/RGB/BPC 8 ID abc EI ")
+        content.push_str("BI/W 1/H 1/IM true/DP null/F/AHx ID FF> EI ")
+    }
+    let extra = if defaults { "/Rows null" } else { "" }
+    content.push_str("BI/IM true/W 8/H 2/F$filter/DP<</K -1/Columns 8$extra>> ID ")
+    content.push_bytes(b"\xC0\x04\x00\x40 EI Q ")
+    content.push_str("BT /F 10 Tf 5 10 Td (C) Tj ET BT 5 30 Td (B) Tj ET BT 5 50 Td (A) Tj ET")
+    let source = std.bytes.Bytes.into_vec(move content)
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 10, 66, 10, 67] && std.bytes.eq(out.codes, b"CBA")
+        total = total.wrapping_add(out.text.records[0].piece.source.start)
+    }
+    total
+}
+
+pub fn bench_interval_cmap(mut b: std.perf.Bencher) -> u64 {
+    let source = "begincmap 1 begincodespacerange <0140><0360> endcodespacerange 1 beginbfchar <0201><0041> endbfchar endcmap"
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.tounicode.read(source, .{ allow_two_byte_interval: true.black_box() })
+        let .Ok(map) = result else { assert false; return 0 }
+        assert visceral.tounicode.lookup(map, b"\x02\x01") is .Mapped { scalars, .. } && scalars == [65u32]
+        total = total.wrapping_add(map.end)
+    }
+    total
+}
+
+// Load one compressed member. The parent wrapper is checked, but its
+// payload is unrelated to the requested slot.
+pub fn bench_object_collection(mut b: std.perf.Bencher) -> u64 {
+    collection_lookup(mut b, "5", 3)
+}
+
+pub fn bench_object_collection_shared_length(mut b: std.perf.Bencher) -> u64 {
+    collection_lookup(mut b, "4 0 R", 5, "", "5")
+}
+
+pub fn bench_object_collection_null_parent(mut b: std.perf.Bencher) -> u64 {
+    collection_lookup(mut b, "5", 5, "/F 4 0 R/Extends 4 0 R", "null")
+}
+
+pub fn bench_object_collection_undefined_parent(mut b: std.perf.Bencher) -> u64 {
+    collection_lookup(mut b, "5", 5, "/F 8 0 R/Extends 8 0 R")
+}
+
+priv fn collection_lookup(mut b: std.perf.Bencher, length: str, hops: u64, fields: str = "",
+                          object_four: str = "") -> u64 {
+    let owner = "2 0 obj <</Type/ObjStm/N 1/First 4/Length $length/Extends 3 0 R>>stream\n1 0 7\nendstream endobj\n"
+    let file = "${owner}3 0 obj <</Type/ObjStm/N 1/First 4/Length $length$fields>>stream\n5 0 8\nendstream endobj"
+    let index = Map.new<u64, visceral.resolver.Entry>()
+    index.insert(1, .{ id: .{ object: 1, generation: 0 }, location: .Compressed { stream: 2, index: 0 } })
+    index.insert(2, .{ id: .{ object: 2, generation: 0 }, location: .InUse { offset: 0 } })
+    index.insert(3, .{ id: .{ object: 3, generation: 0 }, location: .InUse { offset: owner.len() } })
+    if object_four.len() != 0 {
+        index.insert(4, .{ id: .{ object: 4, generation: 0 }, location: .InUse { offset: file.len() + 1 } })
+        file.push("\n4 0 obj $object_four endobj")
+    }
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let id = visceral.resolver.Reference { object: 1u64.black_box(), generation: 0 }
+        let result = try visceral.resolver.load(file, index, id, .{ allow_object_collections: true, hops })
+        let .Ok(.Found { value, end, .. }) = result else { assert false; return 0 }
+        assert value.nodes[0].value == .Number(.Integer(7)) && end == owner.len() - 1
+        total = total.wrapping_add(end)
+    }
+    total
+}
+
+pub fn bench_inline_indexed(mut b: std.perf.Bencher) -> u64 {
+    indexed_table(mut b, "<</Length 6>>\nstream\nabcdef\nendstream")
+}
+
+pub fn bench_inline_indexed_string(mut b: std.perf.Bencher) -> u64 {
+    indexed_table(mut b, "<616263646566>")
+}
+
+pub fn bench_inline_indexed_device_array(mut b: std.perf.Bencher) -> u64 {
+    indexed_table(mut b, "<</Length 6/F 9 0 R>>\nstream\nabcdef\nendstream", "[/DeviceRGB]")
+}
+
+pub fn bench_inline_named_device(mut b: std.perf.Bencher) -> u64 {
+    color_sample(mut b, "6 0 R", "/DeviceRGB", "null", "/D[0 1 0 1 0 1]/CS/#50/BPC 8 ID abc")
+}
+
+pub fn bench_inline_direct_device_array(mut b: std.perf.Bencher) -> u64 {
+    color_sample(mut b, "null", "null", "null", "/D[0 1 0 1 0 1]/CS[/DeviceRGB]/BPC 8 ID abc")
+}
+
+priv fn indexed_table(mut b: std.perf.Bencher, palette: str, base: str = "/DeviceRGB") -> u64 {
+    color_sample(mut b, "[5 0 R 6 0 R 7 0 R 8 0 R]", base, palette, "/BPC 1/CS/P/F[] ID X")
+}
+
+priv fn color_sample(mut b: std.perf.Bencher, binding: str, base: str, palette: str, fields: str) -> u64 {
+    let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1$fields EI BT (B) Tj ET"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</ColorSpace<</P $binding>>/Font<</F $font>>>>>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        "/Indexed", base.clone(), "1", palette.clone(),
+    ]
+    let file = visceral.page_text_cases.eight_objects(objects)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 66] && out.codes == [65, 66]
+        total = total.wrapping_add(out.text.records[1].piece.source.start)
+    }
+    total
+}

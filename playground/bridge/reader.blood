@@ -86,32 +86,36 @@ pub fn inspect_page(input: [u8], index: u32, mut info: [u32], mut output: [u8], 
     0
 }
 
+priv fn text_status(e: visceral.page_text.Error) -> u32 {
+    match e {
+        .Marked(err) if err.reason is .DepthLimit | .Dictionary(.NodesFull) |
+            .Dictionary(.DepthLimit) | .Dictionary(.EntryLimit) => 5,
+        .Marked(err) if err.reason == .ActualText => 8,
+        .Content(_) | .Marked(_) => 1,
+        .ActualText(_, .ScalarLimit) | .ActualText(_, .ScopeLimit) | .ActualText(_, .PropertyLimit) => 5,
+        .ActualText(_, _) => 8,
+        .Cycle(_, _) => 9,
+        .DepthLimit(_) | .InvocationLimit(_) | .XObject(_, .LookupLimit) | .XObject(_, .NameLimit) => 5,
+        .XObject(_, _) => 10,
+        .Form(_, .StreamLimit) | .Form(_, .EncodedLimit) |
+        .Form(_, .Decode(_, .OutputLimit)) | .Form(_, .Decode(_, .IntermediateLimit)) => 5,
+        .Form(_, _) => 11,
+        .Composite(_) => 2,
+        .Metadata(_) | .Encoding(_, _) => 3,
+        .Font(_, .MissingFont) => 4,
+        .Font(_, .FontLimit) | .Font(_, .EncodedLimit) | .Font(_, .Filter(.OutputLimit)) => 5,
+        .Font(_, _) => 6,
+        .Runs(err) if err.reason is .SourceLimit | .ByteLimit | .BindingLimit | .PieceLimit => 5,
+        .Extraction(err) if err.reason == .ScalarLimit => 5,
+        _ => 7,
+    }
+}
+
 // Independent text status, scalar and record counts. Each record carries
 // its decoded spelling, exclusive scalar end and the Blood mapping outcome.
 priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.Error>, mut words: [u32]) {
     if result is .Err(e) {
-        words[0] = match e {
-            .Marked(err) if err.reason is .DepthLimit | .Dictionary(.NodesFull) |
-                .Dictionary(.DepthLimit) | .Dictionary(.EntryLimit) => 5,
-            .Marked(err) if err.reason == .ActualText => 8,
-            .Content(_) | .Marked(_) => 1,
-            .ActualText(_, .ScalarLimit) | .ActualText(_, .ScopeLimit) | .ActualText(_, .PropertyLimit) => 5,
-            .ActualText(_, _) => 8,
-            .Cycle(_, _) => 9,
-            .DepthLimit(_) | .InvocationLimit(_) | .XObject(_, .LookupLimit) | .XObject(_, .NameLimit) => 5,
-            .XObject(_, _) => 10,
-            .Form(_, .StreamLimit) | .Form(_, .EncodedLimit) |
-            .Form(_, .Decode(_, .OutputLimit)) | .Form(_, .Decode(_, .IntermediateLimit)) => 5,
-            .Form(_, _) => 11,
-            .Composite(_) => 2,
-            .Metadata(_) | .Encoding(_, _) => 3,
-            .Font(_, .MissingFont) => 4,
-            .Font(_, .FontLimit) | .Font(_, .EncodedLimit) | .Font(_, .Filter(.OutputLimit)) => 5,
-            .Font(_, _) => 6,
-            .Runs(err) if err.reason is .SourceLimit | .ByteLimit | .BindingLimit | .PieceLimit => 5,
-            .Extraction(err) if err.reason == .ScalarLimit => 5,
-            _ => 7,
-        }
+        words[0] = text_status(e)
         return
     }
     let .Ok(out) = result else { return }
@@ -156,7 +160,7 @@ priv fn write_text(result: Result<visceral.page_text.Output, visceral.page_text.
 priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.Item, codes: [u8]) -> u32 {
     match font.mapping {
         .ToUnicode => match font.encoding {
-            .Simple => 1, .IdentityH => 10, .IdentityV => 24, .RksjMs => 25, .RksjPv => 26, .Unsupported => 0,
+            .Simple => 1, .IdentityH => 10, .IdentityV => 24, .RksjMs => 25, .RksjPv => 26, .FixedTwo => 1, .Unsupported => 0,
         },
         .AdobeGB1 => 22,
         .AdobeJapan1 => 23,
@@ -169,7 +173,7 @@ priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.I
             let .Code(span) = item else { return 0 }
             if mask.contains(codes[span.start]) { return if font.info.type3 { 17 } else if font.info.truetype { 30 } else { 11 } }
             match base {
-                .Standard => 12, .WinAnsi | .ConfirmedWinAnsi(_) => 2, .MacRoman => 13,
+                .Standard => 12, .WinAnsi | .ConfirmedWinAnsi(_) => 2, .MacRoman | .ConfirmedMacRoman(_) => 13,
                 .Type1C(_) => 15, .Unresolved => 0,
             }
         },
@@ -177,4 +181,53 @@ priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.I
         .Type1Program => 15,
         .Missing => 0,
     }
+}
+
+// Text-only ABI. Return the page count even on a later page error. No decoded
+// PDF bytes, token ranges or source records have to fit the inspector buffer.
+@export("document_page")
+pub fn document_page(input: [u8], index: u32, mut words: [u32]) -> u32 {
+    if words.len() < 4 { return 1 }
+    words[0] = 0
+    words[1] = 0
+    words[2] = 0
+    words[3] = 0
+    if input.len() > 8388608 { return 1 }
+    let opened = try visceral.reader.open(input.to_vec(), visceral.document_text.reader_limits())
+    if opened is .Err(error) {
+        return match error {
+            .Document(.UnsupportedEncrypted) => 2,
+            .Document(.UnsupportedStream) | .Document(.UnsupportedHybrid) => 3,
+            .Document(.Limit) => 9,
+            .Document(.Malformed) => 10,
+            .Object(_, _) => 11,
+            .Pages(_) => 12,
+            _ => 1,
+        }
+    }
+    let .Ok(reader) = opened else { return 1 }
+    let count = reader.pages().len()
+    if count == 0 || count > 4096 { return 4 }
+    words[0] = count.to_u32()
+    let i = index.to_u64()
+    if i >= count { return 4 }
+    let decoded = try visceral.page_text.extract_document(reader, i, visceral.document_text.page_limits())
+    if decoded is .Err(error) {
+        return match error {
+            .External(_) => 5,
+            .Decode(_, .OutputLimit) | .Decode(_, .IntermediateLimit) => 6,
+            .StreamLimit | .EncodedLimit => 7,
+            _ => 8,
+        }
+    }
+    let .Ok(page) = decoded else { return 8 }
+    if page.extraction is .Err(error) { words[1] = text_status(error); return 0 }
+    let .Ok(out) = page.extraction else { return 8 }
+    if out.text.scalars.len() > words.len() - 4 { return 6 }
+    words[2] = out.text.scalars.len().to_u32()
+    for record in out.text.records {
+        if record.outcome is .MissingMap | .OutsideCodespace | .Unmapped { words[3] = words[3] + 1 }
+    }
+    for j in 0u64..out.text.scalars.len() { words[4 + j] = out.text.scalars[j] }
+    0
 }

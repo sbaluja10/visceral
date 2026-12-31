@@ -4,10 +4,11 @@ namespace visceral.document
 // delegates to one complete stream. The initial table supplies the stream's
 // own row and a second, independently checkable view of all visible objects.
 priv fn hybrid<R: visceral.objects.Reader>(
-    input: [u8], update: visceral.xref.Pending, end: u64, reader: R, limits: Limits,
+    input: [u8], update: visceral.xref.Pending, end: u64, reader: R, mut remaining: Limits,
     mut nodes: [visceral.objects.Node], mut bytes: [u8],
 ) -> Document fails { Error } {
     if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
+    let limits = remaining
     if limits.revisions < 2 { fail .Limit }
     if (try visceral.xref.check_trailer_extent(input, update, end)) is .Err(_) { fail .Malformed }
     let size = positive(value(nodes, bytes, b"Size"))?
@@ -17,17 +18,21 @@ priv fn hybrid<R: visceral.objects.Reader>(
     let root = value(nodes, bytes, b"Root")
     let info = value(nodes, bytes, b"Info")
     let serial = identifier(nodes, bytes)?
-    let remaining = limits
     let prefix = input[..update.offset]
     let table = match try visceral.xref.read_at(prefix, main, remaining.entries) {
         .Ok(p) => p,
         .Err(e) => fail xref_error(e),
     }
-    if visceral.xref.row_count(table) != .Some(size) || size < 3 { fail .Size }
+    let .Some(count) = visceral.xref.row_count(table) else { fail .Size }
+    let complementary = count < size && limits.allow_disjoint_hybrid
+    if size < 3 || (!complementary && count != size) { fail .Size }
     let at = table.dictionary
     read_dictionary(prefix, mut at, reader, mut nodes, mut bytes)?
     let base = revision(prefix, move table, at, nodes, bytes, mut remaining)?
-    if base.prev.is_some() || historical_end(prefix, base)? != update.offset { fail .Prev }
+    let stop = historical_end(prefix, base)?
+    if base.prev.is_some() || (stop != update.offset && (!complementary || after_line(prefix, stop)? != update.offset)) {
+        fail .Prev
+    }
     if base.size != size { fail .Size }
     if base.root.generation != 0 || value(nodes, bytes, b"Root") != root { fail .Root }
     hybrid_metadata(input, nodes, bytes, info, serial)?
@@ -44,17 +49,27 @@ priv fn hybrid<R: visceral.objects.Reader>(
     at = pending.dictionary
     read_dictionary(body_bytes, mut at, reader, mut nodes, mut bytes)?
     if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
-    if positive(value(nodes, bytes, b"Size"))? != last { fail .Size }
-    if value(nodes, bytes, b"Root") != root { fail .Root }
-    main_keys(nodes, bytes, base.root, info)?
-    hybrid_metadata(input, nodes, bytes, info, serial)?
-    let rows = decode_rows(body_bytes, mut at, nodes, bytes, mut remaining, .Hybrid)?
-    if visceral.lexer.next_boundary(body_bytes, mut at).is_some() { fail .Malformed }
-    if rows.len() != last || rows[0].target != (.Free { next: 0 }) || rows[0].generation != 65535 {
-        fail .Size
+    let declared = positive(value(nodes, bytes, b"Size"))?
+    main_keys(nodes, bytes, base.root, info, .Stream)?
+    let rows = if complementary {
+        if declared != size { fail .Size }
+        if value(nodes, bytes, b"Root") != .Null || value(nodes, bytes, b"Info") != .Null ||
+           value(nodes, bytes, b"ID") != .Null { fail .Trailer }
+        let packed = decode_rows(body_bytes, mut at, nodes, bytes, mut remaining, .Complement)?
+        combine_rows(base, packed, stream)?
+    } else {
+        if declared != last { fail .Size }
+        if value(nodes, bytes, b"Root") != root { fail .Root }
+        hybrid_metadata(input, nodes, bytes, info, serial)?
+        let full = decode_rows(body_bytes, mut at, nodes, bytes, mut remaining, .Hybrid)?
+        if full.len() != last || full[0].target != (.Free { next: 0 }) || full[0].generation != 65535 {
+            fail .Size
+        }
+        check_overlay(base, full, last, stream)?
+        full.push(base.rows[last])
+        move full
     }
-    check_overlay(base, rows, last, stream)?
-    rows.push(base.rows[last])
+    if visceral.lexer.next_boundary(body_bytes, mut at).is_some() { fail .Malformed }
     let doc = Document {
         header_minor: input[7] - '0', root: base.root, size, revisions: 2, trailer_end: end,
         index: Map.new<u64, visceral.resolver.Entry>(),
@@ -63,8 +78,35 @@ priv fn hybrid<R: visceral.objects.Reader>(
     let before = input[..stream]
     let start = after_line(before, 8)?
     let .Some(first) = visceral.lexer.next_boundary(before, mut start) else { fail .Identity }
-    body(input, first.start, stream, rows[1..], limits, .None, .Some(stream), mut doc)?
+    body(input, first.start, stream, rows[1..], limits, .None, .Some(stream), mut doc, .None, complementary)?
     doc
+}
+
+// §7.5.8.4. Neither source can shadow the other. Require one row
+// per number, a visible catalog and a visible final stream. body()
+// verifies physical offsets and all owner/slot relationships.
+priv fn combine_rows(base: Revision, packed: [visceral.xref.Entry], stream: u64)
+        -> Vec<visceral.xref.Entry> fails { Error } {
+    let table = base.rows
+    if table.len() < 3 || table.len() + packed.len() != base.size { fail .Size }
+    let last = table[table.len() - 1]
+    if table[0].object != 0 || table[0].generation != 65535 || table[0].target != (.Free { next: 0 }) ||
+       last.object != base.size - 1 || last.target != (.InUse { offset: stream }) { fail .Identity }
+    let rows = Vec.with_capacity<visceral.xref.Entry>(base.size)
+    let direct = 0u64
+    let hidden = 0u64
+    for n in 0u64..base.size {
+        if direct < table.len() && table[direct].object == n {
+            rows.push(table[direct])
+            direct = direct + 1
+        } else {
+            if hidden >= packed.len() || packed[hidden].object != n ||
+               !(packed[hidden].target is .Compressed { .. }) { fail .Size }
+            rows.push(packed[hidden])
+            hidden = hidden + 1
+        }
+    }
+    move rows
 }
 
 priv fn hybrid_metadata(input: [u8], nodes: [visceral.objects.Node], bytes: [u8],
@@ -99,4 +141,164 @@ priv fn check_overlay(base: Revision, rows: [visceral.xref.Entry], last: u64, st
         } else if old.target != row.target || old.generation != row.generation { fail .Identity }
     }
     if expected != 0 { fail .Identity }
+}
+
+// Annex F with a §7.5.8.4 supplement immediately after the primary hint.
+// The first-page walk has already framed every object in this prefix. The
+// supplement is itself an ordinary, visible object, never a trailer authority.
+priv fn packed_suffix<R: visceral.objects.Reader>(
+    prefix: [u8], offset: u64, reader: R, doc: Document, mut rows: [visceral.xref.Entry],
+    limits: Limits, mut nodes: [visceral.objects.Node], mut bytes: [u8],
+) fails { Error } {
+    let .Some(page) = doc.linearized else { fail .Malformed }
+    for number in rows.len()..doc.size {
+        let .Some(entry) = doc.index.lookup(number) else { fail .Identity }
+        if entry.location == (.InUse { offset }) {
+            if number == page.first || entry.id == doc.root { fail .Identity }
+            break
+        }
+    } else { fail .Identity }
+    let section = match try visceral.xref.read_at(prefix, offset, limits.entries) {
+        .Ok(p) => p,
+        .Err(e) => fail xref_error(e),
+    }
+    if visceral.xref.row_count(section).is_some() { fail .UnsupportedHybrid }
+    let at = section.dictionary
+    read_dictionary(prefix, mut at, reader, mut nodes, mut bytes)?
+    if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
+    if positive(value(nodes, bytes, b"Size"))? != rows.len() { fail .Size }
+    if value(nodes, bytes, b"Root") != .Null || value(nodes, bytes, b"ID") != .Null { fail .Trailer }
+    main_keys(nodes, bytes, doc.root, .Null, .Stream)?
+    let remaining = limits
+    let packed = decode_rows(prefix, mut at, nodes, bytes, mut remaining, .Supplement)?
+    // Exactly one range ending at /Size. Every replaced classic row must
+    // be retired and unlinked. body() rejects any other free row, validates
+    // owners and checks the dense set of member slots against /N.
+    if packed.len() >= rows.len() || packed[0].object != rows.len() - packed.len() { fail .Size }
+    for row in packed {
+        let old = rows[row.object]
+        if old.object != row.object || old.generation != 65535 || old.target != (.Free { next: 0 }) ||
+           !(row.target is .Compressed { .. }) { fail .Identity }
+        rows[row.object] = row
+    }
+}
+
+namespace visceral.xref
+
+priv fn zero_only(pending: Pending) -> bool {
+    let .Some(rows) = pending.entries else { return false }
+    rows.len() == 1 && rows[0].object == 0 && rows[0].generation == 65535 && rows[0].target == (.Free { next: 0 })
+}
+
+namespace visceral.document
+
+// §7.5.8.4. In a paired save the outer table contains only the empty
+// free-list head. /Prev identifies a second table immediately before it,
+// with no intervening footer. Follow that table's /Prev in the usual loop.
+priv fn saved_section<R: visceral.objects.Reader>(input: [u8], move pending: visceral.xref.Pending, end: u64,
+        reader: R, mut remaining: Limits, mut nodes: [visceral.objects.Node], mut bytes: [u8],
+        paired_base: Option<u64> = .None) -> Revision fails { Error } {
+    let reverse = paired_base.is_some()
+    if !remaining.allow_hybrid || !remaining.allow_paired_updates || (!reverse && !visceral.xref.zero_only(pending)) ||
+       value(nodes, bytes, b"XRefStm") == .Null {
+        return revision(input, move pending, end, nodes, bytes, mut remaining)?
+    }
+    if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
+    if (try visceral.xref.check_trailer_extent(input, pending, end)) is .Err(_) { fail .Malformed }
+    if !reverse {
+        if remaining.entries == 0 { fail .Limit }
+        remaining.entries = remaining.entries - 1
+    }
+    let main = positive(value(nodes, bytes, b"Prev"))?
+    let stream = positive(value(nodes, bytes, b"XRefStm"))?
+    if stream >= main || main >= pending.offset { fail .Prev }
+    let size = positive(value(nodes, bytes, b"Size"))?
+    let root = value(nodes, bytes, b"Root")
+    let info = value(nodes, bytes, b"Info")
+    let serial = identifier(nodes, bytes)?
+    let prefix = input[..pending.offset]
+    let table = match try visceral.xref.read_at(prefix, main, remaining.entries) {
+        .Ok(p) => p,
+        .Err(e) => fail xref_error(e),
+    }
+    if visceral.xref.row_count(table).is_none() { fail .UnsupportedHybrid }
+    let at = table.dictionary
+    read_dictionary(prefix, mut at, reader, mut nodes, mut bytes)?
+    if after_line(prefix, at)? != prefix.len() { fail .Malformed }
+    let section = revision(prefix, move table, at, nodes, bytes, mut remaining)?
+    let .Some(prev) = section.prev else { fail .Prev }
+    if section.size != size { fail .Size }
+    if paired_base is .Some(length) && (prev >= length || stream < length) { fail .Prev }
+    if section.root.generation != 0 || value(nodes, bytes, b"Root") != root { fail .Root }
+    hybrid_metadata(input, nodes, bytes, info, serial)?
+    let before = input[..main]
+    let supplement = match try visceral.xref.read_at(before, stream, remaining.entries) {
+        .Ok(p) => p,
+        .Err(e) => fail xref_error(e),
+    }
+    if visceral.xref.row_count(supplement).is_some() { fail .UnsupportedHybrid }
+    at = supplement.dictionary
+    read_dictionary(before, mut at, reader, mut nodes, mut bytes)?
+    if value(nodes, bytes, b"Encrypt") != .Null { fail .UnsupportedEncrypted }
+    if positive(value(nodes, bytes, b"Size"))? != size { fail .Size }
+    if reverse {
+        if value(nodes, bytes, b"Root") != root { fail .Root }
+        hybrid_metadata(input, nodes, bytes, info, serial)?
+    } else if value(nodes, bytes, b"ID") != .Null { fail .Trailer }
+    main_keys(nodes, bytes, section.root, info, .Stream)?
+    let part = if reverse { StreamPart.SavedSupplement } else { StreamPart.Complement }
+    let overlay = decode_rows(before, mut at, nodes, bytes, mut remaining, part)?
+    let head = section.rows[0]
+    if reverse {
+        if head.object == 0 { fail .Identity }
+    } else if head.object != 0 || head.target != (.Free { next: 0 }) || head.generation != 65535 { fail .Identity }
+    let last = overlay[overlay.len() - 1]
+    if last.object != size - 1 || last.target != (.InUse { offset: stream }) || last.generation != 0 { fail .Identity }
+    let next = 0u64
+    let packed = false
+    // An empty overlay on a linearized base can instead hide every
+    // supplementary row in a complete descending retired chain.
+    let link = 0u64
+    let owners = Set.new<u64>()
+    for row in overlay {
+        if row.target is .Compressed { stream: owner, .. } { owners.insert(owner) }
+    }
+    for i in (if reverse { 0u64 } else { 1u64 })..section.rows.len() {
+        let old = section.rows[i]
+        if old.object >= size { fail .Size }
+        if next < overlay.len() && overlay[next].object == old.object {
+            let row = overlay[next]
+            let member = row.target is .Compressed { .. }
+            if !member && (!(row.target is .InUse { .. }) || row.generation != 0 ||
+                           (row.object != last.object && !owners.contains(row.object))) { fail .Identity }
+            if reverse || member {
+                if old.generation != 65535 || old.target != (.Free { next: link }) { fail .Identity }
+                if reverse { link = old.object }
+                section.rows[i] = row
+                packed = packed || member
+            } else if row.target != old.target || old.generation != 0 { fail .Identity }
+            next = next + 1
+        } else if !(old.target is .InUse { .. }) { fail .Identity }
+    }
+    if !packed || next != overlay.len() { fail .Identity }
+    section.end = end
+    section.paired = true
+    move section
+}
+
+// Validate this save in isolation before merging its generations. The
+// physical walk rejects unindexed bytes and proves every member slot,
+// owner count and stream extent, including the supplement itself.
+priv fn check_save(input: [u8], section: Revision, start: u64, previous: u64, limits: Limits) fails { Error } {
+    if !section.paired { return }
+    if start >= section.offset || section.size <= previous { fail .Size }
+    for row in section.rows {
+        if row.target is .Compressed { stream, .. } && stream < previous { fail .Identity }
+    }
+    let at = start
+    let .Some(first) = visceral.lexer.next_boundary(input[..section.offset], mut at) else { fail .Malformed }
+    let scratch = Document { header_minor: input[7] - '0', root: section.root, size: section.size, revisions: 2,
+                             trailer_end: section.end, index: Map.new<u64, visceral.resolver.Entry>() }
+    let skip = if section.rows[0].object == 0 { 1u64 } else { 0u64 }
+    body(input, first.start, section.offset, section.rows[skip..], limits, .None, .None, mut scratch)?
 }

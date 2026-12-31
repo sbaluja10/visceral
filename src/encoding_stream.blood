@@ -1,0 +1,100 @@
+namespace visceral.tounicode
+
+// Encoding operands are decimal integers. Strip a single sign, then
+// use the usual bounded digit reader. Only zero can bear a minus sign.
+priv fn encoding_number(input: [u8], t: Token, maximum: u64) -> u64 fails { Error } {
+    let sign = input[t.start]
+    let start = t.start
+    if sign == '+' || sign == '-' { start = start + 1 }
+    if start == t.end { fail .Malformed }
+    let n = count(input, Token { start, end: t.end }, true, maximum)?
+    if sign == '-' && n != 0 { fail .Malformed }
+    n
+}
+
+// ISO 32000-1 §§9.7.6.2, 9.10.3. Recognise horizontal Encoding
+// programs with one complete two-byte codespace. Validate the CID
+// assignments, but send original code bytes to ToUnicode. No CID width
+// lookup, program execution, inherited maps or CID fallback.
+priv fn pair_program(input: [u8], name: [u8]) fails { Error } {
+    let at = 0u64
+    let wrapped = prologue(input, mut at, .Encoding)?
+    let named = false
+    let typed = false
+    let mode = false
+    let system = false
+    loop {
+        let key = token(input, mut at)?
+        if input[key.start] != '/' {
+            if encoding_number(input, key, 1)? != 1 { fail .Malformed }
+            break
+        }
+        if is_word(key, input, "/CMapName") && !named {
+            // In this position /UseCMap names the resource. The key
+            // and the executable usecmap operator remain unsupported.
+            let value = raw_token(input, mut at)?
+            if input[value.start] != '/' || input[value.start + 1..value.end] != name { fail .Malformed }
+            named = true
+        } else if is_word(key, input, "/CMapType") && !typed {
+            if encoding_number(input, token(input, mut at)?, 1)? != 1 { fail .Malformed }
+            typed = true
+        } else if is_word(key, input, "/WMode") && !mode {
+            if encoding_number(input, token(input, mut at)?, 1)? != 0 { fail .Malformed }
+            mode = true
+        } else if is_word(key, input, "/CIDSystemInfo") && !system {
+            system_info(input, mut at, .Encoding)?
+            system = true
+        } else { fail .Unsupported }
+        expect(input, mut at, "def")?
+    }
+    if !named || !typed { fail .Missing }
+    let bytes: Vec<u8> = []
+    expect(input, mut at, "begincodespacerange")?
+    let low = token(input, mut at)?
+    if source(input, mut at, low, mut bytes)? != 0x10000 { fail .Range }
+    let high = token(input, mut at)?
+    if source(input, mut at, high, mut bytes)? != 0x1ffff { fail .Range }
+    expect(input, mut at, "endcodespacerange")?
+    // Entries can follow glyph usage order. Mark source codes across
+    // blocks, including both endpoints of ranges. At most 65536 distinct
+    // codes can be visited before a collision, regardless of range sizes.
+    let seen = Vec.filled<u64>(1024, 0)
+    let any = false
+    loop {
+        let t = token(input, mut at)?
+        if is_word(t, input, "endcmap") { break }
+        let n = encoding_number(input, t, 100)?
+        if n == 0 { fail .Malformed }
+        let kind = token(input, mut at)?
+        let range = is_word(kind, input, "begincidrange")
+        if !range && !is_word(kind, input, "begincidchar") { fail .Unsupported }
+        for _ in 0u64..n {
+            let first = token(input, mut at)?
+            let a = source(input, mut at, first, mut bytes)?
+            let b = a
+            if range {
+                let last = token(input, mut at)?
+                b = source(input, mut at, last, mut bytes)?
+            }
+            let cid = encoding_number(input, token(input, mut at)?, 65535)?
+            if width(a) != 2 || width(b) != 2 || a > b || b - a > 65535 - cid { fail .Range }
+            for code in a..=b {
+                let slot = (code - 0x10000) / 64
+                let bit = 1u64 << (code % 64)
+                if (seen[slot] & bit) != 0 { fail .Overlap }
+                seen[slot] = seen[slot] | bit
+            }
+            any = true
+        }
+        expect(input, mut at, if range { "endcidrange" } else { "endcidchar" })?
+    }
+    if !any { fail .Missing }
+    epilogue(input, mut at, wrapped, false)?
+}
+
+namespace visceral.fonts
+
+priv fn check_encoding(data: [u8], name: [u8]) fails { Error } {
+    try { visceral.tounicode.pair_program(data, name)? }
+    catch { e => fail .CMap(e) }
+}

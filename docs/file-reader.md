@@ -29,7 +29,11 @@ exact coordinates, rotation, indirect identities and `Contents`. A bad page tree
 stream frame anywhere in the walk fails opening. The loader rejects encrypted files,
 mixed histories and, by default, hybrid files. Set `document.allow_hybrid` for
 [empty updates with a complete overlay](document.md#hybrid-indexes). It resolves [type 2 rows](indexed-objects.md#compressed-members)
-on demand, including catalog, page tree, resource and page dictionaries. There is no repair or external file access.
+on demand, including catalog, page tree, resource and page dictionaries.
+With linearization enabled the hybrid option also accepts a checked packed suffix.
+The [document text profile](specification.md#whole-document-text-compatibility)
+enables [saved-index compatibility](document.md#saved-indexes-and-reserved-numbers),
+including uniform LF-prefixed addresses and indexed updates immediately after a historical footer. The reader never fetches external files.
 
 `contents(index, limits)` uses a zero-based page index. It reloads each selected
 stream dictionary against the same index, checks for external data and applies the
@@ -46,6 +50,20 @@ one-to-one mapping between a decoded byte and a file byte. For example, in
 `hello-flate.pdf`, page 0 is object 3 and its stream is 5 0 R. File bytes
 `[400,452)` decode to `BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET`
 at `[0,44)`, with `next = 462`. The uncompressed fixture uses `[379,423)`.
+
+## Indirect content filters
+
+The document text profile sets `DecodeLimits.indirect_filter`. For a page or
+Form stream with an indirect `/Filter` and no non-null `/DecodeParms`, the reader
+follows the reference against the current index. The resolved name or array
+uses the same filter planner, tail policy and page budgets as a direct declaration.
+A top-level parameter reference may end at null or an absent, free or stale
+target. This applies to both direct and indirect filters. The parameters and
+filter share the object hop limit for each stream occurrence. Cycles, missing
+filter targets, invalid filter types and nested filter references fail.
+Non-null indirect parameters remain unsupported, as do separate non-null
+parameters with an indirect filter. The default
+is off. See the [worked case](../tests/specification/indirect_filter_tests.blood).
 
 ## Counted Flate line endings
 
@@ -118,19 +136,24 @@ let reader = visceral.reader.open(move file, .{
 })?
 ```
 
-In ordinary streams the exception requires a free object 0 with generation 255. Its link may
+Complete initial streams with a two- or three-byte offset and a one-byte generation
+may also use generation zero under the [document compatibility constraints](specification.md#whole-document-text-compatibility).
+Other ordinary compact streams require a free object 0 with generation 255. Its link may
 be zero or start a [validated free list](document.md#cross-reference-streams).
-The only accepted compact layouts are `/W [1 2 1]`, `/W [1 3 1]` and `/W [1 4 1]`.
-The index keeps generation 255 and marks the object free. Classic tables,
+For dense initial streams, `/W [1 2 2]` and `/W [1 3 2]` also admit an all-zero
+free head if every other row is live. The one-byte generation layouts are `/W [1 2 1]`, `/W [1 3 1]` and `/W [1 4 1]`.
+The index keeps the encoded generation and marks the object free. Classic tables,
 other entries, revision checks and budgets use the same rules in both modes.
 Omit the option on the next open to return to strict handling.
 
-For single-revision [linearized files](document.md#linearized-classic-tables),
+For [linearized bases](document.md#linearized-classic-tables),
 set `document.allow_linearized`. The separate `document.allow_linearized_row_start`
 accepts a classic `/T` pointing exactly to the first row. When using
 [paired streams](document.md#linearized-streams), enabling compact heads
-also allows an all-zero empty free head in the low range. The page tree
-must agree with the declared count and first page.
+also allows an all-zero empty free head in the low range. An unsaved
+page tree must agree with the declared count and first page. After a
+[validated update](document.md#saved-indexes-and-reserved-numbers),
+the latest root and page tree take precedence.
 
 The linked variant in the [reader test](../tests/specification/compact_reader_tests.blood)
 and [reference](../tests/differential/reference.py) changes the compact greeting
@@ -167,8 +190,9 @@ outside the fixture inventory.
   `hops` permits 32 per indirect field chain. Callers should cap the input before
   allocating the file and lower the per-object window and other limits as needed.
 - Each `DecodeLimits` permits 4,096 stream occurrences and 64 MiB of encoded data in total.
-  Each occurrence uses one bounded stream load and, for indirect `/F`, one bounded
-  `follow` call with the same per-object limits and index. The filter defaults
+  Each occurrence uses one bounded stream load and up to one bounded
+  `follow` call each for indirect `/F` and enabled indirect `/Filter` resolution.
+  All use the same per-object limits and index. The filter defaults
   permit eight stages per stream and 16 MiB per intermediate stage. The **final**
   16 MiB output allowance is shared by all streams, including unfiltered bytes.
   Repetition spends the same allowances again. Callers processing multiple pages

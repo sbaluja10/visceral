@@ -85,7 +85,7 @@ priv fn pdftex_slot(tree: visceral.resolver.Loaded, root: u64, key: [u8]) -> Opt
 }
 
 @derive(Copy)
-priv struct PdftexSlot { code: u64, scalar: u32 }
+priv struct PdftexSlot { code: u64, scalar: u32, advance: f64 }
 
 // parse_changes already checked the array. Additionally require pdfTeX
 // order and the explicit reset to .notdef at the start of every gap.
@@ -100,15 +100,15 @@ priv fn pdftex_subset(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
     if !ts && (!allow_cork || first < 33 || last > 126 || first == last) { return .None }
     let .Some(scale) = pdftex_scale(tree, root) else { return .None }
     let .Some(box) = pdftex_array(tree, root, "FontBBox", 4) else { return .None }
-    let .Some(enc) = pdftex_object(reader, tree, root, "Encoding", fonts) else { return .None }
+    let .Some(enc) = optional_object(reader, tree, root, "Encoding", mut fonts) else { return .None }
     let .Some(t) = entry(enc, 0, "Type") else { return .None }
     let .Some(d) = entry(enc, 0, "Differences") else { return .None }
     let end = enc.nodes[d].next
     if !pdftex_named(enc, t, "Encoding") || enc.nodes[d].value != .Array ||
        enc.nodes[0].next != 4 + end - d { return .None }
-    let .Some(widths) = pdftex_object(reader, tree, root, "Widths", fonts) else { return .None }
+    let .Some(widths) = optional_object(reader, tree, root, "Widths", mut fonts) else { return .None }
     if widths.nodes[0].value != .Array || widths.nodes[0].next != last - first + 2 { return .None }
-    let .Some(procs) = pdftex_object(reader, tree, root, "CharProcs", fonts) else { return .None }
+    let .Some(procs) = optional_object(reader, tree, root, "CharProcs", mut fonts) else { return .None }
     let cork = allow_cork && cork_candidate(first, last, widths)
     if !cork && !ts { return .None }
     let maximum = 1 + 2 * (if cork { 94u64 } else { 6 })
@@ -161,7 +161,9 @@ priv fn pdftex_subset(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
             let edge = glyph.bounds[i]
             if code == first || (if i < 2 { edge < bounds[i] } else { edge > bounds[i] }) { bounds[i] = edge }
         }
-        slots.push(.{ code, scalar })
+        // §9.6.5. The validated matrix is in hundred-thousandths and
+        // the width in hundredths. Convert to thousandths of an em.
+        slots.push(.{ code, scalar, advance: width.to_f64() * scale.to_f64() / 10000.0 })
     }
     if cursor != end || procs.nodes[0].next != 1 + 2 * seen.len() { return .None }
     for i in 0u64..4 {

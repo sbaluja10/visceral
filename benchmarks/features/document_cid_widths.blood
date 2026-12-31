@@ -1,0 +1,23 @@
+namespace visceral.benchmarks
+
+// Count decoded content bytes. Each extraction resolves the CIDFont,
+// reads both W forms and positions three shows on an open reader.
+pub fn bench_document_cid_widths(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 10 Tf 9 Tw <0020> Tj 7 0 Td <0120> Tj 9 0 Td <ffff> Tj ET"
+    let child = "[<</Type/Font/Subtype/CIDFontType2/W[31[800 500] 287 65535 750.5]>>]"
+    let font = "/F<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/Identity-H/ToUnicode 6 0 R/DescendantFonts$child>>"
+    let cmap = "begincmap 1 begincodespacerange <0000><ffff> endcodespacerange 3 beginbfchar <0020><0041> <0120><0042> <ffff><0043> endbfchar endcmap"
+    let file = visceral.page_text_cases.build(font, source, cmap)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32, 32, 66, 67] && out.codes == [0, 32, 1, 32, 255, 255]
+        assert out.text.records[1].scalars == .{ start: 2, end: 3 }
+        total = total.wrapping_add(out.text.records[1].scalars.end + out.text.scalars[1].to_u64())
+    }
+    total
+}

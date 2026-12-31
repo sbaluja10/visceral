@@ -24,7 +24,7 @@ TAGGED_OPTIONS = dict(wide=True, empty_blocks=True, identity_holes=True, legacy_
 FATAL = {"timeout", "crash", "protocol_error"}
 
 
-def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_holes=False,
+def adapter_source(source, *, tagged, document_profile=False, wide=False, empty_blocks=False, identity_holes=False,
                    legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
                    tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False, input_limit=inputs.MAX_PDF):
     """Match only error variants available in the revision being measured."""
@@ -84,18 +84,24 @@ def adapter_source(source, *, tagged, wide=False, empty_blocks=False, identity_h
     if path_recovery:
         settings.append("allow_path_recovery: true")
     page_limits = ".{ " + ", ".join(settings) + " }" if settings else ".{}"
+    if document_profile:
+        if not tagged:
+            raise ValueError("The document profile requires tagged extraction")
+        limits = "visceral.document_text.reader_limits()"
+        page_limits = "visceral.document_text.page_limits()"
     code = code.replace("@PAGE_LIMITS@", page_limits)
     code = code.replace("@INPUT_LIMIT@", str(input_limit))
-    return code.replace("@LIMITS@", limits).replace("@EXTRACT@", "extract_tagged" if tagged else "extract")
+    method = "extract_document" if document_profile else "extract_tagged" if tagged else "extract"
+    return code.replace("@LIMITS@", limits).replace("@EXTRACT@", method)
 
 
-def build(source, directory, *, tagged, wide=False, empty_blocks=False, identity_holes=False,
+def build(source, directory, *, tagged, document_profile=False, wide=False, empty_blocks=False, identity_holes=False,
           legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
           tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False, input_limit=inputs.MAX_PDF):
     shutil.copytree(source / "src", directory / "src")
     for name in ("package.blood", "package.lock"):
         shutil.copy(source / name, directory)
-    code = adapter_source(source, tagged=tagged, wide=wide, empty_blocks=empty_blocks, identity_holes=identity_holes,
+    code = adapter_source(source, tagged=tagged, document_profile=document_profile, wide=wide, empty_blocks=empty_blocks, identity_holes=identity_holes,
                           legacy_info=legacy_info, font_path=font_path, large_dict=large_dict,
                           legacy_wrapper=legacy_wrapper, counted_flate=counted_flate, flate_lf_before_eol=flate_lf_before_eol, missing_type=missing_type,
                           standard_type1=standard_type1, standard_symbolic=standard_symbolic, confirmed_winansi=confirmed_winansi,

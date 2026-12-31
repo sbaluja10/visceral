@@ -23,11 +23,7 @@ priv fn cid_field(reader: visceral.reader.Reader, owner: visceral.resolver.Loade
     .{ index }
 }
 
-priv fn composite_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-        limits: visceral.resolver.LoadLimits, at: u64, allow: bool) -> visceral.runs.Encoding fails { Error } {
-    let .Some(i) = entry(tree, root, "Encoding") else { fail .Composite(at) }
-    let value = cid_field(reader, tree, i, limits, at)?
-    let key = name(value.tree(tree), value.index, at)?
+priv fn named_encoding(key: [u8], allow: bool, at: u64) -> visceral.runs.Encoding fails { Error } {
     if key == b"Identity-H" { return .IdentityH }
     if allow {
         if key == b"Identity-V" { return .IdentityV }
@@ -73,6 +69,19 @@ priv fn require_cid_program(reader: visceral.reader.Reader, child: visceral.reso
     }
 }
 
+priv fn cid_descendant(reader: visceral.reader.Reader, owner: visceral.resolver.Loaded, index: u64,
+                       limits: visceral.resolver.LoadLimits, at: u64) -> CidField fails { Error } {
+    let node = owner.nodes[index]
+    let first = index + 1
+    if node.value != .Array || first == node.next || owner.nodes[first].next != node.next { fail .Composite(at) }
+    let font = cid_field(reader, owner, first, limits, at)?
+    let child = font.tree(owner)
+    if field(child, font.index, "Type", at)? != b"Font" { fail .Composite(at) }
+    let kind = field(child, font.index, "Subtype", at)?
+    if kind != b"CIDFontType0" && kind != b"CIDFontType2" { fail .Composite(at) }
+    move font
+}
+
 priv fn cid_map(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
         encoding: visceral.runs.Encoding, limits: visceral.fonts.Limits, at: u64) -> CidMap fails { Error } {
     // Table 121 requires a nonempty name. Follow ordinary §7.3.10 references.
@@ -81,14 +90,9 @@ priv fn cid_map(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, 
     let .Some(i) = entry(tree, root, "DescendantFonts") else { fail .Composite(at) }
     let array = cid_field(reader, tree, i, limits.load, at)?
     let owner = array.tree(tree)
-    let node = owner.nodes[array.index]
-    let first = array.index + 1
-    if node.value != .Array || first == node.next || owner.nodes[first].next != node.next { fail .Composite(at) }
-    let font = cid_field(reader, owner, first, limits.load, at)?
+    let font = cid_descendant(reader, owner, array.index, limits.load, at)?
     let child = font.tree(owner)
-    if field(child, font.index, "Type", at)? != b"Font" { fail .Composite(at) }
     let kind = field(child, font.index, "Subtype", at)?
-    if kind != b"CIDFontType0" && kind != b"CIDFontType2" { fail .Composite(at) }
     let .Some(j) = entry(child, font.index, "CIDSystemInfo") else { fail .Composite(at) }
     let info = cid_field(reader, child, j, limits.load, at)?
     let system = info.tree(child)
@@ -163,4 +167,40 @@ priv fn cid_lookup(map: CidMap, code: [u8]) -> visceral.extraction.Mapping {
     let scalars = Vec.with_capacity<u32>(length)
     for i in 0u64..length { scalars.push(cid_word(pool, at + i + 1, 6)) }
     .Mapped(move scalars)
+}
+
+// Optional document layout metrics cannot override a mapping or fail decoding.
+priv fn cid_widths(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                   at: u64, mut fonts: visceral.fonts.Fonts, mut remaining: u64) -> Widths {
+    if remaining == 0 { return .{} }
+    let .Some(i) = entry(tree, root, "DescendantFonts") else { return .{} }
+    let .Ok(array) = try cid_field(reader, tree, i, fonts.limits.load, at) else { return .{} }
+    let owner = array.tree(tree)
+    let .Ok(font) = try cid_descendant(reader, owner, array.index, fonts.limits.load, at) else { return .{} }
+    let child = font.tree(owner)
+    let .Some(w) = entry(child, font.index, "W") else { return .{} }
+    if child.nodes[w].value == .Array { return cid_metrics(reader, child, w, mut fonts, mut remaining) }
+    let .Some(table) = optional_object(reader, child, font.index, "W", mut fonts) else { return .{} }
+    cid_metrics(reader, table, 0, mut fonts, mut remaining)
+}
+
+// §9.7.4.3. A single c [w ...] entry can store the width vector
+// indirectly. Resolve at most one such vector per font, charging both
+// arrays to the same page budget before retaining any measurements.
+priv fn cid_metrics(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, at: u64,
+                    mut fonts: visceral.fonts.Fonts, mut remaining: u64) -> Widths {
+    if tree.nodes[at].value != .Array || tree.nodes[at].next != at + 3 ||
+       !(tree.nodes[at + 2].value is .Reference { .. }) {
+        return cid_width_array(tree, at, mut remaining)
+    }
+    if remaining < 5 { return .{} }
+    remaining = remaining - 3
+    let .Number(.Integer(first)) = tree.nodes[at + 1].value else { return .{} }
+    if first < 0 || first > 65535 { return .{} }
+    let .Some(vector) = optional_indirect(reader, tree, at + 2, mut fonts) else { return .{} }
+    let nodes = vector.nodes[0].next
+    if nodes > remaining { return .{} }
+    remaining = remaining - nodes
+    if nodes <= 1 || nodes - 1 > 65536 - first.to_u64() { return .{} }
+    width_array(vector, 0, first.to_u64(), nodes - 1)
 }

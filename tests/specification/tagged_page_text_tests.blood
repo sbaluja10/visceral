@@ -133,3 +133,20 @@ test "tagged page text handles the complete PDFDocEncoding special ranges" {
     for u in "˘ˇˆ˙˝˛˚˜•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž€".chars() { let scalar: u32 = u; expected.push(scalar) }
     assert out.text.scalars == expected
 }
+
+test "tagged page text · document Figure ActualText covers graphic and text members once" {
+    let mark = "/Fig#75re<</ActualText(Map)/MCID 3>>BDC"
+    let source = "$mark 0 0 4 8 re f BT /F 10 Tf <0021> Tj ET EMC"
+    assert tagged(source, .{})? is .Err(.ActualText(_, .WrongTag))
+    let limits = visceral.document_text.page_limits()
+    let .Ok(out) = tagged(source, limits)? else { assert false; return }
+    std.test.assert_eq("figure description", out.text.scalars, [77u32,97,112])
+    assert out.text.records[0].outcome == .Covered && out.codes == [0u8,33]
+    assert out.replacements.len() == 1 && out.replacements[0].source.start == source.find("(Map)")?
+    assert out.replacements[0].records == .{ start: 0, end: 1 }
+    assert tagged("$mark 0 0 4 8 re f EMC", limits)? is .Ok(o) && o.text.scalars == [77u32,97,112]
+    assert tagged("$mark /Span<</ActualText(X)>>BDC EMC EMC", limits)? is .Err(.ActualText(_, .Nested))
+    assert tagged("/Figure<</ActualText<FEFF00>>>BDC EMC", limits)? is .Err(.ActualText(_, .Utf16))
+    limits.scalars = 2
+    assert tagged(source, limits)? is .Err(.ActualText(_, .ScalarLimit))
+}

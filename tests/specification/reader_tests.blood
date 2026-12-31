@@ -146,3 +146,29 @@ test "file reader · indirect file specification obeys PDF null semantics" {
     let cycle = visceral.reader.open(move cyclic.bytes, .{})?
     assert (try cycle.contents(0, .{})) is .Err(.Object(key, .Cycle)) && key.object == 6
 }
+
+namespace visceral.reader
+
+test "packed page traversal shares one validated owner and preserves hop and lookup budgets" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-packed.pdf")?
+        let reader = open(file.clone(), .{})?
+        assert reader.pages().len() == 1 && reader.pages()[0].id.number == 3
+        assert retained(reader.tables, 6) == 3
+        assert (try open(file.clone(), .{ lookups: 2 })) is .Err(.Pages(_))
+        assert (try open(file.clone(), .{ object: .{ hops: 1 } })) is .Err(.Object(_, .HopLimit))
+        assert (try open(move file, .{ object: .{ members: 2 } })) is .Err(.Object(_, .ObjectStream(.Limit)))
+    }
+}
+
+test "borrowed object tables respect decode allowances independently of fresh wrapper checks" {
+    provide { std.sys.Host } {
+        let reader = open(std.sys.Fs.read("fixtures/synthetic/hello-packed.pdf")?, .{})?
+        let limits = visceral.resolver.LoadLimits { window: 4096, hops: 2 }
+        assert reusable(reader, limits)
+        for smaller in [visceral.resolver.LoadLimits { nodes: 1 }, .{ bytes: 3 }, .{ members: 2 },
+                        .{ filters: 0 }, .{ decoded: 12 }] {
+            assert !reusable(reader, smaller)
+        }
+    }
+}

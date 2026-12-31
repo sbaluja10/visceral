@@ -42,6 +42,20 @@ and hexadecimal readers on a standalone value.
 
 ## Compressed members
 
+A page extraction may retain two validated object-stream tables for font
+and graphics resources and two for named properties. Each table retains
+at most 16,384 nodes, 131,072 decoded name and string bytes and 4,096
+members. A single table can use both slots for up to 32,768 nodes and
+262,144 bytes, with the same 4,096-member cap. Larger streams still use
+the ordinary loader limits without
+retention. The caches are private to one reader, page and set of limits.
+Each hit checks the current row, owner wrapper, collection links, index and
+member identity, and charges the original hop budget. No decoded payload
+or borrowed slice escapes. Scratch starts from a capped estimate based
+on the actual decoded stream size and grows under the existing limits.
+[Regression tests](../tests/specification/packed_resolver_tests.blood)
+check aliases, late siblings, slot mismatches and depleted budgets.
+
 ISO 32000-1 §§7.5.6–8, Tables 16 and 18. Each type 2 row identifies a
 generation-zero object by its object stream number and zero-based slot.
 The [bridge](../src/compressed.blood) loads that stream through the same
@@ -67,7 +81,20 @@ Node links and name or string slices are local to the returned member.
 - `LoadLimits.hops` includes the owner and any indirect lengths on the same
   cycle-checked path. An ordinary stream's length may be compressed.
   The length of an object stream cannot be stored in any object stream.
-  External data and extension graphs return `Resolve(.Unsupported)`.
+  External data and, by default, extension graphs return `Resolve(.Unsupported)`.
+  With `allow_object_collections`, the [collection check](../src/compressed.blood)
+  follows generation-zero `/Extends` links to physical object stream wrappers.
+  It charges every link and indirect length against the same hop budget.
+  Two owners may share a length object. Each lookup counts, but a completed
+  length chain leaves the active path before the next link.
+  A null at the end of an `/Extends` chain has the same effect as omission.
+  Optional `/F`, `/FFilter` and `/FDecodeParms` must likewise be absent
+  or null. Physical aliases may end in explicit null or an absent, free or
+  stale target (§7.3.10). The required owner must always exist.
+  These lookups consume the same budget even when a value is shared.
+  Cycles, reused numbers and compressed parents fail. It checks parent
+  framing without decoding parent members. Only the indexed owner can
+  supply a slot. The whole-document text profile enables this option.
   Unresolved filter parameters fail during decoding.
 - Defaults allow 4,096 members, 16 MiB encoded, eight filters and 16 MiB
   output per stage. The node and decoded string budgets apply to the owner
@@ -139,3 +166,9 @@ are data. The body ends at 101 and the object at 108.
 object with pypdf, supplies it to the stream reader and checks the decoded
 values, payload and remainder. [Generated tests](../tests/fuzz/loader_tests.blood)
 vary the binary payload and reference chain independently.
+
+The immutable reader retains a separate cache with the same two-slot
+bound from the page tree walk. Selected font fields and properties may
+borrow those tables when node, name, member, filter and decoded byte
+budgets match. Window, hop, encoded size and collection checks still run
+on each access. See the [reader tests](../tests/specification/reader_tests.blood).

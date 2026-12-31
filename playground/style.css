@@ -94,6 +94,16 @@ textarea::selection { background: #ffe2bd }
 #pagePicker { font-size: 13px }
 #pageChoice { padding: 5px; border: 1px solid var(--line); border-radius: 5px }
 #pageSources { margin-bottom: 14px }
+#documentText { margin-bottom: 16px; font-size: 13px }
+#downloadText { color: var(--red); font-weight: 600; text-underline-offset: 3px }
+#documentProgress { width: 100%; height: 8px; margin-top: 12px; accent-color: var(--red) }
+#documentStatus:not(:empty) { margin-top: 8px; line-height: 1.5 }
+#documentIssues { max-height: 7em; overflow: auto; padding-left: 18px; color: var(--red) }
+#documentValue:empty { display: none }
+#documentValue:not(:empty) {
+  margin-top: 10px; padding: 14px; max-height: 22em; overflow: auto; white-space: pre-wrap;
+  background: var(--paper); border-radius: 6px; font: 15px/1.55 var(--mono); unicode-bidi: plaintext;
+}
 #pageText { padding: 12px; margin-bottom: 14px; background: var(--paper); border-radius: 6px; font-size: 13px }
 #pageTextValue:not(:empty) { margin-top: 6px; white-space: pre-wrap; font: 16px/1.5 var(--mono); max-height: 12em; overflow: auto }
 #pageTextDetails { margin-top: 8px }
@@ -440,3 +450,12 @@ details p { margin: 6px 0 }
 #treeResults button { display: inline-block; color: var(--red); font: 600 14px var(--mono); border-radius: 5px; padding: 4px 6px; text-decoration: underline }
 #treeResults button[aria-pressed=true] { background: var(--red); color: white; text-decoration: none }
 #treeSource { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.65 var(--mono); margin-bottom: 4px }
+
+#raceMode { width: fit-content; max-width: 100%; margin: 0 0 14px }
+#raceMode button { height: 32px; font-size: 13px }
+#raceMode [aria-pressed=true] { color: var(--red) }
+.elapsed { display: block; margin-top: 7px; font-size: clamp(20px, 3.4vw, 38px); font-variant-numeric: tabular-nums; letter-spacing: -.04em }
+.raceText { font: 14px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18em; overflow: auto }
+#textResults { border-top: 1px solid var(--line); padding: 16px 24px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px }
+#resultPage { padding: 6px; margin-left: 4px; border: 1px solid var(--line); border-radius: 6px }
+#matchStatus { color: var(--muted) }

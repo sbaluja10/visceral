@@ -69,6 +69,9 @@ def workloads(root):
         source = path.read_bytes()
         digest = hashlib.sha256(source)
         for marker, fixture in (
+            (b"visceral.saved_index_cases.", "fixtures/synthetic/saved_index.blood"),
+            (b"visceral.saved_index_cases.", "fixtures/synthetic/hybrid.blood"),
+            (b"visceral.saved_index_cases.", "fixtures/synthetic/linearized.blood"),
             (b"visceral.hybrid_cases.", "fixtures/synthetic/hybrid.blood"),
             (b"visceral.linear_cases.", "fixtures/synthetic/linearized.blood"),
             (b"visceral.reuse_cases.", "fixtures/synthetic/reuse.blood"),
@@ -87,6 +90,9 @@ def workloads(root):
             (b"visceral.type1_cases.counted(", "fixtures/synthetic/pfa.blood"),
             (b"visceral.type1_cases.", "fixtures/synthetic/type1_program.blood"),
             (b"visceral.type1_cases.", "fixtures/synthetic/reader.blood"),
+            (b"visceral.index_cases.", "tests/specification/index_compatibility_tests.blood"),
+            (b"visceral.page_text_cases.encoding_metadata(", "fixtures/synthetic/encoding_metadata.blood"),
+            (b"visceral.page_text_cases.encoding_metadata(", "fixtures/synthetic/type3_marked.blood"),
             (b"visceral.page_text_cases.cid(", "fixtures/synthetic/adobe_cid.blood"),
             (b"visceral.page_text_cases.bmp_identity(", "fixtures/synthetic/bmp_identity.blood"),
             (b"visceral.page_text_cases.font_names(", "fixtures/synthetic/font_names.blood"),

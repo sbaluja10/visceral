@@ -289,3 +289,71 @@ test "document new retired slots remain free" {
     append_table(mut pdf, "2 1\n0000000$offset 00000 n \n", "/Size 3/Root 1 0 R/Prev $prev")
     document_error(pdf, .Identity)
 }
+
+test "document compatibility · classic xref after a standalone endobj" {
+    let suffix = "xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n29\n%%EOF\n"
+    let limits = visceral.document_text.reader_limits()
+    let bare = visceral.objects.Bare {}
+    for gap in [" ", "\t"] {
+        let file = "%PDF-1.7\n1 0 obj\n<<>>\nendobj$gap$suffix"
+        assert (try visceral.document.load(file, bare, .{})) is .Err(.Malformed)
+        let doc = try visceral.document.load(file, bare, limits.document)
+        std.test.assert_eq("endobj before xref", doc is .Ok(d) && d.size == 2 && d.root.object == 1, true)
+    }
+    for bad in ["%ndobj ", "endobX ", "stream ", "endobj!", "Xndobj "] {
+        let file = "%PDF-1.7\n1 0 obj\n<<>>\n$bad$suffix"
+        assert (try visceral.document.load(file, bare, limits.document)) is .Err(.Malformed)
+    }
+}
+
+test "document compatibility · all delimiters and endobj mutations" {
+    let file = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj xref\n0 2\n0000000000 65535 f \n0000000009 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n29\n%%EOF\n"
+    let data = file.to_vec()
+    for n in 0u64..256 {
+        data[28] = n.to_u8()
+        let allowed = n == 9 || n == 32 || n == 10 || n == 13
+        assert ((try visceral.xref.read_latest_table(data, 2, false, true)) is .Ok(_)) == allowed
+        assert ((try visceral.xref.read_latest(data, 2)) is .Ok(_)) == (n == 10 || n == 13)
+    }
+    data[28] = ' '
+    for i in 22u64..28 {
+        for n in 0u64..256 {
+            data[i] = n.to_u8()
+            // Replacing the final 'j' with CR or LF gives xref its own line.
+            let visible = n == file[i].to_u64() || (i == 27 && (n == 10 || n == 13))
+            assert ((try visceral.xref.read_latest_table(data, 2, false, true)) is .Ok(_)) == visible
+        }
+        data[i] = file[i]
+    }
+}
+
+test "document new number gaps in the last classic save cannot revive or shadow a body" {
+    let file = small_file("/Size 2/Root 1 0 R")
+    let start = file.len()
+    assert start >= 100 && start < 900
+    file.push_str("3 0 obj\n42\nendobj\n")
+    let at = file.len()
+    file.push_str("5 0 obj\n43\nendobj\n")
+    let rows = "3 1\n0000000$start 00000 n \n5 1\n0000000$at 00000 n \n"
+    let fields = "/Size 6/Root 1 0 R/Prev 29"
+    append_table(mut file, rows, fields)
+    document_error(file, .Size)
+    let reader = visceral.objects.Bare {}
+    let limits = visceral.document.Limits { allow_sparse_additions: true, entries: 6 }
+    let result = try visceral.document.load(file, reader, limits)
+    let .Ok(doc) = result else { assert false; return }
+    assert doc.size == 6 && doc.index.len() == 6 && doc.revisions == 2
+    assert doc.index.get(1)?.location == .InUse { offset: 9 }
+    assert doc.index.get(3)?.location == .InUse { offset: start }
+    assert doc.index.get(5)?.location == .InUse { offset: at }
+    for n in [2u64, 4] { assert doc.index.get(n)?.location == .Free }
+    let short = limits
+    short.entries = 5
+    assert (try visceral.document.load(file, reader, short)) is .Err(.Limit)
+    for bad in ["/Size 7/Root 1 0 R/Prev 29", "/Size 6/Root 4 0 R/Prev 29"] {
+        let other = small_file("/Size 2/Root 1 0 R")
+        other.push_str("3 0 obj\n42\nendobj\n5 0 obj\n43\nendobj\n")
+        append_table(mut other, rows, bad)
+        assert (try visceral.document.load(other, reader, limits)) is .Err(_)
+    }
+}

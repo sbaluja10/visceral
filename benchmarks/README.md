@@ -83,6 +83,40 @@ remain independent.
 
 ## Workloads
 
+[Embedded Encoding metadata](features/encoding_metadata.blood) compares direct
+and indirect horizontal CMap entries and a wrapped program with signed
+dictionary capacities and a signed zero Supplement. A second wrapped case uses
+hexadecimal Registry and Ordering strings. Each iteration reads one page from an
+open document, checks four original bytes and two Unicode scalars, and counts
+the four source code bytes. Run `blood --frozen bench -k bench_encoding_metadata`.
+
+[Indirect filter](features/indirect_filter.blood) counts eleven encoded bytes per
+iteration. It reloads a page stream and its indirect length, resolves a separate
+one-element filter array and checks the three decoded bytes on an open reader.
+The second workload also resolves an undefined parameter reference to PDF null.
+
+[Document lines](features/document_lines.blood) and [Artifact clipping](features/artifact_clip.blood)
+count decoded content bytes on an open reader. `bench_document_marks`
+checks a saved MCID clip, invisible metadata with a null entry, a line
+advance, adjacent substitutions and a record-free replacement at a translated
+text origin. It checks the resulting scalar ranges.
+`bench_document_form_labels` counts the page stream and both sibling Form
+streams. It checks the position of a replacement, the LF between labels
+and the first scalar range after the break. The `bench_document_fragments`
+workload counts the same three kinds of streams. It checks a rotated split
+label, coincident Form and baseline breaks, a font change before a glyph-free replacement and a leading `TJ`
+adjustment after an explicit line advance.
+The document layout workload
+checks a translated row and a space inside a text array. The positioned show
+workload counts 68 decoded bytes and resolves indirect simple-font widths for
+each extraction on an open reader. The [Identity-H workload](features/document_cid_widths.blood)
+counts 63 decoded bytes and checks both explicit CID width forms, a two-byte
+code ending in 32 and the resulting word boundary. The inline xref workload
+counts the entire input and loads the index on each iteration. [Producer CMaps](features/producer_cmap.blood)
+counts decoded map bytes for a full byte table and whole PDF bytes for a composite
+scalar extraction. [Index compatibility](features/index_compatibility.blood)
+counts all bytes across three complete inputs. These new workloads lack historical timings.
+
 [`bench_picture_differences`](features/picture.blood) copies and opens one
 synthetic PDF. It extracts tagged text with a LINE10 program and PDF
 Differences, checks both heads, one repeated assignment and one unresolved
@@ -659,7 +693,29 @@ resolution and Unicode mapping are outside the timer. The document harness stops
 The [extraction benchmark](features/extraction.blood) maps a two-byte code to two scalars and a one-byte
 code to a supplementary scalar in another font. Throughput counts three decoded code bytes. Timing includes
 the numeric adjustment record, provider calls, output allocation and result checks. The input is presegmented.
-Run it with `blood --frozen bench -k bench_extraction`. No whole-document extraction path exists yet.
+Run it with `blood --frozen bench -k bench_extraction`. This measures the presegmented
+extraction step. The [document profile](../docs/specification.md#whole-document-text-compatibility)
+also resolves page resources and interprets content streams.
+
+The [Indexed image case](features/saved_index.blood) resolves three indirect
+array elements and a stream or hexadecimal palette on an open reader. One variant
+uses a singleton device array and an undefined file reference. Each checks the two
+surrounding characters and counts decoded content bytes. Run
+`blood --frozen bench -k bench_inline_indexed`. The companion `bench_inline_named_device`
+resolves a named RGB device and validates three default Decode pairs.
+`bench_inline_direct_device_array` measures the same RGB sample and endpoints
+with the family supplied directly as `[/DeviceRGB]`.
+
+[Ordered document extraction](features/saved_index.blood) checks text and
+source order around a Group 4 mask spelled `/CCF`, `/CC#46` or `[/CCF]`. The defaults case also
+includes RGB samples, an ASCIIHex mask and null parameters. All variants
+count the decoded content bytes on an open reader. Run
+`blood --frozen bench -k bench_ordered_document`.
+
+[Object collection lookups](features/saved_index.blood) check the selected
+member and owner end with direct lengths (three hops), one shared indirect
+length (five hops) or two optional fields sharing a defined or undefined null (five hops). Count the entire file once, excluding index construction
+from the timed loop. Run `blood --frozen bench -k bench_object_collection`.
 
 [`bench_indexed_stream`](features/loader.blood) loads an eight-node dictionary and
 its indirect length, checks the decoded strings, encoded range and object end,
@@ -680,6 +736,8 @@ checks the two bodies of a 538-byte Annex F exercise. Each iteration counts
 the entire file once and checks the catalog, low object address and trailer end.
 [`bench_linearized_row_start`](features/linearized.blood) changes the last digit
 of `/T` from 8 to 9 and enables the exact first-row option.
+[`bench_linearized_main_nulls`](features/linearized.blood) counts the
+558-byte table pair with null Info and Root entries in the main trailer.
 [`bench_linearized_streams`](features/linearized.blood) loads a 403-byte
 pair of unfiltered streams. It checks both self entries, all seven rows by
 count and the front dictionary end. Inputs are prepared outside the loop.

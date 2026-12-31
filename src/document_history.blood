@@ -1,0 +1,143 @@
+namespace visceral.document
+
+// Annex F.3.3 describes the original file, before any §7.5.6 saves.
+// Inspect only the first object and only in an incremental history. /L
+// is a candidate boundary, never permission to discard a later update.
+priv fn original_length<R: visceral.objects.Reader>(
+    input: [u8], reader: R, mut nodes: [visceral.objects.Node], mut bytes: [u8],
+) -> Option<u64> {
+    let prefix = input[..std.num.min(1024u64, input.len())]
+    let at = 8u64
+    let .Some(first) = visceral.lexer.next_boundary(prefix, mut at) else { return .None }
+    let .Ok(obj) = try visceral.xref.read_at(prefix, first.start, 0) else { return .None }
+    at = obj.dictionary
+    if (try read_dictionary(prefix, mut at, reader, mut nodes, mut bytes)) is .Err(_) { return .None }
+    if value(nodes, bytes, b"Linearized") != .Number(.Integer(1)) { return .None }
+    let .Ok(length) = try positive(value(nodes, bytes, b"L")) else { return .None }
+    if length <= at || length > input.len() { return .None }
+    // A full rewrite can preserve a stale parameter dictionary. Only
+    // dispatch to Annex F if /L actually delimits a complete footer.
+    let end = length
+    if input[end - 1] == '\n' { end = end - 1 }
+    if input[end - 1] == '\r' { end = end - 1 }
+    if !std.bytes.eq(input[end - 5..end], b"%%EOF") { return .None }
+    .Some(length)
+}
+
+// The original startxref must point exactly where the oldest update says
+// it does. Validate the pair with the remaining cumulative stream/row
+// budgets. Do not follow an untrusted chain recursively.
+priv fn original_pair<R: visceral.objects.Reader>(
+    input: [u8], prev: u64, streams: bool, reader: R, limits: Limits,
+    mut nodes: [visceral.objects.Node], mut bytes: [u8],
+) -> Document fails { Error } {
+    if !streams { return linearized(input, reader, limits, .Some(prev))? }
+    let .Ok(front) = try visceral.xref.read_latest(input, limits.entries) else { fail .Malformed }
+    if front.offset != prev || visceral.xref.row_count(front).is_some() { fail .Prev }
+    let .Some(footer) = front.footer else { fail .Malformed }
+    let end = front.dictionary
+    read_dictionary(input[..footer], mut end, reader, mut nodes, mut bytes)?
+    linearized_stream(input, front, footer, end, reader, limits, mut nodes, mut bytes)?
+}
+
+// Both parts of a validated base form a dense index. Only zero and validated reserved slots can be free.
+// Check the oldest pending generations and catalog references against
+// that index, keeping every newer entry, including deletions.
+priv fn merge_base(input: [u8], section: Revision, start: u64, base: Document, limits: Limits,
+                   mut history: History, mut updates: Vec<Vec<LinkChange>>, mut doc: Document, reserved: u64 = 0) fails { Error } {
+    check_save(input, section, start, base.size, limits)?
+    let joined = limits.allow_joined_footer && base.linearized.is_none() && input[start - 1] == 'F'
+    merge_rows(input, section, start, base.size, limits.header_bytes, mut history, mut doc.index, reserved, false, joined)?
+    let .Some(head) = base.index.lookup(0) else { fail .Size }
+    let retired_from = base.size - 1
+    if head.id.generation != 65535 {
+        remember_links(section, base.size, mut updates)
+        // A compact head cannot establish reusable numbers. Accept only
+        // terminal deletions, or a single revision retiring the entire
+        // reserved suffix in reverse order, ending at zero.
+        let tail = base.size
+        if limits.allow_compact_retirement && head.id.generation == 0 {
+            while tail > 1 {
+                let .Some(slot) = base.index.lookup(tail - 1) else { fail .Size }
+                if slot.location != .Free { break }
+                tail = tail - 1
+            }
+        }
+        let deleted = Set.new<u64>()
+        for changes in updates {
+            let count = 0u64
+            for change in changes {
+                let .Some(link) = change.link else { continue }
+                let n = change.object
+                if !limits.allow_linearized_padding || head.id.generation != 0 || n == 0 { fail .Malformed }
+                let .Some(last) = doc.index.lookup(n) else { fail .Size }
+                if last.location != .Free { fail .Malformed }
+                if change.reserved {
+                    if last.id.generation != 0 { fail .Malformed }
+                    continue
+                }
+                if last.id.generation != 1 || deleted.contains(n) { fail .Malformed }
+                deleted.insert(n)
+                if n == base.size - 1 && link.next == 0 {
+                    let .Some(slot) = base.index.lookup(n) else { fail .Size }
+                    if slot.location == .Free { continue }
+                }
+                if !limits.allow_compact_retirement { fail .Malformed }
+                if n >= tail && n < base.size {
+                    if link.next != (if n == tail { 0 } else { n - 1 }) { fail .Malformed }
+                    count = count + 1
+                } else if link.next != 0 { fail .Malformed }
+            }
+            if count != 0 {
+                if count != base.size - tail { fail .Malformed }
+                retired_from = tail
+            }
+        }
+    }
+    for number in 0u64..base.size {
+        let .Some(entry) = base.index.lookup(number) else { fail .Size }
+        if history.roots.remove(number) is .Some(required) &&
+           (entry.location == .Free || required != entry.id.generation) { fail .Root }
+        if history.changed.remove(number) is .Some(newer) {
+            if number != 0 && entry.location == .Free &&
+               (head.id.generation != 0 || number < retired_from || newer.location != .Free) { fail .Identity }
+            let deleted = number != 0 && newer.location == .Free
+            if newer.id.generation != entry.id.generation + (if deleted { 1 } else { 0 }) { fail .Identity }
+        }
+        if !doc.index.contains(number) { doc.index.insert(number, entry) }
+    }
+    if history.roots.len() != 0 { fail .Root }
+    doc.revisions = doc.revisions + base.revisions
+}
+
+// Some writers reserve numbers when appending a batch, leaving holes
+// below the highest new object. Only complete the latest live-only classic
+// update. Earlier numbers always inherit their actual rows. Charge every
+// absent slot and bound the work by the number of physical rows.
+priv fn reserved_numbers(section: Revision, previous: u64, mut remaining: Limits,
+                         mut index: std.Map<u64, visceral.resolver.Entry>, validated: u64 = 0) -> u64 fails { Error } {
+    if section.stream_end.is_some() || section.size <= previous || index.len() != 0 { fail .Size }
+    let missing = section.size - previous
+    for row in section.rows {
+        if row.object >= section.size { continue }
+        if row.object >= previous { missing = missing - 1 }
+    }
+    if missing == 0 { return 0 }
+    if missing > std.num.max(section.rows.len(), validated) { fail .Size }
+    if missing > remaining.entries { fail .Limit }
+    remaining.entries = remaining.entries - missing
+    // The matching size row must exist. Assign no physical address and
+    // never use the synthetic entries to validate a catalog reference.
+    let next = previous
+    for row in section.rows {
+        if !(row.target is .InUse { .. }) || row.object >= section.size { fail .Size }
+        if row.object < previous { continue }
+        if row.object < next { fail .Size }
+        for n in next..row.object {
+            index.insert(n, .{ id: .{ object: n, generation: 0 }, location: .Free })
+        }
+        next = row.object + 1
+    }
+    if next != section.size { fail .Size }
+    missing
+}

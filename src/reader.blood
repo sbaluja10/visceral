@@ -18,12 +18,16 @@ pub struct Limits {
 }
 
 /// The output and encoded allowances cover the entire selected page.
-/// flate_eol applies only to sole FlateDecode page, Form and ToUnicode streams.
+/// flate_eol controls counted separators for a sole framed FlateDecode
+/// or enabled LZWDecode stage. Raw filter chains still consume every byte.
 @derive(Copy)
 pub struct DecodeLimits {
     pub flate_eol: visceral.filters.FlateEol = .Strict,
     /// Only with CountedEol, accept LF inside and LF or CRLF outside /Length.
     pub allow_flate_lf_before_eol: bool = false,
+    /// Resolve a top-level /Filter with no effective /DecodeParms.
+    /// Optional parameters and filter share the object hop limit.
+    pub indirect_filter: bool = false,
     pub streams: u64 = 4096,
     pub encoded: u64 = 67108864,
     pub filters: visceral.filters.Limits = .{ filters: 8, intermediate: 16777216, output: 16777216 },
@@ -46,6 +50,7 @@ pub struct Reader {
     priv file: Vec<u8>,
     priv doc: visceral.document.Document,
     priv ordered: Vec<visceral.pages.Page>,
+    priv tables: OpenTables = .{},
     priv limits: visceral.resolver.LoadLimits,
 }
 
@@ -59,13 +64,14 @@ priv struct Lookup {
     file: Vec<u8>,
     doc: visceral.document.Document,
     limits: visceral.resolver.LoadLimits,
+    tables: OpenTables = .{},
     failure: Option<Error> = .None,
 }
 
 impl visceral.pages.Lookup for Lookup {
     fn lookup(mut source: Self, id: visceral.resolver.Reference)
             -> Option<visceral.pages.Object> fails { visceral.pages.Error } {
-        match try visceral.resolver.load(source.file, source.doc.index, id, source.limits) {
+        match try load_page_object(source.file, source.doc.index, id, source.limits, mut source.tables) {
             .Err(error) => {
                 source.failure = .Some(.Object(id, error))
                 fail .Malformed
@@ -79,7 +85,7 @@ impl visceral.pages.Lookup for Lookup {
 }
 
 /// Take ownership of one file and bind the ordered pages to its current index.
-/// Set document.allow_linearized for one revision with paired tables or streams.
+/// Set document.allow_linearized for a base revision with paired tables or streams.
 /// Set document.allow_compact_object_zero for compact free heads, including
 /// all-zero heads in the main section of a linearized stream pair.
 /// Opening checks stream framing but leaves payload decoding to contents.
@@ -105,7 +111,8 @@ pub fn open(move file: Vec<u8>, limits: Limits) -> Reader fails { Error } {
             if !(entry.location is .InUse { .. }) { fail .Document(.Identity) }
         }
     }
-    Reader { file: move adapter.source.file, doc: move adapter.source.doc, ordered: move ordered, limits: limits.object }
+    Reader { file: move adapter.source.file, doc: move adapter.source.doc, ordered: move ordered,
+             tables: move adapter.source.tables, limits: limits.object }
 }
 
 // §§7.3.7–10. Direct null is absent at lookup. Follow an indirect /F only
@@ -134,6 +141,49 @@ priv fn append(reader: Reader, id: visceral.pages.Ref, mut limits: DecodeLimits,
     reader.append_content(id, value, mut limits, mut out)?
 }
 
+// ISO 32000-1 §§7.3.8–10. The filter may live in a different object
+// tree. Never interpret a parameter index from the stream in that tree.
+priv fn decode_stream(reader: Reader, id: visceral.pages.Ref, value: visceral.resolver.Loaded,
+                      span: visceral.streams.Encoded, limits: DecodeLimits) -> Vec<u8> fails { Error } {
+    let filter = visceral.objects.lookup(value.nodes, value.bytes, 0, b"Filter")
+    let parms = visceral.objects.lookup(value.nodes, value.bytes, 0, b"DecodeParms")
+    // A stream's optional parameters can be an alias for null even
+    // with a direct filter. Never use a foreign tree as a parameter index.
+    let remaining = reader.limits.hops
+    if limits.indirect_filter && parms is .Some(i) &&
+       value.nodes[i].value is .Reference { object, generation } {
+        let key = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
+        match try visceral.resolver.follow_bounded(reader.file, reader.doc.index, key, reader.limits, mut remaining) {
+            .Err(e) => fail .Object(key, e),
+            .Ok(.Null(_)) => {},
+            .Ok(.Found { value: tree, .. }) => {
+                if tree.nodes[0].value != .Null { fail .Decode(id, .Unresolved) }
+            },
+        }
+        parms = .None
+    }
+    if limits.indirect_filter && parms.is_none() && filter is .Some(at) &&
+       value.nodes[at].value is .Reference { object, generation } {
+        let key = visceral.resolver.Reference { object: object.to_u64(), generation: generation.to_u64() }
+        let target = match try visceral.resolver.follow_bounded(reader.file, reader.doc.index, key, reader.limits, mut remaining) {
+            .Err(e) => fail .Object(key, e),
+            .Ok(.Null(_)) => fail .Decode(id, .Unresolved),
+            .Ok(.Found { value: tree, .. }) => move tree,
+        }
+        if target.stream.is_some() || target.nodes[0].value == .Null { fail .Decode(id, .MalformedFilter) }
+        return match try visceral.filters.decode_framed(reader.file, span, target.nodes, target.bytes, .Some(0), .None,
+                limits.filters, limits.flate_eol, limits.allow_flate_lf_before_eol) {
+            .Err(e) => fail .Decode(id, e),
+            .Ok(bytes) => move bytes,
+        }
+    }
+    match try visceral.filters.decode_framed(reader.file, span, value.nodes, value.bytes, filter, parms,
+            limits.filters, limits.flate_eol, limits.allow_flate_lf_before_eol) {
+        .Err(e) => fail .Decode(id, e),
+        .Ok(bytes) => move bytes,
+    }
+}
+
 /// Append one indexed, internal content stream. The page loader and the
 /// XObject resolver have already excluded external streams.
 pub fn Reader.append_content(reader: Reader, id: visceral.pages.Ref, value: visceral.resolver.Loaded,
@@ -144,11 +194,7 @@ pub fn Reader.append_content(reader: Reader, id: visceral.pages.Ref, value: visc
     limits.streams = limits.streams - 1
     if span.length() > limits.encoded { fail .EncodedLimit }
     limits.encoded = limits.encoded - span.length()
-    let data = match try visceral.filters.decode_content(reader.file, span, value.nodes, value.bytes,
-                                                        limits.filters, limits.flate_eol, limits.allow_flate_lf_before_eol) {
-        .Err(e) => fail .Decode(id, e),
-        .Ok(bytes) => move bytes,
-    }
+    let data = decode_stream(reader, id, value, span, limits)?
     limits.filters.output = limits.filters.output - data.len()
     let start = out.bytes.len()
     if start == 0 { out.bytes = move data } else { out.bytes.push_bytes(data) }

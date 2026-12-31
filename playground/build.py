@@ -65,6 +65,40 @@ def pdf_library():
     return f"/* pdf-lib 1.17.1\n{license_text}*/\n" + script.split("//# sourceMappingURL=")[0]
 
 
+def pdfjs_modules():
+    # The two modules run together inside a single disposable classic worker.
+    version = "6.5.438"
+    cache = ROOT / "build" / f"pdfjs-dist-{version}.tgz"
+    archive = cache.read_bytes() if cache.is_file() else subprocess.check_output([
+        "curl", "-fsSL", "--max-time", "90", "--retry", "2",
+        f"https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-{version}.tgz",
+    ])
+    if hashlib.sha256(archive).hexdigest() != "7461aefcd27c4ef0dd76f9ca5760f09466eb6b3f934432670c12132e7b3d6faa":
+        raise ValueError(f"Unexpected PDF.js archive. Check or remove {cache}")
+    if not cache.exists():
+        cache.parent.mkdir(exist_ok=True, parents=True)
+        cache.write_bytes(archive)
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as package:
+        license_text = package.extractfile("package/LICENSE").read().decode()
+        if "*/" in license_text:
+            raise ValueError("Unexpected PDF.js license delimiter")
+
+        # file:// cannot reliably start a nested module worker. PDF.js already
+        # supports a local message port when pdfjsWorker is present. Give its
+        # parser a window binding to suppress automatic top-level port setup.
+        def classic(name, parameter=""):
+            source = package.extractfile(f"package/build/{name}.min.mjs").read().decode()
+            body, marker, exports = source.rpartition("export{")
+            if not marker or not exports.rstrip().endswith("};") or "export{" in body:
+                raise ValueError("Unexpected PDF.js module layout")
+            body = body.replace("import.meta.url", "self.location.href")
+            note = f"// Visceral adapted PDF.js {version} {name} for a classic worker by scoping exports and replacing import.meta.url."
+            return f'{note}\n(({parameter}) => {{ "use strict";\n{body}\n}})(self);\n'
+
+        bundle = classic("pdf.worker", "window") + classic("pdf")
+        return {"PDFJS": encode(bundle.encode()), "PDFJS_LICENSE": license_text}
+
+
 def samples():
     cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
     inputs = {case["id"]: case["stream"].encode("latin-1") for case in cases}
@@ -143,6 +177,9 @@ def main():
         "PAGE_TREE": (HERE / "page_tree.js").read_text(encoding="utf-8"),
         "RUNS": (HERE / "runs.js").read_text(encoding="utf-8"),
         "TOUR": (HERE / "tour.js").read_text(encoding="utf-8"),
+        **pdfjs_modules(),
+        "TEXT_WORKER": (HERE / "text_worker.js").read_text(encoding="utf-8"),
+        "TEXT_RACE": (HERE / "text_race.js").read_text(encoding="utf-8"),
         "RACE": (HERE / "race.js").read_text(encoding="utf-8"),
         "WASM": encode(wasm),
         "SAMPLES": json.dumps(samples()),

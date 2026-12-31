@@ -300,3 +300,23 @@ test "linearized main stream keeps the all-zero free head local to complete low 
         }
     }
 }
+
+test "linearized main four byte addresses preserve the full offset under a zero head" {
+    let nodes = Vec.filled<visceral.objects.Node>(32, .{})
+    let names = Vec.filled<u8>(64, 0)
+    let rows = Vec.filled<Row>(2, .{})
+    let dict = b"<</Type/XRef/Size 2/W[1 4 1]/Index[0 2]>>"
+    let at = 0u64
+    let parsed = visceral.objects.read(dict, mut at, mut nodes, mut names, visceral.objects.Bare {})?
+    let tree = nodes[..parsed.count]
+    let bytes = names[..parsed.written]
+    let data = b"\x00\x00\x00\x00\x00\x00\x01\x01\x02\x03\x04\x00"
+    assert (try read_linearized_main(tree, bytes, 0, data, mut rows)) == .Err(.Entry)
+    assert read_linearized_main(tree, bytes, 0, data, mut rows, true)? == .{ size: 2, count: 2, width: 6 }
+    assert rows[1].location == .InUse { offset: 16909060, generation: 0 }
+    for i in 0u64..7 {
+        let broken = data.to_vec()
+        broken[i] = if i == 6 { 0 } else { 1 }
+        assert (try read_linearized_main(tree, bytes, 0, broken, mut rows, true)) is .Err(_)
+    }
+}

@@ -1,0 +1,23 @@
+namespace visceral.page_text
+
+// Original §9.7.4.3 arrays. Four source nodes cover the full CID space.
+// The invalid second table still consumes its validation budget.
+test "document lines · Identity-H budgets W nodes without expanding ranges" {
+    let remaining = 8u64
+    for source in ["[0 65535 500]", "[0 65535 -1]", "[0 65535 500]"] {
+        let nodes = Vec.filled<visceral.objects.Node>(4, .{})
+        let bytes: Vec<u8> = []
+        let at = 0u64
+        let parsed = visceral.objects.read(source, mut at, mut nodes, mut bytes, visceral.objects.Bare {})?
+        assert parsed.count == 4 && at == source.len()
+        let tree = visceral.resolver.Loaded { nodes, bytes }
+        let before = remaining
+        let table = cid_width_array(tree, 0, mut remaining)
+        if before == 8 {
+            assert remaining == 4 && table.ranges.len() == 1
+            assert code_width(table, [0u8, 0]) == 500.0 && code_width(table, [255u8, 255]) == 500.0
+        } else {
+            assert remaining == 0 && table.ranges.is_empty()
+        }
+    }
+}

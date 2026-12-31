@@ -1,0 +1,61 @@
+namespace visceral.saved_index_cases
+
+// Original, redistributable §7.5.6 updates. Replace object 5 with an
+// integer or retire its current generation, keeping the original catalog.
+@derive(Copy, Eq, Hash, Show)
+pub enum Base { Tables, Streams, Hybrid }
+
+pub fn file(kind: Base, deleted: bool) -> Vec<u8> {
+    let pdf = std.bytes.Bytes.new()
+    match kind {
+        .Tables => pdf.push_bytes(visceral.linear_cases.file()),
+        .Streams => pdf.push_bytes(visceral.linear_cases.streams(true)),
+        .Hybrid => pdf.push_bytes(visceral.hybrid_cases.file()),
+    }
+    let body = pdf.len()
+    if !deleted { pdf.push_str("5 0 obj\n42\nendobj\n") }
+    let at = pdf.len()
+    if kind == .Streams {
+        pdf.push_str("7 0 obj\n<</Type/XRef/Size 8/Root 4 0 R/Prev 78/Index[5 1 7 1]/W[1 2 1]/Length 8>>\nstream\n")
+        if deleted { pdf.push_bytes([0u8, 0, 0, 1]) }
+        else { pdf.push_bytes([1u8, 1, 147, 0]) }
+        pdf.push_byte(1)
+        pdf.push_u16_be(at.to_u16())
+        pdf.push_byte(0)
+        pdf.push_str("\nendstream\nendobj\n")
+    } else {
+        pdf.push_str("xref\n5 1\n")
+        if deleted { pdf.push_str("0000000000 00001 f \n") }
+        else { pdf.push_str("0000000$body 00000 n \n") }
+        if kind == .Tables { pdf.push_str("trailer\n<</Size 6/Root 3 0 R/Prev 78>>\n") }
+        else { pdf.push_str("trailer\n<</Size 9/Root 1 0 R/Prev 883>>\n") }
+    }
+    pdf.push_str("startxref\n$at\n%%EOF\n")
+    std.bytes.Bytes.into_vec(move pdf)
+}
+
+// Two xref streams. Object 6 is the primary hint, followed in the
+// front index by one explicit unlinked zero row, optionally after a gap.
+pub fn padded(split: bool) -> Vec<u8> {
+    let file = std.bytes.Bytes.new()
+    let ranges = if split { "2 5 9 1" } else { "2 6" }
+    let size = if split { 10u64 } else { 8 }
+    let first = if split { 212u64 } else { 207 }
+    let main = first + 92
+    file.push_str("%PDF-1.7\n2 0 obj\n<</Linearized 1/L ${main + 100}/H[${first + 20} 52]/O 5/E $main/N 1/T $main>>\nendobj\n")
+    file.push_str("3 0 obj\n<</Type/XRef/Size $size/Root 4 0 R/Prev $main/Index[$ranges]/W[1 2 1]/Length 24>>\nstream\n")
+    for at in [9u64, 78, first, first + 72, first + 20] {
+        file.push_byte(1)
+        file.push_u16_be(at.to_u16())
+        file.push_byte(0)
+    }
+    file.push_u32_be(0)
+    file.push_str("\nendstream\nendobj\n4 0 obj\n<<>>\nendobj\n")
+    file.push_str("6 0 obj\n<</Length 1/S 0>>\nstream\nX\nendstream\nendobj\n5 0 obj\n<<>>\nendobj\n")
+    file.push_str("1 0 obj\n<</Type/XRef/Size 2/W[1 2 1]/Length 8>>\nstream\n")
+    file.push_bytes([0u8, 0, 0, 0, 1])
+    file.push_u16_be(main.to_u16())
+    file.push_byte(0)
+    file.push_str("\nendstream\nendobj\nstartxref\n78\n%%EOF\n")
+    std.bytes.Bytes.into_vec(move file)
+}

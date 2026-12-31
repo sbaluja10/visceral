@@ -6,6 +6,7 @@ namespace visceral.proofs
 // A recognised resource name has no effect on the mapping relation.
 @derive(Copy, Eq, Hash, Show)
 pub enum Form {
+    Complete, Denied, Duplicate, ScalarCarry, Extended, OverMax, CrossSurrogate,
     Single, Sequential, Explicit, Short, Carry, Surrogate, Reversed, Pair,
     EmptyBefore, EmptyAfter, StrictBefore, StrictAfter, Mismatched, OnlyEmpty,
     Identity, StrictIdentity, AlteredIdentity, Bare, Inline, StrictBare, MissingField,
@@ -46,6 +47,12 @@ priv fn queries(mut out: Vec<Request>) {
             }
         }
     }
+    for form in [Form.Complete, .Denied, .Duplicate, .ScalarCarry, .Extended, .OverMax, .CrossSurrogate] {
+        let wide = !(form is .Complete | .Denied | .Duplicate)
+        for code in [0u32, 1, if wide { 2u32 } else { 127u32 }] {
+            out.push(.Lookup(.{ form, wide, first: 0, query_wide: wide, code }))
+        }
+    }
     for form in [Form.Identity, .StrictIdentity, .AlteredIdentity] {
         for code in [946u32, 55295, 55296, 57343, 57344] {
             out.push(.Lookup(.{ form, wide: true, first: 0, query_wide: true, code }))
@@ -62,6 +69,13 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
         .SplitPath => if !model.join_path { return .CountError },
         .StrictDict | .ExcessDict => return .Limit,
         .ExcessBlock => if !model.widen_block { return .Limit },
+        .Complete => return .Scalar(256 + q.code),
+        .Denied => return .Limit,
+        .Duplicate => return if model.skip_order { .Scalar(256 + q.code) } else { .BadRange },
+        .ScalarCarry => return .Scalar(0xfe + q.code),
+        .Extended => return .Scalar(0x1f643 + q.code),
+        .OverMax => return .Overflow,
+        .CrossSurrogate => return if model.check_first_only { .Scalar(0xd7fe + q.code) } else { .InvalidText },
         .OnlyEmpty => return .Missing,
         .Mismatched => if !model.loose_end { return .CountError },
         .Carry => return .Overflow,
@@ -89,6 +103,8 @@ priv fn answer(q: Query, model: CMaps) -> Answer {
 
 @derive(Copy)
 pub struct CMaps {
+    pub skip_order: bool = false,
+    pub check_first_only: bool = false,
     pub ignore_width: bool = false,
     pub loose_end: bool = false,
     pub keep_surrogates: bool = false,
@@ -142,6 +158,29 @@ impl verify.Model<CMapState, Request> for CMaps {
             },
             .OnlyEmpty => {
                 obligation(actual == .Missing, "requires-mapping", mut broken)
+                return
+            },
+            .Complete => {
+                let u: u32 = if q.code == 0 { 256 } else if q.code == 1 { 257 } else { 383 }
+                obligation(actual == .Scalar(u), "full-byte-table", mut broken)
+                return
+            },
+            .Denied => {
+                obligation(actual == .Limit, "strict-count", mut broken)
+                return
+            },
+            .Duplicate => {
+                obligation(actual == .BadRange, "exact-byte-order", mut broken)
+                return
+            },
+            .ScalarCarry => [.Scalar(254), .Scalar(255), .Scalar(256)],
+            .Extended => [.Scalar(128579), .Scalar(128580), .Scalar(128581)],
+            .OverMax => {
+                obligation(actual == .Overflow, "maximum-scalar", mut broken)
+                return
+            },
+            .CrossSurrogate => {
+                obligation(actual == .InvalidText, "whole-interval", mut broken)
                 return
             },
             .Sequential => [.Scalar(4861), .Scalar(4862), .Scalar(4863)],
@@ -200,6 +239,10 @@ impl verify.Temporal<CMapState, Request, Goal, Law> for CMaps {
 test "model ToUnicode" {
     provide { std.sys.Host } {
         verify_releases<CMaps, CMapState, Request>("tounicode", CMaps {})
+        assert_mutant<CMaps, CMapState, Request>("ignore-byte-order", CMaps { skip_order: true },
+            "exact-byte-order", [.Lookup(.{ form: .Duplicate, wide: false, first: 0, query_wide: false, code: 0 })])
+        assert_mutant<CMaps, CMapState, Request>("check-first-only", CMaps { check_first_only: true },
+            "whole-interval", [.Lookup(.{ form: .CrossSurrogate, wide: true, first: 0, query_wide: true, code: 0 })])
         assert_mutant<CMaps, CMapState, Request>("loose-empty-end", CMaps { loose_end: true },
             "empty-block-policy", [.Lookup(.{ form: .Mismatched, wide: false, first: 17, query_wide: false, code: 16 })])
         assert_mutant<CMaps, CMapState, Request>("emit-surrogate", CMaps { keep_surrogates: true },

@@ -23,6 +23,7 @@ priv struct Scope {
     end: u64 = 0,
     first_member: Option<u64> = .None,
     mixed: bool = false,
+    line_before: bool = false,
 }
 
 @derive(Copy)
@@ -34,9 +35,12 @@ priv struct ShowMark { clip: bool, reverse: u64 }
 priv struct Membership {
     properties: Properties,
     visible: u64 = 0,
+    hidden_show: u64 = 0,
     clip: u64 = 0,
     save_restore: u64 = 0,
     save_offset: u64 = 0,
+    artifact_clip: ArtifactClip = .Off,
+    hidden_clip: bool = false,
     reverse: u64 = 0,
     actual: bool = false,
     stack: Vec<Mark> = [],
@@ -46,14 +50,36 @@ priv struct Membership {
     include_clip: Vec<bool> = [],
 }
 
+// §14.6.3 normally forbids both q and Q in a marked clipping sequence.
+// Recovery recognises only a leading q and one unpainted clipping path.
+// The instruction reader still validates geometry and balances the real
+// graphics stack. Any nested mark breaks the enclosing candidate.
+@derive(Copy, Eq)
+priv enum ArtifactClip { Off, Begin, Restored, Saved, Path, Clipped, Complete, Text, Shown, Finished }
+
+priv fn artifact_step(step: ArtifactClip, op: visceral.instructions.Operator, hidden: bool) -> ArtifactClip {
+    match step {
+        .Begin if hidden && op == .Restore => .Restored,
+        .Begin | .Restored if op == .Save => .Saved,
+        .Saved | .Path if op is .MoveTo | .Rectangle | .LineTo | .CurveTo | .CurveV | .CurveY | .ClosePath => .Path,
+        .Path if op is .Clip | .ClipEvenOdd => .Clipped,
+        .Clipped if op == .EndPath => .Complete,
+        .Complete if hidden && op == .BT => .Text,
+        .Text if hidden && op is .Tf | .Tm | .Td | .TD | .FillRGB | .FillGray | .FillCMYK => .Text,
+        .Text if hidden && op is .Tj | .TJ => .Shown,
+        .Shown if hidden && op == .ET => .Finished,
+        _ => .Off,
+    }
+}
+
 @derive(Copy, Eq)
 priv enum Paint { Visible, Invisible, Clip }
 
 @derive(Copy)
-priv struct Mark { start: u64, reverse: u64, actual: bool }
+priv struct Mark { start: u64, reverse: u64, actual: bool, metadata: bool = false }
 
 @derive(Copy)
-priv struct GraphicsSnapshot { mode: Paint = .Visible, type3: bool = false }
+priv struct GraphicsSnapshot { style: LineStyle = .{}, mode: Paint = .Visible, type3: bool = false }
 
 // A form inherits the selected subtype and Tr with a fresh save stack.
 priv struct Graphics {
@@ -109,6 +135,7 @@ priv fn observe(mut g: Graphics, op: visceral.pipeline.Instruction, path: viscer
             // §9.3.6. Only mode 3 affects Type 3 glyphs. Keep the raw Tr
             // so switching back to an ordinary font restores clip-only shows.
             let effective = if g.current.type3 && g.current.mode == .Clip { Paint.Visible } else { g.current.mode }
+            if effective == .Invisible { marks.hidden_show = order }
             marks.shows.push(.{ clip: effective == .Clip, reverse: marks.reverse })
             effective
         },
@@ -131,6 +158,23 @@ priv fn record_paint(paint: Paint, order: u64, first: u64, mut marks: Membership
     }
 }
 
+// §7.3.9. Only one effective property may participate in recovery.
+// The inline reader already validated keys and bounded the whole tree.
+priv fn single_integer(nodes: [visceral.objects.Node]) -> Option<u64> {
+    let found: Option<u64> = .None
+    let i = 2u64
+    while i < nodes[0].next {
+        if nodes[i].value != .Null {
+            if found.is_some() { return .None }
+            let .Number(.Integer(value)) = nodes[i].value else { return .None }
+            if value < 0 { return .None }
+            found = .Some(i)
+        }
+        i = nodes[i].next + 1
+    }
+    found
+}
+
 // Caller marks remain open while a form runs. The local marked reader
 // enforces balanced boundaries and the remaining global depth allowance.
 priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Frame, mut marks: Membership, count: u64,
@@ -139,18 +183,46 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
     let order = count + 1
     loop {
         let path = frame.state.instructions.path
+        // An OCR confidence mark can begin just before BT and end at
+        // a hidden word. No nested marks, paint, clipping or replacement
+        // may cross this boundary. The text and graphics stacks stay live.
+        let hidden_end = frame.state.text_base == 1 && limits.allow_hidden_metadata && marks.stack.len() == 1 &&
+            marks.stack[0].metadata && frame.graphics.current.mode == .Invisible &&
+            marks.hidden_show >= marks.stack[0].start && marks.visible < marks.stack[0].start &&
+            marks.clip < marks.stack[0].start
         let event = try {
-            visceral.marked.next(source, mut frame.cursor, mut frame.state, mut scratch, mut nodes,
-                                 limits.marked_depth - frame.base_depth)?
+            visceral.marked.next_for_page(source, mut frame.cursor, mut frame.state, mut scratch, mut nodes,
+                                 limits.marked_depth - frame.base_depth, hidden_end)?
         } catch { e => fail .Marked(e) }
         let .Some(item) = event else { return .None }
         match move item {
+            .Point { .. } => { marks.artifact_clip = .Off; continue },
             .Ordinary(op) => {
+                if marks.artifact_clip != .Off {
+                    marks.artifact_clip = artifact_step(marks.artifact_clip, op.operator,
+                        marks.hidden_clip && frame.graphics.current.mode == .Invisible)
+                }
                 let ended = path != .Empty && frame.state.instructions.path == .Empty
                 observe(mut frame.graphics, op, path, ended, order, mut marks)?
                 return .Some(move op)
             },
             .Begin { tag, properties, .. } => {
+                // For an inline BDC the just-parsed dictionary remains
+                // in nodes and scratch until the next marked instruction.
+                let integer: Option<u64> = if (limits.allow_mcid_clip_save || limits.allow_hidden_metadata) &&
+                    properties is .Some(.Inline { .. }) && !std.bytes.eq(tag.data, b"ReversedChars") {
+                    single_integer(nodes)
+                } else { .None }
+                let identified = limits.allow_mcid_clip_save && integer is .Some(i) &&
+                    visceral.objects.lookup(nodes, scratch, 0, "MCID") == .Some(i)
+                marks.hidden_clip = limits.allow_hidden_clip && properties.is_none() &&
+                    marks.stack.is_empty() && std.bytes.eq(tag.data, b"Artifact")
+                marks.artifact_clip = if identified || (limits.allow_artifact_clip_save && std.bytes.eq(tag.data, b"Artifact")) {
+                    .Begin
+                } else { .Off }
+                if limits.allow_hidden_metadata && marks.stack.len() == 1 { marks.stack[0].metadata = false }
+                let metadata = limits.allow_hidden_metadata && marks.stack.is_empty() &&
+                    !frame.state.instructions.in_text && integer.is_some()
                 let actual: Option<Scope> = match move properties {
                     .Some(.Named(key)) => {
                         let operand = key.source
@@ -167,15 +239,19 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
                 }
                 if actual is .Some(scope) {
                     let at = scope.source.start
-                    if !std.bytes.eq(tag.data, b"Span") { fail .ActualText(at, .WrongTag) }
+                    let figure = limits.allow_figure_actual_text && std.bytes.eq(tag.data, b"Figure")
+                    if !figure && !std.bytes.eq(tag.data, b"Span") { fail .ActualText(at, .WrongTag) }
                     if marks.actual { fail .ActualText(at, .Nested) }
                     if marks.scopes.len() >= limits.replacements { fail .ActualText(at, .ScopeLimit) }
+                    if frame.state.instructions.in_text {
+                        scope.line_before = replacement_line(mut frame.lines, frame.graphics.current.style)
+                    }
                     marks.actual = true
                     marks.stack.push(.{ start: order, reverse: marks.reverse, actual: true })
                     marks.scopes.push(move scope)
                     continue
                 }
-                marks.stack.push(.{ start: order, reverse: marks.reverse, actual: false })
+                marks.stack.push(.{ start: order, reverse: marks.reverse, actual: false, metadata })
                 if std.bytes.eq(tag.data, b"ReversedChars") {
                     marks.include_clip.push(false)
                     marks.reverse = marks.include_clip.len()
@@ -184,9 +260,12 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
             .End(word) => {
                 let .Ok(mark) = try marks.stack.pop() else { fail .Marked(.{ at: word.start, reason: .Underflow }) }
                 let clipping = marks.clip >= mark.start && marks.visible < mark.start
-                if clipping && marks.save_restore >= mark.start {
+                let saved = marks.artifact_clip == .Complete ||
+                    (marks.artifact_clip == .Finished && marks.hidden_show >= mark.start)
+                if clipping && marks.save_restore >= mark.start && !saved {
                     fail .Marked(.{ at: marks.save_offset, reason: .ClippingState })
                 }
+                marks.artifact_clip = .Off
                 if marks.reverse != mark.reverse {
                     // The nearest reverse tag suffices. If it contains visible
                     // content then every enclosing reverse tag does too.
@@ -196,6 +275,15 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
                 if mark.actual {
                     marks.actual = false
                     let i = marks.scopes.len() - 1
+                    if frame.lines.unpainted is .Some(origin) {
+                        if frame.lines.previous is .Some(last) &&
+                           same_space(last.space, origin.space, last.upright && origin.upright) &&
+                           moved_line(magnitude(origin.y - last.y), origin.height, last.height) {
+                            marks.scopes[i].line_before = true
+                        }
+                        frame.lines.previous = .Some(origin)
+                        frame.lines.unpainted = .None
+                    }
                     if marks.clip >= mark.start && !clipping {
                         // Insert at the first member, including a painted path.
                         // Leave excluded leading and trailing clips in order.
@@ -297,4 +385,42 @@ priv fn order_strings(mut text: visceral.extraction.Text, marks: Membership) {
             reverse_range(mut text.scalars, left, right)
         }
     }
+}
+
+// This entry point is private to the page executor and marked reader.
+namespace visceral.marked
+
+priv fn next_for_page(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
+                      mut nodes: [visceral.objects.Node], max_depth: u64, hidden_end: bool) -> Option<Event> fails { Error } {
+    let cursor = at
+    let pending = state.clone()
+    let event = read_event(input, mut cursor, mut pending, mut scratch, mut nodes)?
+    match event {
+        // §14.6.1: a mark may surround a path, but cannot split it.
+        .Some(.Point { word, .. }) | .Some(.Begin { word, .. }) | .Some(.End(word)) if pending.instructions.path != .Empty =>
+            fail Error { at: word.start, reason: .Operator(.PathScope) },
+        .Some(.Begin { word, .. }) => {
+            if pending.depth >= max_depth { fail Error { at: word.start, reason: .DepthLimit } }
+            pending.depth = pending.depth + 1
+        },
+        .Some(.End(word)) => {
+            if pending.depth == 0 { fail Error { at: word.start, reason: .Underflow } }
+            if pending.instructions.in_text && pending.depth == pending.text_base {
+                // Only the page reader can establish invisible text and
+                // a non-substituting property. Keep BT open until ET.
+                if !hidden_end || pending.depth != 1 { fail Error { at: word.start, reason: .Crossing } }
+                pending.text_base = 0
+            }
+            pending.depth = pending.depth - 1
+        },
+        .Some(.Point { .. }) | .Some(.Ordinary(_)) => {},
+        .None => {
+            if pending.depth != 0 || !visceral.instructions.complete(pending.instructions) {
+                fail Error { at: cursor, reason: .Incomplete }
+            }
+        },
+    }
+    state = pending
+    at = cursor
+    event
 }

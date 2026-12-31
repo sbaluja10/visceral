@@ -161,3 +161,28 @@ class NativeTests(unittest.TestCase):
             before = native.workloads(root)
             fixture.write_text("xyz")
             self.assertNotEqual(before, native.workloads(root))
+
+    def test_encoding_and_index_fixture_digests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            features = root / "benchmarks/features"
+            features.mkdir(parents=True)
+            for name in ("encoding_metadata", "index_compatibility"):
+                source = native.ROOT / "benchmarks/features" / f"{name}.blood"
+                (features / source.name).write_bytes(source.read_bytes())
+            fixtures = ("fixtures/synthetic/encoding_metadata.blood", "fixtures/synthetic/type3_marked.blood",
+                        "tests/specification/index_compatibility_tests.blood")
+            for name in (*fixtures, "fixtures/synthetic/page_text.blood", "fixtures/synthetic/reader.blood"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("abc")
+            for name in fixtures:
+                with self.subTest(name=name):
+                    before = native.workloads(root)
+                    (root / name).write_text("xyz")
+                    after = native.workloads(root)
+                    changed = {key.split(".")[-1] for key in before if before[key] != after[key]}
+                    expected = ({"bench_index_compatibility"} if name.startswith("tests/") else
+                                {"bench_encoding_metadata_direct", "bench_encoding_metadata_indirect",
+                                 "bench_encoding_metadata_signed", "bench_encoding_metadata_hex"})
+                    self.assertEqual(changed, expected)

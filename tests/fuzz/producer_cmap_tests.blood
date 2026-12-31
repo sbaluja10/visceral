@@ -1,0 +1,47 @@
+namespace visceral.tests
+
+// One complete byte table with a generated duplicate or missing declaration.
+test "ToUnicode oversized table never admits a misplaced byte" (seed: u64, mut t: std.Tape) {
+    let count = 101 + t.pick(156)
+    let i = t.pick(count)
+    let data = byte_table(count)
+    let map = visceral.tounicode.read(data, allow_complete_byte_bfchar: true)?
+    hit(map, [i.to_u8()], [256 + i.to_u32()])
+    let before = std.bytes.Bytes.new()
+    before.push_hex(i, 2, .Upper)
+    let after = std.bytes.Bytes.new()
+    after.push_hex((i + 1 + t.pick(count - 1)) % count, 2, .Upper)
+    let old = before.to_str() ?? ""
+    let new = after.to_str() ?? ""
+    let changed = data.replace("<$old> <01$old>", "<$new> <01$old>")
+    assert (try visceral.tounicode.read(changed, allow_complete_byte_bfchar: true)) is .Err(.Range)
+}
+
+// Independently enumerate the scalar values. Include ranges ending on
+// either side of the surrogate interval and the Unicode maximum.
+test "ToUnicode generated scalar intervals never publish invalid values" (seed: u64, mut t: std.Tape) {
+    let count = 1 + t.pick(256)
+    let base = match t.pick(5) {
+        0 => 0xd700 + t.pick(512),
+        1 => 0xdf00 + t.pick(512),
+        2 => 0x10ff00 + t.pick(512),
+        3 => 0xff00 + t.pick(512),
+        _ => t.pick(0x110000),
+    }
+    let dest = std.bytes.Bytes.new()
+    dest.push_hex(base, 4, .Lower)
+    let last = std.bytes.Bytes.new()
+    last.push_hex(count - 1, 4, .Lower)
+    let end = last.to_str() ?? ""
+    let value = dest.to_str() ?? ""
+    let data = scalar_table().replace("<0062> <00ff> <00a0>", "<0000> <$end> <$value>")
+    let parsed = try visceral.tounicode.read(data, allow_mupdf_scalar_destinations: true)
+    for i in 0u64..count {
+        let u = base + i
+        if u >= 0xd800 && u < 0xe000 { assert parsed is .Err(.Utf16); return }
+        if u >= 0x110000 { assert parsed is .Err(.Overflow); return }
+    }
+    let .Ok(map) = parsed else { assert false; return }
+    assert map.end == data.len()
+    for i in 0u64..count { hit(map, [0, i.to_u8()], [(base + i).to_u32()]) }
+}

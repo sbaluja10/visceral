@@ -32,6 +32,7 @@ test "marked nested properties and ordinary instructions retain spelling and byt
     while true {
         let .Some(event) = next(input, mut at, mut state, mut scratch, mut nodes, 2)? else { break }
         match event {
+            .Point { .. } => assert false,
             .Begin { tag, properties, word } => {
                 opens = opens + 1
                 if opens == 1 {

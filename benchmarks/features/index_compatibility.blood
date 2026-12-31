@@ -1,0 +1,25 @@
+namespace visceral.benchmarks
+
+// Count every byte of the three complete files once per iteration.
+pub fn bench_index_compatibility(mut b: std.perf.Bencher) -> u64 {
+    let classic = visceral.index_cases.classic()
+    let compact = visceral.index_cases.compact()
+    let overlay = visceral.index_cases.overlay()
+    let reader = visceral.objects.Full {}
+    b.set_bytes_per_iter(classic.len() + compact.len() + overlay.len())
+    let total = 0u64
+    while b.step() {
+        let limits = visceral.document.Limits {
+            allow_linearized: true, allow_hybrid: true, allow_compact_object_zero: true,
+            allow_zero_offset_placeholders: true, entries: 10u64.black_box(),
+        }
+        let .Ok(a) = try visceral.document.load(classic, reader, limits) else { assert false; return 0 }
+        let .Ok(c) = try visceral.document.load(compact, reader, limits) else { assert false; return 0 }
+        let .Ok(h) = try visceral.document.load(overlay, reader, limits) else { assert false; return 0 }
+        assert a.index.lookup(2) is .Some(placeholder) && placeholder.location == .Free
+        assert c.index.lookup(0) is .Some(head) && head.id.generation == 0
+        assert h.index.lookup(3) is .Some(member) && member.location == (.Compressed { stream: 2, index: 0 })
+        total = total.wrapping_add(a.trailer_end + c.trailer_end + h.trailer_end)
+    }
+    total
+}

@@ -19,3 +19,81 @@ test "inline mask generated rows keep arbitrary bytes opaque" (seed: u64, mut t:
     assert out.codes == [90] && out.text.scalars == [90] && out.text.records.len() == 1
     assert out.text.records[0].piece.source == .{ start, end: start + 3 }
 }
+
+test "saved extraction Group 4 framing checks all bit alignments" {
+    // Each white row is one V(0) bit. Move EOFB through every alignment.
+    for rows in 1u64..9 {
+        check_fax_alignment(rows, "/CCF/DP<</K -1/Columns 8>>")?
+        check_fax_alignment(rows, "[/CC#46]/DP[<</K -1/Columns 8>>]")?
+    }
+}
+
+priv fn check_fax_alignment(rows: u64, fields: str) needs { std.test.Asserts } fails { visceral.reader.Error } {
+    let header = "BI/IM true/W 8/H $rows/F$fields ID "
+    let data = [0u8; 7]
+    for i in 0u64..rows + 24 {
+        if i < rows || i == rows + 11 || i == rows + 23 {
+            data[i / 8] = data[i / 8] | (128u8 >> (i % 8).to_u8())
+        }
+    }
+    data[4] = ' '
+    data[5] = 'E'
+    data[6] = 'I'
+    let limits = visceral.document_text.page_limits()
+    assert clip_text(fax_bytes(header, data), limits)? is .Ok(o) && o.text.scalars == [65u32]
+    for cut in 0u64..4 {
+        assert clip_text(fax_bytes(header, data[..cut]), limits)? is .Err(.Marked(_))
+    }
+    assert clip_text(fax_bytes("${header}x EI ", data), limits)? is .Err(.Marked(_))
+}
+
+test "inline filter names cover all escaped AHx spellings and array forms" {
+    let limits = visceral.document_text.page_limits()
+    for a in ["A", "#41"] {
+        for h in ["H", "#48"] {
+            for x in ["x", "#78"] {
+                for filter in ["/$a$h$x", "[/$a$h$x]"] {
+                    let source = "BI/W 1/H 1/IM true/F$filter ID FF> EI BT/F 9 Tf(Z)Tj ET"
+                    let result = clip_text(source, limits)?
+                    assert result is .Ok(out) && out.text.scalars == [90u32] &&
+                        out.text.records[0].piece.source.start == source.find("(Z)")?
+                }
+            }
+        }
+    }
+}
+
+test "inline image default pairs match only the declared channel count" {
+    let limits = visceral.document_text.page_limits()
+    let pairs = ["", "0 1", "0 1 0 1", "0 1 0 1 0 1", "0 1 0 1 0 1 0 1", "0 1 0 1 0 1 0 1 0 1"]
+    for (space, samples) in [("G", "a"), ("RGB", "abc"), ("CMYK", "abcd")] {
+        for i in 0u64..pairs.len() {
+            let fields = "/Decode[${pairs[i]}]/IM false"
+            for keys in ["$fields/CS/$space", "/CS/$space$fields", "$fields/CS[/$space]", "/CS[/$space]$fields"] {
+                let source = "BI/W 1/H 1/BPC 8$keys ID $samples EI BT/F 9 Tf(Z)Tj ET"
+                let result = clip_text(source, limits)?
+                if i == samples.len() {
+                    assert result is .Ok(o) && o.text.scalars == [90u32]
+                } else {
+                    assert result is .Err(.Marked(e)) && e.at == 0
+                }
+            }
+        }
+    }
+}
+
+test "inline Indexed resource checks every direct and indirect mix at the lookup bound" {
+    for a in 0u64..2 {
+        for b in 0u64..2 {
+            for c in 0u64..2 {
+                let kind = ["/Indexed", "5 0 R"][a]
+                let base = ["/DeviceRGB", "6 0 R"][b]
+                let high = ["1", "7 0 R"][c]
+                let space = "[$kind $base $high 8 0 R]"
+                let budget = 2 + a + b + c
+                assert indexed_sample(space, "/Indexed", "/DeviceRGB", "1", budget)?
+                assert !indexed_sample(space, "/Indexed", "/DeviceRGB", "1", budget - 1)?
+            }
+        }
+    }
+}

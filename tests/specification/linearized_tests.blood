@@ -178,3 +178,86 @@ test "linearized classic row start must match the parsed free head exactly" {
         assert (try visceral.document.load(file, reader, limits)) is .Err(.Malformed)
     }
 }
+
+// F.3.4 and F.3.11. The high section ends immediately after endobj,
+// before its EOL. Both tables follow endobj on the same line. The low
+// trailer repeats the catalog from the high trailer.
+test "paired classic endobj boundaries require exact rows and matching trailer metadata" {
+    let base = visceral.linear_cases.file()
+    let data = std.bytes.Bytes.new()
+    data.push_bytes(base[..516])
+    data.push_str("/Root 3 0 R")
+    data.push_bytes(base[516..])
+    let file = std.bytes.Bytes.into_vec(move data)
+    assert file.len() == 549 && file[516] == '/'
+    file[36] = '4'
+    file[37] = '9'
+    file[57] = '8'
+    file[77] = ' '
+    file[449] = ' '
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document_text.reader_limits().document
+    assert (try visceral.document.load(file, reader, .{ allow_linearized: true })) is .Err(.Malformed)
+    let doc = visceral.document.load(file, reader, limits)?
+    assert doc.index.len() == 6 && doc.index.get(1)?.location == .InUse { offset: 399 }
+    for (at, byte) in [(522u64, 52u8), (517, 'F'), (57, '7'), (398, ' '), (77, '%'), (449, '%'), (495, '1')] {
+        let bad = file.clone()
+        assert bad[at] != byte
+        bad[at] = byte
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+    }
+}
+
+// Annex F.3.3. Only the line ending at the physical EOF changes.
+// Never scan backwards past a suffix for a previous revision.
+test "linearized terminal EOL variation cannot conceal updates or stale offsets" {
+    let file = visceral.linear_cases.file()
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document_text.reader_limits().document
+    let n = file.len()
+    assert file[n - 1] == '\n'
+    assert (try visceral.document.load(file[..n - 1], reader, .{ allow_linearized: true })) is .Err(_)
+    assert (try visceral.document.load(file[..n - 1], reader, limits)) is .Ok(a) && a.index.len() == 6
+    file[n - 1] = '\r'
+    file.push('\r')
+    file.push('\n')
+    assert (try visceral.document.load(file, reader, .{ allow_linearized: true })) is .Err(_)
+    assert (try visceral.document.load(file, reader, limits)) is .Ok(b) && b.index.len() == 6
+    for (at, byte) in [(37u64, 57u8), (n - 2, 'X'), (n, '%'), (n + 1, ' '), (57, '7')] {
+        let bad = file.clone()
+        bad[at] = byte
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+    }
+    file.push('\n')
+    assert (try visceral.document.load(file, reader, limits)) is .Err(_)
+}
+
+// Original two-page Annex F example. Hint 6 and its integer length 7
+// occupy [290,363). Page 1 is the first low row, just before /E.
+test "paired tables frame a hint with an adjacent length and exact next page boundary" {
+    let data = std.bytes.Bytes.new()
+    data.push_str("%PDF-1.4\n3 0 obj\n<</Linearized 1/L 682/H[290 73]/O 5/E 517/N 2/T 582>>\nendobj\n")
+    data.push_str("xref\n3 5\n0000000009 00000 n \n0000000245 00000 n \n0000000363 00000 n \n")
+    data.push_str("0000000290 00000 n \n0000000346 00000 n \ntrailer\n<</Root 4 0 R/Size 8/Prev 574>>\nstartxref\n0\n%%EOF\n")
+    data.push_str("4 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n")
+    data.push_str("6 0 obj\n<</Length 7 0 R/S 0>>\nstream\nX\nendstream\nendobj\n7 0 obj\n1\nendobj\n")
+    data.push_str("5 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 20 20]/Resources<<>>>>\nendobj\n")
+    data.push_str("1 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 20 20]/Resources<<>>>>\nendobj\n")
+    data.push_str("2 0 obj\n<</Type/Pages/Kids[5 0 R 1 0 R]/Count 2>>\nendobj\n")
+    data.push_str("xref\n0 3\n0000000000 65535 f \n0000000440 00000 n \n0000000517 00000 n \ntrailer\n<</Size 3>>\nstartxref\n78\n%%EOF\n")
+    let file = std.bytes.Bytes.into_vec(move data)
+    assert file.len() == 682
+    let parser = visceral.objects.Full {}
+    assert (try visceral.document.load(file, parser, .{ allow_linearized: true })) is .Err(.UnsupportedStream)
+    let limits = visceral.document_text.reader_limits()
+    let doc = visceral.document.load(file, parser, limits.document)?
+    assert doc.index.len() == 8 && doc.index.get(7)?.location == .InUse { offset: 346 }
+    for (at, byte) in [(308u64, 54u8), (308, '5'), (310, '1'), (354, '4'), (346, '6'),
+                       (46, '4'), (46, '2'), (57, '8'), (456, 'Z')] {
+        let bad = file.clone()
+        assert bad[at] != byte
+        bad[at] = byte
+        assert (try visceral.document.load(bad, parser, limits.document)) is .Err(_)
+    }
+    assert visceral.reader.open(move file, limits)?.pages().len() == 2
+}

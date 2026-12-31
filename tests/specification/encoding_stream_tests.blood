@@ -1,0 +1,225 @@
+namespace visceral.page_text_tests
+
+// Original redistributable example (§§9.7.6.2 and 9.10.3). CID 23
+// selects the glyph for code 0041. The Unicode mapping uses 0041 itself.
+priv fn coded_page(encoding: str, text: str, limits: visceral.page_text.Limits, extra: str = "",
+                   unicode: str = "/ToUnicode 6 0 R") -> Result<visceral.page_text.Output, visceral.page_text.Error>
+                   fails { visceral.reader.Error } {
+    let source = "BT /F 12 Tf $text ET"
+    let system = "<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+    let font = "<</Type/Font/Subtype/Type0/BaseFont/Example/Encoding 7 0 R/DescendantFonts[8 0 R]$unicode>>"
+    let map = "begincmap 1 begincodespacerange <0000><ffff> endcodespacerange 2 beginbfchar <0041><0058> <0102><0059> endbfchar endcmap"
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream", font,
+        "<</Length ${map.len()}>>\nstream\n$map\nendstream",
+        "<</Type/CMap/CMapName/Examples/CIDSystemInfo$system$extra/Length ${encoding.len()}>>\nstream\n$encoding\nendstream",
+        "<</Type/Font/Subtype/CIDFontType2/BaseFont/Example/CIDSystemInfo$system>>",
+    ]
+    let reader = visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    move page.extraction
+}
+
+test "encoding stream · only the Encoding determines pair boundaries" {
+    let header = "begincmap /CMapName /Examples def /CMapType 1 def 1 begincodespacerange <0000><ffff> endcodespacerange"
+    let data = "$header 1 begincidchar <0041> 23 endcidchar 1 begincidrange <0100><0103> 6 endcidrange endcmap"
+    let source = "<00410102> Tj"
+    assert coded_page(data, source, .{})? is .Err(_)
+    let limits = visceral.document_text.page_limits()
+    let .Ok(out) = coded_page(data, source, limits)? else { assert false; return }
+    std.test.assert_eq("source code not CID", out.text.scalars, [88u32,89])
+    assert out.codes == [0u8,65,1,2] && out.text.records[1].piece.item == .Code(.{ start: 2, end: 4 })
+    assert coded_page(data, "[<00><41>] TJ", limits)? is .Err(.Runs(e)) && e.reason == .OddCodeLength
+    for field in ["/WMode 1", "/UseCMap/Identity-H", "/F(file)"] {
+        assert coded_page(data, source, limits, field)? is .Err(_)
+    }
+    assert coded_page(data, source, limits, "", "")? is .Err(_)
+    for block in ["1 begincidchar <41> 4 endcidchar", "1 begincidrange <0001><0003> 65535 endcidrange",
+                  "2 begincidchar <0000> 1 <0000> 2 endcidchar", "1 begincidchar <0000> 1 endcidchar usecmap"] {
+        assert coded_page("$header $block endcmap", source, limits)? is .Err(_)
+    }
+    limits.fonts.total_decoded = data.len() + 20
+    assert coded_page(data, source, limits)? is .Err(_)
+}
+
+test "encoding stream · unordered CID assignments require disjoint source intervals" {
+    let header = "begincmap /CMapName /Examples def /CMapType 1 def 1 begincodespacerange <0000><ffff> endcodespacerange"
+    let ranges = "2 begincidrange <fffe><ffff> 65534 <0100><0103> 0 endcidrange"
+    let chars = "2 begincidchar <0041> 33 <0000> 0 endcidchar"
+    let limits = visceral.document_text.page_limits()
+    for blocks in ["$ranges $chars", "$chars $ranges"] {
+        let .Ok(out) = coded_page("$header $blocks endcmap", "<01020041> Tj", limits)? else { assert false; return }
+        assert out.text.scalars == [89u32, 88] && out.codes == [1u8,2,0,65]
+        for extra in ["1 begincidchar <0000> 0 endcidchar", "1 begincidchar <ffff> 9 endcidchar",
+                      "1 begincidrange <00ff><0100> 20 endcidrange", "1 begincidrange <0040><0042> 11 endcidrange"] {
+            assert coded_page("$header $blocks $extra endcmap", "<0041> Tj", limits)? is .Err(_)
+        }
+    }
+}
+
+priv fn metadata_page(fields: str, hops: u64, kind: str = "/CMap", name: str = "/Examples",
+                      mode: str = "0", alias: str = "11 0 R") -> bool fails { visceral.reader.Error } {
+    let file = visceral.page_text_cases.encoding_metadata(fields, kind, name, mode, alias)
+    metadata_output(move file, hops)?
+}
+
+priv fn metadata_output(move file: Vec<u8>, hops: u64) -> bool fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(move file, .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.fonts.load.hops = hops
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { return false }
+    assert out.text.scalars == [88u32, 89] && out.codes == [0u8, 65, 1, 2]
+    assert out.text.records[1].piece.item == .Code(.{ start: 2, end: 4 })
+    true
+}
+
+// §§7.3.9–10 and 9.7.5.3. Direct and indirect dictionary names have
+// different storage. Each reference, including a missing one, costs a hop.
+test "encoding stream · metadata resolves names in their own trees" {
+    assert metadata_page("/Type/CMap/CMapName/Examples/WMode 0", 1)?
+    assert metadata_page("/Type 9 0 R/CMapName/Examples", 1)?
+    assert metadata_page("/Type/CMap/CMapName 10 0 R", 1)?
+    let fields = "/Type 9 0 R/CMapName 10 0 R/WMode 12 0 R"
+    assert metadata_page(fields, 4, "/CM#61p", "/Ex#61mples")?
+    assert !metadata_page(fields, 3)?
+    assert metadata_page("/Type 12 0 R/CMapName/Examples", 2, "/CMap", "/Examples", "0", "9 0 R")?
+    assert metadata_page("/Type/CMap/CMapName 12 0 R", 2, "/CMap", "/Examples", "0", "10 0 R")?
+    for missing in ["/Type/CMap", "/CMapName/Examples", "/Type null/CMapName/Examples", "/Type/CMap/CMapName null"] {
+        assert !metadata_page(missing, 8)?
+    }
+    for bad in ["null", "(CMap)", "/Font", "7 0 R", "9 0 R", "9 1 R", "13 0 R"] {
+        assert !metadata_page(fields, 8, bad)?
+    }
+    for bad in ["null", "(Examples)", "/Other", "7 0 R", "10 0 R", "10 1 R", "13 0 R"] {
+        assert !metadata_page(fields, 8, "/CMap", bad)?
+    }
+}
+
+test "encoding stream · metadata defaults horizontal and excludes inherited maps" {
+    let fields = "/Type/CMap/CMapName/Examples"
+    for mode in ["0", "null", "11 1 R", "13 0 R"] {
+        assert metadata_page("$fields/WMode 11 0 R", 3, "/CMap", "/Examples", mode)?
+    }
+    for mode in ["1", "-1", "/Zero", "0.0", "11 0 R", "12 0 R", "7 0 R"] {
+        assert !metadata_page("$fields/WMode 11 0 R", 8, "/CMap", "/Examples", mode)?
+    }
+    let shared = "$fields/WMode 11 0 R/F 11 0 R/UseCMap 11 0 R/DecodeParms 11 0 R"
+    assert metadata_page(shared, 4, "/CMap", "/Examples", "null")?
+    assert !metadata_page(shared, 3, "/CMap", "/Examples", "null")?
+    for key in ["F", "UseCMap", "DecodeParms"] {
+        assert metadata_page("$fields/$key 12 0 R", 2, "/CMap", "/Examples", "null")?
+        assert !metadata_page("$fields/$key 12 0 R", 1, "/CMap", "/Examples", "null")?
+        assert !metadata_page("$fields/$key 12 0 R", 2, "/CMap", "/Examples", "/Identity-H")?
+    }
+}
+
+// §9.7.5.3 and Adobe Technical Note 5014 §7. The spelling of an
+// integer or an inert name cannot change the source code boundaries.
+priv fn program_page(fields: str, header: str, name: str = "/Examples") -> bool fails { visceral.reader.Error } {
+    let file = visceral.page_text_cases.encoding_program(fields, header, ["/CMap", name.clone(), "0", "11 0 R"])
+    metadata_output(move file, 4)?
+}
+
+test "encoding stream · program checks numeric values for horizontal codes" {
+    for fields in ["/Type/CMap/CMapName/Examples", "/Type 9 0 R/CMapName 10 0 R/WMode 12 0 R"] {
+        let prefix = "/CMapName /Examples def /CMapType"
+        for operands in ["1 def 01", "01 def 1", "1 def /WMode 00 def 1", "001 def /WMode 000 def 001",
+                         "+01 def /WMode -00 def +1", "1 def /WMode +0 def 1"] {
+            assert program_page(fields, "$prefix $operands")?
+        }
+        for bad in ["0", "02", "-1", "+", "1.0", "1x", "1e0", "1#1", "999999999999999999999999"] {
+            assert !program_page(fields, "$prefix $bad def 1")?
+            assert !program_page(fields, "$prefix 1 def $bad")?
+        }
+        for bad in ["01", "0.0", "-01", "-", "00x", "--0", "+-0", "1", "0e0"] {
+            assert !program_page(fields, "$prefix 1 def /WMode $bad def 1")?
+        }
+    }
+}
+
+test "encoding stream · program distinguishes a literal name from inheritance" {
+    let header = "/CMapName /UseCMap def /CMapType 1 def"
+    for fields in ["/Type/CMap/CMapName/UseCMap", "/Type 9 0 R/CMapName 10 0 R/WMode 12 0 R"] {
+        assert program_page(fields, "$header 1", "/Use#43Map")?
+        assert program_page(fields, "/CMapName % comment\n/UseCMap def /CMapType 01 def 01", "/Use#43Map")?
+        assert !program_page(fields, "/CMapName /UseDMap def /CMapType 1 def 1", "/Use#43Map")?
+        assert !program_page(fields, "/CMapName usecmap def /CMapType 1 def 1", "/Use#43Map")?
+        assert !program_page("$fields/UseCMap/Other", "$header 1", "/Use#43Map")?
+        assert !program_page(fields, "$header /Other usecmap 1", "/Use#43Map")?
+        assert !program_page(fields, "$header /UseCMap /Other def 1", "/Use#43Map")?
+    }
+}
+
+test "encoding stream · program bounds signed CID operands" {
+    let head = "begincmap /CMapName /Examples def /CMapType 1 def 1 begincodespacerange <0000><ffff> endcodespacerange"
+    let limits = visceral.document_text.page_limits()
+    let data = "$head +02 begincidchar <0041> +065535 <0102> -00 endcidchar endcmap"
+    let .Ok(out) = coded_page(data, "<00410102> Tj", limits)? else { assert false; return }
+    assert out.text.scalars == [88u32, 89] && out.codes == [0u8, 65, 1, 2]
+    for bad in ["+65536", "-01", "+", "+1.0", "--0", "00x"] {
+        let wrong = "$head 1 begincidchar <0041> $bad endcidchar endcmap"
+        assert coded_page(wrong, "<0041> Tj", limits)? is .Err(_)
+    }
+    for bad in ["-01", "+00", "+101", "+", "1.0"] {
+        let wrong = "$head $bad begincidchar <0041> 0 endcidchar endcmap"
+        assert coded_page(wrong, "<0041> Tj", limits)? is .Err(_)
+    }
+}
+
+// §§9.7.5.3–4. A resource wrapper and either CIDSystemInfo spelling
+// describe the same two-code map. Only the Encoding accepts signs.
+priv fn wrapped_pair(fields: str, outer: str, inner: str, supplement: str,
+                     registry: str = "(Adobe)", ordering: str = "(Identity)") -> bool fails { visceral.reader.Error } {
+    let info = if inner == "" { "<</Registry $registry/Ordering $ordering/Supplement $supplement>>" }
+               else { "$inner dict dup begin /Registry $registry def /Ordering $ordering def /Supplement $supplement def end" }
+    let header = "/CIDSystemInfo $info def /CMapName /Examples def /CMapType 1 def 1"
+    let file = visceral.page_text_cases.encoding_program(fields, header, ["/CMap", "/Ex#61mples", "0", "11 0 R"], outer)
+    metadata_output(move file, 4)?
+}
+
+test "encoding stream · signed metadata validates both dictionary capacities" {
+    for fields in ["/Type/CMap/CMapName/Examples", "/Type 9 0 R/CMapName 10 0 R/WMode 12 0 R"] {
+        assert wrapped_pair(fields, "12", "3", "00")?
+        assert wrapped_pair(fields, "+12", "3", "00")?
+        assert wrapped_pair(fields, "12", "+3", "00")?
+        assert wrapped_pair(fields, "+0100", "+100", "-00")?
+        for bad in ["0", "+0", "-0", "-01", "+101", "101", "+", "++3", "+-3", "3x", "3.0", "99999999999999999999"] {
+            assert !wrapped_pair(fields, bad, "3", "0")?
+            assert !wrapped_pair(fields, "12", bad, "0")?
+        }
+    }
+}
+
+test "encoding stream · signed metadata validates inline and constructed Supplements" {
+    for fields in ["/Type/CMap/CMapName/Examples", "/Type 9 0 R/CMapName 10 0 R/WMode 12 0 R"] {
+        for inner in ["3", ""] {
+            for value in ["00", "+0", "-0", "+01", "+2147483647"] {
+                assert wrapped_pair(fields, "12", inner, value)?
+                assert wrapped_pair(fields, "", inner, value)?
+            }
+            for bad in ["-", "+", "--0", "+-0", "-01", "+0x", "0.0", "0e0", "+2147483648", "99999999999999999999"] {
+                assert !wrapped_pair(fields, "12", inner, bad)?
+            }
+        }
+    }
+}
+
+// ISO 32000-1 §§9.7.3, 9.7.5.3. Registry and Ordering are opaque byte strings.
+test "release spelling · Encoding collection strings keep the two original codes" {
+    let fields = "/Type/CMap/CMapName/Examples"
+    for inner in ["+3", ""] {
+        for registry in ["(Adobe)", "<41646F6265>", "<41 64 6f 62 65>"] {
+            for ordering in ["(Identity)", "<4964656E74697479>"] {
+                assert wrapped_pair(fields, "+12", inner, "-0", registry, ordering)?
+            }
+        }
+        for bad in ["<41zz>", "<41", "<4%1>", "<<41>>", "/Adobe", "[<41>]"] {
+            assert !wrapped_pair(fields, "+12", inner, "-0", bad, "(Identity)")?
+            assert !wrapped_pair(fields, "+12", inner, "-0", "(Adobe)", bad)?
+        }
+    }
+}

@@ -1,0 +1,120 @@
+namespace visceral.reader_tests
+
+// ISO 32000-1 §§7.3.8–10, 7.4.4. Stream 5 has an indirect length and
+// /Filter 6 0 R. zlib.decompress(78 9c 2b 54 08 04 00 01 e7 00 e3) = q Q.
+test "indexed content filter · decode an indirect name or array at exact limits" {
+    let z = b"\x78\x9c\x2b\x54\x08\x04\x00\x01\xe7\x00\xe3"
+    for name in ["/FlateDecode", "[/FlateDecode]", "/Flate#44ecode"] {
+        let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", z, b"", "/Filter 6 0 R", "<<>>", .Some(name.clone()))
+        let at = file.first
+        let reader = visceral.reader.open(move file.bytes, .{})?
+        assert (try reader.contents(0, .{})) is .Err(.Decode(_, .Unresolved))
+        let limits = visceral.document_text.page_limits().decode
+        limits.encoded = 11
+        limits.filters = .{ filters: 1, intermediate: 0, output: 3 }
+        let .Ok(page) = try reader.contents(0, limits) else { assert false; return }
+        assert std.bytes.eq(page.bytes, b"q Q") && page.sources.len() == 1
+        let source = page.sources[0]
+        assert source.id.number == 5 && source.start == 0 && source.end == 3
+        assert source.encoded.start == at && source.encoded.end == at + 11 && source.encoded.next == at + 21
+        limits.filters.output = 2
+        assert (try reader.contents(0, limits)) is .Err(.Decode(_, .OutputLimit))
+        limits.filters.filters = 0
+        assert (try reader.contents(0, limits)) is .Err(.Decode(_, .FilterLimit))
+        limits.encoded = 10
+        assert (try reader.contents(0, limits)) is .Err(.EncodedLimit)
+    }
+}
+
+// The same object 6 is reachable only with the current generation. A
+// missing or null target must not silently turn a filtered stream into raw bytes.
+test "indexed content filter · reject stale, cyclic and unsupported metadata" {
+    let limits = visceral.document_text.page_limits().decode
+    for (fields, target, expected) in [
+        ("/Filter 6 1 R", "/ASCII85Decode", visceral.filters.Error.Unresolved),
+        ("/Filter 99 0 R", "/ASCII85Decode", .Unresolved),
+        ("/Filter 6 0 R/DecodeParms<<>>", "/ASCII85Decode", .Unresolved),
+        ("/Filter 6 0 R", "null", .MalformedFilter),
+        ("/Filter 6 0 R", "<<>>", .MalformedFilter),
+        ("/Filter 6 0 R", "[6 0 R]", .Unresolved),
+        ("/Filter 6 0 R", "/Unknown", .UnsupportedFilter),
+    ] {
+        let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", b"z~>", b"", fields, "<<>>", .Some(target.clone()))
+        let reader = visceral.reader.open(move file.bytes, .{})?
+        assert (try reader.contents(0, limits)) is .Err(.Decode(id, e)) && id.number == 5 && e == expected
+    }
+    let looped = visceral.reader_cases.file_entry("3 0 R 4 0 R", "/Filter 6 0 R", "6 0 R")
+    let reader = visceral.reader.open(move looped.bytes, .{})?
+    assert (try reader.contents(0, limits)) is .Err(.Object(key, .Cycle)) && key.object == 6
+    let stream = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", b"z~>", b"", "/Filter 6 0 R")
+    let invalid = visceral.reader.open(move stream.bytes, .{})?
+    assert (try invalid.contents(0, limits)) is .Err(.Decode(_, .MalformedFilter))
+}
+
+// Independent finite check of lookup, stage count and cumulative output.
+// 'z' in ASCII85 always contributes four zero bytes.
+test "indexed content filter · two occurrences share the page budget" {
+    for target in ["/ASCII85Decode", "[/ASCII85Decode]"] {
+        let file = visceral.reader_cases.build("3 0 R 4 0 R", "[5 0 R 5 0 R]", b"z~>", b"", "/Filter 6 0 R",
+                                                "<<>>", .Some(target.clone()))
+        let reader = visceral.reader.open(move file.bytes, .{})?
+        for enabled in [false, true] {
+            for stages in [0u64, 1] {
+                for cap in 0u64..10 {
+                    let limits = visceral.reader.DecodeLimits { indirect_filter: enabled,
+                        filters: .{ filters: stages, intermediate: 0, output: cap } }
+                    let result = try reader.contents(0, limits)
+                    if !enabled { assert result is .Err(.Decode(_, .Unresolved)) }
+                    else if stages == 0 { assert result is .Err(.Decode(_, .FilterLimit)) }
+                    else if cap < 8 { assert result is .Err(.Decode(_, .OutputLimit)) }
+                    else {
+                        let .Ok(data) = result else { assert false; return }
+                        assert data.bytes == [0u8, 0, 0, 0, 0, 0, 0, 0]
+                        assert data.sources.len() == 2 && data.sources[1].start == 4 && data.sources[1].end == 8
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn parameter_reader(filter: str, parameter: str, target: str, hops: u64) -> visceral.reader.Reader fails { visceral.reader.Error } {
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]>>",
+        "<</Type/Page/Parent 2 0 R/Resources<<>>/Contents 4 0 R>>",
+        "<</Length 3/Filter $filter/DecodeParms $parameter>>\nstream\nz~>\nendstream",
+        "/ASCII85Decode", target.clone(), "null", "7 0 R",
+    ]
+    visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{ object: .{ hops } })?
+}
+
+// §§7.3.7–10 and Table 5. Every reference costs a hop, including a
+// missing target. The filter remains required even when parameters vanish.
+test "indexed content filter · effective null parameters share metadata hops" {
+    let limits = visceral.document_text.page_limits().decode
+    for (parameter, cost) in [("7 0 R", 1u64), ("8 0 R", 2), ("6 0 R", 3), ("7 1 R", 1), ("9 0 R", 1)] {
+        for (filter, extra) in [("5 0 R", 1u64), ("/ASCII85Decode", 0)] {
+            let reader = parameter_reader(filter, parameter, "8 0 R", cost + extra)?
+            assert (try reader.contents(0, .{})) is .Err(.Decode(_, .Unresolved))
+            let .Ok(page) = try reader.contents(0, limits) else { assert false; return }
+            assert page.bytes == [0u8, 0, 0, 0] && page.sources.len() == 1
+            let source = page.sources[0]
+            assert source.start == 0 && source.end == 4 && source.encoded.length() == 3
+            if cost + extra > 1 {
+                let short = parameter_reader(filter, parameter, "8 0 R", cost + extra - 1)?
+                assert (try short.contents(0, limits)) is .Err(.Object(_, .HopLimit))
+            }
+        }
+    }
+    let direct = parameter_reader("5 0 R", "null", "null", 1)?
+    assert direct.contents(0, limits)?.bytes == [0u8, 0, 0, 0]
+    for value in ["<<>>", "[null]", "42", "/Unknown", "4 0 R"] {
+        let invalid = parameter_reader("5 0 R", "6 0 R", value, 8)?
+        assert (try invalid.contents(0, limits)) is .Err(.Decode(_, .Unresolved))
+    }
+    let looped = parameter_reader("5 0 R", "6 0 R", "6 0 R", 8)?
+    assert (try looped.contents(0, limits)) is .Err(.Object(_, .Cycle))
+    let absent = parameter_reader("9 0 R", "7 0 R", "null", 8)?
+    assert (try absent.contents(0, limits)) is .Err(.Decode(_, .Unresolved))
+}

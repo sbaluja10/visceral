@@ -3,7 +3,7 @@ namespace visceral.proofs
 // §14.6.1, table 320. Count sequences outside and inside BT separately.
 // Two open marks suffice to exercise both nesting orders and overflow.
 @derive(Copy, Eq, Hash, Show)
-pub enum MarkAction { Plain, Named, Inline, Close, BT, ET, BadTag, Unknown, End, Idle }
+pub enum MarkAction { Plain, Named, Inline, Point, Close, BT, ET, BadTag, Unknown, End, Idle }
 
 @derive(Copy, Eq, Hash)
 pub enum MarkStatus { Reading, Failed, Done }
@@ -16,7 +16,7 @@ pub struct MarkState {
 }
 
 @derive(Copy)
-pub struct Marks { pub ignore_open: bool = false }
+pub struct Marks { pub push_point: bool = false, pub ignore_open: bool = false }
 
 pub fn mark_rule(m: Marks, s: MarkState, a: MarkAction) -> MarkState {
     let t = s
@@ -28,6 +28,7 @@ pub fn mark_rule(m: Marks, s: MarkState, a: MarkAction) -> MarkState {
             } else if s.outside == 2 { t.status = .Failed }
             else { t.outside = s.outside + 1 }
         },
+        .Point => if m.push_point && s.outside == 1 { t.outside = t.outside + 1 },
         .Close => {
             if s.inside is .Some(n) {
                 if n == 0 { t.status = .Failed }
@@ -48,12 +49,13 @@ impl verify.Model<MarkState, MarkAction> for Marks {
     fn init(_m: Self, mut out: Vec<MarkState>) { out.push(.{}) }
     fn actions(_m: Self, s: MarkState, mut out: Vec<MarkAction>) {
         if s.status != .Reading { out.push(.Idle); return }
-        for a in [MarkAction.Plain, .Named, .Inline, .Close, .BT, .ET, .BadTag, .Unknown, .End] { out.push(a) }
+        for a in [MarkAction.Plain, .Named, .Inline, .Point, .Close, .BT, .ET, .BadTag, .Unknown, .End] { out.push(a) }
     }
     fn step(m: Self, s: MarkState, a: MarkAction) -> Option<MarkState> { .Some(mark_rule(m, s, a)) }
     fn check(m: Self, s: MarkState, mut broken: Vec<verify.FailureId>) {
         if s.status != .Reading { return }
         let depth = s.outside + match s.inside { .Some(n) => n, .None => 0 }
+        obligation(mark_rule(m, s, .Point) == s, "point-depth", mut broken)
         obligation(depth <= 2, "marked-limit", mut broken)
         obligation((mark_rule(m, s, .End).status == .Done) == (s == MarkState {}), "marked-eof", mut broken)
         let push = mark_rule(m, s, .Plain)
@@ -84,6 +86,14 @@ impl verify.Temporal<MarkState, MarkAction, Goal, Law> for Marks {
 test "model marked" {
     provide { std.sys.Host } {
         verify_model<Marks, MarkState, MarkAction>("marked", Marks {})
+        let points = verify.spec<Marks, MarkState, MarkAction>(Marks { push_point: true })
+        let wrong = points.try_explore(name: "push-point", deadlock: true, max_states: .Some(50000))
+        witness("push-point", wrong.verdict)
+        verify.breaks("push-point", wrong.verdict, op: .Some("point-depth"), kind: .Some(.Custom("safety"))).assert_caught()
+        if wrong.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("push-point")
+            assert steps == [MarkAction.Plain]
+        } else { assert false }
         let sp = verify.spec<Marks, MarkState, MarkAction>(Marks { ignore_open: true })
         let bad = sp.try_explore(name: "open-mark", deadlock: true, max_states: .Some(50000))
         witness("open-mark", bad.verdict)

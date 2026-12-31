@@ -96,3 +96,381 @@ test "page resource regression accepts numeric mask endpoints" {
         assert image_page(source, true)? is .Err(.Marked(e)) && e.at == 0 && e.reason == .Syntax(.Token(.InlineImage))
     }
 }
+
+priv fn fax_bytes(header: str, data: [u8]) -> Vec<u8> {
+    let source = std.bytes.Bytes.new()
+    source.push_str(header)
+    source.push_bytes(data)
+    source.push_str(" BT /F 10 Tf (A) Tj ET")
+    std.bytes.Bytes.into_vec(move source)
+}
+
+// ISO 32000-1 §§7.4.6, 8.9.7 and ITU-T T.6 §2.2. Two white rows
+// (vertical zero twice), 24-bit EOFB, then six zero pad bits.
+test "inline Group 4 mask resumes only after the exact block terminator" {
+    let head = "BI/IM true/W 8/H 2/F/CCF/DP<</K -1/Columns 8>> ID "
+    let end = b"\xC0\x04\x00\x40 EI"
+    let source = fax_bytes(head, end)
+    let result = clip_text(source, visceral.document_text.page_limits())?
+    let .Ok(out) = result else { assert false; return }
+    assert out.text.scalars == [65u32]
+    assert out.text.records[0].piece.source.start == source.len() - 9
+    assert clip_text(source)? is .Err(.Marked(_))
+    let long = "BI/ImageMask true/Width 8/Height 2/Filter/CCITTFaxDecode/DecodeParms<</Columns 8/K -2>> ID "
+    assert clip_text(fax_bytes(long, end), visceral.document_text.page_limits())? is .Ok(_)
+    for tail in [b"\xC0\x04 EI".to_vec(), b"\xC0\x04\x00\x41 EI".to_vec(), b"\xC0\x04\x00\x40EI".to_vec(),
+                 b"\xC0\x04\x00\x40 xx EI".to_vec(), b"\x80\x08\x00\x80 EI".to_vec(), b"xx EI BT (fake) Tj ET".to_vec()] {
+        assert clip_text(fax_bytes(head, tail), visceral.document_text.page_limits())? is .Err(.Marked(e)) && e.at == 0
+    }
+    for params in ["/Columns 8/K 0", "/Columns 8/K 1", "/Columns 7/K -1", "/Columns 8",
+                   "/Columns 8/K -1/K -1", "/Columns 8/K -1/EndOfBlock false", "/K -1"] {
+        let bad = "BI/IM true/W 8/H 2/F/CCF/DP<<$params>> ID "
+        assert clip_text(fax_bytes(bad, end), visceral.document_text.page_limits())? is .Err(.Marked(e)) && e.at == 0
+    }
+}
+
+// §§7.4.2, 8.9.7. Two rows of nine mask bits require four decoded
+// bytes including row padding. A final odd nibble gets a zero low nibble.
+test "inline ASCIIHex masks require a complete encoded sample and terminator" {
+    let head = "BI /W 9 /H 2 /IM true"
+    let limits = visceral.document_text.page_limits()
+    for filter in ["/F [/AHx]", "/Filter /ASCIIHexDecode"] {
+        for data in ["00 11\r\nAA f>", "0011aaff>"] {
+            let source = "$head $filter ID\r\n$data EI BT /F 8 Tf (x) Tj ET"
+            assert clip_text(source)? is .Err(.Marked(_))
+            assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [120u32] &&
+                o.text.records[0].piece.source.start == source.find("(x)")?
+        }
+    }
+    for bad in ["/F /AHx ID 000000> EI", "/F /AHx ID 000000000> EI", "/F /AHx ID 0000000X> EI",
+                "/F /AHx ID 00000000 EI", "/F /AHx ID 00000000>EI", "/F [/AHx /AHx] ID 00000000> EI",
+                "/F /AHx /Filter /AHx ID 00000000> EI", "/F /AHx ID 00 EI 000000> EI"] {
+        assert clip_text("$head $bad", limits)? is .Err(.Marked(e)) && e.at == 0
+    }
+}
+
+priv fn palette_page(image: str, space: str, lookups: u64 = 12,
+                     binding: str = "6 0 R") -> bool fails { visceral.reader.Error } {
+    let source = "BT /F 9 Tf (A) Tj ET $image BT (B) Tj ET"
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources 5 0 R>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        "<</ColorSpace<</P $binding>>/Font<</F 7 0 R>>>>",
+        space.clone(),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+        "<</Length 6>>\nstream\nabcdef\nendstream",
+    ]
+    let reader = visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.properties.lookups = lookups
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { return false }
+    assert out.text.scalars == [65u32,66]
+    assert out.text.records[1].piece.source.start == source.len() - 9
+    true
+}
+
+test "inline unfiltered samples frame padded RGB and resource selected Indexed rows" {
+    let rgb = "BI /W 1/H 2/CS/RGB/BPC 4 ID a EI EI"
+    let pal = "BI /W 3/H 2/CS/P/BPC 8 ID a EI b EI"
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    assert palette_page(rgb, space, 0)?
+    assert palette_page(pal, space, 3)?
+    assert !palette_page(pal, space, 2)?
+    for bad in [pal.replace("W 3", "W 2"), pal.replace("EI b", "EI"), pal.replace("P/", "Q/"),
+                pal.replace("CS/P", "CS/P/CS/G"), pal.replace("ID ", "IM true ID "),
+                rgb.replace("BPC 4", "BPC 3"), rgb.replace("W 1", "W 9223372036854775807")] {
+        assert !palette_page(bad, space)?
+    }
+    for bad in ["[/Indexed /DeviceRGB 256 8 0 R]", "[/Indexed /DeviceRGB 1 6 0 R]",
+                "[/Indexed /DeviceRGB 1]", "[/Unknown /DeviceRGB 1 8 0 R]", "/DeviceRGB"] {
+        assert !palette_page(pal, bad)?
+    }
+}
+
+// §§7.3.5, 8.9.7. Compare decoded names, keeping original source ranges.
+test "inline filter names decode escapes without skipping separators after the slash" {
+    let limits = visceral.document_text.page_limits()
+    let before = "BT /F 9 Tf (A) Tj ET\n"
+    let mask = "BI /W 1 /H 1 /IM true /F"
+    for filter in ["/AH#78", "[/AH#78]", "/ASCIIHex#44ecode", "[% name\n/#41#48#78]", "/AHx% trailing\n"] {
+        let source = "$before$mask $filter ID FF> EI\nBT /F 9 Tf (B) Tj ET"
+        let result = clip_text(source, limits)?
+        let .Ok(out) = result else { assert false; return }
+        assert out.text.scalars == [65u32, 66] && out.codes == [65, 66]
+        assert out.text.records.len() == 2
+        assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+        assert out.text.records[1].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
+        assert clip_text(source)? is .Err(.Marked(e)) && e.at == before.len()
+    }
+    for filter in ["/ AHx", "/%not-a-name\nAHx", "[/ AHx]", "[/%comment\nAHx]", "/AH#7", "/AH#GG",
+                   "/AH#00x", "/AH#78x", "[/AH#78 /AHx]", "/AH#78 /Filter /AHx"] {
+        let source = "$before$mask $filter ID FF> EI\nBT /F 9 Tf (B) Tj ET"
+        assert clip_text(source, limits)? is .Err(.Marked(e)) && e.at == before.len() &&
+            e.reason == .Syntax(.Token(.InlineImage))
+    }
+    for filter in ["/CC#46", "/CCITTFax#44ecode", "/CCITTFaxDecod#65"] {
+        let source = fax_bytes("BI/IM true/W 8/H 2/F$filter/DP<</K -1/Columns 8>> ID ", b"\xC0\x04\x00\x40 EI")
+        assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [65u32] &&
+            o.text.records[0].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
+    }
+}
+
+// §§7.3.8.2, 8.9.7. The same two white rows and surrounding text
+// must survive either spelling of a single Group 4 filter.
+test "inline Group 4 singleton arrays preserve text and require exactly one filter and dictionary" {
+    let limits = visceral.document_text.page_limits()
+    let before = "BT /F 9 Tf (B) Tj ET\n"
+    let mask = "BI/W 8/H 2/IM true"
+    let dict = "<</K -1/Columns 8>>"
+    let end = b"\xC0\x04\x00\x40 EI"
+    for name in ["CCF", "CC#46", "CCITTFaxDecode"] {
+        for fields in ["/F/$name/DP$dict", "/F[/$name]/DP$dict",
+                       "/Filter[/$name]/DecodeParms[$dict]", "/DP[% only\n$dict]/F[/$name % end\n]"] {
+            let source = fax_bytes("$before$mask$fields ID ", end)
+            let result = clip_text(source, limits)?
+            let .Ok(out) = result else { assert false; return }
+            assert out.text.scalars == [66u32, 65] && out.codes == [66, 65]
+            assert out.text.records.len() == 2
+            assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+            assert out.text.records[1].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
+            assert clip_text(source)? is .Err(.Marked(e)) && e.at == before.len()
+        }
+    }
+    for fields in ["/F[]/DP$dict", "/F[[/CCF]]/DP$dict", "/F[/CCF/CCF]/DP$dict",
+                   "/F[/CCF/AHx]/DP$dict", "/F[/CCF/DP$dict", "/F[/CCF]/Filter/CCF/DP$dict",
+                   "/F[/CCF]/DP[]", "/F[/CCF]/DP[[$dict]]", "/F[/CCF]/DP[$dict null]",
+                   "/F[/CCF]/DP[$dict", "/F[/CCF]/DP[<</K 0/Columns 8>>]",
+                   "/F[/CCF]/DP[<</K -1/Columns 9>>]", "/F[/CCF]/DP[$dict]/DP$dict"] {
+        let source = fax_bytes("$before$mask$fields ID ", end)
+        assert clip_text(source, limits)? is .Err(.Marked(e)) && e.at == before.len() &&
+            e.reason == .Syntax(.Token(.InlineImage))
+    }
+}
+
+// §§8.9.5.2, 8.9.7. Default sample values are independent of key order.
+test "inline image defaults preserve device samples and source offsets" {
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    for (color, decode, data) in [("G", "0.0 1.0", "a"), ("DeviceGray", "0 1", "a"),
+                                  ("RGB", "0 1 0 1 0 1", "abc"), ("DeviceCMYK", "0 1 0 1 0 1 0 1", "abcd")] {
+        for fields in ["/CS/$color/IM false", "/CS/$color/Decode[$decode]",
+                       "/D[$decode]/ImageMask false/CS/$color", "/IM null/CS/$color/D null/I null/F null"] {
+            assert palette_page("BI/W 1/H 1/BPC 8$fields ID $data EI", space, 0)?
+        }
+    }
+    assert palette_page("BI/W 1/H 1/D[0 255]/CS/P/BPC 8/IM false ID x EI", space, 3)?
+    for bad in ["/IM true", "/IM false/ImageMask false", "/IM null/IM false", "/IM 0",
+                "/D[]", "/D[0]", "/D[0 1 0 1]", "/D[1 0]", "/D[0 255]", "/D[0 1]/Decode null"] {
+        assert !palette_page("BI/W 1/H 1/CS/G/BPC 8$bad ID x EI", space)?
+    }
+    assert !palette_page("BI/W 1/H 1/CS/RGB/BPC 8/D[0 1] ID abc EI", space)?
+    assert !palette_page("BI/W 1/H 1/CS/P/BPC 8/D[0 1] ID x EI", space)?
+    assert !palette_page("BI/W 1/H 1/IM true/D[0 1 0 1] ID x EI", space)?
+}
+
+// §§7.3.9, 8.9.7. Null does not supply parameters or override a duplicate.
+test "inline image defaults ignore null parameters while requiring effective fax entries" {
+    let limits = visceral.document_text.page_limits()
+    let mask = "BI/W 1/H 1/IM true"
+    for filter in ["/DP null/F/AHx", "/Filter/ASCIIHexDecode/DecodeParms null", "/F[/AHx]/DP[null]"] {
+        let source = "$mask$filter ID FF> EI BT/F 9 Tf(A)Tj ET"
+        assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [65u32] &&
+            o.text.records[0].piece.source.start == source.find("(A)")?
+    }
+    for bad in ["/DP null/DP null", "/DP null/DecodeParms[null]", "/DP[null null]", "/DP<</K -1/Columns 1>>"] {
+        assert clip_text("$mask/F/AHx$bad ID FF> EI", limits)? is .Err(.Marked(e)) && e.at == 0
+    }
+    let head = "BI/W 8/H 2/IM true/F/CCF/DP"
+    let end = b"\xC0\x04\x00\x40 EI"
+    for params in ["<</K -1/Columns 8/Rows null>>", "[<</Rows null/K -1/BlackIs1 null/Columns 8>>]"] {
+        let source = fax_bytes("$head$params ID ", end)
+        assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [65u32] &&
+            o.text.records[0].piece.source.start == source.len() - 9
+    }
+    for params in [" null", "[null]", "<</K null/Columns 8>>", "<</K -1/Columns null>>",
+                   "<</K -1/Columns 8/Rows null/Rows 2>>", "<</K -1/Columns 8/Rows null/BlackIs1 true>>"] {
+        assert clip_text(fax_bytes("$head$params ID ", end), limits)? is .Err(.Marked(e)) && e.at == 0
+    }
+}
+
+priv fn indexed_sample(space: str, a: str, b: str, c: str, lookups: u64,
+                       key: str = "P", use_key: str = "#50", file_field: str = "") -> bool fails { visceral.reader.Error } {
+    let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1/BPC 1/CS/$use_key ID X EI BT (B) Tj ET"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</ColorSpace<</$key $space>>/Font<</F $font>>>>>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        a.clone(), b.clone(), c.clone(), "<</Length 6$file_field>>\nstream\nabcdef\nendstream",
+    ]
+    let reader = visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.properties.lookups = lookups
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { return false }
+    assert out.text.scalars == [65u32, 66] && out.codes == [65, 66]
+    assert out.text.records[0].piece.source == .{ start: 11, end: 14 }
+    assert out.text.records[1].piece.source == .{ start: source.len() - 9, end: source.len() - 6 }
+    true
+}
+
+// §§7.3.10 and 8.6.6.3. Count the page, each scalar or alias and the palette.
+test "inline equivalent Indexed elements use the shared resource budget" {
+    let all = "[5 0 R 6 0 R 7 0 R 8 0 R]"
+    assert indexed_sample("[/Indexed /DeviceRGB 1 8 0 R]", "null", "null", "null", 2)?
+    assert indexed_sample(all, "/Ind#65xed", "/DeviceRGB", "1", 5)?
+    assert !indexed_sample(all, "/Indexed", "/DeviceRGB", "1", 4)?
+    let high = "[/Indexed /DeviceRGB 5 0 R 8 0 R]"
+    assert indexed_sample(high, "6 0 R", "7 0 R", "1", 5)?
+    assert !indexed_sample(high, "6 0 R", "7 0 R", "1", 4)?
+    for bad in ["null", "-1", "256", "1.0", "5 0 R", "6 0 R", "6 1 R", "9 0 R", "8 0 R", "[1]"] {
+        assert !indexed_sample(high, bad, "5 0 R", "1", 20)?
+    }
+    assert !indexed_sample(all, "/Unknown", "/DeviceRGB", "1", 8)?
+    assert !indexed_sample(all, "/Indexed", "/RGB", "1", 8)?
+    assert !indexed_sample(all, "/Indexed", "null", "1", 8)?
+}
+
+// Tables 5 and 93. An empty filter array has zero stages.
+test "inline equivalent empty filters preserve exact samples and reject active parameters" {
+    let limits = visceral.document_text.page_limits()
+    for image in ["/IM true", "/CS/G/BPC 8"] {
+        for fields in ["/F[]", "/Filter[ % zero\n ]/Intent null", "/DP null/F[]", "/F[]/DP[]"] {
+            let source = "BT /F 9 Tf (A) Tj ET BI/W 1/H 1$image$fields ID X EI BT (B) Tj ET"
+            let result = clip_text(source, limits)?
+            assert result is .Ok(o) && o.text.scalars == [65u32,66] &&
+                o.text.records[1].piece.source.start == source.len() - 9
+        }
+        for tail in ["/F[]/Filter null ID X EI", "/F[[]] ID X EI", "/F[]/DP[null] ID X EI",
+                     "/F[]/DP<</K -1/Columns 1>> ID X EI", "/F[] ID XX EI", "/F[] ID XEI",
+                     "/Intent null/Intent null ID X EI", "/F[] ID X EIbad"] {
+            assert clip_text("BI/W 1/H 1$image$tail", limits)? is .Err(.Marked(e)) && e.at == 0
+        }
+    }
+    for p in ["<<>>", "[<<>>]", "<</Unused null>>"] {
+        let source = "BI/W 1/H 1/IM true/F/AHx/DP$p ID FF> EI BT/F 9 Tf(A)Tj ET"
+        assert clip_text(source, limits)? is .Ok(o) && o.text.scalars == [65u32]
+    }
+}
+
+// §§7.3.4, 8.6.6.3. Count decoded bytes, not literal or hex source bytes.
+test "palette and collection byte strings preserve Indexed sample text" {
+    for table in ["(abcdef)", "<616263646566>", "(a\\142cdef)", "<61 62 63 64 65 6>"] {
+        assert indexed_sample("[/Indexed /DeviceRGB 1 $table]", "null", "null", "null", 1)?
+        let indirect = "[/Indexed /DeviceRGB 1 5 0 R]"
+        assert indexed_sample(indirect, table, "null", "null", 2)?
+        assert !indexed_sample(indirect, table, "null", "null", 1)?
+        assert indexed_sample(indirect, "6 0 R", table, "null", 3)?
+    }
+    assert indexed_sample("[5 0 R 6 0 R 7 0 R (ab)]", "/Indexed", "/DeviceGray", "1", 4)?
+    assert indexed_sample("[/Indexed /DeviceCMYK 1 (abcdefgh)]", "null", "null", "null", 1)?
+    for bad in ["(abcde)", "(abcdefg)", "<61>", "/abcdef", "null", "[]"] {
+        assert !indexed_sample("[/Indexed /DeviceRGB 1 $bad]", "null", "null", "null", 8)?
+        assert !indexed_sample("[/Indexed /DeviceRGB 1 5 0 R]", bad, "null", "null", 8)?
+    }
+}
+
+test "palette and collection empty resource name requires a defined key" {
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    assert indexed_sample(space, "null", "null", "null", 2, "", "")?
+    assert !indexed_sample(space, "null", "null", "null", 2, "P", "")?
+    assert !indexed_sample(space, "null", "null", "null", 2, "", "P")?
+}
+
+test "palette and collection optional palette file accepts only effective null" {
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    assert indexed_sample(space, "null", "null", "null", 2, "P", "P", "/F null")?
+    assert indexed_sample(space, "null", "null", "null", 3, "P", "P", "/F 5 0 R")?
+    assert indexed_sample(space, "6 0 R", "null", "null", 4, "P", "P", "/F 5 0 R")?
+    assert !indexed_sample(space, "6 0 R", "null", "null", 3, "P", "P", "/F 5 0 R")?
+    for bad in ["(file)", "5 0 R", "6 0 R", "8 0 R", "<<>>"] {
+        assert !indexed_sample(space, bad, "5 0 R", "null", 12, "P", "P", "/F 5 0 R")?
+    }
+}
+
+// §§8.6.3, 8.6.6.3. A parameterless device base can be a singleton.
+test "equivalent resource device arrays preserve component counts and budgets" {
+    for (base, table) in [("DeviceGray", "(ab)"), ("DeviceRGB", "(abcdef)"), ("DeviceCMYK", "(abcdefgh)")] {
+        assert indexed_sample("[/Indexed [/$base] 1 $table]", "null", "null", "null", 1)?
+        assert indexed_sample("[/Indexed [5 0 R] 1 $table]", "/$base", "null", "null", 2)?
+        let space = "[/Indexed 5 0 R 1 $table]"
+        assert indexed_sample(space, "[/$base]", "null", "null", 2)?
+        assert indexed_sample(space, "6 0 R", "[7 0 R]", "/$base", 4)?
+        assert !indexed_sample(space, "6 0 R", "[7 0 R]", "/$base", 3)?
+    }
+    for bad in ["[]", "[/DeviceRGB /DeviceGray]", "[[/DeviceRGB]]", "[/RGB]", "[5 0 R]", "[null]"] {
+        assert !indexed_sample("[/Indexed $bad 1 (abcdef)]", "[/DeviceRGB]", "null", "null", 8)?
+        assert !indexed_sample("[/Indexed 5 0 R 1 (abcdef)]", bad, "null", "null", 8)?
+    }
+    for bad in ["[/Indexed [/DeviceRGB] 1]", "[/Indexed [/DeviceRGB] 1 (abcdef) null]", "[/Indexed [/DeviceRGB] 1 (abc)]"] {
+        assert !indexed_sample(bad, "null", "null", "null", 8)?
+    }
+}
+
+test "equivalent resource names resolve I and Indexed only if defined" {
+    let space = "[/Indexed /DeviceRGB 1 (abcdef)]"
+    for (key, operand) in [("I", "I"), ("I", "#49"), ("Indexed", "Indexed"), ("#49ndexed", "Inde#78ed")] {
+        assert indexed_sample(space, "null", "null", "null", 1, key, operand)?
+        assert !indexed_sample(space, "null", "null", "null", 1, "P", operand)?
+        assert !indexed_sample("/Indexed", "null", "null", "null", 1, key, operand)?
+    }
+}
+
+test "equivalent resource undefined optional file still costs a lookup" {
+    let space = "[/Indexed /DeviceRGB 1 8 0 R]"
+    for target in ["9 0 R", "6 1 R"] {
+        assert indexed_sample(space, "null", "(file)", "null", 3, "P", "P", "/F $target")?
+        assert !indexed_sample(space, "null", "(file)", "null", 2, "P", "P", "/F $target")?
+        assert indexed_sample(space, target, "(file)", "null", 4, "P", "P", "/F 5 0 R")?
+        assert !indexed_sample("[/Indexed /DeviceRGB 1 $target]", "null", "(abcdef)", "null", 4)?
+    }
+}
+
+// §§7.8.3, 8.6.3, 8.9.7. The resource determines row width and Decode.
+test "inline named device spaces preserve source spans and default endpoints" {
+    for (device, data, pairs) in [("/DeviceGray", "a", "0 1"),
+                                  ("/DeviceRGB", "abc", "0 1 0 1 0 1"),
+                                  ("/DeviceCMYK", "abcd", "0 1 0 1 0 1 0 1")] {
+        let sample = "BI/W 1/H 1/BPC 8/CS/#50 ID $data EI"
+        let decode = "BI/W 1/H 1/D[$pairs]/CS/P/BPC 8 ID $data EI"
+        for image in [sample.clone(), decode.clone()] {
+            for form in [device.clone(), "[$device]"] {
+                assert palette_page(image, "null", 1, form)?
+                assert !palette_page(image, "null", 0, form)?
+                assert palette_page(image, form, 2)?
+                assert !palette_page(image, form, 1)?
+            }
+            assert palette_page(image, device, 2, "[6 0 R]")?
+            assert !palette_page(image, device, 1, "[6 0 R]")?
+        }
+        assert !palette_page(decode.replace("0 1", "0 255"), device)?
+        assert !palette_page(sample.replace(" EI", "Z EI"), device)?
+    }
+    let gray = "BI/W 1/H 1/CS/P/BPC 8 ID X EI"
+    assert palette_page(gray, "[/DeviceGr#61y]")?
+    for bad in ["[]", "[/DeviceGray null]", "[[/DeviceGray]]", "/G", "null", "[8 0 R]",
+                "[6 0 R]", "[9 0 R]", "[6 1 R]", "[null]", "[/Indexed]", "(/DeviceGray)"] {
+        assert !palette_page(gray, bad)?
+    }
+}
+
+// ISO 32000-1 §§8.6.3, 8.9.7. The singleton is a family, not a resource lookup.
+test "release spelling · direct inline device arrays retain surrounding text" {
+    for (device, alias, data, pairs) in [("DeviceGray", "G", "a", "0 1"),
+                                         ("DeviceRGB", "RGB", "abc", "0 1 0 1 0 1"),
+                                         ("DeviceCMYK", "CMYK", "abcd", "0 1 0 1 0 1 0 1")] {
+        for name in [device.clone(), alias.clone()] {
+            let image = "BI/W 1/H 1/BPC 8/CS[/$name]/D[$pairs] ID $data EI"
+            assert palette_page(image, "null", 0)?
+            assert !palette_page(image.replace(" EI", "X EI"), "null")?
+            assert !palette_page(image.replace("0 1", "0 2"), "null")?
+        }
+    }
+    assert palette_page("BI/W 1/H 1/BPC 8/CS[ % comment\n/DeviceGr#61y ] ID A EI", "null", 0)?
+    for bad in ["[]", "[/G", "[/G /G]", "[[/G]]", "[null]", "[/P]", "[/Indexed]", "[/G#]"] {
+        assert !palette_page("BI/W 1/H 1/BPC 8/CS$bad ID X EI", "/DeviceGray")?
+    }
+}

@@ -330,3 +330,48 @@ test "Type 1 math arrows and dotless j require their declared slots" {
         }
     }
 }
+
+priv fn complete_vector() -> str {
+    let entries = ""
+    for i in 0u64..256 {
+        let glyph = if i == 65 { "A" } else if i == 66 { "B" } else { ".notdef" }
+        entries.push("dup $i /$glyph put\n")
+    }
+    visceral.type1_cases.header(entries).replace("0 1 255 {1 index exch /.notdef put} for\n", "")
+}
+
+// A symbolic flag rules out blindly reading an explicit Latin base.
+// Require an independent assignment for each inherited code.
+test "document MacRoman inheritance checks a complete symbolic Type 1 vector" {
+    let clear = complete_vector()
+    let extra = "/Encoding<</BaseEncoding/MacRomanEncoding/Differences[66/Z]>>"
+    let strict = read(clear, extra)?
+    assert strict.text.records[0].outcome == .MissingMap && strict.text.scalars == [90u32]
+    for (program, valid) in [(clear.clone(), true), (clear.replace("65 /A", "65 /C"), false),
+                             (clear.replace("dup 255 /.notdef put\n", ""), false),
+                             (clear.replace("255 /.notdef", "0 /.notdef"), false)] {
+        let pdf = visceral.type1_cases.file(program, b"BT /F 9 Tf (AB) Tj ET", extra)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if valid { assert out.text.scalars == [65u32, 90] }
+        else { assert out.text.records[0].outcome == .MissingMap && out.text.scalars == [90u32] }
+    }
+}
+
+test "italic symbolic vectors accept high bytes only inside inert comments" {
+    let extra = "/Encoding<</BaseEncoding/MacRomanEncoding/Differences[66/Z]>>"
+    for (at, valid) in [(21u64, true), (34, false)] {
+        let clear = complete_vector()
+        let pdf = visceral.type1_cases.file(clear, b"BT /F 9 Tf (AB) Tj ET", extra, 4, 68)
+        let i = 0u64
+        while i + clear.len() <= pdf.len() && pdf[i] != '!' { i = i + 1 }
+        assert std.bytes.eq(pdf[i - 1..i - 1 + clear.len()], clear)
+        pdf[i - 1 + at] = 0xa9
+        let reader = visceral.reader.open(move pdf, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if valid { assert out.text.scalars == [65u32, 90] }
+        else { assert out.text.records[0].outcome == .MissingMap }
+    }
+}

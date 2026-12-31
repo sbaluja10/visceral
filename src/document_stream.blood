@@ -2,7 +2,8 @@ namespace visceral.document
 
 // From the dictionary through endobj. Never search payload bytes for a
 // terminator or use an index that is still being built to resolve Length.
-priv fn stream_frame(input: [u8], mut at: u64, nodes: [visceral.objects.Node], bytes: [u8])
+priv fn stream_frame(input: [u8], mut at: u64, nodes: [visceral.objects.Node], bytes: [u8],
+                     part: StreamPart)
         -> visceral.streams.Encoded fails { Error } {
     let .Bytes(.Name, name) = value(nodes, bytes, b"Type") else { fail .Malformed }
     if !std.bytes.eq(bytes[name.start..name.end], b"XRef") { fail .Malformed }
@@ -18,8 +19,31 @@ priv fn stream_frame(input: [u8], mut at: u64, nodes: [visceral.objects.Node], b
     at = span.next
     let .Some(close) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
     if !std.bytes.eq(input[close.start..at], b"endobj") { fail .Malformed }
-    if input[7] < '5' || length == 0 { fail .UnsupportedStream }
+    // Some linearized hybrids retain a 1.3 or 1.4 header for classic
+    // readers. Only their supplementary stream can use this exception.
+    let minimum = if part == .Supplement || part == .SavedSupplement { '3' } else { '5' }
+    if input[7] < minimum || length == 0 { fail .UnsupportedStream }
     span
+}
+
+// Only complete classic subsections have consecutive, checked rows.
+// Admit a single hop to an adjacent direct integer. Each row can be a
+// candidate for at most two streams and still undergoes the physical walk.
+priv fn adjacent_length(input: [u8], rows: [visceral.xref.Entry], entry: visceral.resolver.Entry,
+                        base: visceral.resolver.LoadLimits)
+        -> visceral.resolver.Resolution<visceral.resolver.Loaded> fails { visceral.resolver.LoadError } {
+    let slot = entry.id.object - rows[0].object
+    let index = Map.new<u64, visceral.resolver.Entry>()
+    index.insert(entry.id.object, entry)
+    for i in (if slot == 0 { 0u64 } else { slot - 1 })..std.num.min(slot + 2, rows.len()) {
+        let row = rows[i]
+        if i != slot && row.target is .InUse { offset } {
+            index.insert(row.object, .{ id: .{ object: row.object, generation: row.generation }, location: .InUse { offset } })
+        }
+    }
+    let bounds = base
+    bounds.hops = 2
+    visceral.resolver.load(input, index, entry.id, bounds)?
 }
 
 // §7.5.8.1 permits objects after the xref stream. Require the exact
@@ -27,16 +51,54 @@ priv fn stream_frame(input: [u8], mut at: u64, nodes: [visceral.objects.Node], b
 // A single-entry lookup cannot follow an indirect length into another
 // revision. Fail explicitly when the extent needs such a lookup.
 priv fn following_objects(input: [u8], mut at: u64, mut pending: Map<u64, visceral.resolver.Reference>,
-                          limits: Limits, hint: Option<visceral.objects.Span>, mut owners: Map<u64, u64>) fails { Error } {
+                          limits: Limits, hint: Option<visceral.objects.Span>, mut owners: Map<u64, u64>,
+                          rows: [visceral.xref.Entry] = [], page_end: Option<u64> = .None,
+                          physical_lengths: bool = false) fails { Error } {
     let bounds = visceral.resolver.LoadLimits { nodes: limits.nodes, bytes: limits.bytes, hops: 1 }
+    // In a complementary index the physically following integer may
+    // have an unrelated number. Only admit checked direct addresses.
+    let physical = Map.new<u64, visceral.resolver.Entry>()
+    if physical_lengths {
+        for row in rows {
+            if row.target is .InUse { offset } && offset < input.len() {
+                physical.insert(row.object, .{ id: .{ object: row.object, generation: 0 }, location: .InUse { offset } })
+            }
+        }
+    }
+    let length_end: Option<u64> = .None
     while pending.len() != 0 {
         let look = at
         let .Some(token) = visceral.lexer.next_boundary(input, mut look) else { fail .Identity }
         let offset = token.start
         let .Some(id) = pending.remove(offset) else { fail .Identity }
         let entry = visceral.resolver.Entry { id, location: .InUse { offset } }
-        match try visceral.resolver.load(input, entry, id, bounds) {
+        let direct = try visceral.resolver.load(input, entry, id, bounds)
+        let indirect = direct is .Err(.HopLimit) && physical_lengths
+        let result = if indirect {
+            let pair = bounds
+            pair.hops = 2
+            try visceral.resolver.load(input, physical, id, pair)
+        } else if direct is .Err(.HopLimit) && !rows.is_empty() {
+            try adjacent_length(input, rows, entry, bounds)
+        } else { move direct }
+        match move result {
             .Ok(.Found { end, value: loaded, .. }) => {
+                if indirect {
+                    let .Reference { object, generation: 0 } = value(loaded.nodes, loaded.bytes, b"Length") else { fail .Identity }
+                    let next = end
+                    let .Some(word) = visceral.lexer.next_boundary(input, mut next) else { fail .Identity }
+                    let .Some(target) = pending.lookup(word.start) else { fail .Identity }
+                    if target.object != object.to_u64() { fail .Identity }
+                }
+                if length_end is .Some(stop) {
+                    if after_line(input, end)? != stop { fail .Malformed }
+                    length_end = .None
+                }
+                if page_end is .Some(stop) && id.object == 1 {
+                    let .Bytes(.Name, name) = value(loaded.nodes, loaded.bytes, b"Type") else { fail .Identity }
+                    if loaded.stream.is_some() || !std.bytes.eq(loaded.bytes[name.start..name.end], b"Page") ||
+                       after_line(input, end)? != stop { fail .Identity }
+                }
                 if owners.remove(id.object) is .Some(count) {
                     if loaded.stream.is_none() { fail .Identity }
                     let .Bytes(.Name, name) = value(loaded.nodes, loaded.bytes, b"Type") else { fail .Identity }
@@ -47,11 +109,27 @@ priv fn following_objects(input: [u8], mut at: u64, mut pending: Map<u64, viscer
                     if loaded.stream.is_none() || end > span.end { fail .Malformed }
                     let .Number(.Integer(s)) = value(loaded.nodes, loaded.bytes, b"S") else { fail .Malformed }
                     if s < 0 { fail .Malformed }
-                    for node in loaded.nodes {
-                        if node.value is .Reference { .. } { fail .Malformed }
+                    let length = visceral.objects.lookup(loaded.nodes, loaded.bytes, 0, b"Length")
+                    for i in 0u64..loaded.nodes.len() {
+                        if loaded.nodes[i].value is .Reference { object, generation } {
+                            if rows.is_empty() || length != .Some(i) || generation != 0 { fail .Malformed }
+                            // /H includes the integer object and its final EOL.
+                            let next = after_line(input, end)?
+                            let .Some(target) = pending.lookup(next) else { fail .Identity }
+                            if target.object != object.to_u64() { fail .Identity }
+                            length_end = .Some(span.end)
+                        }
                     }
-                    for byte in input[end..span.end] {
-                        if !visceral.lexer.is_whitespace(byte) { fail .Malformed }
+                    if length_end.is_some() { at = end; continue }
+                    // A few writers encode the absolute end in /H[1].
+                    // Only accept an exact independently framed object
+                    // plus one EOL. Never use the value to locate a body.
+                    let absolute = span.end - span.start
+                    if !limits.allow_absolute_hint_end || (try after_line(input, end)) != .Ok(absolute) {
+                        if span.end > input.len() { fail .Malformed }
+                        for byte in input[end..span.end] {
+                            if !visceral.lexer.is_whitespace(byte) { fail .Malformed }
+                        }
                     }
                 }
                 at = end
@@ -66,14 +144,14 @@ priv fn following_objects(input: [u8], mut at: u64, mut pending: Map<u64, viscer
 }
 
 @derive(Copy, Eq)
-priv enum StreamPart { Ordinary, FirstPage, Main, Hybrid }
+priv enum StreamPart { Ordinary, FirstPage, Main, Hybrid, Supplement, Complement, SavedSupplement }
 
 // Return the framed rows without interpreting forward addresses. The
 // ordinary revision and Annex F loaders impose different physical bounds.
 priv fn decode_rows(input: [u8], mut at: u64, nodes: [visceral.objects.Node], bytes: [u8],
                     mut remaining: Limits, part: StreamPart)
         -> Vec<visceral.xref.Entry> fails { Error } {
-    let span = stream_frame(input, mut at, nodes, bytes)?
+    let span = stream_frame(input, mut at, nodes, bytes, part)?
     if span.length() > remaining.encoded { fail .Limit }
     remaining.encoded = remaining.encoded - span.length()
     let .Ok(width) = try visceral.xref_streams.row_width(nodes, bytes, 0) else { fail .Trailer }
@@ -96,7 +174,9 @@ priv fn decode_rows(input: [u8], mut at: u64, nodes: [visceral.objects.Node], by
     remaining.entries = remaining.entries - count
     let rows = Vec.filled<visceral.xref_streams.Row>(count, .{})
     let section = if part == .Main && remaining.allow_compact_object_zero {
-        try visceral.xref_streams.read_linearized_main(nodes, bytes, 0, data, mut rows)
+        try visceral.xref_streams.read_linearized_main(nodes, bytes, 0, data, mut rows, remaining.allow_four_byte_main)
+    } else if part == .Ordinary && remaining.allow_compact_object_zero {
+        try visceral.xref_streams.read_initial(nodes, bytes, 0, data, mut rows)
     } else if remaining.allow_compact_object_zero {
         try visceral.xref_streams.read_with_compact_object_zero(nodes, bytes, 0, data, mut rows)
     } else {
@@ -110,8 +190,11 @@ priv fn decode_rows(input: [u8], mut at: u64, nodes: [visceral.objects.Node], by
     }
     if part != .Ordinary {
         if count == 0 || parsed.count != count { fail .Size }
-        if visceral.objects.lookup(nodes, bytes, 0, b"Index") is .Some(i) && nodes[i].next - i != 3 {
-            fail .Size
+        if part != .Complement && part != .SavedSupplement && visceral.objects.lookup(nodes, bytes, 0, b"Index") is .Some(i) && nodes[i].next - i != 3 {
+            // The second range may name a single trailing placeholder.
+            // join_sections verifies the exact gap and its hint boundary.
+            if part != .FirstPage || !remaining.allow_linearized_padding || nodes[i].next - i != 5 ||
+               rows[count - 1].location != (.Free { next: 0, generation: 0 }) { fail .Size }
         }
     }
     let entries = Vec.with_capacity<visceral.xref.Entry>(parsed.count)
@@ -137,6 +220,9 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
     let entries = decode_rows(input, mut at, nodes, bytes, mut remaining, .Ordinary)?
     let following = Map.new<u64, visceral.resolver.Reference>()
     let found = false
+    let standalone = pending.footer.is_some() &&
+        value(nodes, bytes, b"Prev") == .Null && !entries.is_empty() && entries[0].object == 0 &&
+        entries[0].generation == 65535 && entries[0].target == (.Free { next: 0 })
     for row in entries {
         if row.target is .InUse { offset } {
             if offset > pending.offset {
@@ -146,7 +232,21 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
             if offset == pending.offset { found = true }
         }
     }
-    if !found { fail .Identity }
+    if !found {
+        // Some writers retire the xref stream itself. Require one dense
+        // index with no other free rows and check the header at startxref.
+        // The resolver still sees a retired number, never a synthetic body.
+        if !standalone || !remaining.allow_retired_xref_stream || entries.len() < 3 ||
+           entries.len() != positive(value(nodes, bytes, b"Size"))? { fail .Identity }
+        let last = entries.len() - 1
+        if entries[last].object != last || entries[last].generation != 65535 ||
+           entries[last].target != (.Free { next: 0 }) { fail .Identity }
+        for entry in entries[1..last] {
+            if entry.target is .Free { .. } { fail .Identity }
+        }
+        check_address(input, after_line(input, 8)?, .{ object: last, generation: 0 },
+                      pending.offset, remaining.header_bytes)?
+    }
     let owners = Map.new<u64, u64>()
     following_objects(input, mut at, mut following, remaining, .None, mut owners)?
     if pending.footer.is_some() {
@@ -162,13 +262,16 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
 priv struct Link { next: u64, optional: bool }
 
 @derive(Copy)
-priv struct LinkChange { object: u64, link: Option<Link> }
+priv struct LinkChange { object: u64, link: Option<Link>, reserved: bool = false }
 
 priv fn remember_links(section: Revision, previous_size: u64, mut updates: Vec<Vec<LinkChange>>) {
     let changes = Vec.new<LinkChange>()
     for row in section.rows {
         if row.target is .Free { next } {
-            changes.push(.{ object: row.object, link: .Some(.{ next, optional: row.generation == 65535 && next == 0 }) })
+            changes.push(.{
+                object: row.object, link: .Some(.{ next, optional: row.generation == 65535 && next == 0 }),
+                reserved: row.object >= previous_size && row.generation == 0 && next == 0,
+            })
         } else if row.object < previous_size {
             changes.push(.{ object: row.object, link: .None })
         }
@@ -176,7 +279,25 @@ priv fn remember_links(section: Revision, previous_size: u64, mut updates: Vec<V
     if !changes.is_empty() { updates.push(move changes) }
 }
 
-priv fn check_link_history(initial: Revision, mut updates: Vec<Vec<LinkChange>>) fails { Error } {
+priv fn check_link_history(initial: Revision, mut updates: Vec<Vec<LinkChange>>,
+                           doc: Document, sparse: bool) fails { Error } {
+    // A zero-generation head is a writer convention, never evidence of
+    // reusable numbers. Require the original free list to stay untouched.
+    if initial.rows[0].generation == 0 {
+        for changes in updates {
+            for change in changes {
+                // An unlinked new zero row cannot change an existing link.
+                // Never allow a later update to activate that reservation.
+                if sparse && change.reserved {
+                    let .Some(last) = doc.index.lookup(change.object) else { fail .Size }
+                    if last.location == .Free && last.id.generation == 0 { continue }
+                }
+                if change.link.is_some() || (change.object < initial.rows.len() &&
+                   initial.rows[change.object].target is .Free { .. }) { fail .Malformed }
+            }
+        }
+        return
+    }
     let free = Map.new<u64, Link>()
     for row in initial.rows {
         if row.target is .Free { next } { free.insert(row.object, .{ next, optional: false }) }

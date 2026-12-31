@@ -11,21 +11,31 @@ let raceInput, customFile, pending;
 function setRaceInput(input, note) {
   stopRace();
   raceInput = input;
+  $("textMode").setAttribute("aria-pressed", String(textMode));
+  $("scanMode").setAttribute("aria-pressed", String(!textMode));
+  $("scanTiming").hidden = $("scanPlot").hidden = textMode;
+  $("textTiming").hidden = !textMode;
   const width = input.bytes.length;
   input.copies = Math.max(1, Math.min(512, Math.floor(32768 / width)));
   $("raceName").textContent = customFile ? customFile.name : "hello.pdf";
   $("workload").textContent = (input.marks ? "Page 1 · " + input.total.toLocaleString() + (input.total === 1 ? " token" : " tokens") :
     "Whole file · byte classes") + " · " + width.toLocaleString() + " bytes";
+  if (textMode) {
+    $("workload").textContent = "Full PDF text · " + (customFile?.raw.length || decode(samples.file).length).toLocaleString() + " bytes";
+    note = customFile ? "Both readers extract every page once. Select Extract entire PDF to download Visceral’s text." :
+      "Choose or drop a PDF up to 8 MiB to compare text and times on every page. Your file stays on this device.";
+  }
   if (mode === "race") $("scope").textContent = $("workload").textContent;
-  $("pickMode").hidden = !customFile?.page;
+  $("pickMode").hidden = textMode || !customFile?.page;
   $("whole").setAttribute("aria-pressed", String(!input.marks));
   $("pageTokens").setAttribute("aria-pressed", String(!!input.marks));
   $("useSample").hidden = !customFile;
-  $("inspectRace").hidden = !customFile;
+  $("extractRace").hidden = $("inspectRace").hidden = !customFile;
   $("raceNote").textContent = note;
   $("method").textContent = (input.marks ? "Each copy is the decoded content of page 1." :
     "Each copy includes every original byte, including headers and compressed data.") +
     " One batch contains " + input.copies + (input.copies === 1 ? " copy." : " copies.");
+  if (textMode) $("method").textContent = "";
   $("verdict").textContent = "Ready to race";
   $("start").textContent = "Start race";
   $("start").disabled = !!failure;
@@ -35,13 +45,14 @@ function setRaceInput(input, note) {
 function useSample() {
   customFile = null;
   setRaceInput({ bytes: stream, marks: tokenMarks, total: tokens.length },
-    "Choose or drop a PDF up to 8 MiB. Your file stays on this device.");
+    "Choose or drop a PDF up to 8 MiB. Select Full PDF text to race both readers on every page. Your file stays on this device.");
 }
 
 function selectInput(page) {
   const note = page ? "Both readers tokenize the decoded instructions on the first page." :
     (customFile.note || "") + " Both readers classify every byte of the original file.";
-  setRaceInput(page ? customFile.page : { bytes: customFile.raw }, note.trim());
+  setRaceInput(page ? customFile.page : { bytes: customFile.raw },
+    note.trim() + " Select Full PDF text to time extraction on every page.");
   toggleRace();
 }
 
@@ -56,12 +67,12 @@ async function compareFile(file) {
   error("");
   if (!file.size || file.size > FILE_LIMIT) return fileError("Choose a non-empty PDF up to 8 MiB.");
   useSample();
-  const job = pending = {};
+  const job = pending = { file };
   raceRunning = true;
   $("start").textContent = "Stop";
   $("raceName").textContent = file.name;
   $("workload").textContent = $("scope").textContent = file.size.toLocaleString() + " bytes";
-  $("raceNote").textContent = "Checking page 1 on this device…";
+  $("raceNote").textContent = textMode ? "Reading this file on your device…" : "Checking page 1 on this device…";
   $("verdict").textContent = "Reading PDF…";
   $("lanes").replaceChildren();
   $("method").textContent = "";
@@ -70,6 +81,10 @@ async function compareFile(file) {
     if (pending !== job) return;
     if (!new TextDecoder().decode(raw.subarray(0, 1024)).includes("%PDF-")) {
       return fileError("No PDF header found. Choose a PDF file.");
+    }
+    if (textMode) {
+      customFile = { name: file.name, raw, unprepared: true };
+      return selectInput(false);
     }
     const worker = job.worker = spawnWorker($("pdf").textContent);
     function finish(data) {
@@ -90,18 +105,25 @@ async function compareFile(file) {
 $("raceUpload").onchange = e => { compareFile(e.target.files[0]); e.target.value = ""; };
 $("choose").onclick = $("compare").onclick = () => $("raceUpload").click();
 $("raceFile").onclick = () => compareFile(new File([inspectedFile.raw], inspectedFile.name));
-$("inspectRace").onclick = () => {
+function inspectRace(action) {
   if (!ready || !customFile) return;
   show("explore");
   inspectFile(customFile.name, customFile.raw);
-  inspectPage();
-};
+  action();
+}
+$("inspectRace").onclick = () => inspectRace(inspectPage);
+$("extractRace").onclick = () => inspectRace(extractDocument);
 $("useSample").onclick = useSample;
 $("whole").onclick = () => selectInput(false);
 $("pageTokens").onclick = () => selectInput(true);
 
 function resetScores() {
   $("lanes").replaceChildren();
+  $("textResults").hidden = true;
+  $("resultPage").replaceChildren();
+  $("matchStatus").textContent = "";
+  for (const lane of lanes) lane.result = null;
+  if (textMode) return resetTextScores();
   $("clock").textContent = "5.0s";
   $("scale").textContent = "5 seconds";
   $("raceTime").style.width = "0%";
@@ -214,6 +236,7 @@ function progress(lane, data) {
 function startRace() {
   if (raceRunning) return cancelRace();
   resetScores();
+  if (textMode) return startTextRace();
   raceRunning = true;
   error("");
   $("verdict").textContent = "Warming up both readers…";

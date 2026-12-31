@@ -1,0 +1,52 @@
+namespace visceral.index_cases
+
+// Independent complete enumeration of the two free slots. Head, 3 and 4
+// can each name 0..5. Seven permutations have no cycles, out-of-range
+// targets, live targets or repeated destinations other than zero.
+test "compact base two-slot permutations agree with direct enumeration" {
+    let file = compact()
+    let limits = visceral.document.Limits { allow_compact_object_zero: true }
+    let accepted = 0u64
+    for head in 0u64..6 {
+        for three in 0u64..6 {
+            for four in 0u64..6 {
+                file[98] = head.to_u8()
+                file[110] = three.to_u8()
+                file[114] = four.to_u8()
+                let expected = (head == 0 && ((three == 0 && (four == 0 || four == 3)) || (three == 4 && four == 0))) ||
+                    (head == 3 && (three == 0 || three == 4) && four == 0) ||
+                    (head == 4 && (four == 0 || four == 3) && three == 0)
+                let opened = try visceral.document.load(file, visceral.objects.Bare {}, limits)
+                assert opened.is_ok() == expected
+                if opened is .Ok(doc) {
+                    accepted = accepted + 1
+                    assert doc.trailer_end == 88 && doc.index.len() == 5
+                    assert doc.index.get(3)?.location == .Free && doc.index.get(4)?.location == .Free
+                }
+            }
+        }
+    }
+    assert accepted == 7
+}
+
+// These bytes are all authorities for the one packed member. Mutating
+// any of them must not produce a second valid slot or a visible alias.
+test "paired hybrid generated changes cannot redirect the packed member" (seed: u64, mut t: std.Tape) {
+    let file = overlay()
+    let at = [233u64, 234, 235, 335, 343, 345, 375, 376, 377, 594, 724, 730][t.pick(12)]
+    let byte = t.pick(256).to_u8()
+    let expected = file[at] == byte
+    file[at] = byte
+    let limits = visceral.document.Limits { allow_hybrid: true, allow_linearized: true }
+    assert (try visceral.document.load(file, visceral.objects.Full {}, limits)).is_ok() == expected
+}
+
+test "classic placeholder generated columns never become arbitrary body addresses" (seed: u64, mut t: std.Tape) {
+    let file = classic()
+    let at = 78 + t.pick(18)
+    let byte = t.pick(256).to_u8()
+    let expected = file[at] == byte || (at == 95 && byte == 'f')
+    file[at] = byte
+    let limits = visceral.document.Limits { allow_zero_offset_placeholders: true }
+    assert (try visceral.document.load(file, visceral.objects.Full {}, limits)).is_ok() == expected
+}

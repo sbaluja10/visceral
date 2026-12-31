@@ -1,0 +1,70 @@
+namespace visceral.filters
+
+// ISO 32000-1 §7.4.4. A dictionary entry is the previous phrase and the
+// first byte of the next one, already contiguous in the decoded output.
+// Keep offsets, never references into a growing vector or recursive chains.
+@derive(Copy)
+priv struct Phrase { start: u64, end: u64 }
+
+priv fn lzw(input: [u8], early: bool, budget: u64, exceeded: Error,
+            mut output: Vec<u8>, tail: Tail) fails { Error } {
+    let table = Vec.new<Phrase>()
+    let previous = 0u64
+    let width = 9u64
+    let at = 0u64
+    let bits = 0u64
+    let pending = 0u64
+    loop {
+        while bits < width {
+            if at == input.len() { fail .MalformedLzw }
+            pending = (pending << 8) | input[at].to_u64()
+            bits = bits + 8
+            at = at + 1
+        }
+        bits = bits - width
+        let code = pending >> bits
+        pending = pending & ((1u64 << bits) - 1)
+        if code == 257 {
+            if pending != 0 { fail .MalformedLzw }
+            if at == input.len() { return }
+            // Only a sole, physically framed stage may count its separator.
+            if (tail == .Lines || tail == .All) && (input[at..] == b"\n" || input[at..] == b"\r\n") { return }
+            if tail == .All && input[at..] == b"\r" { return }
+            fail .MalformedLzw
+        }
+        if code == 256 {
+            table.clear()
+            width = 9
+            previous = output.len()
+            continue
+        }
+        let start = output.len()
+        let next = 258 + table.len()
+        if next == 4096 || code > next { fail .MalformedLzw }
+        if code < 256 {
+            if start == budget { fail exceeded }
+            output.push(code.to_u8())
+        } else {
+            if previous == start { fail .MalformedLzw }
+            let repeat = code == next
+            let phrase = if repeat { Phrase { start: previous, end: start } } else { table[code - 258] }
+            let size = phrase.end - phrase.start + (if repeat { 1u64 } else { 0 })
+            if size > budget - start { fail exceeded }
+            for i in phrase.start..phrase.end {
+                let byte = output[i]
+                output.push(byte)
+            }
+            if repeat {
+                let first = output[previous]
+                output.push(first)
+            }
+        }
+        if previous != start {
+            table.push(.{ start: previous, end: start + 1 })
+            if width < 12 && next + 1 + (if early { 1u64 } else { 0 }) == (1u64 << width) {
+                width = width + 1
+            }
+        }
+        previous = start
+    }
+}

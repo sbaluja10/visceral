@@ -30,6 +30,7 @@ priv struct Entry {
 
 pub struct CMap {
     pub end: u64,
+    priv require_endpoints: bool = false,
     priv identity_holes: bool = false,
     priv repaired_codespace: bool = false,
     priv spaces: Vec<Space> = [],
@@ -105,6 +106,23 @@ priv fn covered(map: CMap, low: u64, high: u64) -> bool {
     size == high - low + 1
 }
 
+// §9.7.6.2 compares each byte independently. Some two-byte producers
+// instead bound the unsigned code. Split that interval into at most three
+// disjoint rectangles only after observing a mapping outside the original
+// rectangle. Preserve the declared endpoints, width and bfrange rules.
+priv fn repair_interval(mut map: CMap, low: u64, high: u64) fails { Error } {
+    if map.spaces.len() != 1 { fail .Range }
+    let space = map.spaces[0]
+    if width(space.low) != 2 || low < space.low || high > space.high { fail .Range }
+    let first = space.low / 256
+    let last = space.high / 256
+    if first == last { fail .Range }
+    map.spaces[0].high = first * 256 + 255
+    if first + 1 < last { map.spaces.push(.{ low: (first + 1) * 256, high: last * 256 - 1 }) }
+    map.spaces.push(.{ low: last * 256, high: space.high })
+    map.repaired_codespace = true
+}
+
 priv fn unit(bytes: [u8], i: u64) -> u32 {
     256 * bytes[i].to_u32() + bytes[i + 1].to_u32()
 }
@@ -126,21 +144,41 @@ priv fn decode(bytes: [u8], mut scalars: Vec<u32>) fails { Error } {
     }
 }
 
+// Some wrapped maps spell a single scalar as at least four hex digits,
+// then increment that integer across a range. Validate the entire interval
+// before lookup can add an offset. Never reinterpret a UTF-16 sequence.
+priv fn scalar_interval(digits: [u8], offset: u64) -> u32 fails { Error } {
+    if digits.len() < 4 || digits.len() > 6 || (digits.len() > 4 && digits[0] == '0') { fail .Utf16 }
+    let value = 0u32
+    for c in digits {
+        let .Some(nibble) = std.enc.hex_nibble(c) else { fail .Utf16 }
+        value = value * 16 + nibble.to_u32()
+    }
+    let last = value.to_u64() + offset
+    if value <= 0xdfff && last >= 0xd800 { fail .Utf16 }
+    if last > 0x10ffff { fail .Overflow }
+    value
+}
+
 priv fn destination(input: [u8], mut at: u64, open: Token, mut bytes: Vec<u8>,
                     mut map: CMap, low: u64, high: u64, start: u64,
-                    allow_bmp_identity_holes: bool = false) fails { Error } {
+                    allow_bmp_identity_holes: bool = false, scalar_destinations: bool = false) fails { Error } {
     if map.entries.len() == 65536 { fail .Limit }
     hex_string(input, mut at, open, mut bytes, 512)?
     let first = map.scalars.len()
+    let carry = bytes.len() > 0 && bytes[bytes.len() - 1].to_u64() + (high - low) > 255
     // Keep the source interval for overlap checks, but never store a
     // surrogate as a scalar. Validate the entire table before publishing.
     if allow_bmp_identity_holes && low >= 0x1d800 && low < 0x1e000 && low % 256 == 0 &&
        high == low + 255 && bytes.len() == 2 && key(bytes) == low {
         map.identity_holes = true
-    } else { decode(bytes, mut map.scalars)? }
-    // §9.10.3 forbids a carry. Only the low byte changes, so neither
-    // surrogate membership nor the number of scalars can change.
-    if bytes[bytes.len() - 1].to_u64() + (high - low) > 255 { fail .Overflow }
+    } else if scalar_destinations && (bytes.len() == 3 || (bytes.len() == 2 && carry)) {
+        map.scalars.push(scalar_interval(input[open.end..at - 1], high - low)?)
+    } else {
+        decode(bytes, mut map.scalars)?
+        // §9.10.3 changes only the low byte of a UTF-16 destination.
+        if carry { fail .Overflow }
+    }
     map.entries.push(.{ low, high, first, after: map.scalars.len(), start, end: at })
 }
 
@@ -198,6 +236,11 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
     let spaces = is_word(kind, input, "begincodespacerange")
     let single = is_word(kind, input, "beginbfchar")
     let range = is_word(kind, input, "beginbfrange")
+    // The only exception to the 100-entry limit is one complete byte
+    // table. Check its declared extent before consuming any mappings.
+    if n > 100 && (!options.allow_complete_byte_bfchar || !single || mappings_started ||
+                   map.spaces.len() != 1 || map.spaces[0].low != 0x100 ||
+                   map.spaces[0].high != 0x100 + n - 1) { fail .Limit }
     if n == 0 && !single && !range { fail .Malformed }
     if spaces {
         if mappings_started { fail .Malformed }
@@ -213,15 +256,38 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
             padding = if padding == .Initial || padding == form { form } else { .Disabled }
         }
     }
+    let scalar_destinations = options.allow_mupdf_scalar_destinations && full_wide(map)
     for index in 0u64..n {
         let open = token(input, mut at)?
         let start = open.start
         let low = source(input, mut at, open, mut bytes)?
+        if n > 100 && low != 0x100 + index { fail .Range }
         let high = if single { low } else {
             let last = token(input, mut at)?
             source(input, mut at, last, mut bytes)?
         }
         if spaces {
+            // A numeric partition at 256 may declare 00..FF instead
+            // of 0000..00FF. Only the exact pair covers all two-byte
+            // codes. Checking every mapping below rejects mixed widths.
+            if options.allow_two_byte_interval && n == 2 && index == 1 && map.spaces.len() == 1 &&
+               map.spaces[0].low == 0x100 && map.spaces[0].high == 0x1ff &&
+               low == 0x10100 && high == 0x1ffff {
+                map.spaces[0] = .{ low: 0x10000, high }
+                map.repaired_codespace = true
+                continue
+            }
+            // A descending final byte cannot describe a rectangle.
+            // Use the numeric interpretation only if the mappings
+            // independently confirm both declared endpoints.
+            if map.require_endpoints { fail .Range }
+            if options.allow_two_byte_interval && n == 1 && map.spaces.is_empty() &&
+               width(low) == 2 && width(high) == 2 && low < high && low % 256 > high % 256 {
+                map.spaces.push(.{ low, high })
+                repair_interval(mut map, low, high)?
+                map.require_endpoints = true
+                continue
+            }
             add_space(mut map, low, high)?
             continue
         }
@@ -237,7 +303,11 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
             high = low
             padding = .FinalSpace
         }
-        if high < low || high / 256 != low / 256 || !covered(map, low, high) { fail .Range }
+        if high < low || high / 256 != low / 256 { fail .Range }
+        if !covered(map, low, high) {
+            if !options.allow_two_byte_interval { fail .Range }
+            repair_interval(mut map, low, high)?
+        }
         let dest = token(input, mut at)?
         if !single && is_word(dest, input, "[") {
             padding = .Disabled
@@ -247,7 +317,8 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
             }
             expect(input, mut at, "]")?
         } else {
-            destination(input, mut at, dest, mut bytes, mut map, low, high, start, options.allow_bmp_identity_holes)?
+            destination(input, mut at, dest, mut bytes, mut map, low, high, start,
+                        options.allow_bmp_identity_holes, scalar_destinations)?
             if padding == .FinalSpace && !std.bytes.eq(bytes, b"\x00 ") { fail .Range }
         }
     }
@@ -257,9 +328,16 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
 
 @derive(Copy)
 pub struct Options {
+    /// Recover a numeric two-byte interval or a full range split at 256.
+    /// All mapping keys must still be two bytes in the repaired space.
+    pub allow_two_byte_interval: bool = false,
     /// Compatibility only. Permit an empty bfchar or bfrange block within
     /// a nonempty map, after the codespace declarations.
     pub allow_empty_cmap_blocks: bool = false,
+    /// Accept 101–256 bfchars only for a complete ascending one-byte table from zero.
+    pub allow_complete_byte_bfchar: bool = false,
+    /// Allow scalar destinations in wrapped full-width two-byte ToUnicode maps.
+    pub allow_mupdf_scalar_destinations: bool = false,
     /// Only for complete BMP identity ranges. Surrogate codes remain unmapped.
     pub allow_bmp_identity_holes: bool = false,
     /// Accept two exact variants of a leading CIDSystemInfo dictionary.
@@ -279,10 +357,12 @@ pub fn read(input: [u8], options: Options = .{}) -> CMap fails { Error } {
 }
 
 priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
-              allow_padding: bool = false) -> CMap fails { Error } {
+              allow_padding: bool = false, allow_codespace_only: bool = false) -> CMap fails { Error } {
     if input.len() > 4194304 { fail .Limit }
     let at = 0u64
-    let wrapped = prologue(input, mut at, options.allow_large_cmap_dict)?
+    let wrapped = prologue(input, mut at, if options.allow_large_cmap_dict { .LargeToUnicode } else { .ToUnicode })?
+    let block_options = options
+    block_options.allow_mupdf_scalar_destinations = wrapped && options.allow_mupdf_scalar_destinations
     let header = at
     if options.allow_legacy_cid_info {
         let probe = at
@@ -296,6 +376,11 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
         let probe = at
         if (try legacy_font_header(input, mut probe)) is .Ok(_) { at = probe }
     }
+    let fixed_header = false
+    if wrapped && options.allow_legacy_cmap_wrapper && at == header {
+        let probe = at
+        if (try resource_header(input, mut probe)) is .Ok(_) { at = probe; fixed_header = true }
+    }
     let map = CMap { end: input.len() }
     let bytes: Vec<u8> = []
     let mappings_started = false
@@ -303,19 +388,31 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
     while true {
         let t = token(input, mut at)?
         if is_word(t, input, "endcmap") { break }
-        if input[t.start] == '/' { metadata(input, mut at, t)? }
+        if input[t.start] == '/' {
+            if fixed_header { fail .Malformed }
+            metadata(input, mut at, t)?
+        }
         else {
-            let n = count(input, t, options.allow_empty_cmap_blocks)?
+            let maximum = if options.allow_complete_byte_bfchar { 256u64 } else { 100u64 }
+            let n = count(input, t, options.allow_empty_cmap_blocks, maximum)?
             block(input, mut at, mut map, mut bytes, n, mut mappings_started,
-                  allow_wide_simple_codespace, mut padding, options)?
+                  allow_wide_simple_codespace, mut padding, block_options)?
         }
     }
     epilogue(input, mut at, wrapped, options.allow_legacy_cmap_wrapper)?
-    if map.entries.len() == 0 { fail .Missing }
+    if map.entries.is_empty() {
+        // A selected font may never show a code. Keep an explicit empty
+        // map so that any actual lookup still reports an unmapped code.
+        if allow_codespace_only && wrapped && !mappings_started && map.spaces.len() == 1 &&
+           map.spaces[0].low == 0x100 && map.spaces[0].high == 0x1ff { return move map }
+        fail .Missing
+    }
     map.entries.sort_unstable_by({ a, b => std.num.by_key(a, b, { e => e.low }) })
     for i in 1u64..map.entries.len() {
         if map.entries[i - 1].high >= map.entries[i].low { fail .Overlap }
     }
+    if map.require_endpoints && (map.entries[0].low != map.spaces[0].low ||
+       map.entries[map.entries.len() - 1].high != map.spaces[map.spaces.len() - 1].high) { fail .Range }
     if map.identity_holes { finish_identity(mut map)? }
     if padding == .Ranges && full_wide(map) { narrow_ranges(mut map) }
     map
@@ -372,10 +469,14 @@ priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
         allow_legacy_cmap_wrapper: limits.allow_legacy_cmap_wrapper,
         allow_font_path_cmap_name: limits.allow_font_path_cmap_name,
         allow_empty_cmap_blocks: limits.allow_empty_cmap_blocks,
+        allow_two_byte_interval: info.composite && limits.allow_two_byte_interval,
+        allow_complete_byte_bfchar: !info.composite && limits.allow_complete_byte_bfchar,
+        allow_mupdf_scalar_destinations: info.composite && limits.allow_mupdf_scalar_destinations,
         allow_bmp_identity_holes: info.composite && limits.allow_bmp_identity_holes,
     }
     let wide = !info.composite && limits.allow_wide_simple_codespace
-    let map = match try visceral.tounicode.parse(data, options, wide, wide && !info.type3) {
+    let map = match try visceral.tounicode.parse(data, options, wide, wide && !info.type3,
+                                               !info.composite && limits.allow_codespace_only) {
         .Err(e) => fail .CMap(e),
         .Ok(parsed) => move parsed,
     }
