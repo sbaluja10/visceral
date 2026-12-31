@@ -1626,7 +1626,8 @@ class PlaygroundTests(unittest.TestCase):
         self.get("#extractAll").click()
         if invalid:
             expect(self.get("#documentIssues")).to_contain_text("Couldn’t load this font")
-            self.assertEqual(self.get("#documentValue").text_content(), "")
+            self.assertEqual(self.get("#documentValue").text_content().strip(),
+                             "[Page 1 · Couldn’t load this font or its ToUnicode map.]")
             return
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AMap")
@@ -1659,7 +1660,8 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_input_files("#upload", {"name": "arrays.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#documentIssues li")).to_contain_text(["Page 2"])
-        self.assertEqual(self.get("#documentValue").text_content().strip(), "AB")
+        self.assertEqual(self.get("#documentValue").text_content().strip(),
+                         "AB\n\f\n[Page 2 · Unsupported or malformed page instructions.]")
 
     def test_document_reads_named_device_samples_and_default_decode(self):
         data = (b"BT /F 9 Tf (A) Tj ET BI/W 1/H 1/CS/#50/BPC 8 ID X EI "
