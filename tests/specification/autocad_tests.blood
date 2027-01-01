@@ -1,0 +1,27 @@
+namespace visceral.autocad_tests
+
+// Original, redistributable reductions of AutoCAD plot output. Each test
+// pairs one deviation with the strict default and its nearest rejections.
+priv fn drawing(content: str, catalog: str = "", font: str = "/Encoding/WinAnsiEncoding", cmap: str = "") -> Vec<u8> {
+    visceral.page_text_cases.numbered_objects([
+        "<</Type/Catalog$catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>/Properties<</L 7 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica$font>>",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Type/OCG/Name(Walls)>>",
+    ])
+}
+
+priv fn read(move file: Vec<u8>) -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(move file, visceral.document_text.reader_limits())?
+    move visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+}
+
+// AutoCAD writes /PageMode twice in its catalog. §7.3.7 forbids a repeated key.
+test "AutoCAD · document profile opens a catalog with a repeated key" {
+    let file = drawing("BT /F 9 Tf (A) Tj ET", "/PageMode/UseNone/PageMode/UseOutlines")
+    assert (try visceral.reader.open(file.clone(), .{})).is_err()
+    assert read(move file)? is .Ok(out) && out.text.scalars == [65u32]
+}

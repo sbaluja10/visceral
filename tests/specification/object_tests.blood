@@ -233,3 +233,35 @@ test "large dictionary checks decoded duplicates after nested dictionaries and b
     let parsed = visceral.objects.read("$start/Aa 3/@#E4 4>>", mut at, mut nodes, mut bytes, visceral.objects.Full {})?
     assert parsed.count == 489
 }
+
+test "a tolerated duplicate key keeps its last value and leaves no trace of the first" {
+    let nodes = Vec.filled<visceral.objects.Node>(900, .{})
+    let bytes = Vec.filled<u8>(16384, 0)
+    // The dropped value is a subtree, so every later link must move.
+    let input = "<</A<</X[1 2]>>/B[3<</Y 4>>]/A 5/ 6/C<</A 7/#41 8>>>>"
+    let at = 0u64
+    assert (try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Full {})) == .Err(.DuplicateKey)
+    assert at == 0
+    let parsed = visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Full {}, true)?
+    assert at == input.len() && nodes[0].next == parsed.count
+    let clean = Vec.filled<visceral.objects.Node>(900, .{})
+    let names = Vec.filled<u8>(16384, 0)
+    let once = 0u64
+    let expected = visceral.objects.read("<</B[3<</Y 4>>]/A 5/ 6/C<</A 8>>>>", mut once, mut clean, mut names, visceral.objects.Full {})?
+    assert parsed.count == expected.count
+    for i in 0u64..parsed.count { assert nodes[i].next == clean[i].next }
+    let tree = nodes[..parsed.count]
+    let .Some(a) = visceral.objects.lookup(tree, bytes, 0, "A") else { assert false; return }
+    let .Some(empty) = visceral.objects.lookup(tree, bytes, 0, "") else { assert false; return }
+    let .Some(c) = visceral.objects.lookup(tree, bytes, 0, "C") else { assert false; return }
+    let .Some(inner) = visceral.objects.lookup(tree, bytes, c, "A") else { assert false; return }
+    assert tree[a].value == .Number(.Integer(5)) && tree[empty].value == .Number(.Integer(6))
+    assert tree[inner].value == .Number(.Integer(8))
+
+    // Past 64 nodes the key filter takes over. Repeat every key once.
+    let keys = ""
+    for n in 0u64..120 { keys.push("/Key$n null") }
+    at = 0
+    let large = visceral.objects.read("<<$keys$keys/Tail 1>>", mut at, mut nodes, mut bytes, visceral.objects.Full {}, true)?
+    assert large.count == 243
+}

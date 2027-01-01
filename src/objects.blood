@@ -172,6 +172,20 @@ priv fn possible_duplicate(mut filter: KeyFilter, nodes: [Node], bytes: [u8],
     mark_key(mut filter, key)
 }
 
+// Drop a closed entry of the open dictionary and close the gap. Later
+// siblings are complete, so every next beyond the entry moves with them.
+// The decoded bytes stay in place until the caller discards the parse.
+priv fn remove_entry(mut nodes: [Node], value: u64, count: u64) -> u64 {
+    let end = nodes[value].next
+    let gap = end - (value - 1)
+    for i in end..count {
+        let node = nodes[i]
+        node.next = node.next - gap
+        nodes[i - gap] = node
+    }
+    count - gap
+}
+
 /// Find a decoded key, including explicit nulls. Only a successful miss
 /// establishes absence when validating a resource dictionary.
 pub fn lookup_raw(nodes: [Node], bytes: [u8], dictionary: u64, key: [u8]) -> Option<u64> fails { Error } {
@@ -192,8 +206,9 @@ pub fn lookup(nodes: [Node], bytes: [u8], dictionary: u64, key: [u8]) -> Option<
 /// Nodes are preorder, including keys. next skips the whole subtree. Source
 /// spans are absolute, Bytes spans index bytes. On error discard both
 /// scratch buffers. The caller's cursor changes only on complete success.
+/// A repeated key fails. With allow_duplicate_keys its last value wins.
 pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [u8],
-                       reader: R) -> Parsed fails { Error } {
+                       reader: R, allow_duplicate_keys: bool = false) -> Parsed fails { Error } {
     if at > input.len() { fail .InvalidCursor }
     let cursor = at
     let count = 0u64
@@ -241,7 +256,10 @@ pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [
                 if want_key {
                     let key = bytes[written..span.end]
                     if count - open <= 64 || possible_duplicate(mut filter, nodes, bytes, open + 1, count, key)? {
-                        if find_key(nodes, bytes, open + 1, count, key)?.is_some() { fail .DuplicateKey }
+                        if find_key(nodes, bytes, open + 1, count, key)? is .Some(earlier) {
+                            if !allow_duplicate_keys { fail .DuplicateKey }
+                            count = remove_entry(mut nodes, earlier, count)
+                        }
                     }
                 }
                 cursor = decoded.end

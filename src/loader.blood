@@ -13,6 +13,8 @@ pub struct LoadLimits {
     pub filters: u64 = 8,
     /// Validate indirect object stream collection links under the shared hop budget.
     pub allow_object_collections: bool = false,
+    /// Compatibility only. Keep the last value of a repeated dictionary key.
+    pub allow_duplicate_keys: bool = false,
 }
 
 @derive(Copy, Eq, Show)
@@ -41,7 +43,7 @@ priv fn read_value(input: [u8], mut at: u64, limits: LoadLimits) -> Loaded fails
     let nodes = Vec.filled<visceral.objects.Node>(std.num.min(max_nodes, 16), .{})
     let bytes = Vec.filled<u8>(std.num.min(max_bytes, 64), 0)
     loop {
-        match try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Full {}) {
+        match try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Full {}, limits.allow_duplicate_keys) {
             .Ok(parsed) => {
                 nodes.truncate(parsed.count)
                 bytes.truncate(parsed.written)

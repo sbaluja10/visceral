@@ -4,7 +4,7 @@ namespace visceral.document_text
 /// individual page inspector and untagged extraction retain their defaults.
 pub fn reader_limits() -> visceral.reader.Limits {
     .{
-        object: .{ allow_object_collections: true },
+        object: .{ allow_object_collections: true, allow_duplicate_keys: true },
         document: .{ entries: 65536, nodes: 16384, bytes: 65536,
                      allow_compact_object_zero: true, allow_four_byte_main: true, allow_xref_after_endobj: true, allow_joined_footer: true,
                      allow_leading_lf: true,
@@ -18,10 +18,10 @@ pub fn reader_limits() -> visceral.reader.Limits {
 
 pub fn page_limits() -> visceral.page_text.Limits {
     .{
-        xobjects: .{ load: .{ window: 33554432, allow_object_collections: true } },
-        properties: .{ load: .{ window: 8388608, allow_object_collections: true } },
+        xobjects: .{ load: .{ window: 33554432, allow_object_collections: true, allow_duplicate_keys: true } },
+        properties: .{ load: .{ window: 8388608, allow_object_collections: true, allow_duplicate_keys: true } },
         fonts: .{
-            load: .{ window: 8388608, allow_object_collections: true },
+            load: .{ window: 8388608, allow_object_collections: true, allow_duplicate_keys: true },
             allow_wide_simple_codespace: true, allow_two_byte_interval: true, allow_pair_encoding: true, allow_empty_cmap_blocks: true,
             allow_codespace_only: true,
             allow_bmp_identity_holes: true, allow_legacy_cid_info: true,
