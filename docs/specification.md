@@ -1112,6 +1112,12 @@ ASCII space between `define` and `resource`. The reader never executes either
 word. Failed name probes leave the normal cursor unchanged. All decoded
 bytes still count against the budget and every entry must pass validation.
 
+The option also reads the fixed header of AutoCAD's plot driver. It puts
+`(\(Adobe\))`, `(\(UCS\))`, `(def)` and `(2)` where a CMap has operands or
+operators, names the map `/Adobe-Identity-UCS` and ends with a single `end`.
+The [parser case](../tests/specification/autocad_tests.blood) rejects
+standard spellings mixed into that header.
+
 In the original redistributable [example](../tests/specification/content.json)
 `tounicode-legacy-wrapper`, the resource name is
 `/-Library-Fonts-Demo Bold.ttf,000-UTF16`. The reader consumes 358 bytes and
@@ -1299,9 +1305,19 @@ object boundaries and identities and reports missing text mappings.
   [invisible metadata exception](../tests/specification/marked_clip_tests.blood)
   ignore null values (§7.3.9). Concrete tests vary key order and additional
   properties because the marked-content model omits property trees and paint.
+  Optional content (`/OC`) may also cross `BT` and `ET` with
+  `allow_crossing_layers`, where §14.6.1 asks for separate nesting. Only the
+  innermost run of `/OC` marks qualifies. Extraction ignores their visibility.
+  The [AutoCAD cases](../tests/specification/autocad_tests.blood) keep the
+  rejection for every other tag.
   A named `MP` marks one point without
   changing the scope stack. [Group 4 masks](page-text.md) use a separate
   inline-image framing check without decoding image pixels.
+* Under §7.3.7 a dictionary must not repeat a key. With `allow_duplicate_keys`
+  the numbered object keeps the last value and drops the earlier entry, as
+  PDFium and MuPDF do. Members of object streams, trailers and inline property
+  lists stay strict. [Generated dictionaries](../tests/fuzz/object_tests.blood)
+  compare the tree with one written without the repetition.
 
 ### Document text formatting
 

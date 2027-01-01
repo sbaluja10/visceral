@@ -66,3 +66,42 @@ test "object mutations respect cursor and output bounds" (seed: u64, mut t: std.
         }
     } else { assert at == 2 }
 }
+
+// Spell a dictionary with repeats beside the same one without them. Each
+// key's last value wins, in the order of those last entries.
+test "object generated duplicate keys match a dictionary without them" (seed: u64, mut t: std.Tape) {
+    let keys: Vec<u64> = []
+    let values: Vec<str> = []
+    for _ in 0u64..1 + t.pick(90) {
+        keys.push(t.pick(60))
+        let n = 1 + t.pick(1000)
+        values.push(match t.pick(4) { 0 => "$n", 1 => "[$n[/x]null]", 2 => "<</K $n/L<</K 1>>>>", _ => "$n 0 R" })
+    }
+    let repeated = "<<"
+    let unique = "<<"
+    for i in 0u64..keys.len() {
+        let entry = "/K${keys[i]} ${values[i]}"
+        repeated.push(entry)
+        let last = true
+        for j in i + 1..keys.len() { if keys[j] == keys[i] { last = false } }
+        if last { unique.push(entry) }
+    }
+    repeated.push(">>")
+    unique.push(">>")
+    let left = Vec.filled<visceral.objects.Node>(1024, .{})
+    let right = Vec.filled<visceral.objects.Node>(1024, .{})
+    let names = Vec.filled<u8>(1024, 0)
+    let plain = Vec.filled<u8>(1024, 0)
+    let at = 0u64
+    let actual = visceral.objects.read(repeated, mut at, mut left, mut names, visceral.objects.Full {}, true)?
+    assert at == repeated.len()
+    at = 0
+    let expected = visceral.objects.read(unique, mut at, mut right, mut plain, visceral.objects.Full {})?
+    assert actual.count == expected.count
+    for i in 0u64..actual.count {
+        assert left[i].next == right[i].next
+        if left[i].value is .Bytes(_, a) && right[i].value is .Bytes(_, b) {
+            assert std.bytes.eq(names[a.start..a.end], plain[b.start..b.end])
+        } else { assert left[i].value == right[i].value }
+    }
+}
