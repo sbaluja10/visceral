@@ -31,6 +31,8 @@ pub fn page_limits() -> visceral.page_text.Limits {
         },
         decode: .{ filters: .{ filters: 8, intermediate: 16777216, output: 16777216, allow_lzw: true },
                    indirect_filter: true, flate_eol: .CountedEol, allow_flate_lf_before_eol: true },
+        // Dense drawings need the same source allowance as the decoder.
+        runs: .{ source: 16777216, bindings: 256, bytes: 1048576, pieces: 1048576 },
         allow_missing_descriptor_type: true, allow_subset_descriptor: true, allow_standard_type1: true,
         allow_standard_symbolic: true, allow_confirmed_winansi: true,
         allow_tounicode_gaps: true, allow_pstricks_bullet: true, allow_ts1: true,

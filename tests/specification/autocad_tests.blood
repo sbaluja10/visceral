@@ -25,3 +25,16 @@ test "AutoCAD · document profile opens a catalog with a repeated key" {
     assert (try visceral.reader.open(file.clone(), .{})).is_err()
     assert read(move file)? is .Ok(out) && out.text.scalars == [65u32]
 }
+
+// A dense floor plan exceeds 1 MiB of decoded path operators before its text.
+test "AutoCAD · document profile reads text after a megabyte of drawing operators" {
+    let content = ""
+    for _ in 0u64..80000 { content.push("0 0 m 1 1 l S\n") }
+    content.push("BT /F 9 Tf (A) Tj ET")
+    assert content.len() > 1048576
+    let reader = visceral.reader.open(drawing(content), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.runs = visceral.page_text.Limits {}.runs
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Runs(e)) && e.reason == .SourceLimit
+    assert read(drawing(content))? is .Ok(out) && out.text.scalars == [65u32]
+}
