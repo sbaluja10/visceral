@@ -88,10 +88,10 @@ test "document lines · TJ forward word gaps retain adjustment records" {
 
 test "document lines · spacing respects adjustment sums and substitutions" {
     let prefix = "BT /F 10 Tf"
-    for array in ["-250 (A) -199.9 (B) -300", "(A) -300 () 110 (B)", "(A) 500 (B)"] {
+    for array in ["-250 (A) -149.9 (B) -300", "(A) -300 () 160 (B)", "(A) 500 (B)"] {
         assert document_lines("$prefix [$array] TJ ET")? is .Ok(o) && o.text.scalars == [65u32, 66]
     }
-    for array in ["(A) -200 (B)", "(A) -99.5 () -100.5 (B)", "(A ) -250 (B)", "(A) -250 ( B)"] {
+    for array in ["(A) -150 (B)", "(A) -74.5 () -75.5 (B)", "(A ) -250 (B)", "(A) -250 ( B)"] {
         assert document_lines("$prefix [$array] TJ ET")? is .Ok(o) && o.text.scalars == [65u32, 32, 66]
     }
     let tagged = "$prefix /Span <</ActualText(AB)>> BDC [(A) -400 (B)] TJ EMC (C) Tj ET"
@@ -675,7 +675,7 @@ test "document lines · leading TJ displacement continues a painted run" {
     assert out.text.records[1].outcome == .Adjustment
     assert out.text.records[1].scalars == .{ start: 1, end: 1 }
     assert out.text.records[4].scalars == .{ start: 2, end: 3 }
-    for fragment in ["[-290 110 (BC)] TJ", "[(B) 300] TJ [-300 (C)] TJ",
+    for fragment in ["[-290 150 (BC)] TJ", "[(B) 300] TJ [-300 (C)] TJ",
                      "ET BT /F 10 Tf [-300 (BC)] TJ"] {
         assert document_lines("$start $fragment ET")? is .Ok(o) && o.text.scalars == [65u32, 66, 67]
     }
@@ -1018,7 +1018,7 @@ test "position continuity · leading TJ after a line move has no preceding glyph
     let start = "BT /F 10 Tf 12 TL 10 80 Td (A) Tj"
     for step in ["T*", "0 -12 Td", "0 -12 TD", "T* 0 0 Td", "() '", "0 0 () \""] {
         for body in ["", "() Tj", "[] TJ", "[-1] TJ"] {
-            for gap in ["199", "200", "201"] {
+            for gap in ["149", "150", "151"] {
                 let source = "$start $step /Span<</ActualText(X)>>BDC $body EMC [-$gap (B)] TJ ET"
                 let .Ok(out) = document_lines(source, 4)? else { assert false; return }
                 assert out.text.scalars == [65u32, 10, 88, 66] && std.bytes.eq(out.codes, "AB")
@@ -1028,9 +1028,9 @@ test "position continuity · leading TJ after a line move has no preceding glyph
             }
         }
     }
-    for gap in ["199", "200"] {
+    for gap in ["149", "150"] {
         let source = "$start T* (C) Tj [-$gap (B)] TJ ET"
-        if gap == "199" { assert document_lines(source, 4)? is .Ok(o) && o.text.scalars == [65u32, 10, 67, 66] }
+        if gap == "149" { assert document_lines(source, 4)? is .Ok(o) && o.text.scalars == [65u32, 10, 67, 66] }
         else { assert document_lines(source, 5)? is .Ok(o) && o.text.scalars == [65u32, 10, 67, 32, 66] }
     }
 }
