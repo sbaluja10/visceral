@@ -56,24 +56,22 @@ priv fn select_member(owner: Loaded, packed: Packed, id: Reference, data: [u8], 
         let .Ok(table) = move parsed else { fail .ObjectStream(.Index) }
         let loaded = try { copy_member(table, packed, id, nodes, bytes)? }
                      catch { e => fail .ObjectStream(e) }
-        // Two alternating owners cover a resource dictionary and the stream
-        // containing its children. Bound retained scratch independently of
-        // user-supplied parsing limits.
-        // A large table can occupy both slots. Evict it before adding
-        // another entry, keeping the same aggregate retention ceiling.
+        // Resource dictionaries, their children and fonts often sit in
+        // different streams. Evict the least recently used tables until the
+        // aggregate scratch fits, independently of user-supplied parsing limits.
         if cache.enabled && nodes.len() <= 32768 && bytes.len() <= 262144 && table.count() <= 4096 {
-            if nodes.len() > 16384 || bytes.len() > 131072 ||
-               (cache.entries.len() == 1 && (cache.entries[0].nodes.len() > 16384 ||
-                                             cache.entries[0].bytes.len() > 131072)) {
-                cache.entries.clear()
-                cache.next = 0
+            let spare_nodes = 32768 - nodes.len()
+            let spare_bytes = 262144 - bytes.len()
+            let keep = cache.entries.len()
+            while keep > 0 {
+                let entry = cache.entries[keep - 1]
+                if entry.nodes.len() > spare_nodes || entry.bytes.len() > spare_bytes { break }
+                spare_nodes = spare_nodes - entry.nodes.len()
+                spare_bytes = spare_bytes - entry.bytes.len()
+                keep = keep - 1
             }
-            let entry = DecodedTable { owner: packed.owner, table: move table, nodes: move nodes, bytes: move bytes }
-            if cache.entries.len() < 2 { cache.entries.push(move entry) }
-            else {
-                cache.entries[cache.next] = move entry
-                cache.next = 1 - cache.next
-            }
+            for _ in 0u64..keep { let _evicted = try cache.entries.remove(0) }
+            cache.entries.push(.{ owner: packed.owner, table: move table, nodes: move nodes, bytes: move bytes })
         }
         return move loaded
     }
@@ -181,10 +179,13 @@ priv fn compressed<I: Index>(file: [u8], index: I, id: Reference, stream: u64, s
     for i in 0u64..cache.entries.len() {
         let entry = cache.entries[i]
         if entry.owner == owner {
-            if cache.entries.len() == 2 { cache.next = 1 - i }
             let member = match try copy_member(entry.table, packed, id, entry.nodes, entry.bytes) {
                 .Ok(found) => move found,
                 .Err(e) => fail .ObjectStream(e),
+            }
+            // Keep the most recently used table last.
+            if i + 1 < cache.entries.len() && (try cache.entries.remove(i)) is .Ok(used) {
+                cache.entries.push(move used)
             }
             return .Found { id, start, body_start, body_end, end, value: move member }
         }

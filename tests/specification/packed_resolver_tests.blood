@@ -171,10 +171,35 @@ test "page table eviction preserves identical slot numbers in different streams"
         let id = index.get(n)?.id
         let cached = follow_cached(file, index, id, .{}, mut budget, mut tables)?
         assert cached == follow(file, index, id, .{})?
-        assert tables.entries.len() <= 2
-        if n == 5 { assert tables.entries[0].owner.object == 2 }
+        // Small tables stay together, ordered by their last use.
+        assert tables.entries[tables.entries.len() - 1].owner.object == n + 1
     }
-    assert tables.entries.len() == 2 && budget == 0
+    assert tables.entries.len() == 3 && budget == 0
+}
+
+test "page tables evict the least recently used owner at the aggregate allowance" {
+    let index = member_index()
+    let file = ""
+    for owner in [2u64, 4, 6] {
+        let object = owner - 1
+        // 9,001 nodes need the 16,384-node scratch, half of the allowance.
+        let body = "$object 0 ["
+        for _ in 0u64..9000 { body.push("0 ") }
+        body.push("$owner]")
+        index.insert(owner, .{ id: .{ object: owner, generation: 0 }, location: .InUse { offset: file.len() } })
+        index.insert(object, .{ id: .{ object, generation: 0 }, location: .Compressed { stream: owner, index: 0 } })
+        file.push("$owner 0 obj <</Type/ObjStm/N 1/First 4/Length ${body.len()}>>stream\n$body\nendstream endobj\n")
+    }
+    let tables = Tables {}
+    let budget = 10u64
+    for n in [1u64, 3, 1, 5, 1] {
+        let id = index.get(n)?.id
+        assert follow_cached(file, index, id, .{}, mut budget, mut tables)? == follow(file, index, id, .{})?
+        let nodes = 0u64
+        for entry in tables.entries { nodes = nodes + entry.nodes.len() }
+        assert nodes <= 32768 && tables.entries.len() <= 2
+    }
+    assert tables.entries[0].owner.object == 6 && tables.entries[1].owner.object == 2 && budget == 0
 }
 
 test "one large packed table can use both slots without growing the aggregate allowance" {

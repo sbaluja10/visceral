@@ -14,7 +14,6 @@ pub struct DecodedTable {
 priv struct Tables {
     enabled: bool = true,
     entries: Vec<DecodedTable> = [],
-    next: u64 = 0,
 }
 
 priv fn follow_cached<I: Index>(file: [u8], index: I, id: Reference, limits: LoadLimits,
