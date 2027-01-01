@@ -34,6 +34,8 @@ class NativeWorker(BuildHookInterface):
         include = build_data["force_include"]
         include[str(worker)] = "visceral_pdf/crawler-worker"
         include[str(root / "LICENSE")] = "visceral_pdf/LICENSE"
+        for name in ("adobe-glyph-list.md", "adobe-cmaps.md", "fonttools.md"):
+            include[str(root / "docs" / name)] = "visceral_pdf/notices/" + name
         compiler = Path(shutil.which("blood")).resolve().parent
         for name in ("LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"):
             include[str(compiler / name)] = "visceral_pdf/blood/" + name

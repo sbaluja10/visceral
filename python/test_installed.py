@@ -1,4 +1,5 @@
 """Run with python -I against an installed wheel, outside the source import path."""
+from importlib.resources import files
 import json
 from pathlib import Path
 import subprocess
@@ -18,6 +19,16 @@ def cli(*args, data=b""):
 
 
 class Distribution(unittest.TestCase):
+    def test_binary_redistribution_notices(self):
+        package = files("visceral_pdf")
+        for name in ("adobe-glyph-list.md", "adobe-cmaps.md", "fonttools.md"):
+            with self.subTest(name=name):
+                installed = package.joinpath("notices").joinpath(name)
+                self.assertEqual(installed.read_bytes(), (ROOT / "docs" / name).read_bytes())
+        self.assertEqual(package.joinpath("LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
+        for name in ("LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"):
+            self.assertTrue(package.joinpath("blood").joinpath(name).read_bytes())
+
     def test_path_and_stdin(self):
         path = ROOT / "fixtures/synthetic/hello-flate.pdf"
         self.assertEqual(extract_pages(path.read_bytes()), ["Hello, Blood!"])
