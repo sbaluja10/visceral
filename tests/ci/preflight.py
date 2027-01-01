@@ -52,7 +52,7 @@ def commands(paths):
                 suites.add("tests.ci.test_coverage")
         elif path.startswith(("benchmarks/", ".agents/skills/pdf-benchmark/")):
             suites.add("benchmarks.test_performance")
-        elif path.startswith(("playground/", "examples/")):
+        elif path.startswith(("playground/", "examples/", "python/")):
             if path.endswith(".js") and Path(path).is_file():
                 checks.add(("node", "--check", path))
         elif path in {"package.blood", "package.lock", "tests/requirements.txt"} or path.startswith(
