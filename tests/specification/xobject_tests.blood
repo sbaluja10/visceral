@@ -295,9 +295,22 @@ test "named XObject borrows page tables only at equal parse limits and charges l
         let limits = Limits { lookups: 1 }
         let prior = object_tables(reader, limits)
         assert prior.len() == 1
-        let result = try bound_program(reader.bytes(), reader.document().index, scope, false, "A", limits, prior)
+        let cached: Option<Bindings> = .None
+        let result = try bound_program(reader.bytes(), reader.document().index, scope, false, "A", limits, mut cached, prior)
         assert result is .Err(.LookupLimit)
         limits.load.members = 2
         assert object_tables(reader, limits).is_empty()
     }
+}
+
+test "Do charges the dictionary path again before following a sibling alias" {
+    let file = visceral.invocations.build("/X Do", "/I Do /A Do", "q Q", .{
+        fields: "/Resources<</XObject<</I 5 0 R/A 8 0 R>>>>", extra: "7 0 R",
+    })
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_tagged(reader, 0, .{ xobjects: .{ lookups: 3 } })?
+    assert page.extraction is .Ok(_) && page.decoded.sources.len() == 3
+    assert page.decoded.sources[2].id.number == 7
+    let short = visceral.page_text.extract_tagged(reader, 0, .{ xobjects: .{ lookups: 2 } })?
+    assert short.extraction is .Err(.XObject(2, .LookupLimit)) && short.decoded.sources.len() == 2
 }

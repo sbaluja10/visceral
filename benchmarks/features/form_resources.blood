@@ -1,0 +1,48 @@
+namespace visceral.benchmarks
+
+// §§7.8.3, 8.10. The outer Form selects distinct names from one large
+// XObject dictionary. Each name invokes the same text-bearing child.
+priv fn form_resources(used: u64) -> Vec<u8> {
+    let names = "<<"
+    let body = ""
+    for i in 0u64..256 {
+        names.push("/Fm$i 7 0 R")
+        if i < used { body.push("/Fm$i Do ") }
+    }
+    names.push(">>")
+    visceral.invocations.build("/F 9 Tf /X Do", body, "BT(A)Tj ET",
+        .{ fields: "/Resources<</XObject 8 0 R>>", extra: names })
+}
+
+priv fn form_bytes(used: u64) -> u64 fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(form_resources(used), .{})?
+    let before = std.perf.heap_bytes()
+    let page = visceral.page_text.extract_tagged(reader, 0, .{})?
+    let allocated = std.perf.heap_bytes() - before
+    let .Ok(out) = page.extraction else { assert false; return 0 }
+    assert page.decoded.sources.len() == used + 2 && out.text.scalars.len() == used
+    for scalar in out.text.scalars { assert scalar == 65 }
+    allocated
+}
+
+test "Do reuses the XObject dictionary across sibling Form calls" {
+    let one = form_bytes(1)?
+    let many = form_bytes(64)?
+    std.test.assert_eq("allocated bytes for one call: $one, for 64: $many", many < 4 * one, true)
+}
+
+// Count the complete PDF, including the copy, open and all 256 calls.
+pub fn bench_form_resources(mut b: std.perf.Bencher) -> u64 {
+    let file = form_resources(256)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{}) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert page.decoded.sources.len() == 258 && out.text.scalars.len() == 256
+        assert out.text.scalars[0] == 65 && out.text.scalars[255] == 65
+        total = total.wrapping_add(page.decoded.bytes.len())
+    }
+    total
+}

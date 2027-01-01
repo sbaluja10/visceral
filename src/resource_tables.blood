@@ -147,16 +147,26 @@ priv fn follow_target<I: visceral.resolver.Index>(file: [u8], index: I, id: visc
     visceral.resolver.follow_cached(file, index, id, budget.load, mut budget.lookups, mut scratch, prior)?
 }
 
+priv struct Bindings {
+    object: visceral.resolver.Loaded,
+    at: u64,
+    remaining: u64,
+}
+
 priv fn reader_program(reader: visceral.reader.Reader, resources: visceral.pages.Located<visceral.pages.Resource>,
-                       form_owner: bool, name: [u8], limits: Limits) -> Option<Program> fails { Error } {
+                       form_owner: bool, name: [u8], limits: Limits, mut cached: Option<Bindings>)
+        -> Option<Program> fails { Error } {
     bound_program(reader.bytes(), reader.document().index, resources, form_owner, name, limits,
-                  object_tables(reader, limits))?
+                  mut cached, object_tables(reader, limits))?
 }
 
 namespace visceral.page_text
 
-priv fn page_program(reader: visceral.reader.Reader, resources: visceral.pages.Located<visceral.pages.Resource>,
+// A frame fixes the reader, resource scope and limits for all its calls.
+priv struct XObjects { group: Option<visceral.xobjects.Bindings> = .None }
+
+priv fn page_program(reader: visceral.reader.Reader, mut frame: Frame,
                      form_owner: bool, name: [u8], limits: visceral.xobjects.Limits)
         -> Option<visceral.xobjects.Program> fails { visceral.xobjects.Error } {
-    visceral.xobjects.reader_program(reader, resources, form_owner, name, limits)?
+    visceral.xobjects.reader_program(reader, frame.resources, form_owner, name, limits, mut frame.xobjects.group)?
 }
