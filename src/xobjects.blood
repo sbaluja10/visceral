@@ -114,14 +114,14 @@ priv fn name_of(obj: visceral.resolver.Loaded, at: u64) -> [u8] fails { Error } 
     obj.bytes[span.start..span.end]
 }
 
-priv fn binding<I: visceral.resolver.Index>(file: [u8], index: I,
-        scope: visceral.pages.Located<visceral.pages.Resource>, form_owner: bool, name: [u8], mut budget: Limits,
+priv fn bindings<I: visceral.resolver.Index>(file: [u8], index: I,
+        scope: visceral.pages.Located<visceral.pages.Resource>, form_owner: bool, mut budget: Limits,
         prior: [visceral.resolver.DecodedTable] = [])
-        -> visceral.resolver.Reference fails { Error } {
+        -> Bindings fails { Error } {
     let id = scope.owner.reference()
     let .Some(root) = fetch(file, index, id, mut budget, prior)? else { fail .Missing }
     if root.id != .Some(id) { fail .WrongObject }
-    let .Some(owner) = root.indirect else { fail .Malformed }
+    let .Some(owner) = move root.indirect else { fail .Malformed }
     if owner.stream.is_some() != form_owner || owner.nodes[0].value != .Dictionary { fail .Malformed }
     let field: [u8] = if form_owner { b"Subtype" } else { b"Type" }
     let .Some(role) = entry(file, index, owner, 0, field, mut budget, prior)? else { fail .Malformed }
@@ -136,8 +136,16 @@ priv fn binding<I: visceral.resolver.Index>(file: [u8], index: I,
     let .Some(map) = entry(file, index, tree, res.at, b"XObject", mut budget, prior)? else { fail .Missing }
     let obj = body(map, tree)
     if obj.nodes[map.at].value != .Dictionary { fail .Malformed }
-    let .Some(i) = visceral.objects.lookup(obj.nodes, obj.bytes, map.at, name) else { fail .Missing }
-    target(obj.nodes[i].value)?
+    // Retain only the tree containing the validated XObject dictionary.
+    let at = map.at
+    let object = match move map.indirect {
+        .Some(group) => move group,
+        .None => match move res.indirect {
+            .Some(resources) => move resources,
+            .None => move owner,
+        },
+    }
+    .{ object, at, remaining: budget.lookups }
 }
 
 priv struct Target {
@@ -149,11 +157,20 @@ priv struct Target {
 
 priv fn select<I: visceral.resolver.Index>(file: [u8], index: I,
         resources: visceral.pages.Located<visceral.pages.Resource>, form_owner: bool,
-        name: [u8], mut budget: Limits,
+        name: [u8], mut budget: Limits, mut cached: Option<Bindings>,
         prior: [visceral.resolver.DecodedTable] = []) -> Target fails { Error } {
     if name.len() > budget.name_bytes { fail .NameLimit }
     for byte in name { if byte == 0 { fail .Malformed } }
-    let ref = binding(file, index, resources, form_owner, name, mut budget, prior)?
+    if cached.is_none() {
+        cached = .Some(bindings(file, index, resources, form_owner, mut budget, prior)?)
+    }
+    let .Some(group) = cached else { fail .Missing }
+    // Each Do still pays the full path to the dictionary, then resolves
+    // and validates its own target under the remaining lookup budget.
+    budget.lookups = group.remaining
+    let obj = group.object
+    let .Some(i) = visceral.objects.lookup(obj.nodes, obj.bytes, group.at, name) else { fail .Missing }
+    let ref = target(obj.nodes[i].value)?
     let .Some(field) = fetch(file, index, ref, mut budget, prior)? else { fail .Missing }
     let .Some(id) = field.id else { fail .Malformed }
     let .Some(obj) = field.indirect else { fail .Malformed }
@@ -175,7 +192,8 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
         resources: visceral.pages.Located<visceral.pages.Resource>, name: [u8], limits: Limits)
         -> Descriptor fails { Error } {
     let budget = limits
-    let target = select(file, index, resources, false, name, mut budget)?
+    let cached: Option<Bindings> = .None
+    let target = select(file, index, resources, false, name, mut budget, mut cached)?
     let obj = target.obj
     let filter = encoding(file, index, obj, mut budget)?
     let kind: Kind = if target.image {
@@ -197,14 +215,15 @@ pub struct Program {
 pub fn program<I: visceral.resolver.Index>(file: [u8], index: I,
         resources: visceral.pages.Located<visceral.pages.Resource>, form_owner: bool, name: [u8], limits: Limits)
         -> Option<Program> fails { Error } {
-    bound_program(file, index, resources, form_owner, name, limits, [])?
+    let cached: Option<Bindings> = .None
+    bound_program(file, index, resources, form_owner, name, limits, mut cached, [])?
 }
 
 priv fn bound_program<I: visceral.resolver.Index>(file: [u8], index: I,
         resources: visceral.pages.Located<visceral.pages.Resource>, form_owner: bool, name: [u8], limits: Limits,
-        prior: [visceral.resolver.DecodedTable]) -> Option<Program> fails { Error } {
+        mut cached: Option<Bindings>, prior: [visceral.resolver.DecodedTable]) -> Option<Program> fails { Error } {
     let budget = limits
-    let target = select(file, index, resources, form_owner, name, mut budget, prior)?
+    let target = select(file, index, resources, form_owner, name, mut budget, mut cached, prior)?
     if target.image {
         // A framed Image contains samples, never content operators.
         // Text execution has no dependency on a pixel decoder, component

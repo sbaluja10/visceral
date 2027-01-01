@@ -548,6 +548,7 @@ priv struct Frame {
     id: Option<visceral.pages.Ref> = .None,
     resources: visceral.pages.Located<visceral.pages.Resource>,
     fonts: FontResources = .{},
+    xobjects: XObjects = .{},
     cursor: u64 = 0,
     end: u64,
     state: visceral.marked.State = .{},
@@ -559,11 +560,11 @@ priv struct Frame {
 // §§7.8.3, 8.8–10. The active path contains terminal identities, not
 // resource names. A completed occurrence is legal to invoke again.
 priv fn enter(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64,
-              caller: Frame, stack: [Frame], mut decoded: visceral.reader.Decoded,
+              mut caller: Frame, stack: [Frame], mut decoded: visceral.reader.Decoded,
               mut decode: visceral.reader.DecodeLimits, limits: Limits) -> Option<Frame> fails { Error } {
     let page = reader.pages()[index].resources
     let target = try {
-        page_program(reader, caller.resources, caller.resources.owner != page.owner, name, limits.xobjects)?
+        page_program(reader, mut caller, caller.resources.owner != page.owner, name, limits.xobjects)?
     } catch { e => fail .XObject(at, e) }
     let .Some(form) = target else { return .None }
     if caller.id == .Some(form.id) { fail .Cycle(at, form.id) }
@@ -675,7 +676,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
             if calls >= limits.invocations { fail .InvocationLimit(at) }
             calls = calls + 1
             let .Name(name) = op.group.operands[0].value else { fail .Metadata(at) }
-            let child = enter(reader, index, name, at, frame, stack, mut decoded, mut decode, limits)?
+            let child = enter(reader, index, name, at, mut frame, stack, mut decoded, mut decode, limits)?
             if child is .Some(active) {
                 let label = cross_form(frame.lines)
                 stack.push(move frame)
