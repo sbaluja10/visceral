@@ -194,7 +194,7 @@ priv fn pair_encoding(reader: visceral.reader.Reader, mut obj: Object, mut fonts
         if value is .Reference { .. } {
             let id = reference(value)?
             let found = try bounded_resource(reader.bytes(), reader.document().index, id,
-                fonts.limits, mut fonts.resources, mut remaining)
+                fonts.limits, mut fonts.resources, mut remaining, opened(reader, fonts.limits))
             match move found {
                 .Err(.Undefined(_)) => { if required { fail .Malformed } },
                 .Err(e) => fail e,
@@ -280,13 +280,13 @@ priv struct Category {
 // Direct dictionary values borrow their parent. Follow an indirect edge
 // with its own full loader budget and check both terminal ancestors.
 priv fn child<I: visceral.resolver.Index>(file: [u8], index: I, owner: Object, root: visceral.resolver.Reference,
-        at: u64, limits: Limits, mut tables: ResourceTables) -> Option<Object> fails { Error } {
+        at: u64, limits: Limits, mut tables: ResourceTables, prior: [visceral.resolver.DecodedTable] = []) -> Option<Object> fails { Error } {
     let value = owner.tree.nodes[at].value
     if !(value is .Reference { .. }) {
         dictionary(owner, at)?
         return .None
     }
-    let next = resource_object(file, index, reference(value)?, limits, mut tables)?
+    let next = resource_object(file, index, reference(value)?, limits, mut tables, prior)?
     if next.tree.nodes[0].value == .Null { fail .MissingFont }
     if next.id == owner.id || next.id == root { fail .Load(.Cycle) }
     dictionary(next)?
@@ -295,9 +295,9 @@ priv fn child<I: visceral.resolver.Index>(file: [u8], index: I, owner: Object, r
 
 priv fn category<I: visceral.resolver.Index>(file: [u8], index: I,
         resources: visceral.pages.Located<visceral.pages.Resource>, key: [u8], limits: Limits,
-        mut tables: ResourceTables) -> Category fails { Error } {
+        mut tables: ResourceTables, prior: [visceral.resolver.DecodedTable] = []) -> Category fails { Error } {
     let owner = match resources.value { .Inline => resources.owner, .Dictionary(id) => id }
-    let obj = resource_object(file, index, owner.reference(), limits, mut tables)?
+    let obj = resource_object(file, index, owner.reference(), limits, mut tables, prior)?
     let base = 0u64
     if resources.value == .Inline {
         let .Some(at) = obj.entry("Resources") else { fail .Malformed }
@@ -306,7 +306,7 @@ priv fn category<I: visceral.resolver.Index>(file: [u8], index: I,
     dictionary(obj, base)?
     let .Some(at) = obj.entry(key, base) else { fail .MissingFont }
     let root = obj.id
-    if child(file, index, obj, root, at, limits, mut tables)? is .Some(next) {
+    if child(file, index, obj, root, at, limits, mut tables, prior)? is .Some(next) {
         return .{ root, owner: move next, at: 0 }
     }
     .{ root, owner: move obj, at }
@@ -325,27 +325,29 @@ priv fn preserves<I: visceral.resolver.Index>(file: [u8], index: I, obj: Object,
 // Enable reuse only for a single extraction with an immutable reader.
 priv fn page_object(reader: visceral.reader.Reader, id: visceral.resolver.Reference,
                     mut fonts: Fonts) -> Object fails { Error } {
-    resource_object(reader.bytes(), reader.document().index, id, fonts.limits, mut fonts.resources)?
+    resource_object(reader.bytes(), reader.document().index, id, fonts.limits, mut fonts.resources, opened(reader, fonts.limits))?
 }
 
-priv fn page_category<I: visceral.resolver.Index>(file: [u8], index: I,
+priv fn page_category(reader: visceral.reader.Reader,
         scope: visceral.pages.Located<visceral.pages.Resource>, key: [u8], mut fonts: Fonts) -> Category fails { Error } {
     fonts.resources.enabled = true
-    category(file, index, scope, key, fonts.limits, mut fonts.resources)?
+    category(reader.bytes(), reader.document().index, scope, key, fonts.limits, mut fonts.resources, opened(reader, fonts.limits))?
 }
 
-priv fn state_preserves_font<I: visceral.resolver.Index>(file: [u8], index: I,
+priv fn state_preserves_font(reader: visceral.reader.Reader,
         scope: visceral.pages.Located<visceral.pages.Resource>, name: [u8], mut fonts: Fonts,
         mut cached: Option<Category>) -> bool fails { Error } {
     // The invocation fixes the resource scope. Retain its category like
     // Font, so alternating state owners cannot evict the category itself.
     if cached.is_none() {
-        cached = .Some(page_category(file, index, scope, "ExtGState", mut fonts)?)
+        cached = .Some(page_category(reader, scope, "ExtGState", mut fonts)?)
     }
     let .Some(group) = cached else { return false }
+    let file = reader.bytes()
+    let index = reader.document().index
     let limits = fonts.limits
     let .Some(at) = group.owner.entry(name, group.at) else { return false }
-    if child(file, index, group.owner, group.root, at, limits, mut fonts.resources)? is .Some(state) {
+    if child(file, index, group.owner, group.root, at, limits, mut fonts.resources, opened(reader, limits))? is .Some(state) {
         return preserves(file, index, state, 0, limits)?
     }
     preserves(file, index, group.owner, at, limits)?
@@ -358,16 +360,21 @@ priv fn Selection.tree(selected: Selection, group: Category) -> view visceral.re
     group.owner.tree
 }
 
-priv fn select<I: visceral.resolver.Index>(file: [u8], index: I, group: Category, name: [u8], mut fonts: Fonts)
-        -> Selection fails { Error } {
+priv fn select<I: visceral.resolver.Index>(file: [u8], index: I, group: Category, name: [u8], mut fonts: Fonts,
+        prior: [visceral.resolver.DecodedTable] = []) -> Selection fails { Error } {
     let .Some(at) = group.owner.entry(name, group.at) else { fail .MissingFont }
-    let indirect = child(file, index, group.owner, group.root, at, fonts.limits, mut fonts.resources)?
+    let indirect = child(file, index, group.owner, group.root, at, fonts.limits, mut fonts.resources, prior)?
     if indirect is .Some(font) {
         let id = register(file, index, font, 0, mut fonts)?
         return .{ id, at: 0, indirect: move indirect }
     }
     let id = register(file, index, group.owner, at, mut fonts)?
     .{ id, at, indirect: .None }
+}
+
+priv fn page_font(reader: visceral.reader.Reader, group: Category, name: [u8], mut fonts: Fonts)
+        -> Selection fails { Error } {
+    select(reader.bytes(), reader.document().index, group, name, mut fonts, opened(reader, fonts.limits))?
 }
 
 priv fn register<I: visceral.resolver.Index>(file: [u8], index: I, obj: Object, root: u64, mut fonts: Fonts)
@@ -610,8 +617,8 @@ priv fn preserves_font(reader: visceral.reader.Reader, mut frame: Frame, name: V
     let key = Key { owner: frame.resources.owner, name: name.clone() }
     if table.states.lookup(key) is .Some(known) { return known }
     if table.states.len() >= limits.runs.bindings { return false }
-    let result = try visceral.fonts.state_preserves_font(reader.bytes(), reader.document().index,
-                                                         frame.resources, name, mut table.maps.embedded, mut frame.fonts.states)
+    let result = try visceral.fonts.state_preserves_font(reader, frame.resources, name, mut table.maps.embedded,
+                                                         mut frame.fonts.states)
     let keep = result is .Ok(true)
     table.states.insert(move key, keep)
     keep
@@ -625,15 +632,13 @@ priv struct FontResources {
 priv fn select_font(reader: visceral.reader.Reader, scope: visceral.pages.Located<visceral.pages.Resource>,
         name: [u8], at: u64, tagged: bool,
         mut resources: FontResources, mut maps: Maps, mut fonts: Vec<Font>) -> u64 fails { Error } {
-    let file = reader.bytes()
-    let rows = reader.document().index
     if resources.group.is_none() {
-        let group = try { visceral.fonts.page_category(file, rows, scope, "Font", mut maps.embedded)? }
+        let group = try { visceral.fonts.page_category(reader, scope, "Font", mut maps.embedded)? }
                     catch { e => fail .Font(at, e) }
         resources.group = .Some(move group)
     }
     let .Some(group) = resources.group else { fail .Metadata(at) }
-    let selected = try { visceral.fonts.select(file, rows, group, name, mut maps.embedded)? }
+    let selected = try { visceral.fonts.page_font(reader, group, name, mut maps.embedded)? }
                    catch { e => fail .Font(at, e) }
     if selected.id > fonts.len() {
         bind_font(reader, selected.tree(group), selected.at, selected.id, at, tagged, mut maps, mut fonts)?
