@@ -1,3 +1,5 @@
+![Visceral, an engraved heart beating through a stack of paper](docs/visceral-cover.png)
+
 # Visceral
 
 **Extract text from downloaded PDFs, one page at a time.** Visceral is a
@@ -69,3 +71,5 @@ benchmark adapters. They do not measure this checkout or the Python example.
 [Library guide](docs/getting-started.md) · [File reader](docs/file-reader.md) ·
 [Page text](docs/page-text.md) · [Browser playground](playground/README.md) ·
 [Historical accuracy checks](docs/extraction-results.md) · [Contributing](AGENTS.md)
+
+Cover artwork rendered with [Bloodshot](https://github.com/anomalyco/bloodshot).
