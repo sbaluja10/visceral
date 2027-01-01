@@ -1,7 +1,7 @@
 // build.py supplies the live parser sources. Only this build exposes a C ABI.
 Package {
     name: "visceral"
-    toolchain: "0.0.25"
+    toolchain: "0.0.28"
     ffi: Ffi {
         symbols: [
             "classify", "tokenize", "literal", "read_name", "readHex",

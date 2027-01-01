@@ -5,7 +5,7 @@
 For a user adding PDF extraction to a crawler, follow the [crawler guide](docs/crawler.md).
 Use the existing repository and version if the project already pins Visceral.
 
-1. Check the host, Python 3.12, and Blood 0.0.25. Use the [verified Linux instructions](docs/crawler.md#install-on-linux-x86-64)
+1. Check the host, Python 3.12, and Blood 0.0.28. Use the [verified Linux instructions](docs/crawler.md#install-on-linux-x86-64)
    in a dedicated checkout. Record `git rev-parse HEAD`. Avoid global installs and unrelated lockfile changes.
 2. Run `blood pkg fetch`, then `python3.12 -IS examples/crawler.py --build`.
    Stop on a failed build. Run `python3.12 -IS examples/test_crawler.py -v`.

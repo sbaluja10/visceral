@@ -34,7 +34,7 @@ pages = extract_pages(Path("report.pdf").read_bytes())
 
 ## Try a PDF
 
-Use Python 3.12 and [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
+Use Python 3.12 and [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28)
 on Linux. The [Linux setup](docs/crawler.md#install-on-linux-x86-64) includes
 a checksum-verified compiler install. There are no Python packages to install.
 

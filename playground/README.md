@@ -8,7 +8,7 @@ Files stay in browser memory. There is no upload endpoint or analytics.
 
 Run `make playground` from the repository root. Open `build/playground/index.html` directly in a recent browser and press **Play walkthrough**. The file includes six sample PDFs, the page preview, the Blood WebAssembly module and the interface. You can copy it to another machine. Files stay local.
 
-The build needs Python 3.12+, [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25)
+The build needs Python 3.12+, [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28)
 and LLVM’s `wasm-ld`. Set `BLOOD_WASM_LD` to the linker path if necessary.
 The builder also checks for the linker bundled with Rust when `rustc` is available.
 The first build also uses curl to fetch [pdf-lib 1.17.1](https://www.npmjs.com/package/pdf-lib/v/1.17.1).
