@@ -1,5 +1,5 @@
 {
-  "revision": "d70f9d9a942de5c1060d31979e5d58f6f2823d1e",
+  "revision": "86926ee613ab8876b1eb176013a3092fa75e2b0b",
   "documents": {
     "total": 11597,
     "nonempty": 9392,
@@ -25,8 +25,8 @@
     "mupdf_compact": 95150,
     "pdfium_compact": 44883,
     "both_compact": 44273,
-    "pdfium_lines": 1197,
     "mupdf_lines": 3288,
+    "pdfium_lines": 1197,
     "both_lines": 1186,
     "pdfium_raw": 208
   },
@@ -194,5 +194,5 @@
   "allow_ts1": true,
   "allow_pstricks_bullet": true,
   "allow_missing_descriptor_type": true,
-  "run": 52975026472
+  "run": 53175912563
 }

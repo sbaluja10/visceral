@@ -1,20 +1,20 @@
 # PDF text coverage
 
-[Tested commit `d70f9d9a942d`](https://github.com/sbaluja10/visceral/commit/d70f9d9a942de5c1060d31979e5d58f6f2823d1e) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/52975026472) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
+[Tested commit `86926ee613ab`](https://github.com/sbaluja10/visceral/commit/86926ee613ab8876b1eb176013a3092fa75e2b0b) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/53175912563) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
 
 **338 of 9,392 PDFs with text (3.60%)** matched both reference readers after removing only line breaks. This is 2.91% of all 11,597 PDFs. PyMuPDF and PDFium returned matching nonempty text on 795 of these PDFs (8.46%), the maximum possible match rate against both. See [character agreement](#character-agreement) for the size of the differences.
 
-Changes since [`eb81ded8f3b6`](https://github.com/sbaluja10/visceral/compare/eb81ded8f3b6f3ffc6798b2ad6daa68cbba1684e...d70f9d9a942de5c1060d31979e5d58f6f2823d1e).
+Changes since [`d70f9d9a942d`](https://github.com/sbaluja10/visceral/compare/d70f9d9a942de5c1060d31979e5d58f6f2823d1e...86926ee613ab8876b1eb176013a3092fa75e2b0b).
 
 | Outcome | PDFs | Change | Pages | Change |
 |---|---:|---:|---:|---:|
 | Total | 11,597 | +0 | 116,272 | +0 |
-| Complete with text | 9,392 | +12 | 105,560 | +57 |
-| Complete but blank | 640 | +1 | 1,362 | +1 |
-| Failed | 1,565 | -13 | 9,350 | -58 |
+| Complete with text | 9,392 | +0 | 105,560 | +0 |
+| Complete but blank | 640 | +0 | 1,362 | +0 |
+| Failed | 1,565 | +0 | 9,350 | +0 |
 | Agrees with both verbatim | 0 | +0 | 0 | +0 |
 | Agrees with both without CR/LF | 338 | +0 | 1,186 | +0 |
-| Agrees with both without whitespace | 3,159 | +8 | 44,273 | +12 |
+| Agrees with both without whitespace | 3,159 | +0 | 44,273 | +0 |
 
 The tagged reader uses compact cross-reference support, StandardEncoding for the twelve bare Latin Type 1 fonts, built-in encodings for bare Symbol and ZapfDingbats, explicit encoding for ToUnicode gaps, Adobe glyph sequences, Adobe CID maps for GB1 and Japan1, path recovery for empty fills, device colours, line width and leading clips, Type1C-confirmed WinAnsi, EC Typewriter, pdfTeX TS1, PSTricks bullet, hybrid indexes, linearized tables and streams, classic /T at row start, support for omitted descriptor Type, wide simple-font codespace repair, empty mapping blocks in populated ToUnicode maps, unmapped surrogate rows in BMP identity maps, legacy CIDSystemInfo headers, font path CMapName headers, CMap wrapper capacities through 256, legacy CMap wrappers, Flate LF before LF/CRLF, counted Flate line endings (LF, CRLF or CR). A complete PDF needs every page to succeed with no missing character mappings. Pages count independently after errors. Only PDFs and pages with text can earn a whole-document or whole-page match.
 
@@ -56,36 +56,36 @@ Each PDF counts once at its first error. Each failed page counts under its own c
 
 | Stage | Reason | PDFs | Change | Pages | Change |
 |---|---|---:|---:|---:|---:|
-| mapping | unmapped | 807 | +0 | 4,614 | +4 |
-| mapping | missing map | 89 | +3 | 346 | +12 |
-| mapping | outside codespace | 77 | +6 | 249 | +32 |
+| mapping | unmapped | 807 | +0 | 4,614 | +0 |
+| mapping | missing map | 89 | +0 | 346 | +0 |
+| mapping | outside codespace | 77 | +0 | 249 | +0 |
 | extract | cmap | 70 | +0 | 748 | +0 |
 | open | object load | 55 | +0 | 685 | +0 |
-| open | document | 46 | -7 | 228 | -45 |
+| open | document | 46 | +0 | 228 | +0 |
 | extract | text runs | 45 | +0 | 198 | +0 |
-| open | malformed index | 42 | -18 | 144 | -138 |
-| open | index limit | 41 | +1 | 692 | +11 |
+| open | malformed index | 42 | +0 | 144 | +0 |
+| open | index limit | 41 | +0 | 692 | +0 |
 | extract | cmap utf16 | 32 | +0 | 155 | +0 |
 | extract | composite font | 31 | +0 | 104 | +0 |
 | extract | font metadata | 31 | +0 | 31 | +0 |
 | open | xref stream | 24 | +0 | 303 | +0 |
 | extract | marked content | 23 | +0 | 299 | +0 |
-| extract | cmap range | 21 | +7 | 28 | +7 |
+| extract | cmap range | 21 | +0 | 28 | +0 |
 | extract | form | 20 | +0 | 54 | +0 |
 | extract | simple codespace | 20 | +0 | 20 | +0 |
 | extract | content syntax | 18 | +0 | 22 | +0 |
-| open | hybrid index | 17 | -2 | 17 | -12 |
-| extract | symbolic encoding | 11 | +2 | 89 | +76 |
+| open | hybrid index | 17 | +0 | 17 | +0 |
+| extract | symbolic encoding | 11 | +0 | 89 | +0 |
 | extract | font selection | 10 | +0 | 10 | +0 |
 | extract | path scope | 10 | +0 | 26 | +0 |
 | extract | actual text | 4 | +0 | 12 | +0 |
 | extract | differences | 4 | +0 | 13 | +0 |
 | decode | flate | 3 | +0 | 3 | +0 |
-| extract | font resolution | 3 | +0 | 146 | +1 |
+| extract | font resolution | 3 | +0 | 146 | +0 |
 | extract | instruction | 3 | +0 | 12 | +0 |
-| extract | xobject | 3 | +2 | 5 | +2 |
+| extract | xobject | 3 | +0 | 5 | +0 |
 | extract | cmap malformed | 2 | +0 | 22 | +0 |
-| extract | unsupported operator | 2 | -7 | 59 | -8 |
+| extract | unsupported operator | 2 | +0 | 59 | +0 |
 | decode | decode limit | 1 | +0 | 16 | +0 |
 
 No PDF files or text are published.
