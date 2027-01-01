@@ -38,3 +38,14 @@ test "AutoCAD · document profile reads text after a megabyte of drawing operato
     assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Runs(e)) && e.reason == .SourceLimit
     assert read(drawing(content))? is .Ok(out) && out.text.scalars == [65u32]
 }
+
+// The reader scans on after a failed font to report syntax errors first.
+// An unresolved gs in that tail cannot turn the failure into MissingFont.
+test "AutoCAD · a failed font is reported before a later graphics state" {
+    let content = "BT /F 9 Tf (A) Tj ET /Absent gs BT (B) Tj ET"
+    let font = "/ToUnicode 6 0 R"
+    assert read(drawing(content, "", font, "begincmap"))? is .Err(.Font(1, .CMap(_)))
+    let bad = "$content 1 Tj"
+    assert read(drawing(bad, "", font, "begincmap"))? is .Err(.Marked(e)) && e.reason == .Operator(.Operands)
+    assert read(drawing(content))? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+}
