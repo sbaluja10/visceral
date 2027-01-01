@@ -49,3 +49,29 @@ test "AutoCAD · a failed font is reported before a later graphics state" {
     assert read(drawing(bad, "", font, "begincmap"))? is .Err(.Marked(e)) && e.reason == .Operator(.Operands)
     assert read(drawing(content))? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
 }
+
+priv fn plot_cmap() -> str {
+    let begin = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+    let header = "/CIDSystemInfo\n<< /Registry (\\(Adobe\\))\n/Ordering (\\(UCS\\))\n/Supplement 0\n>> def\n/CMapName /Adobe-Identity-UCS (def)\n/CMapType (2) def\n"
+    let body = "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n1 beginbfchar\n<41> <03A9>\nendbfchar\nendcmap\n"
+    "$begin$header${body}CMapName currentdict /CMap defineresource pop\nend\n"
+}
+
+// §9.10.3 example 1 with the plot driver's fixed header. It parenthesizes
+// operands and closes one of the two dictionaries it begins.
+test "AutoCAD · legacy wrapper option reads the plot driver's ToUnicode header" {
+    let data = plot_cmap()
+    let options = visceral.tounicode.Options { allow_legacy_cmap_wrapper: true }
+    assert (try visceral.tounicode.read(data)) is .Err(_)
+    let map = visceral.tounicode.read(data, options)?
+    assert map.end == data.len()
+    assert visceral.tounicode.lookup(map, b"A") is .Mapped { scalars, .. } && scalars == [937u32]
+    assert visceral.tounicode.lookup(map, b"B") == .Unmapped
+    for bad in [data.replace("(2)", "2"), data.replace("(def)", "def"), data.replace("UCS\\", "Identity\\"),
+                data.replace("Supplement 0", "Supplement 1"), data.replace("Identity-UCS", "Identity-H"),
+                data.replace("pop\nend", "pop\nend\nend"), data.replace("pop\nend", "pop"),
+                data.replace("endcmap", "/WMode 0 def endcmap"), data.replace("endcmap", "/Base usecmap endcmap")] {
+        assert (try visceral.tounicode.read(bad, options)) is .Err(_)
+    }
+    assert read(drawing("BT /F 9 Tf (A) Tj ET", "", "/ToUnicode 6 0 R", data))? is .Ok(out) && out.text.scalars == [937u32]
+}
