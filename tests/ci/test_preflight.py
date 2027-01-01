@@ -57,6 +57,12 @@ class Preflight(unittest.TestCase):
                       "tests.text_corpus.test_runner"):
             self.assertIn(suite, unit)
 
+    def test_python_distribution_checks_sources_and_accepts_metadata(self):
+        paths = ["python/visceral_pdf/__init__.py", "python/hatch_build.py", "python/pyproject.toml"]
+        commands = preflight.commands(paths)
+        compile_python, = [cmd for cmd in commands if "py_compile" in cmd]
+        self.assertEqual(list(compile_python[3:]), sorted(paths[:2]))
+
     def test_local_syntax_checks_skip_deleted_files(self):
         commands = preflight.commands(["playground/app.js", "playground/gone.js", "tests/ci/preflight.py",
                                        "tests/ci/gone.py", ".github/workflows/full-corpus.yml"])

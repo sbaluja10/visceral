@@ -7,8 +7,30 @@
 indexers and document pipelines. Give it PDF bytes and keep each page’s
 text with its source URL and page number. Extraction runs locally.
 
-**Alpha** · [Install](docs/crawler.md) ·
+**Alpha** · [Try your PDF in the browser](https://visceral-playground.vercel.app/#text-race) · [CLI and Python](#install-the-cli-and-python-package) ·
 [Agent setup](AGENTS.md#install-or-embed-visceral) · [Coverage](https://github.com/sbaluja10/visceral/tree/pdf-coverage) · [MIT](LICENSE)
+
+## Install the CLI and Python package
+
+Choose a wheel from [GitHub Releases](https://github.com/sbaluja10/visceral/releases)
+for Apple Silicon (macOS 15+) or x86-64 Linux (glibc 2.36+). The wheel includes
+the parser. You only need Python 3.10 or later. In a virtual environment, replace
+`NAME.whl` with your download.
+
+```sh
+python -m pip install ./NAME.whl
+visceral report.pdf
+visceral --json - < report.pdf
+```
+
+```python
+from pathlib import Path
+from visceral_pdf import extract_pages
+
+pages = extract_pages(Path("report.pdf").read_bytes())
+```
+
+[Package limits and errors](python/README.md) · [Build wheels](docs/wheels.md)
 
 ## Try a PDF
 
