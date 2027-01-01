@@ -75,3 +75,28 @@ test "AutoCAD · legacy wrapper option reads the plot driver's ToUnicode header"
     }
     assert read(drawing("BT /F 9 Tf (A) Tj ET", "", "/ToUnicode 6 0 R", data))? is .Ok(out) && out.text.scalars == [937u32]
 }
+
+// §14.6.1 requires separate nesting for marks and text objects. AutoCAD
+// switches layers (/OC) wherever the plot order changes, even inside BT.
+test "AutoCAD · optional content may cross text object boundaries" {
+    for content in ["/OC /L BDC BT /F 9 Tf (A) Tj EMC (B) Tj ET",
+                    "BT /F 9 Tf (A) Tj /OC /L BDC ET BT (B) Tj EMC ET",
+                    "BT /F 9 Tf /OC /L BDC /OC /L BDC (A) Tj ET EMC BT (B) Tj ET EMC",
+                    "/OC /L BDC /OC /L BDC BT /F 9 Tf (A) Tj EMC EMC (B) Tj ET",
+                    "/P BMC /OC /L BDC BT /F 9 Tf (A) Tj EMC (B) Tj ET EMC"] {
+        let result = read(drawing(content))?
+        assert result is .Ok(out) && out.text.scalars == [65u32, 66] && std.bytes.eq(out.codes, b"AB")
+        let reader = visceral.reader.open(drawing(content), .{})?
+        assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Marked(e)) && e.reason == .Crossing
+    }
+    // Only the innermost marks may cross. Every other tag keeps the rule.
+    for bad in ["/P BMC BT /F 9 Tf (A) Tj EMC ET", "BT /F 9 Tf /P BMC (A) Tj ET EMC",
+                "/Span <</ActualText(X)>> BDC BT /F 9 Tf (A) Tj EMC ET",
+                "BT /F 9 Tf /P BMC /OC /L BDC (A) Tj ET EMC EMC",
+                "BT /F 9 Tf /OC /L BDC /P BMC (A) Tj ET EMC EMC",
+                "/P BMC /OC /L BDC BT /F 9 Tf (A) Tj EMC EMC ET"] {
+        assert read(drawing(bad))? is .Err(.Marked(e)) && e.reason == .Crossing
+    }
+    assert read(drawing("/OC /L BDC BT /F 9 Tf (A) Tj ET"))? is .Err(.Marked(e)) && e.reason == .Incomplete
+    assert read(drawing("BT /F 9 Tf (A) Tj EMC ET"))? is .Err(.Marked(e)) && e.reason == .Underflow
+}

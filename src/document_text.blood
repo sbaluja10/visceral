@@ -37,7 +37,7 @@ pub fn page_limits() -> visceral.page_text.Limits {
         allow_standard_symbolic: true, allow_confirmed_winansi: true,
         allow_tounicode_gaps: true, allow_pstricks_bullet: true, allow_ts1: true,
         allow_ec_typewriter: true, allow_adobe_cid: true, allow_glyph_sequences: true,
-        allow_path_recovery: true, allow_path_state: true, allow_artifact_clip_save: true, allow_mcid_clip_save: true,
+        allow_path_recovery: true, allow_path_state: true, allow_crossing_layers: true, allow_artifact_clip_save: true, allow_mcid_clip_save: true,
         allow_group4_masks: true, allow_hex_masks: true, allow_sample_images: true, allow_hidden_metadata: true, allow_hidden_clip: true, allow_figure_actual_text: true,
     }
 }
