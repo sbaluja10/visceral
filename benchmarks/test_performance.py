@@ -99,6 +99,23 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(native.compare([self.row], [])["test"]["status"], "missing")
         self.assertEqual(native.compare([], [self.row])["test"]["status"], "new")
 
+    def test_older_revision_builds_with_the_current_compiler(self):
+        manifest = 'Package {\n    name: "visceral"%s\n    toolchain: "%s"\n}\n'
+        with tempfile.TemporaryDirectory() as folder:
+            head, base = Path(folder, "head"), Path(folder, "base")
+            for root, pin in ((head, "0.0.28"), (base, "0.0.25")):
+                (root / "playground/bridge").mkdir(parents=True)
+                for name in ("package.blood", "playground/bridge/package.blood"):
+                    (root / name).write_text(manifest % ("", pin))
+                (root / "package.lock").write_text(pin)
+            with patch.object(native, "ROOT", head):
+                native.repin(base)
+                for name in ("package.blood", "playground/bridge/package.blood", "package.lock"):
+                    self.assertEqual((base / name).read_text(), (head / name).read_text())
+                (base / "package.blood").write_text(manifest % ('\n    deps: ["new"]', "0.0.25"))
+                with self.assertRaisesRegex(ValueError, "manifests differ"):
+                    native.repin(base)
+
     def test_repeat_on_slowdown_or_allocations(self):
         for ns, allocs, expected in [(10, 1, False), (10.6, 1, True), (9, 2, True)]:
             candidate = dict(self.row, stats=dict(median_ns_per_iter=ns, allocs_per_iter=allocs))

@@ -135,9 +135,9 @@ it becomes string data. That distinction is one of our [specification examples](
 
 ## Run the checks
 
-Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) and Python 3.12.
+Install [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) and Python 3.12.
 The parser package has no runtime dependencies. Blood fetches the test-only
-[`verify` library](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/verify) at the revision in `package.lock`.
+[`verify` library](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/verify) at the revision in `package.lock`.
 
 ```sh
 blood pkg fetch
@@ -162,7 +162,7 @@ make ci PYTHON=.venv/bin/python
 | `make reference` | Checks 122 streams, a standalone dictionary, four indirect object fragments, six cross-reference stream fragments, twelve PDFs including a hybrid index and both linearized layouts, a mapped font, cross-reference streams, compressed objects and named XObjects, a synthetic page tree, pypdf differences for [line endings, NUL separators and surrogate rows](specification.md#reference-checks), [generations](document.md#initial-generation) and [index bounds](xref-streams.md#entries-beyond-the-declared-size), the published tables and the reference benchmark. |
 | `make iso-tables` | Both Blood engines agree with PDF 1.7 tables 1 and 2 on all 256 bytes. Native WinAnsi and Type 1 and TrueType MacRoman results match Annex D.2 and the glyph list. |
 | `make verify` | Checks 42 finite models and 42 implementation refinements. Independent checks cover termination, 45,600 cleanup steps and 196,608 scanner replays. Includes the library tests. |
-| `make verify-library` | All 299 self-tests of the locked verification library pass. |
+| `make verify-library` | All 310 self-tests of the locked verification library pass. |
 | `make bench` | Measures byte classification, scanning, tokenization, number and byte readers, `TJ` arrays, instruction assembly, the content pipeline, bounded streams, filter chains, PNG prediction, ASCII85, zlib, object parsing and lookup, object streams, cross-reference tables and streams, document loading, page traversal, font resolution, named XObjects, form invocation, ToUnicode lookup, text runs, WinAnsi, Type 1 and TrueType MacRoman, Type 1 Differences, embedded Type 1 and Type1C encoding arrays and extraction. The [document harness](../benchmarks/documents/README.md) tracks separate whole-file workloads. |
 
 The first `make reference` or `make iso-tables` run downloads the [standard](https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf) with curl.

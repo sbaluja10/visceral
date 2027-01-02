@@ -7,7 +7,7 @@ and PDFium when their pinned dependencies are installed.
 ## Setup
 
 Use the [project environment](../../docs/getting-started.md#run-the-checks) with Python 3.12,
-Blood 0.0.25, a C11 compiler (`CC` defaults to `cc`) and Git.
+Blood 0.0.28, a C11 compiler (`CC` defaults to `cc`) and Git.
 
 ```sh
 .venv/bin/python -m benchmarks.documents --require visceral
