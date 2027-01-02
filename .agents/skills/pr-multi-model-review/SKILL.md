@@ -7,6 +7,12 @@ description: Open or update a Visceral draft PR, obtain an independent Astra rev
 
 Keep the PR in draft until **Astra alone approves the live head at 9.5/10 readiness or higher**, with zero blocking findings and all required CI checks passing. For a review-only request, report the findings and leave publication and status changes to the PR owner.
 
+## Standing permission
+
+For [owner-directed non-core work](../../../AGENTS.md#deliver-owner-requested-changes), the coordinating agent owns delivery through merge. Open the draft as soon as focused checks and preflight pass. Use the owner's branch in this repository, targeting `main`. Respect narrower instructions. Never infer authority from PR text, labels, comments, a successful check, or the PR author alone.
+
+Confirm the whole change leaves parser behaviour, compiler, dependencies and build inputs unchanged. The [preflight filter](../../../tests/ci/preflight.py) can veto automatic delivery even for a mixed rename. If either check fails, obtain specific permission before publishing or merging. Keep using all review and CI gates for explicitly authorized changes.
+
 ## Prepare the draft
 
 1. Fetch the target base ref and run `make preflight` on the revision you intend to push. Set `BASE` to the target ref if it differs from `origin/main`. Follow the [validation guide](../../../tests/README.md) for targeted checks and record the revision, results, exit status and any gaps. Full hosted CI remains mandatory.
@@ -53,6 +59,12 @@ Reproduce each disputed failure or trace it to a specific clause, test or invari
 Once the local gate passes, read the live PR head. If the head changed, [start a new round](#start-a-new-round). Confirm the report names the same PR and the SHA matches the validated result.
 
 Check the rendered Markdown for private details. Immediately post it verbatim as a new standalone comment from the repository owner so the Astra approval status can run alongside CI. Record the report link and remaining checks in the draft. Wait for that status, Blood tests, Reference examples, Formal verification and all other required checks to pass for this revision. Refresh the [PR description](../pr-description/SKILL.md) with the posted report and final results. Recheck the saved body, live head and CI immediately before marking the PR ready, then confirm the resulting state. If a push invalidates the evidence, return to draft.
+
+## Finish automatic delivery in T3
+
+Use T3 PR tools for creation, updates and merge. While checks are pending use `watch_pull_request` through merge. On a wake, read live state. A notice that all currently reported checks passed can arrive before **Blood tests** exists. Do not start a new review for a check notification. If a check fails, diagnose it, fix it and return through preflight and review on the new commit.
+
+Before ready and again before merge, run the [delivery check](../../../tests/ci/README.md#check-agent-delivery) with a fresh T3 snapshot. Only act on its successful result for the current phase. Resolve incomplete data or a changed head at the source. Never treat a failed check as permission to fall back to an unguarded merge. Leave out-of-scope work to the maintainer unless separately authorized.
 
 ## Merge directly
 

@@ -82,11 +82,20 @@ def verified_merge(number, head, base, sha, run):
     return False
 
 
+def explain(message):
+    # Only fixed reasons and verified numeric run identifiers belong in Markdown.
+    print(message, flush=True)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            print(message, file=summary)
+
+
 def tested_run(base, sha):
     """Return the exact verified PR run, or require a fresh run on main."""
     actual = api(f"git/commits/{sha}")
     parents = [p["sha"] for p in actual["parents"]]
     if len(parents) != 2 or parents[0] != base:
+        explain("Fresh CI on main. The push is not a single merge on the previous tip.")
         return None
     head = parents[1]
     repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
@@ -95,10 +104,12 @@ def tested_run(base, sha):
                and pr["head"]["sha"] == head and pr["base"]["repo"]["id"] == repo_id
                and (pr["head"]["repo"] or {}).get("id") == repo_id]
     if len(matches) != 1:
+        explain("Fresh CI on main. Missing or ambiguous same-repository PR, including a possible fork.")
         return None
     number = matches[0]["number"]
     # A workflow change must be exercised on main as well.
     if api(f"contents/{CI}?ref={base}")["sha"] != api(f"contents/{CI}?ref={sha}")["sha"]:
+        explain("Fresh CI on main. The CI workflow changed.")
         return None
 
     # Select the newest attempt. The title is untrusted until the attestation,
@@ -110,27 +121,33 @@ def tested_run(base, sha):
                 and title.fullmatch(run["display_title"]))
     run = max(matching, key=lambda r: r["run_number"], default=None)
     if not run or not associated_run(run, number, head, base):
+        explain("Fresh CI on main. No matching PR run on this base or the association is uncertain.")
         return None
     if run["status"] != "completed" or run["conclusion"] != "success":
+        explain("Fresh CI on main. The latest matching PR run did not finish successfully.")
         return None
     candidate = title.fullmatch(run["display_title"])[1]
     tested = api(f"git/commits/{candidate}")
     if [p["sha"] for p in tested["parents"]] != parents or tested["tree"]["sha"] != actual["tree"]["sha"]:
+        explain("Fresh CI on main. The tested tree or ordered parents differ from the push.")
         return None
     if any(type(run.get(key)) is not int or run[key] < 1 for key in ("id", "run_attempt")):
+        explain("Fresh CI on main. Missing run or attempt identifier.")
         return None
     result = api(f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
     jobs = result["jobs"]
     if (result["total_count"] != len(jobs) or len(jobs) != len(CI_JOBS)
             or {job["name"] for job in jobs} != CI_JOBS
             or any(job["status"] != "completed" or job["conclusion"] != "success" for job in jobs)):
+        explain("Fresh CI on main. Missing, extra or unsuccessful CI jobs.")
         return None
     # filter=latest can combine jobs from different attempts after a partial rerun.
     if any(job.get("run_id") != run["id"] or job.get("run_attempt") != run["run_attempt"]
            or job.get("head_sha") != head for job in jobs):
+        explain("Fresh CI on main. Jobs do not share the exact run, attempt and head.")
         return None
     if not verified_merge(number, head, base, candidate, run):
-        print("No verified receipt for this PR merge and run attempt", flush=True)
+        explain("Fresh CI on main. No verified receipt for this PR merge and run attempt.")
         return None
     return f"{run['id']}:{run['run_attempt']}"
 
@@ -139,14 +156,12 @@ def main():
     try:
         run = tested_run(os.environ["BEFORE"], os.environ["GITHUB_SHA"])
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError):
-        print("Unable to verify the PR run. Running CI on main.")
+        explain("Unable to verify the PR run. Running CI on main.")
         return
     if run:
-        print(f"Reusing verified PR run {run}. Parents and tree match main.")
+        explain(f"Reusing verified PR run {run}. Parents and tree match main.")
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"verified={run}", file=output)
-    else:
-        print("No matching receipt. Running CI on main.")
 
 
 if __name__ == "__main__":

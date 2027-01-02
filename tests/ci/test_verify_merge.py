@@ -1,4 +1,6 @@
 """Offline tests. No API calls and no GitHub credentials."""
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import os
 import re
@@ -45,7 +47,8 @@ class VerifyMerge(unittest.TestCase):
         }
         self.receipts = []
         self.workflows = {PUSH: TREE, BASE: TREE}
-        env = dict(GITHUB_SHA=PUSH, BEFORE=BASE, GITHUB_REPOSITORY="demo/repo", GITHUB_REPOSITORY_ID="1")
+        env = dict(GITHUB_STEP_SUMMARY="", GITHUB_SHA=PUSH, BEFORE=BASE,
+                   GITHUB_REPOSITORY="demo/repo", GITHUB_REPOSITORY_ID="1")
         for fake in (patch.object(verify_merge, "api", self.api), patch.dict(os.environ, env),
                      patch.object(subprocess, "run", side_effect=self.verify)):
             fake.start()
@@ -86,7 +89,8 @@ class VerifyMerge(unittest.TestCase):
     def test_missing_proof_or_api_failure_cannot_write_a_skip(self):
         with TemporaryDirectory() as directory:
             output = Path(directory, "output")
-            with patch.dict(os.environ, GITHUB_OUTPUT=str(output)):
+            summary = Path(directory, "summary")
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(summary)):
                 with patch.object(verify_merge, "api", side_effect=ConnectionError()):
                     verify_merge.main()
                 self.assertFalse(output.exists())
@@ -97,6 +101,20 @@ class VerifyMerge(unittest.TestCase):
                 self.cert["buildTrigger"] = "pull_request"
                 verify_merge.main()
                 self.assertEqual(output.read_text(), "verified=10:1\n")
+                self.assertIn("No verified receipt", summary.read_text())
+                self.assertIn("Reusing verified PR run 10:1", summary.read_text())
+
+    def test_fallback_explains_why_a_second_run_is_needed(self):
+        for target, change, reason in [
+            (self.pr["head"], dict(repo={"id": 2}), "fork"),
+            (self.workflows, {PUSH: HEAD}, "workflow changed"),
+            (self.run, dict(display_title=f"PR #5 merge {MERGE} on {TREE}"), "base"),
+            (self.jobs[0], dict(run_attempt=2), "attempt"),
+        ]:
+            with self.subTest(reason=reason), patch.dict(target, change), redirect_stdout(StringIO()) as out:
+                self.assertIsNone(verify_merge.tested_run(BASE, PUSH))
+                self.assertIn(reason, out.getvalue())
+        self.assertFalse(self.receipts)
 
     def test_same_tree_requires_both_parents_and_exact_push_baseline(self):
         self.assertIsNone(verify_merge.tested_run(HEAD, PUSH))

@@ -23,6 +23,27 @@ head or changes to an owner report. Publish a new report to correct an invalid o
 GitHub statuses are tied to commits. Keep one open PR per head against `main` and check
 the linked report's PR before merging. A workflow with repository write access is trusted.
 
+## Check agent delivery
+
+The coordinating agent uses the [standing permission](../../.agents/skills/pr-multi-model-review/SKILL.md#standing-permission)
+for owner-requested, non-core work. It performs both transitions. GitHub auto-merge stays disabled.
+The agent uses its existing access without adding PR write permissions to CI. The agent must be available to resume the task.
+
+1. Fetch `origin/main` and the PR branch from `origin`. Keep the reviewed branch clean. Validate the saved report and check
+   that the linked owner comment still contains that exact unedited report for this PR and head.
+2. Use T3 `pull_request_read` with checks and threads. If it returns
+   `passedAndSkippedRunsCursor`, follow that cursor for the same PR with checks and threads
+   to obtain all checks. Use the complete structured response with no edits or invented fields.
+3. Pass that JSON object on standard input to
+   `python3 -m tests.ci.delivery --head "$HEAD_SHA" --report "$REPORT_URL"`.
+   Use the assigned full SHA and the posted comment URL from the publication step.
+   The command only reads local Git and the supplied snapshot. It does not authenticate
+   a saved snapshot, replace review validation or write to GitHub.
+4. Exit zero and a final line of `ready` permits marking the draft ready. Read again,
+   confirm the head, report and saved PR body, then repeat the check. Only a fresh `merge`
+   result permits the merge commit with `expectedHeadSha` set to the reviewed SHA.
+   Confirm the merged state. Stop on conflicts, missing results or a new head.
+
 ### Repository settings
 
 Keep the three required CI checks in **Visceral CI**. Once the review workflow is on
@@ -77,9 +98,11 @@ all twelve successful jobs from one attempt and the signed receipt. GitHub can c
 PR list after merge. The commit API and signed PR ref must still identify that PR.
 The run title only helps find a candidate. The verifier never executes a PR artifact.
 
+Open the **Verify main** job summary to see the verified run and attempt or why
+fresh validation was necessary. A receipt check alone is not another full suite.
 If the proof matches, the PR results cover the push. If the base changed, a receipt is
 unavailable, the workflow changed or any check is uncertain, GitHub runs full CI on
-the actual push. This fallback happens after merge. Investigate failures on `main`
+the actual push. This fallback happens after merge. Finish validation of every push, even if another merge lands. Investigate failures on `main`
 immediately. Keep `CI_JOBS` in sync with the workflow when changing jobs.
 
 ## Follow coverage after each merge
@@ -176,7 +199,7 @@ They produce a downloadable artifact and leave the current report and badges unc
   A failed run keeps the earlier numbers. A retry of a published revision or an
   older commit cannot replace a newer report. The writer never commits to `main`.
 
-Run offline tests with `python3 -m unittest tests.ci.test_preflight tests.ci.test_fuzz tests.ci.test_verify_merge tests.ci.test_coverage tests.text_corpus.test_runner`.
+Run offline tests with `python3 -m unittest tests.ci.test_preflight tests.ci.test_delivery tests.ci.test_fuzz tests.ci.test_verify_merge tests.ci.test_coverage tests.text_corpus.test_runner`.
 To reproduce the full job on a Linux runner, install the pinned compiler, run
 `blood pkg fetch`, then run `python -m pip install --require-hashes --only-binary=:all: -r tests/ci/full-requirements.txt`
 with Python 3.12 to install the readers and RapidFuzz. Run `python -m tests.ci.full_corpus`. Allow space for
