@@ -109,7 +109,7 @@ test "graphics states reuse one category per invocation but inspect each selecte
     let fonts = Fonts.new(.{})
     let cached: Option<Category> = .None
     for name in ["Alpha", "Change", "Blank", "Unknown"] {
-        let keep = state_preserves_font(reader.bytes(), reader.document().index, scope, name, mut fonts, mut cached)?
+        let keep = state_preserves_font(reader, scope, name, mut fonts, mut cached)?
         assert keep == (name == "Alpha" || name == "Blank")
         assert cached is .Some(group) && group.owner.id.object == 6
     }

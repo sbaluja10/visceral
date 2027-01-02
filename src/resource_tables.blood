@@ -14,7 +14,6 @@ pub struct DecodedTable {
 priv struct Tables {
     enabled: bool = true,
     entries: Vec<DecodedTable> = [],
-    next: u64 = 0,
 }
 
 priv fn follow_cached<I: Index>(file: [u8], index: I, id: Reference, limits: LoadLimits,
@@ -68,20 +67,25 @@ priv struct ResourceTables {
 }
 
 priv fn resource_object<I: visceral.resolver.Index>(file: [u8], index: I, id: visceral.resolver.Reference,
-        limits: Limits, mut tables: ResourceTables) -> Object fails { Error } {
+        limits: Limits, mut tables: ResourceTables, prior: [visceral.resolver.DecodedTable] = []) -> Object fails { Error } {
     let remaining = limits.load.hops
-    bounded_resource(file, index, id, limits, mut tables, mut remaining)?
+    bounded_resource(file, index, id, limits, mut tables, mut remaining, prior)?
 }
 
 priv fn bounded_resource<I: visceral.resolver.Index>(file: [u8], index: I, id: visceral.resolver.Reference,
-        limits: Limits, mut tables: ResourceTables, mut remaining: u64) -> Object fails { Error } {
+        limits: Limits, mut tables: ResourceTables, mut remaining: u64, prior: [visceral.resolver.DecodedTable] = []) -> Object fails { Error } {
     tables.cache.enabled = tables.enabled
-    let result = try visceral.resolver.follow_cached(file, index, id, limits.load, mut remaining, mut tables.cache)
+    let result = try visceral.resolver.follow_cached(file, index, id, limits.load, mut remaining, mut tables.cache, prior)
     match move result {
         .Err(e) => fail .Load(e),
         .Ok(.Null(reason)) => fail .Undefined(reason),
         .Ok(.Found { id: actual, value, .. }) => Object { id: actual, tree: move value },
     }
+}
+
+// Borrow the tables that opening the file already decoded and validated.
+priv fn opened(reader: visceral.reader.Reader, limits: Limits) -> [visceral.resolver.DecodedTable] {
+    visceral.reader.prepared(reader, limits.load)
 }
 
 namespace visceral.resolver

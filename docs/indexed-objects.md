@@ -42,13 +42,14 @@ and hexadecimal readers on a standalone value.
 
 ## Compressed members
 
-A page extraction may retain two validated object-stream tables for font
-and graphics resources and two for named properties. Each table retains
-at most 16,384 nodes, 131,072 decoded name and string bytes and 4,096
-members. A single table can use both slots for up to 32,768 nodes and
-262,144 bytes, with the same 4,096-member cap. Larger streams still use
-the ordinary loader limits without
-retention. The caches are private to one reader, page and set of limits.
+A page extraction caches validated object-stream tables for font and
+graphics resources separately from those for named properties. Each
+cache retains at most 16 tables, 32,768 nodes, 262,144 decoded name and string
+bytes and 8,192 member records. Each table has at most 4,096 members.
+The cache evicts the least recently used tables until all four totals
+fit. More small tables can fit, so per-table metadata can grow. Each
+table has at least one member. Larger streams still use the ordinary
+loader limits without retention. The caches are private to one reader, page and set of limits.
 Each hit checks the current row, owner wrapper, collection links, index and
 member identity, and charges the original hop budget. No decoded payload
 or borrowed slice escapes. Scratch starts from a capped estimate based
@@ -167,8 +168,8 @@ object with pypdf, supplies it to the stream reader and checks the decoded
 values, payload and remainder. [Generated tests](../tests/fuzz/loader_tests.blood)
 vary the binary payload and reference chain independently.
 
-The immutable reader retains a separate cache with the same two-slot
-bound from the page tree walk. Selected font fields and properties may
+The immutable reader retains a separate cache with the same aggregate
+bounds from the page tree walk. Fonts, graphics states, XObjects and properties may
 borrow those tables when node, name, member, filter and decoded byte
 budgets match. Window, hop, encoded size and collection checks still run
 on each access. See the [reader tests](../tests/specification/reader_tests.blood).

@@ -1,0 +1,77 @@
+namespace visceral.benchmarks
+
+// §§7.5.7, 7.8.3. Every page names its own font. All fonts share the object
+// stream that also holds the page tree, as writers such as pdfTeX do.
+priv fn packed_fonts(pages: u64) -> Vec<u8> {
+    let rows = ""
+    let body = ""
+    let kids = ""
+    for i in 0u64..pages { kids.push("${i + 4} 0 R ") }
+    let members: Vec<str> = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count $pages/MediaBox[0 0 9 9]/Kids[$kids]>>"]
+    for i in 0u64..pages {
+        members.push("<</Type/Page/Parent 2 0 R/Contents 3 0 R/Resources<</Font<</F ${i + 4 + pages} 0 R>>>>>>")
+    }
+    for _ in 0u64..pages { members.push("<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>") }
+    for i in 0u64..members.len() {
+        rows.push("${if i < 2 { i + 1 } else { i + 2 }} ${body.len()} ")
+        body.push("${members[i]} ")
+    }
+    let owner = members.len() + 2
+    let pdf = std.bytes.of_str("%PDF-1.7\n")
+    // §7.5.2. The cross-reference stream below contains binary data.
+    pdf.push_bytes([37u8, 226, 227, 207, 211, 10])
+    let text = pdf.len()
+    pdf.push_bytes("3 0 obj <</Length 21>>stream\nBT /F 9 Tf (A) Tj ET \nendstream endobj\n")
+    let packed = pdf.len()
+    pdf.push_bytes("$owner 0 obj <</Type/ObjStm/N ${members.len()}/First ${rows.len()}/Length ${rows.len() + body.len()}>>stream\n$rows$body\nendstream endobj\n")
+    let start = pdf.len()
+    let size = owner + 2
+    pdf.push_bytes("${owner + 1} 0 obj <</Type/XRef/Root 1 0 R/Size $size/W[1 4 2]/Length ${7 * size}>>stream\n")
+    for object in 0u64..size {
+        let kind = if object == 0 { 0u64 } else if object == 3 || object >= owner { 1 } else { 2 }
+        let value = if object == 0 { 0u64 } else if object == 3 { text } else if object == owner { packed }
+                    else if object > owner { start } else { owner }
+        let last = if object == 0 { 65535u64 } else if kind == 1 { 0 } else if object < 3 { object - 1 } else { object - 2 }
+        pdf.push(kind.to_u8())
+        for shift in [24u64, 16, 8, 0] { pdf.push(((value >> shift) & 255).to_u8()) }
+        pdf.push((last >> 8).to_u8())
+        pdf.push((last & 255).to_u8())
+    }
+    pdf.push_bytes("\nendstream endobj\nstartxref\n$start\n%%EOF\n")
+    pdf
+}
+
+priv fn packed_font_bytes(pages: u64) -> u64 fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(packed_fonts(pages), .{})?
+    let before = std.perf.heap_bytes()
+    for i in 0u64..pages {
+        let page = visceral.page_text.extract_tagged(reader, i, .{})?
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32]
+    }
+    std.perf.heap_bytes() - before
+}
+
+test "page fonts reuse the object stream decoded while opening" {
+    let reader = visceral.reader.open(packed_fonts(64), .{})?
+    let size = reader.bytes().len()
+    let each = packed_font_bytes(64)? / 64
+    std.test.assert_eq("allocated bytes per page: $each, for a file of $size", each < 4 * size, true)
+}
+
+// Count the complete PDF, including the copy, open and all 64 pages.
+pub fn bench_packed_fonts(mut b: std.perf.Bencher) -> u64 {
+    let file = packed_fonts(64)
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        for i in 0u64..64 {
+            let .Ok(page) = try visceral.page_text.extract_tagged(reader, i.black_box(), .{}) else { assert false; return 0 }
+            let .Ok(out) = page.extraction else { assert false; return 0 }
+            assert out.text.scalars.len() == 1 && out.text.scalars[0] == 65
+            total = total.wrapping_add(page.decoded.bytes.len())
+        }
+    }
+    total
+}
