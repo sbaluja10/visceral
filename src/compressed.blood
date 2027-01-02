@@ -62,15 +62,25 @@ priv fn select_member(owner: Loaded, packed: Packed, id: Reference, data: [u8], 
         if cache.enabled && nodes.len() <= 32768 && bytes.len() <= 262144 && table.count() <= 4096 {
             let spare_nodes = 32768 - nodes.len()
             let spare_bytes = 262144 - bytes.len()
-            let keep = cache.entries.len()
-            while keep > 0 {
-                let entry = cache.entries[keep - 1]
-                if entry.nodes.len() > spare_nodes || entry.bytes.len() > spare_bytes { break }
+            // Member records live outside the node and byte buffers.
+            let spare_members = 8192 - table.count()
+            // Reserve one of sixteen slots for this owner. Keep the
+            // newest suffix that fits, then compact it in one pass.
+            let size = cache.entries.len()
+            let keep = 0u64
+            while keep < size && keep < 15 {
+                let entry = cache.entries[size - 1 - keep]
+                if entry.nodes.len() > spare_nodes || entry.bytes.len() > spare_bytes ||
+                   entry.table.count() > spare_members { break }
+                spare_members = spare_members - entry.table.count()
                 spare_nodes = spare_nodes - entry.nodes.len()
                 spare_bytes = spare_bytes - entry.bytes.len()
-                keep = keep - 1
+                keep = keep + 1
             }
-            for _ in 0u64..keep { let _evicted = try cache.entries.remove(0) }
+            if keep < size {
+                for i in 0u64..keep { cache.entries.swap(i, size - keep + i) }
+                cache.entries.truncate(keep)
+            }
             cache.entries.push(.{ owner: packed.owner, table: move table, nodes: move nodes, bytes: move bytes })
         }
         return move loaded

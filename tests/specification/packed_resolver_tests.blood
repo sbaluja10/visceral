@@ -198,6 +198,7 @@ test "page tables evict the least recently used owner at the aggregate allowance
         let nodes = 0u64
         for entry in tables.entries { nodes = nodes + entry.nodes.len() }
         assert nodes <= 32768 && tables.entries.len() <= 2
+        if n == 5 { assert tables.entries[0].owner.object == 2 && tables.entries[1].owner.object == 6 }
     }
     assert tables.entries[0].owner.object == 6 && tables.entries[1].owner.object == 2 && budget == 0
 }
@@ -327,5 +328,61 @@ test "equivalent resource optional collection fields accept free stale and absen
                 assert budget == 0
             }
         }
+    }
+}
+
+test "page tables bound retained members independently of scratch buffers" {
+    let index = member_index()
+    let file = ""
+    let tables = Tables {}
+    let budget = 6u64
+    for owner in [2u64, 4, 6] {
+        let object = owner - 1
+        let count = if owner == 6 { 1u64 } else { 4096u64 }
+        let header = "$object 0 "
+        let data = "0 "
+        for i in 1u64..count {
+            header.push("${owner * 4096 + i} ${data.len()} ")
+            data.push("0 ")
+        }
+        index.insert(owner, .{ id: .{ object: owner, generation: 0 }, location: .InUse { offset: file.len() } })
+        index.insert(object, .{ id: .{ object, generation: 0 }, location: .Compressed { stream: owner, index: 0 } })
+        file.push("$owner 0 obj <</Type/ObjStm/N $count/First ${header.len()}/Length ${header.len() + data.len()}>>stream\n$header$data\nendstream endobj\n")
+        let id = index.get(object)?.id
+        assert follow_cached(file, index, id, .{}, mut budget, mut tables)? == follow(file, index, id, .{})?
+        let retained = 0u64
+        for entry in tables.entries { retained = retained + entry.table.count() }
+        if owner == 4 { assert retained == 8192 }
+        if owner == 6 { assert retained == 4097 && tables.entries[0].owner.object == 4 }
+    }
+    assert budget == 0
+}
+
+test "page tables bound retained owners and decoded bytes" {
+    for large in [false, true] {
+        let index = member_index()
+        let file = ""
+        let tables = Tables {}
+        let budget = 34u64
+        let value = "0"
+        if large {
+            value = "("
+            for _ in 0u64..8193 { value.push("0123456789abcdef") }
+            value.push(")")
+        }
+        let count = if large { 2u64 } else { 17u64 }
+        for i in 0u64..count {
+            let owner = 2 * (i + 1)
+            let object = owner - 1
+            let header = "$object 0 "
+            index.insert(owner, .{ id: .{ object: owner, generation: 0 }, location: .InUse { offset: file.len() } })
+            index.insert(object, .{ id: .{ object, generation: 0 }, location: .Compressed { stream: owner, index: 0 } })
+            file.push("$owner 0 obj <</Type/ObjStm/N 1/First ${header.len()}/Length ${header.len() + value.len()}>>stream\n$header$value\nendstream endobj\n")
+            let id = index.get(object)?.id
+            assert follow_cached(file, index, id, .{}, mut budget, mut tables)? == follow(file, index, id, .{})?
+            if i + 1 < count { assert tables.entries.len() == i + 1 }
+        }
+        assert tables.entries.len() == count - 1
+        for i in 0u64..tables.entries.len() { assert tables.entries[i].owner.object == 2 * (i + 2) }
     }
 }
