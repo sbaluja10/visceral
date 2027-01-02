@@ -28,7 +28,7 @@ priv struct Boundary { index: u64, scalar: u32, check: GapCheck = .Always, line_
 
 @derive(Copy)
 priv struct Baseline { x: f64, y: f64, height: f64, width: f64, space: Space, em: f64, end: Option<f64>,
-                       implicit: bool, single: bool, upright: bool, replacement: bool = false }
+                       implicit: bool, single: bool, upright: bool, replacement: bool = false, right: Option<f64> = .None }
 
 priv fn same_space(a: Space, b: Space, upright: bool) -> bool {
     if a.id == b.id { return true }
@@ -198,7 +198,10 @@ priv fn nonspacing_mark(maps: Maps, id: u64, code: [u8]) -> bool {
 // §9.4.4. Keep the text cursor separate from the line origin. A trailing
 // TJ number moves the next unpositioned show, but Td or Tm discards it.
 @derive(Copy)
-priv struct Measurement { count: u64 = 0, start: Option<f64> = .None, end: Option<f64> = .None }
+priv struct Measurement {
+    count: u64 = 0, start: Option<f64> = .None, end: Option<f64> = .None,
+    right: Option<f64> = .None,
+}
 
 priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, first: u64,
                 maps: Maps) -> Measurement {
@@ -221,7 +224,14 @@ priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, fir
                 let bytes = run.bytes[span.start..span.end]
                 let width = code_width(maps.widths[piece.font - 1], bytes)
                 let spacing = style.character + if bytes.len() == 1 && bytes[0] == 32 { style.word } else { 0.0 }
-                let advance = width * em / 1000.0 + spacing * scale
+                let glyph = width * em / 1000.0
+                let advance = glyph + spacing * scale
+                // The cursor can retreat inside TJ. Preserve the furthest
+                // measured edge separately for horizontal clip decisions.
+                if style.clip.is_some() {
+                    let edge = x + std.num.max(glyph, advance)
+                    result.right = .Some(std.num.max(result.right ?? edge, edge))
+                }
                 if width == 0.0 {
                     if advance == 0.0 && nonspacing_mark(maps, piece.font, bytes) {
                         lines.offset = .Some(x)
@@ -509,7 +519,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
     lines.advance = false
     lines.anchored = false
     lines.previous = if height > 0.0 {
-        .Some(.{ x, y, height, width, space: style.space, em, end: show.end, implicit, single: painted == 1, upright })
+        .Some(.{ x, y, height, width, space: style.space, em, end: show.end, right: show.right, implicit, single: painted == 1, upright })
     } else { .None }
     painted
 }

@@ -1771,3 +1771,18 @@ test "article geometry · detached footer fields tolerate a raised page number" 
     assert std.bytes.eq(out.codes, b"7ABCDEnd")
     assert out.text.records[7].piece.source.start == source.find("(7)")?
 }
+
+// §9.4.3. Only the trailing space moves. The repeated letters are visible.
+test "geometry regression · a backward TJ adjustment cannot hide a visible replay" {
+    let first = "BT /F 5 Tf 10 80 Td (abcdefghijklmnop ) Tj ET"
+    for back in ["11000", "12000", "6000 () 6000"] {
+        let show = "BT /F 5 Tf 40 50 Td [(abcdefghijklmnop) $back ( )] TJ ET"
+        let source = "$first q 35 35 60 30 re W n $show Q"
+        let .Ok(out) = document_lines(source)? else { assert false; return }
+        assert std.bytes.eq(out.codes, b"abcdefghijklmnop abcdefghijklmnop ")
+        std.test.assert_eq("second label", out.text.scalars.len(), 35u64)
+        assert out.text.scalars[17] == 10 && out.text.scalars[18] == 97 && out.text.scalars[33] == 112
+        assert out.text.records[17].scalars == .{ start: 18, end: 19 }
+        assert out.text.records[17].piece.source.start == source.find("(abcdefghijklmnop)")?
+    }
+}

@@ -927,7 +927,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
                                       anchor: first, interior: breaks.len(), font: run.pieces[first].font, extent: line.end }
                     let continued = first > 0 && run.pieces[first - 1].object == run.pieces[first].object
                     if stack.is_empty() && style.space.id == 0 {
-                        if style.clip is .Some(rect) { outside_clip(mut layout, rect, cell) }
+                        if style.clip is .Some(rect) { outside_clip(mut layout, rect, cell, line.right) }
                         if !continued { layout.description = .Some(cell) }
                         else if layout.description is .Some(prev) && prev.end == first &&
                                 !layout.caption.is_some() && caption_pair(prev, cell) {

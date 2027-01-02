@@ -210,7 +210,10 @@ zero width remains unmeasurable. Missing metrics do not change decoding.
 
 When a placed chart is painted twice, a single rectangular clip can
 exclude the second copy. A horizontal run well outside the clip must
-also repeat at least 16 earlier scalars exactly. The reader checks up to
+also repeat at least 16 earlier scalars exactly. To exclude a run on the
+left, the reader needs known advances and checks the rightmost measured
+edge. A backward `TJ` adjustment can put the final cursor to the left of
+visible letters. The reader checks up to
 eight ranges with a shared budget of eight comparisons per page scalar.
 A replacement intersecting the range prevents suppression. The original
 codes and source records survive with empty display spans. This does
@@ -1643,7 +1646,8 @@ ToUnicode font still requires the gap option for secondary evidence.
 For a radical, require a 1.056 em advance and an independently decoded
 U+23B7 bottom. For a wave, the PDF and the LASY program must both name
 `a58`. Require a 0.8333 em advance, a drop of 0.2–2.1 em and at most
-64 pieces in the show. The low line is a display convention. A verified
+64 pieces in the show. Measure overlap and drop after applying the
+graphics translation once to each baseline. The low line is a display convention. A verified
 CMEX10 CFF charset and custom encoding can also supply brace parts.
 
 The [Unicode charts](https://www.unicode.org/charts/) identify these

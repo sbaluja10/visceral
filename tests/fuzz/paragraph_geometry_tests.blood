@@ -67,3 +67,16 @@ test "paragraph variants · zero width needs one declared combining mark" (seed:
     assert text.text.scalars.len() == (if offset >= 17 && accent && metric { 7u64 } else { 6u64 })
     assert text.text.records[2].scalars == .{ start: 2, end: 3 }
 }
+
+test "paragraph variants · retreating cursor leaves visible letters inside the clip" (seed: u64, mut t: std.Tape) {
+    let x = 36 + t.pick(14)
+    let back = 11000 + t.pick(8001)
+    let first = "BT /F 5 Tf 10 80 Td (abcdefghijklmnop ) Tj ET"
+    let source = "$first q 35 35 60 30 re W n BT /F 5 Tf $x 50 Td [(abcdefghijklmnop) $back ( )] TJ ET Q"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert out.text.scalars.len() == 35 && out.text.scalars[17] == 10
+    for i in 0u64..16 {
+        assert out.text.scalars[18 + i] == out.text.scalars[i]
+        assert out.text.records[17 + i].scalars == .{ start: 18 + i, end: 19 + i }
+    }
+}

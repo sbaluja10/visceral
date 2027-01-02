@@ -73,13 +73,15 @@ priv fn math_points(mut points: Vec<MathPoint>, lines: Lines, style: LineStyle,
     // line must be below overlapping text in the same text object.
     if table.math == .Wave {
         let .Some(last) = lines.previous else { return }
+        // Both positions already include their graphics translations.
+        let drop = last.y - y
         let length = run.pieces.len() - first
         if first == 0 || length > 64 || last.space.id != style.space.id ||
            run.pieces[first - 1].object != run.pieces[first].object ||
-           last.y + last.space.dy - y < 0.2 * em || last.y + last.space.dy - y > 2.1 * em ||
+           drop < 0.2 * em || drop > 2.1 * em ||
            last.height < 0.95 * em || last.height > 2.2 * em ||
-           x + length.to_f64() * em * 0.8334 <= last.x + last.space.dx ||
-           x >= (last.x + last.space.dx + (last.end ?? last.em)) { return }
+           x + length.to_f64() * em * 0.8334 <= last.x ||
+           x >= last.x + (last.end ?? last.em) { return }
         for piece in run.pieces[first..] {
             let .Code(span) = piece.item else { return }
             if span.end != span.start + 1 || run.bytes[span.start] != 58 { return }

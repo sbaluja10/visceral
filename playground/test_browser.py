@@ -2362,6 +2362,41 @@ class PlaygroundTests(unittest.TestCase):
         self.open_for_inspection(raw)
         expect(self.get("#pageTextValue")).to_have_text("Monthly average rateMonthly average rate1Lab")
 
+    def test_document_visible_replay_with_retreating_cursor(self):
+        stream = (b"BT /F 5 Tf 10 80 Td (abcdefghijklmnop ) Tj ET q 35 35 60 30 re W n "
+                  b"BT /F 5 Tf 40 50 Td [(abcdefghijklmnop) 12000 ( )] TJ ET Q")
+        raw = self.document_pdf(payload(stream))
+        self.page.set_input_files("#upload", {"name": "labels.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "abcdefghijklmnop \nabcdefghijklmnop ")
+
+    def test_document_translated_lasy_underline(self):
+        clear = (b"%!PS-AdobeFont-1.0: LASY6 003.002\n11 dict begin\n/FontType 1 def\n"
+                 b"/FontName /ABCDEF+LASY6 def\n/PaintType 0 def\n/UniqueID 5011945 def\n"
+                 b"/FontInfo 7 dict dup begin\n/version (003.002) readonly def\n/FamilyName (LaTeX) readonly def\n"
+                 b"/FullName (LASY6) readonly def\n/Weight (Medium) readonly def\nend readonly def\n"
+                 b"/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\ndup 58 /a58 put\n"
+                 b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R"
+            b"/A<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            payload(b"q 1 0 0 1 20 20 cm BT /A 9 Tf (ab) Tj /F 6 Tf 0 -3 Td [(::)] TJ ET Q"),
+            b"<</Type/Font/Subtype/Type1/ToUnicode 6 0 R/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]"
+            b"/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6"
+            b"/Flags 4/FontFile 7 0 R>>>>",
+            payload(b"begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <20><0020> "
+                    b"endbfchar endcmap"),
+            payload(clear + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(clear)),
+            b"/ABCDEF+LASY6",
+        ])
+        self.page.set_input_files("#upload", {"name": "lasy.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "ab\ufe4f")
+
     def test_document_late_margin(self):
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
         stream = next(c["stream"] for c in cases if c["id"] == "late-margin").encode("ascii")

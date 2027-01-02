@@ -140,3 +140,23 @@ test "document operator · dot needs its own CFF name and face" {
         assert out.text.records[1].outcome == .Unmapped
     }
 }
+
+// §§8.3.4, 9.4.4. Translating both shows leaves their overlap and drop unchanged.
+test "geometry regression · LASY underlines follow the translated baseline once" {
+    let clear = visceral.type1_cases.tex_header("LASY6", "dup 58 /a58 put\n")
+    let font = "/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6/Flags 4/FontFile 7 0 R>>"
+    for (cm, td) in [("0 0", "20 20"), ("20 0", "0 20"), ("0 20", "20 0"), ("20 20", "0 0"), ("0 3", "20 17")] {
+        for delta in ["0 -3", "0 0", "14 -3", "-14 -3"] {
+            let content = "q 1 0 0 1 $cm cm BT /A 9 Tf $td Td (ab) Tj /F 6 Tf $delta Td [(::)] TJ ET Q"
+            let reader = visceral.reader.open(font_page(content, font, type_one(clear)), .{})?
+            let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+                else { assert false; return }
+            if delta == "0 -3" {
+                std.test.assert_eq("translated underline", out.text.scalars, [97u32,98,0xfe4f])
+                assert out.text.records[3].scalars == .{ start: 3, end: 3 }
+            } else {
+                assert out.text.records[2].outcome == .Unmapped && out.text.records[3].outcome == .Unmapped
+            }
+        }
+    }
+}

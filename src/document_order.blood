@@ -840,11 +840,13 @@ priv fn panel_path(mut layout: Layout, op: visceral.pipeline.Instruction, empty:
 // A placed chart may be replayed under a small rectangular clip.
 // Track only horizontal shows far outside it. Bound both the number
 // of candidate regions and the total amount of matching work.
-priv fn outside_clip(mut layout: Layout, rect: Panel, cell: Cell) {
+priv fn outside_clip(mut layout: Layout, rect: Panel, cell: Cell, right: Option<f64>) {
     let pad = 2.0 * cell.height
     if cell.y >= rect.bottom - pad && cell.y <= rect.top + pad {
-        let .Some(w) = cell.extent else { return }
-        if cell.x + w >= rect.left - pad { return }
+        // An unknown advance invalidates the entire horizontal estimate.
+        if cell.extent.is_none() { return }
+        let .Some(edge) = right else { return }
+        if cell.x + edge >= rect.left - pad { return }
     }
     let n = layout.outside.len()
     if n > 0 && layout.outside[n - 1].end == cell.first { layout.outside[n - 1].end = cell.end }
