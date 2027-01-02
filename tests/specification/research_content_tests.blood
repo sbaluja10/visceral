@@ -1,0 +1,110 @@
+namespace visceral.page_text_tests
+
+// Original redistributable streams. §§9.4.3, 14.6.3. These producers
+// save a rectangle around a text object that only adjusts the cursor.
+test "research content · adjacent MCID cells preserve adjustments and caller text" {
+    let cell = "q 1 2 3 4 re W n BT 0 Tc 0 Tw 1 0 0 1 1 2 Tm [-250] TJ ET"
+    let source = "/F 9 Tf /P<</MCID 0>>BDC $cell EMC /P<</MCID 2>>BDC Q $cell EMC Q BT(A)Tj ET"
+    assert clip_text(source)? is .Err(.Marked(e)) && e.reason == .ClippingState && e.at == source.find("q")?
+    let result = clip_text(source, visceral.document_text.page_limits())?
+    let .Ok(out) = result else { assert false; return }
+    assert out.codes == [65] && out.text.scalars == [65] && out.text.records.len() == 3
+    assert out.text.records[0].outcome == .Adjustment && out.text.records[1].outcome == .Adjustment
+    assert out.text.records[0].piece.source.start == source.find("-250")?
+    assert out.text.records[2].piece.source.start == source.find("(A)")?
+}
+
+test "research content · pagination and language spans inside a form keep all shows" {
+    let clip = "q 0 0 10 10 re W* n"
+    let cell = "$clip BT /F 9 Tf 1 0 0 1 0 0 Tm 0 g [-250] TJ ET Q"
+    let header = "/Artifact<</Attached[/Top]/Type/Pagination/Subtype/Header>>BDC $clip $cell Q /Artifact BMC EMC $cell EMC"
+    let span = "$clip /Span<</MCID 1/Lang(en-US)>>BDC $cell Q EMC"
+    let form = "$header $span BT(B)Tj ET"
+    let caller = "/F 9 Tf /X Do BT(C)Tj ET"
+    let reader = visceral.reader.open(visceral.invocations.build(caller, form, ""), .{})?
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Marked(e)) && e.reason == .ClippingState
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [66, 67] && out.text.scalars == [66, 67] && out.text.records.len() == 5
+    for i in 0u64..3 { assert out.text.records[i].outcome == .Adjustment }
+    assert out.text.records[3].piece.source.start == caller.len() + form.find("(B)")?
+    assert out.text.records[4].piece.source.start == caller.find("(C)")?
+}
+
+test "research content · reject unrelated clipping marks and non-adjustment shows" {
+    let limits = visceral.document_text.page_limits()
+    let pre = "/F 9 Tf /P<</MCID 1>>BDC q 0 0 10 10 re W n BT 1 0 0 1 1 2 Tm"
+    for show in ["[] TJ", "[()] TJ", "7 Tr [(A)] TJ", "3 Tr (A) Tj", "[-250] TJ ( ) Tj"] {
+        let mode = if show == "[-250] TJ ( ) Tj" { "7 Tr" } else { "" }
+        assert clip_text("$pre $mode $show ET Q EMC", limits)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    }
+    for mark in ["/P BMC", "/P<</MCID -1>>BDC", "/ReversedChars<</MCID 0>>BDC",
+                 "/Span<</MCID 1/ActualText(X)>>BDC", "/Artifact BMC"] {
+        let source = "/F 9 Tf $mark q 0 0 10 10 re W n BT 1 0 0 1 1 2 Tm [-250] TJ ET Q EMC"
+        assert clip_text(source, limits)? is .Err(.Marked(e)) && e.reason == .ClippingState
+    }
+    assert clip_text("$pre [-250] TJ ET EMC", limits)? is .Err(.Marked(e)) && e.reason == .Incomplete
+}
+
+// As with the object dictionary boundary, run the large maps natively.
+// §§7.3.7, 7.8.3, 8.10. Resolve the last binding and execute its text.
+// Neither the ordinary object reader nor an unrelated dictionary gets a larger cap.
+@tag("verification")
+test "research content · large Form XObject names retain nested text and strict limits" {
+    let names = ""
+    for i in 0u64..4096 { names.push("/Fm$i 7 0 R") }
+    let font = "/Font<</L<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>"
+    let page = "/F 9 Tf /X Do BT(C)Tj ET"
+    let form = "BT /L 8 Tf (A) Tj ET /Fm4095 Do"
+    let fields = "/Resources<<$font/XObject<<$names>>>>"
+    let reader = visceral.reader.open(visceral.invocations.build(page, form, "BT(B)Tj ET", .{ fields }), .{})?
+    let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert strict.extraction is .Err(.XObject(_, .Load(.Object(.EntryLimit))))
+    let limits = visceral.document_text.page_limits()
+    let result = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = result.extraction else { assert false; return }
+    assert out.codes == [65, 66, 67] && out.text.scalars == [65, 66, 67]
+    assert result.decoded.sources.len() == 3 && result.decoded.sources[2].id.number == 7
+    assert out.text.records[1].piece.source.start == page.len() + form.len() + 2
+    let other = visceral.invocations.build(page, "", "", .{ fields: "/Resources<</Other<<$names>>>>" })
+    let invalid = visceral.reader.open(move other, .{})?
+    assert visceral.page_text.extract_document(invalid, 0, limits)?.extraction is .Err(.XObject(_, .Load(.Object(.EntryLimit))))
+}
+
+// Oversized maps validate unused bindings too, even beyond the normal
+// entry cap. Escaped names are compared after decoding.
+@tag("verification")
+test "research content · large Form map rejects malformed and duplicate tails" {
+    let names = ""
+    for i in 0u64..4096 { names.push("/Fm$i 7 0 R") }
+    for tail in ["/Fm#30 7 0 R", "/Bad null", "/Bad[]"] {
+        let fields = "/Resources<</XObject<<$names$tail>>>>"
+        let file = visceral.invocations.build("/X Do", "/Fm0 Do", "", .{ fields })
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        if tail == "/Fm#30 7 0 R" {
+            assert page.extraction is .Err(.XObject(_, .Load(.Object(.DuplicateKey))))
+        } else { assert page.extraction is .Err(.XObject(_, .Load(.Object(.EntryLimit)))) }
+    }
+}
+
+@tag("verification")
+test "research content · reserve Form capacity for dense descendants only" {
+    let limits = visceral.document_text.page_limits()
+    assert limits.ordinary_programs == 4096
+    limits.ordinary_programs = 2
+    let names = ""
+    for i in 0u64..4096 { names.push("/Fm$i 7 0 R") }
+    let fields = "/Resources<</XObject<<$names>>>>"
+    let file = visceral.invocations.build("/F 9 Tf /X Do /Y Do", "/Fm0 Do", "BT(A)Tj ET", .{ fields })
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    assert page.extraction is .Err(.Form(_, .StreamLimit))
+    assert page.decoded.sources.len() == 3 && page.decoded.sources[2].id.number == 7
+    limits.invocations = 1
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.InvocationLimit(_))
+    limits.invocations = 3
+    limits.decode.streams = 2
+    let short = visceral.page_text.extract_document(reader, 0, limits)?
+    assert short.extraction is .Err(.Form(_, .StreamLimit)) && short.decoded.sources.len() == 2
+}

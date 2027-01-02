@@ -804,6 +804,9 @@ function inspectFile(name, raw) {
   cancelPage();
   resetInspectionOptions();
   inspectedFile = { name, raw, rawOffset: 0 };
+  // Larger PDFs reach the explorer through the full-document race only.
+  $("inspectPage").hidden = raw.length > FILE_LIMIT;
+  for (const option of document.querySelectorAll("#file .inspectionOption")) option.hidden = raw.length > FILE_LIMIT;
   $("editor").hidden = $("sourceNote").hidden = $("formatSwitch").hidden = true;
   $("ascii85").hidden = true;
   $("file").hidden = false;

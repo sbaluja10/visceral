@@ -46,8 +46,16 @@ priv fn valid_array(input: [u8], first: u64, end: u64, elements: [Element]) -> b
 /// Errors leave at unchanged. All values own their bytes, including arrays.
 pub fn next_group(input: [u8], mut at: u64, mut scratch: [u8],
                   max_operands: u64) -> Option<Group> fails { Error } {
-    let cursor = at
     let operands: Vec<Operand> = []
+    group_into(input, mut at, mut scratch, max_operands, mut operands)?
+}
+
+// A page executor releases every group before asking for the next one.
+// Reuse only the outer vector, never a value or a view of the last input.
+priv fn group_into(input: [u8], mut at: u64, mut scratch: [u8], max_operands: u64,
+                   mut operands: Vec<Operand>) -> Option<Group> fails { Error } {
+    operands.clear()
+    let cursor = at
     while true {
         let token = try { visceral.content.next_token(input, mut cursor, mut scratch[..], visceral.content.Objects {})? }
                     catch { e => fail Error { at: e.at, reason: .Token(e.reason) } }
@@ -59,7 +67,7 @@ pub fn next_group(input: [u8], mut at: u64, mut scratch: [u8],
         let start = t.start
         if t.kind == .Operator {
             at = cursor
-            return .Some(.{ operands, word: .{ start, end: cursor } })
+            return .Some(.{ operands: std.mem.replace(mut operands, []), word: .{ start, end: cursor } })
         }
         if operands.len() == max_operands && (t.kind is .Number(_) | .Bytes(_, _) | .ArrayOpen) {
             fail Error { at: start, reason: .TooManyOperands }
@@ -72,7 +80,7 @@ pub fn next_group(input: [u8], mut at: u64, mut scratch: [u8],
             },
             .ArrayOpen => {
                 let elements: Vec<Element> = []
-                let end = match array_operand(input, start, mut scratch[..], mut elements) {
+                let end = match try collect_array(input, start, mut scratch[..], mut elements, string_element) {
                     .Ok(end) => end,
                     .Err(e) => fail Error { at: start, reason: .Array(e) },
                 }
@@ -98,35 +106,6 @@ priv fn string_element(input: [u8], at: u64, mut output: [u8]) -> Result<viscera
         .Err(.OutputTooSmall) => .Err(.OutputTooSmall),
         .Err(.Unavailable) => .Err(.InvalidStringResult),
     }
-}
-
-priv fn array_operand(input: [u8], at: u64, mut scratch: [u8], mut out: Vec<Element>) -> Result<u64, visceral.tj.Error> {
-    // Grow on demand. A fixed allocation based on all remaining input for
-    // every short array would be quadratic in the number of instructions.
-    let blank = visceral.tj.Element { source: .{ start: 0, end: 0 }, value: .Adjustment(.Integer(0)) }
-    let size = 8u64
-    while true {
-        let items = Vec.filled(size, blank)
-        let result = try visceral.tj.read(input, at, mut items, mut scratch[..], string_element)
-        match result {
-            .Err(.ElementsFull) => {
-                if size >= input.len() - at { return .Err(.ElementsFull) }
-                size = size + std.num.min(size, input.len() - at - size)
-            },
-            .Err(e) => return .Err(e),
-            .Ok(array) => {
-                for e in items[..array.count] {
-                    let item: Item = match e.value {
-                        .Adjustment(n) => .Adjustment(n),
-                        .Bytes(span) => .String(scratch[span.start..span.end].to_vec()),
-                    }
-                    out.push(.{ source: .{ start: e.source.start, end: e.source.end }, item })
-                }
-                return .Ok(array.source.end)
-            },
-        }
-    }
-    .Err(.InvalidStringResult)
 }
 
 @derive(Eq, Show)

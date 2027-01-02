@@ -1,0 +1,82 @@
+namespace visceral.page_text_tests
+
+// Vary both margins, the title size and its leading independently.
+// The right label moves as one slice. Each code keeps its input span.
+test "paragraph variants · running labels keep the code and source of every show" (seed: u64, mut t: std.Tape) {
+    let x = 5 + t.pick(25)
+    let y = 140 + t.pick(55)
+    let size = 14 + t.pick(7)
+    let leading = size + t.pick(4)
+    let drop = size + 6 + t.pick(4)
+    let rise = drop + 3 * leading
+    let right = 80 + t.pick(35)
+    let top = "BT /F 8 Tf $x $y Td (L) Tj (eft) Tj /F $size Tf 20 -$drop Td (A) Tj"
+    let source = "$top $leading TL T* (B) Tj T* (C) Tj T* (D) Tj /F 8 Tf $right $rise Td (Right) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert std.bytes.eq(out.codes, b"LeftABCDRight")
+    let order = [0u64,1,2,3,8,9,10,11,12,4,5,6,7]
+    assert out.text.records.len() == order.len() && out.text.scalars.len() == 18
+    for i in 0u64..order.len() {
+        let r = out.text.records[i]
+        assert r.piece.item == .Code(.{ start: order[i], end: order[i] + 1 })
+        assert r.scalars.end == r.scalars.start + 1
+        assert out.text.scalars[r.scalars.start] == out.codes[order[i]].to_u32()
+    }
+    assert out.text.records[4].piece.source.start == source.find("(Right)")?
+    assert out.text.records[9].piece.source.start == source.find("(A)")?
+}
+
+// A 7-point Helvetica digit advances 3.892 points. At integral offsets
+// only six and above leave two points of separation for a relation.
+test "paragraph variants · a relation follows a measured script gap" (seed: u64, mut t: std.Tape) {
+    let x = 5 + t.pick(35)
+    let y = 60 + t.pick(80)
+    let step = 4 + t.pick(5)
+    let rise = 2 + t.pick(3)
+    let sign = t.pick(2) == 0
+    let last = if sign { "=" } else { "x" }
+    let source = "BT /F 7 Tf $x $y Td (2) Tj /F 10 Tf $step -$rise Td ($last) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    let spaced = sign && step >= 6
+    let offset = if spaced { 2u64 } else { 1u64 }
+    assert out.text.records.len() == 2 && out.text.scalars.len() == offset + 1
+    assert out.text.scalars.contains(32) == spaced && out.text.scalars[offset] == last.byte(0).to_u32()
+    assert out.text.records[1].scalars == .{ start: offset, end: offset + 1 }
+    assert out.text.records[1].piece.source.start == source.find("($last)")?
+}
+
+test "paragraph variants · TJ gaps use the document threshold in each array" (seed: u64, mut t: std.Tape) {
+    let near = 140 + t.pick(20)
+    let wide = 200 + t.pick(20)
+    let source = "BT /F 9 Tf [(A)-$near(B)-200(C)-$wide(D)] TJ [(E)-199(F)] TJ ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    let spaced = near >= 150
+    assert out.text.scalars[1] == (if spaced { 32u32 } else { 66u32 })
+    assert out.text.scalars.len() == (if spaced { 10u64 } else { 9u64 })
+    assert out.text.scalars[out.text.scalars.len() - 3] == 69
+    assert out.text.scalars[out.text.scalars.len() - 2] == 32
+    assert out.codes == b"ABCDEF"
+    assert out.text.records[2].piece.source.start == source.find("(B)")?
+}
+
+test "paragraph variants · zero width needs one declared combining mark" (seed: u64, mut t: std.Tape) {
+    let offset = 15 + t.pick(6)
+    let accent = t.pick(2) == 0
+    let metric = t.pick(2) == 0
+    let text = accent_line(if metric { "[0]" } else { "[]" }, if accent { "0301" } else { "0045" }, "$offset")?
+    assert text.text.scalars.len() == (if offset >= 17 && accent && metric { 7u64 } else { 6u64 })
+    assert text.text.records[2].scalars == .{ start: 2, end: 3 }
+}
+
+test "paragraph variants · retreating cursor leaves visible letters inside the clip" (seed: u64, mut t: std.Tape) {
+    let x = 36 + t.pick(14)
+    let back = 11000 + t.pick(8001)
+    let first = "BT /F 5 Tf 10 80 Td (abcdefghijklmnop ) Tj ET"
+    let source = "$first q 35 35 60 30 re W n BT /F 5 Tf $x 50 Td [(abcdefghijklmnop) $back ( )] TJ ET Q"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert out.text.scalars.len() == 35 && out.text.scalars[17] == 10
+    for i in 0u64..16 {
+        assert out.text.scalars[18 + i] == out.text.scalars[i]
+        assert out.text.records[17 + i].scalars == .{ start: 18 + i, end: 19 + i }
+    }
+}

@@ -93,9 +93,16 @@ The first error aborts the walk. Object number zero, a resolver identity mismatc
 a page at the root, any root parent, a missing or mismatched child parent, invalid rotation,
 empty contents array and missing required inherited values all fail. A second encounter
 with the same node identity fails with `Repeat`, including cycles and completed subtrees.
-The global set checks only tree nodes. Each branch compares its nonnegative count to
+The identity check covers only tree nodes. Each branch compares its nonnegative count to
 the change in output length at exit. Empty branches require zero. Counts never determine
 allocation size or skip work.
+
+For whole-document text, `allow_repeated_leaves` preserves each position
+of a completed page in the same parent's Kids. Its parent and inherited
+attributes are identical. The walker copies the validated descriptor after
+charging the references again. Every occurrence counts toward the node,
+stream and Count checks. Cycles, repeated branches and use under a different
+parent still fail with `Repeat`.
 
 Local defaults allow 128 levels including the root, 100,000 total nodes and 100,000
 content references. Reserve one node for the root and charge every child when accepting

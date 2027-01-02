@@ -1,0 +1,19 @@
+namespace visceral.page_text_tests
+
+// Budgets are application policy. Keep the single-page reader at its default.
+test "document budgets · a long content stream still yields its final text" {
+    let source = Vec.filled(1048577, 32u8)
+    source.push_bytes(b"BT /F 12 Tf (ABC) Tj ET")
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, source, b""), .{})?
+    let defaults = visceral.page_text.Limits {}
+    assert defaults.runs.source == 1048576
+    let limits = visceral.document_text.page_limits()
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("full text", out.text.scalars, [65u32, 66, 67])
+    assert limits.runs.source == 16777216
+    assert defaults.runs.bytes == 262144 && defaults.runs.pieces == 262144
+    assert limits.runs.bytes == 1048576 && limits.runs.pieces == 1048576
+    assert limits.scalars == defaults.scalars
+}

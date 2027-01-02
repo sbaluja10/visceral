@@ -13,11 +13,11 @@ import (
 	"time"
 )
 
-const maxBytes = 8 << 20
+const maxBytes = 32 << 20
 
 func extractPages(ctx context.Context, pdf []byte) ([]string, error) {
 	if len(pdf) > maxBytes {
-		return nil, errors.New("PDF exceeds 8 MiB")
+		return nil, errors.New("PDF exceeds 32 MiB")
 	}
 	cmd := exec.CommandContext(ctx, "python3.12", "-IS", "examples/crawler.py")
 	cmd.Stdin = bytes.NewReader(pdf)

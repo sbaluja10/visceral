@@ -1,0 +1,26 @@
+namespace visceral.page_text_tests
+
+// A split word with a separately painted nonspacing mark. Keep the
+// Unicode evidence and the original code, including its own source range.
+priv fn accent_line(width: str, mark: str, step: str = "18") -> visceral.page_text.Output fails { visceral.reader.Error } {
+    let body = "/B<</Type/Font/Subtype/Type1/BaseFont/Body/FirstChar 65/LastChar 67/Widths[500 500 500]/ToUnicode 6 0 R>>"
+    let accent = "/M<</Type/Font/Subtype/Type1/BaseFont/Marks/FirstChar 1/LastChar 1/Widths$width/ToUnicode 6 0 R>>"
+    let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 4 beginbfchar <01><$mark> <41><0041> <42><0042> <43><0043> endbfchar endcmap"
+    let source = "BT /B 10 Tf (AB) Tj /M 10 Tf <01> Tj /B 10 Tf (C) Tj $step 0 Td (AB) Tj ET"
+    let file = visceral.page_text_cases.build("$body$accent", source, map)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = move page.extraction else { fail .PageIndex }
+    move out
+}
+
+test "document lines · zero advance combining mark preserves the measured cursor" {
+    let line = accent_line("[0]", "0327")?
+    std.test.assert_eq("spacing after a combining mark", line.text.scalars, [65u32,66,807,67,32,65,66])
+    assert line.codes == [65,66,1,67,65,66]
+    assert line.text.records[2].scalars == .{ start: 2, end: 3 }
+    assert line.text.records[4].scalars == .{ start: 5, end: 6 }
+    assert accent_line("[0]", "0301", "15")?.text.scalars == [65u32,66,769,67,65,66]
+    assert accent_line("[0]", "002e")?.text.scalars == [65u32,66,46,67,65,66]
+    assert accent_line("[]", "0327")?.text.scalars == [65u32,66,807,67,65,66]
+}

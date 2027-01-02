@@ -1,0 +1,144 @@
+namespace visceral.research_glyphs
+
+// ISO 32000-1 §§9.6.2, 9.6.6.2, 9.10.2. No PDF Encoding or ToUnicode.
+test "research glyphs · MathTime Type 1 requires native names and face" {
+    let header = math_header()
+    let limits = visceral.document_text.page_limits()
+    let reader = visceral.reader.open(math_file(header), .{})?
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Ok(s) && s.text.scalars == [60u32]
+    let doc = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = doc.extraction else { assert false; return }
+    assert doc.decoded.sources[0].end == 29 && out.codes == [49, 54, 50, 55, 60]
+    std.test.assert_eq("increment, capital sigma and less", out.text.scalars, [0x2206u32, 0x03a3, 60])
+    assert out.fonts[0].mapping == .Type1Program
+    assert out.text.records[1].piece.source == .{ start: 11, end: 23 }
+    assert out.text.records[1].piece.item == .Code(.{ start: 1, end: 2 })
+    assert out.text.records[2].outcome == .Unmapped && out.text.records[3].outcome == .Unmapped
+    for (data, flags) in [(header.clone(), 32u64), (header.replace("MathTime", "Unknown"), 4u64),
+                          (header.replace("1.1) readonly", "1.2) readonly"), 4u64),
+                          (header.replace("RMTMI 1.1", "RMTMI 1.2"), 4u64)] {
+        let other = visceral.reader.open(math_file(data, flags), .{})?
+        let page = visceral.page_text.extract_document(other, 0, limits)?
+        assert page.extraction is .Ok(s) && s.text.scalars == [60u32]
+    }
+}
+
+// §§9.4.3–4 and 9.10.2. Four reencoded tips share one aligned baseline.
+test "research glyphs · MTEX joins verified reencoded brace tips only" {
+    for variant in 0u64..7 {
+        let show = "BT /F 1 Tf 10 0 0 10 5 50 Tm <06070809> Tj ET"
+        let data = brace_program()
+        if variant == 1 { data[264] = 121 }
+        let source = match variant {
+            2 => show.replace("06070809", "06080709"),
+            3 => show.replace("06070809", "060708"),
+            4 => show.replace("10 0 0 10", "11 0 0 10"),
+            5 => show.replace("06070809", "08090607"),
+            _ => move show,
+        }
+        let pdf = brace_file(data, source, if variant == 6 { 440 } else { 450 })
+        let reader = visceral.reader.open(move pdf, .{})?
+        let limits = visceral.document_text.page_limits()
+        let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+        assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert page.decoded.sources[0].end == source.len()
+        if variant == 0 || variant == 5 {
+            let expected = if variant == 0 { 0x23dfu32 } else { 0x23deu32 }
+            std.test.assert_eq("one brace", out.text.scalars, [expected])
+            if variant == 0 { assert out.codes == [6, 7, 8, 9] }
+            else { assert out.codes == [8, 9, 6, 7] }
+            assert out.text.records.len() == 4
+            for r in out.text.records {
+                assert r.outcome == .Mapped && r.piece.source == .{ start: 29, end: 39 }
+            }
+        } else {
+            assert out.text.scalars.is_empty()
+            for r in out.text.records { assert r.outcome == .Unmapped }
+        }
+    }
+}
+
+// §§9.6.6.2, 9.9, 9.10.2. A verified private ligature occupies one
+// record, including when ToUnicode excludes the corresponding PDF code.
+test "research glyphs · Calibri ligature needs a matching subset and option" {
+    for variant in 0u64..7 {
+        let flags = if variant == 1 { 32u64 } else { 4u64 }
+        let label = if variant == 2 { "g415.alt" } else { "g415" }
+        let reader = visceral.reader.open(ligature_file(label, flags, variant != 3), .{})?
+        let limits = visceral.document_text.page_limits()
+        if variant == 4 { limits.allow_glyph_sequences = false }
+        if variant == 5 { limits.fonts.allow_cff_aliases = false }
+        if variant == 6 { limits.fonts.total_decoded = 150 }
+        let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+        assert strict.extraction is .Ok(s) && s.text.scalars == [88u32]
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert page.decoded.sources[0].end == 27 && out.codes == [2, 3, 4, 2]
+        assert out.fonts[0].mapping == .ToUnicode && out.text.records[1].gap_source.is_none()
+        if variant == 0 {
+            std.test.assert_eq("ti X ti ti", out.text.scalars, [116u32, 105, 88, 116, 105, 116, 105])
+            assert out.text.records[0].scalars == .{ start: 0, end: 2 }
+            assert out.text.records[2].scalars == .{ start: 3, end: 5 }
+            for i in [0u64, 2, 3] {
+                assert out.text.records[i].gap_source == .Some(.Differences)
+                assert out.text.records[i].piece.source == .{ start: 11, end: 21 }
+            }
+            limits.scalars = 1
+            let short = visceral.page_text.extract_document(reader, 0, limits)?
+            assert short.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit && e.at == 0
+        } else {
+            assert out.text.scalars == [88u32] && out.text.records[0].outcome == .OutsideCodespace
+            assert out.text.records[2].outcome == .Unmapped && out.text.records[3].outcome == .OutsideCodespace
+        }
+    }
+}
+
+// §§9.6.5, 9.10.2. The GID is an index, not a Unicode scalar or PDF code.
+test "research glyphs · Times drawings require face metrics and exact programs" {
+    for bold in [false, true] {
+        for variant in 0u64..8 {
+            let data = rectangle(if variant == 1 { !bold } else { bold })
+            if variant == 2 { data = data.replace(" m", "  m") }
+            let width = if variant == 3 { 332u64 } else { 333u64 }
+            let matrix = if variant == 4 { ".002" } else { ".001" }
+            let flags = if variant == 5 { 4u64 } else { 32u64 }
+            let reader = visceral.reader.open(outline_file(bold, data, width, matrix, flags), .{})?
+            let limits = visceral.document_text.page_limits()
+            limits.fonts.total_decoded = if variant == 6 { data.len() - 1 } else { data.len() }
+            limits.allow_type3_drawings = variant != 7
+            let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+            assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+            let page = visceral.page_text.extract_document(reader, 0, limits)?
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert page.decoded.sources[0].end == 25 && out.codes == [40, 43, 40]
+            assert out.text.records[1].outcome == .Unmapped
+            if variant == 0 {
+                std.test.assert_eq("two hyphens from one charged drawing", out.text.scalars, [45u32, 45])
+                assert out.text.records[2].piece.source == .{ start: 11, end: 19 }
+                assert out.text.records[2].scalars == .{ start: 1, end: 2 }
+            } else {
+                assert out.text.scalars.is_empty()
+                for r in out.text.records { assert r.outcome == .Unmapped }
+            }
+        }
+    }
+}
+
+// Native and reencoded names can share the same Differences vector.
+test "research glyphs · mixed MTEX assignments still require all four confirmations" {
+    let spec = "/FirstChar 120/LastChar 125/Widths[450 450 0 0 450 450]/Encoding<</Differences[120/bracehtipdownleft/bracehtipdownright 124/bracehtipupleft/bracehtipupright]>>"
+    for slot in [124u8, 127] {
+        let data = brace_program()
+        data[266] = slot
+        let source = "BT /F 1 Tf 10 0 0 10 5 50 Tm <7C79787D> Tj ET"
+        let reader = visceral.reader.open(visceral.cff_cases.file(data, spec, source, "ABCDEF+MTEX"), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [124, 121, 120, 125] && page.decoded.sources[0].end == 45
+        if slot == 124 { std.test.assert_eq("underbrace with mixed slots", out.text.scalars, [0x23dfu32]) }
+        else { assert out.text.scalars.is_empty() }
+    }
+}

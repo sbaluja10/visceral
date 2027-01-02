@@ -123,6 +123,12 @@ with `00 010000 ff 00 000000 01 00 000007 00`. The three rows at decoded
 offsets 0, 5 and 10 form the chain 0 → 65536 → 7 → 0. Success consumes
 15 bytes. Changing the last link to 0 strands object 7 and fails.
 
+The [document loader](document.md#cross-reference-streams) can establish
+that a stream is the complete initial index. Its compact option then
+permits a zero-generation head with four-byte offsets only when the head
+links to a validated free row. Standalone section reads retain their
+generation check.
+
 Discard the output on any error. For original file bytes use the
 [file reader option](file-reader.md#compact-object-zero) or the
 [offline inspector](../playground/README.md#inspect-bytes).

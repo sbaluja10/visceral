@@ -151,26 +151,35 @@ priv fn follow_target<I: visceral.resolver.Index>(file: [u8], index: I, id: visc
     visceral.resolver.follow_cached(file, index, id, budget.load, mut budget.lookups, mut scratch, prior)?
 }
 
+// One execution frame, one resource scope and one immutable set of limits.
+// Only bindings are retained. Each invocation still resolves its target.
 priv struct Bindings {
     object: visceral.resolver.Loaded,
     at: u64,
-    remaining: u64,
+}
+
+priv struct ScopeBindings {
+    group: Option<Bindings> = .None,
+    enabled: bool = false,
+    cost: u64 = 0,
+    names: Map<Vec<u8>, visceral.resolver.Reference> = Map.new<Vec<u8>, visceral.resolver.Reference>(),
 }
 
 priv fn reader_program(reader: visceral.reader.Reader, resources: visceral.pages.Located<visceral.pages.Resource>,
-                       form_owner: bool, name: [u8], limits: Limits, mut cached: Option<Bindings>)
+                       form_owner: bool, name: [u8], limits: Limits, direct: Option<visceral.resolver.Reference>,
+                       mut page: ScopeBindings)
         -> Option<Program> fails { Error } {
     bound_program(reader.bytes(), reader.document().index, resources, form_owner, name, limits,
-                  mut cached, object_tables(reader, limits))?
+                  mut page, object_tables(reader, limits), direct)?
 }
 
 namespace visceral.page_text
 
-// A frame fixes the reader, resource scope and limits for all its calls.
-priv struct XObjects { group: Option<visceral.xobjects.Bindings> = .None }
+priv struct FramePrograms { bindings: visceral.xobjects.ScopeBindings = .{ enabled: true } }
 
-priv fn page_program(reader: visceral.reader.Reader, mut frame: Frame,
-                     form_owner: bool, name: [u8], limits: visceral.xobjects.Limits)
+priv fn frame_program(reader: visceral.reader.Reader, resources: visceral.pages.Located<visceral.pages.Resource>,
+                     form_owner: bool, name: [u8], limits: visceral.xobjects.Limits, direct: Option<visceral.resolver.Reference>,
+                     mut programs: FramePrograms)
         -> Option<visceral.xobjects.Program> fails { visceral.xobjects.Error } {
-    visceral.xobjects.reader_program(reader, frame.resources, form_owner, name, limits, mut frame.xobjects.group)?
+    visceral.xobjects.reader_program(reader, resources, form_owner, name, limits, direct, mut programs.bindings)?
 }

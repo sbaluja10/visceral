@@ -15,7 +15,37 @@ impl verify.Named<FlateAction> for FlateDomain {
     fn action_name(_m: Self, _a: FlateAction) -> str { "read-flate" }
 }
 
-priv fn read_lf_case(c: FlateCase, drop_option: bool) -> Option<FlateResult> {
+priv fn read_empty_form(c: FlateCase, flate_eol: visceral.filters.FlateEol, skip_adjacent: bool) -> Option<FlateResult> {
+    let member = b"\x78\x9c\x03\x00".to_vec()
+    if c.damaged { member.push(0) }
+    let gap = boundary_bytes(c.outside)
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "6 0 R", member, b"/X Do",
+        "/Subtype/Form/BBox[0 0 1 1]/Filter/FlateDecode", "<</XObject<</X 5 0 R>>>>", .None, gap)
+    let .Ok(reader) = try visceral.reader.open(move file.bytes, .{}) else { return .None }
+    let limits = visceral.document_text.page_limits()
+    limits.decode.flate_eol = flate_eol
+    limits.decode.allow_flate_lf_before_eol = c.enabled
+    limits.decode.filters.allow_cut_adler = !(skip_adjacent && gap.is_empty())
+    limits.decode.encoded = member.len() + (if c.short_budget { 4u64 } else { 5 })
+    limits.decode.filters.output = 5
+    let .Ok(page) = try visceral.page_text.extract_document(reader, 0, limits) else { return .None }
+    if page.decoded.bytes != b"/X Do" { return .None }
+    if page.extraction is .Err(.Form(0, e)) && page.decoded.sources.len() == 1 {
+        if e == .EncodedLimit { return .Some(.EncodedLimit) }
+        if e == .Decode(.{ number: 5 }, .Flate(.Truncated)) { return .Some(.Truncated) }
+    }
+    let end = file.first + member.len()
+    if page.extraction is .Ok(out) && out.codes.is_empty() && out.text.scalars.is_empty() &&
+       page.decoded.sources.len() == 2 && page.decoded.sources[1] == .{ id: .{ number: 5 }, start: 5, end: 5,
+           encoded: .{ start: file.first, end, next: end + gap.len() + 9 } } { return .Some(.Empty) }
+    .None
+}
+
+priv fn read_lf_case(c: FlateCase, drop_option: bool, skip_adjacent: bool) -> Option<FlateResult> {
+    let flate_eol: visceral.filters.FlateEol = match c.mode {
+        .Exact => .Strict, .Lines => .CountedLfOrCrLf, .All => .CountedEol,
+    }
+    if c.empty_form { return read_empty_form(c, flate_eol, skip_adjacent) }
     let member: Vec<u8> = []
     member.push_bytes(b"\x78\x9c\x73\x04\x00\x00\x42\x00\x42")
     if c.damaged { member[8] = 0 }
@@ -23,9 +53,6 @@ priv fn read_lf_case(c: FlateCase, drop_option: bool) -> Option<FlateResult> {
     let gap = boundary_bytes(c.outside)
     let file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", member, b"", "/Filter/FlateDecode", "<<>>", .None, gap)
     let .Ok(reader) = try visceral.reader.open(move file.bytes, .{}) else { return .None }
-    let flate_eol: visceral.filters.FlateEol = match c.mode {
-        .Exact => .Strict, .Lines => .CountedLfOrCrLf, .All => .CountedEol,
-    }
     let encoded = if c.short_budget { member.len() - 1 } else { member.len() }
     let result = try reader.contents(0, .{ flate_eol, allow_flate_lf_before_eol: c.enabled && !drop_option,
         encoded, streams: 1, filters: .{ filters: 1, intermediate: 0, output: 1 } })
@@ -46,14 +73,18 @@ priv fn read_lf_case(c: FlateCase, drop_option: bool) -> Option<FlateResult> {
 }
 
 @derive(Copy)
-pub struct FlateReader { pub output: Option<FlateResult> = .None, pub drop_option: bool = false }
+pub struct FlateReader {
+    pub output: Option<FlateResult> = .None,
+    pub drop_option: bool = false,
+    pub skip_adjacent: bool = false,
+}
 
 impl verify.Sut<Ready, FlateAction> for FlateReader {
     fn reset(mut sut: Self) { sut.output = .None }
     fn observe(_sut: Self) -> Ready { .{} }
     fn apply(mut sut: Self, action: FlateAction) fails { verify.Refused } {
         let .Read(c) = action else { fail verify.Refused {} }
-        sut.output = read_lf_case(c, sut.drop_option)
+        sut.output = read_lf_case(c, sut.drop_option, sut.skip_adjacent)
     }
 }
 
@@ -82,7 +113,7 @@ test "refinement Flate LF before EOL" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 576
+            assert states == 1 && edges == 672
             std.sys.Stdio.eprintln("REFINEMENT flate-lf states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
         let mutant = FlateReader { drop_option: true }
@@ -93,6 +124,16 @@ test "refinement Flate LF before EOL" {
         if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("drop-flate-lf")
             assert steps == [FlateAction.Read(.{ mode: .All, enabled: true, inside: .Lf, outside: .Lf })]
+            assert stutters.len() == 0
+        } else { assert false }
+        let narrow = FlateReader { skip_adjacent: true }
+        let missed = spec.try_refine_out(graph.space, mut narrow, .{ name: "skip-adjacent-form" },
+                                         { state: Ready => state }, matches_lf)
+        witness("skip-adjacent-form", missed)
+        verify.breaks("skip-adjacent-form", missed, op: .Some("read-flate"), kind: .Some(.ConformOutput)).assert_caught()
+        if missed is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("skip-adjacent-form")
+            assert steps == [FlateAction.Read(.{ mode: .All, enabled: true, inside: .Empty, outside: .Empty, empty_form: true })]
             assert stutters.len() == 0
         } else { assert false }
     }

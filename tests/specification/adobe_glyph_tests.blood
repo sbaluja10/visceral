@@ -236,6 +236,19 @@ test "Type 1 TeX relations keep only documented name and code pairs" {
                  "Hugerrbracketex", "Simequal", "tieaccentlowercase.new"] {
         for code in 0u64..256 {
             assign_glyph(mut changes, code, miss, .{ type1: true })
+            // An exact component is still an unmapped standalone code.
+            let part = match miss {
+                "mapsto" => code == 55,
+                "arrowhookleft" => code == 44, "arrowhookright" => code == 45,
+                "bracehtipdownleft" => code == 122, "bracehtipdownright" => code == 123,
+                "bracehtipupleft" => code == 124, "bracehtipupright" => code == 125,
+                "vextenddouble" => code == 13 || code == 176,
+                _ => false,
+            }
+            assert changes.values[code] == (if part { .MathPart } else { .Unmapped })
+            assert decode_glyph(changes.values[code], false) is .Unmapped
+            assert decode_glyph(changes.values[code], true) is .Unmapped
+            assign_glyph(mut changes, code, "$miss.alt", .{ type1: true })
             assert changes.values[code] == .Unmapped
         }
     }

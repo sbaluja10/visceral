@@ -1,0 +1,59 @@
+namespace visceral.page_text
+
+// TN 5176 §§5–7, 13–14, 18. Single FD, format 0 charset and FDSelect.
+// Require disjoint contiguous sections. Private DICT bytes are opaque.
+priv fn check_marks(data: [u8], base: [u8]) fails { CffError } {
+    if data.len() < 4 || data[..3] != b"\x01\x00\x04" || data[3] < 1 || data[3] > 4 { fail .Invalid }
+    let at = 4u64
+    let names = cff_index(data, mut at, 1)?
+    if names.len() != 2 || data[names[0]..names[1]] != base { fail .Invalid }
+    let dict = cff_index(data, mut at, 1)?
+    if dict.len() != 2 { fail .Invalid }
+    let top = cff_top(data[dict[0]..dict[1]], true)?
+    let strings = cff_index(data, mut at)?
+    let .Some(face) = top.base_name else { fail .Invalid }
+    let .Some(ps) = top.postscript else { fail .Invalid }
+    if !cff_label(data, strings, top.registry, "Adobe") || !cff_label(data, strings, top.ordering, "Identity") ||
+       !cff_label(data, strings, face, "JansonTextLTStd-Roman") || !cff_label(data, strings, ps, "/FSType 4 def") ||
+       top.count <= 114 || top.count > 65536 || cff_uint(data, mut at, 2)? != 0 { fail .Invalid }
+    if at != top.charset || cff_uint(data, mut at)? != 0 { fail .Invalid }
+    let end = top.outlines
+    let chars = cff_index(data, mut end)?
+    if chars.len() < 4 || end != top.fd_array { fail .Invalid }
+    let seen = Set.new<u64>()
+    for gid in 0u64..chars.len()-1 {
+        let program = data[chars[gid]..chars[gid+1]]
+        if program.is_empty() { fail .Invalid }
+        if gid == 0 { continue }
+        let cid = cff_uint(data, mut at, 2)?
+        if cid == 0 || cid >= top.count || !seen.insert(cid) { fail .Invalid }
+        if cid == 1 && program != b"\xf7\x97\x0e" { fail .Invalid }
+        if cid == 114 && !round_bullet(program) { fail .Invalid }
+    }
+    if !seen.contains(1) || !seen.contains(114) || at != top.fd_select { fail .Invalid }
+    for _ in 0u64..chars.len() { if cff_uint(data, mut at)? != 0 { fail .Invalid } }
+    if at != top.outlines { fail .Invalid }
+    let fd = cff_index(data, mut end, 1)?
+    if fd.len() != 2 { fail .Invalid }
+    let cursor = fd[0]
+    let first = cff_uint(data, mut cursor)?
+    let size = cff_operand(data, mut cursor, first)? ?? fail .Invalid
+    let second = cff_uint(data, mut cursor)?
+    let start = cff_operand(data, mut cursor, second)? ?? fail .Invalid
+    if cff_uint(data, mut cursor)? != 18 || cursor != end || start != end || size != data.len() - end { fail .Invalid }
+}
+
+// TN 5177 §4. A 519-unit advance, 337-unit stems and four alternating
+// quarter curves. Allow the two integer roundings of opposite controls.
+priv fn round_bullet(data: [u8]) -> bool {
+    if data.len() != 34 || data[..16] != b"\xf8\x9b\xf7\x6d\xf7\xe5\x01\xe6\xf7\xe5\x03\xf8\x40\xf8\x16\x15" ||
+       data[32..] != b"\x1e\x0e" { return false }
+    let signs = [1i64,-1,1,-1, -1,-1,-1,-1, -1,1,-1,1, 1,1,1,1]
+    for i in 0u64..16 {
+        let n = (data[16+i].to_i64() - 139) * signs[i]
+        if i % 4 == 0 || i % 4 == 3 {
+            if n != 93 { return false }
+        } else if n != 75 && n != 76 { return false }
+    }
+    true
+}

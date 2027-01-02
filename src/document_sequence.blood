@@ -1,0 +1,438 @@
+namespace visceral.page_text
+
+// §9.4. Reconcile independent blocks painted in different passes. Use
+// original show indices throughout. Build the record permutation once,
+// after validating all boundaries (including marked content).
+priv fn relocate(mut order: Vec<u64>, count: u64, first: u64, end: u64, before: u64) {
+    if first >= end || (first <= before && before < end) { return }
+    if order.is_empty() {
+        for i in 0u64..count { order.push(i) }
+    }
+    let next = Vec.with_capacity<u64>(count)
+    for i in order {
+        if i == before {
+            for j in first..end { next.push(j) }
+        }
+        if i < first || i >= end { next.push(i) }
+    }
+    if before == count {
+        for j in first..end { next.push(j) }
+    }
+    order = move next
+}
+
+// A continuous sentence can cross the gutter. Keep the two halves
+// adjacent, placing an inset at the last complete sentence near the
+// column turn. A raised citation belongs to the preceding sentence.
+priv fn sentence_end(cells: [Cell], stop: u64, text: visceral.extraction.Text, em: f64) -> bool {
+    let i = stop
+    while i > 0 && stop - i < 8 {
+        i = i - 1
+        let c = cells[i]
+        let a = text.records[c.first].scalars.start
+        let b = text.records[c.end - 1].scalars.end
+        while b > a && separated(text.scalars[b - 1]) { b = b - 1 }
+        if b == a { continue }
+        let s = text.scalars[b - 1]
+        if s == 46 || s == 33 || s == 63 { return true }
+        if c.height > 0.8 * em || s < 48 || s > 57 { return false }
+    }
+    false
+}
+
+priv fn sentence_cut(cells: [Cell], first: u64, turn: u64, text: visceral.extraction.Text, em: f64) -> u64 {
+    let i = turn
+    while i > first && cells[i - 1].y - cells[turn - 1].y <= 8.0 * em {
+        let c = cells[i]
+        if c.height >= 0.85 * em && sentence_end(cells, i, text, em) {
+            if i == turn || cells[i - 1].y - c.y >= 0.6 * em { return i }
+            // An explicit new show after a small superscript can begin
+            // the next sentence on the same line.
+            let span = text.records[c.first].scalars
+            if cells[i - 1].height < 0.8 * em && span.start < span.end {
+                let s = text.scalars[span.start]
+                if s >= 65 && s <= 90 { return i }
+            }
+        }
+        i = i - 1
+    }
+    first
+}
+
+@derive(Copy)
+priv struct ColumnRun {
+    start: u64, left: f64, right: f64, top: f64, bottom: f64, rows: u64, gap: u64,
+}
+
+// Require repeated aligned paragraph starts, allowing for indents,
+// subscripts and line fragments. A high return starts a new run.
+priv fn column_run(cells: [Cell], start: u64, end: u64, em: f64) -> ColumnRun {
+    let first = cells[start]
+    let run = ColumnRun { start, left: first.x, right: first.x, top: first.y, bottom: first.y, rows: 0, gap: 0 }
+    for c in cells[start..end] {
+        if c.foreign { return run }
+        run.left = std.num.min(run.left, c.x)
+        run.right = std.num.max(run.right, c.x)
+        if c.extent is .Some(w) { run.right = std.num.max(run.right, c.x + w) }
+    }
+    let y = first.y + em
+    for i in start..end {
+        let c = cells[i]
+        if c.y > y + em { run.rows = 0; break }
+        if c.x <= run.left + 2.0 * em && y - c.y >= 0.65 * em {
+            if run.gap == 0 && run.rows >= 3 && y - c.y >= 1.45 * em { run.gap = i }
+            y = c.y
+            run.rows = run.rows + 1
+        }
+        run.bottom = std.num.min(run.bottom, c.y)
+    }
+    run
+}
+
+// Two columns returning to the same top and opening a shared horizontal
+// gap form two rows of paragraphs. Only cut after complete sentences.
+priv fn paired_paragraphs(cells: [Cell], left: ColumnRun, right: ColumnRun, text: visceral.extraction.Text) -> bool {
+    let em = cells[right.start].height
+    left.gap > 0 && right.gap > 0 && left.rows >= 6 && right.rows >= 7 &&
+    magnitude(left.top - right.top) < 0.5 * em && left.right < right.left - 0.5 * em &&
+    right.right - right.left >= 2.0 * (left.right - left.left) &&
+    right.bottom < left.bottom - 2.0 * em &&
+    magnitude(cells[left.gap].y - cells[right.gap].y) < em &&
+    cells[left.gap - 1].y > cells[right.gap].y && cells[right.gap - 1].y > cells[left.gap].y &&
+    sentence_end(cells, left.gap, text, em) && sentence_end(cells, right.gap, text, em)
+}
+
+// Look for a smaller note underneath the left column, or an inset
+// occupying the empty space above the right one. Neither can overlap
+// the text of its column. Bound the number of possible column turns.
+priv fn column_attachment(cells: [Cell], text: visceral.extraction.Text, mut order: Vec<u64>) -> Option<u64> {
+    if cells.len() < 10 { return .None }
+    let checks = 0u64
+    let pair: Option<Margin> = .None
+    for turn in 4u64..cells.len() - 3 {
+        let r = cells[turn]
+        let em = r.height
+        if r.foreign || r.y - cells[turn - 1].y < 5.0 * em { continue }
+        if checks == 8 { break }
+        checks = checks + 1
+        let start = turn
+        let y = cells[turn - 1].y
+        while start > 0 {
+            let c = cells[start - 1]
+            if c.foreign || c.x >= r.x - 0.25 * em || c.y < y - em || c.y > y + 4.0 * em ||
+               c.height > 1.8 * em || (c.extent is .Some(w) && c.x + w > r.x + 0.25 * em) { break }
+            y = std.num.max(c.y, y)
+            start = start - 1
+        }
+        // Exclude the tail of a preceding full-width paragraph.
+        // Its last short line alone can fit inside the left column.
+        while start + 4 < turn && cells[start].y > r.y + 2.0 * em &&
+              cells[start + 1].y >= r.y - em &&
+              (cells[start].y - cells[start + 1].y > 2.0 * em ||
+               (cells[start].height < 0.8 * em && cells[start].y - cells[start + 2].y > 2.0 * em)) {
+            start = start + 1
+        }
+        if start + 4 > turn { continue }
+        let left = column_run(cells, start, turn, cells[start].height)
+        if left.rows < 4 || r.x - left.left < 10.0 * em || r.y > left.top + 2.0 * em { continue }
+        let end = turn + 1
+        while end < cells.len() {
+            let c = cells[end]
+            if c.foreign || c.x < r.x - 2.0 * em || c.y > cells[end - 1].y + em { break }
+            end = end + 1
+        }
+        let right = column_run(cells, turn, end, em)
+        if right.rows < 4 || left.right >= right.left { continue }
+        if paired_paragraphs(cells, left, right, text) {
+            pair = .Some(.{ body: left.gap, side: turn, end: right.gap })
+        }
+        if end + 2 > cells.len() { continue }
+        let note = cells[end]
+        if note.foreign { continue }
+        let below = magnitude(note.x - left.left) < 1.5 * em && left.bottom - note.y >= 2.0 * em &&
+                    note.y >= right.bottom - 4.0 * em && magnitude(left.top - right.top) <= 2.0 * em
+        let above = magnitude(note.x - right.left) <= 2.0 * em && magnitude(left.top - note.y) <= 2.0 * em &&
+                    note.y - right.top > 6.0 * em && magnitude(left.bottom - right.bottom) <= 2.0 * em
+        if !below && !above { continue }
+        let last = end
+        while last < cells.len() {
+            let c = cells[last]
+            if c.foreign || (last > end && c.y - cells[last - 1].y > em) { break }
+            if below {
+                if c.x >= right.left || c.height > 0.9 * em || c.y > left.bottom - 1.5 * em { break }
+            } else if c.x < right.left - em || c.y < right.top + 1.5 * em || c.height > 1.25 * em { break }
+            last = last + 1
+        }
+        if last < end + 2 { continue }
+        let extra = column_run(cells, end, last, em)
+        if below && (extra.rows < 2 || extra.right >= right.left) { continue }
+        if above && (extra.rows < 4 || last != cells.len() || extra.bottom < right.top + 1.5 * em) { continue }
+        let cut = sentence_cut(cells, start, turn, text, em)
+        if cut == start { continue }
+        if pair is .Some(m) && m.end < start {
+            relocate(mut order, cells.len(), m.side, m.end, m.body)
+        }
+        relocate(mut order, cells.len(), end, last, cut)
+        return .Some(cut)
+    }
+    if pair is .Some(m) { relocate(mut order, cells.len(), m.side, m.end, m.body) }
+    .None
+}
+
+// A right rail can precede the entire story in paint order. A tall
+// title at the left and repeated returns to both margins distinguish
+// this from the second column of continuous prose.
+priv fn early_rail(cells: [Cell], mut order: Vec<u64>) {
+    if cells.len() < 12 { return }
+    let checks = 0u64
+    for i in 6u64..cells.len() - 5 {
+        let header = cells[i]
+        if header.foreign || header.y - cells[i - 1].y < 4.0 * header.height { continue }
+        // The return can start one small label above the title.
+        let next = cells[i + 1]
+        let t = if next.height > 1.5 * header.height && next.x < header.x &&
+                   header.y - next.y >= next.height && header.y - next.y < 3.0 * next.height { i + 1 } else { i }
+        let title = cells[t]
+        let em = title.height
+        if title.foreign || cells[i - 1].x - title.x < 7.0 * em { continue }
+        if checks == 6 { return }
+        checks = checks + 1
+        let start = i
+        while start > 0 {
+            let c = cells[start - 1]
+            if c.foreign || c.x < title.x + 7.0 * em || c.height > 0.75 * em || c.y > title.y - em { break }
+            start = start - 1
+        }
+        if start + 6 > i { continue }
+        let side = column_run(cells, start, i, cells[start].height)
+        if side.rows < 6 || side.top - side.bottom < 4.0 * em { continue }
+        let end = t + 1
+        while end < cells.len() && cells[end].y < title.y - 0.5 * em { end = end + 1 }
+        let body = t + 1
+        while body < end && cells[body].y > side.top + em { body = body + 1 }
+        if body == end { continue }
+        let article = column_run(cells, body, end, em * 0.6)
+        if article.rows >= 5 && magnitude(article.left - title.x) <= em &&
+           article.right <= side.left && article.right - article.left > 1.5 * (side.right - side.left) &&
+           magnitude(side.bottom - article.bottom) <= 2.0 * em {
+            // A full-height rail can contain a lead summary above
+            // smaller notes. Keep the summary next to the byline.
+            let notes = start
+            for j in start + 5..i - 2 {
+                if cells[j - 1].y - cells[j].y >= 3.0 * cells[j - 1].height &&
+                   cells[j].height <= 0.8 * cells[j - 1].height {
+                    notes = j
+                    break
+                }
+            }
+            if notes > start { relocate(mut order, cells.len(), start, notes, body) }
+            relocate(mut order, cells.len(), notes, i, end)
+            return
+        }
+    }
+}
+
+// A short notice in a late, untransformed form entirely above the page.
+priv fn top_notice(cells: [Cell], mut order: Vec<u64>) {
+    let last = cells[cells.len() - 1]
+    if !last.identity || !last.foreign { return }
+    let i = cells.len()
+    while i > 0 && cells[i - 1].identity {
+        if magnitude(cells[i - 1].y - last.y) > 0.25 * last.height { return }
+        i = i - 1
+    }
+    if i < 3 || i + 2 > cells.len() || last.end - cells[i].first < 8 { return }
+    for c in cells[..i] {
+        if c.foreign || last.y - c.y < 1.5 * last.height { return }
+    }
+    let first = if order.is_empty() { 0u64 } else { order[0] }
+    relocate(mut order, cells.len(), i, cells.len(), first)
+}
+
+// Only reverse legends when at least three successive, widely separated
+// captions reproduce the same two tab stops and size hierarchy.
+priv fn chart_stack(cells: [Cell], mut order: Vec<u64>) {
+    if cells.len() < 9 { return }
+    for i in 0u64..cells.len() - 8 {
+        let a = cells[i]
+        let heading = cells[i + 2]
+        let em = heading.height
+        if a.height == 0.0 || a.x - heading.x < 10.0 * em || a.height >= em || heading.end - heading.first < 12 { continue }
+        let j = i
+        while j + 3 <= cells.len() && j - i < 24 {
+            let x = cells[j]
+            let y = cells[j + 1]
+            let h = cells[j + 2]
+            if x.foreign || y.foreign || h.foreign || h.height != em || h.end - h.first < 12 ||
+               x.height != a.height || y.height != a.height || magnitude(x.x - y.x) > em ||
+               magnitude(x.x - a.x) > em || magnitude(h.x - heading.x) > em ||
+               y.y - x.y < em || y.y - x.y > 3.0 * em || h.y - y.y < em || h.y - y.y > 5.0 * em ||
+               (j > i && x.y - cells[j - 1].y < 6.0 * em) { break }
+            j = j + 3
+        }
+        if j < i + 9 { continue }
+        // A shared heading and its shorter number may follow the stack.
+        let limit = j + 2
+        while j < cells.len() && j < limit && !cells[j].foreign &&
+              magnitude(cells[j].x - heading.x) < em && cells[j].y > cells[j - 1].y + em &&
+              cells[j].y < cells[j - 1].y + 4.0 * em { j = j + 1 }
+        for k in 0u64..cells.len() { order.push(k) }
+        reverse_range(mut order, i, j)
+        return
+    }
+}
+
+@derive(Copy)
+priv struct Band { start: u64, end: u64, top: f64, bottom: f64 }
+
+// Some first pages paint their footer first, followed by independent
+// article bands. Never split on the small rises of scripts, a line
+// wrap, or the return to the top of a parallel column.
+priv fn article_bands(cells: [Cell], first: u64, mut order: Vec<u64>) {
+    let bands: Vec<Band> = []
+    let start = first
+    let top = cells[first].y
+    let bottom = top
+    for i in first + 1..cells.len() + 1 {
+        if i == cells.len() || ((cells[i].y > top || cells[i].y < bottom) &&
+           magnitude(cells[i].y - cells[i - 1].y) > 6.0 * std.num.max(cells[i].height, cells[i - 1].height)) {
+            if bands.len() == 8 { return }
+            bands.push(.{ start, end: i, top, bottom })
+            if i == cells.len() { break }
+            start = i
+            top = cells[i].y
+            bottom = top
+        }
+        top = std.num.max(top, cells[i].y)
+        bottom = std.num.min(bottom, cells[i].y)
+    }
+    if bands.len() < 3 { return }
+    let title = for c in cells[first..] {
+        if c.height >= 2.0 * cells[0].height { break true }
+    } else { false }
+    if !title { return }
+    bands.sort_unstable_by({ a, b => if a.top > b.top { .Less } else if a.top < b.top { .Greater } else { .Equal } })
+    for i in 1u64..bands.len() {
+        if bands[i - 1].bottom - bands[i].top < 1.5 * cells[bands[i].start].height { return }
+    }
+    if bands[0].start == first { return }
+    for band in bands { relocate(mut order, cells.len(), band.start, band.end, cells.len()) }
+}
+
+priv fn leading_footer(cells: [Cell], cut: Option<u64>, mut order: Vec<u64>) {
+    let a = cells[0]
+    let em = a.height
+    let end = 1u64
+    let far = false
+    while end < cells.len() && magnitude(cells[end].y - a.y) <= 1.5 * em {
+        if magnitude(cells[end].x - a.x) >= 10.0 * em { far = true }
+        end = end + 1
+    }
+    if end < 2 || end > 32 || end + 2 > cells.len() || cells[end].y - a.y < 6.0 * em { return }
+    // A page number opposite a leading left footer may be painted
+    // separately, between the running head and the title.
+    let page = cells.len()
+    for i in end..cells.len() {
+        let c = cells[i]
+        if c.y - a.y > 2.0 * em { continue }
+        if page < cells.len() || magnitude(c.y - a.y) > 0.5 * em || c.x - a.x < 15.0 * em ||
+           c.end - c.first > 16 || i == end || i + 1 == cells.len() { return }
+        page = i
+    }
+    if page < cells.len() && cut is .Some(at) {
+        relocate(mut order, cells.len(), 0, end, at)
+        relocate(mut order, cells.len(), page, page + 1, cells.len())
+    } else if far && page == cells.len() {
+        if order.is_empty() && !a.identity {
+            article_bands(cells, end, mut order)
+            if order.is_empty() { return }
+        }
+        if a.identity {
+            // A bottom paragraph can precede a composite illustration.
+            // Keep the entire illustration, including axes, intact.
+            let i = end + 1
+            while i < cells.len() && i - end < 8 && magnitude(cells[i].x - cells[end].x) <= em &&
+                  cells[i].y < cells[i - 1].y && cells[i - 1].y - cells[i].y < 4.0 * em { i = i + 1 }
+            if i >= end + 2 && i < cells.len() && cells[i].y - cells[end].y > 8.0 * em {
+                for c in cells[i..] {
+                    if c.y - cells[end].y < 2.0 * em { return }
+                }
+                relocate(mut order, cells.len(), end, i, cells.len())
+            }
+        }
+        relocate(mut order, cells.len(), 0, end, cells.len())
+    }
+}
+
+priv fn reading_sequence(layout: Layout, mut text: visceral.extraction.Text, mut breaks: Vec<Boundary>,
+                         mut replacements: Vec<Replacement>, mut before: Vec<bool>) -> bool {
+    let cells = layout.cells[..]
+    if cells.len() < 5 || !layout.backward || layout.space != 0 || !layout.blocks_only { return false }
+    if cells[0].identity && !layout.leading_form { return false }
+    for c in cells {
+        if c.foreign && !c.identity { return false }
+    }
+    let order: Vec<u64> = []
+    let cut: Option<u64> = .None
+    if !cells[0].identity {
+        cut = column_attachment(cells, text, mut order)
+        if order.is_empty() { early_rail(cells, mut order) }
+    }
+    if order.is_empty() { chart_stack(cells, mut order) }
+    leading_footer(cells, cut, mut order)
+    top_notice(cells, mut order)
+    // Do not infer a left-to-right sequence in the presence of bidi
+    // controls or strong RTL characters. Preserve typographic marks
+    // and existing in-line tab and backspace codes in intact runs.
+    for c in text.scalars {
+        if (c < 32 && c != 7 && c != 8 && c != 9) || (c >= 127 && c < 160) || (c >= 0x590 && c < 0x2000) ||
+           (c >= 0x200e && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) ||
+           (c >= 0x2066 && c <= 0x2069) || (c >= 0x2800 && c < 0xe000) ||
+           (c >= 0xfb07 && c != 0xfeff && c != 0xfffd) { return false }
+    }
+    if order.is_empty() { return order_blocks(cells, mut text, mut breaks, mut replacements, mut before) }
+    if !cells[0].identity && title_label(cells, text) is .Some((m, paired)) {
+        if paired { return false }
+        relocate(mut order, cells.len(), m.side, m.end, m.body)
+    }
+    if layout.caption is .Some((body, number)) && caption_number(number, text) {
+        for i in 1u64..cells.len() {
+            if cells[i].first == number.first && cells[i - 1].first == body.first {
+                relocate(mut order, cells.len(), i, i + 1, i - 1)
+                break
+            }
+        }
+    }
+    // Page numbers and the credit line can be in different Forms.
+    // Keep the footer in its assigned position, reading the left
+    // field first even if the page number was painted before it.
+    if cells[1].identity && !cells[0].identity &&
+       magnitude(cells[0].y - cells[1].y) < 0.5 * cells[0].height &&
+       magnitude(cells[0].x - cells[1].x) > 8.0 * cells[0].height {
+        let end = 2u64
+        while end < cells.len() && cells[end].identity && magnitude(cells[end].y - cells[1].y) < 0.5 * cells[0].height {
+            end = end + 1
+        }
+        if cells[1].x < cells[0].x { relocate(mut order, cells.len(), 1, end, 0) }
+    }
+    let groups: Vec<Cell> = []
+    for index in order {
+        let c = cells[index]
+        let n = groups.len()
+        if n > 0 && groups[n - 1].end == c.first &&
+           !(index == 1 && c.identity && !cells[0].identity && c.x - cells[0].x > 8.0 * c.height) {
+            groups[n - 1].end = c.end
+        }
+        else {
+            // The second show of a split form can add a break at
+            // the first show retroactively. Replace it at this edge.
+            while c.interior < breaks.len() && breaks[c.interior].index == c.first {
+                c.interior = c.interior + 1
+            }
+            groups.push(c)
+        }
+    }
+    if groups.len() < 2 || !move_scopes(groups, mut replacements, mut before) { return false }
+    permute(groups, mut text, mut breaks, .Lines)
+    true
+}

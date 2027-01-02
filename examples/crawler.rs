@@ -4,7 +4,7 @@ use std::error::Error;
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-const MAX_BYTES: usize = 8 << 20;
+const MAX_BYTES: usize = 32 << 20;
 
 #[derive(Deserialize)]
 struct Document {
@@ -13,7 +13,7 @@ struct Document {
 
 fn extract_pages(pdf: &[u8]) -> Result<Vec<String>, Box<dyn Error>> {
     if pdf.len() > MAX_BYTES {
-        return Err("PDF exceeds 8 MiB".into());
+        return Err("PDF exceeds 32 MiB".into());
     }
     let mut child = Command::new("python3.12")
         .args(["-IS", "examples/crawler.py"])

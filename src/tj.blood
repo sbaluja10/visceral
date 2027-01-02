@@ -32,41 +32,71 @@ pub fn read(input: [u8], start: u64, mut elements: [Element], mut output: [u8],
     let at = start + 1
     let count = 0u64
     let written = 0u64
-    while at < input.len() {
-        let .Some(token) = visceral.lexer.next_boundary(input, mut at) else { fail .Unfinished }
-        let first = token.start
-        let byte = input[first]
-        if byte == ']' { return .{ source: .{ start, end: at }, count, written } }
-        if count == elements.len() { fail .ElementsFull }
-
-        let value: Value = if token.kind == .Word {
-            match try visceral.numbers.read(input[first..at]) {
-                .Ok(n) => .Adjustment(n),
-                .Err(.Malformed) => fail .Malformed,
-                .Err(.OutOfRange) => fail .OutOfRange,
-            }
-        } else {
-            if byte != '(' && byte != '<' { fail .Malformed }
-            if byte == '<' && at < input.len() && input[at] == '<' { fail .Malformed }
-            let decoded = match decode(input, first, mut output[written..]) {
-                .Ok(d) => d,
-                .Err(e) => fail e,
-            }
-            // Check the handoff before advancing or trusting any offsets.
-            let close = if byte == '(' { ')' } else { '>' }
-            if decoded.end <= at || decoded.end > input.len() || input[decoded.end - 1] != close {
-                fail .InvalidStringResult
-            }
-            let body = decoded.end - at - 1
-            let limit = if byte == '(' { body } else { (body + 1) / 2 }
-            if decoded.written > output.len() - written || decoded.written > limit { fail .InvalidStringResult }
-            at = decoded.end
-            let offset = written
-            written = written + decoded.written
-            .Bytes(.{ start: offset, end: written })
-        }
-        elements[count] = .{ source: .{ start: first, end: at }, value }
+    loop {
+        let item = next_item(input, mut at, mut output, mut written, count == elements.len(), decode)?
+        let .Some(element) = item else { break }
+        elements[count] = element
         count = count + 1
     }
-    fail .Unfinished
+    .{ source: .{ start, end: at }, count, written }
+}
+
+// The fixed-buffer API and the instruction reader share this step. Check
+// for ']' before reporting a full buffer, including for an empty array.
+@inline(always)
+priv fn next_item(input: [u8], mut at: u64, mut output: [u8], mut written: u64, full: bool,
+                  decode: ([u8], u64, mut [u8]) -> Result<Decoded, Error>) -> Option<Element> fails { Error } {
+    let .Some(token) = visceral.lexer.next_boundary(input, mut at) else { fail .Unfinished }
+    let first = token.start
+    let byte = input[first]
+    if byte == ']' { return .None }
+    if full { fail .ElementsFull }
+
+    let value: Value = if token.kind == .Word {
+        match try visceral.numbers.read(input[first..at]) {
+            .Ok(n) => .Adjustment(n),
+            .Err(.Malformed) => fail .Malformed,
+            .Err(.OutOfRange) => fail .OutOfRange,
+        }
+    } else {
+        if byte != '(' && byte != '<' { fail .Malformed }
+        if byte == '<' && at < input.len() && input[at] == '<' { fail .Malformed }
+        let decoded = match decode(input, first, mut output[written..]) {
+            .Ok(d) => d,
+            .Err(e) => fail e,
+        }
+        // Check the handoff before advancing or trusting any offsets.
+        let close = if byte == '(' { ')' } else { '>' }
+        if decoded.end <= at || decoded.end > input.len() || input[decoded.end - 1] != close {
+            fail .InvalidStringResult
+        }
+        let body = decoded.end - at - 1
+        let limit = if byte == '(' { body } else { (body + 1) / 2 }
+        if decoded.written > output.len() - written || decoded.written > limit { fail .InvalidStringResult }
+        at = decoded.end
+        let offset = written
+        written = written + decoded.written
+        .Bytes(.{ start: offset, end: written })
+    }
+    .Some(.{ source: .{ start: first, end: at }, value })
+}
+
+namespace visceral.pipeline
+
+// Array strings are copied into the owned operand as they are decoded.
+// A long TJ therefore visits each item once, without replay on growth.
+priv fn collect_array(input: [u8], start: u64, mut scratch: [u8], mut out: Vec<Element>,
+                      decode: ([u8], u64, mut [u8]) -> Result<visceral.tj.Decoded, visceral.tj.Error>)
+        -> u64 fails { visceral.tj.Error } {
+    let at = start + 1
+    let written = 0u64
+    loop {
+        let .Some(e) = visceral.tj.next_item(input, mut at, mut scratch, mut written, false, decode)? else { break }
+        let item: Item = match e.value {
+            .Adjustment(n) => .Adjustment(n),
+            .Bytes(span) => .String(scratch[span.start..span.end].to_vec()),
+        }
+        out.push(.{ source: .{ start: e.source.start, end: e.source.end }, item })
+    }
+    at
 }

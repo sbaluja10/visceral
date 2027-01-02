@@ -18,10 +18,12 @@ impl verify.Named<XAction> for XDomain {
 pub struct XSut {
     output: Option<Result<visceral.xobjects.Descriptor, visceral.xobjects.Error>> = .None,
     wrong_end: bool = false,
+    cheap_owner: bool = false,
+    repeated: Option<XAnswer> = .None,
 }
 
 impl verify.Sut<Ready, XAction> for XSut {
-    fn reset(mut sut: Self) { sut.output = .None }
+    fn reset(mut sut: Self) { sut.output = .None; sut.repeated = .None }
     fn observe(_sut: Self) -> Ready { Ready {} }
     fn apply(mut sut: Self, a: XAction) fails { verify.Refused } {
         let .Resolve(q) = a else { fail verify.Refused {} }
@@ -40,7 +42,7 @@ impl verify.Sut<Ready, XAction> for XSut {
         let file = "5 0 obj $body endobj\n"
         let index = std.Map.new<u64, visceral.resolver.Entry>()
         index.insert(5, .{ id: .{ object: 5, generation: 0 }, location: .InUse { offset: 0 } })
-        let map = "<</$key 5 $gen R>>"
+        let map = "<</$key 5 $gen R/Warm 6 0 R>>"
         let category = if q.linked { "4 0 R" } else { map.clone() }
         let inherited = if q.local { "<</X 6 0 R>>" } else { category.clone() }
         let objects = ["<</Type/Pages/Resources<</XObject $inherited>>>>",
@@ -55,6 +57,7 @@ impl verify.Sut<Ready, XAction> for XSut {
         let scope: visceral.pages.Located<visceral.pages.Resource> = if q.local {
             .{ owner: .{ number: 2 }, value: .Dictionary(.{ number: 3 }) }
         } else { .{ owner: .{ number: 1 }, value: .Inline } }
+        sut.repeated = visceral.xobjects.after_image(file, index, scope, q.budget, sut.cheap_owner)
         let result = try visceral.xobjects.resolve(file, index, scope, b"X", .{ lookups: q.budget })
         if sut.wrong_end && result is .Ok(d) {
             let changed = d.clone()
@@ -66,11 +69,12 @@ impl verify.Sut<Ready, XAction> for XSut {
 
 impl verify.Snapshot<Ready> for XSut {
     fn save(_sut: Self) -> Ready { Ready {} }
-    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None }
+    fn restore(mut sut: Self, move _snap: Ready) { sut.output = .None; sut.repeated = .None }
 }
 
 priv fn check_xobject(_s: Ready, a: XAction, sut: XSut) -> bool {
     let .Some(.Done(_, answer)) = verify.Model.step(XScopes {}, XState.Ready, a) else { return false }
+    if sut.repeated != .Some(answer) { return false }
     let .Some(result) = sut.output else { return false }
     match answer {
         .Limit => result is .Err(.LookupLimit),
@@ -122,5 +126,35 @@ test "refinement named XObjects" {
             assert id.suite_name() == .Some("include-endstream")
             assert steps == [XAction.Resolve(.{})] && stutters.len() == 0
         } else { assert false }
+        let cheap = XSut { cheap_owner: true }
+        let short = sp.try_refine_out(walk.space, mut cheap, .{ name: "discount-page-owner" },
+                                      { state: Ready => state }, check_xobject)
+        witness("discount-page-owner", short)
+        verify.breaks("discount-page-owner", short, op: .Some("resolve-xobject"), kind: .Some(.ConformOutput)).assert_caught()
+        if short is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("discount-page-owner")
+            assert steps == [XAction.Resolve(.{ linked: true, binding: .Absent, budget: 1 })] && stutters.len() == 0
+        } else { assert false }
+    }
+}
+
+namespace visceral.xobjects
+
+// Exercise the same request after a successful image invocation. The
+// model supplies the expected outcome independently of the lookup path.
+pub fn after_image(file: [u8], index: Map<u64, visceral.resolver.Entry>, scope: visceral.pages.Located<visceral.pages.Resource>,
+                   budget: u64, cheap: bool) -> Option<visceral.proofs.XAnswer> {
+    let page = ScopeBindings { enabled: true }
+    let .Ok(.None) = try bound_program(file, index, scope, false, "Warm", .{ lookups: 4 }, mut page, []) else { return .None }
+    if page.cost == 0 { return .None }
+    if cheap && page.cost > 1 { page.cost = 1 }
+    match try bound_program(file, index, scope, false, "X", .{ lookups: budget }, mut page, []) {
+        .Ok(.None) => .Some(.Image),
+        .Ok(.Some(_)) => .Some(.Form),
+        .Err(.LookupLimit) => .Some(.Limit),
+        .Err(.Missing) => .Some(.Missing),
+        .Err(.Malformed) => .Some(.Malformed),
+        .Err(.Unsupported) => .Some(.Unsupported),
+        _ => .None,
     }
 }

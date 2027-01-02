@@ -1,0 +1,27 @@
+namespace visceral.benchmarks
+
+// Count complete files, including font streams, once per iteration.
+pub fn bench_document_font_marks(mut b: std.perf.Bencher) -> u64 {
+    let files = [visceral.font_marks.composite(visceral.font_marks.marks()),
+                 visceral.font_marks.reencoded(visceral.font_marks.latin()),
+                 visceral.font_marks.letter(visceral.font_marks.envelope())]
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(files[0].len() + files[1].len() + files[2].len())
+    let total = 0u64
+    while b.step() {
+        for i in 0u64..3 {
+            let .Ok(reader) = try visceral.reader.open(files[i].clone(), .{}) else { assert false; return 0 }
+            let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+            let .Ok(out) = page.extraction else { assert false; return 0 }
+            if i == 0 {
+                assert out.text.scalars == [0x2022, 32, 0x2022] && out.fonts[0].mapping == .CidFontProgram
+            } else if i == 1 {
+                assert out.text.scalars == [0x2022, 32, 69, 97] && out.text.records[4].outcome == .Unmapped
+            } else {
+                assert out.text.scalars == [0x2709, 0x2709] && out.text.records[1].piece.source == .{ start: 11, end: 17 }
+            }
+            total = total.wrapping_add(out.text.scalars[0].to_u64())
+        }
+    }
+    total
+}

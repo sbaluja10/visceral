@@ -38,3 +38,229 @@ test "saved extraction permutes complete shows without losing codes or word brea
     }
     assert next == out.text.scalars.len()
 }
+
+test "math assembly requires exact names and measured alignment" (seed: u64, mut t: std.Tape) {
+    let good = t.pick(2) == 0
+    let valid = t.pick(2) == 0
+    let gap = if good { t.pick(3) } else { 10 + t.pick(900) }
+    let bar = if valid { "mapsto" } else { "mapsto.alt" }
+    let size = 5 + t.pick(30)
+    let source = "BT /S $size Tf [<37> -$gap <21>] TJ ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.math_parts(source, bar), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [55, 33] && out.text.records.len() == 3
+    assert out.text.records[1].outcome == .Adjustment
+    if good && valid {
+        assert out.text.scalars == [0x21a6u32] && out.text.records[0].outcome == .Mapped
+        assert out.text.records[2].scalars == .{ start: 1, end: 1 }
+    } else {
+        assert out.text.scalars == [0x2192u32] && out.text.records[0].outcome == .Unmapped
+    }
+}
+
+test "parallel grids keep each labelled row intact across translated gutters" (seed: u64, mut t: std.Tape) {
+    let x = t.pick(100)
+    let y = t.pick(200) + 100
+    let right = x + 170 + t.pick(160)
+    let left_value = x + 60 + t.pick(25)
+    let right_value = right + 60 + t.pick(25)
+    let line = y - 20 - t.pick(12)
+    let next = line - 15 - t.pick(10)
+    let title = "BT /F 14 Tf $x $y Td (A) Tj ET BT $right $y Td (B) Tj ET"
+    let first = "BT /F 10 Tf $x $line Td (C) Tj ET BT $left_value $line Td (1) Tj ET"
+    let rest = "BT $right $line Td (D) Tj ET BT $right_value $line Td (2) Tj ET"
+    let second = "BT $x $next Td (E) Tj ET BT $left_value $next Td (3) Tj ET"
+    let last = "BT $right $next Td (F) Tj ET BT $right_value $next Td (4) Tj ET"
+    let source = "$title $first $rest $second $last"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert out.text.scalars == [65u32,10,67,9,49,10,69,9,51,10,66,10,68,9,50,10,70,9,52]
+    assert std.bytes.eq(out.codes, b"ABC1D2E3F4")
+    assert out.text.records[5].piece.source.start == source.find("(B)")?
+}
+
+test "painted panels preserve source spans across varying gutters" (seed: u64, mut t: std.Tape) {
+    let x = t.pick(100)
+    let y = t.pick(200)
+    let left = x + 10
+    let right = x + 120 + t.pick(150)
+    let high = y + 40
+    let low = y + 10 + t.pick(12)
+    let paint = t.pick(2) == 0
+    let mark = if paint { "S" } else { "n" }
+    let top = "BT /F 10 Tf $left $high Td (A) Tj ET BT $right $high Td (B) Tj ET"
+    let bottom = "BT $left $low Td (C) Tj ET BT $right $low Td (D) Tj ET"
+    let source = "$x $y 100 55 re $mark $top $bottom"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert std.bytes.eq(out.codes, b"ABCD")
+    if paint {
+        assert out.text.scalars == [65u32,10,67,10,66,10,68]
+        assert out.text.records[1].piece.source.start == source.find("(C)")?
+    } else {
+        assert out.text.scalars == [65u32,9,66,10,67,9,68]
+        assert out.text.records[1].piece.source.start == source.find("(B)")?
+    }
+}
+
+test "delayed columns retain their codes and follow the matching labels" (seed: u64, mut t: std.Tape) {
+    let x = t.pick(180)
+    let right = x + 45 + t.pick(200)
+    let count = t.pick(7) + 3
+    let lead = 19 + t.pick(15)
+    let source = ""
+    let values = ""
+    for i in 0u64..count {
+        let y = 45 + (count - i) * lead
+        source.push("BT /F 9 Tf $x $y Td (L) Tj ET ")
+        values.push("BT /F 11 Tf $right $y Td ($i) Tj ET ")
+    }
+    source.push("BT /F 10 Tf 10 20 Td (Z) Tj ET ")
+    source.push(values)
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert out.codes.len() == 2 * count + 1 && out.codes[count] == 90
+    assert out.text.scalars.len() == 4 * count + 1 && out.text.scalars[4 * count] == 90
+    for i in 0u64..count {
+        let k = 4 * i
+        assert out.text.scalars[k] == 76 && out.text.scalars[k + 1] == 9
+        assert out.text.scalars[k + 2] == 48 + i.to_u32() && out.text.scalars[k + 3] == 10
+        assert out.text.records[2 * i + 1].piece.source.start == source.find("($i)")?
+    }
+}
+
+test "overlapping paragraphs retain their source and respect a separate column" (seed: u64, mut t: std.Tape) {
+    let x = 5 + t.pick(80)
+    let other = t.pick(2) == 1
+    let margin = if other { x + 35 + t.pick(80) } else { x }
+    let y = 10 + t.pick(25)
+    let lead = 18 + t.pick(18)
+    let first = y + 4 * lead
+    let second = y + 3 * lead
+    let third = y + 2 * lead
+    let fourth = y + lead
+    let frame = "BT /F 10 Tf $x $first Td (A) Tj ET BT $x $fourth Td (D) Tj ET BT $x $y Td (E) Tj ET"
+    let body = "BT $margin $second Td (B) Tj ET BT $margin $third Td (C) Tj ET"
+    let source = "$frame $body"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert std.bytes.eq(out.codes, b"ADEBC")
+    let index = if other { 3u64 } else { 1u64 }
+    assert out.text.records[index].piece.source.start == source.find("(B)")?
+    if other {
+        assert out.text.scalars == [65u32,10,68,10,69,10,66,10,67]
+    } else {
+        assert out.text.scalars == [65u32,10,66,10,67,10,68,10,69]
+    }
+}
+
+// Vary page origin, leading, scale and a body line divided between
+// shows. Moving the margin into the body must suppress the permutation.
+test "margin blocks preserve every source offset across scale and overlap" (seed: u64, mut t: std.Tape) {
+    let x = 15 + t.pick(50)
+    let y = 150 + t.pick(100)
+    let lead = 12 + t.pick(6)
+    let overlap = t.pick(2) == 1
+    let right = if overlap { x + 1 } else { x + 80 + t.pick(50) }
+    let scale = 1 + t.pick(2)
+    let size = 8 / scale
+    let step = 12 / scale
+    let body = "BT /F 10 Tf $right $y Td $lead TL (WWWW) Tj (WWWW) Tj T* (B) Tj T* (C) Tj T* (D) Tj T* (E) Tj ET"
+    let side = "q $scale 0 0 $scale $x $y cm BT /F $size Tf $step TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET Q"
+    let source = "$body $side"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert out.text.records.len() == 17 && std.bytes.eq(out.codes, b"WWWWWWWWBCDEabcde")
+    for i in 0u64..17 {
+        let r = out.text.records[i]
+        let .Code(span) = r.piece.item else { assert false; return }
+        let at = if overlap { i } else { (i + 12) % 17 }
+        assert span.start == at && span.end == at + 1 && r.scalars.end == r.scalars.start + 1
+        assert out.text.scalars[r.scalars.start] == out.codes[at].to_u32()
+    }
+    let index = if overlap { 12u64 } else { 0u64 }
+    assert out.text.records[index].piece.source.start == source.find("(a)")?
+}
+
+test "paper geometry · split running heads preserve every code and source" (seed: u64, mut t: std.Tape) {
+    let x = 10 + t.pick(70)
+    let y = 50 + t.pick(100)
+    let gap = 25 + t.pick(70)
+    let overlap = t.pick(2) == 1
+    let right = if overlap { 10u64 } else { 90 + t.pick(100) }
+    let source = "BT /F 10 Tf $x $y Td (Body) Tj $right $gap Td (R) Tj (R) Tj -$right 0 Td (L) Tj (L) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert std.bytes.eq(out.codes, b"BodyRRLL") && out.text.records.len() == 8
+    let order = if overlap { [0u64,1,2,3,4,5,6,7] } else { [6u64,7,4,5,0,1,2,3] }
+    for j in 0u64..8 {
+        let record = out.text.records[j]
+        let .Code(span) = record.piece.item else { assert false; return }
+        assert span.start == order[j] && span.end == span.start + 1
+        assert record.scalars.end == record.scalars.start + 1
+        assert out.text.scalars[record.scalars.start] == out.codes[span.start].to_u32()
+    }
+    let index = if overlap { 6u64 } else { 0u64 }
+    assert out.text.records[index].piece.source.start == source.find("(L)")?
+}
+
+test "paper geometry · the clip must exclude a complete repeated caption" (seed: u64, mut t: std.Tape) {
+    let x = 10 + t.pick(100)
+    let y = 100 + t.pick(50)
+    let outside = t.pick(2) == 1
+    let edge = if outside { y - 70 } else { y - 5 }
+    let op = if t.pick(2) == 1 { "W" } else { "W*" }
+    let caption = "BT /F 8 Tf $x $y Td (Monthly average rate) Tj ET"
+    let source = "$caption q $x $edge 120 20 re $op n $caption Q"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert std.bytes.eq(out.codes, b"Monthly average rateMonthly average rate")
+    assert out.text.records.len() == 40
+    for i in 0u64..40 {
+        let span = out.text.records[i].scalars
+        assert (span.start == span.end) == (outside && i >= 20)
+        if span.start < span.end { assert out.text.scalars[span.start] == out.codes[i].to_u32() }
+    }
+}
+
+// Translate both columns, vary the gutter and toggle an overlap.
+// Each displayed code must still point to the exact source byte.
+test "column note geometry · preserve source records across a column turn" (seed: u64, mut t: std.Tape) {
+    let x = 10 + t.pick(80)
+    let y = 160 + t.pick(150)
+    let gap = 120 + t.pick(100)
+    let overlap = t.pick(2) == 1
+    let rise = if overlap { 50 + t.pick(15) } else { 10 + t.pick(15) }
+    let left = "BT /F 10 Tf $x $y Td 15 TL (A) Tj T* (B) Tj T* (C) Tj T* (D.) Tj T* (E) Tj"
+    let right = "$gap 60 Td (f) Tj T* (g) Tj T* (h) Tj T* (i) Tj T* (j) Tj T* (k) Tj T* (l) Tj T* (m) Tj"
+    let note = "/F 7 Tf -$gap $rise Td (N) Tj 0 -10 Td (O) Tj ET"
+    let source = "$left $right $note"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert std.bytes.eq(out.codes, b"ABCD.EfghijklmNO") && out.text.records.len() == 16
+    let order = [0u64,1,2,3,4,14,15,5,6,7,8,9,10,11,12,13]
+    for i in 0u64..16 {
+        let record = out.text.records[i]
+        let .Code(span) = record.piece.item else { assert false; return }
+        let at = if overlap { i } else { order[i] }
+        assert span.start == at && span.end == at + 1
+        assert record.scalars.end == record.scalars.start + 1
+        assert out.text.scalars[record.scalars.start] == out.codes[at].to_u32()
+    }
+    let index = if overlap { 14u64 } else { 5u64 }
+    assert out.text.records[index].piece.source.start == source.find("(N)")?
+}
+
+test "paragraph layout preserves each show across moved running matter" (seed: u64, mut t: std.Tape) {
+    let x = 10 + t.pick(60)
+    let right = 120 + t.pick(90)
+    let baseline = 100 + t.pick(40)
+    let leading = 11 + t.pick(6)
+    let rise = 3 * leading + 40
+    let header = t.pick(2) == 0
+    let body = "BT /F 8 Tf $x 10 Td $right 0 Td (7) Tj -$right 0 Td (End) Tj /F 10 Tf 0 $baseline Td $leading TL (A) Tj T* (B) Tj T* (C) Tj T* (D) Tj"
+    let source = if header { "$body /F 8 Tf 0 $rise Td (Top) Tj ET" } else { "$body ET" }
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    let first = if header { 3u64 } else { 0u64 }
+    let start = if header { 4u64 } else { 0u64 }
+    assert out.text.records.len() == first + 8 && out.text.scalars.len() == start + 13
+    for i in 0u64..4 {
+        assert out.text.scalars[start + 2 * i] == 65 + i.to_u32()
+        assert out.text.records[first + i].scalars.start == start + 2 * i
+    }
+    assert out.text.records[first + 7].piece.source.start == source.find("(7)")?
+    assert out.text.scalars[start + 11] == 9 && out.text.scalars[start + 12] == 55
+}

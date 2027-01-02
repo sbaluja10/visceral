@@ -1,0 +1,20 @@
+namespace visceral.benchmarks
+
+// Measure a full file open and document extraction, counting the entire PDF.
+pub fn bench_inherited_clip_reset(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 9 Tf 7 Tr (A) Tj ET BT /F 8 Tf 0 Tr (B) Tj ET"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65, 66] && out.codes == [65, 66]
+        assert out.text.records.len() == 2 && out.text.records[1].piece.source == .{ start: 42, end: 45 }
+        total = total.wrapping_add(out.text.records[1].piece.source.end + out.text.scalars[1].to_u64())
+    }
+    total
+}

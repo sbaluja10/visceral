@@ -1,0 +1,82 @@
+namespace visceral.research_glyphs
+
+// Original redistributable examples. Dummy encrypted bytes, no outlines.
+// The two private names appear once in the native slot and once elsewhere.
+pub fn math_header() -> str {
+    let slots = "dup 49 /Delta1 put\ndup 54 /Sigma1 put\ndup 50 /Delta1 put\ndup 55 /Sigma1 put\ndup 60 /less put\n"
+    let info = "/FontInfo 9 dict dup begin\n/version (1.1) readonly def\n/FullName (RMTMI) readonly def\n/FamilyName (MathTime) readonly def\n/Weight (Medium) readonly def\nend readonly def\n"
+    visceral.type1_cases.header(slots).replace("AdobeFont-1.0: Sample 1.0", "AdobeFont-1.1: RMTMI 1.1")
+        .replace("/Sample def", "/ABCDEF+RMTMI def").replace("/Encoding", "${info}/Encoding")
+}
+
+pub fn math_file(header: str, flags: u64 = 4) -> Vec<u8> {
+    visceral.type1_cases.file(header, b"BT /F 9 Tf <313632373C> Tj ET", "", 4, flags, "ABCDEF+RMTMI")
+}
+
+// Hand-built CFF, five empty outlines. SIDs 391–394, native slots 122–125.
+pub fn brace_program() -> Vec<u8> {
+    let data = std.bytes.of_str("\x01\x00\x04\x01\x00\x01\x01\x01\x0cABCDEF+MTEX")
+    data.push_bytes(b"\x00\x01\x01\x01\x17\xf8\x1f\x01\xf8\x17\x04\xf8\x20\x0c\x16")
+    data.push_bytes(b"\x1c\x00\xfd\x0f\x1c\x01\x06\x10\x1c\x01\x0c\x11\x00\x06\x01\x01\x12\x24\x33\x43\xbf\xc3")
+    data.push_bytes(b"bracehtipdownleftbracehtipdownrightbracehtipupleftbracehtipupright")
+    data.push_bytes(b"Copyright (C) 1992, 1993 The TeXplorators Corporation. Hinting (c) 1992, 1993 Y&Y, Inc. (508) 371-3286. All Rights Reserved.MTEX")
+    data.push_bytes(b"\x00\x00\x00\x01\x87\x01\x88\x01\x89\x01\x8a\x00\x04\x7a\x7b\x7c\x7d")
+    data.push_bytes(b"\x00\x05\x01\x01\x02\x03\x04\x05\x06\x0e\x0e\x0e\x0e\x0e")
+    move data
+}
+
+pub fn brace_file(data: [u8], show: str = "BT /F 1 Tf 10 0 0 10 5 50 Tm <06070809> Tj ET",
+                  width: u64 = 450) -> Vec<u8> {
+    let names = "6/bracehtipupleft/bracehtipdownright/bracehtipdownleft/bracehtipupright"
+    let spec = "/FirstChar 6/LastChar 9/Widths[450 $width 450 450]/Encoding<</Differences[$names]>>"
+    visceral.cff_cases.file(data, spec, show, "ABCDEF+MTEX")
+}
+
+// Original CFF encoded as ASCII85. SIDs 49 (P), 391 (g415) and
+// BaseFontName 392 (Calibri). Only P has a native assignment.
+// The two identical /g415 overrides straddle a partial ToUnicode map.
+pub fn ligature_file(label: str = "g415", flags: u64 = 4, member: bool = true) -> Vec<u8> {
+    let data = if member {
+        r#"!<<6'!!**$%m`NL6q'Qq6XaeF@WH/_!<E35p`'\X)ur26)urA<)urJ@!!30%"Uo$#0f;=,Ch[@!B`J,5!&4M0!!,mr!s&E(!sB)D%K~>"#
+    } else {
+        r#"!<<6'!!**$%m`NL6q'Qq6XaeF@WH/_!<E35p`'\X)ur26)urA<)urJ@!!30%"Uo$#0fDC-Ch[@!B`J,5!&4M0!!,mr!s&E(!sB)D%K~>"#
+    }
+    let source = "BT /F 9 Tf <02030402> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <03><04> endcodespacerange 1 beginbfchar <03><0058> endbfchar endcmap"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+Calibri/ToUnicode 6 0 R/FontDescriptor 8 0 R/Encoding<</Differences[2/$label/$label/$label]>>>>",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Length ${data.len()}/Filter/ASCII85Decode/Subtype/Type1C>>\nstream\n$data\nendstream",
+        "<</Type/FontDescriptor/FontName/ABCDEF+Calibri/Flags $flags/FontFile3 7 0 R>>",
+    ])
+}
+
+// Two rectangular hyphens in 1,000-unit coordinates. Both PDF slots
+// point to that same rectangle, but the second claims the GID of period.
+pub fn rectangle(bold: bool) -> str {
+    if bold {
+        " 333 0 24 179 309 280 d1\n309 179 m\n24 179 l\n24 280 l\n309 280 l\n309 179 l\nh\nf\n"
+    } else {
+        " 333 0 41 188 293 261 d1\n41 261 m\n293 261 l\n293 188 l\n41 188 l\n41 261 l\nh\nf\n"
+    }
+}
+
+pub fn outline_file(bold: bool, data: str, width: u64 = 333, matrix: str = ".001",
+                    flags: u64 = 32, label: str = "uni00000010") -> Vec<u8> {
+    let base = if bold { "ABCDEF+TimesNewRomanPS-BoldMT" } else { "ABCDEF+TimesNewRomanPSMT" }
+    let font = "<</Type/Font/Subtype/Type3/BaseFont/$base/FontDescriptor 5 0 R/FontBBox[-600 -330 2100 1100]/FontMatrix[$matrix 0 0 $matrix 0 0]/FirstChar 40/LastChar 43/Widths 6 0 R/CharProcs 7 0 R/Encoding<</Type/Encoding/Differences[40/$label 43/uni00000011]>>>>"
+    let show = "BT /F 9 Tf <282B28> Tj ET"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F$font>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length 25>>\nstream\n$show\nendstream",
+        "<</Type/FontDescriptor/FontName/$base/Flags $flags/FontBBox[-600 -330 2100 1100]>>",
+        "[$width 0 0 250]", "<</$label 8 0 R/uni00000011 8 0 R>>",
+        "<</Length ${data.len()}>>\nstream\n$data\nendstream",
+    ])
+}

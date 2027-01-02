@@ -1,0 +1,74 @@
+namespace visceral.page_text_tests
+
+// Original redistributable programs. ISO 32000-1 §§9.3.6, 9.4.1–3.
+test "inherited clip · document resets before the first show of a new text object" {
+    let source = "BT /F 9 Tf 7 Tr (A) Tj ET BT /F 8 Tf 0 Tr (B) Tj ET"
+    let strict = clip_text(source, visceral.document_text.page_limits())?
+    assert strict is .Err(.Marked(e)) && e == .{ at: 39, reason: .Operator(.TextScope) }
+    let result = document_lines(source, 2)?
+    if result is .Err(e) { dbg(e) }
+    let .Ok(out) = result else { assert false; return }
+    assert out.codes == [65, 66] && out.text.scalars == [65, 66]
+    assert out.text.records.len() == 2
+    assert out.text.records[0].piece.source == .{ start: 16, end: 19 }
+    assert out.text.records[1].piece.source == .{ start: 42, end: 45 }
+    assert out.text.records[1].piece.object == 1 && out.text.records[1].piece.run == 1
+    assert document_lines(source, 1)? is .Err(.Extraction(e)) && e == .{ at: 1, reason: .ScalarLimit }
+}
+
+test "inherited clip · a show or explicit clipping selection locks the mode until ET" {
+    let begin = "/F 9 Tf 7 Tr BT"
+    for op in ["(X) Tj", "[(X)] TJ", "(X) '", "0 0 (X) \"", "() Tj", "[-10] TJ", "4 Tr", "7 Tr"] {
+        let source = "$begin $op 0 Tr (Y) Tj ET"
+        let result = document_lines(source)?
+        assert result is .Err(.Marked(e)) && e.reason == .Operator(.TextScope) && e.at == source.find("0 Tr")? + 2
+    }
+    for bad in ["8 Tr", "-1 Tr", "0.0 Tr", "/N Tr", "0 0 Tr"] {
+        assert document_lines("$begin $bad ET")? is .Err(.Marked(e)) && e.reason == .Operator(.Operands)
+    }
+    assert document_lines("$begin 0 Tr (Y) Tj")? is .Err(.Marked(e)) && e.reason == .Incomplete
+    assert document_lines("$begin 0 Tr 6 Tr 0 Tr ET")? is .Err(.Marked(e)) && e.reason == .Operator(.TextScope)
+}
+
+test "inherited clip · a Form may reset its own mode and the caller keeps clipping" {
+    let caller = "/F 9 Tf 7 Tr q 0 Tr Q /X Do /ReversedChars BMC BT(AB)Tj ET BT 0 Tr (CD)Tj ET EMC"
+    let body = "BT 0 Tr (E) Tj ET"
+    let reader = visceral.reader.open(visceral.invocations.build(caller, body, ""), .{})?
+    let strict = visceral.page_text.extract(reader, 0, .{})?
+    assert strict.extraction is .Err(.Content(.Operator(span, .TextScope))) && span.start == caller.len() + 5
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [69, 65, 66, 67, 68] && out.text.scalars == [69, 65, 66, 68, 67]
+    assert out.text.records[0].piece.source.start == caller.len() + 8
+}
+
+// Exhaust both settings and all 64 rendering-mode pairs. Check the marked
+// reader's cursor as well as the inherited graphics state on rejection.
+test "inherited clip · first mode change is atomic across every mode pair" {
+    let scratch = [0u8; 4]
+    let nodes = [visceral.objects.Node {}; 1]
+    for allow in [false, true] {
+        for before in 0u64..8 {
+            for after in 0u64..8 {
+                let input = "$before Tr BT $after Tr ET"
+                let state = visceral.marked.State { instructions: .{ allow_inherited_clip_reset: allow } }
+                let at = 0u64
+                for _ in 0u64..2 {
+                    let _ = visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 1)?
+                }
+                let saved = state.clone()
+                let cursor = at
+                let event = try visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 1)
+                if !allow && before >= 4 && after < 4 {
+                    assert event is .Err(e) && e == .{ at: 10, reason: .Operator(.TextScope) }
+                    assert state == saved && at == cursor
+                    continue
+                }
+                assert event is .Ok(.Some(.Ordinary(op))) && op.operator == .Tr
+                assert state.instructions.clipping == (after >= 4) && !state.instructions.inherited_clip
+                let _ = visceral.marked.next(input, mut at, mut state, mut scratch, mut nodes, 1)?
+                assert at == 15 && visceral.instructions.complete(state.instructions)
+            }
+        }
+    }
+}

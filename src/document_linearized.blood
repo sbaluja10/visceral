@@ -18,6 +18,12 @@ priv fn positive(v: visceral.objects.Value) -> u64 fails { Error } {
     n.to_u64()
 }
 
+// Table F.1 specifies a number. The decimal reader normalizes 1.0,
+// 1.00, etc. exactly, without rounding versions near one.
+priv fn version_one(value: visceral.objects.Value) -> bool {
+    value is .Number(.Integer(1)) | .Number(.Real { coefficient: 1, exponent: 0 })
+}
+
 // F.3.3. The first row must identify the first token after the header.
 // Only support the single primary hint stream and first page number zero.
 priv fn parameters<R: visceral.objects.Reader>(
@@ -37,7 +43,7 @@ priv fn parameters<R: visceral.objects.Reader>(
         .Err(_) => fail .Identity,
     }
     read_dictionary(prefix, mut at, reader, mut nodes, mut bytes)?
-    if at > 1024 || value(nodes, bytes, b"Linearized") != .Number(.Integer(1)) { fail .Malformed }
+    if at > 1024 || !version_one(value(nodes, bytes, b"Linearized")) { fail .Malformed }
     let declared = positive(value(nodes, bytes, b"L"))?
     if declared != input.len() {
         // The verified terminal marker itself is intact. No body, xref

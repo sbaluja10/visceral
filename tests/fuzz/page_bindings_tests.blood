@@ -1,0 +1,28 @@
+namespace visceral.xobjects
+
+// Compare a repeated invocation against a fresh lookup. The inherited
+// name always primes a successful page lookup. Select a second decoded
+// name through a direct reference, an alias, or an absent entry.
+test "page binding mutations · alias paths and lookup ceilings" (seed: u64, mut t: std.Tape) {
+    let key = t.pick(256)
+    let digits = "0123456789abcdef"
+    let suffix = std.bytes.of_str("#")
+    suffix.push(digits.byte(key / 16))
+    suffix.push(digits.byte(key % 16))
+    let alias = t.pick(2) == 1
+    let target_id = if alias { 8u64 } else { 5u64 }
+    let names = if key == 0 { "" } else { "/K${std.text.from_utf8(suffix)?} $target_id 0 R" }
+    let pdf = visceral.invocations.build("/I Do", "", "", .{ page_names: move names, extra: "5 0 R" })
+    let reader = visceral.reader.open(move pdf, .{})?
+    let page = ScopeBindings { enabled: true }
+    let scope = reader.pages()[0].resources
+    let result = bound_program(reader.bytes(), reader.document().index, scope, false, "I", .{}, mut page, [])?
+    assert result.is_none() && page.cost == 1
+    let query: u8 = if t.pick(4) == 0 { 'J' } else { 'K' }
+    let name: [u8; 2] = [query, key.to_u8()]
+    let limits = Limits { name_bytes: t.pick(4), lookups: t.pick(5) }
+    let warm = try bound_program(reader.bytes(), reader.document().index, scope, false, name, limits, mut page, [])
+    let cold = try program(reader.bytes(), reader.document().index, scope, false, name, limits)
+    if warm is .Err(e) { assert cold is .Err(other) && e == other }
+    else { assert warm is .Ok(.None) && cold is .Ok(.None) }
+}

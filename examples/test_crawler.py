@@ -24,6 +24,11 @@ class Crawler(unittest.TestCase):
                 pdf = (ROOT / f"fixtures/synthetic/{name}.pdf").read_bytes()
                 self.assertEqual(self.run_pdf(pdf), {"pages": ["Hello, Blood!"]})
 
+    def test_document_spacing(self):
+        pdf = two_pages("", last_content="BT /F 10 Tf [(north)-250(star)] TJ 0 -14 Td (south) Tj ET")
+        pages = ["A B", "north star\nsouth"]
+        self.assertEqual(self.run_pdf(pdf), {"pages": pages})
+
     def test_physical_pages(self):
         self.assertEqual(self.run_pdf(two_pages("")), {"pages": ["A B", ""]})
         self.assertEqual(self.run_pdf(mixed_fonts()), {"pages": ["ℏA、•⏐", "、"]})
@@ -35,7 +40,7 @@ class Crawler(unittest.TestCase):
 
     def test_rejected_inputs(self):
         self.assertEqual(self.run_pdf(b"", 1), {"error": "empty_input"})
-        self.assertEqual(self.run_pdf(b"x" * ((8 << 20) + 1), 1), {"error": "input_limit"})
+        self.assertEqual(self.run_pdf(b"x" * ((32 << 20) + 1), 1), {"error": "input_limit"})
         self.assertEqual(self.run_pdf(b"broken", 1)["error"], "open")
 
 

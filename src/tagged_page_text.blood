@@ -34,6 +34,7 @@ priv struct ShowMark { clip: bool, reverse: u64 }
 // Keep the actual q/Q byte offset separately for ClippingState diagnostics.
 priv struct Membership {
     properties: Properties,
+    spare: Vec<visceral.pipeline.Operand> = [],
     visible: u64 = 0,
     hidden_show: u64 = 0,
     clip: u64 = 0,
@@ -41,6 +42,7 @@ priv struct Membership {
     save_offset: u64 = 0,
     artifact_clip: ArtifactClip = .Off,
     hidden_clip: bool = false,
+    cell: AdjustmentClip = .{},
     reverse: u64 = 0,
     actual: bool = false,
     stack: Vec<Mark> = [],
@@ -198,12 +200,16 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
         let layers = if marks.stack.is_empty() { 0u64 } else { marks.stack[marks.stack.len() - 1].layers }
         let event = try {
             visceral.marked.next_for_page(source, mut frame.cursor, mut frame.state, mut scratch, mut nodes,
-                                 limits.marked_depth - frame.base_depth, hidden_end, layers)?
+                                 limits.marked_depth - frame.base_depth, hidden_end, layers, mut marks.spare)?
         } catch { e => fail .Marked(e) }
         let .Some(item) = event else { return .None }
         match move item {
-            .Point { .. } => { marks.artifact_clip = .Off; continue },
+            .Point { .. } => { marks.artifact_clip = .Off; marks.cell.kind = .Off; continue },
             .Ordinary(op) => {
+                if marks.cell.kind != .Off {
+                    if marks.stack.len() == 1 { adjustment_step(mut marks.cell, op) }
+                    else { marks.cell.kind = .Off }
+                }
                 if marks.artifact_clip != .Off {
                     marks.artifact_clip = artifact_step(marks.artifact_clip, op.operator,
                         marks.hidden_clip && frame.graphics.current.mode == .Invisible)
@@ -215,6 +221,15 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
             .Begin { tag, properties, .. } => {
                 // For an inline BDC the just-parsed dictionary remains
                 // in nodes and scratch until the next marked instruction.
+                if limits.allow_adjustment_clip {
+                    if marks.stack.is_empty() && properties is .Some(.Inline { .. }) {
+                        marks.cell = .{ kind: cell_mark(tag.data, nodes, scratch) }
+                    } else if !(marks.stack.len() == 1 && marks.cell.kind == .Pagination &&
+                                marks.cell.step == .Closed && properties.is_none() && std.bytes.eq(tag.data, "Artifact")) {
+                        // Only an empty Artifact may separate pagination cells.
+                        marks.cell.kind = .Off
+                    }
+                }
                 let integer: Option<u64> = if (limits.allow_mcid_clip_save || limits.allow_hidden_metadata) &&
                     properties is .Some(.Inline { .. }) && !std.bytes.eq(tag.data, b"ReversedChars") {
                     single_integer(nodes)
@@ -268,7 +283,9 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
             .End(word) => {
                 let .Ok(mark) = try marks.stack.pop() else { fail .Marked(.{ at: word.start, reason: .Underflow }) }
                 let clipping = marks.clip >= mark.start && marks.visible < mark.start
-                let saved = marks.artifact_clip == .Complete ||
+                let adjusted = marks.stack.is_empty() && adjusted_clip(marks.cell)
+                if marks.stack.is_empty() { marks.cell.kind = .Off }
+                let saved = adjusted || marks.artifact_clip == .Complete ||
                     (marks.artifact_clip == .Finished && marks.hidden_show >= mark.start)
                 if clipping && marks.save_restore >= mark.start && !saved {
                     fail .Marked(.{ at: marks.save_offset, reason: .ClippingState })
@@ -398,11 +415,15 @@ priv fn order_strings(mut text: visceral.extraction.Text, marks: Membership) {
 // This entry point is private to the page executor and marked reader.
 namespace visceral.marked
 
-priv fn next_for_page(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
-                      mut nodes: [visceral.objects.Node], max_depth: u64, hidden_end: bool, crossing: u64) -> Option<Event> fails { Error } {
+// The page executor discards its frame on error. Its only retry, an
+// inline image, fails in next_group before read_event mutates state.
+// Keep the cursor transactional for both that retry and the public API.
+@inline(always)
+priv fn next_for_page(input: [u8], mut at: u64, mut pending: State, mut scratch: [u8],
+                      mut nodes: [visceral.objects.Node], max_depth: u64, hidden_end: bool, crossing: u64,
+                      mut spare: Vec<visceral.pipeline.Operand>) -> Option<Event> fails { Error } {
     let cursor = at
-    let pending = state.clone()
-    let event = read_event(input, mut cursor, mut pending, mut scratch, mut nodes, crossing)?
+    let event = read_event(input, mut cursor, mut pending, mut scratch, mut nodes, crossing, mut spare)?
     match event {
         // §14.6.1: a mark may surround a path, but cannot split it.
         .Some(.Point { word, .. }) | .Some(.Begin { word, .. }) | .Some(.End(word)) if pending.instructions.path != .Empty =>
@@ -429,7 +450,6 @@ priv fn next_for_page(input: [u8], mut at: u64, mut state: State, mut scratch: [
             }
         },
     }
-    state = pending
     at = cursor
     event
 }

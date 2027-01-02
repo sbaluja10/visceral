@@ -1,0 +1,30 @@
+namespace visceral.page_text_tests
+
+// ISO 32000-1 §§7.3.8.1, 7.4.4.1, 8.10. RFC 1950 §2.2 and RFC 1951
+// §3.2.6. Recover only the unique empty trailer after a complete EOB.
+test "document Form · verify an empty Flate block adjacent to endstream" {
+    let file = visceral.empty_flate_form.build()
+    assert file.bytes[426..439] == b"\x48\x89\x03\x00endstream"
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.decode.encoded = 53
+    limits.decode.streams = 3
+    limits.decode.filters.output = 45
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    if page.extraction is .Err(e) { provide { std.sys.Host } { std.sys.Stdio.eprintln("Expected AB, got $e") } }
+    assert page.extraction is .Ok(out) && out.codes == [65, 66] && out.text.scalars == [65, 66]
+    assert page.decoded.bytes == b"BT /F 9 Tf (A) Tj ET /X Do /X Do BT (B) Tj ET"
+    assert page.contents == 1 && page.decoded.sources.len() == 3
+    for i in 1u64..3 {
+        assert page.decoded.sources[i] == .{ id: .{ number: 5 }, start: 45, end: 45,
+            encoded: .{ start: 426, end: 430, next: 439 } }
+    }
+    limits.decode.encoded = 52
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Form(_, .EncodedLimit))
+    limits.decode.encoded = 53
+    limits.decode.streams = 2
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Form(_, .StreamLimit))
+    limits.decode.streams = 3
+    limits.decode.filters.output = 44
+    assert (try visceral.page_text.extract_document(reader, 0, limits)) is .Err(.Decode(_, .OutputLimit))
+}

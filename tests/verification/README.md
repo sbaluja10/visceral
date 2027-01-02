@@ -69,22 +69,22 @@ The [runner](report.py) disables the verdict cache. It writes measurements to `.
 | [Resolver](resolver_tests.blood) | 7.3.9–10, 7.5.4 and local byte window | 491 | 970 | [Numeric objects](#resolver-refinement) |
 | [Object streams](object_stream_model_tests.blood) | 7.5.7–8 | 961 | 1,920 | [Type 2 selections](#object-stream-refinement) |
 | [Cross-reference streams](xref_stream_model_tests.blood) | 7.5.4–5, 7.5.8 and compact head compatibility | 833 | 1,664 | [Typed rows](#cross-reference-stream-refinement) |
-| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,569 | 5,136 | [Whole page calls](#page-text-refinement) |
+| [Page text](page_text_model_tests.blood) | 7.3.5, 7.3.9–10, 7.8.3, 8.4.5, 8.7.4.2, 8.9.2, 8.9.7, 9.3.6, 9.6, 9.7.3–6, 9.8.1–2, 9.9, 9.10.2–3, 14.6.2–3, 14.8.2.3.3, 14.9.4 and local scalar cap | 2,634 | 5,266 | [Whole page calls](#page-text-refinement) |
 | [File reader](reader_model_tests.blood) | 7.3.7–10, 7.4.4, 7.7.3, 7.8.2 and local policies | 337 | 672 | [Page selection](#file-reader-refinement) |
-| [Flate LF before EOL](flate_lf_model_tests.blood) | 7.3.8, 7.4.4 and local producer exception | 577 | 1,152 | [Framed page reads](#flate-lf-refinement) |
+| [Flate LF before EOL](flate_lf_model_tests.blood) | 7.3.8, 7.4.4 and local producer exception | 673 | 1,344 | [Framed page reads](#flate-lf-refinement) |
 | [Catalog objects](page_objects_model_tests.blood) | 7.7.2–3 | 145 | 288 | [Parsed page dictionaries](#catalog-refinement) |
-| [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 193 | 384 | [Two-leaf graphs](#page-tree-refinement) |
+| [Page trees](page_tree_model_tests.blood) | 7.7.2–3 | 257 | 512 | [Page occurrences](#page-tree-refinement) |
 | [Classic cross-reference sections](xref_model_tests.blood) | 7.2.2–3, 7.5.4–5 | 1,801 | 3,600 | [One-row sections](#cross-reference-refinement) |
 | [Text runs](run_model_tests.blood) | 8.4, 9.3–4, 9.6, 9.7.5.2 and local piece policy | 325 | 648 | [Font restoration and shows](#text-run-refinement) |
 | [Extraction](extraction_model_tests.blood) | 9.4.3, 9.10.2 and local budget policy | 406 | 810 | [Two-piece calls](#extraction-refinement) |
-| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 1,955 | 3,908 | [Classic updates and stream sections](#document-refinement) |
+| [Documents](document_model_tests.blood) | 7.5.2–6, 7.5.8, F.3 | 2,151 | 4,300 | [Classic updates and stream sections](#document-refinement) |
 | [Compressed lookup](packed_model_tests.blood) | 7.5.6–8 | 121 | 240 | [120 complete calls](#compressed-lookup-refinement) |
 | [Indexed streams](loader_model_tests.blood) | 7.3.8–10, 7.5.4 | 161 | 320 | [Typed lookups](#indexed-stream-refinement) |
 | [WinAnsi](winansi_model_tests.blood) | 9.10.2 and D.2 | 257 | 512 | [Single codes](#winansi-refinement) |
 | [Page fonts](font_model_tests.blood) | 7.3.8, 7.4.4, 7.8.3, 9.6, 9.10.2–3 and local compatibility options | 385 | 768 | [Two selections](#page-font-refinement) |
 | [Named XObjects](xobject_model_tests.blood) | 7.8.3, 8.8–10 | 85 | 168 | [Resource lookup](#named-xobject-refinement) |
 | [Form invocation](invocation_model_tests.blood) | 7.8.3, 8.8–10, 9.3.6, 14.6.3 | 75 | 148 | [Page execution](#form-invocation-refinement) |
-| **Model totals** | | **73,624** | **215,040** | |
+| **Model totals** | | **74,045** | **215,882** | |
 
 These are 42 separate proofs. The totals include observation and terminal steps. They do not measure PDF coverage, test-case counts, or the states of a combined parser.
 
@@ -493,6 +493,14 @@ scalar result. Overwriting the two-scalar hit with X violates
 implementation adapter loses the scalar limit at `Read(GapWin, 34, 0)`.
 The default gap control remains independent.
 
+Nine document calls add the same codes and capacities with an exact
+`/angbracketleft` override at 128. In document mode this yields U+27E8
+when space permits. The ordinary reader preserves the outside result.
+Ignoring the document override violates `respect-codespace` at
+`Read(DocumentName, 128, 0)`. Substituting the ordinary reader in the
+implementation check fails on the same edge because the expected scalar
+limit disappears.
+
 Another 48 calls select two Type 1 fonts sharing streams but with distinct
 identities. Cross Type 1 and Type1C, both readers, the gap option off and
 on, room for zero or one program after two maps, and first code 41, 42
@@ -636,6 +644,16 @@ zero capacity. `drop-subset` loses the valid Z at capacity one. Both
 witnesses use the ordinary reader. These checks bound the chosen range
 and names, without modelling arbitrary CFF layout or outline programs.
 
+For TeX assembly, 24 one-step calls cross a bar and arrow, both
+hook directions, both horizontal braces and a double stack with
+aligned or displaced placement and tagged or document extraction.
+Only aligned document cases yield one composed scalar. A partial
+result retains an unmapped code. The adapter checks the source
+length and code spans. The model catches ignoring displacement and
+the reader control catches dropping a complete assembly, both on
+the bar and arrow. Other fonts, rounding, long shafts, scalar limits
+and placement thresholds have concrete or generated checks only.
+
 For the BookMaster fallback, 32 one-step reads cross both APIs and
 capacities zero and one with two fonts. Codes 65–68 select SM590000,
 a suffixed name, a different GCGID and an absent slot. Only the first
@@ -643,7 +661,18 @@ code with matching BookMaster evidence can emit U+25BA. The model
 catches mapping the foreign font. The adapter catches dropping the
 verified pointer. Both witnesses use code 65, ordinary extraction
 and capacity one. The same terminal policy needs no fairness.
-Concrete tests separately exercise malformed evidence and ToUnicode.
+Sixteen more document reads cross capacities zero and one with
+verified and foreign faces. Code 2 has a declared hit, 1 and 3 are
+outside and in-range pointer candidates, and 4 is suffixed. The
+adapter checks Differences provenance as well as text and limits.
+The model catches trusting the foreign name and refinement catches
+losing the verified pointer, both at code 1 with capacity one.
+Concrete tests separately exercise malformed evidence and byte budgets.
+
+Eight Type1C manfnt reads vary the version, reader and capacity at
+code 127. Eight Type 1 Differences reads vary the reader, capacity
+and exact versus suffixed emspace name. Both use the same terminal
+policy and the single-code record checks below.
 
 For Type1C symbols, 48 one-step reads cross CMEX10 and Dingbats,
 matching and conflicting versions, both APIs and capacities zero and one.
@@ -832,7 +861,7 @@ following source span relative to the length of each header.
 Header aliases, marked membership and arbitrary pixel bytes have separate
 concrete and generated tests.
 
-The snapshot and projection are Ready, with 2,568 edges and zero stutter.
+The snapshot and projection are Ready, with 2,633 edges and zero stutter.
 This assumes returning calls. Other font combinations, descriptor flags, compressed
 maps, general text string decoding, nested scopes, other limits and the
 Wasm interface have concrete tests only.
@@ -867,7 +896,7 @@ damage, predictor stages and repeated Forms have [concrete tests](../specificati
 
 ## Flate LF refinement
 
-The [local policy model](flate_lf_model_tests.blood) assumes one outer EOL
+The first 576 requests in the [local policy model](flate_lf_model_tests.blood) assume one outer EOL
 and a single Flate filter. It crosses LF, CRLF or CR outside the declared
 extent with the file model's eight inside suffixes, three modes, the separate
 flag, valid or damaged Adler-32 and an encoded budget equal to the extent
@@ -878,11 +907,16 @@ and an outside LF or CRLF can accept that LF. Each read terminates in a
 self-loop without fairness.
 
 The [adapter](flate_lf_refinement_tests.blood) opens a fresh classic file with
-an indirect length for each of 576 reads. It checks the typed error or the
+an indirect length for each of these 576 reads. It checks the typed error or the
 byte A, stream ID, both ranges and next offset. It replaces the prior result
 on every read. Snapshot and projection share one Ready state with no stutter.
-Calls are assumed to terminate. The graph excludes DEFLATE internals, invalid
-outer frames, other members, Forms, fonts and Wasm. The [concrete cases](../specification/flate_eol_tests.blood)
+Another 96 requests exercise the framed empty Form path, including a
+missing separator. The adapter compares failure or zero output and the
+unchanged member bounds. The `require-form-gap` and `skip-adjacent-form`
+controls reject an incorrect separator requirement in the model and adapter.
+The full refinement has 672 transitions. Calls are assumed to terminate.
+The graph excludes DEFLATE internals, arbitrary members, nested Form execution,
+fonts and Wasm. The [concrete cases](../specification/flate_eol_tests.blood)
 cover malformed framing, Forms, maps and excluded font programs.
 
 ## Catalog refinement
@@ -910,17 +944,23 @@ The [model](page_tree_model_tests.blood) offers one complete graph per action. A
 a branch containing A and a direct leaf B. Five independent bits choose child order,
 rotation on the root (90), branch (−90) and A (0), and a stream on A. Each combination
 is run intact, with either count wrong, with B duplicated, with a back edge to the root,
-and with a two-level cap instead of three. The 192 actions lead to distinct terminal
+and with a two-level cap instead of three. Two more forms enable repeated
+siblings and append B, with the root count set to either three or two.
+Only three succeeds. The 256 actions lead to distinct terminal
 records with idle loops. No fairness is needed. Invariants check order, nearest rotation,
 page-local streams and the rejection category. The model assumes atomic termination.
 
 The [adapter](page_tree_refinement_tests.blood) invokes the entire Blood walker with a fresh
-typed resolver. Its exact graph has one Ready state and 192 edges. The call has no persistent
+typed resolver. Its exact graph has one Ready state and 256 edges. The call has no persistent
 state. The snapshot and projection are Ready, the observation is overwritten per call,
-and there is no stuttering or model idle call. Refinement compares both page identities in
+and there is no stuttering or model idle call. Refinement compares all page identities in
 order, rotations and stream identity or absence, or the exact count, repeat or depth error.
 This excludes other shapes, attributes, array contents, arbitrary sizes and termination
 inside calls. Concrete tests and generated trees cover additional cases.
+The `deduplicate-kids` model fault loses B’s second position and violates
+`sibling-occurrence`. The `reject-sibling` adapter fault forces strict traversal
+and returns Repeat. Both witnesses use a valid three-position request with
+the five bits clear.
 
 ## Document refinement
 
@@ -981,6 +1021,16 @@ pair qualifies in these files since object 1 is the live catalog.
 Checks run in order of version, budgets, free head, identity and root.
 Each complete request has the same terminal and fairness rules as the classic domain.
 
+Another 32 requests cover an initial stream without its own final row.
+Both three- and four-byte addresses use no generation column. Cross the
+local opt-in with exact input, a different owner, nonzero generation,
+linked head, extra gap, wrong body address, stream as root and one row
+short. The model checks the header against the missing number, then the
+adapter checks all entries and the trailer boundary or the exact error.
+Trusting another owner fails on the narrow enabled owner case. Disabling
+the option in the adapter fails on the narrow enabled exact case.
+These requests share the terminal state rule without fairness.
+
 A further 72 requests exercise compact links with widths [1 2 1]. Object 0
 points to 3 or 4. Each of the two free rows points to 0, 3 or 4. A second
 revision omits the head and either inherits row 3 or sets its link to one
@@ -990,14 +1040,19 @@ free entry, the second returns to zero and the update preserves that order.
 Retired entries, reuse and longer chains are outside this finite domain.
 
 The [classic](document_refinement_tests.blood) and [stream](document_stream_refinement_tests.blood)
-adapters serialize 105 classic updates, 103 hybrid files, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files and
+adapters serialize 105 classic updates, 103 hybrid files, 48 split tables, 72 paired streams, 1,536 three-row unfiltered files, 32 omitted-self files,
 72 two-revision histories and 18 saves over a paired table, paired stream or
 hybrid base. Each save replaces or deletes object 5 with exact resources,
 one fewer row or one fewer revision. The controls detect trusting a stale
 base and returning an obsolete row. Each calls the Blood
 loader and checks exact errors or every entry, root, version digit, counts and trailer end.
 Each call overwrites the observation. The snapshot and projection stay Ready, with one state,
-1,954 edges, zero stutter and no concrete idle call. The check assumes calls return.
+2,150 edges, zero stutter and no concrete idle call. These include 144
+two-revision cases for a linked generation-zero head with four-byte
+offsets. The model varies the head, two free links and one update.
+`rewrite-zero` admits a changed free list and `ignore-linked-zero`
+rejects a valid inherited list. Both have named counterexamples.
+The check assumes calls return.
 It excludes catalog contents, arbitrary spellings, decoding, deeper histories and other limits.
 [File tests](../specification/document_tests.blood) and [forward replay](../fuzz/document_tests.blood)
 cover additional layouts.
@@ -1315,7 +1370,11 @@ check the selected kind, exact budget boundary and missing, malformed or
 unsupported results. Each call terminates with an idle loop. No fairness is needed.
 
 The [refinement](xobject_refinement_tests.blood) builds indexed fragments and
-compares the complete descriptor or error for all 84 calls. A single stateless
+compares the complete descriptor or error for all 84 calls. Each case also
+checks the same outcome after resolving a different image in that scope.
+The second request must pay the full path cost even when decoded names are
+available. Charging one lookup for an indirect category first fails on
+an inherited scope with a missing name and a budget of one. A single stateless
 snapshot represents the caller before and after a returning call. Reset and restore
 clear the observation. Idle is model-only and no stutter is allowed. This assumes
 a supplied page scope and index. Alias chains, other dictionary shapes, arbitrary

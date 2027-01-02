@@ -93,6 +93,7 @@ priv fn glyph_scalar(name: [u8], policy: GlyphPolicy = .{}) -> Option<u32> {
         _ => {
             if lookup_adobe(g, adobe_glyph_list()) is .Some(value) { return .Some(value) }
             if policy.type1 && end == name.len() {
+                if glyph == "emspace" { return .Some(0x2003) }
                 if delimiter_piece(glyph) is .Some(value) { return .Some(value) }
             }
             return tex_or_production(glyph)

@@ -1,0 +1,28 @@
+namespace visceral.benchmarks
+
+// Charge both complete PDFs once. One has two explicitly named
+// ligatures and one has scaled pieces of a single double bar.
+pub fn bench_research_reencoded_cff(mut b: std.perf.Bencher) -> u64 {
+    let italic = visceral.cff_cases.file(visceral.cff_reencoded.italic(), "/Encoding<</Differences[29/g415/g427]>>",
+                                        b"BT /F 9 Tf <1D1E> Tj ET", "ABCDEF+Calibri-Italic", 32)
+    let spec = "/FirstChar 28/LastChar 28/Widths[556]/Encoding<</Differences[28/vextenddouble]>>"
+    let show = "BT /F 1 Tf 10 0 0 10 5 50 Tm <1C> Tj 0 -.6 Td <1C> Tj 0 -.6 Td <1C> Tj ET"
+    let bars = visceral.cff_cases.file(visceral.cff_reencoded.extension(), spec, show, "ABCDEF+LMMathExtension10-Regular", 6)
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(italic.len() + bars.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(italic.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [116u32, 105, 116, 116, 105] && out.codes == [29, 30]
+        assert out.text.records[1].scalars == .{ start: 2, end: 5 }
+        let .Ok(other) = try visceral.reader.open(bars.clone(), .{}) else { assert false; return 0 }
+        let .Ok(stack) = try visceral.page_text.extract_document(other, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(joined) = stack.extraction else { assert false; return 0 }
+        assert joined.text.scalars == [0x2016u32] && joined.codes == [28, 28, 28]
+        assert joined.text.records[2].scalars == .{ start: 1, end: 1 }
+        total = total.wrapping_add(out.text.scalars.len() + joined.text.scalars[0].to_u64())
+    }
+    total
+}

@@ -72,14 +72,20 @@ priv fn stream_obligations(r: StreamRequest, result: DocOutcome, mut broken: Vec
 // §7.5.4. A compact head and two reusable numbers. Only object 3 can
 // change in the second revision. A later relink cannot repair the first.
 @derive(Copy, Eq, Hash, Show)
-pub struct Links { pub head: u8, pub three: u8, pub four: u8, pub update: Option<u8> }
+pub struct Links {
+    pub head: u8, pub three: u8, pub four: u8, pub update: Option<u8>,
+    pub wide_zero: bool = false,
+}
 
 priv fn link_requests(mut out: Vec<DocAction>) {
-    for head in [3u8, 4] {
-        for three in [0u8, 3, 4] {
-            for four in [0u8, 3, 4] {
-                for update in [Option<u8>.None, .Some(0), .Some(3), .Some(4)] {
-                    out.push(.Links(.{ head, three, four, update }))
+    for wide_zero in [false, true] {
+        for head in [3u8, 4, 0, 1] {
+            if !wide_zero && head < 3 { continue }
+            for three in [0u8, 3, 4] {
+                for four in [0u8, 3, 4] {
+                    for update in [Option<u8>.None, .Some(0), .Some(3), .Some(4)] {
+                        out.push(.Links(.{ head, three, four, update, wide_zero }))
+                    }
                 }
             }
         }

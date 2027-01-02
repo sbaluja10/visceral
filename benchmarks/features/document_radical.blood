@@ -1,0 +1,21 @@
+namespace visceral.benchmarks
+
+// Four original CMEX pieces with exact widths and successive vertical offsets.
+pub fn bench_document_radical(mut b: std.perf.Bencher) -> u64 {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/CMEX10/FirstChar 116/LastChar 118/Widths[1055.6 1055.6 1055.6]/Encoding<</Differences[116/radicalbt/radicalvertex/radicaltp]>>>>"
+    let source = "BT /F 10 Tf [(v)]TJ 0 -5.6 Td [(u)]TJ 0 -6 Td [(u)]TJ 0 -6 Td [(t)]TJ ET"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x221au32] && out.codes == [118, 117, 117, 116]
+        assert out.text.records.len() == 4 && out.text.records[0].piece.source == .{ start: 13, end: 16 }
+        assert out.text.records[3].scalars == .{ start: 1, end: 1 }
+        total = total.wrapping_add(out.text.scalars[0].to_u64())
+    }
+    total
+}

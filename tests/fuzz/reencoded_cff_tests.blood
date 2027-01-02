@@ -1,0 +1,29 @@
+namespace visceral.reencoded_cff_tests
+
+// Vary the PDF code independently of the native assignment. Neither a
+// valid name outside the charset nor a truncated INDEX can grant text.
+test "private CFF evidence · generated degree reencodings" (seed: u64, mut t: std.Tape) {
+    let code = t.pick(256)
+    let slot = if t.pick(2) == 0 { 176u8 } else { t.pick(256).to_u8() }
+    let data = visceral.cff_reencoded.symbol()
+    data[88] = slot
+    let n = if t.pick(4) == 0 { t.pick(data.len()) } else { data.len() }
+    let variant = t.pick(5)
+    if variant == 1 { data[56] = 'z' }
+    let flags = if variant == 2 { 32u64 } else { 4u64 }
+    let name = if variant == 3 { "g113.alt" } else { "g113" }
+    let spec = "/Encoding<</Differences[$code/$name]>>"
+    let show = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let pdf = visceral.cff_cases.file(data[..n], spec, show, "ABCDEF+SymbolMT", flags)
+    let reader = visceral.reader.open(move pdf, .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.fonts.allow_cff_aliases = variant != 4
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8()] && page.decoded.sources[0].end == show.len()
+    if variant == 0 && slot == 176 && n == data.len() {
+        assert out.text.scalars == [0xb0u32] && out.text.records[0].outcome == .Mapped
+    } else {
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}

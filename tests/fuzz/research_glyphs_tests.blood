@@ -1,0 +1,72 @@
+namespace visceral.research_glyphs
+
+// Private Type 1 names are local to this face and their assigned slot.
+// Keep the declared names and slots independent of the bytes being shown.
+test "glyph evidence generated · MathTime native assignments" (seed: u64, mut t: std.Tape) {
+    let sigma = t.pick(2) == 1
+    let candidate = if sigma { "Sigma1" } else { "Delta1" }
+    let native = if sigma { 54u64 } else { 49u64 }
+    let code = if t.pick(3) == 0 { native } else { t.pick(256) }
+    let name = if t.pick(4) == 0 { "$candidate.alt" } else { candidate }
+    let first = math_header().split("/Encoding 256 array")
+    let clear = "${first[0]}/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\ndup $code /$name put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n"
+    let source = "BT/F 9 Tf(\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    let pdf = visceral.type1_cases.file(clear, source, "", 4, 4, "ABCDEF+RMTMI")
+    let reader = visceral.reader.open(move pdf, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [code.to_u8()] && out.fonts[0].mapping == .Type1Program
+    if code == native && !name.ends_with(".alt") {
+        let value = if sigma { 0x03a3u32 } else { 0x2206u32 }
+        assert out.text.scalars == [value]
+    } else { assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped }
+}
+
+test "glyph evidence generated · brace slots and truncations" (seed: u64, mut t: std.Tape) {
+    let data = brace_program()
+    let pos = 264 + t.pick(4)
+    let slot = if t.pick(2) == 0 { data[pos] } else { t.pick(256).to_u8() }
+    let intact = slot == data[pos]
+    data[pos] = slot
+    let size = if t.pick(3) == 0 { t.pick(data.len()) } else { data.len() }
+    let reader = visceral.reader.open(brace_file(data[..size]), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [6, 7, 8, 9]
+    if intact && size == data.len() { assert out.text.scalars == [0x23dfu32] }
+    else { assert out.text.scalars.is_empty() }
+}
+
+test "glyph evidence generated · Calibri options and scalar bounds" (seed: u64, mut t: std.Tape) {
+    let flags = if t.pick(2) == 0 { 4u64 } else { t.pick(256) }
+    let member = t.pick(4) != 0
+    let reader = visceral.reader.open(ligature_file("g415", flags, member), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.scalars = t.pick(9)
+    limits.allow_glyph_sequences = t.pick(4) != 0
+    let joined = flags == 4 && member && limits.allow_glyph_sequences
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    if limits.scalars < (if joined { 7u64 } else { 1u64 }) {
+        assert page.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+    } else {
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [2, 3, 4, 2] && out.text.records[1].gap_source.is_none()
+        if joined { assert out.text.scalars == [116u32, 105, 88, 116, 105, 116, 105] }
+        else { assert out.text.scalars == [88u32] && out.text.records[0].outcome == .OutsideCodespace }
+    }
+}
+
+test "glyph evidence generated · single bit damage to a Type 3 drawing" (seed: u64, mut t: std.Tape) {
+    let bold = t.pick(2) == 0
+    let data = rectangle(bold)
+    let file = outline_file(bold, data)
+    let at = std.bytes.find(file, 0, file.len(), data)
+    assert at + data.len() <= file.len()
+    let i = at + t.pick(data.len())
+    file[i] = file[i] ^ (1u8 << t.pick(8).to_u8())
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [40, 43, 40] && out.text.scalars.is_empty()
+    for r in out.text.records { assert r.outcome == .Unmapped }
+}

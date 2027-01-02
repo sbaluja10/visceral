@@ -1,0 +1,84 @@
+namespace visceral.page_text
+
+// Local document policy, not an Adobe-Identity Unicode map. Restrict it to
+// reviewed script-size alternates and an operator in Cambria Math 6.99.
+@derive(Copy)
+priv struct MathSlot { gid: u64, scalar: u32 }
+
+priv fn math_subset(base: [u8]) -> bool {
+    if base.len() != 18 || base[6..] != b"+CambriaMath" { return false }
+    for c in base[..6] { if c < 'A' || c > 'Z' { return false } }
+    true
+}
+
+priv fn math_slots(data: [u8], base: [u8]) -> Vec<MathSlot> {
+    let head = sfnt_table(data, "head")
+    let maxp = sfnt_table(data, "maxp")
+    let hhea = sfnt_table(data, "hhea")
+    let hmtx = sfnt_table(data, "hmtx")
+    let loca = sfnt_table(data, "loca")
+    let glyf = sfnt_table(data, "glyf")
+    if head.len() != 54 || sfnt_u32(head, 0) != 65536 || sfnt_u32(head, 4) != 0x6fd71 ||
+       sfnt_u32(head, 12) != 0x5f0f3cf5 || sfnt_u16(head, 18) != 2048 || sfnt_u16(head, 50) != 1 ||
+       maxp.len() != 32 || sfnt_u32(maxp, 0) != 65536 || sfnt_u16(maxp, 4) != 7614 ||
+       hhea.len() != 36 || sfnt_u16(hhea, 34) != 7614 || hmtx.len() != 4 * 7614 ||
+       loca.len() != 4 * 7615 || glyf.is_empty() || !sfnt_table(data, "cmap").is_empty() ||
+       !sfnt_table(data, "post").is_empty() || !sfnt_name(sfnt_table(data, "name"), base) ||
+       !sfnt_checksum(data) { return [] }
+    let slots = Vec.new<MathSlot>()
+    // GID, scalar, glyph byte length, advance/bearing and simple-glyph
+    // header (contours, bounding box, contour ends and hint byte count).
+    // These are metrics only. Never read hint instructions as code.
+    for (gid, scalar, size, metric, header) in [
+        (2868u64, 0x0030u32, 132u64, 0x04a10090u64, b"\x00\x02\x00\x90\xff\xeb\x04\x12\x05\x0f\x00\x0f\x00\x23\x00\x15"[..]),
+        (2869, 0x0031, 152, 0x04a100b7, b"\x00\x01\x00\xb7\x00\x00\x04\x07\x05\x08\x00\x29\x00\x1a"[..]),
+        (2870, 0x0032, 178, 0x04a10088, b"\x00\x01\x00\x88\x00\x00\x03\xea\x05\x0f\x00\x33\x00\x20"[..]),
+        (2871, 0x0033, 190, 0x04a1009d, b"\x00\x01\x00\x9d\xff\xef\x03\xea\x05\x0f\x00\x36\x00\x2a"[..]),
+        (2872, 0x0034, 184, 0x04a10051, b"\x00\x02\x00\x51\x00\x00\x04\x43\x05\x01\x00\x22\x00\x2e\x00\x2a"[..]),
+        (2873, 0x0035, 176, 0x04a100af, b"\x00\x01\x00\xaf\xff\xeb\x03\xff\x05\x3f\x00\x2b\x00\x30"[..]),
+        (2874, 0x0036, 182, 0x04a1008d, b"\x00\x02\x00\x8d\xff\xeb\x04\x2f\x05\x0f\x00\x22\x00\x34\x00\x1b"[..]),
+        (2875, 0x0037, 88, 0x04a100a6, b"\x00\x01\x00\xa6\xff\xfb\x04\x22\x04\xfc\x00\x11\x00\x14"[..]),
+        (2876, 0x0038, 266, 0x04a10081, b"\x00\x03\x00\x81\xff\xe9\x04\x1f\x05\x0f\x00\x25\x00\x37\x00\x4b\x00\x37"[..]),
+        (2877, 0x0039, 198, 0x0469006d, b"\x00\x02\x00\x6d\xff\xee\x04\x0a\x05\x0f\x00\x1e\x00\x33\x00\x30"[..]),
+        (3028, 0x1d44e, 230, 0x04ff0080, b"\x00\x02\x00\x80\xff\xee\x04\xd9\x03\xfd\x00\x2d\x00\x43\x00\x28"[..]),
+        (3032, 0x1d452, 172, 0x04570080, b"\x00\x02\x00\x80\xff\xee\x03\xf8\x03\xfd\x00\x20\x00\x2d\x00\x24"[..]),
+        (3036, 0x1d456, 172, 0x02ce00a6, b"\x00\x02\x00\xa6\xff\xee\x02\x94\x05\x86\x00\x03\x00\x2a\x00\x29"[..]),
+        (3040, 0x1d45a, 340, 0x077b0029, b"\x00\x01\x00\x29\xff\xee\x07\x57\x03\xfd\x00\x68\x00\x40"[..]),
+        (3041, 0x1d45b, 252, 0x05320029, b"\x00\x01\x00\x29\xff\xee\x05\x0d\x03\xfd\x00\x4b\x00\x2d"[..]),
+        (3401, 0x22c5, 66, 0x024200ae, b"\x00\x01\x00\xae\x01\xcf\x01\x9e\x02\xcd\x00\x0f\x00\x08"[..]),
+    ] {
+        let glyph = sfnt_glyph(loca, glyf, gid, true)
+        if glyph.len() == size && sfnt_u32(hmtx, 4 * gid) == metric && glyph[..header.len()] == header {
+            slots.push(.{ gid, scalar })
+        }
+    }
+    move slots
+}
+
+// Symbol Proportional BT 1.00001 uses its own GID order. Only the
+// reviewed lowercase chi has an assignment. Never treat 70 as ASCII F.
+priv fn symbol_subset(base: [u8]) -> bool {
+    if base.len() <= 7 || base[6..] != b"+SymbolProportionalBT-Regular" { return false }
+    for c in base[..6] { if c < 'A' || c > 'Z' { return false } }
+    true
+}
+
+priv fn symbol_slots(data: [u8], base: [u8]) -> Vec<MathSlot> {
+    if !physical_directory(data) { return [] }
+    let head = sfnt_table(data, "head", true)
+    let maxp = sfnt_table(data, "maxp", true)
+    let hhea = sfnt_table(data, "hhea", true)
+    let hmtx = sfnt_table(data, "hmtx", true)
+    let loca = sfnt_table(data, "loca", true)
+    let glyf = sfnt_table(data, "glyf", true)
+    if head.len() != 54 || sfnt_u32(head, 0) != 65536 || sfnt_u32(head, 4) != 65537 ||
+       sfnt_u32(head, 12) != 0x5f0f3cf5 || sfnt_u16(head, 18) != 2048 || sfnt_u16(head, 50) != 0 ||
+       maxp.len() != 32 || sfnt_u32(maxp, 0) != 65536 || sfnt_u16(maxp, 4) != 193 ||
+       hhea.len() != 36 || sfnt_u16(hhea, 34) != 193 || hmtx.len() != 772 ||
+       loca.len() != 388 || !sfnt_name(sfnt_table(data, "name", true), base) ||
+       !sfnt_table(data, "cmap", true).is_empty() || !sfnt_table(data, "post", true).is_empty() { return [] }
+    let glyph = sfnt_glyph(loca, glyf, 70, false)
+    if glyph.len() != 178 || sfnt_u32(hmtx, 280) != 0x03cdff52 ||
+       glyph[..14] != b"\x00\x01\xff\x52\xfe\x2d\x03\x98\x03\xc7\x00\x1f\x00\x42" { return [] }
+    [MathSlot { gid: 70, scalar: 0x03c7 }]
+}

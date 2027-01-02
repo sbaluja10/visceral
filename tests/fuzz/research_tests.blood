@@ -1,0 +1,36 @@
+namespace visceral.omitted_xref_tests
+
+// Each byte of this stream is constrained. The single live address
+// must point to the only body before startxref, even at four bytes.
+test "research mutations · omitted row requires all eight or ten exact bytes" (seed: u64, mut t: std.Tape) {
+    let wide = t.pick(2) == 1
+    let file = initial(wide)
+    let length = if wide { 10u64 } else { 8 }
+    let i = file.len() - 37 - length + t.pick(length)
+    let original = file[i]
+    file[i] = t.pick(256).to_u8()
+    let result = try visceral.document.load(file, visceral.objects.Full {}, visceral.document_text.reader_limits().document)
+    if original == file[i] {
+        let .Ok(doc) = result else { assert false; return }
+        assert doc.index.get(1)?.location == .InUse { offset: 9 }
+        assert doc.index.get(2)?.location == .InUse { offset: 29 }
+    } else { assert result is .Err(_) }
+}
+
+namespace visceral.page_text_tests
+
+// Moving q across BDC leaves the following adjustment and source
+// spans unchanged. The comparison side uses the strict extractor.
+test "research mutations · adjustment cell is equivalent to an outside save" (seed: u64, mut t: std.Tape) {
+    let clip = if t.pick(2) == 0 { "W" } else { "W*" }
+    let gap = [" ", "\n", "% q EMC\r", "\x00"][t.pick(4)]
+    let id = t.pick(10000)
+    let delta = t.pick(900) + 1
+    let mark = "/P<</MCID $id>>BDC"
+    let suffix = "1 2 3 4 re $clip n BT 1 0 0 1 0 0 Tm [-$delta] TJ ET EMC Q BT(A)Tj ET"
+    let expected = clip_text("/F 9 Tf q$gap$mark$gap$suffix")?
+    let observed = clip_text("/F 9 Tf $mark${gap}q$gap$suffix", visceral.document_text.page_limits())?
+    let .Ok(a) = expected else { assert false; return }
+    let .Ok(b) = observed else { assert false; return }
+    assert a.text == b.text && a.replacements == b.replacements && b.codes == [65]
+}

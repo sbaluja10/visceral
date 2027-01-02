@@ -1,0 +1,51 @@
+namespace visceral.page_text_tests
+
+test "document resource boundaries · Identity requires embedding and matched metadata" {
+    let source = "BT /F 9 Tf <0046> Tj ET"
+    let limits = visceral.document_text.page_limits()
+    let identity = "/Registry(Adobe)/Ordering(Identity)/Supplement 0"
+    for file in [
+        identity_resource(source, "/Registry(Other)/Ordering(Identity)/Supplement 0"),
+        identity_resource(source, "/Registry(Adobe)/Ordering(Identity)/Supplement 1"),
+        identity_resource(source, "/Registry(Adobe)/Ordering(Unknown)/Supplement 0"),
+        identity_resource(source, identity, "/Unknown"),
+        identity_resource(source, identity, "/Identity", ""),
+        visceral.page_text_cases.cid("Identity-H", "Identity", source, "0"),
+    ] {
+        let reader = visceral.reader.open(file.clone(), .{})?
+        assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Composite(1))
+    }
+    let split = identity_resource("BT /F 9 Tf [<00> <46>] TJ ET")
+    let reader = visceral.reader.open(move split, .{})?
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Runs(e)) && e.reason == .OddCodeLength
+    limits.allow_adobe_cid = false
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Composite(1))
+}
+
+test "document resource boundaries · preserve Flate errors for every other truncation" {
+    let options = visceral.invocations.Options { fields: "/Filter/FlateDecode" }
+    let limits = visceral.document_text.page_limits()
+    // Bad header, unfinished block, wrong padding, nonempty X without
+    // trailer, partial trailers and a full but incorrect Adler-32.
+    for data in [b"\x48\x99\x03\x00".to_vec(), b"\x48\x89\x03".to_vec(), b"\x48\x89\x03\x80".to_vec(),
+                 b"\x78\x9c\x8b\x00\x00".to_vec(), b"\x48\x89\x03\x00\x00".to_vec(), b"\x48\x89\x03\x00\x00\x00".to_vec(),
+                 b"\x48\x89\x03\x00\x00\x00\x00".to_vec(), b"\x48\x89\x03\x00\x00\x00\x00\x02".to_vec()] {
+        let file = visceral.invocations.build("/X Do", data, b"", options)
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        assert page.extraction is .Err(.Form(0, .Decode(_, .Flate(_)))) && page.decoded.sources.len() == 1
+    }
+    let empty = b"\x48\x89\x03\x00"
+    for fields in ["/Filter[/FlateDecode/ASCII85Decode]", "/Filter/FlateDecode/DecodeParms<</Predictor 12>>"] {
+        let file = visceral.invocations.build("/X Do", empty, b"", .{ fields: fields.clone() })
+        let reader = visceral.reader.open(move file, .{})?
+        assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Form(0, .Decode(_, .Flate(.Truncated))))
+    }
+    let page_file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", empty, b"", "/Filter/FlateDecode", "<<>>")
+    let page_reader = visceral.reader.open(move page_file.bytes, .{})?
+    assert (try visceral.page_text.extract_document(page_reader, 0, limits)) is .Err(.Decode(_, .Flate(.Truncated)))
+    let reader = visceral.reader.open(visceral.invocations.build("/X Do", empty, b"", options), .{})?
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Form(0, .Decode(_, .Flate(.Truncated))))
+    limits.decode.filters.allow_cut_adler = false
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Form(0, .Decode(_, .Flate(.Truncated))))
+}

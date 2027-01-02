@@ -143,3 +143,207 @@ pub fn bench_document_fragments(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+pub fn bench_math_assembly(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /S 10 Tf 1 Tw 1 Tc (7) Tj [100] TJ (!) Tj 0 Tc /B 10 Tf 0 -15 Td <7a7d7c7b> Tj /V 10 Tf 0 -15 Td <0d> Tj 0 -6.1 Td <0d> Tj ET"
+    let file = visceral.page_text_cases.math_parts(source)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x21a6u32, 10, 0x23de, 10, 0x2016] && out.text.records.len() == 9
+        total = total.wrapping_add(out.text.scalars[4].to_u64())
+    }
+    total
+}
+
+pub fn bench_lasy_spacing(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /A 9 Tf 20 20 Td (ab) Tj /F 6 Tf 0 -3 Td 5 Tw 3 Tc [(:) 500 (:)] TJ ET"
+    let clear = visceral.type1_cases.tex_header("LASY6", "dup 58 /a58 put\n")
+    let font = "/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6/Flags 4/FontFile 7 0 R>>"
+    let file = visceral.type1_cases.font_page(source, font, visceral.type1_cases.type_one(clear))
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [97u32,98,0xfe4f] && out.text.records.len() == 5
+        assert out.text.records[3].outcome == .Adjustment && out.text.records[4].scalars == .{ start: 3, end: 3 }
+        total = total.wrapping_add(out.text.scalars[2].to_u64())
+    }
+    total
+}
+
+// Count all positioned shows on an open page with two neighbouring grids.
+pub fn bench_parallel_grids(mut b: std.perf.Bencher) -> u64 {
+    let titles = "BT /F 14 Tf 10 140 Td (A) Tj ET BT 210 140 Td (B) Tj ET"
+    let first = "BT /F 10 Tf 10 112 Td (C) Tj ET BT 90 112 Td (1) Tj ET BT 210 112 Td (D) Tj ET BT 290 112 Td (2) Tj ET"
+    let next = "BT 10 92 Td (E) Tj ET BT 90 92 Td (3) Tj ET BT 210 92 Td (F) Tj ET BT 290 92 Td (4) Tj ET"
+    let end = "BT 10 20 Td (Z) Tj ET"
+    let source = "$titles $first $next $end"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32,10,67,9,49,10,69,9,51,10,66,10,68,9,50,10,70,9,52,10,90]
+        assert std.bytes.eq(out.codes, b"ABC1D2E3F4Z")
+        total = total.wrapping_add(out.text.records[5].piece.source.start)
+    }
+    total
+}
+
+// Read the framed column first while retaining the original code pool.
+pub fn bench_painted_panel(mut b: std.perf.Bencher) -> u64 {
+    let top = "BT /F 10 Tf 10 140 Td (A) Tj ET BT 180 140 Td (B) Tj ET"
+    let bottom = "BT 10 116 Td (C) Tj ET BT 180 116 Td (D) Tj ET"
+    let source = "0 100 105 55 re S $top $bottom"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32,10,67,10,66,10,68]
+        assert std.bytes.eq(out.codes, b"ABCD")
+        total = total.wrapping_add(out.text.records[1].piece.source.start)
+    }
+    total
+}
+
+// Reconnect form fields painted after a footer on an open reader.
+pub fn bench_delayed_columns(mut b: std.perf.Bencher) -> u64 {
+    let labels = "BT /F 9 Tf 10 150 Td (A) Tj ET BT 10 120 Td (B) Tj ET BT 10 90 Td (C) Tj ET"
+    let note = "BT /F 10 Tf 20 30 Td (Z) Tj ET"
+    let values = "BT /F 11 Tf 125 150 Td (x) Tj ET BT 125 120 Td (y) Tj ET BT 125 90 Td (z) Tj ET"
+    let source = "$labels $note $values"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32,9,120,10,66,9,121,10,67,9,122,10,90]
+        assert std.bytes.eq(out.codes, b"ABCZxyz")
+        total = total.wrapping_add(out.text.records[1].piece.source.start)
+    }
+    total
+}
+
+// Reinsert a paragraph painted after two lower lines.
+pub fn bench_overlapping_passes(mut b: std.perf.Bencher) -> u64 {
+    let frame = "BT /F 10 Tf 10 170 Td (A) Tj ET BT 10 65 Td (D) Tj ET BT 10 40 Td (E) Tj ET"
+    let later = "BT 10 140 Td (B) Tj ET BT 10 115 Td (C) Tj ET"
+    let source = "$frame $later"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32,10,66,10,67,10,68,10,69]
+        assert std.bytes.eq(out.codes, b"ADEBC")
+        total = total.wrapping_add(out.text.records[1].piece.source.start)
+    }
+    total
+}
+
+// Move a late margin across a split headline without separating its fragments.
+pub fn bench_late_margin(mut b: std.perf.Bencher) -> u64 {
+    let body = "BT /F 10 Tf 100 160 Td 15 TL (WWWW) Tj (WWWW) Tj T* (WWWWWWWW) Tj T* (C) Tj T* (D) Tj T* (E) Tj ET"
+    let side = "q 2 0 0 2 10 158 cm BT /F 4 Tf 6 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET Q"
+    let source = "$body $side"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars ==
+            [97u32,10,98,10,99,10,100,10,101,10,87,87,87,87,87,87,87,87,10,87,87,87,87,87,87,87,87,10,67,10,68,10,69]
+        assert std.bytes.eq(out.codes, b"WWWWWWWWWWWWWWWWCDEabcde")
+        total = total.wrapping_add(out.text.records[0].piece.source.start)
+    }
+    total
+}
+
+// Two disjoint split labels on a single header baseline.
+pub fn bench_running_head(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 10 Tf 10 100 Td (Body) Tj 150 60 Td (R) Tj (R) Tj -150 0 Td (L) Tj (L) Tj 0 -140 Td (End) Tj ET"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [76u32,76,9,82,82,10,66,111,100,121,10,69,110,100]
+        assert std.bytes.eq(out.codes, b"BodyRRLLEnd") && out.text.records[0].piece.source.start == 66
+        total = total.wrapping_add(out.text.records[0].piece.source.start)
+    }
+    total
+}
+
+// A small note above the bottom of a second column.
+pub fn bench_column_note(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 10 Tf 10 190 Td 15 TL (AA) Tj T* (BB) Tj T* (CC) Tj T* (DD.) Tj T* (EE) Tj 160 60 Td (ff) Tj T* (gg) Tj T* (hh) Tj T* (ii) Tj T* (jj) Tj T* (kk) Tj T* (ll) Tj T* (mm) Tj /F 7 Tf -160 15 Td (N) Tj 0 -10 Td (O) Tj ET"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [
+            65u32,65,10,66,66,10,67,67,10,68,68,46,10,78,10,79,10,69,69,10,102,102,10,103,103,10,
+            104,104,10,105,105,10,106,106,10,107,107,10,108,108,10,109,109]
+        assert std.bytes.eq(out.codes, b"AABBCCDD.EEffgghhiijjkkllmmNO")
+        assert out.text.records[9].piece.source.start == 195
+        total = total.wrapping_add(out.text.records[9].piece.source.start)
+    }
+    total
+}
+
+// Count all decoded bytes on an open page with a reverse footer and late header.
+pub fn bench_running_matter(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 8 Tf 180 10 Td (7) Tj -170 0 Td (End) Tj /F 10 Tf 0 110 Td 14 TL (One) Tj T* (Two) Tj T* (Six) Tj T* (Ten) Tj /F 8 Tf 0 92 Td (Top) Tj ET"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [84u32,111,112,10,79,110,101,10,84,119,111,10,83,105,120,10,84,101,110,10,69,110,100,9,55]
+        assert std.bytes.eq(out.codes, b"7EndOneTwoSixTenTop") && out.text.records[0].piece.source.start == 132
+        total = total.wrapping_add(out.text.records[0].piece.source.start)
+    }
+    total
+}

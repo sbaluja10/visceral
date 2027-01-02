@@ -7,7 +7,7 @@ import subprocess
 import sys
 from tempfile import TemporaryFile
 
-MAX_INPUT = 8 << 20
+MAX_INPUT = 32 << 20
 
 
 class ExtractionError(Exception):
@@ -42,7 +42,7 @@ def extract_pages(pdf: bytes) -> list[str]:
     if not isinstance(pdf, bytes):
         raise TypeError("Expected PDF bytes")
     if not pdf or len(pdf) > MAX_INPUT:
-        raise ExtractionError("Expected a nonempty PDF of at most 8 MiB")
+        raise ExtractionError("Expected a nonempty PDF of at most 32 MiB")
     launcher = Path(__file__).with_name("_launch.py")
     try:
         # A regular file lets the kernel enforce the worker's output limit.

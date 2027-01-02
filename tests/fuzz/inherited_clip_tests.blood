@@ -1,0 +1,19 @@
+namespace visceral.page_text_tests
+
+// Move the first Tr before BT without shifting either string. The strict
+// execution has the same graphics state at each show and the same spans.
+test "inherited clip · resets agree with a mode change between objects" (seed: u64, mut t: std.Tape) {
+    let mark = ["/P BMC", "/ReversedChars BMC", "/Span<</ActualText(X)>>BDC"][t.pick(3)]
+    let before = 4 + t.pick(4)
+    let after = t.pick(4)
+    let gap = [" ", "% Tr\r", "\x00", "\n"][t.pick(4)]
+    let setup = ["", "/F 8 Tf ", "1 0 0 1 0 0 Tm ", "0 Tc 0 Tw "][t.pick(4)]
+    let start = "$mark BT /F 9 Tf $before Tr (AB) Tj ET"
+    let end = "(CD) Tj ET EMC"
+    let source = "$start BT $setup$after Tr$gap$end"
+    let normal = clip_text("$start $after Tr${gap}BT $setup$end")?
+    let actual = document_lines(source)?
+    let .Ok(a) = normal else { assert false; return }
+    let .Ok(b) = actual else { assert false; return }
+    assert a.text == b.text && a.replacements == b.replacements && b.codes == [65, 66, 67, 68]
+}

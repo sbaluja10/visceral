@@ -12,6 +12,12 @@ pub struct Limits {
     pub output: u64,
     /// Enable PDF LZW with the default early width transition.
     pub allow_lzw: bool = false,
+    /// Document recovery only. Require a sole Flate stage immediately
+    /// followed by endstream and a NUL cut in a flushed Adler trailer.
+    pub allow_cut_adler: bool = false,
+    /// Document Forms only. A complete final empty fixed block without
+    /// its Adler-32 may abut endstream or precede an outside LF or CRLF.
+    pub allow_empty_form: bool = false,
 }
 
 @derive(Copy, Eq, Show)
@@ -160,8 +166,48 @@ priv fn inflate(input: [u8], limit: u64, eol: Tail, mut output: Vec<u8>) fails {
     fail .Malformed
 }
 
+// Some writers stop at the first NUL of the big-endian Adler-32
+// after two empty sync flushes and a final empty fixed block. Only
+// retry after the zlib decoder validated CMF/FLG and reported Truncated.
+// No compressed bytes may be missing. The suffix alone is insufficient,
+// so require the inflater to place the body end at exactly that position.
+priv fn cut_adler(input: [u8], limit: u64, mut output: Vec<u8>) -> bool {
+    let flush = b"\x00\x00\xff\xff\x00\x00\x00\xff\xff\x03\x00"
+    if input.len() < 2 + flush.len() { return false }
+    let end = input.len()
+    while end > input.len() - 4 && end >= 2 + flush.len() {
+        if std.bytes.eq(input[end - flush.len()..end], flush) {
+            let window = 1u64 << ((input[0].to_u32() >> 4) + 8)
+            let .Ok(body) = try std.compress.deflate.inflate_consumed_into(input[2..end],
+                .{ max_out: limit }, window, mut output) else { return false }
+            if body.consumed != end - 2 { return false }
+            let checksum = std.compress.deflate.adler32(output)
+            for byte in input[end..] {
+                if byte == 0 || checksum >> 24 != byte.to_u32() { return false }
+                checksum = checksum << 8
+            }
+            return checksum >> 24 == 0
+        }
+        end = end - 1
+    }
+    false
+}
+
+// RFC 1951 §3.2.6. BFINAL, fixed Huffman, EOB and zero padding
+// occupy exactly 03 00. This unique empty payload has Adler-32 1.
+// Verify the header and exact member with the strict zlib decoder and
+// a zero output budget. Never complete a partial body or a partial checksum.
+priv fn empty_fixed_form(input: [u8], mut output: Vec<u8>) -> bool {
+    if input.len() != 4 || input[2..] != b"\x03\x00" { return false }
+    let member = input.to_vec()
+    member.push_bytes(b"\x00\x00\x00\x01")
+    let .Ok(_) = try std.compress.deflate.inflate_zlib_into(member, .{ max_out: 0 }, mut output) else { return false }
+    output.is_empty()
+}
+
 priv fn apply_stage(input: [u8], kind: Stage, budget: u64, exceeded: Error,
-                    mut output: Vec<u8>, eol: Tail = .Strict) fails { Error } {
+                    mut output: Vec<u8>, eol: Tail = .Strict, recover: bool = false,
+                    empty_form: bool = false) fails { Error } {
     output.clear()
     match kind {
         .Ascii85 => {
@@ -183,6 +229,11 @@ priv fn apply_stage(input: [u8], kind: Stage, budget: u64, exceeded: Error,
             try { inflate(input, limit, eol, mut output)? }
             catch {
                 std.compress.deflate.Error.OutputTooLarge => fail exceeded,
+                std.compress.deflate.Error.Truncated => {
+                    if !recover || kind != .Flate { fail .Flate(.Truncated) }
+                    if empty_form && (eol is .All | .LfOnly) && empty_fixed_form(input, mut output) { return }
+                    if eol != .All || !cut_adler(input, limit, mut output) { fail .Flate(.Truncated) }
+                },
                 error => fail .Flate(error),
             }
             if kind is .Png(png) { undo_png(png, mut output)? }
@@ -231,7 +282,11 @@ pub fn decode_framed(file: [u8], span: visceral.streams.Encoded, nodes: [viscera
                      eol: FlateEol, allow_flate_lf_before_eol: bool) -> Vec<u8> fails { Error } {
     if span.start > span.end || span.end > file.len() { fail .MalformedFilter }
     let policy = tail_policy(file, span, eol, allow_flate_lf_before_eol)
-    decode_chain(file[span.start..span.end], nodes, bytes, filter, parms, limits, policy)?
+    // With no gap before endstream, .All does not imply the LF opt-in.
+    // Require both recovery switches for the empty Form in either framing.
+    let framed = limits
+    framed.allow_empty_form = limits.allow_empty_form && allow_flate_lf_before_eol
+    decode_chain(file[span.start..span.end], nodes, bytes, filter, parms, framed, policy)?
 }
 
 priv fn decode_chain(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
@@ -249,7 +304,8 @@ priv fn decode_chain(encoded: [u8], nodes: [visceral.objects.Node], bytes: [u8],
         let budget = if last { limits.output } else { limits.intermediate }
         let exceeded = if last { Error.OutputLimit } else { Error.IntermediateLimit }
         if i == 0 {
-            apply_stage(encoded, steps[i], budget, exceeded, mut scratch, if last { eol } else { .Strict })?
+            apply_stage(encoded, steps[i], budget, exceeded, mut scratch, if last { eol } else { .Strict },
+                        limits.allow_cut_adler, limits.allow_empty_form)?
         } else { apply_stage(current, steps[i], budget, exceeded, mut scratch)? }
         std.mem.swap(mut current, mut scratch)
     }

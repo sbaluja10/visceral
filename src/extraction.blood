@@ -31,9 +31,9 @@ pub trait FontMap {
 @derive(Copy, Eq, Show)
 pub enum Outcome { MissingMap, OutsideCodespace, Unmapped, Mapped, Adjustment, EmptyString, Covered }
 
-/// Secondary PDF encoding or embedded Type 1 program that supplied a scalar after a ToUnicode miss.
+/// Secondary PDF encoding or embedded font program that supplied a scalar after a ToUnicode miss.
 @derive(Copy, Eq, Show)
-pub enum GapSource { WinAnsi, MacRoman, Differences, Type1Program }
+pub enum GapSource { WinAnsi, MacRoman, Differences, Type1Program, TrueTypeProgram }
 
 @derive(Eq, Show)
 pub struct Record {
@@ -99,7 +99,7 @@ priv fn extract_with(bytes: [u8], pieces: [Piece], limit: Limits, lookup: (u64, 
     let scalars: Vec<u32> = []
     // Exactly one record per validated piece. Bound the initial reserve
     // for a large caller-supplied batch that could fail on its first item.
-    let records = Vec.with_capacity<Record>(std.num.min(pieces.len(), 4096))
+    let records = Vec.with_capacity<Record>(std.num.min(pieces.len(), 8192))
     for at in 0u64..pieces.len() {
         let piece = pieces[at]
         let source = piece.source

@@ -1,0 +1,51 @@
+namespace visceral.type3_evidence_tests
+
+// ISO 32000-1 §§9.6.5, 9.6.6.3, 9.10.2. Keep ordinary page extraction
+// independent even when it receives the document profile's opt-ins.
+test "document Type 3 evidence · ToUnicode hits win over exact Differences" {
+    let reader = visceral.reader.open(visceral.type3_cases.gap(), .{})?
+    let limits = visceral.document_text.page_limits()
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Ok(s) && s.text.scalars == [88u32] && s.text.records[1].outcome == .Unmapped
+    let doc = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = doc.extraction else { assert false; return }
+    std.test.assert_eq("X1", out.text.scalars, [88u32, 49])
+    assert doc.decoded.sources[0].end == 23 && out.codes == [0, 1]
+    assert out.fonts[0].mapping == .ToUnicode && out.text.records.len() == 2
+    assert out.text.records[0].gap_source.is_none()
+    let r = out.text.records[1]
+    assert r.outcome == .Mapped && r.gap_source == .Some(.Differences)
+    assert r.piece.source == .{ start: 11, end: 17 } && r.piece.item == .Code(.{ start: 1, end: 2 })
+    assert r.scalars == .{ start: 1, end: 2 }
+}
+
+test "document Type 3 evidence · individual outline programs verify glyph indices" {
+    let reader = visceral.reader.open(visceral.type3_cases.outlines(), .{})?
+    let limits = visceral.document_text.page_limits()
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Ok(s) && s.text.scalars.is_empty() && s.text.records[0].outcome == .Unmapped
+    let doc = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = doc.extraction else { assert false; return }
+    std.test.assert_eq("4 4", out.text.scalars, [52u32, 32, 52])
+    assert doc.decoded.sources[0].end == 25 && out.codes == [1, 0, 1]
+    assert out.text.records.len() == 3 && out.fonts[0].mapping is .Differences(.Unresolved, _)
+    for i in 0u64..3 {
+        let r = out.text.records[i]
+        assert r.outcome == .Mapped && r.piece.source == .{ start: 11, end: 19 }
+        assert r.piece.item == .Code(.{ start: i, end: i + 1 }) && r.scalars == .{ start: i, end: i + 1 }
+    }
+}
+
+test "document Type 3 evidence · exact image mask confirms a double-struck one" {
+    let reader = visceral.reader.open(visceral.type3_cases.bitmap(), .{})?
+    let limits = visceral.document_text.page_limits()
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Ok(s) && s.text.scalars.is_empty() && s.text.records[0].outcome == .Unmapped
+    let doc = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = doc.extraction else { assert false; return }
+    std.test.assert_eq("double-struck digit one", out.text.scalars, [0x1d7d9u32])
+    assert doc.decoded.sources[0].end == 21 && out.codes == [49] && out.text.records.len() == 1
+    let r = out.text.records[0]
+    assert r.outcome == .Mapped && r.piece.source == .{ start: 12, end: 15 }
+    assert r.piece.item == .Code(.{ start: 0, end: 1 }) && r.scalars == .{ start: 0, end: 1 }
+}

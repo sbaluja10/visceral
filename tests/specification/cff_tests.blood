@@ -331,20 +331,7 @@ test "Type1C BookMaster requires matching metadata and charset membership" {
 }
 
 test "Type1C BookMaster never fills a ToUnicode gap or extends its codespace" {
-    let encoded = r#"!<<6'!!**$$UScMCJA5YFCfIm!<E32p`'\XbR_i-cOl)e&c_t6!=9E<9f4pb0JG1IDf9Dc@<6O%EW?(>!!!%T!!30%!WroB~>"#
-    let cmap = "begincmap 1 begincodespacerange <02><03> endcodespacerange 1 beginbfchar <02><0058> endbfchar endcmap"
-    let text = "BT /F 9 Tf <020301> Tj ET"
-    let objects: Vec<str> = [
-        "<</Type/Catalog/Pages 2 0 R>>",
-        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 7 0 R>>>>>>",
-        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
-        "<</Length ${text.len()}>>\nstream\n$text\nendstream",
-        "<</Length ${encoded.len()}/Filter/ASCII85Decode/Subtype/Type1C>>\nstream\n$encoded\nendstream",
-        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
-        "<</Type/Font/Subtype/Type1/BaseFont/BookMaster/FontDescriptor 8 0 R/ToUnicode 6 0 R/Encoding<</Differences[1/SM590000/SM590000/SM590000]>>>>",
-        "<</Type/FontDescriptor/FontName/BookMaster/Flags 6/FontFile3 5 0 R>>",
-    ]
-    let out = extract(visceral.page_text_cases.eight_objects(objects))?
+    let out = extract(visceral.cff_cases.pointer_gap())?
     assert out.fonts[0].mapping == .ToUnicode && out.text.scalars == [88u32]
     assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .OutsideCodespace
 }
@@ -497,5 +484,49 @@ test "Type1C PSTricks does not infer a slot from either declaration alone" {
         let page = visceral.page_text.extract(reader, 0, .{ allow_pstricks_bullet: true, fonts: .{ total_decoded: budget } })?
         let .Ok(out) = page.extraction else { assert false; return }
         assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+}
+
+test "verified glyphs BookMaster pointer requires program, override and document gaps" {
+    let text = "BT /F 9 Tf <020301010405> Tj ET"
+    for variant in 0u64..5 {
+        let face = if variant == 1 { "LookMaster" } else { "BookMaster" }
+        let extra = if variant == 2 { "/BaseEncoding/WinAnsiEncoding" } else { "" }
+        let reader = visceral.reader.open(visceral.cff_cases.pointer_gap(text, extra, face), .{})?
+        let limits = visceral.document_text.page_limits()
+        if variant == 3 { limits.allow_tounicode_gaps = false }
+        if variant == 4 { limits.fonts.total_decoded = 110 }
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.records[0].gap_source.is_none() && out.text.scalars[0] == 88
+        assert out.text.records[4].outcome == .OutsideCodespace && out.text.records[5].outcome == .OutsideCodespace
+        if variant == 0 {
+            assert out.text.scalars == [88u32, 0x25ba, 0x25ba, 0x25ba]
+            for j in 1u64..4 { assert out.text.records[j].gap_source == .Some(.Differences) }
+        } else {
+            assert out.text.scalars == [88u32]
+            assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .OutsideCodespace
+        }
+    }
+}
+
+test "verified glyphs manfnt requires CFF face, exact code and glyph" {
+    for variant in 0u64..4 {
+        let data = visceral.cff_cases.manfnt()
+        if variant == 1 { data[64] = '2' }
+        if variant == 2 { data[89] = 126 }
+        if variant == 3 { data[84] = 'e' }
+        let out = extract(visceral.cff_cases.file(data, "", b"BT /F 9 Tf <7f7e> Tj ET", "ABCDEF+manfnt", 6))?
+        if variant == 0 { assert out.text.scalars == [0x2621u32] }
+        else { assert out.text.scalars.is_empty() }
+    }
+}
+
+test "verified glyphs exact Type1 emspace only" {
+    for face in ["Type1/BaseFont/Helvetica", "Type3"] {
+        let font = "/F<</Type/Font/Subtype/$face/Encoding<</Differences[18/emspace/emspace.alt/Emspace]>>>>"
+        let out = extract(visceral.page_text_cases.build(font, "BT /F 9 Tf <121314> Tj ET", ""))?
+        if face == "Type3" { assert out.text.scalars.is_empty() }
+        else { assert out.text.scalars == [0x2003u32] }
     }
 }

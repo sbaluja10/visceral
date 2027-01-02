@@ -56,10 +56,10 @@ bench-wasm:
 	$(PYTHON) -m benchmarks.wasm
 
 bench:
-	blood --frozen bench
+	$(PYTHON) benchmarks/compare.py --bench
 
 bench-smoke:
-	blood --frozen bench --samples 8 --warmup-ms 30 --min-ms 60
+	$(PYTHON) benchmarks/compare.py --smoke
 
 .PHONY: corpus-smoke
 corpus-smoke:

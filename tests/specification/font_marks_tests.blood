@@ -1,0 +1,40 @@
+namespace visceral.font_marks
+
+test "document font marks · Type 3 envelope needs the complete image mask" {
+    let reader = visceral.reader.open(letter(envelope()), .{})?
+    let limits = visceral.document_text.page_limits()
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Ok(s) && s.text.records[0].outcome == .Unmapped
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("two envelopes", out.text.scalars, [0x2709u32, 0x2709])
+    assert page.decoded.sources[0].end == 23 && out.codes == [0, 0]
+    assert out.text.records[1].piece.source == .{ start: 11, end: 17 }
+}
+
+test "document font marks · CFF names require charset membership" {
+    let reader = visceral.reader.open(reencoded(latin()), .{})?
+    let limits = visceral.document_text.page_limits()
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("bullet space E a", out.text.scalars, [0x2022u32, 32, 69, 97])
+    assert page.decoded.sources[0].end == 25 && out.codes == [65, 66, 67, 68, 69, 70]
+    assert out.text.records[2].piece.source == .{ start: 11, end: 19 }
+    assert out.text.records[4].outcome == .Unmapped && out.text.records[5].outcome == .Unmapped
+}
+
+test "document font marks · CID-keyed CFF uses the charset and drawings" {
+    let reader = visceral.reader.open(composite(marks()), .{})?
+    let limits = visceral.document_text.page_limits()
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Err(.Composite(1))
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    if page.extraction is .Err(e) { dbg(e) }
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("bullet space bullet", out.text.scalars, [0x2022u32, 32, 0x2022])
+    assert page.decoded.sources[0].end == 31 && out.codes == [0, 114, 0, 1, 0, 114]
+    assert out.text.records[2].piece.source == .{ start: 11, end: 25 }
+    assert out.text.records[2].piece.item == .Code(.{ start: 4, end: 6 })
+}

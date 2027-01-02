@@ -3,7 +3,7 @@ namespace visceral.proofs
 // §§7.7.2–3. A root with a branch containing A and a sibling B. Model
 // the entire request atomically, by ancestor paths, without a DFS stack.
 @derive(Copy, Eq, Hash, Show)
-pub enum Defect { Sound, RootCount, BranchCount, Duplicate, Cycle, TooDeep }
+pub enum Defect { Sound, RootCount, BranchCount, Duplicate, Cycle, TooDeep, Sibling, SiblingCount }
 
 @derive(Copy, Eq, Hash, Show)
 pub struct TreeInput {
@@ -22,16 +22,16 @@ pub enum TreeAction { Walk(TreeInput), Idle }
 pub struct Leaf { pub a: bool, pub degrees: i64, pub stream: bool }
 
 @derive(Copy, Eq, Hash)
-pub enum TreeOutput { Pair(Leaf, Leaf), Count, Repeat, Depth }
+pub enum TreeOutput { Pages(Leaf, Leaf, Option<Leaf>), Count, Repeat, Depth }
 
 @derive(Copy, Eq, Hash)
 pub enum TreeState { Ready, Done(TreeInput, TreeOutput) }
 
 @derive(Copy)
-pub struct PageTrees { pub leak: bool = false }
+pub struct PageTrees { pub leak: bool = false, pub deduplicate: bool = false }
 
 priv fn trees(mut out: Vec<TreeAction>) {
-    for defect in [Defect.Sound, .RootCount, .BranchCount, .Duplicate, .Cycle, .TooDeep] {
+    for defect in [Defect.Sound, .RootCount, .BranchCount, .Duplicate, .Cycle, .TooDeep, .Sibling, .SiblingCount] {
         for mask in 0u64..32u64 {
             out.push(.Walk(.{ defect, reverse: mask & 1 != 0, root: mask & 2 != 0,
                              branch: mask & 4 != 0, leaf: mask & 8 != 0, stream: mask & 16 != 0 }))
@@ -41,16 +41,17 @@ priv fn trees(mut out: Vec<TreeAction>) {
 
 priv fn tree_answer(m: PageTrees, t: TreeInput) -> TreeOutput {
     match t.defect {
-        .RootCount | .BranchCount => return .Count,
+        .RootCount | .BranchCount | .SiblingCount => return .Count,
         .Duplicate | .Cycle => return .Repeat,
         .TooDeep => return .Depth,
-        .Sound => {},
+        .Sound | .Sibling => {},
     }
     let inherited = if t.root { 90i64 } else { 0i64 }
     let inner = if t.branch { -90i64 } else { inherited }
     let a = Leaf { a: true, degrees: if t.leaf { 0 } else { inner }, stream: t.stream }
     let b = Leaf { a: false, degrees: if m.leak { inner } else { inherited }, stream: false }
-    if t.reverse { .Pair(b, a) } else { .Pair(a, b) }
+    let tail: Option<Leaf> = if t.defect == .Sibling && !m.deduplicate { .Some(b) } else { .None }
+    if t.reverse { .Pages(b, a, tail) } else { .Pages(a, b, tail) }
 }
 
 impl verify.Model<TreeState, TreeAction> for PageTrees {
@@ -64,11 +65,14 @@ impl verify.Model<TreeState, TreeAction> for PageTrees {
     }
     fn check(_m: Self, s: TreeState, mut broken: Vec<verify.FailureId>) {
         let .Done(t, answer) = s else { return }
-        obligation((answer == .Count) == (t.defect is .BranchCount | .RootCount), "leaf-count", mut broken)
+        obligation((answer == .Count) == (t.defect is .BranchCount | .RootCount | .SiblingCount), "leaf-count", mut broken)
         obligation((answer == .Repeat) == (t.defect is .Duplicate | .Cycle), "unique-nodes", mut broken)
         obligation((answer == .Depth) == (t.defect == .TooDeep), "depth-limit", mut broken)
-        if answer is .Pair(x, y) {
-            obligation(t.defect == .Sound && x.a != y.a && y.a == t.reverse, "kids-order", mut broken)
+        if answer is .Pages(x, y, tail) {
+            let expected = if t.reverse { x } else { y }
+            obligation(tail == (if t.defect == .Sibling { .Some(expected) } else { .None }),
+                       "sibling-occurrence", mut broken)
+            obligation((t.defect is .Sound | .Sibling) && x.a != y.a && y.a == t.reverse, "kids-order", mut broken)
             for item in [x, y] {
                 let expected = if item.a && t.leaf { 0i64 } else if item.a && t.branch { -90i64 }
                                else if t.root { 90i64 } else { 0i64 }
@@ -98,6 +102,15 @@ test "model page tree" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("leak-rotation")
             assert steps == [TreeAction.Walk(.{ branch: true })]
+        } else { assert false }
+
+        let unique = verify.spec<PageTrees, TreeState, TreeAction>(PageTrees { deduplicate: true })
+        let lost = unique.try_explore(name: "deduplicate-kids", deadlock: true, max_states: .Some(50000))
+        witness("deduplicate-kids", lost.verdict)
+        verify.breaks("deduplicate-kids", lost.verdict, op: .Some("sibling-occurrence"),
+                      kind: .Some(.Custom("safety"))).assert_caught()
+        if lost.verdict is .Violated { witness: .Trace { steps, .. }, .. } {
+            assert steps == [TreeAction.Walk(.{ defect: .Sibling })]
         } else { assert false }
     }
 }

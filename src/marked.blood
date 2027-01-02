@@ -1,3 +1,10 @@
+namespace visceral.pipeline
+
+priv fn marked_group(input: [u8], mut at: u64, mut scratch: [u8], slots: u64,
+                     mut spare: Vec<Operand>) -> Option<Group> fails { Error } {
+    group_into(input, mut at, mut scratch, slots, mut spare)?
+}
+
 namespace visceral.marked
 
 @derive(Eq, Hash, Show)
@@ -73,10 +80,11 @@ priv fn name(arg: visceral.pipeline.Operand) -> Bytes fails { Error } {
     .{ source: arg.source, data: data.clone() }
 }
 
+@inline(always)
 priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: [u8],
-                   mut nodes: [visceral.objects.Node], crossing: u64) -> Option<Event> fails { Error } {
+                   mut nodes: [visceral.objects.Node], crossing: u64, mut spare: Vec<visceral.pipeline.Operand>) -> Option<Event> fails { Error } {
     let slots = visceral.instructions.operand_limit(state.instructions.profile)
-    let result = try visceral.pipeline.next_group(input, mut cursor, mut scratch, slots)
+    let result = try visceral.pipeline.marked_group(input, mut cursor, mut scratch, slots, mut spare)
     let group = match result {
         .Err(e) => {
             if e.reason == .UnsupportedOperand && e.at + 1 < input.len() &&
@@ -91,16 +99,16 @@ priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: 
     let word = group.word
     let op = input[word.start..word.end]
     let count = group.operands.len()
-    if std.bytes.eq(op, "MP") {
+    if op.len() == 2 && std.bytes.eq(op, "MP") {
         if count != 1 { fail Error { at: word.start, reason: .Operands } }
         return .Some(.Point { tag: name(group.operands[0])?, word })
     }
-    if std.bytes.eq(op, "EMC") {
+    if op.len() == 3 && std.bytes.eq(op, "EMC") {
         if count != 0 { fail Error { at: word.start, reason: .Operands } }
         return .Some(.End(word))
     }
-    let named = std.bytes.eq(op, "BDC")
-    if named || std.bytes.eq(op, "BMC") {
+    let named = op.len() == 3 && std.bytes.eq(op, "BDC")
+    if named || (op.len() == 3 && std.bytes.eq(op, "BMC")) {
         if count != (if named { 2u64 } else { 1u64 }) { fail Error { at: word.start, reason: .Operands } }
         let tag = name(group.operands[0])?
         let properties: Option<Properties> = if named { .Some(.Named(name(group.operands[1])?)) } else { .None }
@@ -124,5 +132,10 @@ priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: 
 /// leave the cursor and state unchanged. Keep max_depth fixed per source.
 pub fn next(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
             mut nodes: [visceral.objects.Node], max_depth: u64) -> Option<Event> fails { Error } {
-    next_for_page(input, mut at, mut state, mut scratch, mut nodes, max_depth, false, 0)?
+    // The public iterator permits a retry after any rejected event.
+    let pending = state.clone()
+    let spare: Vec<visceral.pipeline.Operand> = []
+    let result = next_for_page(input, mut at, mut pending, mut scratch, mut nodes, max_depth, false, 0, mut spare)?
+    state = move pending
+    result
 }

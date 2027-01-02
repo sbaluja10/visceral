@@ -1,0 +1,55 @@
+namespace visceral.type3_cases
+
+// Synthetic one-page examples. The digit four and double-struck one are
+// transcribed from CC BY figures and equations. See docs/page-text.md.
+priv fn stream(data: str) -> str {
+    "<</Length ${data.len()}>>\nstream\n$data\nendstream"
+}
+
+priv fn page(source: str, font: str, encoding: str, objects: [str]) -> Vec<u8> {
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 99 99]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>", stream(source),
+        "<</Type/Font/Subtype/Type3/Encoding 6 0 R$font>>",
+        "<</Type/Encoding$encoding>>", objects[0].clone(), objects[1].clone(),
+    ])
+}
+
+pub fn gap(names: str = "/minus/one", source: str = "BT /F 9 Tf <0001> Tj ET", high: str = "ff") -> Vec<u8> {
+    let map = "begincmap 1 begincodespacerange <00><$high> endcodespacerange 1 beginbfchar <00><0058> endbfchar endcmap"
+    let font = "/FontBBox[0 0 500 700]/FontMatrix[.001 0 0 .001 0 0]/FirstChar 0/LastChar 1/Widths[500 500]/CharProcs<</minus 7 0 R/one 7 0 R>>/ToUnicode 8 0 R"
+    page(source, font, "/BaseEncoding/WinAnsiEncoding/Differences[0$names]", [stream("500 0 d0 200 0 100 700 re f"), stream(map)])
+}
+
+pub fn outlines(widths: str = "512 1024", point: str = "48600",
+                source: str = "BT /F 9 Tf <010001> Tj ET") -> Vec<u8> {
+    let font = "/FontBBox[-1164 -628 4190 2129]/FontMatrix[.004883 0 0 .004883 0 0]/FirstChar 0/LastChar 1/Widths[$widths]/CharProcs<</uni00000003 7 0 R/uni00000017 8 0 R>>"
+    let space = "512 0 0 0 0 0 d1\n0.01 0 0 0.01 0 0 cm\n"
+    let four = "1024 0 32 0 953 1384 d1\n0.01 0 0 0.01 0 0 cm\n95300 50000 m\n95300 35800 l\n77100 35800 l\n77100 0 l\n60600 0 l\n60600 35800 l\n3200 35800 l\n3200 $point l\n66100 138400 l\n77100 138400 l\n77100 50000 l\n95300 50000 l\n60600 50000 m\n60600 117300 l\n13000 50000 l\n60600 50000 l\nf*\n"
+    page(source, font, "/BaseEncoding/WinAnsiEncoding/Differences[0/uni00000003/uni00000017/uni00000003]", [stream(space), stream(four)])
+}
+
+pub fn bitmap(label: str = "x31", width: str = "50",
+              source: str = "BT /F 9 Tf [(1)]TJ ET") -> Vec<u8> {
+    let font = "/FontBBox[8 -1 43 55]/FontMatrix[.012045 0 0 .012045 0 0]/FirstChar 49/LastChar 49/Widths[$width]/CharProcs 7 0 R/Resources<</ProcSet[/PDF/ImageB]>>"
+    let data = "50 0 8 -1 43 55 d1\nq\n35 0 0 56 8 -1 cm\nBI\n/W 35\n/H 56\n/IM true\n/BPC 1\nID "
+    for _ in 0u64..280 { data.push("@") }
+    data.push("\nEI\nQ")
+    let bytes = page(source, font, "/Differences[49/$label]", ["<</$label 8 0 R>>", stream(data)])
+    let pos = 0u64
+    while bytes[pos] != '@' { pos = pos + 1 }
+    for (count, row) in [
+        (1u64, 0xfffffc7fffu64), (1, 0xfffff07fff), (1, 0xffffc07fff), (1, 0xfffe007fff),
+        (1, 0xfff0087fff), (1, 0x0000387fff), (2, 0x0001f87fff), (43, 0xffe1f87fff),
+        (1, 0xffe1f07fff), (1, 0xff80003fff), (3, 0x800000001f),
+    ] {
+        for _ in 0u64..count {
+            for shift in [32u64, 24, 16, 8, 0] {
+                bytes[pos] = ((row >> shift) & 255).to_u8()
+                pos = pos + 1
+            }
+        }
+    }
+    move bytes
+}

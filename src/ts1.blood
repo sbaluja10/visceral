@@ -147,7 +147,7 @@ priv fn pdftex_subset(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
         if cursor >= end || !pdftex_named(enc, cursor, label) { return .None }
         cursor = cursor + 1
         let .Some(p) = entry(procs, 0, label) else { return .None }
-        let .Some(data) = pdftex_program(reader, procs.nodes[p].value, mut seen, mut fonts) else { return .None }
+        let .Some(data) = type3_program(reader, procs.nodes[p].value, mut seen, mut fonts) else { return .None }
         if cork && code == first {
             let .Some(table) = cork_face(scale, advance) else { return .None }
             rows = move table

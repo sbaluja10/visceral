@@ -9,7 +9,7 @@ dash patterns and colour instructions without painting. Named colour spaces rece
 For [marked content](specification.md#marked-content)
 and composite fonts, use [`extract_tagged`](#tagged-page-text) with the same arguments.
 
-The [crawler example](../examples/crawler.py) uses the tagged profile.
+The [crawler example](../examples/crawler.py) uses the [whole-document profile](../src/document_text.blood).
 To evaluate document formatting in the [corpus adapter](../tests/text_corpus/runner.py),
 pass `tagged=True, document_profile=True` to `build`. This selects
 `extract_document` and the whole-document reader and page limits.
@@ -91,6 +91,31 @@ Font IDs are local to one selection. Missing maps, unmapped codes and codes outs
 a map's codespace have distinct records and emit no scalars. Empty strings and
 numeric adjustments also have records. No layout, spaces or line breaks are inferred.
 
+## Flate recovery for document text
+
+The document profile enables a narrow recovery for a truncated zlib
+trailer in a page, Form or ToUnicode stream. The normal decoder must
+report truncation for a single Flate stage with no predictor. The
+declared stream must end immediately before `endstream`. The bounded
+inflater must consume the complete DEFLATE body, including two empty
+flushes and a final empty fixed block. The retained Adler-32 bytes must
+match the recomputed prefix up to its first zero byte. If the first
+byte is zero, no checksum bytes survive. This is a recovery heuristic
+and cannot establish the integrity of the missing trailer.
+
+An invoked Form can also have exactly a zlib header and the complete
+empty fixed block `03 00`. The next bytes must be `endstream` or an
+outside LF or CRLF followed by `endstream`.
+Only after a truncation error, the document reader appends the unique
+empty Adler-32 trailer `00 00 00 01` and verifies the entire member with a
+zero output limit. This requires the document trailer and LF options.
+A partial trailer, an incomplete block or an invalid header still fails.
+
+Raw filter calls, default reader limits, font programs and chained
+filters keep their existing validation. This policy accepts neither
+partial DEFLATE output nor a checksum mismatch in a complete trailer.
+See the [framing tests](../tests/specification/flate_eol_tests.blood).
+
 ## Document reading order
 
 `extract_document` can restore rows on pages painted in reverse order
@@ -99,20 +124,180 @@ painted in separate font and size passes. The [ordering check](../src/document_o
 considers three to 2,048 independently positioned horizontal `Tj` or
 `TJ` shows in one coordinate system. A shared quarter turn or a single
 form occurrence can supply that system. Mixed frames, split shows in a
-text object, strong RTL characters and replacement scopes disable the pass.
+text object and replacement scopes disable individual show sorting.
+Strong RTL characters and explicit line controls preclude both methods.
 
-A whole table needs repeated tab stops and numeric cells. For a table
-within a page, at least three columns must each traverse the same three
-or more baselines, with numeric evidence. A group of late headings
+For split shows in page coordinates a [block pass](../src/document_blocks.blood)
+can relocate a header or footer, a late caption or table, and reverse-painted
+fields. It follows descending text in paint order, keeping inline fragments
+together. It starts a new block at a substantial return, a vertical gap
+over 2.25 text heights, a distant change of identity Form, or a wide
+backwards step on one line. A reflected text matrix under one mirrored
+page scale can supply upright page coordinates. Nested unknown frames
+remain ineligible.
+
+The pass requires at least six shows and sustained text (four rows) or
+two groups of at least three fields. In vertical order it groups overlapping
+blocks, bridging gaps up to four text heights between narrow paragraphs.
+It looks for gutters of at least half a text height. Within a band, a
+crossing span can prevent a column split. Unknown advances make these
+extent estimates less reliable. A short two-line header can share its
+first line with a detached label on the right. In a final band of two
+one-row blocks separated by at least three text heights, the right
+field can sit up to 0.55 of its text height above the left field and
+still follow it. Other rows use a tolerance of 0.4. The existing 2,048-show
+limit, script checks and indivisible replacement rule still apply.
+The parser locates each group's replacement scopes by binary search
+in source order and rebases them only if every scope fits intact.
+
+A separate block check can move two split running heads to the start
+of the page. It requires a single isolated top row with two measured
+runs in reverse order. A short delayed label can also move beside an
+aligned label above the largest title, or to its left when a single
+identity Form occupies that position. A two-show caption can put a
+smaller alphanumeric label above its longer description. Each move
+preserves the code pool, record offsets and complete replacement scopes.
+When only a local label or caption moves, its surrounding prose stays
+in paint order.
+
+The [article layout check](../src/document_sequence.blood) handles
+blocks made of split shows in page coordinates. A high return between
+two sustained columns can identify a smaller note below the left
+column or a delayed inset above the right. The reader looks back up to
+eight text heights for a show ending a sentence, keeping raised
+citations attached. Without a safe cut the note stays in place.
+A pair of upper paragraphs can share a row only if both start together,
+have a common gap and end with sentence punctuation. No general
+row-by-row scan across prose columns is performed.
+
+A narrow right column painted before a large title can move behind the
+article. A well-separated lead summary above smaller notes can stay
+with the byline. Other evidence includes a footer followed by disjoint
+vertical bands, a late identity Form above all text and a stack of three
+or more reverse-painted captions with paired legends. A page beginning
+with an identity Form can have a shared footer across Form boundaries.
+Rotated chart labels remain opaque inside the illustration. An isolated
+Form retains the ordinary local ordering rules.
+
+The check tries at most eight column turns, six title returns and eight
+vertical bands within the same 2,048-show limit. It combines moves by
+original show index and coalesces contiguous spans before permuting
+the records once. The original code pool, interior breaks, source
+offsets and whole replacement spans survive. A replacement crossing
+a cut or an empty replacement record range prevents the combined move.
+Strong RTL text, bidi controls and explicit line breaks also prevent it.
+These are display heuristics. A note between two complete sentences
+can interrupt a search phrase spanning their boundary.
+
+Display spacing uses a full line of separation across positive axial
+scales, a measured gap returning from a script, and boundaries around
+Form labels split over several shows. A tightly set script stays inline.
+A single-code soft-hyphen replacement immediately after a visible
+hyphen retains its replacement entry with an empty display span.
+
+A single raised or lowered Latin letter or digit can precede a word
+across a measured gap of 0.15 em when two following letters confirm
+the return to prose. Independent positive axial scales can also supply
+both endpoints of a gap. In the document view an otherwise blank
+replacement ending in BEL or BS uses a space for that control. It
+keeps the replacement's length and its source. Tagged extraction
+retains the original substitution.
+
+For horizontal identity CIDs, a declared `DW` can supply the advance
+when the descendant supplies `BaseFont`, `CIDSystemInfo` and `FontDescriptor`.
+With no `W`, the default applies to every CID. A nonempty validated `W`
+overrides the default for the CIDs it lists. An empty or invalid table
+disables both sources of metrics. An explicit
+zero width remains unmeasurable. Missing metrics do not change decoding.
+
+When a placed chart is painted twice, a single rectangular clip can
+exclude the second copy. A horizontal run well outside the clip must
+also repeat at least 16 earlier scalars exactly. To exclude a run on the
+left, the reader needs known advances and checks the rightmost measured
+edge. A backward `TJ` adjustment can put the final cursor to the left of
+visible letters. The reader checks up to
+eight ranges with a shared budget of eight comparisons per page scalar.
+A replacement intersecting the range prevents suppression. The original
+codes and source records survive with empty display spans. This does
+not remove a title repeated in a visible citation. See the
+[document cases](../tests/specification/document_lines_tests.blood).
+
+For a narrow left column drawn after a wider one, a separate check can
+move the entire column before the body. A clear gap below a large title
+keeps the title and byline first unless the margin starts beside the
+first two lines of the title. Both columns must descend for at least
+five rows with sustained overlap, a measured gutter at least as wide as
+the first marginal text height and a main span at least 1.5 times as wide
+as the margin. There must be four returns to the main margin. The reader
+checks at most eight upward returns in up to 2,048 horizontal shows.
+
+This check can compare positive axis-aligned scales directly on the page,
+including translated origins. It preserves split words, leaves an
+intervening form with its surrounding content and never compares that
+form’s coordinates with page coordinates. A nonempty `ActualText` scope
+can travel intact with a column. An empty record span or a scope across
+a cut cancels the move. As with other display choices, the code pool
+and source offsets stay in content order. The output records and
+replacement spans follow the new reading order.
+
+An upward move of more than twice the larger text height can signal
+a delayed pass even when fonts repeat. Check up to 32 such moves for
+horizontal overlap with an earlier, lower line of measured width.
+A jump across a gutter can instead start a separate column. If that
+happens before a delayed table, keep the local grid rule. A lone
+trailing show must also look like a smaller header above the first
+line at the same margin. When two runs of at least four lines descend
+along separate margins and the next starts level with the first show,
+keep the columns intact. A wide footer or watermark can still give
+misleading evidence.
+
+Two aligned title lines can introduce each column. Matching captions
+in a different font can use the heading height to judge vertical spacing.
+One standalone number among at least five lines in every column can
+belong to prose when each line has only one text show.
+
+The reader checks [alignment in both directions](reading-order-research.md)
+before splitting text into neighbouring blocks. It can reunite labels
+and values when the entire value column was drawn after the labels.
+Two columns need different text heights and at least three shared
+baselines. Three to twelve columns need at least four shared baselines.
+Every column must keep a consistent height and match the left or right
+edge of its first cell within a quarter of that height. Adjacent cells
+need half a text height of clear space. Row spacing must be between
+1.75 and 4 times the height of the first label. Two prose columns with
+similar spacing can still be ambiguous.
+
+When this evidence is absent, the whole-table rule uses repeated tab
+stops and numeric cells. A separate numeric grid within a page needs at
+least three columns sharing three or more baselines. A group of late headings
 must align with separate paragraphs in the same order. Where baselines
 are slightly staggered, compare each with the start of its row to avoid
 chaining small shifts. Distinct font and size passes need at least two
-upward jumps. Small field labels can precede larger values in aligned
-columns. Paired titles with a smaller subtitle need a clear measured
-gutter. Parallel sections of prose need two aligned margins with a change
-of style after their headings. Additional stops and numeric body cells
-exclude that interpretation. These are display heuristics. Neighbouring columns of prose,
-sidebars and untagged forms can still be ambiguous.
+upward jumps. Small field labels can precede larger values with a
+common inset or a repeated right edge relative to each label. Paired
+headings and separate two-line blocks require a measured gutter.
+
+When two to four matching headings introduce separate sections, finish
+each section from left to right, reading its own table rows across.
+Each section needs at least two aligned body rows. Extra stops need
+support on multiple rows. A simple numeric column alone cannot establish
+a parallel section. A sidebar without a matching heading needs a continuous
+measured gap and independent baselines, or stronger evidence of a short
+paragraph beside a grid. The search considers at most five candidate
+margins and fewer than 256 shows per block. A spanning line can end a block.
+
+Before the first text show, the reader retains up to 32 simple rectangles
+painted immediately after construction in page coordinates, including
+translations. It ignores compound paths, clips and unpainted rectangles.
+A measured gap can separate a framed block from its neighbour. Read the
+left block first, keeping each side's rows together. A prominent initial
+between two neighbouring baselines can start the block. A large empty
+figure can also introduce two or three caption lines just below its left
+edge. Text in an invoked form disables these page-level cues.
+
+These are display heuristics. A caption below a graphic may have the
+same position as a note following the table next to it. Text geometry
+alone cannot reliably settle such cases.
 
 Tabs, spaces and line breaks count against the scalar limit. Each record
 keeps its original code and source offsets. Numeric adjustments and their
@@ -213,6 +398,13 @@ outside a text object. The Extended pipeline validates this signature. The
 standalone run assembler rejects `Do` because it has no resource provider.
 The page reader resolves the decoded name against the active `/XObject`
 dictionary and checks the terminal stream identity and framing.
+After the first successful selection, each page or Form execution frame
+can retain the decoded names of a reference-only dictionary. The reader
+charges the full original lookup cost on every call and resolves the
+selected target again. A null or non-reference sibling disables this
+shortcut. A nested frame cannot change the caller's bindings. See the
+[scope and alias checks](../tests/specification/page_bindings_tests.blood)
+and [allocation check](../benchmarks/features/form_resources.blood).
 
 - An image contributes no characters. The reader checks the subtype and
   positive dimensions. Pixel filters, colour spaces, samples and OCR are
@@ -283,7 +475,9 @@ The ordinary `extract` entry point rejects composite fonts and marked boundaries
    accepts a full two-byte declaration with one-byte sources or either supported
    zero-padding pattern. It also accepts 00–EF followed by F000–FFFF on Type 1,
    MMType1 and TrueType fonts if every mapping stays within 00–EF.
-   The separate [gap option](#tounicode-gaps) applies only to an in-range miss.
+   Wrapped maps can also extend that range with verified Latin characters
+   or retain 00–FF from a split byte table. The separate [gap option](#tounicode-gaps)
+   applies only to in-range misses in the ordinary and tagged page APIs.
 2. Without a map or an encoding, the reader checks for an
    [embedded Type 1 program](#embedded-type-1-programs). Without a program or an applicable
    [Latin](#standard-latin-type-1-fonts) or [symbolic](#standard-symbolic-type-1-fonts)
@@ -311,9 +505,21 @@ remain errors. Unavailable optional program data leaves the map missing.
 Set `visceral.page_text.Limits.allow_tounicode_gaps` to `true` for either page
 reader to try explicit encoding evidence after `Unmapped`. This interprets
 §9.10.2's priority order per character code. Every declared match keeps its
-entire sequence. The option cannot repair a map, widen a range or change
-`OutsideCodespace`. The independent codespace option can establish a
+entire sequence. The ordinary and tagged page APIs preserve `OutsideCodespace`.
+The independent codespace option can establish a
 [repaired one-byte range](page-fonts.md#wide-simple-font-codespace).
+
+With the same gap option enabled, `extract_document` also checks a one-byte
+code outside the declared range against the font’s explicit Differences
+array (§9.6.6.3). A simple font consumes one byte even when ToUnicode
+covers only part of the font. An exact name bound to one scalar yields
+a mapped record with `gap_source = .Some(.Differences)`. The CMap stays
+unchanged. This document policy excludes Type 3 and composite fonts,
+inherited encodings, deferred picture glyphs and direct program slots.
+The [BookMaster pointer](#bookmaster-pointer) needs a program check to
+confirm its explicit name even outside the range.
+Unknown or suffixed names and multi-scalar assignments preserve the miss.
+See the [source bytes and expected output](specification.md#simple-font-tounicode-gaps).
 
 For a non-Type 3 simple font, the reader validates a secondary encoding once
 per selected font using the same metadata and resolver limits. It accepts
@@ -338,16 +544,19 @@ a declared Differences name. Only an in-range miss at an eligible override
 can trigger that program read. It retains the Differences source and
 cannot inherit an untouched program slot.
 
-After all mandatory font selections, the first uncovered in-range miss
+After all mandatory font selections, the first eligible uncovered miss
 reopens the same font dictionary under the original object limits. The
 reader checks its terminal owner and source offset and charges the existing
 shared font byte budget. It caches success or failure once per resolved
-font. Hits, outside codes and ActualText-covered bytes never trigger a read.
+font. Hits and ActualText-covered bytes never trigger a read. Outside
+codes can trigger a read only for an explicit BookMaster pointer or a
+[reviewed private Type1C name](#private-type1c-names).
 See the [two-program example](specification.md#embedded-program-gaps).
 
 The font keeps `Mapping.ToUnicode`. A recovered code has outcome `Mapped`
 and `record.gap_source` identifies `WinAnsi`, `MacRoman`, `Differences` or
-`Type1Program` (including Type1C).
+`Type1Program` (including Type1C). Document extraction can also record
+`TrueTypeProgram` for [embedded Identity fonts](#embedded-identity-fonts-in-document-text).
 Other records keep `None`. The code and source spans, scalar limit,
 ActualText coverage and reversal rules apply as usual.
 See the [mixed-source example](specification.md#simple-font-tounicode-gaps).
@@ -478,7 +687,9 @@ An unresolved reference, cycle, non-integer or negative value invalidates the ma
 least four bytes. Only the first segment is inspected, up to 16 KiB.
 Both non-strict [Flate modes](file-reader.md#counted-flate-line-endings)
 allow a single counted LF or CRLF next to `endstream` on a verified zlib
-member. A bare CR still fails. Type1C always requires exact framing.
+member. A bare CR still fails. A Type1C program permits one counted LF
+only under `CountedEol` with `allow_flate_lf_before_eol` and a separate LF
+or CRLF before `endstream`. The zlib checksum and CFF checks still apply.
 The existing encoded, filter and cumulative decoded font budgets apply.
 A decoded program consumes its actual length even if its layout proves
 unsupported. Each intermediate stage is also capped at the remaining output
@@ -569,6 +780,11 @@ never enable ordinary Latin glyph lookup. In particular, the old MarVoSym slot n
 The [examples and controls](../tests/specification/pfa_tests.blood) retain
 each code and its original string span, including unresolved assignments.
 
+A converted `TeX_CM_Maths_Symbols` clear program can supply U+2212 at
+slot zero. Require its [specific header and ordered vector](../src/type1_program.blood),
+including `C0` through `C31` followed by `space`. Other private names
+in this vector remain unresolved.
+
 ### TeX manual and mathematical symbols
 
 The [additional faces](../src/tex_faces.blood) use the same clear Type 1
@@ -615,7 +831,8 @@ and ToUnicode selection rules still apply.
   U+22B3 and U+22B5. Bytes 48, 50, 51, 60 and 61 give U+2127, U+25A1,
   U+25C7, U+228F and U+2290. [lasy.mf](https://ctan.org/pkg/latex-fonts)
   lines 259–278 describe 58 as a connecting piece. TeX4ht's U+223F is a
-  substitute. Leave it, the disputed join and the arrow unmapped.
+  substitute. Leave the standalone extension, disputed join and arrow
+  unmapped. See the [document underline rule](#assembled-tex-symbols).
 
 These are independently checked slot identities. The [synthetic examples](../fixtures/synthetic/type1_program.blood)
 are original and redistributable. They contain no copied font data or outlines.
@@ -709,7 +926,7 @@ When Top DICT includes BaseFontName (12 22, TN 5176 Table 9), the
 subset must give the identical tagged name in the PDF and CFF Name INDEX.
 The SID must select a custom string matching the complete original name
 after the six capitals and plus. The reader requires a nonempty custom
-Encoding. The name supplies no inferred codes. BaseFontBlend and
+Encoding to supply program slots. The name supplies no inferred codes. BaseFontBlend and
 SyntheticBase remain unsupported. The separate [untagged BookMaster
 case](#bookmaster-pointer) never contributes an implicit encoding.
 
@@ -735,6 +952,75 @@ Conflicting, unknown and absent slots retain their original bytes and a
 `MissingMap` record. A declared ToUnicode map precludes program confirmation,
 even on misses. The option does not change how Differences are resolved.
 
+### Private Type1C names
+
+In document text, `fonts.allow_cff_aliases` enables a small
+[face-specific dictionary](../src/cff_aliases.blood) of private names.
+The PDF must supply the exact name in Differences and the embedded CFF
+must include it in its custom charset. BaseFont, the typed descriptor's
+FontName and the Name INDEX must agree, including the six-capital subset
+tag. An existing ToUnicode mapping wins. The usual stream limits apply.
+
+For MinionVariableConcept-Roman and AcuminVariableConcept, check the
+individual descriptor flags, exact Notice, default Encoding and literal
+`/FSType 8 def` string referenced by the PostScript operator. No program
+is executed. For the symbol faces, require flags 4 and a BaseFontName
+matching the original name. A predefined or empty encoding can confirm a
+name but cannot supply a byte assignment.
+
+The dictionary reflects reviewed glyph outlines in public subsets.
+These names are conventions of particular fonts, with no portable Unicode
+meaning. For example, `gid00041` indicates H in that Minion face and n in
+that Acumin face. Unlisted names stay unresolved. A font revision that
+reuses the same metadata can still change the meaning of a private name.
+For AdvP4C4E74, `C1` identifies the centred dot operator U+22C5.
+AdvP4C4E46 uses the same name for a closing parenthesis.
+The spacing macron U+00AF represents the TeX accent slot. Reconstructing
+its attachment to a base character is outside this lookup.
+
+### Reencoded Type1C glyphs
+
+The [private name checks](#private-type1c-names) also cover the
+following Type 1 Differences in document text. ISO 32000-1 §§9.6.6.2,
+9.9 and 9.10.2 describe the encoding and mapping precedence. The
+interpretations below are local to the listed faces. A numeric suffix
+has no meaning on its own.
+
+| Original face | Flags | Exact glyph | CFF encoding evidence | Document text |
+| --- | --- | --- | --- | --- |
+| Calibri | 32 | `g425` | StandardEncoding and custom charset | tt |
+| Calibri-Bold | 4 | `g425` | 127 | tt |
+| Calibri-Italic | 32 | `g415`, `g427` | StandardEncoding and custom charset | ti, tti |
+| SymbolMT | 4 | `g113` | 176 | ° U+00B0 |
+| LMMathExtension10-Regular | 6 | `vextendsingle` | 12 | ⏐ U+23D0 |
+| LMMathExtension10-Regular | 6 | `vextenddouble` | 13 | ‖ U+2016 for a stack |
+| MTEX | 4 | `vextendsingle` | 175 | ⏐ U+23D0 |
+| RMTMI | 68 | `Delta1` | 49 | ∆ U+2206 |
+
+A numbered entry requires the exact glyph at that native slot in a
+validated custom CFF encoding. The PDF can select it at another byte.
+Calibri and SymbolMT require matching BaseFontName and the literal
+PostScript label `/FSType 8 def`. That label supplies no implicit
+assignments. Only explicit names qualify. The sequence option must
+also be enabled for ligatures. One record retains the original byte
+and owns the entire expansion. A ToUnicode gap stays scalar-only.
+
+Latin Modern requires the Jackowski and Nowacki 2003–2009 notice and
+Normal weight. Both MathTime faces require the TeXplorators 1992–1993
+notice, Medium weight and matching BaseFontName. All three require a
+custom encoding without a PostScript operator. The reduced profiles
+reject additional version, FullName or FamilyName declarations.
+
+The reviewed public subsets show the joined letters in “Settlement”,
+“latipes” and “Abbottina”, the raised ring in geographic coordinates
+and the upright triangular increment in ∆V. FontTools confirms the
+charset and native slots. The increment follows Adobe `Delta`. The
+single stroke has its own vertical extension scalar. Two parallel
+strokes form one double bar only when successive pieces align as in
+the [assembly examples](specification.md#reencoded-type1c-examples).
+An isolated double piece stays unmapped. These checks cannot distinguish
+a different font revision that reuses all the same identifiers.
+
 ### Type1C symbols
 
 Two [compact font examples](specification.md#type1c-symbols) use
@@ -757,11 +1043,26 @@ Each assignment, including a supplement, must independently match the
 code and complete name. Missing or conflicting metadata leaves the
 generic lookup intact. PDF overrides and program limits still apply.
 
+### Type1C manfnt and Type 1 em space
+
+A Type1C subset with flags 6, matching tagged names, full and family
+names `manfnt`, weight Medium and version 1.0 can use the same
+[TeX assignments](#tex-symbol-fonts) as its Type 1 counterpart.
+Both code and glyph name must agree. For example, 127 and `char7f`
+identify U+2621 CAUTION SIGN. A numeric glyph name alone is insufficient.
+
+For a Type 1 Differences entry the exact name `emspace` denotes
+[U+2003 EM SPACE](https://www.unicode.org/charts/PDF/U2000.pdf).
+This local extension preserves the spacing character in the scalar
+stream. It does not infer characters from advance widths.
+
 ### BookMaster pointer
 
 As a local fallback under §9.10.2, an explicit Differences entry named
-`/SM590000` yields U+25BA (►) only with no ToUnicode or explicit base
-encoding and a matching embedded Type1C program. The PDF BaseFont and
+`/SM590000` yields U+25BA (►) only without an explicit base encoding
+and with a matching embedded Type1C program. With ToUnicode present,
+only the document reader with gap recovery enabled can confirm the
+name on an in-range or outside miss. The PDF BaseFont and
 descriptor FontName, CFF Name INDEX and Top DICT BaseFontName (12 22,
 TN 5176 Table 9) must all name `BookMaster` exactly. The charset must
 select that exact glyph name. A suffix, a loose String INDEX entry,
@@ -842,7 +1143,9 @@ entire Type 3 encoding. Neither a BaseFont nor a descriptor supplies a
 default. Both page readers accept a direct or indirect encoding dictionary
 and Differences array. They validate the same [runs and base names](#type-1-differences)
 as for Type 1 and always record `Mapping.Differences(.Unresolved, overrides)`.
-A declared ToUnicode map retains priority, including on misses (§9.10.2).
+A declared ToUnicode map retains priority (§9.10.2). Ordinary and tagged
+page reads keep its misses. Document extraction can use the
+[named gaps](#type-3-document-evidence) below.
 
 The original, redistributable `type3-differences` stream
 `BT /F 9 Tf (AB) Tj ET` ends at byte 21. Its string at [11,15) contains
@@ -854,6 +1157,63 @@ provides no Unicode value. It produces an `Unmapped` record. An unassigned
 code produces `MissingMap` even with a BaseEncoding. The extractor does
 not execute CharProcs. [Generated cases](../tests/fuzz/differences_tests.blood)
 vary the assigned byte, name, base declaration and dictionary location.
+
+### Type 3 document evidence
+
+The [document profile](../src/document_text.blood) enables two independent
+[checks](../src/type3_evidence.blood). Both require an indirect encoding
+dictionary with `/Type /Encoding`, a direct Differences run beginning at
+FirstChar, and one positive integer width per code through LastChar,
+except for the fractional pdfTeX envelope below.
+The optional WinAnsi base supplies no characters. Repeated names beyond
+LastChar have no eligible width. Neither check executes a CharProc.
+
+* With `allow_tounicode_gaps`, the first uncovered, in-range CMap miss
+  triggers a search for exact single-scalar Adobe glyph names. The same
+  name must have a reference in the font’s direct CharProcs dictionary.
+  A successful record names Differences as its gap source. This lookup
+  consumes no glyph stream bytes. Hits, codes outside the declared range,
+  ActualText and malformed primary CMaps retain their original behavior.
+* With `allow_type3_drawings` and no ToUnicode, an unresolved explicit
+  code can use a matching drawing. The extractor checks each requested
+  program once, after mandatory font selection, and caches success and
+  failure. The existing font limits apply with a further 2,400-byte cap
+  on each encoded and decoded program. Only unfiltered or FlateDecode
+  streams with a direct length and no other keys qualify. A SHA-256
+  digest covers the entire decoded program. Unknown or modified drawings
+  retain the original unmapped record.
+
+For vector outlines, the diagonal FontMatrix scale is .004883. A name
+such as `/uni00000017` names glyph index 23 in this writer’s font.
+The [signatures](../src/type3_outlines.blood) check the index, advance
+and drawing against printable ASCII in Times New Roman Regular 5.01.4x.
+Only a match permits the corresponding Unicode value, here U+0034.
+Glyph 3 is the face’s space glyph. The face also uses this drawing for
+nonbreaking space. This text profile emits ordinary space. Reproduce
+the 95 signatures with fontTools and a locally licensed copy of the
+face using `python tests/differential/type3_outlines.py FONT.ttf`.
+The [generator](../tests/differential/type3_outlines.py) reads the Unicode
+cmap, horizontal metrics and quadratic contours, computes implicit midpoints
+and converts each segment to integer cubic controls. No font file is
+needed at runtime.
+
+For a single `/x31` slot at byte 49, the diagonal scale must be .012045,
+the advance 50 and the box [8 -1 43 55]. The indirect CharProcs dictionary
+must contain only this name. The matched procedure contains a 35 × 56 image
+mask with two stems and a joined base. Its double-struck digit one is
+U+1D7D9. Identical drawings deliberately reused with different semantics
+remain indistinguishable. See the [examples and reference results](specification.md#type-3-document-evidence).
+
+The [synthetic tests](../fixtures/synthetic/type3_evidence.blood) and
+[browser check](../playground/test_browser.py) use two small transcriptions
+of published drawings. The vector four and blank space come from Figure 5
+in [Zhao et al., Sensors](https://doi.org/10.3390/s26010224), © 2025 the
+authors. The bitmap comes from the loss equation on page 6 of
+[Bonte et al., PLOS Computational Biology](https://doi.org/10.1371/journal.pcbi.1013800),
+© 2025 Bonte et al. Both articles grant
+[Creative Commons Attribution](https://creativecommons.org/licenses/by/4.0/).
+The examples isolate individual drawings, replace the page and font
+dictionaries and assign new show strings.
 
 ### pdfTeX TS1
 
@@ -1125,7 +1485,8 @@ to decoded bytes [22,26). The raw code bytes stay `41 42`. The output is
   TeX-MEX-0 instead uses combining U+20D2 and integral extension U+23AE.
   We preserve the standalone vertical pieces drawn by the source.
   For `radicalbt` at 116, the metrics and TeX-MEX-0 give the radical
-  bottom U+23B7. The reader never assembles a complete root.
+  bottom U+23B7. [Document assembly](#assembled-tex-symbols) can join it
+  to the verified upper pieces.
 - The [CMR10 metrics](https://mirrors.ctan.org/fonts/amsfonts/afm/cmr10.afm)
   and TeX-OT1-0 1.002 (`ot1.cmap` in mmap) give U+0237 at 17 and 180
   for `dotlessj`, and U+0337 at 32 for `suppress`. The latter is the
@@ -1253,13 +1614,91 @@ Some published text fallbacks represent a whole object or an approximation.
 The [Computer Modern source](https://mirrors.ctan.org/systems/texlive/tlnet/archive/cm.tar.xz)
 in `symbol.mf` calls the zero-width `mapsto` at 55 a bar stub. LaTeX
 `fontmath.ltx` adds a separate arrow and similarly joins the `romms.mf`
-hooks at 44 and 45 to arrows. We leave these three names unmapped.
+hooks at 44 and 45 to arrows. Each name stays unmapped in isolation.
 The four `bracehtip` pieces at 122–125 cannot each denote a whole overbrace
 or underbrace. The `bigdel.mf` double extension `vextenddouble` (13, 176)
 is neither a combining stroke overlay nor a complete double bar.
 In particular we do not use the whole arrows, brackets or U+20E6 from
 `glyphtounicode-cmex.tex` for these parts. Explicit ToUnicode entries
 retain their usual priority.
+
+### Assembled TeX symbols
+
+[Document extraction](../src/document_math.blood) can combine adjacent
+codes into a single displayed symbol after ordinary Unicode lookup.
+The ordinary and tagged page APIs preserve their per-code answers.
+In document mode the unresolved components must have exact Type 1
+Differences or embedded program names at their documented slots.
+A declared mapping of a component prevents that recovery. An arrow
+shaft must already decode to the required Unicode scalar. A partial
+ToUnicode font still requires the gap option for secondary evidence.
+
+| Components in display order (decimal slots) | Placement | Result |
+|---|---|---|
+| mapsto 55, arrowright 33 | Shaft at the bar's advance | ↦ U+21A6 |
+| mapsto 55, minus 0, arrowright 33 | Minus overlaps the arrow by one sixth em | ⟼ U+27FC |
+| arrowhookleft 44, arrowright 33 | Overlapping advances on one baseline | ↪ U+21AA |
+| arrowleft 32, arrowhookright 45 | Overlapping advances on one baseline | ↩ U+21A9 |
+| Brace tips 122, 125, 124, 123 | Joined centre and equal outer spans | ⏞ U+23DE |
+| Brace tips 124, 123, 122, 125 | Joined centre and equal outer spans | ⏟ U+23DF |
+| At least two vextenddouble pieces at 13 or 176 | Same column, successive drops of 0.575–0.61 em | ‖ U+2016 |
+| CMEX top 118, one or more extensions 117, bottom 116 | Same column, first drop 0.56 em, then 0.575–0.61 em | √ U+221A |
+| One or more contiguous LASY slot 58 glyphs in one show | Below overlapping text in the same text object | ﹏ U+FE4F |
+
+For a radical, require a 1.056 em advance and an independently decoded
+U+23B7 bottom. For a wave, the PDF and the LASY program must both name
+`a58`. Require a 0.8333 em advance, a drop of 0.2–2.1 em and at most
+64 pieces in the show. Use the painted baselines, including text rise
+and one graphics translation per baseline. A leading `TJ` displacement
+can move either show. The quote operators advance the line before
+matching. The double quote also sets word and character spacing.
+Word spacing affects code 32 only. For slot 58, character spacing and
+intervening `TJ` adjustments must cancel between successive marks.
+Spacing after the last mark changes the cursor only. Positive horizontal
+scaling changes the width of the marks and their displacements.
+A known advance of zero or less still positions the next mark, even
+when the cursor is unsuitable for inferring a word gap. Require positive
+overlap with a measured glyph in the preceding show. Its mapping must
+contain a scalar outside the Unicode `White_Space` property. Allow a millionth
+of an em for edge rounding. Neither an unknown width nor a gap between
+letters establishes overlap. The low line is a display convention.
+A verified CMEX10 CFF charset and custom encoding can also supply brace parts.
+
+The [Unicode charts](https://www.unicode.org/charts/) identify these
+symbols. The geometry follows the TeX constructions described above.
+This display heuristic compares the positions from §§9.4.3–4 and the
+declared widths of known math faces. It allows rounding, slight overlap
+in a vertical stack and the negative thin space between a hook and arrow.
+An adjacent up or down double-arrow tip can block double-bar recovery.
+Long braces can span text objects when connecting rules interrupt text.
+The rule graphics themselves are not validated.
+
+All pieces need the same effective horizontal and vertical sizes, stream
+and compatible upright coordinates. Compare the painted baselines after
+rise. Apply positive horizontal scaling to advances and adjustments alike.
+Only adjustments and empty strings may intervene. Resolve the face through
+the [decoded font name](#indirect-font-names). A named CMSY mapsto bar
+with explicit zero width retains its cursor across shows. It cannot
+establish a word gap. Character spacing still moves the cursor and a
+following `TJ` can cancel it. Word spacing applies only to code 32.
+Reencoded parts require equal horizontal and vertical sizes.
+
+Compare effective sizes to a relative tolerance of 10⁻¹². Treat a
+placement within 10⁻⁹ em of a boundary as lying on that boundary.
+For example, the stack accepts both 0.575 and 0.61 em. The mapsto
+shaft must miss the bar's advance by strictly less than 0.003 em.
+This keeps equivalent decimal scales and translated endpoints stable.
+
+Clipping reordering or 4,096 candidate positions skip assembly. On pages with replacement scopes only uncovered
+wave runs and verified reencoded Latin Modern double bars remain eligible.
+A bar can use a positive uniform text matrix scale. Its width must be
+within 0.003 em of 0.556 em. Every piece must use the same PDF code.
+Even a zero-code ActualText boundary between pieces blocks the join.
+A matched page keeps stream order. One source record remains per piece. The first
+record owns the resulting scalar, the other code records are mapped with
+empty spans, and internal layout breaks disappear. Both the original
+mapping and the final formatted text must fit the scalar budget.
+See the [worked examples](specification.md#assembled-tex-symbols).
 
 ### TS1 Type 1 names
 
@@ -1477,12 +1916,57 @@ pypdf. [Parser tests](../tests/specification/tagged_page_text_tests.blood)
 and [generated scopes](../tests/fuzz/tagged_page_text_tests.blood) check output,
 provenance and rejection.
 
+## Adjustment-only clipping and large figures
+
+Some marked table cells save the graphics state inside the mark and
+restore it after the mark ends. The document profile enables
+`allow_adjustment_clip` for a rectangle, clip, path end and positioned
+text containing only a single numeric `TJ` adjustment. Paragraphs need
+an integer nonnegative MCID. A language span also needs its direct
+`Lang` string. A pagination artifact must identify the top header or
+bottom footer. Between the positioning matrix and the adjustment, a
+nonstroking gray (`g`) or [RGB change](../tests/specification/rgb_clip_tests.blood)
+(`rg`) can set the colour without painting anything (§8.6.8, Table 74).
+The operator reader checks component count and range. The parser executes
+the saves, adjustments and restores, retains the adjustment spans and
+checks that the graphics stack balances. A string in the array does not
+qualify. See the
+[control cases](../tests/specification/research_content_tests.blood)
+and the [equivalent outside save](../tests/fuzz/research_tests.blood).
+
+The document profile enables `allow_large_form_xobjects` for a single
+direct `Resources/XObject` dictionary in a framed Form with a direct
+integer length. This permits up to 8,192 short names with indirect
+reference values. Every decoded key must be unique, including unused
+entries. The active Form indexes the bindings once. Each `Do` still
+resolves its target and checks the current path for recursion.
+`ordinary_programs` keeps both ordinary invocation attempts and decoded
+streams at 4,096 each. Descendants of a validated large Form can use the
+remaining page allowances of 24,576 calls and 24,576 streams in total.
+The existing depth, byte, code and output limits still apply.
+
+## Embedded math symbols
+
+The [symbol cases](../tests/specification/research_glyph_tests.blood)
+cover three assignments. A checked WASY9 or WASY10 Type 1 subset can
+fill a ToUnicode gap at slot 35 named `Circle` with U+25CB. The CFF
+symbol face AdvP4C4E74 uses `C3` for U+2217. CMEX10 uses U+23D0 for
+`vextendsingle` when an explicit PDF encoding selects the name and the
+custom CFF encoding confirms it at native slot 12 or 175. Reduced AMS
+subsets must retain the exact CMEX10 notice and Medium weight if they
+omit the version, family and full name. The extractor preserves each
+vertical extension piece as a separate scalar.
+
 ## Local limits and checks
 
 The reader charges each page stream and form occurrence against the same stream,
 encoded and decoded allowances. The text step caps all decoded source bytes at
 1 MiB by default and applies the remaining capacity before expanding each form.
-A selection allows 4,096 attempted invocations and 32 active forms, with
+The whole-document profile allows 16 MiB of combined decoded source per page,
+1 MiB of code bytes, 1,048,576 pieces and 1,048,576 output scalars.
+The playground accepts PDF files up to 32 MiB for full-document extraction
+and 8 MiB for page inspection.
+The default selection allows 4,096 attempted invocations and 32 active forms, with
 [lookup limits](xobjects.md#result-and-limits) per call. An explicit stack
 holds suspended callers. Run limits allow 256 distinct scoped names,
 262,144 decoded code bytes and 262,144 pieces. Unicode output defaults to
@@ -1518,13 +2002,76 @@ handwritten scalar sequence, two embedded misses and adjustment separately.
 See [finite coverage](../tests/verification/README.md#page-text-refinement)
 and [generated font switches](../tests/fuzz/page_text_tests.blood).
 
+## Document font marks
+
+These are local recovery rules under ISO 32000-1 §§9.6.5, 9.6.6.2,
+9.7.4–5, 9.9 and 9.10.2. The standard gives no general Unicode meaning
+to an Identity CID, a decimal glyph label or an image mask.
+
+* With `allow_type3_drawings`, a single-slot pdfTeX Type 3 font can
+  supply U+2709 ✉. Require the .01204 matrix, indirect width 83.06,
+  box [−2 −2 86 60], /a0 encoding and CharProc. Verify the complete
+  [87 × 62 drawing](../fixtures/synthetic/font_marks.blood), including
+  the four-pixel frame, diagonal flap, mask polarity and graphics wrapper.
+  A changed sample leaves the code unmapped. A declared ToUnicode map wins.
+* With `fonts.allow_cff_aliases`, a tagged HelveticaNeueLTCom-Roman
+  Type1C subset with flags 4, matching Name INDEX, BaseFontName and inert
+  /FSType 4 def metadata can confirm [private names](../src/cff_aliases.blood).
+  Require both an exact Differences name and custom charset membership.
+  The reviewed drawings include the blank /g3, a 357-unit round /g115
+  bullet and Latin letters and punctuation. No other numeric suffix is
+  interpreted. For example, /g040 cannot stand in for /g40.
+* With the same option and `allow_adobe_cid`, horizontal Adobe-Identity-0
+  can use a matching JansonTextLTStd-Roman CIDFontType0C subset with
+  flags 6. Check the descriptor, CFF name, ROS and original face, then
+  [follow the charset](../src/cid_marks.blood) to both CID 1 and CID 114.
+  Require a blank 259-unit glyph and a 519-unit bullet with 337-unit
+  stems and four quarter curves. Only those CIDs map to U+0020 and
+  U+2022. Require a single font dictionary, format 0 charset and FDSelect.
+  Unsupported evidence retains the composite error. Stream limits and
+  filter failures remain errors. This check does not run a Type 2 interpreter.
+
+## Embedded Identity fonts in document text
+
+Under §§9.7.4–5, 9.9 and 9.10.2–3, Adobe-Identity-0 alone supplies no
+Unicode values. With `allow_adobe_cid`, document extraction retains
+complete Identity-H or Identity-V codes as `MissingMap` if the Type 2
+descendant, names, explicit identity GID map and embedding agree.
+This preserves other text and reports the unresolved codes. An odd byte
+still fails. The tagged and ordinary page APIs retain their stricter rules.
+
+With `allow_tounicode_gaps`, two horizontal cases can use an embedded
+TrueType program. Both require matching parent, descendant and descriptor
+names, Adobe-Identity-0 and identity CID-to-GID selection. Each recovered
+record has `gap_source = .Some(.TrueTypeProgram)`. Explicit hits win.
+
+* A wrapped full two-byte codespace with no mapping blocks needs
+  `fonts.allow_codespace_only` and a validated [Unicode inverse](../src/identity_program.blood).
+  The checked `maxp` and `cmap` tables must describe 2–4,096 glyphs and
+  matching, one-to-one BMP ranges in formats 4 and 12. Aliases, private
+  use, surrogates and missing assignments cannot supply text. For a
+  map declaring only `0020` as space, the same check is deferred until
+  an uncovered miss. Space keeps its declared value.
+* [Reviewed math slots](../src/composite_math.blood) apply to particular
+  subsets without embedded `cmap` or `post`. Cambria Math 6.99 can fill
+  in-range gaps for script digits, five italic letters and a dot operator.
+  Symbol Proportional BT revision 0x00010001 can supply Greek chi when
+  ToUnicode is absent. Both checks require the subset name, descriptor
+  flags, font revision, table bounds, checksums, metrics and simple-glyph
+  header. These fields do not uniquely identify an outline. A different
+  font with identical evidence could produce a wrong character.
+
+Font data is bounded by the selected font stream limits. The parser reads
+inert tables and never executes hint programs. See the [examples and
+limits of verification](specification.md#document-font-evidence).
+
 ## Adobe CID maps
 
-Set `page_text.Limits.allow_adobe_cid` for `extract_tagged` only. The
+Set `page_text.Limits.allow_adobe_cid` for tagged or document extraction. The
 [implementation](../src/adobe_cid.blood) reads the selected Type 0
 dictionary's exact decoded Encoding name, including an indirect name.
 A supplied ToUnicode map takes priority for every code. Gaps, codespace
-misses and errors in that map never trigger fallback. The ordinary
+misses and errors in that map never select an Adobe collection table. The ordinary
 `extract` call continues to reject composite fonts.
 
 ISO 32000-1 §§9.7.5.2 and 9.7.6.2, Tables 118–121, specify the encoding
@@ -1540,9 +2087,9 @@ through cached fonts, saved graphics state and forms.
 | 90pv-RKSJ-H | The same plus single bytes FD–FF | Adobe's Macintosh CMap |
 
 Without ToUnicode, §9.10.2 maps each CID through the Adobe registry and
-ordering named by the one CIDFont descendant. This subset accepts only
+ordering named by the one CIDFont descendant. The collection lookup accepts only
 `CIDFontType0` or `CIDFontType2`, the registry string `Adobe`, and ordering
-`GB1` or `Japan1`. Both RKSJ names require Japan1. The array, descendant,
+`GB1`, `CNS1`, `Japan1` or `Korea1`. Both RKSJ names require Japan1. The array, descendant,
 CIDSystemInfo and descriptor can be indirect. The names inside the
 descendant, registry and ordering strings, and nonnegative integer supplement
 must be direct. Font names never supply a mapping. Identity also requires
@@ -1551,10 +2098,13 @@ FontFile3 stream of the appropriate kind under the font load and encoded
 limits. This establishes embedding evidence only. No outlines are decoded.
 
 The [pinned Adobe tables](adobe-cmaps.md) cover cumulative
-[GB1](https://github.com/adobe-type-tools/Adobe-GB1) and
-[Japan1](https://github.com/adobe-type-tools/Adobe-Japan1) supplements.
-Restrict each lookup to the declared supplement, at most GB1-5 or Japan1-6
-for this PDF 1.7 profile. Later supplements retain the older assignments
+[GB1](https://github.com/adobe-type-tools/Adobe-GB1),
+[CNS1](https://github.com/adobe-type-tools/Adobe-CNS1),
+[Japan1](https://github.com/adobe-type-tools/Adobe-Japan1) and
+[Korea1](https://github.com/adobe-type-tools/cmap-resources/tree/f5cf3bca7fdfeaceb77aa82847e974f2306c20b4/Adobe-Korea1-2/CMap) supplements.
+Restrict each lookup to the declared supplement, at most GB1-5, CNS1-7,
+Japan1-6 or Korea1-2. The three Korea1 supplements end at CIDs 9332,
+18154 and 18351 respectively. Later supplements retain the older assignments
 (§9.7.3). Missing assignments, CID zero, private-use and replacement values
 stay `Unmapped`. A mapped sequence, including any variation selector, counts
 against the scalar budget in full. Invalid boundaries fail the page, even
@@ -1568,7 +2118,7 @@ produces CIDs 264 and 634, yielding A、 with source [11, 19) and EOF at 25.
 The [reference checks](../tests/differential/reference.py) use pypdf for
 both strings and the Microsoft codec. GB1 meanings come from Adobe's
 published CID table. The checks compare the expanded assignments and
-holes with independent digests of all four resources.
+holes against independent digests for GB1, Japan1, Korea1 and both RKSJ maps.
 
 The document profile also accepts unfiltered inline images with an explicit
 sample depth and device colour space, or a named Indexed colour space

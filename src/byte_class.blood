@@ -1,6 +1,7 @@
 namespace visceral.lexer
 
 /// ISO 32000-1 §7.2.2, Table 1. NUL is whitespace and vertical tab is regular.
+@inline(always)
 pub fn is_whitespace(byte: u8) -> bool {
     match byte {
         0 | 9 | 10 | 12 | 13 | 32 => true,
@@ -17,18 +18,32 @@ priv fn delimiter(byte: u8) -> bool {
 }
 
 /// ISO 32000-1 §7.2.2, Table 2. Includes '%' and both braces.
+@inline(always)
 pub fn is_delimiter(byte: u8) -> bool { delimiter(byte) }
 
+// ISO 32000-1 Tables 1–2. Cross-checked for all 256 inputs.
+const REGULAR: [u8; 256] = [
+    0,1,1,1,1,1,1,1,1,0,0,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+    0,1,1,1,1,0,1,1,0,0,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+]
+
 /// Every other byte is regular in the outer PDF syntax, including 0x80–0xff.
+@inline(always)
 pub fn is_regular(byte: u8) -> bool {
-    !is_whitespace(byte) && !is_delimiter(byte)
+    // A fixed table avoids a branch for every byte of a word or name.
+    REGULAR[byte.to_u64()] == 1
 }
 
 @derive(Copy, Eq)
 pub enum ByteClass { Whitespace, Delimiter, Regular }
 
-/// Keep the delimiter match visible to the vectorizer when classifying
-/// buffers. Leave inlining of the standalone predicates to the compiler.
+/// Keep the delimiter match visible to the vectorizer for whole buffers.
 @inline(always)
 pub fn byte_class(byte: u8) -> ByteClass {
     if is_whitespace(byte) { .Whitespace }

@@ -91,10 +91,12 @@ priv fn numeric_lead(b: u8) -> bool {
 // extra words. A following delimiter may open a string owned by the reader.
 priv fn word(input: [u8], start: u64, mut at: u64) -> Value fails { Error } {
     let token = input[start..at]
-    if std.bytes.eq(token, "true") { return .Boolean(true) }
-    if std.bytes.eq(token, "false") { return .Boolean(false) }
-    if std.bytes.eq(token, "null") { return .Null }
-    if !numeric_lead(token[0]) { fail .Unexpected }
+    if !numeric_lead(token[0]) {
+        if std.bytes.eq(token, "true") { return .Boolean(true) }
+        if std.bytes.eq(token, "false") { return .Boolean(false) }
+        if std.bytes.eq(token, "null") { return .Null }
+        fail .Unexpected
+    }
     let number = match try visceral.numbers.read(token) {
         .Ok(value) => value,
         .Err(e) => fail .Number(e),
@@ -102,6 +104,10 @@ priv fn word(input: [u8], start: u64, mut at: u64) -> Value fails { Error } {
     let look = at
     let .Some(field) = visceral.lexer.next_boundary(input, mut look) else { return .Number(number) }
     if field.kind != .Word || !numeric_lead(input[field.start]) { return .Number(number) }
+    // A third numeric word cannot complete a reference. Skip scanning
+    // that word in dense arrays, leaving the caller cursor untouched.
+    while look < input.len() && visceral.lexer.is_whitespace(input[look]) { look = look + 1 }
+    if look == input.len() || (input[look] != 'R' && input[look] != '%') { return .Number(number) }
     let .Some(mark) = visceral.lexer.next_boundary(input, mut look) else { return .Number(number) }
     if !std.bytes.eq(input[mark.start..look], "R") { return .Number(number) }
     let .Integer(object) = number else { fail .InvalidReference }
@@ -209,7 +215,17 @@ pub fn lookup(nodes: [Node], bytes: [u8], dictionary: u64, key: [u8]) -> Option<
 /// A repeated key fails. With allow_duplicate_keys its last value wins.
 pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [u8],
                        reader: R, allow_duplicate_keys: bool = false) -> Parsed fails { Error } {
+    let (parsed, _) = read_tree(input, mut at, mut nodes, mut bytes, reader, false, allow_duplicate_keys)?
+    parsed
+}
+
+// The loader alone may defer one over-limit third-level dictionary to
+// the Form resource validator. No tree escapes before that check.
+priv fn read_tree<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [u8],
+                           reader: R, form_resources: bool, allow_duplicate_keys: bool)
+        -> (Parsed, u64) fails { Error } {
     if at > input.len() { fail .InvalidCursor }
+    let deferred = 0u64
     let cursor = at
     let count = 0u64
     let consumed = 0u64
@@ -259,14 +275,32 @@ pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [
                 let decoded = byte_token(reader, format, input, start, mut bytes[written..])?
                 let span = Span { start: written, end: written + decoded.written }
                 if want_key {
-                    if allow_duplicate_keys {
-                        if nodes[open].source.end == 4095 { fail .EntryLimit }
-                        nodes[open].source.end = nodes[open].source.end + 1
+                    if allow_duplicate_keys || form_resources {
+                        let pairs = nodes[open].source.end
+                        if pairs == 4095 {
+                            // Only a flat, uncompacted map can qualify. The loader
+                            // checks every name and reference before publishing it.
+                            if !form_resources || depth != 3 || deferred != 0 || count - open != 8191 {
+                                fail .EntryLimit
+                            }
+                            deferred = open
+                        }
+                        if pairs == 8192 { fail .EntryLimit }
+                        nodes[open].source.end = pairs + 1
                     }
                     let key = bytes[written..span.end]
-                    if count - open <= 64 || possible_duplicate(mut filter, nodes, bytes, open + 1, count, key)? {
+                    if deferred != 0 && deferred == open {
+                        if count - open > 16383 { fail .EntryLimit }
+                    } else if count - open <= 64 || possible_duplicate(mut filter, nodes, bytes, open + 1, count, key)? {
                         if find_key(nodes, bytes, open + 1, count, key)? is .Some(earlier) {
                             if !allow_duplicate_keys { fail .DuplicateKey }
+                            // A later key can move the deferred map, but cannot
+                            // discard it and evade the loader's validation.
+                            if deferred >= earlier {
+                                let end = nodes[earlier].next
+                                if deferred < end { fail .EntryLimit }
+                                deferred = deferred - (end - (earlier - 1))
+                            }
                             count = remove_entry(mut nodes, earlier, count)
                             // Compaction can reuse a nested dictionary's index or
                             // end a full-scan interval that skipped bitmap updates.
@@ -284,5 +318,5 @@ pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [
         count = count + 1
     }
     at = cursor
-    .{ count, written }
+    (Parsed { count, written }, deferred)
 }

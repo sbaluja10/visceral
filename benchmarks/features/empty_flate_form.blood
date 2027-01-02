@@ -1,0 +1,22 @@
+namespace visceral.benchmarks
+
+// Count the complete in-memory file, including two calls to one empty
+// Form whose complete fixed block abuts the endstream keyword.
+pub fn bench_empty_flate_form(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.empty_flate_form.build()
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(file.bytes.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.bytes.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits)
+            else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.codes == [65, 66] && out.text.scalars == [65, 66]
+        assert page.decoded.sources.len() == 3 && page.decoded.bytes.len() == 45
+        let form = page.decoded.sources[2]
+        assert form == page.decoded.sources[1] && form.start == form.end && form.encoded.next == file.first + 13
+        total = total.wrapping_add(form.encoded.next + out.text.scalars.len())
+    }
+    total
+}

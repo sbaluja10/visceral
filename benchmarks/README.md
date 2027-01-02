@@ -2,6 +2,13 @@
 
 Run `make bench` from the repository root for the native workloads below. For comparisons, reference measurements and regression investigations, follow the [benchmark skill](../.agents/skills/pdf-benchmark/SKILL.md).
 
+Use `make bench`, `make bench-smoke` or `make compare` for the full native set.
+Blood 0.0.25 generates a single nested command dispatcher that exceeds its
+resolver depth with 190 workloads. The [runner](compare.py) groups whole
+feature files in sorted order, with up to 128 workloads per invocation.
+The comparison checks for duplicates and missing measurements across the
+combined results. Use `blood --frozen bench -k NAME` for a focused run.
+
 ## Release Wasm regression check
 
 Use Python 3.12+, [the playground build tools and browser test environment](../playground/README.md#test-the-page)
@@ -77,7 +84,7 @@ sensitive to host noise, so their timing signals are advisory.
 ## Whole documents
 
 The [native document harness](documents/README.md) builds Visceral from this checkout and
-checks opening, page geometry and source operations on thirteen in-memory synthetic PDFs.
+checks opening, page geometry and source operations on fourteen in-memory synthetic PDFs.
 Optional MuPDF and PDFium adapters use the same files. PDFium text objects have a separate
 output contract. The default run checks outputs without timing. The feature workloads below
 remain independent.
@@ -91,10 +98,63 @@ hexadecimal Registry and Ordering strings. Each iteration reads one page from an
 open document, checks four original bytes and two Unicode scalars, and counts
 the four source code bytes. Run `blood --frozen bench -k bench_encoding_metadata`.
 
+[`bench_inherited_clip_reset`](features/inherited_clip.blood) copies and
+opens a one-page PDF, then extracts both text objects. It counts all file
+bytes and checks both codes, their Unicode values and the second source span.
+
+[`bench_running_matter`](features/document_lines.blood) counts 143 decoded
+content bytes per extraction from an open reader. It checks a delayed
+header and a footer painted in reverse, including the original code pool
+and the header's source offset.
+
+[`bench_document_radical`](features/document_radical.blood) counts the
+decoded content bytes per document extraction from an open reader. It
+checks the assembled radical, all four source bytes, the first string
+offset and the final empty scalar span.
+
+[`bench_column_note`](features/document_lines.blood) counts 220 decoded
+bytes per extraction from an open reader. It checks the entire display
+sequence, the original codes and the first relocated note record.
+
+[`bench_running_head`](features/document_lines.blood) counts 101 decoded
+bytes per document extraction from an open reader. It checks the order of
+two split labels, the body and footer, the original code sequence and the
+source offset of the first displayed glyph.
+
+[`bench_late_margin`](features/document_lines.blood) counts 186 decoded
+bytes per extraction on an open reader. It checks the full display order
+of two columns, the original code sequence and the first marginal
+string’s source offset. The first line has two shows and the margin
+uses its own graphics scale.
+
+[`bench_overlapping_passes`](features/document_lines.blood) counts 121
+decoded bytes per extraction on an open reader. It checks the displayed
+lines and original code bytes and consumes the source offset of B.
+
+[`bench_delayed_columns`](features/document_lines.blood) counts 186 decoded
+bytes per extraction on an open reader. It checks three label/value pairs,
+the footer and the original code bytes. It consumes the first value’s source offset.
+
+[`bench_painted_panel`](features/document_lines.blood) counts 120 decoded
+bytes on an open reader. It checks the framed column's display order
+and the original four code bytes.
+
+[`bench_parallel_grids`](features/document_lines.blood) counts 270 decoded
+bytes on an open reader. It checks the complete display order of two
+side-by-side tables and the footer, plus the original code bytes.
+
 [Indirect filter](features/indirect_filter.blood) counts eleven encoded bytes per
 iteration. It reloads a page stream and its indirect length, resolves a separate
 one-element filter array and checks the three decoded bytes on an open reader.
 The second workload also resolves an undefined parameter reference to PDF null.
+
+[`bench_math_assembly`](features/document_lines.blood) processes a named
+arrow pair split across shows with compensated spacing, four brace tips
+and double strokes at the inclusive 0.61 em drop on an open reader.
+Each iteration counts decoded content bytes and checks all nine records
+and the formatted text. In the same file, `bench_lasy_spacing` counts
+decoded content bytes on an open reader and checks the assembled underline,
+the intervening adjustment and the final empty scalar span.
 
 [Document lines](features/document_lines.blood) and [Artifact clipping](features/artifact_clip.blood)
 count decoded content bytes on an open reader. `bench_document_marks`
@@ -160,11 +220,21 @@ page from an open reader and checks the declared sequence, a Differences
 override, a WinAnsi slot and an outside code. Throughput counts 27 decoded
 content bytes. The document harness has no page text stage.
 
+[`bench_document_outside_names`](features/tounicode_gaps.blood) runs the
+document reader on an open PDF. It checks the named brackets surrounding a
+declared Z and counts the 25 decoded content bytes per iteration.
+
 [`bench_cork_pair`](features/cork.blood) measures all bytes in the
 [EC Typewriter PDF](../fixtures/synthetic/cork.blood). Each call copies
 and opens the file, reads tagged text, unpacks the design table and checks
 both programs, including the unused sibling. It checks the output scalar,
 code and source span.
+
+[`bench_type3_evidence`](features/type3_evidence.blood) runs document
+extraction on three open [Type 3 pages](../fixtures/synthetic/type3_evidence.blood).
+Each iteration counts the 69 decoded content bytes once. It checks a named
+ToUnicode gap, a repeated vector glyph, a space and a monochrome mask,
+including the spans of the original codes.
 
 [`bench_ts1_bullet`](features/ts1.blood) measures the entire
 [synthetic PDF](../fixtures/synthetic/ts1.blood) in bytes, including copying,
@@ -181,10 +251,40 @@ selection.
 [Adobe CID maps](features/adobe_cid.blood) use original in-memory PDFs
 with the tagged option enabled. `bench_adobe_rksj` counts 25 decoded
 content bytes on an open reader, including font binding, one single-byte
-code, one two-byte code and both lookups. `bench_adobe_gb1_page` counts the
-complete PDF once and includes copying, opening, checking the embedded
+code, one two-byte code and both lookups. `bench_adobe_gb1_page` and `bench_adobe_cns1_page` each count the
+complete PDF once and include copying, opening, checking the embedded
 stream, extracting the first page and checking both scalars and a source
 span. The native document harness ends before Unicode extraction.
+
+[Page bindings](features/page_bindings.blood) charges the full PDF once
+per iteration. It opens the reader, executes 256 distinct names for one
+opaque image and then invokes a Form. It checks the Form text, source and
+caller text. The workload exercises name lookup separately from the
+large inline Form category.
+
+[Research extraction](features/research.blood) counts the entire input file
+once per iteration. `bench_research_xref` loads a two-row stream and checks
+all three logical entries and the trailer end. `bench_research_figure`
+copies and opens a one-page PDF, processes a clipped adjustment, selects
+the last of 4,096 names in a Form and checks the nested text. Run these
+with the font cases using `blood --frozen bench -k bench_research_`.
+
+[Saved streams and RGB cells](features/saved_streams.blood) also count
+the complete input once per iteration. `bench_research_saved_streams`
+loads three cross-reference streams with nine entries of budget and
+checks the current address and two reserved numbers.
+`bench_research_rgb_clip` copies and opens a one-page file, executes
+two clipped adjustments in a Form and checks both shows and caller text.
+
+[`bench_research_reencoded_cff`](features/reencoded_cff.blood) counts both
+complete synthetic PDFs once. Each iteration copies and opens both files,
+extracts document text and checks the source codes and scalar ranges for
+two Calibri ligatures and an aligned Latin Modern double bar.
+
+[`bench_research_split_bytes_and_korea1`](features/split_bytes_and_korea1.blood)
+counts two complete synthetic PDFs per iteration. It opens each file and
+extracts tagged text, checking a wrapped one-byte ToUnicode map with a
+leading replacement marker and an Adobe-Korea1-2 map with an unassigned CID.
 
 [`bench_type3_differences`](features/type3_differences.blood) extracts a
 tagged page from an open reader, resolves an indirect encoding and checks
@@ -299,6 +399,10 @@ its source range through the tagged reader.
 [`bench_type1c_subset`](features/cff.blood) opens a tagged subset font
 and checks its original name, three encoded scalars and the source span
 through the tagged page API. The workload includes copying the full PDF.
+
+[`bench_bookmaster_gap`](features/cff.blood) extracts a document page
+from an open PDF. It checks a declared X and two pointer recoveries
+from the same font. Throughput counts 25 decoded content bytes per call.
 
 [`bench_type1c_bookmaster`](features/cff.blood) opens the synthetic PDF,
 checks the named pointer and its tagged source span, and counts the
@@ -652,6 +756,26 @@ retains its strict contract. The pypdf reference also reads the 590-byte
 order. The timed work includes copying the input, checking the chain,
 opening page 3 and decoding `q Q`. Throughput counts the whole file once.
 
+[`bench_paragraph_geometry` and `bench_paragraph_spacing`](features/paragraph_geometry.blood)
+count decoded source bytes per page extracted from an open reader.
+The first checks a late label above a title. The second covers the
+zero-width combining mark and near-threshold adjustments in a single array.
+
+[`bench_research_glyphs`](features/research_glyphs.blood) opens four
+synthetic files and extracts their first pages. Count the sum of the file
+sizes per iteration. Check MathTime names, a reencoded brace, a partial
+ToUnicode map over a Calibri ligature and a Type 3 rectangle with two labels.
+
+[`bench_empty_flate_form`](features/empty_flate_form.blood) opens a file
+and extracts page one with two calls to an empty Form directly before
+`endstream`. Each iteration counts the full file once, checks both
+source spans and verifies the page codes and scalars.
+
+[`bench_linked_zero_reader`](features/linked_compact.blood) opens a dense
+128-row initial index with four-byte offsets, a generation-zero head,
+a link from 0 to 127 and 121 isolated free rows. The numerator counts
+the full in-memory file once per open.
+
 [`bench_compact_offsets_2` and `bench_compact_offsets_3`](features/compact_offsets.blood)
 repeat that open, page traversal and decode with two- and three-byte offsets.
 Setup rewrites only the final cross-reference stream before timing. Throughput
@@ -801,11 +925,26 @@ python3 -c 'from pathlib import Path; from playground.build import build_wasm; P
 /usr/bin/objdump -d build/playground.wasm | sed -n '/<classify>:/,/^$/p'
 ```
 
+[Opening repeated siblings](features/open_profile.blood) counts all 554
+bytes of a two-revision classic PDF per iteration. It opens the file,
+checks both occurrences of the same page and reads the replacement stream
+from the second position, including its original byte offset.
+
+[`bench_document_font_marks`](features/font_marks.blood) counts three complete
+synthetic PDFs. Each iteration opens the files and checks document extraction
+through CIDFontType0C, named Type1C overrides and a Type 3 envelope mask.
+
+[`bench_form_resources`](features/form_resources.blood) counts the complete
+PDF for 256 sibling calls through one Form resource dictionary. The
+allocation test compares one call with 64 through the same dictionary.
+[`bench_short_cmap_trailer`](features/producer_cmap.blood) counts all
+decoded CMap bytes and checks the mapping after trailer validation.
+
 ## Adding workloads
 
 Add `bench_*` functions with a `mut b: std.perf.Bencher` parameter and a `u64` return value. Keep I/O and fixture setup outside `while b.step()`. Feed the result into the checksum and fail on unexpected errors. Record which bytes the throughput measures.
 
-Use the [document adapter contract](documents/README.md#visceral-integration) for whole-file work. Keep the microbenchmarks for detecting local cost changes. The comparison script discovers new feature workloads through `blood bench`.
+Use the [document adapter contract](documents/README.md#visceral-integration) for whole-file work. Keep the microbenchmarks for detecting local cost changes. Declare each workload as a public `bench_*` function under `benchmarks/features`. The comparison script checks the declarations against the compiler output.
 
 The full-page workloads [TrueType overrides](features/tt_changes.blood),
 [WASY signs](features/wasy_signs.blood) and [TS1 names](features/ts1_signs.blood)

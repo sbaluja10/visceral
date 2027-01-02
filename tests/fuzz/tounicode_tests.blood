@@ -193,7 +193,7 @@ test "ToUnicode generated dictionary and block counts are independent" (seed: u6
 test "ToUnicode generated legacy wrappers preserve every mapping byte" (seed: u64, mut t: std.Tape) {
     let data = std.bytes.Bytes.new()
     data.push_str("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /")
-    let form = t.pick(4)
+    let form = t.pick(5)
     if form == 0 { data.push_str("-System-Fonts-") }
     if form == 1 { data.push_str("/home/.fonts/") }
     let change = data.len()
@@ -208,7 +208,12 @@ test "ToUnicode generated legacy wrappers preserve every mapping byte" (seed: u6
     let start = data.len()
     hex_code(mut data, code, 1)
     hex_code(mut data, value, 2)
-    data.push_str("endbfchar endcmap CMapName currentdict /CMap define")
+    data.push_str("endbfchar endcmap CMapName ")
+    if form == 4 {
+        change = data.len() + t.pick(10)
+        data.push_str("currendict")
+    } else { data.push_str("currentdict") }
+    data.push_str(" /CMap define")
     if form == 3 { change = data.len(); data.push_byte(' ') }
     data.push_str("resource pop end end")
     rejected(data, .Malformed)

@@ -75,13 +75,63 @@ priv fn observe_stream(r: StreamRequest, drop_self: bool, ignore_compact: bool) 
     .Some(.Original)
 }
 
-priv fn observe_links(q: Links) -> Option<DocOutcome> {
+priv fn observe_omitted(wide: bool, enabled: bool, fault: Omission) -> Option<DocOutcome> {
+    let raw = std.bytes.Bytes.new()
+    raw.push_str("%PDF-1.5\n1 0 obj\n<<>>\nendobj\n")
+    let section = raw.len()
+    let number = if fault == .Owner { 4u64 } else { 2 }
+    let generation = if fault == .Generation { 1u64 } else { 0 }
+    let size = if fault == .Gap { 4u64 } else { 3 }
+    let root = if fault == .Root { 2u64 } else { 1 }
+    let width = if wide { 4u64 } else { 3 }
+    let length = 2 * (width + 1)
+    raw.push_str("$number $generation obj\n<</Type/XRef/Root $root 0 R/Size $size/Index[0 2]/W[1 $width 0]/Length $length>>")
+    let end = raw.len()
+    raw.push_str("\nstream\n")
+    for _ in 0u64..width { raw.push_byte(0) }
+    raw.push_byte(if fault == .Link { 1 } else { 0 })
+    raw.push_byte(1)
+    for _ in 1u64..width { raw.push_byte(0) }
+    raw.push_byte(if fault == .Address { 10 } else { 9 })
+    raw.push_str("\nendstream\nendobj\nstartxref\n$section\n%%EOF\n")
+    let result = try visceral.document.load(raw, visceral.objects.Bare {}, .{
+        allow_compact_object_zero: true, allow_omitted_xref_stream: enabled,
+        entries: if fault == .Short { 2 } else { 3 }, decoded: length, encoded: length,
+    })
+    let doc = match result {
+        .Err(.Malformed) => return .Some(.BadHead),
+        .Err(.Identity) => return .Some(.BadIdentity),
+        .Err(.Root) => return .Some(.BadRoot),
+        .Err(.Limit) => return .Some(.OverBudget),
+        .Err(_) => return .None,
+        .Ok(indexed) => indexed,
+    }
+    if doc.header_minor != 5 || doc.size != 3 || doc.index.len() != 3 || doc.trailer_end != end ||
+       doc.revisions != 1 || doc.root != .{ object: 1, generation: 0 } { return .None }
+    for i in 0u64..3 {
+        let .Some(row) = doc.index.lookup(i) else { return .None }
+        let location: visceral.resolver.Location = if i == 0 { .Free }
+            else { .InUse { offset: if i == 1 { 9 } else { section } } }
+        if row != .{ id: .{ object: i, generation: 0 }, location } { return .None }
+    }
+    .Some(.Original)
+}
+
+priv fn observe_links(q: Links, ignore_zero: bool) -> Option<DocOutcome> {
     let file = std.bytes.Bytes.new()
     file.push_str("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n")
     let initial = file.len()
-    file.push_str("2 0 obj\n<</Type/XRef/Size 5/Root 1 0 R/W[1 2 1]/Length 20>>\nstream\n")
-    file.push_bytes([0u8, 0, q.head, 255, 1, 0, 9, 0, 1, 0, initial.to_u8(), 0])
-    file.push_bytes([0u8, 0, q.three, 0, 0, 0, q.four, 0])
+    if q.wide_zero {
+        file.push_str("2 0 obj\n<</Type/XRef/Size 5/Root 1 0 R/W[1 4 1]/Length 30>>\nstream\n")
+        file.push_bytes([0u8, 0, 0, 0, q.head, 0])
+        live_row(mut file, false, 9, 0)
+        live_row(mut file, false, initial, 0)
+        file.push_bytes([0u8, 0, 0, 0, q.three, 0, 0, 0, 0, 0, q.four, 0])
+    } else {
+        file.push_str("2 0 obj\n<</Type/XRef/Size 5/Root 1 0 R/W[1 2 1]/Length 20>>\nstream\n")
+        file.push_bytes([0u8, 0, q.head, 255, 1, 0, 9, 0, 1, 0, initial.to_u8(), 0])
+        file.push_bytes([0u8, 0, q.three, 0, 0, 0, q.four, 0])
+    }
     file.push_str("\nendstream\nendobj\nstartxref\n$initial\n%%EOF\n")
     let offset = file.len()
     let pairs = if q.update.is_some() { "3 1 5 1" } else { "5 1" }
@@ -93,7 +143,9 @@ priv fn observe_links(q: Links) -> Option<DocOutcome> {
     file.push_byte(1)
     file.push_u16_be(offset.to_u16())
     file.push_str("\x00\nendstream\nendobj\nstartxref\n$offset\n%%EOF\n")
-    let result = try visceral.document.load(file, visceral.objects.Bare {}, .{ allow_compact_object_zero: true })
+    let result = try visceral.document.load(file, visceral.objects.Bare {}, .{
+        allow_compact_object_zero: !(q.wide_zero && ignore_zero),
+    })
     if result is .Err(.Malformed) { return .Some(.BadHead) }
     let .Ok(doc) = result else { return .None }
     if doc.size != 6 || doc.index.len() != 6 || doc.revisions != 2 || doc.header_minor != 7 ||
@@ -104,8 +156,46 @@ priv fn observe_links(q: Links) -> Option<DocOutcome> {
         }
     }
     for object in [0u64, 3, 4] {
-        let generation = if object == 0 { 255u64 } else { 0 }
+        let generation = if object == 0 && !q.wide_zero { 255u64 } else { 0 }
         if doc.index.lookup(object) != .Some(.{ id: .{ object, generation }, location: .Free }) { return .None }
     }
     .Some(.Original)
+}
+
+priv fn observe_sparse(gaps: u64, enabled: bool, fault: GapFault) -> Option<DocOutcome> {
+    let raw = visceral.saved_stream_tests.initial()
+    let first = 3 + gaps
+    let previous = visceral.saved_stream_tests.save(mut raw, 29, first)
+    let address = raw.len()
+    let replacement = if fault == .Reuse { 3u64 } else { 1 }
+    let root = if fault == .Root { 3u64 } else { 1 }
+    let latest = visceral.saved_stream_tests.save(mut raw, previous, first + 2, replacement, root)
+    let file = std.bytes.Bytes.into_vec(move raw)
+    if fault == .Head { file[99] = 255 } // Final byte of the initial [1 2 1] head.
+    let size = first + 3
+    let result = try visceral.document.load(file, visceral.objects.Bare {}, .{
+        allow_compact_object_zero: true, allow_sparse_additions: enabled,
+        entries: size + (if fault == .Short { 1u64 } else { 2 }), revisions: 3, decoded: 28, encoded: 28,
+    })
+    let doc = match result {
+        .Err(.Size) => return .Some(.Hole),
+        .Err(.Identity) => return .Some(.BadIdentity),
+        .Err(.Root) => return .Some(.BadRoot),
+        .Err(.Limit) => return .Some(.OverBudget),
+        .Err(_) => return .None,
+        .Ok(indexed) => indexed,
+    }
+    let suffix = "\nendstream\nendobj\nstartxref\n$latest\n%%EOF\n"
+    if doc.size != size || doc.index.len() != size || doc.header_minor != 5 || doc.revisions != 3 ||
+       doc.root != .{ object: 1, generation: 0 } || doc.trailer_end + 16 + suffix.len() != file.len() { return .None }
+    for object in 0u64..size {
+        let .Some(entry) = doc.index.lookup(object) else { return .None }
+        let location: visceral.resolver.Location = if object == 1 { .InUse { offset: address } }
+            else if object == 2 { .InUse { offset: 29 } }
+            else if object == first { .InUse { offset: previous } }
+            else if object == first + 2 { .InUse { offset: latest } }
+            else { .Free }
+        if entry != .{ id: .{ object, generation: 0 }, location } { return .None }
+    }
+    .Some(.Replacement)
 }

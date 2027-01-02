@@ -1,0 +1,93 @@
+namespace visceral.page_text
+
+// OpenType cmap. Accept one shared Unicode BMP / Windows Unicode BMP
+// format 4 and one Unicode full-repertoire format 12. Require
+// identical ordered ranges in both, with no aliases in either direction.
+// This bounds work by table size even when an input claims a huge range.
+priv fn inverse_cmap(data: [u8], count: u64) -> Option<Vec<u32>> {
+    if data.len() < 28 || sfnt_u32(data, 0) != 3 ||
+       sfnt_u32(data, 4) != 3 || sfnt_u32(data, 8) != 28 ||
+       sfnt_u32(data, 12) != 10 || sfnt_u32(data, 20) != 0x30001 || sfnt_u32(data, 24) != 28 { return .None }
+    let offset = sfnt_u32(data, 16)
+    if offset < 44 || offset + 16 > data.len() { return .None }
+    let bmp = data[28..offset]
+    let full = data[offset..]
+    let groups = sfnt_u32(full, 12)
+    let segments = groups + 1
+    if groups == 0 || groups >= count || full.len() != 16 + 12 * groups ||
+       sfnt_u32(full, 0) != 0xc0000 || sfnt_u32(full, 4) != full.len() || sfnt_u32(full, 8) != 0 ||
+       bmp.len() != 16 + 8 * segments || sfnt_u16(bmp, 0) != 4 || sfnt_u16(bmp, 2) != bmp.len() ||
+       sfnt_u16(bmp, 4) != 0 || sfnt_u16(bmp, 6) != 2 * segments || sfnt_u16(bmp, 14 + 2 * segments) != 0 { return .None }
+    let stride = 1u64
+    let power = 0u64
+    while 2 * stride <= segments { stride = stride * 2; power = power + 1 }
+    if sfnt_u16(bmp, 8) != 2 * stride || sfnt_u16(bmp, 10) != power ||
+       sfnt_u16(bmp, 12) != 2 * (segments - stride) { return .None }
+    let inverse = Vec.new<u32>()
+    let last = 0u64
+    for i in 0u64..segments {
+        let end = sfnt_u16(bmp, 14 + 2 * i)
+        let start = sfnt_u16(bmp, 16 + 2 * (segments + i))
+        let delta = sfnt_u16(bmp, 16 + 2 * (2 * segments + i))
+        if start > end || start <= last || sfnt_u16(bmp, 16 + 2 * (3 * segments + i)) != 0 { return .None }
+        if i == groups {
+            if start != 0xffff || end != start || delta != 1 { return .None }
+            break
+        }
+        let at = 16 + 12 * i
+        let gid = (start + delta) % 65536
+        if gid == 0 || gid + end - start >= count || sfnt_u32(full, at) != start ||
+           sfnt_u32(full, at + 4) != end || sfnt_u32(full, at + 8) != gid { return .None }
+        let need = gid + end - start + 1
+        if inverse.len() < need {
+            inverse.reserve(need - inverse.len())
+            while inverse.len() < need { inverse.push(0) }
+        }
+        for value in start..end + 1 {
+            if value < 32 || (value >= 127 && value < 160) || (value >= 0xd800 && value <= 0xf8ff) ||
+               (value >= 0xfdd0 && value <= 0xfdef) || value >= 0xfffd { return .None }
+            let slot = gid + value - start
+            if inverse[slot] != 0 { return .None }
+            inverse[slot] = value.to_u32()
+        }
+        last = end
+    }
+    .Some(move inverse)
+}
+
+// Restrict the directory to ordered, non-overlapping, aligned TrueType
+// tables. Verify checksums on both consumed tables, and cap sparse glyph
+// storage independently of the declared maximum glyph ID.
+priv fn identity_glyphs(data: [u8]) -> Option<Vec<u32>> {
+    if data.len() < 12 || sfnt_u32(data, 0) != 0x10000 { return .None }
+    let n = sfnt_u16(data, 4)
+    let after = 12 + 16 * n
+    if n < 2 || n > 128 || after > data.len() { return .None }
+    let previous = 0u64
+    let count = 0u64
+    let first = 0u64
+    let limit = 0u64
+    for i in 0u64..n {
+        let pos = 12 + 16 * i
+        let tag = sfnt_u32(data, pos)
+        let offset = sfnt_u32(data, pos + 8)
+        let size = sfnt_u32(data, pos + 12)
+        if tag <= previous || offset % 4 != 0 || offset < after || size == 0 || offset + size > data.len() { return .None }
+        previous = tag
+        after = offset + size
+        if tag != 0x636d6170 && tag != 0x6d617870 { continue }
+        if size % 4 != 0 { return .None }
+        let sum = 0u64
+        for j in 0u64..size / 4 { sum = (sum + sfnt_u32(data, offset + 4 * j)) % 4294967296 }
+        if sum != sfnt_u32(data, pos + 4) { return .None }
+        if tag == 0x636d6170 {
+            first = offset
+            limit = after
+        } else {
+            if size != 32 || sfnt_u32(data, offset) != 0x10000 { return .None }
+            count = sfnt_u16(data, offset + 4)
+        }
+    }
+    if first == 0 || count < 2 || count > 4096 { return .None }
+    inverse_cmap(data[first..limit], count)
+}

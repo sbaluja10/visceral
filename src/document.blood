@@ -17,8 +17,9 @@ pub struct Limits {
     pub decoded: u64 = 33554432,
     /// Accept generation 255 with /W [1 n 1] (n = 2, 3 or 4). In paired
     /// streams also allow an all-zero head with /W [1 2|3 0|1]. A complete
-    /// initial /W [1 2|3 1] stream may have a zero-generation head if
-    /// later revisions leave its free list untouched. With /W [1 2|3 2],
+    /// initial /W [1 n 1] stream may have a zero-generation head if
+    /// later revisions leave its free list untouched. For n = 4 the
+    /// head must point to a free row. With /W [1 2|3 2],
     /// an all-zero initial head requires live rows for all other numbers.
     pub allow_compact_object_zero: bool = false,
     /// Extend compact paired empty heads to four-byte offsets with a one-byte generation.
@@ -49,8 +50,13 @@ pub struct Limits {
     pub allow_paired_updates: bool = false,
     /// Treat generation-zero, zero-offset live rows as missing in a standalone table or initial stream.
     pub allow_zero_offset_placeholders: bool = false,
+    /// In a complete initial table, accept generation 65536 on an empty free head.
+    pub allow_oversized_head: bool = false,
     /// Permit bounded classic gaps and newly reserved, unlinked compact stream slots.
     pub allow_sparse_additions: bool = false,
+    /// With compact heads, allow the initial zero-width generation
+    /// stream to omit exactly its own final row.
+    pub allow_omitted_xref_stream: bool = false,
     /// Allow a standalone xref stream to retire its own final row.
     pub allow_retired_xref_stream: bool = false,
     /// Permit a final or paired classic xref keyword on an otherwise bare endobj line.
@@ -113,6 +119,7 @@ priv fn revision(
     input: [u8], move section: visceral.xref.Pending, end: u64,
     nodes: [visceral.objects.Node], bytes: [u8], mut remaining: Limits,
 ) -> Revision fails { Error } {
+    let oversized_head = section.oversized_head
     let offset = section.offset
     let stop = section.footer ?? input.len()
     let stream_end: Option<u64> = .None
@@ -144,6 +151,12 @@ priv fn revision(
             .Some(p.to_u64())
         },
         _ => fail .Prev,
+    }
+    if oversized_head {
+        if prev.is_some() || n.to_u64() != rows.len() { fail .Malformed }
+        for row in rows[1..] {
+            if row.generation != 0 || !(row.target is .InUse { .. }) { fail .Malformed }
+        }
     }
     Revision { offset, end, stream_end, size: n.to_u64(), root, prev, rows: move rows }
 }
@@ -209,6 +222,7 @@ priv struct History {
     // §7.5.7. A later type 2 row requires both numbers to have no
     // free-list origin, even across omitted rows and live replacements.
     packed: Set<u64>,
+    free_changes: bool = false,
 }
 
 priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u64, window: u64,
@@ -221,6 +235,7 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
     if history.roots.lookup(root.object) is .Some(generation) && generation != root.generation { fail .Root }
     history.roots.insert(root.object, root.generation)
     let wrong_root = false
+    if reserved != 0 { history.free_changes = true }
     let added = reserved
     let confirmed = false
     for row in section.rows {
@@ -247,6 +262,7 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
             .Compressed { stream, index: slot } => .Compressed { stream, index: slot },
             .Free { next } => {
                 if next >= section.size { fail .Size }
+                if previous_size != 0 { history.free_changes = true }
                 .Free
             },
             .InUse { offset } => {
@@ -285,6 +301,13 @@ priv fn merge_rows(input: [u8], section: Revision, start: u64, previous_size: u6
     if previous_size != 0 && (section.stream_end.is_some() || section.paired) {
         for row in section.rows {
             if row.target is .Compressed { stream, .. } {
+                // A sparse save must supply the actual owner. A hole,
+                // inherited entry or later replacement cannot attest it.
+                if reserved != 0 {
+                    let .Some(owner) = index.lookup(stream) else { fail .Identity }
+                    if owner.id.generation != 0 || !(owner.location is .InUse { offset } &&
+                       offset >= start && offset < section.offset) { fail .Identity }
+                }
                 if row.object < previous_size { history.packed.insert(row.object) }
                 if stream < previous_size { history.packed.insert(stream) }
             }
@@ -327,7 +350,7 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
        input[7] < '0' || input[7] > '7' || !eol(input[8]) { fail .Header }
     if limits.revisions == 0 { fail .Limit }
     let pending = try visceral.xref.read_latest_table(input, limits.entries, limits.allow_zero_offset_placeholders,
-                                                       limits.allow_xref_after_endobj)
+                                                       limits.allow_xref_after_endobj, limits.allow_oversized_head)
     if limits.allow_linearized && pending is .Err(.Malformed) {
         // The original /L must describe the complete terminated file.
         // Discard only a second, fixed CRLF after the terminal line.
@@ -374,6 +397,7 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
         packed: Set.new<u64>(),
     }
     let updates = Vec.new<Vec<LinkChange>>()
+    let stream_gaps = false
     let original: Option<u64> = if limits.allow_linearized && section.prev.is_some() {
         original_length(input[..section.offset], reader, mut nodes, mut bytes)
     } else { .None }
@@ -387,7 +411,8 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
             merge_base(input, section, length, base, limits, mut history, mut updates, mut doc)?
             return doc
         }
-        let pending = match try visceral.xref.historical(prefix, prev, remaining.entries, limits.allow_zero_offset_placeholders) {
+        let pending = match try visceral.xref.historical(prefix, prev, remaining.entries, limits.allow_zero_offset_placeholders,
+                                                        limits.allow_oversized_head) {
             .Ok(p) => p,
             .Err(e) => fail xref_error(e),
         }
@@ -395,6 +420,7 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
         let stop = pending.dictionary
         read_dictionary(prefix, mut stop, reader, mut nodes, mut bytes)?
         let prior_slots = pending.has_placeholders
+        let oversized_head = pending.oversized_head
         if prior_slots && (value(nodes, bytes, b"Prev") != .Null ||
                            value(nodes, bytes, b"XRefStm") != .Null) { fail .Malformed }
         // An empty hybrid overlay is the second half of the original
@@ -410,7 +436,7 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
             // physical walk also bounds reserved slots in one live-only save.
             let holes = if limits.allow_disjoint_hybrid && limits.allow_sparse_additions &&
                            before - remaining.entries == base.size && doc.revisions == 1 && section.size > base.size {
-                reserved_numbers(section, base.size, mut remaining, mut doc.index, base.size)?
+                reserved_numbers(section, base.size, mut remaining, mut doc.index, history, base.size)?
             } else { 0u64 }
             merge_base(input, section, start, base, limits, mut history, mut updates, mut doc, holes)?
             return doc
@@ -422,11 +448,17 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
                                limits.allow_joined_footer && section.stream_end.is_none())?
         check_save(input, section, start, older.size, limits)?
         let joined = prefix[start - 1] == 'F'
-        let reserved = if remaining.allow_sparse_additions && doc.revisions == 1 &&
-                          section.stream_end.is_none() && section.size > older.size {
-            reserved_numbers(section, older.size, mut remaining, mut doc.index)?
+        let stream = section.stream_end.is_some()
+        let eligible = if stream { limits.allow_compact_object_zero && original.is_none() }
+                       else { doc.revisions == 1 }
+        let reserved = if limits.allow_sparse_additions && eligible && section.size > older.size {
+            reserved_numbers(section, older.size, mut remaining, mut doc.index, history)?
         } else { 0u64 }
+        if stream && reserved != 0 { stream_gaps = true }
         merge_rows(input, section, start, older.size, limits.header_bytes, mut history, mut doc.index, reserved, false, joined)?
+        // A later reuse may conceal an intermediate deletion in the
+        // final index. Require an unchanged free list across every save.
+        if oversized_head && history.free_changes { fail .Identity }
         if prior_slots {
             if older.rows[0].target != (.Free { next: 0 }) { fail .Malformed }
             // The classic parser has converted each zero address to an
@@ -447,6 +479,10 @@ pub fn load<R: visceral.objects.Reader>(input: [u8], reader: R, limits: Limits) 
     let rows = section.rows.len()
     if section.stream_end.is_none() && (section.rows[0].object != 0 ||
        section.rows[rows - 1].source - section.rows[0].source != 20 * (rows - 1)) { fail .Size }
+    // Only an empty compact head can support unlinked reservations.
+    // check_link_history below independently rejects later free-list edits.
+    if stream_gaps && (rows == 0 || section.rows[0].object != 0 || section.rows[0].generation != 0 ||
+                       section.rows[0].target != (.Free { next: 0 })) { fail .Size }
     let initial_placeholders = limits.allow_zero_offset_placeholders && section.stream_end.is_some() &&
         section.rows[0].object == 0 && section.rows[0].generation == 65535 &&
         section.rows[0].target == (.Free { next: 0 })
@@ -468,6 +504,7 @@ namespace visceral.xref
 
 // Provisional history lookup. The loader must verify that any
 // placeholders belong to the original table and were never reused.
-priv fn historical(input: [u8], offset: u64, max_entries: u64, placeholders: bool) -> Pending fails { Error } {
-    parse_at(input, offset, max_entries, offset, placeholders)?
+priv fn historical(input: [u8], offset: u64, max_entries: u64, placeholders: bool,
+                   allow_oversized_head: bool) -> Pending fails { Error } {
+    parse_at(input, offset, max_entries, offset, placeholders, false, allow_oversized_head)?
 }

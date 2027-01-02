@@ -1,0 +1,123 @@
+namespace visceral.page_text_tests
+
+// Original redistributable streams, §§8.3.3, 9.4.2–4. Reading order
+// and inferred space belong only to the display view.
+test "paragraph geometry · restore both labels above a much larger title" {
+    let head = "BT /F 8 Tf 10 180 Td (L) Tj (eft) Tj /F 18 Tf 25 -25 Td (A) Tj"
+    let body = "20 TL T* (B) Tj T* (C) Tj T* (D) Tj"
+    let source = "$head $body /F 8 Tf 125 85 Td (Right) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("top row before the title", out.text.scalars,
+        [76u32,101,102,116,9,82,105,103,104,116,10,65,10,66,10,67,10,68])
+    assert std.bytes.eq(out.codes, b"LeftABCDRight")
+    assert out.text.records[4].piece.source.start == source.find("(Right)")?
+    assert out.text.records[9].piece.source.start == source.find("(A)")?
+    assert document_lines(source, 17)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+}
+
+test "paragraph geometry · a declared constant CID advance needs no W array" {
+    let start = "BT /F 10 Tf <0020> Tj"
+    let source = "$start 7 0 Td <0120> Tj ET"
+    let system = "/BaseFont/Fixed/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+    let font = "/Type/Font/Subtype/CIDFontType2$system/FontDescriptor<</Type/FontDescriptor/FontName/Fixed>>"
+    let .Ok(out) = positioned_cids(source, "[<<$font/DW 500>>]")? else { assert false; return }
+    std.test.assert_eq("fixed width CID gap", out.text.scalars, [65u32,32,66])
+    assert std.bytes.eq(out.codes, b"\x00\x20\x01\x20")
+    assert out.text.records[1].scalars == .{ start: 2, end: 3 }
+    for bad in ["/DW -1", "/DW null", "/DW 500/W[]", "/DW 500/W[3 [null]]", "/DW 500/W 90 0 R"] {
+        assert positioned_cids(source, "[<<$font$bad>>]")? is .Ok(o) && o.text.scalars == [65u32,66]
+    }
+    let near = "$start 6.99 0 Td <0120> Tj ET"
+    assert positioned_cids(near, "[<<$font/DW 500>>]")? is .Ok(o) && o.text.scalars == [65u32,66]
+}
+
+test "paragraph geometry · a short raised label can contain two digits" {
+    let start = "BT /F 6 Tf 10 62 Td (12) Tj /F 10 Tf"
+    let source = "$start 8.3 -3 Td (Lake) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("raised label", out.text.scalars, [49u32,50,32,76,97,107,101])
+    assert std.bytes.eq(out.codes, b"12Lake") && out.text.records[2].scalars.start == 3
+    for tail in ["8 -3 Td (Lake)", "8.3 -3 Td (f(x))", "8.3 -3 Td (.)"] {
+        assert document_lines("$start $tail Tj ET")? is .Ok(o) && !o.text.scalars.contains(32)
+    }
+}
+
+test "paragraph geometry · relation signs can follow spaced superscripts" {
+    let start = "BT /F 10 Tf 10 60 Td (x) Tj /F 7 Tf 5 3 Td (2) Tj /F 10 Tf"
+    let source = "$start 7 -3 Td (=) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("relation after exponent", out.text.scalars, [120u32,50,32,61])
+    assert std.bytes.eq(out.codes, b"x2=") && out.text.records[2].scalars.start == 3
+    for tail in ["5 -3 Td (=)", "7 -3 Td (x)", "7 -3 Td (.)"] {
+        assert document_lines("$start $tail Tj ET")? is .Ok(o) && !o.text.scalars.contains(32)
+    }
+}
+
+test "paragraph geometry · a raised glyph after a measured space" {
+    let start = "BT /F 10 Tf 10 60 Td (Sun) Tj /F 7 Tf"
+    let source = "$start 20 3 Td (2) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("space before script", out.text.scalars, [83u32,117,110,32,50])
+    assert std.bytes.eq(out.codes, b"Sun2") && out.text.records[3].scalars.start == 4
+    assert document_lines("$start 18 3 Td (2) Tj ET")? is .Ok(o) && !o.text.scalars.contains(32)
+}
+
+test "paragraph geometry · page-scale wrap after a lowered digit" {
+    let start = "q 7 0 0 7 110 60 cm BT /F 1 Tf (4) Tj ET Q"
+    let tail = "cm BT /F 1 Tf (Snow) Tj ET Q"
+    let source = "$start q 10 0 0 10 10 51 $tail"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("projected line break", out.text.scalars, [52u32,10,83,110,111,119])
+    assert std.bytes.eq(out.codes, b"4Snow") && out.text.records[1].scalars.start == 2
+    for origin in ["10 57", "115 51", "115 62"] {
+        assert document_lines("$start q 10 0 0 10 $origin $tail")? is .Ok(o) && !o.text.scalars.contains(10)
+    }
+}
+
+test "paragraph geometry · a footer crossing the gutter is outside both columns" {
+    let left = "BT /F 10 Tf 10 150 Td 15 TL (WWWWWWWWWW) Tj T* (B) Tj T* (C) Tj T* (D) Tj"
+    let right = "115 75 Td (WWWWWWWWWW) Tj T* (E) Tj T* (F) Tj T* (G) Tj T* (H) Tj T* (I) Tj"
+    let label = "/F 8 Tf -115 73 Td (Caption) Tj"
+    let source = "$left $right $label 150 -93 Td (Note) Tj 0 -10 Td (End) Tj -54 10 Td (1234) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("caption above left column", out.text.records[0].piece.source.start, source.find("(Caption)")?)
+    assert std.bytes.eq(out.codes, b"WWWWWWWWWWBCDWWWWWWWWWWEFGHICaptionNoteEnd1234")
+    assert out.text.records[7].piece.source.start == source.find("(WWWWWWWWWW)")?
+    assert out.text.records[20].piece.source.start == source.find_from("(WWWWWWWWWW)", left.len())?
+    assert out.text.records[35].piece.source.start == source.find("(Note)")?
+    assert out.text.records[42].piece.source.start == source.find("(1234)")?
+}
+
+test "paragraph geometry · a following variable is not a relation" {
+    let source = "BT /F 10 Tf 10 60 Td (x) Tj /F 7 Tf 5 3 Td (2) Tj /F 10 Tf 7 -3 Td (a) Tj (b) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("separate variable shows", out.text.scalars, [120u32,50,97,98])
+    assert std.bytes.eq(out.codes, b"x2ab")
+}
+
+test "paragraph geometry · separated full-width captions under a split head" {
+    let head = "BT /F 8 Tf 94 190 Td (R) Tj -84 0 Td (Left) Tj"
+    let lower = "10 TL 0 -150 Td (WWWWWWWWWW) Tj T* (B) Tj"
+    let source = "$head $lower 0 90 Td (MMMMMMMMMM) Tj T* (A) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("two full width captions", out.text.records[0].piece.source.start, source.find("(Left)")?)
+    assert out.text.records[4].piece.source.start == source.find("(R)")?
+    assert out.text.records[5].piece.source.start == source.find("(MMMMMMMMMM)")?
+    assert out.text.records[16].piece.source.start == source.find("(WWWWWWWWWW)")?
+    assert std.bytes.eq(out.codes, b"RLeftWWWWWWWWWWBMMMMMMMMMMA")
+    let near = "$head $lower 0 20 Td (MMMMMMMMMM) Tj T* (A) Tj ET"
+    assert document_lines(near)? is .Ok(o) && o.text.records[0].piece.source.start == source.find("(R)")?
+}
+
+test "paragraph geometry · a late heading aligns with the footer of inset prose" {
+    let body = "BT /F 11 Tf 40 150 Td (Body) Tj ET BT /F 9 Tf 40 135 Td (Two) Tj ET BT 40 120 Td (Three) Tj ET BT 40 105 Td (Four) Tj ET"
+    let foot = "BT /F 8 Tf 10 20 Td (Credit) Tj ET BT 140 20 Td (1) Tj ET"
+    let source = "$body $foot BT /F 10 Tf 10 190 Td (Heading) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("heading at outer margin", out.text.records[0].piece.source.start, source.find("(Heading)")?)
+    assert std.bytes.eq(out.codes, b"BodyTwoThreeFourCredit1Heading")
+    assert out.text.records[7].piece.source.start == source.find("(Body)")?
+    assert out.text.records[23].piece.source.start == source.find("(Credit)")?
+    let offset = "$body $foot BT /F 10 Tf 15 190 Td (Heading) Tj ET"
+    assert document_lines(offset)? is .Ok(o) && o.text.scalars[0] == 66
+}

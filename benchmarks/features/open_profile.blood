@@ -1,0 +1,19 @@
+namespace visceral.benchmarks
+
+// Count the complete two-revision file, including the superseded stream.
+pub fn bench_open_repeated_leaf(mut b: std.perf.Bencher) -> u64 {
+    let file = visceral.open_cases.repeated()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let limits = visceral.document_text.reader_limits()
+        limits.tree.streams = 2u64.black_box()
+        let .Ok(reader) = try visceral.reader.open(file.clone(), limits) else { assert false; return 0 }
+        assert reader.pages().len() == 2 && reader.pages()[0] == reader.pages()[1]
+        assert reader.document().revisions == 2 && reader.document().trailer_end == 533
+        let .Ok(page) = try reader.contents(1, .{}) else { assert false; return 0 }
+        assert std.bytes.eq(page.bytes, b"q n Q") && page.sources[0].encoded.start == 442
+        total = total.wrapping_add(page.sources[0].encoded.end)
+    }
+    total
+}

@@ -1,0 +1,34 @@
+namespace visceral.saved_stream_tests
+
+// Two distinct direct rows must still describe the only matching
+// headers in this save. No change to the row bytes is equivalent.
+test "saved stream mutations · sparse rows retain identity" (seed: u64, mut t: std.Tape) {
+    let raw = initial()
+    let number = 4 + t.pick(2)
+    let at = save(mut raw, 29, number)
+    let file = std.bytes.Bytes.into_vec(move raw)
+    let suffix = "\nendstream\nendobj\nstartxref\n$at\n%%EOF\n"
+    let i = file.len() - suffix.len() - 8 + t.pick(8)
+    let old = file[i]
+    file[i] = t.pick(256).to_u8()
+    let result = try visceral.document.load(file, visceral.objects.Full {}, visceral.document_text.reader_limits().document)
+    assert result.is_ok() == (old == file[i])
+}
+
+namespace visceral.page_text_tests
+
+// Move q and Q outside a language span. The strict call observes the
+// same string and adjustment offsets, text state and graphics restore.
+test "saved stream mutations · nonstroking colour inside an adjustment cell" (seed: u64, mut t: std.Tape) {
+    let mark = "/Span<</MCID ${t.pick(100)}/Lang(en)>>BDC"
+    let clip = if t.pick(2) == 0 { "W" } else { "W*" }
+    let delta = t.pick(1000)
+    let colour = ".${t.pick(10)} .${t.pick(10)} .${t.pick(10)} rg"
+    let cell = "1 2 3 4 re $clip n BT 1 0 0 1 0 0 Tm $colour [-$delta] TJ ET"
+    let expected = clip_text("/F 9 Tf q $mark $cell EMC Q BT(A)Tj ET")?
+    let input = "/F 9 Tf $mark q $cell Q EMC BT(A)Tj ET"
+    let actual = clip_text(input, visceral.document_text.page_limits())?
+    let .Ok(a) = expected else { assert false; return }
+    let .Ok(b) = actual else { assert false; return }
+    assert a.text == b.text && a.replacements == b.replacements && b.codes == [65]
+}

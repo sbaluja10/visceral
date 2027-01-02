@@ -104,6 +104,8 @@
                 <option value="bare">CIDSystemInfo · bare key</option>
                 <option value="capacityStrict">256 dict · strict</option>
                 <option value="capacity">256 dict · compatibility</option>
+                <option value="trailerStrict">Short currentdict · strict</option>
+                <option value="trailer">Short currentdict · compatibility</option>
                 <option value="wrapperStrict">Spaced font name · strict</option>
                 <option value="wrapper">Spaced font name · compatibility</option>
                 <option value="pathStrict">Font path · strict</option>
@@ -386,12 +388,12 @@
           <label class="inspectionOption">
             <input type="checkbox" id="allowCompactObjectZero" autocomplete="off" disabled>
             Allow compact object zero
-            <small>Allow generation 255 or a validated generation-zero head in an initial stream with two- or three-byte offsets. Paired streams also require linearized indexes.</small>
+            <small>Allow generation 255 or a validated generation-zero head in an initial stream. With four-byte offsets, generation zero requires a link to a free row. Paired streams also require linearized indexes.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowWideSimpleCodespace" autocomplete="off" disabled>
             Allow a wide ToUnicode codespace
-            <small>For simple fonts with one 0000–FFFF range and one-byte codes. Type 1, MMType1 and TrueType may also pad a final space or all sequential ranges with a leading zero. For 00–EF followed by F000–FFFF, these fonts may omit the second range only if no mapping uses it. Applies to this file.</small>
+            <small>For simple fonts with one 0000–FFFF range and one-byte codes. Type 1, MMType1 and TrueType may also pad a final space or all sequential ranges with a leading zero. After 00–EF, these fonts can drop an unused F000–FFFF or recover a verified Latin sequence in a wrapped map. A wrapped byte map can also omit an unused 0100–FFFF after 00–FF. Applies to this file.</small>
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowStandardType1" autocomplete="off" disabled>
@@ -435,7 +437,7 @@
           </label>
           <label class="inspectionOption">
             <input type="checkbox" id="allowAdobeCid" autocomplete="off" disabled>
-            Use Adobe GB1 and Japan1 maps
+            Use Adobe GB1, CNS1, Japan1 and Korea1 maps
             <small>Read Identity-H/V and Japanese 90ms/90pv-RKSJ-H. Use a declared collection only when ToUnicode is absent. Applies to this file.</small>
           </label>
           <label class="inspectionOption">

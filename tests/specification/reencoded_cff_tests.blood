@@ -1,0 +1,121 @@
+namespace visceral.reencoded_cff_tests
+
+// ISO 32000-1 §§9.6.6.2, 9.9, 9.10.2. All cases are synthetic.
+// Each private name is usable only on its own face with CFF evidence.
+test "reencoded CFF · Calibri ligatures retain one source record per code" {
+    for variant in 0u64..3 {
+        let data = match variant {
+            0 => visceral.cff_reencoded.regular(),
+            1 => visceral.cff_reencoded.bold(),
+            _ => visceral.cff_reencoded.italic(),
+        }
+        let face = match variant { 0 => "Calibri", 1 => "Calibri-Bold", _ => "Calibri-Italic" }
+        let flags = if variant == 1 { 4u64 } else { 32u64 }
+        let spec = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[29/g425/g415/g427/g425.alt]>>"
+        let pdf = visceral.cff_cases.file(data, spec, b"BT /F 9 Tf <1D1E1F20> Tj ET", "ABCDEF+$face", flags)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+        assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+        let limits = visceral.document_text.page_limits()
+        let doc = visceral.page_text.extract_document(reader, 0, limits)?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        assert doc.decoded.sources[0].end == 27 && out.codes == [29, 30, 31, 32]
+        assert out.text.records.len() == 4 && out.text.records[3].outcome == .Unmapped
+        assert out.text.records[0].piece.source == .{ start: 11, end: 21 }
+        if variant == 2 {
+            std.test.assert_eq("ti + tti", out.text.scalars, [116u32, 105, 116, 116, 105])
+            assert out.text.records[0].outcome == .Unmapped
+            assert out.text.records[1].scalars == .{ start: 0, end: 2 }
+            assert out.text.records[2].scalars == .{ start: 2, end: 5 }
+        } else {
+            std.test.assert_eq("tt", out.text.scalars, [116u32, 116])
+            assert out.text.records[0].scalars == .{ start: 0, end: 2 }
+            assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+        }
+        limits.allow_glyph_sequences = false
+        let single = visceral.page_text.extract_document(reader, 0, limits)?
+        assert single.extraction is .Ok(s) && s.text.scalars.is_empty()
+    }
+}
+
+test "reencoded CFF · SymbolMT degree needs the native slot and exact metadata" {
+    let spec = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[29/g113/g0113/g113.alt]>>"
+    for variant in 0u64..5 {
+        let data = visceral.cff_reencoded.symbol()
+        if variant == 1 { data[88] = 177 }
+        if variant == 2 { data[70] = 'X' }
+        if variant == 3 { data[80] = 'X' }
+        let flags = if variant == 4 { 32u64 } else { 4u64 }
+        let pdf = visceral.cff_cases.file(data, spec, b"BT /F 9 Tf <1D1E1F> Tj ET", "ABCDEF+SymbolMT", flags)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+        assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+        let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        assert doc.decoded.sources[0].end == 25 && out.codes == [29, 30, 31]
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+        if variant == 0 { std.test.assert_eq("degree", out.text.scalars, [0xb0u32]) }
+        else { assert out.text.scalars.is_empty() }
+    }
+}
+
+test "reencoded CFF · Latin Modern single vertical piece needs native slot 12" {
+    let spec = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[31/vextendsingle/vextendsingle.alt]>>"
+    for variant in 0u64..3 {
+        let data = visceral.cff_reencoded.extension()
+        if variant == 1 { data[199] = 14 }
+        if variant == 2 { data[115] = 'X' }
+        let pdf = visceral.cff_cases.file(data, spec, b"BT /F 9 Tf <1F20> Tj ET", "ABCDEF+LMMathExtension10-Regular", 6)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+        assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+        let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        assert doc.decoded.sources[0].end == 23 && out.codes == [31, 32] && out.text.records[1].outcome == .Unmapped
+        if variant == 0 { std.test.assert_eq("vertical extension", out.text.scalars, [0x23d0u32]) }
+        else { assert out.text.scalars.is_empty() }
+    }
+}
+
+test "reencoded CFF · Latin Modern double bar needs a scaled aligned stack" {
+    let spec = "/FirstChar 28/LastChar 28/Widths[556]/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[28/vextenddouble]>>"
+    for variant in 0u64..5 {
+        let data = visceral.cff_reencoded.extension()
+        if variant == 1 { data[200] = 14 }
+        let stack = "BT /F 1 Tf 10 0 0 10 5 50 Tm <1C> Tj 0 -.6 Td <1C> Tj 0 -.6 Td <1C> Tj ET"
+        let show = match variant {
+            2 => stack.replace("0 -.6", "1 -.6"),
+            3 => stack.replace("0 -.6", "0 -.3"),
+            4 => stack.replace("10 0 0 10", "9 0 0 10"),
+            _ => move stack,
+        }
+        let pdf = visceral.cff_cases.file(data, spec, show, "ABCDEF+LMMathExtension10-Regular", 6)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+        assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+        let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        assert doc.decoded.sources[0].end == show.len() && out.codes == [28, 28, 28]
+        if variant == 0 {
+            std.test.assert_eq("one double bar", out.text.scalars, [0x2016u32])
+            assert out.text.records[0].piece.source == .{ start: 29, end: 33 }
+            for r in out.text.records { assert r.outcome == .Mapped }
+        } else {
+            assert out.text.scalars.is_empty()
+            for r in out.text.records { assert r.outcome == .Unmapped }
+        }
+    }
+}
+
+test "assembly rounding · matching Tz and vertical scale preserve reencoded pieces" {
+    let spec = "/FirstChar 28/LastChar 28/Widths[556]/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[28/vextenddouble]>>"
+    for percent in [33u64, 34] {
+        let show = "BT /F 10 Tf $percent Tz 1 0 0 .33 5 50 Tm <1C> Tj 0 -6 Td <1C> Tj ET"
+        let pdf = visceral.cff_cases.file(visceral.cff_reencoded.extension(), spec, show, "ABCDEF+LMMathExtension10-Regular", 6)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        if percent == 33 { assert out.text.scalars == [0x2016u32] }
+        else { assert out.text.scalars.is_empty() }
+    }
+}

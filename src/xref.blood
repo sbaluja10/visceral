@@ -22,6 +22,7 @@ pub struct Pending {
     pub footer: Option<u64>,
     entries: Option<Vec<Entry>>,
     pub has_placeholders: bool = false,
+    pub oversized_head: bool = false,
 }
 
 @derive(Copy)
@@ -68,9 +69,9 @@ pub fn read_latest(input: [u8], max_entries: u64) -> Pending fails { Error } {
 /// Only the document loader can verify that this table has no earlier revision.
 /// The zero address is never used as a pointer into the file header.
 pub fn read_latest_table(input: [u8], max_entries: u64, placeholders: bool,
-                         after_endobj: bool = false) -> Pending fails { Error } {
+                         after_endobj: bool = false, allow_oversized_head: bool = false) -> Pending fails { Error } {
     let (offset, footer) = suffix(input)?
-    let section = parse_at(input[..footer], offset, max_entries, offset, placeholders, after_endobj)?
+    let section = parse_at(input[..footer], offset, max_entries, offset, placeholders, after_endobj, allow_oversized_head)?
     section.footer = .Some(footer)
     section
 }
@@ -128,13 +129,13 @@ priv fn unsigned(input: [u8], mut at: u64) -> u64 fails { Error } {
 }
 
 priv fn entry(row: [u8], source: u64, object: u64, address_end: u64,
-              placeholders: bool, mut has_placeholders: bool) -> Entry fails { Error } {
+              placeholders: bool, mut has_placeholders: bool, oversized_head: bool) -> Entry fails { Error } {
     if row[10] != ' ' || row[16] != ' ' ||
        !((row[18] == ' ' && eol(row[19])) || (row[18] == '\r' && row[19] == '\n')) {
         fail .Malformed
     }
     let field = decimal(row[..10])?
-    let generation = decimal(row[11..16])?
+    let generation = if oversized_head { 65535u64 } else { decimal(row[11..16])? }
     if generation > 65535 { fail .Malformed }
     let target: Target = match row[17] {
         'f' => {
@@ -181,7 +182,8 @@ pub fn read_at(input: [u8], offset: u64, max_entries: u64, after_endobj: bool = 
 }
 
 priv fn parse_at(input: [u8], offset: u64, max_entries: u64, address_end: u64,
-                 placeholders: bool, after_endobj: bool = false) -> Pending fails { Error } {
+                 placeholders: bool, after_endobj: bool = false,
+                 allow_oversized_head: bool = false) -> Pending fails { Error } {
     if offset >= input.len() || (offset > 0 && !visceral.lexer.is_whitespace(input[offset - 1])) {
         fail .Malformed
     }
@@ -207,6 +209,7 @@ priv fn parse_at(input: [u8], offset: u64, max_entries: u64, address_end: u64,
     let entries: Vec<Entry> = []
     let seen = std.Set.new<u64>()
     let has_placeholders = false
+    let oversized_head = false
     while true {
         let first = unsigned(input, mut at)?
         if at == input.len() || input[at] != ' ' { fail .Malformed }
@@ -222,18 +225,26 @@ priv fn parse_at(input: [u8], offset: u64, max_entries: u64, address_end: u64,
         }
         for object in first..first + count {
             if !seen.insert(object) { fail .Malformed }
-            entries.push(entry(input[at..at + 20], at, object, address_end, placeholders, mut has_placeholders)?)
+            // A one-past generation can only describe the empty free
+            // head. The document loader checks coverage and history.
+            if allow_oversized_head && object == 0 && entries.is_empty() {
+                oversized_head = starts(input, at, b"0000000000 65536 f")
+            }
+            entries.push(entry(input[at..at + 20], at, object, address_end, placeholders,
+                               mut has_placeholders, oversized_head && object == 0)?)
             at = at + 20
         }
         // Another subsection must start here, before any trailer separators.
         if count == 0 || at == input.len() || input[at] < '0' || input[at] > '9' { break }
     }
+    // A head alone could be a hybrid overlay, never a complete base.
+    if oversized_head && entries.len() < 2 { fail .Malformed }
     // A CRLF is one EOL. Splitting SP CR LF here would admit a 21-byte row.
     if input[at - 1] == '\r' && at < input.len() && input[at] == '\n' { fail .Malformed }
     let .Some(token) = visceral.lexer.next_boundary(input, mut at) else { fail .Malformed }
     if token.end - token.start != 7 || !starts(input, token.start, b"trailer") { fail .Malformed }
     let dictionary = dictionary_at(input, mut at)?
-    Pending { offset, dictionary, footer: .None, entries: .Some(entries), has_placeholders }
+    Pending { offset, dictionary, footer: .None, entries: .Some(entries), has_placeholders, oversized_head }
 }
 
 /// Check only the trailer boundary. An empty hybrid update needs this

@@ -48,6 +48,8 @@ pub struct Limits {
     pub depth: u64 = 128,
     pub nodes: u64 = 100000,
     pub streams: u64 = 100000,
+    /// Count a completed Page again only in the same parent's Kids.
+    pub allow_repeated_leaves: bool = false,
 }
 
 /// Remaining array capacity across the document. Check before allocating.
@@ -149,7 +151,7 @@ priv struct Frame {
 pub fn walk<R: Resolver>(root: Ref, mut source: R, limits: Limits) -> Vec<Page> fails { Error } {
     if limits.nodes == 0 { fail .NodeLimit }
     let budget = Budget { kids: limits.nodes - 1, streams: limits.streams }
-    let seen = Set.new<Ref>()
+    let seen = Map.new<Ref, Option<u64>>()
     let stack: Vec<Frame> = []
     let pages: Vec<Page> = []
     let id = root
@@ -173,7 +175,16 @@ pub fn walk<R: Resolver>(root: Ref, mut source: R, limits: Limits) -> Vec<Page> 
         }
         if stack.len() >= limits.depth { fail .DepthLimit }
         validate(id)?
-        if !seen.insert(id) { fail .Repeat }
+        if seen.lookup(id) is .Some(prior) {
+            // Never revisit a branch. Siblings inherit the same attributes.
+            // The parent already reserved each child, including duplicates.
+            let .Some(i) = prior else { fail .Repeat }
+            if !limits.allow_repeated_leaves || parent != .Some(pages[i].parent) { fail .Repeat }
+            check_contents(pages[i].contents, mut budget)?
+            let page = pages[i].clone()
+            pages.push(move page)
+            continue
+        }
         let node = Resolver.resolve(mut source, id, .{ root: parent.is_none(), ..budget })?
         if node.id != id { fail .WrongObject }
         if node.parent != parent { fail .Parent }
@@ -184,6 +195,7 @@ pub fn walk<R: Resolver>(root: Ref, mut source: R, limits: Limits) -> Vec<Page> 
                 // Reserve all siblings before descending, including pending subtrees.
                 if kids.len() > budget.kids { fail .NodeLimit }
                 budget.kids = budget.kids - kids.len()
+                seen.insert(id, .None)
                 stack.push(.{ id, path, kids, start: pages.len(), count: count.to_u64() })
             },
             .Page(contents) => {
@@ -192,6 +204,7 @@ pub fn walk<R: Resolver>(root: Ref, mut source: R, limits: Limits) -> Vec<Page> 
                 let .Some(media_box) = move path.media_box else { fail .NoMediaBox }
                 check_contents(contents, mut budget)?
                 let crop_box = move path.crop_box ?? media_box.clone()
+                seen.insert(id, .Some(pages.len()))
                 pages.push(.{ id, parent: up, resources, media_box, crop_box, rotate: path.rotate, contents })
             },
         }

@@ -58,3 +58,21 @@ pub fn tex_header(name: str, entries: str) -> str {
 pub fn tex_file(content: [u8], name: str, entries: str) -> Vec<u8> {
     file(tex_header(name, entries), content, "", 4, 4, "ABCDEF+$name")
 }
+
+// Shared by the document mark tests and the LASY spacing workload.
+pub fn font_page(content: str, font: str, program: str, hit: str = "<20><0020>", courier: str = "") -> Vec<u8> {
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar $hit endbfchar endcmap"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R/A<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding$courier>>>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Type/Font/Subtype/Type1/ToUnicode 6 0 R$font>>",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        program.clone(), "/ABCDEF+LASY6",
+    ])
+}
+
+pub fn type_one(clear: str) -> str {
+    "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream"
+}

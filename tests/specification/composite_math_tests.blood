@@ -1,0 +1,55 @@
+namespace visceral.cambria_tests
+
+// Original sparse sfnt. GID 3401 is a regular 16-gon centred on (294,590)
+// with radii 120 and 127, eight zero hint bytes and a 578-unit advance.
+// The second program changes only that advance and the sfnt checksums.
+// Neither stream contains an outline or hint program from a source font.
+priv fn dot_program(changed: bool) -> str {
+    if changed { return r#"GhVQ>]kWa.!6='u8P3d07#DOh%6,%o'P`N`,^uQ>Xk-CDeja>[8s'C2=.uCUcqC;IY2XR`FXhK0n5KMT?mccLH/Nm1?I!oU]mr$fa]r_]OoEYob=A&RhX8oAYA/^;p@.$AB<Y=d+)9Ctog)4EYc^c:bG4V,Up6MDUg-T"SErFf0[.bcbK8g3h1$FU-[X\Dojj*.fAY/AiHVufT3J8kronh[3@LNC]>gbUF"UCfdr&K/hJ.3pj\;e`\?`]WZ8eBoYLh?O9CqaJ^$0oj]JfZS=mtCuQ`]t@j8?LPDp!"Y)1Hr\zzz^jk\5s'Ga+zzzzzz!!!#gLOg^BOsEV^,Y=.E8Wk>jOsEV^,Y=.E8Ws'm-0ZK5/0t[<-8VdJB"@?ue@4#8Oh8/j.s3_n3;<#,O6^Pe[\$Ff*TA#WRK~>"# }
+    r#"GhVQ>]kWa.!6='u8P3d07#DOh%6,%o'P`N`,ZWmFenZ[2CEkZ>V+?8k=.s+WTpJTHgr/Mtl6LIJn5KMT?mccLH/Nm1?I!oU]mr$fa]r_[OoG("X2c12hX8rBqmF7RC\VSL1YAkrpU0=^qB2V]<7`M*jjA<kdMV%!.2S27-TfWq%PtG?3LO-Nqlf&=A@MH=T$6a#3a?tl*,d_3Esm-J5J8]rLZMGpBREK8k;$$umH2s]c"<kPhR$IE/$#^$Mpo6,H>Tdn1dAb)S'IqPCU;oipHBRHhJD*EP$]%(:&/Wg_iO6hzzzpi$-/rsJf,zzzzzz!!!#u0T[POOsEV^,Y=.E8Wk>jOsEV^,Y=.E8^]i+,i,5cV.:aoA>YXF/D'jfqUV4mc+VoYQ+@lGS-O>%-ZugogWM#@%Mp%&RK~>"#
+}
+
+// §§9.7.4.2, 9.9 and 9.10.2–3. The first code has a declared mapping,
+// 0D49 is an in-space dot, 0B34 an empty glyph, and 0D4A out of range.
+test "composite math gap requires a matching embedded glyph" {
+    let source = "BT /F 9 Tf <0D450D490B340D490D4A> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <0003><0D49> endcodespacerange 1 beginbfchar <0D45><0058> endbfchar endcmap"
+    for variant in 0u64..7 {
+        let face = if variant == 1 { "FEDCBA+CambriaMath" } else { "ABCDEF+CambriaMath" }
+        let gid = if variant == 2 { "6 0 R" } else { "/Identity" }
+        let flags: u64 = if variant == 3 { 4 } else { 6 }
+        let program = dot_program(variant == 4)
+        let info = "<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+        let child = "<</Type/Font/Subtype/CIDFontType2/BaseFont/$face/CIDSystemInfo$info/CIDToGIDMap $gid/FontDescriptor 7 0 R>>"
+        let file = visceral.page_text_cases.eight_objects([
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+            "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+            "<</Type/Font/Subtype/Type0/BaseFont/$face/Encoding/Identity-H/DescendantFonts[$child]/ToUnicode 6 0 R>>",
+            "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+            "<</Type/FontDescriptor/FontName/$face/Flags $flags/FontFile2 8 0 R>>",
+            "<</Length ${program.len()}/Length1 61288/Filter[/ASCII85Decode/FlateDecode]>>\nstream\n$program\nendstream",
+        ])
+        let reader = visceral.reader.open(move file, .{})?
+        let limits = visceral.document_text.page_limits()
+        limits.fonts.total_decoded = cmap.len() + 61288
+        if variant == 5 { limits.fonts.total_decoded = limits.fonts.total_decoded - 1 }
+        if variant == 6 { limits.allow_tounicode_gaps = false }
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        assert page.decoded.sources[0].end == source.len()
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [13, 69, 13, 73, 11, 52, 13, 73, 13, 74]
+        let records = out.text.records
+        assert records.len() == 5 && records[0].gap_source.is_none()
+        assert records[2].outcome == .Unmapped && records[4].outcome == .OutsideCodespace
+        if variant == 0 {
+            std.test.assert_eq("declared X and two dot operators", out.text.scalars, [88u32, 0x22c5, 0x22c5])
+            assert records[1].gap_source.is_some() && records[3].gap_source == records[1].gap_source
+            assert records[1].piece.item == .Code(.{ start: 2, end: 4 })
+        } else {
+            assert out.text.scalars == [88u32]
+            assert records[1].outcome == .Unmapped && records[3].outcome == .Unmapped
+        }
+    }
+}

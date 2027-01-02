@@ -1,0 +1,32 @@
+namespace visceral.benchmarks
+
+// Include opening and binding both fonts. Count both complete PDFs once.
+pub fn bench_research_split_bytes_and_korea1(mut b: std.perf.Bencher) -> u64 {
+    let head = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap"
+    let spaces = "2 begincodespacerange <00><FF> <0100><FFFF> endcodespacerange"
+    let chars = "3 beginbfchar <00><FFFD> <00><2212> <02><00660069> endbfchar"
+    let cmap = "$head $spaces $chars endcmap CMapName currentdict /CMap defineresource pop end end"
+    let font = "/F<</Type/Font/Subtype/Type1/ToUnicode 6 0 R>>"
+    let simple = visceral.page_text_cases.build(font, b"BT /F 9 Tf <0002> Tj ET", cmap)
+    let composite = visceral.page_text_cases.cid("Identity-H", "Korea1", "BT /F 9 Tf <035020012475> Tj ET", "2")
+    b.set_bytes_per_iter(simple.len() + composite.len())
+    let files = [simple, composite]
+    let total = 0u64
+    while b.step() {
+        for i in 0u64..2 {
+            let .Ok(reader) = try visceral.reader.open(files[i].clone(), .{}) else { assert false; return 0 }
+            let .Ok(page) = try visceral.page_text.extract_tagged(reader, 0u64.black_box(), .{
+                fonts: .{ allow_wide_simple_codespace: true }, allow_adobe_cid: true,
+            }) else { assert false; return 0 }
+            let .Ok(out) = page.extraction else { assert false; return 0 }
+            if i == 0 {
+                assert out.fonts[0].info.repaired_codespace && out.text.scalars == [0x2212, 102, 105]
+            } else {
+                assert out.fonts[0].mapping == .AdobeKorea1 && out.text.scalars == [0x2082, 0xac02]
+                assert out.text.records[1].outcome == .Unmapped
+            }
+            total = total.wrapping_add(out.text.scalars[0].to_u64())
+        }
+    }
+    total
+}

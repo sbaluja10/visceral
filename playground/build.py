@@ -135,6 +135,7 @@ def samples():
         "inline": encode(inputs["tounicode-inline"]),
         "bare": encode(inputs["tounicode-bare"]),
         "capacity": encode(inputs["tounicode-capacity"]),
+        "shortTrailer": encode(inputs["tounicode-short-trailer"]),
         "legacyWrapper": encode(inputs["tounicode-legacy-wrapper"]),
         "fontPath": encode(inputs["tounicode-font-path"]),
         "emptyBlocks": encode(inputs["tounicode-empty-blocks"]),
