@@ -86,8 +86,12 @@ def explain(message):
     # Only fixed reasons and verified numeric run identifiers belong in Markdown.
     print(message, flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-            print(message, file=summary)
+        try:
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                print(message, file=summary)
+        except OSError:
+            # Diagnostics must not invalidate an otherwise verified receipt.
+            print("Could not write the job summary.", flush=True)
 
 
 def tested_run(base, sha):

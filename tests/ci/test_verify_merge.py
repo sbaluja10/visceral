@@ -104,6 +104,16 @@ class VerifyMerge(unittest.TestCase):
                 self.assertIn("No verified receipt", summary.read_text())
                 self.assertIn("Reusing verified PR run 10:1", summary.read_text())
 
+    def test_unwritable_summary_does_not_change_receipt_decision(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory, "output")
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=directory):
+                with patch.dict(self.run, conclusion="failure"):
+                    verify_merge.main()
+                self.assertFalse(output.exists())
+                verify_merge.main()
+                self.assertEqual(output.read_text(), "verified=10:1\n")
+
     def test_fallback_explains_why_a_second_run_is_needed(self):
         for target, change, reason in [
             (self.pr["head"], dict(repo={"id": 2}), "fork"),
