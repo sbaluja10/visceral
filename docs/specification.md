@@ -1320,7 +1320,7 @@ For upright text under sibling transforms `[s 0 0 -s X Y]` with equal positive
 scale, express both origins in local units. At a common parent origin these
 offsets are `(X/s, -Y/s)`. This preserves the measured glyph advances when
 comparing independent text objects. A skew or different scale does not qualify.
-Within one horizontal `TJ`, a net forward adjustment of at least 200 thousandths
+Within one horizontal `TJ`, a net forward adjustment of at least 150 thousandths
 of an em between two codes suggests a space. A leading or trailing adjustment
 does not count. Adjacent explicit whitespace suppresses that space. This is a
 display heuristic, since §9.4.3 defines displacement without assigning a character.

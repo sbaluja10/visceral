@@ -385,7 +385,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
                     if piece.item is .Code(_) { break }
                     if piece.item is .Adjustment(n) { gap = gap - decimal(n) }
                 }
-                if separator == 0 && gap >= 200.0 { separator = 32 }
+                if separator == 0 && word_gap(gap) { separator = 32 }
             }
         }
         else if !last.replacement && separator == 0 && em > 0.0 {
@@ -426,6 +426,10 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
     painted
 }
 
+// A display choice measured on public PDFs. Justified text sets many word
+// spaces between 0.15 and 0.2 em. Below 0.14 em false breaks start to rise.
+priv fn word_gap(thousandths: f64) -> bool { thousandths >= 150.0 }
+
 // §9.4.3. Negative TJ adjustments advance horizontal text. Sum the
 // displacement between consecutive codes, ignoring empty string operands.
 // Neither a leading offset nor one left at the end separates two words.
@@ -435,7 +439,7 @@ priv fn word_gaps(pieces: [visceral.extraction.Piece], first: u64, mut breaks: V
     for i in first..pieces.len() {
         match pieces[i].item {
             .Code(_) => {
-                if shown && gap >= 200.0 { breaks.push(.{ index: i, scalar: 32 }) }
+                if shown && word_gap(gap) { breaks.push(.{ index: i, scalar: 32 }) }
                 shown = true
                 gap = 0.0
             },
