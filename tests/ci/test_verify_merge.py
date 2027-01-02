@@ -1,6 +1,7 @@
 """Offline tests. No API calls and no GitHub credentials."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -29,6 +30,10 @@ class VerifyMerge(unittest.TestCase):
         self.runs = [self.run]
         workflow = (Path(__file__).resolve().parents[2] / verify_merge.CI).read_text()
         names = [line.split(": ", 1)[1] for line in workflow.splitlines() if line.startswith("    name: ")]
+        matrix = json.loads(re.search(r"^        shard: (.*)$", workflow, re.M)[1])
+        self.assertEqual(matrix, list(range(1, len(matrix) + 1)))
+        names.remove("VM fuzz ${{ matrix.shard }}")
+        names.extend(f"VM fuzz {i}" for i in matrix)
         self.jobs = [dict(name=name, status="completed", conclusion="success",
                           run_id=10, run_attempt=1, head_sha=HEAD) for name in names]
         self.cert = {
@@ -189,9 +194,10 @@ class VerifyMerge(unittest.TestCase):
                 self.assertIsNone(verify_merge.tested_run(BASE, PUSH))
 
     def test_skip_failure_or_missing_job_blocks_reuse(self):
-        for i, result in [(0, "skipped"), (1, "cancelled"), (6, "failure"), (7, "neutral"), (8, None)]:
-            with patch.dict(self.jobs[i], conclusion=result):
-                self.assertIsNone(verify_merge.tested_run(BASE, PUSH))
+        for job in self.jobs:
+            for result in ["skipped", "cancelled", "failure", "neutral", None]:
+                with self.subTest(job=job["name"], result=result), patch.dict(job, conclusion=result):
+                    self.assertIsNone(verify_merge.tested_run(BASE, PUSH))
         self.jobs.pop()
         self.assertIsNone(verify_merge.tested_run(BASE, PUSH))
 
@@ -204,7 +210,7 @@ class RunnerBoundary(unittest.TestCase):
         scope, coverage = (workflows / "full-corpus.yml").read_text().split("\n  measure:\n")
         measure, publish = coverage.split("\n  publish:\n")
         self.assertEqual(compute.count("runs-on: &compute"), 1)
-        self.assertEqual(compute.count("runs-on: *compute"), len(verify_merge.CI_JOBS) - 2)
+        self.assertEqual(compute.count("runs-on: *compute"), compute.count("\n    name: ") - 1)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", compute)
         for jobs in (compute, measure):
             self.assertIn("github.repository == 'sbaluja10/visceral'", jobs)

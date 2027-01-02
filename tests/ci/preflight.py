@@ -40,7 +40,7 @@ def commands(paths):
             continue
         elif path in {"Makefile", ".gitignore", ".gitattributes"} or path.startswith(
                 (".github/", "tests/ci/")):
-            suites.update(("tests.ci.test_preflight", "tests.ci.test_verify_merge"))
+            suites.update(("tests.ci.test_preflight", "tests.ci.test_verify_merge", "tests.ci.test_fuzz"))
             if path in {".github/workflows/review.yml", ".github/review-ruleset.json"}:
                 checks.add(("make", "test-review-gate"))
             if path.startswith(("tests/ci/full", "tests/ci/coverage_scope", "tests/ci/publish", "tests/ci/test_coverage",

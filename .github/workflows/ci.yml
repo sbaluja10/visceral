@@ -50,14 +50,20 @@ jobs:
       - run: python -m unittest discover -s tests/ci -p 'test_*.py'
 
   fuzz:
-    name: Fuzz and exhaustive tests
+    name: VM fuzz ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: *compute
     timeout-minutes: 40
     steps:
       - *checkout
       - *python
       - uses: ./.github/actions/blood
-      - run: make fuzz
+      - if: matrix.shard == 1
+        run: make fuzz-assurance
+      - run: python tests/ci/fuzz.py ${{ matrix.shard }} ${{ strategy.job-total }}
 
   browser:
     name: Playground browser tests

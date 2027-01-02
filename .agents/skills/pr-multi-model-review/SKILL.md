@@ -12,6 +12,7 @@ Keep the PR in draft until **Astra alone approves the live head at 9.5/10 readin
 1. Fetch the target base ref and run `make preflight` on the revision you intend to push. Set `BASE` to the target ref if it differs from `origin/main`. Follow the [validation guide](../../../tests/README.md) for targeted checks and record the revision, results, exit status and any gaps. Full hosted CI remains mandatory.
 2. For an existing ready PR, convert it back to draft and confirm that state **before pushing any new commits**. Push the tested branch. Open new PRs as drafts. Use the [description skill](../pr-description/SKILL.md) when opening a PR and after every push.
 3. Read the live PR URL, base and full head SHA. Confirm the target base. Confirm `git status --porcelain` is empty and `git rev-parse HEAD` matches the pushed head. Use this exact commit throughout the round.
+4. Start Astra immediately after confirming the draft head. Do not wait for hosted checks, artifacts or a final PR description. While Astra works, link the CI run and collect the remaining evidence. If a required check fails, investigate it in parallel and keep the shared checkout unchanged until the review finishes.
 
 ## Obtain an independent Astra review
 
@@ -23,7 +24,7 @@ For a new review, check `orchestrator_capabilities` before the first delegation 
 {"providerInstanceId":"codex","model":"gpt-6.3-astra","options":{"reasoningEffort":"high"}}
 ```
 
-Send the [independent reviewer brief](reviewer.md) with the original task, checkout path, PR URL, base, full head SHA, provider, model and round. Include the Mac and Boat rules from AGENTS.md. Withhold the cutoff, votes and preferred outcome. On recheck include prior issues, fixes and contrary evidence. Leave the shared checkout untouched.
+Send the [independent reviewer brief](reviewer.md) with the original task, checkout path, PR URL, base, full head SHA, provider, model and round. Include the Mac and Boat rules from AGENTS.md. Withhold the cutoff, votes and preferred outcome. Include the failing example, expected behaviour and focused commands with outcomes or local log paths. Identify pending checks. On recheck include the previous SHA, prior issues, fixes and contrary evidence so Astra can locate the corrections directly and still check the entire change. Leave the shared checkout untouched.
 
 Follow the delegation's completion instructions. Check the actual provider, executed model, SHA and assignment round against the response. If Astra is unavailable or the verdict is missing, keep the draft and report the gap. Never substitute or add another reviewer.
 
@@ -51,11 +52,11 @@ Reproduce each disputed failure or trace it to a specific clause, test or invari
 
 Once the local gate passes, read the live PR head. If the head changed, [start a new round](#start-a-new-round). Confirm the report names the same PR and the SHA matches the validated result.
 
-Check the rendered Markdown for private details. Post it verbatim as a new standalone comment from the repository owner. This triggers the Astra approval status. Wait for that status, Blood tests, Reference examples, Formal verification and all other required checks to pass for this revision. Refresh the [PR description](../pr-description/SKILL.md) with the posted report and final results. Recheck the saved body, live head and CI immediately before marking the PR ready, then confirm the resulting state. If a push invalidates the evidence, return to draft.
+Check the rendered Markdown for private details. Immediately post it verbatim as a new standalone comment from the repository owner so the Astra approval status can run alongside CI. Record the report link and remaining checks in the draft. Wait for that status, Blood tests, Reference examples, Formal verification and all other required checks to pass for this revision. Refresh the [PR description](../pr-description/SKILL.md) with the posted report and final results. Recheck the saved body, live head and CI immediately before marking the PR ready, then confirm the resulting state. If a push invalidates the evidence, return to draft.
 
 ## Merge directly
 
-For an authorized merge, recheck the approval, live head and required CI. [Merge directly](../../../tests/ci/README.md#merge-a-reviewed-pr) using a merge commit and the exact reviewed SHA as the expected head. Confirm the merged state. Never bypass a rule or merge other layers of a stack implicitly.
+For an authorized merge, recheck the approval, live head and required CI together when confirming the ready state. Proceed on that fresh result without a second review or CI run. Recheck after any delay or change. [Merge directly](../../../tests/ci/README.md#merge-a-reviewed-pr) using a merge commit and the exact reviewed SHA as the expected head. Confirm the merged state. Never bypass a rule or merge other layers of a stack implicitly.
 
 ## Check review quality
 

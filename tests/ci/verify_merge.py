@@ -8,8 +8,9 @@ from tempfile import TemporaryDirectory
 
 CI = ".github/workflows/ci.yml"
 CI_JOBS = {
-    "Unit tests and lint", "Fuzz and exhaustive tests", "Playground browser tests",
+    "Unit tests and lint", "Playground browser tests",
     "Wasm performance", "Native benchmarks", "Full-document text extraction",
+    "VM fuzz 1", "VM fuzz 2", "VM fuzz 3", "VM fuzz 4",
     "Reference examples", "Formal verification", "Blood tests",
 }
 

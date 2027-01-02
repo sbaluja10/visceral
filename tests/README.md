@@ -39,7 +39,8 @@ With the browser test dependencies installed and full Git history, reproduce tha
 includes the decision tests and native smoke run. Browser measurements are separate.
 
 The required **Blood tests** check collects unit tests, fuzzing, browser tests, Wasm and native benchmarks,
-reference examples, formal verification and the text regression panel. All eight must succeed.
+reference examples, formal verification and the text regression panel. All eight groups must succeed,
+including all four [VM fuzz shards](ci/README.md#reproduce-a-fuzz-shard).
 See [direct merges and coverage](ci/README.md) for the required Astra status and signed CI evidence.
 
 ## Review checks
