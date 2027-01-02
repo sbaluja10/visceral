@@ -18,6 +18,8 @@ priv fn packed_fonts(pages: u64) -> Vec<u8> {
     }
     let owner = members.len() + 2
     let pdf = std.bytes.of_str("%PDF-1.7\n")
+    // §7.5.2. The cross-reference stream below contains binary data.
+    pdf.push_bytes([37u8, 226, 227, 207, 211, 10])
     let text = pdf.len()
     pdf.push_bytes("3 0 obj <</Length 21>>stream\nBT /F 9 Tf (A) Tj ET \nendstream endobj\n")
     let packed = pdf.len()
@@ -40,7 +42,7 @@ priv fn packed_fonts(pages: u64) -> Vec<u8> {
 }
 
 priv fn packed_font_bytes(pages: u64) -> u64 fails { visceral.reader.Error } {
-    let reader = visceral.reader.open(packed_fonts(64), .{})?
+    let reader = visceral.reader.open(packed_fonts(pages), .{})?
     let before = std.perf.heap_bytes()
     for i in 0u64..pages {
         let page = visceral.page_text.extract_tagged(reader, i, .{})?

@@ -156,7 +156,7 @@ test "packed scratch growth still validates late siblings under both aggregate b
     assert (try load(file, index, id, limits)) is .Err(.ObjectStream(.Object(.OutputTooSmall)))
 }
 
-test "page table eviction preserves identical slot numbers in different streams" {
+test "page tables distinguish identical slot numbers across three retained streams" {
     let index = member_index()
     let file = ""
     for owner in [2u64, 4, 6] {
@@ -203,7 +203,7 @@ test "page tables evict the least recently used owner at the aggregate allowance
     assert tables.entries[0].owner.object == 6 && tables.entries[1].owner.object == 2 && budget == 0
 }
 
-test "one large packed table can use both slots without growing the aggregate allowance" {
+test "one large packed table can use the full aggregate node allowance" {
     let index = member_index()
     let body = "1 0 3 2 7 ["
     for _ in 0u64..17 {

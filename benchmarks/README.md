@@ -224,6 +224,12 @@ wrapper, decoded catalog tree and nested reference. Throughput counts all 111
 physical bytes once. The `hello-packed` document workload adds xref discovery,
 Flate decoding, page traversal and content operations.
 
+[`bench_packed_fonts`](features/packed_fonts.blood) copies and opens a
+64-page PDF, then extracts tagged text from every page. Each page uses a
+different font from the same object stream as the page tree. The timed
+loop checks that each page yields `A`. Throughput counts the complete PDF
+once per iteration.
+
 [`bench_type3_marked`](features/type3_marked.blood) extracts two shows in
 mode 7 from an open reader. It checks the font switch, original code bytes and
 `BACD` output. Throughput counts the decoded page source once.
