@@ -47,6 +47,8 @@ priv struct Lines {
     // Set by each text positioning operation. Only a code consumes it.
     anchored: bool = false,
     offset: Option<f64> = .Some(0.0),
+    // Cursor at the first code of the most recent nonempty show.
+    first_offset: Option<f64> = .None,
     y: f64 = 0.0,
     scale: f64 = 1.0,
     advance: bool = false,
@@ -196,6 +198,9 @@ priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, fir
             .Code(span) => {
                 result.count = result.count + 1
                 let offset = lines.offset
+                // The first code's position can be known even if its width
+                // is missing and we cannot place the following code.
+                if result.count == 1 { lines.first_offset = offset }
                 lines.offset = .None
                 result.end = .None
                 let .Some(x) = offset else { continue }

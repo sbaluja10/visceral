@@ -107,9 +107,9 @@ test "uniform cell comparisons require a common scale and parent" {
 }
 
 // A shorter page body isolates the boundary between the final numbers.
-priv fn wrapper_show(show: str, prefix: str = "") -> Vec<u8> {
+priv fn wrapper_show(show: str, prefix: str = "", position: str = "48 6 Td") -> Vec<u8> {
     let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
-    let source = "$prefix BT /F 1 Tf 10 4 Td (EF) Tj 0 -2 Td (G) Tj ET /X Do BT /F 1 Tf 48 6 Td $show ET"
+    let source = "$prefix BT /F 1 Tf 10 4 Td (EF) Tj 0 -2 Td (G) Tj ET /X Do BT /F 1 Tf $position $show ET"
     let body = "BT /F 4 Tf 10 88 Td (A) Tj ET"
     let form = "<</Subtype/Form/BBox[0 0 99 99]/Length ${body.len()}>>\nstream\n$body\nendstream"
     let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, b"", "",
@@ -166,4 +166,58 @@ test "wrapper variation · nonpainting prefixes retain their provenance" {
             assert prefix_record.scalars.start == prefix_record.scalars.end
         }
     }
+}
+
+// §§9.4.3–4. At unit size, -20000 moves the next code 20 units right.
+priv fn check_folio(position: str, show: str, centred: bool) needs { std.test.Asserts } fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(wrapper_show(show, "", position), .{})?
+    let limits = visceral.document_text.page_limits()
+    let .Ok(raw) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+    assert raw.text.scalars == [69u32,70,71,65,55]
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert std.bytes.eq(out.codes, b"EFGA7") && raw.codes == out.codes
+    if centred {
+        std.test.assert_eq("centred digit", out.text.scalars, [65u32,10,55,10,69,70,10,71])
+    } else {
+        std.test.assert_eq("off-centre field", out.text.scalars, [69u32,70,10,71,65,55])
+    }
+    let n = out.text.records.len()
+    assert n == raw.text.records.len()
+    for i in 0u64..n {
+        let r = out.text.records[i]
+        let source = raw.text.records[if centred { (i + 3) % n } else { i }]
+        assert r.piece.source == source.piece.source && r.piece.item == source.piece.item
+        if r.piece.item is .Code(span) {
+            assert out.text.scalars[r.scalars.start] == out.codes[span.start].to_u32()
+            if span.start == 4 { assert page.decoded.bytes[r.piece.source.start + 1] == 55 }
+        } else { assert r.scalars.start == r.scalars.end }
+    }
+    limits.scalars = out.text.scalars.len()
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Ok(_)
+    limits.scalars = limits.scalars - 1
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Extraction(_))
+}
+
+test "folio position · first digit moved to centre" {
+    check_folio("48 6 Td", "(7) Tj", true)?
+    check_folio("28 6 Td", "[-20000 (7)] TJ", true)?
+    check_folio("68 6 Td", "[20000 (7)] TJ", true)?
+    check_folio("-2 6 Td", "[-50000 (7)] TJ", true)?
+    check_folio("2 0 0 1 28 6 Tm", "[-10000 (7)] TJ", true)?
+    check_folio("28 6 Td 50 Tz", "[-40000 (7)] TJ", true)?
+}
+
+test "folio position · first digit moved out of centre" {
+    check_folio("68 6 Td", "(7) Tj", false)?
+    check_folio("48 6 Td", "[-20000 (7)] TJ", false)?
+    check_folio("48 6 Td", "[20000] TJ (7) Tj", false)?
+}
+
+test "folio position · earlier movements survive until repositioned" {
+    check_folio("28 6 Td", "[-20000] TJ (7) Tj", true)?
+    check_folio("28 6 Td", "[-5000] TJ [-5000 () -10000 (7)] TJ", true)?
+    check_folio("28 6 Td", "/F 2 Tf [-10000] TJ /F 1 Tf (7) Tj", true)?
+    check_folio("48 6 Td", "[-20000] TJ 0 0 Td (7) Tj", true)?
+    check_folio("48 6 Td", "[(7) -20000] TJ", true)?
 }

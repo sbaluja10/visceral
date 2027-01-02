@@ -65,8 +65,10 @@ counts, phrases, reading sequences, title positions, retained proceedings
 footers and complete rows. Each row must occupy its own line with the
 expected cells. A row defaults to one occurrence. An optional fourth
 element gives the exact positive count when the printed page repeats a row.
-Wrapping may separate words in prose. Removing a word boundary fails the
-spacing check even when the order remains correct.
+The spacing check normalizes whitespace and tests each phrase separately.
+It catches joined words within a phrase. A missing space between two
+phrases can pass, so include both words in one phrase when that boundary
+matters. The order check ignores whitespace.
 
 The document profile must pass every check except the Federal Reserve
 GDP row. This document now yields all five pages, but its first table

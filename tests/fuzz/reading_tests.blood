@@ -23,3 +23,15 @@ test "wrapped paper preserves original bytes across scaled frames" (seed: u64, m
         assert page.decoded.bytes[r.piece.source.start + inside] == out.codes[span.start]
     }
 }
+
+namespace visceral.reading_tests
+
+// Vary line origin independently of the visible digit. On a 99-unit
+// page, integer positions 40 through 59 lie within the middle fifth.
+test "adjusted folio keeps the same placement and source spans" (seed: u64, mut t: std.Tape) {
+    let origin = t.pick(121).to_i64() - 10
+    let target = t.pick(99).to_i64()
+    let movement = (origin - target) * 1000
+    let show = if t.pick(2) == 0 { "[$movement (7)] TJ" } else { "[$movement] TJ (7) Tj" }
+    check_folio("$origin 6 Td", show, target >= 40 && target <= 59)?
+}

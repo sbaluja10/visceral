@@ -1217,7 +1217,7 @@ class PlaygroundTests(unittest.TestCase):
 
     def test_wrapper_preserves_footer_and_source_links(self):
         stream = (b"BT /F 1 Tf 10 4 Td (EF) Tj 0 -2 Td (G) Tj ET "
-                  b"q 1.00005 0 0 1.00005 0 0 cm /X Do Q BT /F 1 Tf 48 6 Td (7) Tj ET")
+                  b"q 1.00005 0 0 1.00005 0 0 cm /X Do Q BT /F 1 Tf 28 6 Td [-8000] TJ [-12000 (7)] TJ ET")
         raw = classic_pdf([
             b"<</Type/Catalog/Pages 2 0 R>>",
             b"<</Type/Pages/MediaBox[0 0 99 99]/Resources<</Font<</F<</Type/Font/Subtype/Type1"

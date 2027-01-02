@@ -1335,7 +1335,10 @@ a gap of at least 0.2 of the larger horizontal em suggests a space.
 The gap starts at the previous code's advance, including `Tc`, `Tw` for byte 32,
 `Tz` and the text matrix scale (§9.4.4). A trailing `TJ` adjustment moves a
 continuing show, but a new line matrix position discards it. Leading adjustments
-move the first code at that position.
+move the first code at that position. The wrapper check uses the cursor
+at that first code, before advancing by its width. At unit size and scale,
+`28 6 Td [-20000 (7)] TJ` and `48 6 Td (7) Tj` both paint the digit at
+x = 48, including when the adjustment occupies a separate array.
 
 For the standard Latin Type 1 fonts (§9.6.2.2) with no descriptor or
 width declarations, the display API uses [nominal advances](../src/standard_advances.blood)
