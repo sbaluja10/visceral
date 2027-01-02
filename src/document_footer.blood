@@ -35,7 +35,9 @@ priv fn footer_show(mut f: Footer, page: visceral.pages.Page, frame: Frame, firs
     let g = frame.graphics.current
     if g.mode != .Visible || g.type3 || g.style.size <= 0.0 || g.style.stretch <= 0.0 ||
        frame.lines.scale <= 0.0 || frame.lines.x_scale <= 0.0 || f.folio != 0 { return false }
-    if first == 0 {
+    // Empty strings and adjustment-only arrays can own earlier records.
+    // Initialise the page geometry on the first painted show.
+    if f.height == 0.0 {
         let box = page.crop_box.value
         if page.degrees() != 0 || decimal(box.corners[0]) != 0.0 || decimal(box.corners[1]) != 0.0 { return false }
         f.width = decimal(box.corners[2])
@@ -69,6 +71,9 @@ priv fn footer_show(mut f: Footer, page: visceral.pages.Page, frame: Frame, firs
 priv fn defer_footer(f: Footer, mut text: visceral.extraction.Text, mut breaks: Vec<Boundary>) -> bool {
     let n = text.records.len()
     if f.disabled || f.body == 0 || f.folio <= f.body || f.folio >= n { return false }
+    // A TJ word gap separates numeric fields even though the unformatted
+    // scalar buffer contains only digits. Boundaries are in record order.
+    if !breaks.is_empty() && breaks[breaks.len() - 1].index > f.folio { return false }
     let start = text.records[f.folio].scalars.start
     let digits = text.scalars.len() - start
     if digits == 0 || digits > 6 { return false }

@@ -221,6 +221,16 @@ pub fn program<I: visceral.resolver.Index>(file: [u8], index: I,
     bound_program(file, index, resources, form_owner, name, limits, mut cached, [])?
 }
 
+// §§7.3.3, 8.10. The reader strips trailing decimal zeroes. Compare
+// zero and one exactly so a near-identity transform cannot round to one.
+priv fn identity_matrix(matrix: [visceral.numbers.Number; 6]) -> bool {
+    for i in 0u64..6 {
+        let value = if i == 0 || i == 3 { 1i64 } else { 0i64 }
+        if matrix[i] != .Integer(value) && matrix[i] != (.Real { coefficient: value, exponent: 0 }) { return false }
+    }
+    true
+}
+
 priv fn bound_program<I: visceral.resolver.Index>(file: [u8], index: I,
         resources: visceral.pages.Located<visceral.pages.Resource>, form_owner: bool, name: [u8], limits: Limits,
         mut cached: Option<Bindings>, prior: [visceral.resolver.DecodedTable]) -> Option<Program> fails { Error } {
@@ -235,7 +245,7 @@ priv fn bound_program<I: visceral.resolver.Index>(file: [u8], index: I,
     }
     let info = form(file, index, target.obj, mut budget)?
     let id = visceral.pages.Ref { number: target.id.object, generation: target.id.generation.to_u16() }
-    let identity = info.matrix == [.Integer(1), .Integer(0), .Integer(0), .Integer(1), .Integer(0), .Integer(0)]
+    let identity = identity_matrix(info.matrix)
     .Some(.{ id, resources: info.resources, object: move target.obj,
              untransformed_box: if identity { .Some(move info.bbox) } else { .None } })
 }

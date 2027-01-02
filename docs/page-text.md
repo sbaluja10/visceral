@@ -112,7 +112,10 @@ text object, strong RTL characters and replacement scopes disable the pass.
 
 A separate [wrapper check](../src/document_footer.blood) handles a small
 multiline footer painted before one page-sized Form. The body must start
-high on the page and stay above a final centred page number. A rotated
+high on the page and stay above a final centred page number. A word
+gap inside that last show disqualifies it, so separate numbers stay
+separate. Empty shows before the footer retain their source records.
+Integer and real spellings of an identity matrix are equivalent. A rotated
 page, a transformed Form matrix, overlapping text or another Form
 disables this check. When the evidence agrees, display the Form in its
 original internal order, then the page number, then the footer. Each

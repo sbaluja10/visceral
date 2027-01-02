@@ -7,7 +7,8 @@ test "wrapped paper preserves original bytes across scaled frames" (seed: u64, m
     let scale = if t.pick(2) == 0 { "1.00005" } else { "1" }
     let body = "BT /F 4 Tf 10 $y Td (A) Tj 0 -$dy Td (B) Tj ET"
     let call = "q 1.00005 0 0 $scale -.013 -.018 cm /X Do Q"
-    let reader = visceral.reader.open(visceral.reading_cases.wrapped(body, "", "$number", call), .{})?
+    let matrix = if t.pick(2) == 0 { "/Matrix[1.00 .0 0 1.0 +0. -0.0]" } else { "" }
+    let reader = visceral.reader.open(visceral.reading_cases.wrapped(body, matrix, "$number", call), .{})?
     let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
     let .Ok(out) = page.extraction else { assert false; return }
     assert out.text.scalars == [65u32,10,66,10,48 + (number / 10).to_u32(),48 + (number % 10).to_u32(),10,69,70,10,71]

@@ -1224,7 +1224,8 @@ class PlaygroundTests(unittest.TestCase):
             b"/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>/XObject<</X 5 0 R>>>>/Count 1/Kids[3 0 R]>>",
             b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>", payload(stream),
             payload(b"BT /F 4 Tf 10 88 Td [(A) -300 (B)] TJ 0 -10 Td (C) Tj ET",
-                    b"/Subtype/Form/BBox[0 0 99 99]"),
+                    b"/Subtype/Form/BBox[0 0 99 99]/Matrix 6 0 R"),
+            b"7 0 R", b"[1.0 0 .0 1 -0.0 0]",
         ])
         self.page.click('[data-view="explore"]')
         self.open_for_inspection(raw)

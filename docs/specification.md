@@ -1429,6 +1429,11 @@ can paint a two-line footer before a full-page Form (§8.10). In the
 `EFGABC7` give `A B\nC\n7\nEF\nG` in display order. The first footer
 character occupies [8, 9). A cap of 11 fails. The [tests](../tests/specification/reading_tests.blood)
 reject ambiguous transforms, additional Forms and overlapping baselines.
+Under §§7.3.3 and 9.4.3 the identity check compares normalized numbers
+exactly. A final `[(1) -199 (2)] TJ` can be a page number, but a forward
+displacement of 200 thousandths of an em or more separates the digits
+and prevents the move. Empty shows before the first glyph do not affect
+the page geometry.
 [Randomized checks](../tests/fuzz/reading_tests.blood) vary the body,
 scale and page number and follow each output range back to the PDF bytes.
 
