@@ -1320,7 +1320,7 @@ For upright text under sibling transforms `[s 0 0 -s X Y]` with equal positive
 scale, express both origins in local units. At a common parent origin these
 offsets are `(X/s, -Y/s)`. This preserves the measured glyph advances when
 comparing independent text objects. A skew or different scale does not qualify.
-Within one horizontal `TJ`, a net forward adjustment of at least 200 thousandths
+Within one horizontal `TJ`, a net forward adjustment of at least 150 thousandths
 of an em between two codes suggests a space. A leading or trailing adjustment
 does not count. Adjacent explicit whitespace suppresses that space. This is a
 display heuristic, since §9.4.3 defines displacement without assigning a character.
@@ -1433,8 +1433,8 @@ can paint a two-line footer before a full-page Form (§8.10). In the
 character occupies [8, 9). A cap of 11 fails. The [tests](../tests/specification/reading_tests.blood)
 reject ambiguous transforms, additional Forms and overlapping baselines.
 Under §§7.3.3 and 9.4.3 the identity check compares normalized numbers
-exactly. A final `[(1) -199 (2)] TJ` can be a page number, but a forward
-displacement of 200 thousandths of an em or more separates the digits
+exactly. A final `[(1) -149 (2)] TJ` can be a page number, but a net forward
+displacement of 150 thousandths of an em or more separates the digits
 and prevents the move. Empty shows before the first glyph do not affect
 the page geometry.
 [Randomized checks](../tests/fuzz/reading_tests.blood) vary the body,

@@ -17,15 +17,15 @@ cd visceral
 git rev-parse HEAD
 ```
 
-If Blood 0.0.25 is already on PATH, skip this block. Otherwise use the same
+If Blood 0.0.28 is already on PATH, skip this block. Otherwise use the same
 [release and checksum as CI](../.github/actions/blood/action.yml). Run the
 commands from the checkout in one shell.
 
 ```sh
 set -eu
 mkdir -p build/blood
-curl -fsSL --retry 3 --max-time 150 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o build/blood.tar.gz
-echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  build/blood.tar.gz" | sha256sum -c -
+curl -fsSL --retry 3 --max-time 150 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o build/blood.tar.gz
+echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  build/blood.tar.gz" | sha256sum -c -
 tar -xzf build/blood.tar.gz -C build/blood
 export PATH="$PWD/build/blood:$PATH"
 ```
@@ -40,7 +40,7 @@ python3.12 -IS examples/test_crawler.py -v
 python3.12 -IS examples/crawler.py < fixtures/synthetic/hello.pdf
 ```
 
-Expect Blood 0.0.25, five passing tests and `{"pages": ["Hello, Blood!"]}`.
+Expect Blood 0.0.28, five passing tests and `{"pages": ["Hello, Blood!"]}`.
 The compiler fetches the locked test dependency. Runtime uses the Python
 standard library and the local native binary. The flags `-I` and `-S`
 isolate Python from user paths and installed packages.

@@ -59,7 +59,8 @@ still fails. Never advance the pin merely because the PR base has slowed down.
 
 `make compare BASE=origin/main` runs every native benchmark on one Blood thread,
 with 30 samples per workload. CI uses the PR base SHA, previous push SHA or
-parent on manual runs. The inventory uses each file's Blood namespace and public
+parent on manual runs. The base builds with the current compiler pin. Any other
+manifest difference stops the comparison. The inventory uses each file's Blood namespace and public
 `bench_*` function names to match the compiler's fully qualified results.
 The comparison requires matching byte counts and source
 hashes for the benchmark file and its known synthetic fixtures. New, changed or
@@ -791,7 +792,7 @@ This isolates one worker without a competing race lane or page processing.
 `make test-playground` runs the same checks without benchmark batches or a
 speed threshold. It covers short output, input preservation, output guards,
 short inputs and all 16 tail lengths above a 64 KiB block. Correct output
-alone cannot detect lost vectorization. With Blood 0.0.25, inspect the
+alone cannot detect lost vectorization. With Blood 0.0.28, inspect the
 release `classify` loop for vector loads, comparisons and stores alongside
 the timings. For example, with LLVM's Wasm disassembler on macOS, run
 

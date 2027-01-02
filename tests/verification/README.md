@@ -1356,11 +1356,11 @@ after a return and the exact binding limit across repeated calls.
 
 For a new or changed model, derive the transitions from the standard independently of parser helpers and fixture answers. State the input alphabet, bounds, resource policies, fairness assumptions, safety invariants and liveness obligations. Distinguish local resource policies from ISO requirements.
 
-[Blood verify v0.0.25](https://github.com/anomalyco/blood/tree/v0.0.25/pkg/verify) is pinned as a test dependency. The [shared driver](proof_tests.blood) builds a single-rooted, exact graph for each model.
+[Blood verify v0.0.28](https://github.com/anomalyco/blood/tree/v0.0.28/pkg/verify) is pinned as a test dependency. The [shared driver](proof_tests.blood) builds a single-rooted, exact graph for each model.
 
-1. [Breadth-first exploration](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/space.blood) checks every reachable state and rejects deadlocks. There is no depth cutoff or symmetry folding. The 50,000-state guard is a resource limit. Hitting it before exhaustion fails the check.
-2. [Liveness](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/liveness.blood) checks that every admissible run eventually stays in a terminal state. Success and explicit rejection are both terminal. Terminal states have an idle self-loop. A `Release` action discards the previous edge's observation and preserves its result.
-3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
+1. [Breadth-first exploration](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/verify/space.blood) checks every reachable state and rejects deadlocks. There is no depth cutoff or symmetry folding. The 50,000-state guard is a resource limit. Hitting it before exhaustion fails the check.
+2. [Liveness](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/verify/liveness.blood) checks that every admissible run eventually stays in a terminal state. Success and explicit rejection are both terminal. Terminal states have an idle self-loop. A `Release` action discards the previous edge's observation and preserves its result.
+3. Require [`assert_proved()`](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/verify/assert.blood) for every positive obligation, including safety and liveness. `Bounded`, `Unknown`, `Sampled` and `Violated` all fail. Review changes to the input alphabet, state count and transition count before updating the [coverage manifest](report.py).
 4. Add an intentional fault for the rule under test. Require the expected violation identity and the exact trace or repeating cycle. A timeout, unrelated failure or missing transition cannot satisfy the control.
 
 For lexical boundaries, plain tokens, literals, operators, graphics, paths, colour spaces, compatibility sections and marked content we assume a finite source. Strong fairness on the EOF action means that if input requests recur infinitely often, the source must eventually signal EOF. This rules out an endless supply of new input. An internal loop that never requests input can still violate liveness. The other 33 models require no fairness assumption.
@@ -1371,7 +1371,7 @@ A cleanup action can change the reader to another *valid* state. A state count a
 
 The [second traversal](crosscheck_tests.blood) calls the same models directly without using the verification library’s graph or liveness algorithms. It reconstructs the graphs, checks 45,600 releases and writes the edges under `.reports/verification/graphs/`. The [Python check](crosscheck.py) verifies that every state has a successor and every terminal state remains terminal. It checks that every fair EOF forces termination. Any infinite fair run that avoids termination must then eventually avoid all EOF-enabled states. The remaining nonterminal graph must be acyclic. A deliberately broken recovery loop must fail this check on the repeating Skip action.
 
-Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 299 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
+Both traversals share the model definitions. Neither establishes that all PDF rules have been modelled. `make verify-library` separately runs the 310 self-tests in the locked Blood library. A missing package, a change in test count or a skipped test fails the check.
 
 ## What the models cover
 
@@ -1683,7 +1683,7 @@ On a new failure, keep the action list, model revision and failure identity. For
 
 When the corresponding Blood parser component exists, add a **separate** test for its real state transitions.
 
-1. Implement [`verify.Sut`, `verify.Snapshot` and `verify.Named`](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/verify/conform.blood). Start at the same single root. Preserve all concrete state needed to resume, including buffered input. Project concrete state to the documented abstraction.
+1. Implement [`verify.Sut`, `verify.Snapshot` and `verify.Named`](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/verify/conform.blood). Start at the same single root. Preserve all concrete state needed to resume, including buffered input. Project concrete state to the documented abstraction.
 2. Run the real component on the offered actions. Keep the most recent output separate from snapshot identity and overwrite it on every accepted action. Map observation-only steps explicitly. Modelled error states are observable outcomes. Reserve `Refused` for genuinely illegal actions.
 3. Use `Spec.try_refine_out` with an exhausted exact graph and assert the result with `assert_proved()`. Check each output and the projected successor. Start with zero stutter. Justify any extra retries. Include a deliberately incorrect adapter and require its specific output or state violation.
 4. Report the input domain, projection, assumptions, concrete coverage and any nonterminating call risks separately. The library caps concrete realizations at 64 per abstract state and `max(16 × states, 4096)` overall. A budget failure is inconclusive. Split the domain or improve the abstraction and retain concrete tests.

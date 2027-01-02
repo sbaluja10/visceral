@@ -8,6 +8,7 @@ import math
 import os
 import platform
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -57,9 +58,20 @@ def snapshot(rev):
         root = Path(folder)
         with tarfile.open(fileobj=io.BytesIO(run(ROOT, "git", "archive", rev))) as archive:
             archive.extractall(root, filter="data")
-        if (root / "package.blood").read_bytes() != (ROOT / "package.blood").read_bytes():
-            raise ValueError("Blood manifests differ. Review the toolchain and dependencies before comparing.")
+        repin(root)
         yield root
+
+
+def repin(root):
+    """Build an older revision with the working tree's compiler. Reject any other manifest change."""
+    pin = re.compile(r'toolchain: "[^"]*"')
+    current = (ROOT / "package.blood").read_text()
+    if pin.sub("", (root / "package.blood").read_text()) != pin.sub("", current):
+        raise ValueError("Blood manifests differ. Review the dependencies before comparing.")
+    for path in root.rglob("package.blood"):
+        path.write_text(pin.sub(pin.search(current)[0], path.read_text()))
+    # The locked verify revision follows the compiler release.
+    shutil.copy(ROOT / "package.lock", root)
 
 
 def workloads(root):

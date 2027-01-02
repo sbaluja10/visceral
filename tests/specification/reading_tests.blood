@@ -119,12 +119,12 @@ priv fn wrapper_show(show: str, prefix: str = "", position: str = "48 6 Td") -> 
 
 test "wrapper variation · a numeric row must not become one page number" {
     let limits = visceral.document_text.page_limits()
-    for gap in ["-199", "-200", "-30000", "-150 () -50"] {
+    for gap in ["-149", "-150", "-199", "-200", "-30000", "-100 () -50"] {
         let reader = visceral.reader.open(wrapper_show("[(1) $gap (2)] TJ"), .{})?
         let page = visceral.page_text.extract_document(reader, 0, limits)?
         let .Ok(out) = page.extraction else { assert false; return }
         assert std.bytes.eq(out.codes, b"EFGA12")
-        if gap == "-199" {
+        if gap == "-149" {
             std.test.assert_eq("one folio", out.text.scalars, [65u32,10,49,50,10,69,70,10,71])
         } else {
             let n = out.text.scalars.len()

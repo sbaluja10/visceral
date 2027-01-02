@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED = 299  # Review this count with the verify revision in package.lock.
+EXPECTED = 310  # Review this count with the verify revision in package.lock.
 
 
 def main():
@@ -19,17 +19,12 @@ def main():
     if not info["cached"] or info["source"]["path"] != "pkg/verify":
         raise ValueError("The locked verify package is missing or has changed layout")
 
-    # The upstream manifest names its source files relative to the Blood repository.
-    # Recreate that layout outside both the checkout and the read-only package cache.
-    source = Path(info["cache_path"])
+    # Run outside both the checkout and the read-only package cache.
     with tempfile.TemporaryDirectory(prefix="visceral-verify-") as folder:
-        root = Path(folder)
-        package = root / "pkg/verify"
-        package.mkdir(parents=True)
-        for file in source.glob("*.blood"):
-            shutil.copyfile(file, (root if file.name == "package.blood" else package) / file.name)
+        root = Path(shutil.copytree(info["cache_path"], Path(folder) / "verify"))
         result = subprocess.run(
-            ["blood", "--frozen", "--json", "test", "--engine", "native"], cwd=root,
+            # One scheduler replay needs the VM. The compiler picks an engine per test.
+            ["blood", "--frozen", "--json", "test"], cwd=root,
             stdout=subprocess.PIPE, env={**os.environ, "BLOOD_NO_VERDICT_CACHE": "1"}, text=True,
         )
         if result.returncode:
@@ -39,7 +34,7 @@ def main():
         if (stats["executed"] != EXPECTED or stats["passed"] != EXPECTED or
                 stats["skipped"] or stats["refused"] or stats["cached"]):
             raise ValueError(f"Review verify self-test coverage. Passed {stats['passed']} of {EXPECTED}")
-        print(f"verify at {info['source']['commit']} passed all {EXPECTED} native self-tests")
+        print(f"verify at {info['source']['commit']} passed all {EXPECTED} self-tests")
 
 
 if __name__ == "__main__":

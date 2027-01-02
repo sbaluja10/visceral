@@ -99,8 +99,9 @@ def build(source, directory, *, tagged, document_profile=False, wide=False, empt
           legacy_info=False, font_path=False, large_dict=False, legacy_wrapper=False, counted_flate=False, flate_lf_before_eol=False, missing_type=False, standard_type1=False, standard_symbolic=False, confirmed_winansi=False,
           tounicode_gaps=False, pstricks_bullet=False, ts1=False, ec_typewriter=False, adobe_cid=False, glyph_sequences=False, linearized=False, row_start=False, path_recovery=False, hybrid=False, input_limit=inputs.MAX_PDF):
     shutil.copytree(source / "src", directory / "src")
+    # Compare both revisions with one compiler, including across a pin change.
     for name in ("package.blood", "package.lock"):
-        shutil.copy(source / name, directory)
+        shutil.copy(ROOT / name, directory)
     code = adapter_source(source, tagged=tagged, document_profile=document_profile, wide=wide, empty_blocks=empty_blocks, identity_holes=identity_holes,
                           legacy_info=legacy_info, font_path=font_path, large_dict=large_dict,
                           legacy_wrapper=legacy_wrapper, counted_flate=counted_flate, flate_lf_before_eol=flate_lf_before_eol, missing_type=missing_type,
