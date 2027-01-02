@@ -1,0 +1,149 @@
+namespace visceral.autocad_tests
+
+// Original, redistributable reductions of AutoCAD plot output. Each test
+// pairs one deviation with the strict default and its nearest rejections.
+priv fn drawing(content: str, catalog: str = "", font: str = "/Encoding/WinAnsiEncoding", cmap: str = "") -> Vec<u8> {
+    visceral.page_text_cases.numbered_objects([
+        "<</Type/Catalog$catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>/Properties<</L 7 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica$font>>",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Type/OCG/Name(Walls)>>",
+    ])
+}
+
+priv fn read(move file: Vec<u8>) -> Result<visceral.page_text.Output, visceral.page_text.Error> fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(move file, visceral.document_text.reader_limits())?
+    move visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+}
+
+// AutoCAD writes /PageMode twice in its catalog. §7.3.7 forbids a repeated key.
+test "AutoCAD · document profile opens a catalog with a repeated key" {
+    let file = drawing("BT /F 9 Tf (A) Tj ET", "/PageMode/UseNone/PageMode/UseOutlines")
+    assert (try visceral.reader.open(file.clone(), .{})).is_err()
+    assert read(move file)? is .Ok(out) && out.text.scalars == [65u32]
+}
+
+// A dense floor plan exceeds 1 MiB of decoded path operators before its text.
+test "AutoCAD · document profile reads text after a megabyte of drawing operators" {
+    let content = ""
+    for _ in 0u64..80000 { content.push("0 0 m 1 1 l S\n") }
+    content.push("BT /F 9 Tf (A) Tj ET")
+    assert content.len() > 1048576
+    let reader = visceral.reader.open(drawing(content), .{})?
+    let limits = visceral.document_text.page_limits()
+    limits.runs = visceral.page_text.Limits {}.runs
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Runs(e)) && e.reason == .SourceLimit
+    assert read(drawing(content))? is .Ok(out) && out.text.scalars == [65u32]
+}
+
+// The reader scans on after a failed font to report syntax errors first.
+// An unresolved gs in that tail cannot turn the failure into MissingFont.
+test "AutoCAD · a failed font is reported before a later graphics state" {
+    let content = "BT /F 9 Tf (A) Tj ET /Absent gs BT (B) Tj ET"
+    let font = "/ToUnicode 6 0 R"
+    assert read(drawing(content, "", font, "begincmap"))? is .Err(.Font(1, .CMap(_)))
+    let bad = "$content 1 Tj"
+    assert read(drawing(bad, "", font, "begincmap"))? is .Err(.Marked(e)) && e.reason == .Operator(.Operands)
+    assert read(drawing(content))? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+}
+
+priv fn plot_cmap() -> str {
+    let begin = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+    let header = "/CIDSystemInfo\n<< /Registry (\\(Adobe\\))\n/Ordering (\\(UCS\\))\n/Supplement 0\n>> def\n/CMapName /Adobe-Identity-UCS (def)\n/CMapType (2) def\n"
+    let body = "1 begincodespacerange\n<00> <FF>\nendcodespacerange\n1 beginbfchar\n<41> <03A9>\nendbfchar\nendcmap\n"
+    "$begin$header${body}CMapName currentdict /CMap defineresource pop\nend\n"
+}
+
+// §9.10.3 example 2 with the plot driver's fixed header. It parenthesizes
+// operands and closes one of the two dictionaries it begins.
+test "AutoCAD · legacy wrapper option reads the plot driver's ToUnicode header" {
+    let data = plot_cmap()
+    let options = visceral.tounicode.Options { allow_legacy_cmap_wrapper: true }
+    assert (try visceral.tounicode.read(data)) is .Err(_)
+    let map = visceral.tounicode.read(data, options)?
+    assert map.end == data.len()
+    assert visceral.tounicode.lookup(map, b"A") is .Mapped { scalars, .. } && scalars == [937u32]
+    assert visceral.tounicode.lookup(map, b"B") == .Unmapped
+    for bad in [data.replace("defineresource", "define resource"), data.replace("(2)", "2"), data.replace("(def)", "def"), data.replace("UCS\\", "Identity\\"),
+                data.replace("Supplement 0", "Supplement 1"), data.replace("Identity-UCS", "Identity-H"),
+                data.replace("pop\nend", "pop\nend\nend"), data.replace("pop\nend", "pop"),
+                data.replace("endcmap", "/WMode 0 def endcmap"), data.replace("endcmap", "/Base usecmap endcmap")] {
+        assert (try visceral.tounicode.read(bad, options)) is .Err(_)
+    }
+    assert read(drawing("BT /F 9 Tf (A) Tj ET", "", "/ToUnicode 6 0 R", data))? is .Ok(out) && out.text.scalars == [937u32]
+}
+
+// §14.6.1 requires separate nesting for marks and text objects. AutoCAD
+// switches layers (/OC) wherever the plot order changes, even inside BT.
+test "AutoCAD · optional content may cross text object boundaries" {
+    for content in ["/OC /L BDC BT /F 9 Tf (A) Tj EMC (B) Tj ET",
+                    "BT /F 9 Tf (A) Tj /OC /L BDC ET BT (B) Tj EMC ET",
+                    "BT /F 9 Tf /OC /L BDC /OC /L BDC (A) Tj ET EMC BT (B) Tj ET EMC",
+                    "/OC /L BDC /OC /L BDC BT /F 9 Tf (A) Tj EMC EMC (B) Tj ET",
+                    "/P BMC /OC /L BDC BT /F 9 Tf (A) Tj EMC (B) Tj ET EMC"] {
+        let result = read(drawing(content))?
+        assert result is .Ok(out) && out.text.scalars == [65u32, 66] && std.bytes.eq(out.codes, b"AB")
+        let reader = visceral.reader.open(drawing(content), .{})?
+        assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Marked(e)) && e.reason == .Crossing
+    }
+    // Only the innermost marks may cross. Every other tag keeps the rule.
+    for bad in ["/OC BMC BT EMC ET", "BT /OC <<>> BDC ET EMC",
+                "/P BMC BT /F 9 Tf (A) Tj EMC ET", "BT /F 9 Tf /P BMC (A) Tj ET EMC",
+                "/Span <</ActualText(X)>> BDC BT /F 9 Tf (A) Tj EMC ET",
+                "BT /F 9 Tf /P BMC /OC /L BDC (A) Tj ET EMC EMC",
+                "BT /F 9 Tf /OC /L BDC /P BMC (A) Tj ET EMC EMC",
+                "/P BMC /OC /L BDC BT /F 9 Tf (A) Tj EMC EMC ET"] {
+        assert read(drawing(bad))? is .Err(.Marked(e)) && e.reason == .Crossing
+    }
+    assert read(drawing("/OC /L BDC BT /F 9 Tf (A) Tj ET"))? is .Err(.Marked(e)) && e.reason == .Incomplete
+    assert read(drawing("BT /F 9 Tf (A) Tj EMC ET"))? is .Err(.Marked(e)) && e.reason == .Underflow
+}
+
+test "AutoCAD · failed font scan respects a restore to no font" {
+    for tail in ["Q", "Q /Absent gs"] {
+        let content = "q BT /F 9 Tf (A) Tj ET $tail BT (B) Tj ET"
+        assert read(drawing(content, "", "/ToUnicode 6 0 R", "begincmap"))? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    }
+}
+
+// 32 pairs and the Big key and array add 66 nodes to the array elements.
+// At 8190 nodes duplicate detection switches to a full scan. Removing the
+// array takes it back below that threshold before the second Contents.
+priv fn compact_page(elements: u64) -> str {
+    let page = "<<"
+    for i in 0u64..32 { page.push("/K$i 0") }
+    page.push("/Big [")
+    for _ in 0u64..elements { page.push("0 ") }
+    page.push("]/Contents null/Big 0/Contents 4 0 R/Type/Page/Parent 2 0 R>>")
+    page
+}
+
+test "AutoCAD · compacted page dictionary retains only the last Contents" {
+    let nodes = Vec.filled<visceral.objects.Node>(8210, .{})
+    let bytes = Vec.filled<u8>(256, 0)
+    for elements in [8123u64, 8124, 8125] {
+        let page = compact_page(elements)
+        let at = 0u64
+        let parsed = visceral.objects.read(page, mut at, mut nodes, mut bytes, visceral.objects.Full {}, true)?
+        assert at == page.len() && parsed.count == 73 && nodes[0].next == 73
+        let .Some(c) = visceral.objects.lookup(nodes[..parsed.count], bytes, 0, "Contents") else { assert false; return }
+        assert nodes[c].value == .Reference { object: 4, generation: 0 }
+    }
+}
+
+test "AutoCAD · compacted page Contents still extracts the text" {
+    let content = "BT /F 9 Tf (A) Tj ET"
+    for elements in [8123u64, 8124, 8125] {
+        let file = visceral.page_text_cases.numbered_objects([
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+            compact_page(elements),
+            "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+        ])
+        assert read(move file)? is .Ok(out) && out.text.scalars == [65u32] && std.bytes.eq(out.codes, b"A")
+    }
+}

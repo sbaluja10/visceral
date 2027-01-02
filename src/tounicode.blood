@@ -376,7 +376,12 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
         let probe = at
         if (try legacy_font_header(input, mut probe)) is .Ok(_) { at = probe }
     }
-    let fixed_header = false
+    let autocad = false
+    if wrapped && options.allow_legacy_cmap_wrapper && at == header {
+        let probe = at
+        if (try autocad_header(input, mut probe)) is .Ok(_) { at = probe; autocad = true }
+    }
+    let fixed_header = autocad
     if wrapped && options.allow_legacy_cmap_wrapper && at == header {
         let probe = at
         if (try resource_header(input, mut probe)) is .Ok(_) { at = probe; fixed_header = true }
@@ -399,7 +404,7 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
                   allow_wide_simple_codespace, mut padding, block_options)?
         }
     }
-    epilogue(input, mut at, wrapped, options.allow_legacy_cmap_wrapper)?
+    epilogue(input, mut at, wrapped, options.allow_legacy_cmap_wrapper, autocad)?
     if map.entries.is_empty() {
         // A selected font may never show a code. Keep an explicit empty
         // map so that any actual lookup still reports an unmapped code.

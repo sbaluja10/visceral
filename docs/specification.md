@@ -425,8 +425,13 @@ Local limits are 64 simultaneously open containers and 4,095 entries per diction
 the total node count (including keys) and decoded bytes. The iterative reader uses unfinished nodes to
 link parents. Duplicate detection compares decoded direct keys. After 32 direct entries,
 a reusable 1 KiB bitmap can rule out duplicates without scanning. A bucket hit still requires exact
-comparison, and the full scan enforces the entry limit. Nested dictionaries may displace the bitmap,
-so worst-case comparisons remain quadratic. Lookup always scans the direct keys.
+comparison. The strict reader enforces the entry limit in the full scan. During duplicate recovery,
+each open dictionary counts all input pairs. Removed subtrees still consume the node and byte budgets.
+Compaction invalidates the bitmap because indices may be reused and a full scan at or above
+8,190 nodes can skip a bitmap update. The [page regression](../tests/specification/autocad_tests.blood)
+checks the last `Contents` reference and its text on both sides of that threshold. MuPDF 1.26.7
+and PDFium (pypdfium2 5.16.1) both extract `A` with 8,123, 8,124 and 8,125 array elements.
+Nested dictionaries may displace the bitmap, so worst-case comparisons remain quadratic. Lookup always scans the direct keys.
 
 The standalone object, `dictionary-operand` stream, playground sample and generated cases are original
 synthetic examples redistributable with this project. The [pypdf check](../tests/differential/reference.py)
@@ -1112,6 +1117,12 @@ ASCII space between `define` and `resource`. The reader never executes either
 word. Failed name probes leave the normal cursor unchanged. All decoded
 bytes still count against the budget and every entry must pass validation.
 
+The option also reads the fixed header of AutoCAD's plot driver. It puts
+`(\(Adobe\))`, `(\(UCS\))`, `(def)` and `(2)` where a CMap has operands or
+operators, names the map `/Adobe-Identity-UCS` and ends with a single `end`.
+The [parser case](../tests/specification/autocad_tests.blood) rejects
+standard spellings mixed into that header.
+
 In the original redistributable [example](../tests/specification/content.json)
 `tounicode-legacy-wrapper`, the resource name is
 `/-Library-Fonts-Demo Bold.ttf,000-UTF16`. The reader consumes 358 bytes and
@@ -1299,9 +1310,19 @@ object boundaries and identities and reports missing text mappings.
   [invisible metadata exception](../tests/specification/marked_clip_tests.blood)
   ignore null values (§7.3.9). Concrete tests vary key order and additional
   properties because the marked-content model omits property trees and paint.
+  Optional content (`/OC`) may also cross `BT` and `ET` with
+  `allow_crossing_layers`, where §14.6.1 asks for separate nesting. Only the
+  innermost run of `/OC` marks with named properties qualifies. Extraction ignores their visibility.
+  The [AutoCAD cases](../tests/specification/autocad_tests.blood) keep the
+  rejection for every other tag.
   A named `MP` marks one point without
   changing the scope stack. [Group 4 masks](page-text.md) use a separate
   inline-image framing check without decoding image pixels.
+* Under §7.3.7 a dictionary must not repeat a key. With `allow_duplicate_keys`
+  the numbered object keeps the last value and drops the earlier entry, as
+  PDFium and MuPDF do. Members of object streams, trailers and inline property
+  lists stay strict. [Generated dictionaries](../tests/fuzz/object_tests.blood)
+  compare the tree with one written without the repetition.
 
 ### Document text formatting
 

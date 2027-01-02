@@ -74,7 +74,7 @@ priv fn name(arg: visceral.pipeline.Operand) -> Bytes fails { Error } {
 }
 
 priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: [u8],
-                   mut nodes: [visceral.objects.Node]) -> Option<Event> fails { Error } {
+                   mut nodes: [visceral.objects.Node], crossing: u64) -> Option<Event> fails { Error } {
     let slots = visceral.instructions.operand_limit(state.instructions.profile)
     let result = try visceral.pipeline.next_group(input, mut cursor, mut scratch, slots)
     let group = match result {
@@ -112,7 +112,7 @@ priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: 
     }
     if operator == .BT { state.text_base = state.depth }
     if operator == .ET {
-        if state.depth != state.text_base { fail Error { at: word.start, reason: .Crossing } }
+        if state.depth > state.text_base + crossing { fail Error { at: word.start, reason: .Crossing } }
         state.text_base = 0
     }
     .Some(.Ordinary(.{ operator, group }))
@@ -124,5 +124,5 @@ priv fn read_event(input: [u8], mut cursor: u64, mut state: State, mut scratch: 
 /// leave the cursor and state unchanged. Keep max_depth fixed per source.
 pub fn next(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
             mut nodes: [visceral.objects.Node], max_depth: u64) -> Option<Event> fails { Error } {
-    next_for_page(input, mut at, mut state, mut scratch, mut nodes, max_depth, false)?
+    next_for_page(input, mut at, mut state, mut scratch, mut nodes, max_depth, false, 0)?
 }

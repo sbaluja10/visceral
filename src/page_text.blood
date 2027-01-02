@@ -35,6 +35,8 @@ pub struct Limits {
     pub allow_path_recovery: bool = false,
     /// With path recovery, allow gs during ordinary path construction.
     pub allow_path_state: bool = false,
+    /// Permit named-property /OC /Name BDC marks to cross BT and ET.
+    pub allow_crossing_layers: bool = false,
     /// Permit one leading q in a path-only Artifact clip during tagged extraction.
     pub allow_artifact_clip_save: bool = false,
     /// Permit the same path-only save for an inline mark identified by MCID alone.
@@ -709,10 +711,15 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
                 // Give syntax and marked-content errors precedence within this
                 // stream. Stop at Do before entering another frame.
                 if tagged || calls == 0 {
-                    while next_page_op(reader, decoded.bytes[..frame.end], mut frame, mut marks, mut count,
-                                       limits, tagged, mut scratch, mut nodes)? is .Some(tail) {
+                    loop {
+                        let had_font = frame.state.instructions.font
+                        let .Some(tail) = next_page_op(reader, decoded.bytes[..frame.end], mut frame, mut marks,
+                                                       mut count, limits, tagged, mut scratch, mut nodes)? else { break }
                         if tail.operator == .Do { break }
                         count = count + 1
+                        // Nothing resolves state names here. Keep a later gs
+                        // from replacing the font error with MissingFont.
+                        if tail.operator == .ExtGState { frame.state.instructions.font = had_font }
                     }
                 }
                 fail error

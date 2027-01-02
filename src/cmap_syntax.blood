@@ -86,20 +86,20 @@ priv fn prologue(input: [u8], mut at: u64, syntax: CMapSyntax) -> bool fails { E
     true
 }
 
-priv fn epilogue(input: [u8], mut at: u64, wrapped: bool, legacy: bool) fails { Error } {
+priv fn epilogue(input: [u8], mut at: u64, wrapped: bool, legacy: bool, autocad: bool = false) fails { Error } {
     if wrapped {
         expect(input, mut at, "CMapName")?
         expect(input, mut at, "currentdict")?
         expect(input, mut at, "/CMap")?
         let op = token(input, mut at)?
-        if legacy && is_word(op, input, "define") {
+        if legacy && !autocad && is_word(op, input, "define") {
             let resource = token(input, mut at)?
             if resource.start != op.end + 1 || input[op.end] != ' ' ||
                !is_word(resource, input, "resource") { fail .Malformed }
         } else if !is_word(op, input, "defineresource") { fail .Malformed }
         expect(input, mut at, "pop")?
         expect(input, mut at, "end")?
-        expect(input, mut at, "end")?
+        if !autocad { expect(input, mut at, "end")? }
     }
     if visceral.lexer.next_boundary(input, mut at) is .Some(_) { fail .Unsupported }
 }
@@ -302,6 +302,17 @@ priv fn legacy_font_header(input: [u8], mut at: u64) fails { Error } {
     at = end
     for word in ["def", "/CMapType", "2", "def", "/CIDSystemInfo", "<<", "/Registry", "(Adobe)",
                  "/Ordering", "(UCS)", "/Supplement", "0", ">>", "def"] {
+        expect(input, mut at, word)?
+    }
+}
+
+// AutoCAD's plot driver parenthesizes operands and closes one dictionary
+// fewer than it begins. Require its fixed header byte for byte as tokens.
+// Nothing is executed and no other writer gains these spellings.
+priv fn autocad_header(input: [u8], mut at: u64) fails { Error } {
+    for word in ["/CIDSystemInfo", "<<", "/Registry", "(\\(Adobe\\))", "/Ordering", "(\\(UCS\\))",
+                 "/Supplement", "0", ">>", "def", "/CMapName", "/Adobe-Identity-UCS", "(def)",
+                 "/CMapType", "(2)", "def"] {
         expect(input, mut at, word)?
     }
 }

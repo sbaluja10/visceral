@@ -76,7 +76,11 @@ priv fn artifact_step(step: ArtifactClip, op: visceral.instructions.Operator, hi
 priv enum Paint { Visible, Invisible, Clip }
 
 @derive(Copy)
-priv struct Mark { start: u64, reverse: u64, actual: bool, metadata: bool = false }
+priv struct Mark {
+    start: u64, reverse: u64, actual: bool, metadata: bool = false,
+    // Consecutive optional content marks ending at this one.
+    layers: u64 = 0,
+}
 
 @derive(Copy)
 priv struct GraphicsSnapshot { style: LineStyle = .{}, mode: Paint = .Visible, type3: bool = false }
@@ -190,9 +194,11 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
             marks.stack[0].metadata && frame.graphics.current.mode == .Invisible &&
             marks.hidden_show >= marks.stack[0].start && marks.visible < marks.stack[0].start &&
             marks.clip < marks.stack[0].start
+        // Optional content only selects visibility, which extraction ignores.
+        let layers = if marks.stack.is_empty() { 0u64 } else { marks.stack[marks.stack.len() - 1].layers }
         let event = try {
             visceral.marked.next_for_page(source, mut frame.cursor, mut frame.state, mut scratch, mut nodes,
-                                 limits.marked_depth - frame.base_depth, hidden_end)?
+                                 limits.marked_depth - frame.base_depth, hidden_end, layers)?
         } catch { e => fail .Marked(e) }
         let .Some(item) = event else { return .None }
         match move item {
@@ -223,6 +229,7 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
                 if limits.allow_hidden_metadata && marks.stack.len() == 1 { marks.stack[0].metadata = false }
                 let metadata = limits.allow_hidden_metadata && marks.stack.is_empty() &&
                     !frame.state.instructions.in_text && integer.is_some()
+                let layer = limits.allow_crossing_layers && properties is .Some(.Named(_)) && std.bytes.eq(tag.data, b"OC")
                 let actual: Option<Scope> = match move properties {
                     .Some(.Named(key)) => {
                         let operand = key.source
@@ -251,7 +258,8 @@ priv fn next_tagged(reader: visceral.reader.Reader, source: [u8], mut frame: Fra
                     marks.scopes.push(move scope)
                     continue
                 }
-                marks.stack.push(.{ start: order, reverse: marks.reverse, actual: false, metadata })
+                marks.stack.push(.{ start: order, reverse: marks.reverse, actual: false, metadata,
+                                    layers: if layer { layers + 1 } else { 0 } })
                 if std.bytes.eq(tag.data, b"ReversedChars") {
                     marks.include_clip.push(false)
                     marks.reverse = marks.include_clip.len()
@@ -391,10 +399,10 @@ priv fn order_strings(mut text: visceral.extraction.Text, marks: Membership) {
 namespace visceral.marked
 
 priv fn next_for_page(input: [u8], mut at: u64, mut state: State, mut scratch: [u8],
-                      mut nodes: [visceral.objects.Node], max_depth: u64, hidden_end: bool) -> Option<Event> fails { Error } {
+                      mut nodes: [visceral.objects.Node], max_depth: u64, hidden_end: bool, crossing: u64) -> Option<Event> fails { Error } {
     let cursor = at
     let pending = state.clone()
-    let event = read_event(input, mut cursor, mut pending, mut scratch, mut nodes)?
+    let event = read_event(input, mut cursor, mut pending, mut scratch, mut nodes, crossing)?
     match event {
         // §14.6.1: a mark may surround a path, but cannot split it.
         .Some(.Point { word, .. }) | .Some(.Begin { word, .. }) | .Some(.End(word)) if pending.instructions.path != .Empty =>
@@ -408,8 +416,9 @@ priv fn next_for_page(input: [u8], mut at: u64, mut state: State, mut scratch: [
             if pending.instructions.in_text && pending.depth == pending.text_base {
                 // Only the page reader can establish invisible text and
                 // a non-substituting property. Keep BT open until ET.
-                if !hidden_end || pending.depth != 1 { fail Error { at: word.start, reason: .Crossing } }
-                pending.text_base = 0
+                // The caller also vouches for its innermost crossing marks.
+                if crossing == 0 && (!hidden_end || pending.depth != 1) { fail Error { at: word.start, reason: .Crossing } }
+                pending.text_base = pending.depth - 1
             }
             pending.depth = pending.depth - 1
         },
