@@ -30,8 +30,12 @@ ASTRA = ("codex", "gpt-6.3-astra")
 
 
 def round_limit(pr_ref: str | None) -> int:
-    """Only the existing release PR has a maintainer-approved extension."""
-    return 9 if pr_ref == "https://github.com/sbaluja10/visceral/pull/97" else MAX_ROUNDS
+    """Apply maintainer-approved extensions only to their exact PR URLs."""
+    if pr_ref == "https://github.com/sbaluja10/visceral/pull/97":
+        return 9
+    if pr_ref == "https://github.com/sbaluja10/visceral/pull/108":
+        return 4
+    return MAX_ROUNDS
 
 
 def _is_valid_sha40(value: Any) -> bool:
