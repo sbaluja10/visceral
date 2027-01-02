@@ -1,10 +1,10 @@
 # PDF text coverage
 
-[Tested commit `82bcc670ad9b`](https://github.com/sbaluja10/visceral/commit/82bcc670ad9b6c24fb67530a89b7a27478a6d909) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/53286703512) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
+[Tested commit `d87155e38544`](https://github.com/sbaluja10/visceral/commit/d87155e385443005bc653ac251454f45ac98c39e) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/53286724307) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
 
 **338 of 9,392 PDFs with text (3.60%)** matched both reference readers after removing only line breaks. This is 2.91% of all 11,597 PDFs. PyMuPDF and PDFium returned matching nonempty text on 795 of these PDFs (8.46%), the maximum possible match rate against both. See [character agreement](#character-agreement) for the size of the differences.
 
-Changes since [`cc49fbc5a137`](https://github.com/sbaluja10/visceral/compare/cc49fbc5a1376e19807a080b545285ddda81e7a6...82bcc670ad9b6c24fb67530a89b7a27478a6d909).
+Changes since [`82bcc670ad9b`](https://github.com/sbaluja10/visceral/compare/82bcc670ad9b6c24fb67530a89b7a27478a6d909...d87155e385443005bc653ac251454f45ac98c39e).
 
 | Outcome | PDFs | Change | Pages | Change |
 |---|---:|---:|---:|---:|
@@ -70,13 +70,12 @@ Each PDF counts once at its first error. Each failed page counts under its own c
 | extract | font metadata | 31 | +0 | 31 | +0 |
 | open | xref stream | 24 | +0 | 303 | +0 |
 | extract | marked content | 23 | +0 | 299 | +0 |
+| extract | simple codespace | 22 | +2 | 22 | +2 |
 | extract | cmap range | 21 | +0 | 28 | +0 |
 | extract | form | 20 | +0 | 54 | +0 |
-| extract | simple codespace | 20 | +0 | 20 | +0 |
+| extract | symbolic encoding | 19 | +8 | 97 | +8 |
 | extract | content syntax | 18 | +0 | 22 | +0 |
 | open | hybrid index | 17 | +0 | 17 | +0 |
-| extract | symbolic encoding | 11 | +0 | 89 | +0 |
-| extract | font selection | 10 | +0 | 10 | +0 |
 | extract | path scope | 10 | +0 | 26 | +0 |
 | extract | actual text | 4 | +0 | 12 | +0 |
 | extract | differences | 4 | +0 | 13 | +0 |
@@ -87,5 +86,6 @@ Each PDF counts once at its first error. Each failed page counts under its own c
 | extract | cmap malformed | 2 | +0 | 22 | +0 |
 | extract | unsupported operator | 2 | +0 | 59 | +0 |
 | decode | decode limit | 1 | +0 | 16 | +0 |
+| extract | font selection | 0 | -10 | 0 | -10 |
 
 No PDF files or text are published.

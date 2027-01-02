@@ -1,5 +1,5 @@
 {
-  "revision": "82bcc670ad9b6c24fb67530a89b7a27478a6d909",
+  "revision": "d87155e385443005bc653ac251454f45ac98c39e",
   "documents": {
     "total": 11597,
     "nonempty": 9392,
@@ -59,11 +59,10 @@
       "instruction": 3,
       "outside_codespace": 77,
       "unsupported_operator": 2,
-      "symbolic_encoding": 11,
+      "symbolic_encoding": 19,
       "cmap_range": 21,
       "content_syntax": 18,
-      "simple_codespace": 20,
-      "font_selection": 10,
+      "simple_codespace": 22,
       "cmap_malformed": 2,
       "font_metadata": 31,
       "differences": 4,
@@ -94,9 +93,8 @@
       "instruction": 12,
       "outside_codespace": 249,
       "unsupported_operator": 59,
-      "symbolic_encoding": 89,
-      "simple_codespace": 20,
-      "font_selection": 10,
+      "symbolic_encoding": 97,
+      "simple_codespace": 22,
       "cmap_malformed": 22,
       "font_metadata": 31,
       "differences": 13,
@@ -194,5 +192,5 @@
   "allow_ts1": true,
   "allow_pstricks_bullet": true,
   "allow_missing_descriptor_type": true,
-  "run": 53286703512
+  "run": 53286724307
 }
