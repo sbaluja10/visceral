@@ -157,7 +157,9 @@ class RoundExtensionTests(unittest.TestCase):
     def test_extensions_apply_only_to_the_authorized_pr_urls(self):
         release = "https://github.com/sbaluja10/visceral/pull/97"
         document = "https://github.com/sbaluja10/visceral/pull/108"
-        for url, limit in ((release, 9), (document, 4), (PR, 3),
+        parser = "https://github.com/sbaluja10/visceral/pull/113"
+        for url, limit in ((release, 9), (document, 4), (parser, 6), (PR, 3),
+                           (parser + "0", 3), (parser.replace("sbaluja10", "other"), 3),
                            (release + "0", 3), (release.replace("sbaluja10", "other"), 3),
                            (document + "0", 3), (document.replace("sbaluja10", "other"), 3)):
             for number in range(3, 11):
