@@ -1,0 +1,15 @@
+[
+  {
+    "file": "statement.pdf",
+    "publisher": "apple", "generator": "quartz", "pages": 3,
+    "sha256": "19fe6ef8359aa55b7f0609dbbc772f1d4a572b045cd2510413cfcb7384cbd21e",
+    "checks": [
+      ["title", 1, "Apple Inc."],
+      ["sequence", 1, ["STATEMENTS OF OPERATIONS", "Three Months Ended", "Net sales", "Gross margin", "Research and development"]],
+      ["row", 1, "Services 23,867 20,907 46,984 41,673"],
+      ["row", 1, "Total cost of sales 48,482 52,860 113,202 119,682"],
+      ["row", 1, "Gross margin 42,271 41,976 97,126 92,308"],
+      ["row", 1, "Research and development 7,903 7,457 15,599 15,166"]
+    ]
+  }
+]

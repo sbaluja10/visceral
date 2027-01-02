@@ -23,7 +23,7 @@ pub fn page_limits() -> visceral.page_text.Limits {
         fonts: .{
             load: .{ window: 8388608, allow_object_collections: true },
             allow_wide_simple_codespace: true, allow_two_byte_interval: true, allow_pair_encoding: true, allow_empty_cmap_blocks: true,
-            allow_codespace_only: true,
+            allow_codespace_only: true, allow_split_table: true,
             allow_bmp_identity_holes: true, allow_legacy_cid_info: true,
             allow_font_path_cmap_name: true, allow_large_cmap_dict: true,
             allow_legacy_cmap_wrapper: true, allow_complete_byte_bfchar: true,

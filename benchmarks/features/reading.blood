@@ -1,0 +1,25 @@
+namespace visceral.benchmarks
+
+// Count complete synthetic PDFs including object and xref overhead.
+pub fn bench_reading_recovery(mut b: std.perf.Bencher) -> u64 {
+    let currency = visceral.reading_cases.currency()
+    let wrapped = visceral.reading_cases.wrapped()
+    let split = visceral.reading_cases.split_table()
+    b.set_bytes_per_iter(currency.len() + wrapped.len() + split.len())
+    let files = [move currency, move wrapped, move split]
+    let limits = visceral.document_text.page_limits()
+    let total = 0u64
+    while b.step() {
+        for i in 0u64..3 {
+            let .Ok(reader) = try visceral.reader.open(files[i].clone(), .{}) else { assert false; return 0 }
+            let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+            let .Ok(out) = page.extraction else { assert false; return 0 }
+            let first = out.text.scalars[0]
+            if i == 0 { assert first == 36 && out.text.scalars.len() == 2 }
+            else if i == 1 { assert first == 65 && out.text.records[5].scalars.start == 8 }
+            else { assert first == 945 && out.text.scalars.len() == 3 }
+            total = total.wrapping_add(first.to_u64() + out.text.records.len())
+        }
+    }
+    total
+}

@@ -30,6 +30,10 @@ from visceral_pdf import extract_pages
 pages = extract_pages(Path("report.pdf").read_bytes())
 ```
 
+With a wheel built from this checkout, use `visceral --document report.pdf`
+or `extract_pages(pdf, document=True)` to infer word spacing and reading
+order. The default keeps drawing order. Both modes preserve physical pages.
+
 [Package limits and errors](python/README.md) · [Build wheels](docs/wheels.md)
 
 ## Try a PDF
@@ -58,6 +62,9 @@ A failed page produces a nonzero exit and an error without partial text.
 python3.12 -IS examples/crawler.py < report.pdf
 ```
 
+Add [`--document`](docs/crawler.md#choose-the-text-mode) to the crawler
+command for readable text with inferred spaces, lines and table rows.
+
 ## Embed in a scraper
 
 Pass your download buffer to the worker from [Python](docs/crawler.md#call-from-python),
@@ -72,7 +79,7 @@ can use the library directly.
   download limits, concurrency and retries in your crawler.
 - **Route exceptional files.** Send image-only scans to OCR. Keep a retry
   path for unsupported PDFs. The example includes neither OCR nor a second reader.
-- **Check text quality.** Text follows drawing order. Columns can interleave,
+- **Check text quality.** Text follows drawing order by default. Columns can interleave,
   words can join and tables can lose their structure. Sample pages before
   indexing at scale. A successful parse does not certify the text.
 

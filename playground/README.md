@@ -263,8 +263,14 @@ inspector's options and limits. The single-page inspector starts in strict mode.
 **Download .txt** saves UTF-8 text. A form feed between two
 line feeds separates pages, including pages without text. Automatic mode
 [infers line and column separators](../src/document_lines.blood) and can restore
-[display order](../docs/page-text.md#document-reading-order) for some layouts. It cannot guarantee
-reading order, detect all missing text, read form fields or recognize scans.
+[display order](../docs/page-text.md#document-reading-order) for some layouts.
+For example, a heading followed by two separately narrowed cells can produce
+a newline and a tab. Inspect the original page to trace each number to its
+decoded bytes. The inferred separators have no corresponding input bytes.
+For a paper inside a page-sized Form, automatic mode may move a leading
+publication footer after the body and page number. The single-page
+inspector keeps the original painting order. Automatic mode cannot
+guarantee reading order, detect all missing text, read form fields or recognize scans.
 The status warns when a page has no text and marks reported failures incomplete. If a page fails to decode, fails text extraction
 or has unmapped codes, the reader lists that page and continues. The
 **Download partial .txt** file marks the affected pages with bracketed

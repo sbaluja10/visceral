@@ -10,7 +10,7 @@ pub fn extract_document(reader: visceral.reader.Reader, index: u64, limits: Limi
 // size and leading are graphics state and survive between text objects.
 @derive(Copy)
 priv struct Space { id: u64 = 0, parent: u64 = 0, reflected: Option<f64> = .None, quarter: bool = false,
-                    dx: f64 = 0.0, dy: f64 = 0.0, flip_scale: f64 = 0.0 }
+                    dx: f64 = 0.0, dy: f64 = 0.0, flip_scale: f64 = 0.0, horizontal: f64 = 0.0, uniform: f64 = 0.0 }
 
 @derive(Copy)
 priv struct LineStyle { size: f64 = 0.0, leading: f64 = 0.0, space: Space = .{}, stretch: f64 = 1.0,
@@ -26,6 +26,8 @@ priv struct Baseline { x: f64, y: f64, height: f64, width: f64, space: Space, em
 priv fn same_space(a: Space, b: Space, upright: bool) -> bool {
     if a.id == b.id { return true }
     if a.parent != b.parent { return false }
+    if a.horizontal > 0.0 && a.horizontal == b.horizontal { return true }
+    if a.uniform > 0.0 && a.uniform == b.uniform { return true }
     // Siblings with cancelling vertical flips share a basis even when
     // their origins differ. Other text still requires identical reflections.
     if upright && a.flip_scale > 0.0 && a.flip_scale == b.flip_scale { return true }
@@ -45,6 +47,8 @@ priv struct Lines {
     // Set by each text positioning operation. Only a code consumes it.
     anchored: bool = false,
     offset: Option<f64> = .Some(0.0),
+    // Cursor at the first code of the most recent nonempty show.
+    first_offset: Option<f64> = .None,
     y: f64 = 0.0,
     scale: f64 = 1.0,
     advance: bool = false,
@@ -194,6 +198,9 @@ priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, fir
             .Code(span) => {
                 result.count = result.count + 1
                 let offset = lines.offset
+                // The first code's position can be known even if its width
+                // is missing and we cannot place the following code.
+                if result.count == 1 { lines.first_offset = offset }
                 lines.offset = .None
                 result.end = .None
                 let .Some(x) = offset else { continue }
@@ -293,6 +300,18 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
             } else {
                 // Express the origin in local units so that advances, Tm,
                 // Td and the distance thresholds retain the same scale.
+                if axis && scale > 0.0 && coordinate(args[3]) == 1.0 {
+                    // A separate horizontal stretch per cell. Translate
+                    // before dividing, including any parent translation.
+                    style.space = .{ id: at + 1, parent: style.space.id, horizontal: scale,
+                                     dx: (style.space.dx + dx) / scale, dy: style.space.dy + dy }
+                    return 0
+                }
+                if axis && scale > 0.0 && coordinate(args[3]) == scale {
+                    style.space = .{ id: at + 1, parent: style.space.id, uniform: scale,
+                                     dx: (style.space.dx + dx) / scale, dy: (style.space.dy + dy) / scale }
+                    return 0
+                }
                 if axis && scale > 0.0 && coordinate(args[3]) == -scale {
                     let x = style.space.dx + dx
                     let y = style.space.dy + dy
@@ -413,6 +432,17 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
                 let threshold = if delta < 0.1 * height { em } else { unit }
                 if x - last.x > std.num.max(3.0 * threshold, last.width + threshold) { separator = 9 }
             }
+        }
+    } else if lines.previous is .Some(last) && height > 0.0 && lines.anchored {
+        // A horizontal stretch preserves its parent's y units only. A
+        // heading and the following cells can share a vertical axis
+        // without their widths being comparable.
+        let a = last.space
+        let b = style.space
+        if ((a.horizontal > 0.0 && a.parent == b.id) || (b.horizontal > 0.0 && b.parent == a.id)) &&
+           moved_line(magnitude(y - last.y), height, last.height) {
+            separator = 10
+            line_before = true
         }
     }
     if separator != 0 && (first > 0 || separator == 10) {

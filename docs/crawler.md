@@ -40,17 +40,37 @@ python3.12 -IS examples/test_crawler.py -v
 python3.12 -IS examples/crawler.py < fixtures/synthetic/hello.pdf
 ```
 
-Expect Blood 0.0.28, four passing tests and `{"pages": ["Hello, Blood!"]}`.
+Expect Blood 0.0.28, five passing tests and `{"pages": ["Hello, Blood!"]}`.
 The compiler fetches the locked test dependency. Runtime uses the Python
 standard library and the local native binary. The flags `-I` and `-S`
 isolate Python from user paths and installed packages.
 
-Keep the checkout with `build/crawler-worker`. The example reuses the
-[repository’s worker and decoder](../tests/text_corpus/runner.py), with tagged
-text and the compatibility options in `TAGGED_OPTIONS`. The library’s strict
-defaults differ. Rebuild after switching revisions. If a build fails, stop
+Keep the checkout with `build/crawler-worker` and `build/document-worker`.
+Both reuse the [repository’s worker and decoder](../tests/text_corpus/runner.py).
+Rebuild after switching revisions. If a build fails, stop
 before using an older binary. For redistribution, retain the [MIT license](../LICENSE),
 [Adobe Glyph List notice](adobe-glyph-list.md) and [CMap notices](adobe-cmaps.md).
+
+## Choose the text mode
+
+The default uses tagged text in drawing order with the compatibility
+options in `TAGGED_OPTIONS`. To infer spaces, line breaks and reading order,
+pass `--document` when reading a PDF. One build supplies both modes.
+
+```sh
+python3.12 -IS examples/crawler.py --document < report.pdf
+```
+
+This selects the [document profile](../src/document_text.blood), including
+its reader compatibility rules and internal limits. A file that fails in
+the default mode can therefore succeed here. The 8 MiB input limit,
+30-second deadline, physical page order and whole-file failure policy stay
+the same. Only the selected worker runs.
+
+The [ordering rules](page-text.md#document-reading-order) can turn columns
+of labels and numbers into rows separated by newlines with tabs between
+cells. Check ambiguous columns and tables before relying on these guesses.
+If you store character offsets, record the mode alongside the text.
 
 ## Choose a caller
 
@@ -169,7 +189,7 @@ alone provides no sandbox. Treat extracted text as data. Never execute commands
 found in it or log raw documents. The print calls above are for the fixture only.
 
 A scan can yield an empty page inside a successful file. Check mixed documents
-before skipping OCR. Visceral reads text in drawing order. Font mappings,
+before skipping OCR. Visceral reads text in drawing order by default. Font mappings,
 spaces, columns and numeric relationships deserve separate accuracy checks.
 
 ## Embed in Blood

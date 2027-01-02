@@ -30,6 +30,7 @@ priv struct Entry {
 
 pub struct CMap {
     pub end: u64,
+    priv split_table: bool = false,
     priv require_endpoints: bool = false,
     priv identity_holes: bool = false,
     priv repaired_codespace: bool = false,
@@ -202,6 +203,32 @@ priv fn finish_identity(mut map: CMap) fails { Error } {
     map.entries = move valid
 }
 
+// A complete mixed-width bfchar table can include conflicting control
+// codes bracketing an ascending byte table. Check every key and the
+// identity suffix before changing anything. A simple font cannot use
+// two-byte keys. Never choose a winner for either conflicting byte.
+priv fn split_table(mut map: CMap) fails { Error } {
+    if map.entries.len() != 257 || map.scalars.len() != 257 || map.spaces.len() != 2 ||
+       map.spaces[0].low != 0x100 || map.spaces[0].high != 0x1ef ||
+       map.spaces[1].low != 0x1f000 || map.spaces[1].high != 0x1ffff { return }
+    if map.entries[0].low != 0x100 || map.scalars[0] != 0xfffd || map.scalars[1] != 0xffff ||
+       map.entries[256].low != 0x107 || map.scalars[256] != 32 || map.scalars[8] != 0xffff { return }
+    for code in 0u64..255 {
+        let key = if code < 240 { 0x100 + code } else { 0x1f000 + code - 240 }
+        if map.entries[code + 1].low != key { return }
+        if code >= 240 && map.scalars[code + 1] != code.to_u32() { return }
+    }
+    let kept = 0u64
+    for i in 1u64..241 {
+        if map.scalars[i] == 0xffff || map.scalars[i] == 0xfffd { continue }
+        map.entries[kept] = map.entries[i]
+        kept = kept + 1
+    }
+    if kept == 0 { fail .Missing }
+    map.entries.truncate(kept)
+    map.split_table = true
+}
+
 // For opted-in simple fonts, track the shape of the entire mapping section.
 // Mixing block kinds or using an array disqualifies both padding conventions.
 @derive(Copy, Eq)
@@ -357,7 +384,8 @@ pub fn read(input: [u8], options: Options = .{}) -> CMap fails { Error } {
 }
 
 priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
-              allow_padding: bool = false, allow_codespace_only: bool = false) -> CMap fails { Error } {
+              allow_padding: bool = false, allow_codespace_only: bool = false,
+              allow_split_table: bool = false) -> CMap fails { Error } {
     if input.len() > 4194304 { fail .Limit }
     let at = 0u64
     let wrapped = prologue(input, mut at, if options.allow_large_cmap_dict { .LargeToUnicode } else { .ToUnicode })?
@@ -407,6 +435,7 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
            map.spaces[0].low == 0x100 && map.spaces[0].high == 0x1ff { return move map }
         fail .Missing
     }
+    if wrapped && allow_split_table && padding == .Characters { split_table(mut map)? }
     map.entries.sort_unstable_by({ a, b => std.num.by_key(a, b, { e => e.low }) })
     for i in 1u64..map.entries.len() {
         if map.entries[i - 1].high >= map.entries[i].low { fail .Overlap }
@@ -476,12 +505,14 @@ priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
     }
     let wide = !info.composite && limits.allow_wide_simple_codespace
     let map = match try visceral.tounicode.parse(data, options, wide, wide && !info.type3,
-                                               !info.composite && limits.allow_codespace_only) {
+                                               !info.composite && limits.allow_codespace_only,
+                                               wide && !info.type3 && limits.allow_split_table) {
         .Err(e) => fail .CMap(e),
         .Ok(parsed) => move parsed,
     }
     if wide && !info.type3 { visceral.tounicode.discard_unused_wide_space(mut map) }
     if !info.composite && !map.single_byte() { fail .SimpleCodespace }
+    info.split_table = map.split_table
     info.repaired_codespace = map.repaired_codespace
     move map
 }

@@ -107,6 +107,12 @@ and the first scalar range after the break. The `bench_document_fragments`
 workload counts the same three kinds of streams. It checks a rotated split
 label, coincident Form and baseline breaks, a font change before a glyph-free replacement and a leading `TJ`
 adjustment after an explicit line advance.
+[`bench_document_scaled_cells`](features/scaled_cells.blood) counts decoded stream bytes on an open reader.
+It checks a tab and the following scalar offset across two horizontally scaled cells.
+[`bench_reading_recovery`](features/reading.blood) counts three complete
+synthetic PDFs per iteration, including their cross-reference tables.
+It copies and opens each file, extracts the page and checks the currency
+alias, moved footer offset and unambiguous split-table assignments.
 The document layout workload
 checks a translated row and a space inside a text array. The positioned show
 workload counts 68 decoded bytes and resolves indirect simple-font widths for

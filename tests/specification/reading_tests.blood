@@ -1,0 +1,223 @@
+namespace visceral.reading_tests
+
+test "reading recovery · explicit Type1 dollarsign fills only the gap" {
+    let reader = visceral.reader.open(visceral.reading_cases.currency(), .{})?
+    let limits = visceral.document_text.page_limits()
+    let .Ok(raw) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+    assert raw.text.records[0].outcome == .Unmapped
+    let .Ok(out) = visceral.page_text.extract_document(reader, 0, limits)?.extraction else { assert false; return }
+    std.test.assert_eq("dollar and declared A", out.text.scalars, [36u32,65])
+    assert out.codes == [33,34,35] && out.text.records[0].gap_source == .Some(.Differences)
+    assert out.text.records[1].gap_source.is_none() && out.text.records[2].outcome == .OutsideCodespace
+    limits.allow_tounicode_gaps = false
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Ok(o) && o.text.scalars == [65u32]
+}
+
+test "reading recovery · footer follows full page form and folio" {
+    let reader = visceral.reader.open(visceral.reading_cases.wrapped(), .{})?
+    let limits = visceral.document_text.page_limits()
+    let .Ok(raw) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+    assert raw.text.scalars == [69u32,70,71,65,66,67,55]
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("body, folio, footer", out.text.scalars, [65u32,32,66,10,67,10,55,10,69,70,10,71])
+    assert std.bytes.eq(out.codes, b"EFGABC7")
+    assert out.text.records[0].piece.source == raw.text.records[3].piece.source
+    assert out.text.records[5].piece.source == raw.text.records[0].piece.source
+    assert out.text.records[5].scalars == .{ start: 8, end: 9 }
+    limits.scalars = 11
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Extraction(_))
+}
+
+test "reading recovery · equal uniform scales retain row boundaries" {
+    let a = "q .25 0 0 .25 10 50 cm BT /F 32 Tf (12) Tj ET Q"
+    let b = "q .25 0 0 .25 50 50 cm BT /F 32 Tf (34) Tj ET Q"
+    let c = "q .25 0 0 .25 10 36 cm BT /F 32 Tf (56) Tj ET Q"
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, "$a $b $c", b""), .{})?
+    let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction else { assert false; return }
+    std.test.assert_eq("scaled cells", out.text.scalars, [49u32,50,9,51,52,10,53,54])
+}
+
+test "split table recovery · use only uncontested single byte assignments" {
+    let reader = visceral.reader.open(visceral.reading_cases.split_table(), .{})?
+    let limits = visceral.document_text.page_limits()
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(_, .CMap(.Overlap)))
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("uncontested codes", out.text.scalars, [945u32,66,239])
+    assert out.codes == [65,0,7,31,66,239,240]
+    for i in 1u64..4 { assert out.text.records[i].outcome == .Unmapped }
+    assert out.text.records[6].outcome == .OutsideCodespace
+    assert out.text.records[4].scalars == .{ start: 1, end: 2 }
+    assert out.fonts[0].info.repaired_codespace
+}
+
+test "split table rejects changes at every source position and both tails" {
+    let limits = visceral.document_text.page_limits()
+    for code in 0u64..255 {
+        let reader = visceral.reader.open(visceral.reading_cases.split_table("0020", 254, code), .{})?
+        assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Font(_, .CMap(.Overlap)))
+    }
+    for pdf in [visceral.reading_cases.split_table("0041"), visceral.reading_cases.split_table("0020", 255)] {
+        let reader = visceral.reader.open(pdf.clone(), .{})?
+        assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Font(_, .CMap(.Overlap)))
+    }
+    limits.fonts.allow_split_table = false
+    let reader = visceral.reader.open(visceral.reading_cases.split_table(), .{})?
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Font(_, .CMap(.Overlap)))
+}
+
+test "ambiguous wrappers retain the original prefix" {
+    let body = "BT /F 4 Tf 10 88 Td (A) Tj ET"
+    for pdf in [visceral.reading_cases.wrapped(body, "", "X"),
+                visceral.reading_cases.wrapped(body, "", "1234567"),
+                visceral.reading_cases.wrapped(body, "/Matrix[1 0 0 1 0 -2]"),
+                visceral.reading_cases.wrapped(body, "", "7", "/X Do /X Do"),
+                visceral.reading_cases.wrapped(body, "", "7", "q 0 1 -1 0 99 0 cm /X Do Q"),
+                visceral.reading_cases.wrapped(body, "", "7", "q 1 0 0 1 0 2 cm /X Do Q"),
+                visceral.reading_cases.wrapped(body, "", "7", "/X Do", 20),
+                visceral.reading_cases.wrapped("BT /F 4 Tf 10 88 Td (A) Tj 0 -81 Td (C) Tj ET")] {
+        let reader = visceral.reader.open(pdf.clone(), .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction else { assert false; return }
+        assert out.text.scalars[0] == 69 && out.text.scalars[1] == 70
+    }
+}
+
+test "currency alias is exact and independent of the code" {
+    let limits = visceral.document_text.page_limits()
+    let other = visceral.reader.open(visceral.reading_cases.currency("dollarsign", 30, "1e"), .{})?
+    assert visceral.page_text.extract_document(other, 0, limits)?.extraction is .Ok(o) && o.text.scalars == [36u32,65]
+    let unknown = visceral.reader.open(visceral.reading_cases.currency("dollarsign.alt"), .{})?
+    assert visceral.page_text.extract_document(unknown, 0, limits)?.extraction is .Ok(o) && o.text.scalars == [65u32]
+}
+
+test "uniform cell comparisons require a common scale and parent" {
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let a = "q .25 0 0 .25 10 50 cm BT /F 32 Tf (12) Tj ET Q"
+    let b = "cm BT /F 32 Tf (34) Tj ET Q"
+    for other in ["q .5 0 0 .5 50 25 $b",
+                  "q .25 0 0 .25 10 50 $b",
+                  "q 0 1 -1 0 99 0 cm q .25 0 0 .25 50 50 $b Q",
+                  "q .25 .01 0 .25 50 50 $b"] {
+        let reader = visceral.reader.open(visceral.page_text_cases.build(fonts, "$a $other", b""), .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction else { assert false; return }
+        assert out.text.scalars == [49u32,50,51,52]
+    }
+}
+
+// A shorter page body isolates the boundary between the final numbers.
+priv fn wrapper_show(show: str, prefix: str = "", position: str = "48 6 Td") -> Vec<u8> {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+    let source = "$prefix BT /F 1 Tf 10 4 Td (EF) Tj 0 -2 Td (G) Tj ET /X Do BT /F 1 Tf $position $show ET"
+    let body = "BT /F 4 Tf 10 88 Td (A) Tj ET"
+    let form = "<</Subtype/Form/BBox[0 0 99 99]/Length ${body.len()}>>\nstream\n$body\nendstream"
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, b"", "",
+        "<</Font<<${font}>>/XObject<</X 6 0 R>>>>", .Some(move form))
+    move pdf.bytes
+}
+
+test "wrapper variation · a numeric row must not become one page number" {
+    let limits = visceral.document_text.page_limits()
+    for gap in ["-149", "-150", "-199", "-200", "-30000", "-100 () -50"] {
+        let reader = visceral.reader.open(wrapper_show("[(1) $gap (2)] TJ"), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert std.bytes.eq(out.codes, b"EFGA12")
+        if gap == "-149" {
+            std.test.assert_eq("one folio", out.text.scalars, [65u32,10,49,50,10,69,70,10,71])
+        } else {
+            let n = out.text.scalars.len()
+            assert out.text.scalars[0] == 69 && out.text.scalars[n - 3] == 49 &&
+                   out.text.scalars[n - 2] == 32 && out.text.scalars[n - 1] == 50
+            let last = out.text.records[out.text.records.len() - 1]
+            assert last.scalars == .{ start: n - 1, end: n }
+            assert page.decoded.bytes[last.piece.source.start + 1] == 50
+        }
+        let cap = limits
+        cap.scalars = out.text.scalars.len()
+        assert visceral.page_text.extract_document(reader, 0, cap)?.extraction is .Ok(_)
+        cap.scalars = cap.scalars - 1
+        assert visceral.page_text.extract_document(reader, 0, cap)?.extraction is .Err(.Extraction(_))
+    }
+}
+
+test "wrapper variation · exact identity accepts real components" {
+    let body = "BT /F 4 Tf 10 88 Td (A) Tj ET"
+    for matrix in ["1 0 0 1 0 0", "1.0 0 0 1 0 0", "1.00 .0 -0.0 +1. 0. 0", "1.00000000000000001 0 0 1 0 0"] {
+        let reader = visceral.reader.open(visceral.reading_cases.wrapped(body, "/Matrix[$matrix]"), .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction else { assert false; return }
+        if matrix == "1.00000000000000001 0 0 1 0 0" { assert out.text.scalars[0] == 69 }
+        else { std.test.assert_eq("identity", out.text.scalars, [65u32,10,55,10,69,70,10,71]) }
+    }
+}
+
+test "wrapper variation · nonpainting prefixes retain their provenance" {
+    for prefix in ["BT /F 1 Tf () Tj ET", "BT /F 1 Tf [0] TJ ET", "BT /F 1 Tf [] TJ ET"] {
+        let reader = visceral.reader.open(wrapper_show("(7) Tj", prefix), .{})?
+        let limits = visceral.document_text.page_limits()
+        let .Ok(raw) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, limits)?.extraction else { assert false; return }
+        std.test.assert_eq("empty prefix", out.text.scalars, [65u32,10,55,10,69,70,10,71])
+        assert out.codes == raw.codes && out.text.records.len() == raw.text.records.len()
+        if out.text.records.len() == 6 {
+            let prefix_record = out.text.records[2]
+            assert prefix_record.piece.source == raw.text.records[0].piece.source
+            assert prefix_record.scalars.start == prefix_record.scalars.end
+        }
+    }
+}
+
+// §§9.4.3–4. At unit size, -20000 moves the next code 20 units right.
+priv fn check_folio(position: str, show: str, centred: bool) needs { std.test.Asserts } fails { visceral.reader.Error } {
+    let reader = visceral.reader.open(wrapper_show(show, "", position), .{})?
+    let limits = visceral.document_text.page_limits()
+    let .Ok(raw) = visceral.page_text.extract_tagged(reader, 0, limits)?.extraction else { assert false; return }
+    assert raw.text.scalars == [69u32,70,71,65,55]
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert std.bytes.eq(out.codes, b"EFGA7") && raw.codes == out.codes
+    if centred {
+        std.test.assert_eq("centred digit", out.text.scalars, [65u32,10,55,10,69,70,10,71])
+    } else {
+        std.test.assert_eq("off-centre field", out.text.scalars, [69u32,70,10,71,65,55])
+    }
+    let n = out.text.records.len()
+    assert n == raw.text.records.len()
+    for i in 0u64..n {
+        let r = out.text.records[i]
+        let source = raw.text.records[if centred { (i + 3) % n } else { i }]
+        assert r.piece.source == source.piece.source && r.piece.item == source.piece.item
+        if r.piece.item is .Code(span) {
+            assert out.text.scalars[r.scalars.start] == out.codes[span.start].to_u32()
+            if span.start == 4 { assert page.decoded.bytes[r.piece.source.start + 1] == 55 }
+        } else { assert r.scalars.start == r.scalars.end }
+    }
+    limits.scalars = out.text.scalars.len()
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Ok(_)
+    limits.scalars = limits.scalars - 1
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Extraction(_))
+}
+
+test "folio position · first digit moved to centre" {
+    check_folio("48 6 Td", "(7) Tj", true)?
+    check_folio("28 6 Td", "[-20000 (7)] TJ", true)?
+    check_folio("68 6 Td", "[20000 (7)] TJ", true)?
+    check_folio("-2 6 Td", "[-50000 (7)] TJ", true)?
+    check_folio("2 0 0 1 28 6 Tm", "[-10000 (7)] TJ", true)?
+    check_folio("28 6 Td 50 Tz", "[-40000 (7)] TJ", true)?
+}
+
+test "folio position · first digit moved out of centre" {
+    check_folio("68 6 Td", "(7) Tj", false)?
+    check_folio("48 6 Td", "[-20000 (7)] TJ", false)?
+    check_folio("48 6 Td", "[20000] TJ (7) Tj", false)?
+}
+
+test "folio position · earlier movements survive until repositioned" {
+    check_folio("28 6 Td", "[-20000] TJ (7) Tj", true)?
+    check_folio("28 6 Td", "[-5000] TJ [-5000 () -10000 (7)] TJ", true)?
+    check_folio("28 6 Td", "/F 2 Tf [-10000] TJ /F 1 Tf (7) Tj", true)?
+    check_folio("48 6 Td", "[-20000] TJ 0 0 Td (7) Tj", true)?
+    check_folio("48 6 Td", "[(7) -20000] TJ", true)?
+}

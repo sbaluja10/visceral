@@ -91,6 +91,15 @@ Font IDs are local to one selection. Missing maps, unmapped codes and codes outs
 a map's codespace have distinct records and emit no scalars. Empty strings and
 numeric adjustments also have records. No layout, spaces or line breaks are inferred.
 
+In document mode a Type 1 font can supply an explicit `/dollarsign` in
+`/Differences` for an unassigned code inside a ToUnicode codespace. A
+declared mapping takes precedence. Disabling `allow_tounicode_gaps`
+disables this repair. The [font tests](../tests/specification/reading_tests.blood)
+also exercise `fonts.allow_split_table` with `allow_wide_simple_codespace`.
+For a complete split table with duplicated controls, only undisputed
+one-byte assignments survive. A font marked `info.split_table` never
+fills its gaps from a secondary encoding.
+
 ## Document reading order
 
 `extract_document` can restore rows on pages painted in reverse order
@@ -100,6 +109,19 @@ considers three to 2,048 independently positioned horizontal `Tj` or
 `TJ` shows in one coordinate system. A shared quarter turn or a single
 form occurrence can supply that system. Mixed frames, split shows in a
 text object, strong RTL characters and replacement scopes disable the pass.
+
+A separate [wrapper check](../src/document_footer.blood) handles a small
+multiline footer painted before one page-sized Form. The body must start
+high on the page and stay above a final centred page number. The
+first digit must start within the middle fifth of the page after any
+leading `TJ` adjustments. An unknown position or an internal word gap
+disqualifies that number. Empty shows before the footer retain their source records.
+Integer and real spellings of an identity matrix are equivalent. A rotated
+page, a transformed Form matrix, overlapping text or another Form
+disables this check. When the evidence agrees, display the Form in its
+original internal order, then the page number, then the footer. Each
+block keeps its source links. Separately painted cells with matching
+positive uniform scales and the same parent can share a row.
 
 A whole table needs repeated tab stops and numeric cells. For a table
 within a page, at least three columns must each traverse the same three

@@ -1,0 +1,48 @@
+namespace visceral.reading_cases
+
+// Original redistributable page programs. Object 6 supplies the CMap
+// or the full-page Form. Keep the entire 99 by 99 page visible.
+pub fn currency(glyph: str = "dollarsign", code: u64 = 33, hex: str = "21") -> Vec<u8> {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[$code /$glyph /dollarsign /dollarsign]>>/ToUnicode 6 0 R>>"
+    let cmap = "begincmap 1 begincodespacerange <00><22> endcodespacerange 1 beginbfchar <22><0041> endbfchar endcmap"
+    visceral.page_text_cases.build(font, "BT /F 9 Tf <${hex}2223> Tj ET", cmap)
+}
+
+pub fn wrapped(body: str = "BT /F 4 Tf 10 88 Td [(A) -300 (B)] TJ 0 -10 Td (C) Tj ET",
+               fields: str = "", number: str = "7", call: str = "q 1.00005 0 0 1 0 0 cm /X Do Q",
+               low: u64 = 4) -> Vec<u8> {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>"
+    let source = "BT /F 1 Tf 10 $low Td (EF) Tj 0 -2 Td (G) Tj ET $call BT /F 1 Tf 48 6 Td ($number) Tj ET"
+    let form = "<</Subtype/Form/BBox[0 0 99 99]$fields/Length ${body.len()}>>\nstream\n$body\nendstream"
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", source, b"", "",
+        "<</Font<<${font}>>/XObject<</X 6 0 R>>>>", .Some(move form))
+    move pdf.bytes
+}
+
+// Original split table. The first and last bfchars conflict with the
+// main table at 00 and 07. ASCII A maps to Greek alpha, not WinAnsi A.
+pub fn split_table(tail: str = "0020", high: u64 = 254, changed: u64 = 256) -> Vec<u8> {
+    let data = std.bytes.Bytes.new()
+    data.push_str("/CIDInit /ProcSet findresource begin 12 dict begin begincmap ")
+    data.push_str("2 begincodespacerange <00><ef> <f000><ffff> endcodespacerange ")
+    for i in 0u64..257 {
+        if i % 100 == 0 { data.push_str(if i == 200 { "57 beginbfchar " } else { "100 beginbfchar " }) }
+        if i == 0 { data.push_str("<00><fffd> ") }
+        else if i == 256 { data.push_str("<07><$tail> ") }
+        else {
+            let n = i - 1
+            let code = if n < 240 { (n + 1) % 240 } else { 0xf000 + (n - 239) % 15 }
+            if n != changed { code = if n < 240 { n } else { 0xf000 + n - 240 } }
+            data.push_str("<")
+            data.push_hex(code, if n < 240 { 2 } else { 4 }, .Lower)
+            data.push_str("><")
+            let value = if n < 32 { 65535u64 } else if n == 65 { 945 } else if n == 254 { high } else { n }
+            data.push_hex(value, 4, .Lower)
+            data.push_str("> ")
+        }
+        if i % 100 == 99 || i == 256 { data.push_str("endbfchar ") }
+    }
+    data.push_str("endcmap CMapName currentdict /CMap defineresource pop end end")
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding/WinAnsiEncoding/ToUnicode 6 0 R>>"
+    visceral.page_text_cases.build(font, "BT /F 9 Tf <4100071f42eff0> Tj ET", std.bytes.Bytes.into_vec(move data))
+}
