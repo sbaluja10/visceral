@@ -26,9 +26,15 @@ priv enum GapCheck { Always, Bullet, Marker, Relation }
 @derive(Copy)
 priv struct Boundary { index: u64, scalar: u32, check: GapCheck = .Always, line_before: bool = false }
 
+// Capture the start of a show before measure advances the cursor.
+// Only the LASY matcher needs to revisit the individual glyphs.
+@derive(Copy)
+priv struct PaintedShow { first: u64, offset: f64, rise: f64, character: f64, word: f64 }
+
 @derive(Copy)
 priv struct Baseline { x: f64, y: f64, height: f64, width: f64, space: Space, em: f64, end: Option<f64>,
-                       implicit: bool, single: bool, upright: bool, replacement: bool = false, right: Option<f64> = .None }
+                       implicit: bool, single: bool, upright: bool, replacement: bool = false, right: Option<f64> = .None,
+                       paint: Option<PaintedShow> = .None }
 
 priv fn same_space(a: Space, b: Space, upright: bool) -> bool {
     if a.id == b.id { return true }
@@ -220,7 +226,7 @@ priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, fir
                 result.end = .None
                 let .Some(x) = offset else { continue }
                 if lines.scale == 0.0 || lines.x_scale <= 0.0 || style.size <= 0.0 ||
-                   style.stretch <= 0.0 || style.rise != 0.0 { continue }
+                   style.stretch <= 0.0 { continue }
                 let bytes = run.bytes[span.start..span.end]
                 let width = code_width(maps.widths[piece.font - 1], bytes)
                 let spacing = style.character + if bytes.len() == 1 && bytes[0] == 32 { style.word } else { 0.0 }
@@ -247,6 +253,9 @@ priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, fir
             .EmptyString => {},
         }
     }
+    // Text rise changes the painted baseline, never the horizontal
+    // cursor. Keep raised text out of ordinary line-gap comparisons.
+    if style.rise != 0.0 { result.start = .None; result.end = .None }
     result
 }
 
@@ -396,6 +405,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
         _ => {},
     }
     if first == run.pieces.len() { return 0 }
+    let origin = lines.offset
     let show = measure(mut lines, style, run, first, maps)
     let painted = show.count
     if painted == 0 { return 0 }
@@ -519,7 +529,14 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
     lines.advance = false
     lines.anchored = false
     lines.previous = if height > 0.0 {
-        .Some(.{ x, y, height, width, space: style.space, em, end: show.end, right: show.right, implicit, single: painted == 1, upright })
+        let scale = lines.x_scale * style.stretch
+        let paint: Option<PaintedShow> = if lines.scale > 0.0 && lines.x_scale > 0.0 && style.stretch > 0.0 &&
+                                          style.size > 0.0 && origin is .Some(offset) {
+            .Some(.{ first, offset, rise: style.rise * lines.scale,
+                     character: style.character * scale, word: style.word * scale })
+        } else { .None }
+        .Some(.{ x, y, height, width, space: style.space, em, end: show.end, right: show.right,
+                 paint, implicit, single: painted == 1, upright })
     } else { .None }
     painted
 }

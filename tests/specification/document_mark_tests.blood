@@ -160,3 +160,60 @@ test "geometry regression · LASY underlines follow the translated baseline once
         }
     }
 }
+
+// §§9.3.8, 9.4.3–4. Equivalent painted positions can come from the
+// line matrix, a displaced cursor, text rise or a combination of them.
+priv fn check_wave(body: str, expected: bool) fails { visceral.reader.Error } {
+    let clear = visceral.type1_cases.tex_header("LASY6", "dup 58 /a58 put\n")
+    let font = "/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6/Flags 4/FontFile 7 0 R>>"
+    let content = "BT /A 9 Tf $body ET"
+    let reader = visceral.reader.open(font_page(content, font, type_one(clear)), .{})?
+    let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+        else { assert false; return }
+    let last = out.text.records[out.text.records.len() - 1]
+    if expected {
+        assert last.outcome == .Mapped && out.text.scalars[out.text.scalars.len() - 1] == 0xfe4f
+        assert last.scalars.start == last.scalars.end
+    } else {
+        assert last.outcome == .Unmapped && !out.text.scalars.contains(0xfe4f)
+    }
+}
+
+test "geometry regression · LASY uses displaced glyphs instead of the line origin" {
+    for (show, delta, overlap) in [
+        ("38 20 Td (ab) Tj", "-18 -3", false),
+        ("20 20 Td [-2000(ab)] TJ", "0 -3", false),
+        ("2 20 Td (ab) Tj", "0 -3", true),
+        ("20 20 Td [2000(ab)] TJ", "-18 -3", true),
+        ("20 20 Td [1000 () 1000(ab) 10] TJ", "-18 -3", true),
+        ("20 20 Td [(a) -3000 (b)] TJ", "10 -3", false),
+        ("20 20 Td [(a) 2600 (b)] TJ", "-18 -3", true),
+        ("20 20 Td 20 Tc (ab) Tj 0 Tc", "8 -3", false),
+        ("20 20 Td (abcd) Tj (ef) Tj", "0 -3", false),
+        ("20 20 Td (ab) Tj", "10.8 -3", false),
+        ("20 20 Td ( ab) Tj", "0 -3", true),
+        ("20 20 Td (  ab) Tj", "0 -3", false),
+        ("20 20 Td (ab) Tj", "-9.9996 -3", false),
+    ] { check_wave("$show /F 6 Tf $delta Td [(::)] TJ", overlap)? }
+}
+
+test "geometry regression · LASY measures rise on the painted baseline" {
+    for (show, delta, overlap) in [
+        ("20 17 Td (ab) Tj", "0 0", false),
+        ("20 20 Td -3 Ts (ab) Tj 0 Ts", "0 -3", false),
+        ("20 20 Td 3 Ts (ab) Tj 0 Ts", "0 0", true),
+        ("20 20 Td 10 Ts (ab) Tj 0 Ts", "0 -3", false),
+        ("20 20 Td (ab) Tj", "0 -3", true),
+    ] { check_wave("$show /F 6 Tf $delta Td [(::)] TJ", overlap)? }
+    check_wave("20 20 Td (ab) Tj /F 6 Tf 0 0 Td -3 Ts [(::)] TJ", true)?
+    check_wave("20 20 Td 3 Ts (ab) Tj /F 6 Tf 0 Ts [1800 (::)] TJ", true)?
+    check_wave("20 20 Td (ab) Tj /F 6 Tf 0 -1.2 Td [(::)] TJ", true)?
+    check_wave("20 20 Td (ab) Tj /F 6 Tf 0 -1.199 Td [(::)] TJ", false)?
+    check_wave("20 20 Td (ab) Tj /F 6 Tf 0 -12.6 Td [(::)] TJ", true)?
+    check_wave("20 20 Td (ab) Tj /F 6 Tf 0 -12.601 Td [(::)] TJ", false)?
+    check_wave("20 20 Td (ab) Tj /F 6 Tf -3 Ts [(::)] TJ", false)?
+    check_wave("20 20 Td (ab) Tj /F 6 Tf -3 Ts [1800 (::)] TJ", true)?
+    check_wave("20 20 Td (ab) Tj /F 6 Tf -3 Ts [1800 (:) 0 () (:)] TJ", true)?
+    check_wave("20 20 Td (ab) Tj /F 6 Tf -3 Ts [1800 (:) 1000 (:)] TJ", false)?
+    check_wave("20 20 Td (ab) Tj /F 6 Tf -3 Ts [4000 (::)] TJ", false)?
+}

@@ -49,8 +49,42 @@ priv fn math_face(tree: visceral.resolver.Loaded, root: u64, at: u64) -> MathFac
 }
 
 @derive(Copy)
+priv struct Wave { paint: PaintedShow, origin: f64, em: f64, right: f64 }
+
+@derive(Copy)
 priv struct MathPoint {
-    index: u64, code: u8, reencoded: Option<u8> = .None, x: f64, y: f64, em: f64, width: f64, space: u64, stream: u64,
+    wave: Option<Wave> = .None, index: u64, code: u8, reencoded: Option<u8> = .None,
+    x: f64, y: f64, em: f64, width: f64, space: u64, stream: u64,
+}
+
+// §§9.3.8, 9.4.3–4. Replay only the immediately preceding show.
+// Test actual glyph intervals, not the gap between displaced letters.
+// Each show can be revisited once, with no per-glyph storage.
+priv fn above_wave(a: MathPoint, maps: Maps, text: visceral.extraction.Text, codes: [u8]) -> bool {
+    let .Some(wave) = a.wave else { return false }
+    let paint = wave.paint
+    let x = wave.origin + paint.offset
+    let run = text.records[paint.first].piece.run
+    for i in paint.first..a.index {
+        let r = text.records[i]
+        if r.piece.run != run { break }
+        match r.piece.item {
+            .Adjustment(n) => x = x - decimal(n) * wave.em / 1000.0,
+            .Code(span) => {
+                let bytes = codes[span.start..span.end]
+                let width = code_width(maps.widths[r.piece.font - 1], bytes)
+                if width == 0.0 && !nonspacing_mark(maps, r.piece.font, bytes) { return false }
+                let end = x + width * wave.em / 1000.0
+                // Touching edges can differ by a rounding error after Td.
+                let overlap = std.num.min(end, wave.right) - std.num.max(x, a.x)
+                if overlap > 0.000001 * a.em && r.outcome == .Mapped && r.scalars.start < r.scalars.end &&
+                   !separated(text.scalars[r.scalars.start]) { return true }
+                x = end + paint.character + if bytes.len() == 1 && bytes[0] == 32 { paint.word } else { 0.0 }
+            },
+            .EmptyString => {},
+        }
+    }
+    false
 }
 
 // Capture only plausible slots, before position() advances the text cursor.
@@ -58,7 +92,8 @@ priv struct MathPoint {
 // The display line heuristic still treats an unknown advance as unknown.
 priv fn math_points(mut points: Vec<MathPoint>, lines: Lines, style: LineStyle,
                     run: visceral.runs.Runs, first: u64, table: Widths, stream: u64, binding: Binding) {
-    if table.math == .Other || points.len() >= 4096 || !style.space.math_axes || style.stretch != 1.0 || style.rise != 0.0 ||
+    if table.math == .Other || points.len() >= 4096 || !style.space.math_axes || style.stretch != 1.0 ||
+       (style.rise != 0.0 && table.math != .Wave) ||
        style.word != 0.0 || style.character != 0.0 || lines.scale <= 0.0 || lines.x_scale != lines.scale ||
        style.size < 0.1 || style.size > 1000.0 { return }
     // Only a confirmed reencoding below can use a scaled text matrix.
@@ -68,24 +103,39 @@ priv fn math_points(mut points: Vec<MathPoint>, lines: Lines, style: LineStyle,
     let em = style.size * lines.scale
     if em < 0.1 || em > 1000.0 { return }
     let x = lines.x + style.space.dx + offset
-    let y = lines.y + style.space.dy
-    // A LASY extension is not a symbol on its own. The wavy low
-    // line must be below overlapping text in the same text object.
+    let y = lines.y + style.space.dy + style.rise * lines.scale
+    let wave: Option<Wave> = .None
     if table.math == .Wave {
         let .Some(last) = lines.previous else { return }
-        // Both positions already include their graphics translations.
-        let drop = last.y - y
-        let length = run.pieces.len() - first
-        if first == 0 || length > 64 || last.space.id != style.space.id ||
-           run.pieces[first - 1].object != run.pieces[first].object ||
-           drop < 0.2 * em || drop > 2.1 * em ||
-           last.height < 0.95 * em || last.height > 2.2 * em ||
-           x + length.to_f64() * em * 0.8334 <= last.x ||
-           x >= last.x + (last.end ?? last.em) { return }
+        let .Some(paint) = last.paint else { return }
+        let drop = last.y + paint.rise - y
+        if paint.first >= first || last.space.id != style.space.id ||
+           run.pieces[paint.first].object != run.pieces[first].object ||
+           drop < (0.2 - 0.000000001) * em || drop > (2.1 + 0.000000001) * em ||
+           last.height < 0.95 * em || last.height > 2.2 * em { return }
+        if run.pieces.len() - first > 64 || table.first > 58 || 58 - table.first >= table.values.len() { return }
+        let width = em * table.values[58 - table.first] / 1000.0
+        let left = x
+        let count = 0u64
+        let shift = 0.0
         for piece in run.pieces[first..] {
-            let .Code(span) = piece.item else { return }
-            if span.end != span.start + 1 || run.bytes[span.start] != 58 { return }
+            match piece.item {
+                .Adjustment(n) => shift = shift - decimal(n) * em / 1000.0,
+                .EmptyString => {},
+                .Code(span) => {
+                    if span.end != span.start + 1 || run.bytes[span.start] != 58 { return }
+                    // A leading displacement positions the entire low line.
+                    // Never join separated marks into one continuous wave.
+                    if count == 0 { left = left + shift } else if shift != 0.0 { return }
+                    count = count + 1
+                    shift = 0.0
+                },
+            }
         }
+        if count == 0 { return }
+        let right = left + count.to_f64() * width
+        if magnitude(left) > 1000000.0 || magnitude(right) > 1000000.0 { return }
+        wave = .Some(.{ paint, origin: last.x, em: last.em, right })
     }
     for index in first..run.pieces.len() {
         let piece = run.pieces[index]
@@ -115,9 +165,10 @@ priv fn math_points(mut points: Vec<MathPoint>, lines: Lines, style: LineStyle,
         if candidate {
             // Use the native code only for shape recognition. Retain the
             // actual PDF code for binding checks and source records.
-            points.push(.{ index, code: native ?? code,
+            points.push(.{ wave, index, code: native ?? code,
                            reencoded: if native.is_some() { .Some(code) } else { .None },
                            x, y, em, width, space: style.space.id, stream })
+            wave = .None
             if points.len() >= 4096 { return }
         } else if width == 0.0 { return }
         x = x + em * width
@@ -189,13 +240,13 @@ priv fn radical_join(points: [MathPoint], maps: Maps, text: visceral.extraction.
     .None
 }
 
-priv fn math_join(points: [MathPoint], maps: Maps, text: visceral.extraction.Text) -> Option<MathJoin> {
+priv fn math_join(points: [MathPoint], maps: Maps, text: visceral.extraction.Text, codes: [u8]) -> Option<MathJoin> {
     let a = points[0]
     if a.code == 58 {
-        if a.index == 0 || text.records[a.index - 1].outcome != .Mapped || !component(a, maps, text) { return .None }
+        if !component(a, maps, text) || !above_wave(a, maps, text, codes) { return .None }
         let last = a.index
         for p in points[1..] {
-            if p.code != 58 || p.index != last + 1 ||
+            if p.code != 58 ||
                text.records[p.index].piece.run != text.records[a.index].piece.run { break }
             if !component(p, maps, text) { return .None }
             last = p.index
@@ -263,7 +314,8 @@ priv fn math_join(points: [MathPoint], maps: Maps, text: visceral.extraction.Tex
 
 // Matches are disjoint and ordered. At the point limit leave the whole
 // page unchanged so that a truncated stack never looks complete.
-priv fn math_joins(points: [MathPoint], maps: Maps, text: visceral.extraction.Text, replacements: [Replacement]) -> Vec<MathJoin> {
+priv fn math_joins(points: [MathPoint], maps: Maps, text: visceral.extraction.Text, codes: [u8],
+                   replacements: [Replacement]) -> Vec<MathJoin> {
     let joins: Vec<MathJoin> = []
     if points.len() >= 4096 { return [] }
     let i = 0u64
@@ -272,7 +324,7 @@ priv fn math_joins(points: [MathPoint], maps: Maps, text: visceral.extraction.Te
         // As well as single-show waves, allow a verified stack on a
         // tagged page. Even a zero-code ActualText can separate shows.
         if !replacements.is_empty() && points[i].code != 58 && points[i].reencoded.is_none() { i = i + 1; continue }
-        if math_join(points[i..], maps, text) is .Some(join) {
+        if math_join(points[i..], maps, text, codes) is .Some(join) {
             while replacement < replacements.len() && replacements[replacement].records.start <= join.first {
                 replacement = replacement + 1
             }

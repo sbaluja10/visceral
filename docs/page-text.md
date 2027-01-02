@@ -1641,14 +1641,18 @@ ToUnicode font still requires the gap option for secondary evidence.
 | Brace tips 124, 123, 122, 125 | Joined centre and equal outer spans | ⏟ U+23DF |
 | At least two vextenddouble pieces at 13 or 176 | Same column, successive drops of 0.575–0.61 em | ‖ U+2016 |
 | CMEX top 118, one or more extensions 117, bottom 116 | Same column, first drop 0.56 em, then 0.575–0.61 em | √ U+221A |
-| LASY slot 58 repeated in one show | Below overlapping text in the same text object | ﹏ U+FE4F |
+| One or more contiguous LASY slot 58 glyphs in one show | Below overlapping text in the same text object | ﹏ U+FE4F |
 
 For a radical, require a 1.056 em advance and an independently decoded
 U+23B7 bottom. For a wave, the PDF and the LASY program must both name
 `a58`. Require a 0.8333 em advance, a drop of 0.2–2.1 em and at most
-64 pieces in the show. Measure overlap and drop after applying the
-graphics translation once to each baseline. The low line is a display convention. A verified
-CMEX10 CFF charset and custom encoding can also supply brace parts.
+64 pieces in the show. Use the painted baselines, including text rise
+and one graphics translation per baseline. A leading `TJ` displacement
+can move either show. Require positive overlap with a measured,
+mapped, non-whitespace glyph in the preceding show. Allow a millionth
+of an em for edge rounding. Neither an unknown width nor a gap between
+letters establishes overlap. The low line is a display convention.
+A verified CMEX10 CFF charset and custom encoding can also supply brace parts.
 
 The [Unicode charts](https://www.unicode.org/charts/) identify these
 symbols. The geometry follows the TeX constructions described above.

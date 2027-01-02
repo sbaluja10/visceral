@@ -976,7 +976,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         let clipped = !layout.outside.is_empty()
         let joins: Vec<MathJoin> = []
         if marks.include_clip.is_empty() {
-            joins = math_joins(points, table.maps, text, replacements)
+            joins = math_joins(points, table.maps, text, run.bytes, replacements)
             if joins.is_empty() {
                 if !layout.outside.is_empty() {
                     omit_replays(layout.outside, mut text, replacements)

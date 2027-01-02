@@ -2371,19 +2371,19 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "abcdefghijklmnop \nabcdefghijklmnop ")
 
-    def test_document_translated_lasy_underline(self):
+    def lasy_pdf(self, stream):
         clear = (b"%!PS-AdobeFont-1.0: LASY6 003.002\n11 dict begin\n/FontType 1 def\n"
                  b"/FontName /ABCDEF+LASY6 def\n/PaintType 0 def\n/UniqueID 5011945 def\n"
                  b"/FontInfo 7 dict dup begin\n/version (003.002) readonly def\n/FamilyName (LaTeX) readonly def\n"
                  b"/FullName (LASY6) readonly def\n/Weight (Medium) readonly def\nend readonly def\n"
                  b"/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\ndup 58 /a58 put\n"
                  b"readonly def\ncurrentdict end\ncurrentfile eexec\n")
-        raw = classic_pdf([
+        return classic_pdf([
             b"<</Type/Catalog/Pages 2 0 R>>",
             b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R"
             b"/A<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>>>",
             b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
-            payload(b"q 1 0 0 1 20 20 cm BT /A 9 Tf (ab) Tj /F 6 Tf 0 -3 Td [(::)] TJ ET Q"),
+            payload(stream),
             b"<</Type/Font/Subtype/Type1/ToUnicode 6 0 R/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]"
             b"/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6"
             b"/Flags 4/FontFile 7 0 R>>>>",
@@ -2392,6 +2392,16 @@ class PlaygroundTests(unittest.TestCase):
             payload(clear + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(clear)),
             b"/ABCDEF+LASY6",
         ])
+
+    def test_document_translated_lasy_underline(self):
+        raw = self.lasy_pdf(b"q 1 0 0 1 20 20 cm BT /A 9 Tf (ab) Tj /F 6 Tf 0 -3 Td [(::)] TJ ET Q")
+        self.page.set_input_files("#upload", {"name": "translated.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "ab\ufe4f")
+
+    def test_document_displaced_lasy_underline(self):
+        raw = self.lasy_pdf(b"BT /A 9 Tf 20 20 Td 3 Ts [2000(ab)] TJ 0 Ts /F 6 Tf -18 0 Td [(::)] TJ ET")
         self.page.set_input_files("#upload", {"name": "lasy.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#downloadText")).to_be_visible()
