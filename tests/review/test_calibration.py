@@ -116,7 +116,8 @@ class CalibrationTests(unittest.TestCase):
             summary = cal.outcomes([pr | {"pr": 97, "rounds": rounds}])
             self.assertEqual(summary["extra_rounds"], rounds - 1)
         self.assertEqual(cal.outcomes([pr | {"pr": 108, "rounds": 4}])["extra_rounds"], 3)
-        for invalid in ([pr | {"pr": 97, "rounds": 10}], [pr | {"pr": 108, "rounds": 5}],
+        self.assertEqual(cal.outcomes([pr | {"pr": 113, "rounds": 6}])["extra_rounds"], 5)
+        for invalid in ([pr | {"pr": 113, "rounds": 7}], [pr | {"pr": 97, "rounds": 10}], [pr | {"pr": 108, "rounds": 5}],
                         [pr | {"rounds": 4}], [pr, pr], [other | {"rounds": 1}], [pr | {"escaped_defects": [""]}]):
             with self.assertRaises(ValueError):
                 cal.outcomes(invalid)
