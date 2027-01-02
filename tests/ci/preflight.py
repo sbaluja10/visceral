@@ -6,6 +6,25 @@ import shlex
 import subprocess
 import sys
 
+DELIVERY_FILES = {"README.md", "AGENTS.md", "LICENSE", ".gitignore",
+                  "docs/visceral-cover.png", ".github/pull_request_template.md"}
+DELIVERY_AREAS = ("docs/", ".agents/skills/", ".github/workflows/", "tests/", "examples/",
+                  "benchmarks/", "playground/", "python/")
+DELIVERY_SUFFIXES = (".md", ".py", ".js", ".css", ".html", ".yml", ".yaml", ".go", ".rs")
+
+
+def in_scope(paths):
+    """A path can veto standing permission. The agent must also check semantics."""
+    for path in paths:
+        if not path.isprintable() or any(part in ("", ".", "..") for part in path.split("/")):
+            return False
+        if path in DELIVERY_FILES:
+            continue
+        if (not path.startswith(DELIVERY_AREAS) or not path.endswith(DELIVERY_SUFFIXES)
+                or path in {"python/hatch_build.py", "playground/build.py"}):
+            return False
+    return bool(paths)
+
 
 def git(*args):
     return subprocess.check_output(["git", "--no-optional-locks", *args])
@@ -40,7 +59,8 @@ def commands(paths):
             continue
         elif path in {"Makefile", ".gitignore", ".gitattributes"} or path.startswith(
                 (".github/", "tests/ci/")):
-            suites.update(("tests.ci.test_preflight", "tests.ci.test_verify_merge", "tests.ci.test_fuzz"))
+            suites.update(("tests.ci.test_preflight", "tests.ci.test_verify_merge",
+                           "tests.ci.test_fuzz", "tests.ci.test_delivery"))
             if path in {".github/workflows/review.yml", ".github/review-ruleset.json"}:
                 checks.add(("make", "test-review-gate"))
             if path.startswith(("tests/ci/full", "tests/ci/coverage_scope", "tests/ci/publish", "tests/ci/test_coverage",
@@ -86,6 +106,10 @@ def main():
         for command in commands(paths):
             print("+", shlex.join(command), flush=True)
             subprocess.run(command, check=True)
+        if base == "origin/main" and in_scope(paths):
+            print("Delivery: non-core paths. Confirm the task and parser impact before publishing.")
+        else:
+            print("Delivery: explicit permission required.")
     except (subprocess.CalledProcessError, OSError, ValueError) as error:
         sys.exit(f"Preflight failed. {error}")
 

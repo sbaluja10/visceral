@@ -33,6 +33,12 @@ Read and follow the linked instructions for every task that applies. Start with 
 - Reuse assigned workers across related runs. Set an auto-stop deadline and a command timeout long enough for the job. Balance parallel PDF batches by workload. Compare benchmarks on the same quiet VM.
 - Save the tested revision, logs, results and exit status locally. Release only workers you created once their jobs finish. If Boat is unavailable, run required checks on a Mac, preferably the mini, and report any blocked checks.
 
+## Deliver owner-requested changes
+
+For a README or other non-core implementation task from the repository owner, take the change through a draft PR, independent review, hosted checks and merge without waiting for a second request. Use the [delivery workflow](.agents/skills/pr-multi-model-review/SKILL.md#standing-permission) and the scope decision from `make preflight`. Start from current `origin/main` in a clean task branch.
+
+Standing permission covers only the coordinating agent's own work. A local-only, draft-only, review-only or no-merge instruction wins. Parser changes, mixed or uncertain scope, outside contributions, unrelated edits and stacked PRs require explicit permission for publication and merge. Reviewers and delegated workers never publish independently.
+
 ## Review
 
 Use Astra alone. Require at least 9.5/10 readiness, no blockers and all required CI checks on the reviewed change. Skip Neon unless explicitly requested. Record the waiver if a legacy two-reviewer validator cannot apply.
