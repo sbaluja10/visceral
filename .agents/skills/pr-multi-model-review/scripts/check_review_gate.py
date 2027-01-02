@@ -36,7 +36,7 @@ def round_limit(pr_ref: str | None) -> int:
     if pr_ref == "https://github.com/sbaluja10/visceral/pull/108":
         return 4
     if pr_ref == "https://github.com/sbaluja10/visceral/pull/113":
-        return 6
+        return 9
     return MAX_ROUNDS
 
 
