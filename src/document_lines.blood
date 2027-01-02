@@ -58,6 +58,9 @@ priv struct Lines {
     // Set by each text positioning operation. Only a code consumes it.
     anchored: bool = false,
     offset: Option<f64> = .Some(0.0),
+    // A known cursor can retreat. Do not infer ordinary word gaps from
+    // that cursor until the next explicit positioning instruction.
+    forward: bool = true,
     y: f64 = 0.0,
     scale: f64 = 1.0,
     advance: bool = false,
@@ -238,16 +241,11 @@ priv fn measure(mut lines: Lines, style: LineStyle, run: visceral.runs.Runs, fir
                     let edge = x + std.num.max(glyph, advance)
                     result.right = .Some(std.num.max(result.right ?? edge, edge))
                 }
-                if width == 0.0 {
-                    if advance == 0.0 && nonspacing_mark(maps, piece.font, bytes) {
-                        lines.offset = .Some(x)
-                        result.end = .Some(x)
-                    }
-                    continue
-                }
-                if advance <= 0.0 { continue }
-                if result.count == 1 { result.start = .Some(x) }
+                if width == 0.0 && !nonspacing_mark(maps, piece.font, bytes) { continue }
                 lines.offset = .Some(x + advance)
+                if advance < 0.0 || (advance == 0.0 && width > 0.0) { lines.forward = false }
+                if !lines.forward { continue }
+                if result.count == 1 && width > 0.0 { result.start = .Some(x) }
                 result.end = lines.offset
             },
             .EmptyString => {},
@@ -379,6 +377,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
             lines.x_scale = coordinate(args[0])
             lines.anchored = true
             lines.offset = .Some(0.0)
+            lines.forward = true
             lines.y = coordinate(args[5])
             lines.scale = if coordinate(args[1]) == 0.0 && coordinate(args[2]) == 0.0 {
                 coordinate(args[3])
@@ -388,6 +387,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
             lines.x = lines.x + coordinate(args[0]) * lines.x_scale
             lines.anchored = true
             lines.offset = .Some(0.0)
+            lines.forward = true
             let dy = coordinate(args[1])
             lines.y = lines.y + dy * lines.scale
             if op.operator == .TD { style.leading = -dy }
@@ -398,6 +398,7 @@ priv fn position(mut lines: Lines, mut style: LineStyle, op: visceral.pipeline.I
                 style.character = coordinate(args[1])
             }
             lines.offset = .Some(0.0)
+            lines.forward = true
             lines.anchored = true
             lines.y = lines.y - style.leading * lines.scale
             lines.advance = true

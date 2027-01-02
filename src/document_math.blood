@@ -57,6 +57,18 @@ priv struct MathPoint {
     x: f64, y: f64, em: f64, width: f64, space: u64, stream: u64,
 }
 
+// Unicode White_Space (PropList.txt). A single mapped code can
+// contribute several scalars, including leading or trailing spaces.
+priv fn wave_text(scalars: [u32]) -> bool {
+    for c in scalars {
+        if (c >= 9 && c <= 13) || c == 0x20 || c == 0x85 || c == 0xa0 || c == 0x1680 ||
+           (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f ||
+           c == 0x205f || c == 0x3000 { continue }
+        return true
+    }
+    false
+}
+
 // §§9.3.7, 9.4.3–4. Replay only the immediately preceding show.
 // Test actual glyph intervals, not the gap between displaced letters.
 // Each show can be revisited once, with no per-glyph storage.
@@ -77,8 +89,8 @@ priv fn above_wave(a: MathPoint, maps: Maps, text: visceral.extraction.Text, cod
                 let end = x + width * wave.em / 1000.0
                 // Touching edges can differ by a rounding error after Td.
                 let overlap = std.num.min(end, wave.right) - std.num.max(x, a.x)
-                if overlap > 0.000001 * a.em && r.outcome == .Mapped && r.scalars.start < r.scalars.end &&
-                   !separated(text.scalars[r.scalars.start]) { return true }
+                if overlap > 0.000001 * a.em && r.outcome == .Mapped &&
+                   wave_text(text.scalars[r.scalars.start..r.scalars.end]) { return true }
                 x = end + paint.character + if bytes.len() == 1 && bytes[0] == 32 { paint.word } else { 0.0 }
             },
             .EmptyString => {},

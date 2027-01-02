@@ -17,7 +17,9 @@ def payload(data, fields=b""):
     return b"<<" + fields + b"/Length %d>>\nstream\n" % len(data) + data + b"\nendstream"
 
 
-def lasy_pdf(stream):
+def lasy_pdf(stream, *, courier_space=None):
+    mapping = b"/ToUnicode 6 0 R" if courier_space is not None else b""
+    target = courier_space.encode("utf-16-be").hex().encode("ascii") if courier_space is not None else b"0020"
     clear = (b"%!PS-AdobeFont-1.0: LASY6 003.002\n11 dict begin\n/FontType 1 def\n"
              b"/FontName /ABCDEF+LASY6 def\n/PaintType 0 def\n/UniqueID 5011945 def\n"
              b"/FontInfo 7 dict dup begin\n/version (003.002) readonly def\n/FamilyName (LaTeX) readonly def\n"
@@ -27,14 +29,14 @@ def lasy_pdf(stream):
     return classic_pdf([
         b"<</Type/Catalog/Pages 2 0 R>>",
         b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R"
-        b"/A<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>>>",
+        b"/A<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding" + mapping + b">>>>>>>>",
         b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
         payload(stream),
         b"<</Type/Font/Subtype/Type1/ToUnicode 6 0 R/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]"
         b"/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6"
         b"/Flags 4/FontFile 7 0 R>>>>",
-        payload(b"begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <20><0020> "
-                b"endbfchar endcmap"),
+        payload(b"begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <20><" + target +
+                b"> endbfchar endcmap"),
         payload(clear + b"xxxx", b"/Length1 %d/Length2 4/Length3 0" % len(clear)),
         b"/ABCDEF+LASY6",
     ])

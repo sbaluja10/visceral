@@ -64,6 +64,21 @@ class Distribution(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, b"")
 
+    def test_wave_evidence(self):
+        prefix = b"BT /A 9 Tf 20 20 Td "
+        for show in (b"[(a) 600] TJ", b"-5.4 Tc (a) Tj 0 Tc", b"-9 Tc [(a) -400] TJ 0 Tc"):
+            pdf = lasy_pdf(prefix + show + b" /F 6 Tf -3 Ts (:) Tj ET")
+            self.assertEqual(extract_pages(pdf), ["a\ufe4f"])
+        stream = prefix + b"( ) Tj /F 6 Tf 0 -3 Td (:) Tj ET"
+        for space in ("\u205f", "\u1680", "\x85", "\f", "\u205f \t"):
+            pdf = lasy_pdf(stream, courier_space=space)
+            with self.assertRaisesRegex(ExtractionError, "unmapped"):
+                extract_pages(pdf)
+            result = cli("--json", "-", data=pdf)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b"")
+        self.assertEqual(extract_pages(lasy_pdf(stream, courier_space=" A")), [" A\ufe4f"])
+
     def test_larger_input(self):
         # A long PDF comment takes the input just over the previous 8 MiB cap.
         content = "%" + "x" * (8 << 20) + "\nBT /F 9 Tf (end) Tj ET"

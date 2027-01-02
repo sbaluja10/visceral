@@ -2392,6 +2392,18 @@ class PlaygroundTests(unittest.TestCase):
             expect(self.get("#pageSources button")).to_have_text(
                 f"4 0 R · Decoded [0, {len(stream)}) → file [{offset}, {offset + len(stream)})")
 
+    def test_document_signed_cursor_wave(self):
+        stream = b"BT /A 9 Tf 20 20 Td -9 Tc [(a) -400] TJ 0 Tc /F 6 Tf -3 Ts (:) Tj ET"
+        raw = lasy_pdf(stream)
+        self.page.set_input_files("#upload", {"name": "cursor.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "a\ufe4f")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        start = stream.index(b"(:)")
+        expect(self.page.get_by_role("button", name=f"(:) Literal [{start}, {start + 3})", exact=True)).to_be_visible()
+
     def test_document_late_margin(self):
         cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
         stream = next(c["stream"] for c in cases if c["id"] == "late-margin").encode("ascii")

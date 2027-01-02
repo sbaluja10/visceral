@@ -236,3 +236,41 @@ test "wave equivalence · only effective displacement separates extensions" {
     assert out.text.records[2].piece.source.start == content.find("(:)")?
     assert out.text.records[2].scalars == .{ start: 2, end: 3 }
 }
+
+// §§9.3.2, 9.4.4. The signed horizontal cursor remains known even
+// when a show would be unsuitable for measuring a gap between words.
+test "wave evidence · zero and negative advances keep a known cursor" {
+    for show in ["[(a) 600] TJ", "-5.4 Tc (a) Tj 0 Tc", "-9 Tc [(a) -400] TJ 0 Tc",
+                 "-9 Tc (a) Tj 0 Tc [-400] TJ", "-9 Tc (a) Tj 0 Tc"] {
+        check_wave("20 20 Td $show /F 6 Tf -3 Ts (::) Tj", true)?
+        check_wave("20 20 Td $show /F 6 Tf 0 -3 Td (::) Tj", true)?
+        check_wave("20 20 Td $show /F 6 Tf -3 Ts [3000 (::)] TJ", false)?
+    }
+    check_wave("20 20 Td -20 Tc (a) Tj 0 Tc /F 6 Tf -3 Ts (::) Tj", false)?
+}
+
+priv fn wave_mapping(hex: str, mapped: bool) fails { visceral.reader.Error, std.NotFound } {
+    let clear = visceral.type1_cases.tex_header("LASY6", "dup 58 /a58 put\n")
+    let font = "/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6/Flags 4/FontFile 7 0 R>>"
+    let source = "BT /A 9 Tf 20 20 Td ( ) Tj /F 6 Tf 0 -3 Td (:) Tj ET"
+    let pdf = visceral.type1_cases.font_page(source, font, visceral.type1_cases.type_one(clear), "<20><$hex>", "/ToUnicode 6 0 R")
+    let reader = visceral.reader.open(move pdf, .{})?
+    let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+        else { assert false; return }
+    assert out.text.records[0].outcome == .Mapped && out.text.records[0].scalars.end == hex.len() / 4
+    assert out.text.records[1].piece.source.start == source.find("(:)")?
+    if mapped { assert out.text.records[1].outcome == .Mapped && out.text.scalars.contains(0xfe4f) }
+    else { assert out.text.records[1].outcome == .Unmapped && !out.text.scalars.contains(0xfe4f) }
+}
+
+test "wave evidence · a whitespace-only Unicode mapping cannot support a mark" {
+    for hex in ["205f", "1680", "0085", "0009", "000a", "000b", "000c", "000d", "0020", "00a0",
+                "2000", "2001", "2002", "2003", "2004", "2005", "2006", "2007", "2008", "2009",
+                "200a", "2028", "2029", "202f", "3000", "205f0020", "000c0085"] {
+        wave_mapping(hex, false)?
+    }
+}
+
+test "wave evidence · a letter anywhere in the Unicode mapping qualifies" {
+    for hex in ["0041", "00200041", "0041205f", "002000410020"] { wave_mapping(hex, true)? }
+}

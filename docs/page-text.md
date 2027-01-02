@@ -1654,8 +1654,10 @@ Word spacing affects code 32 only. For slot 58, character spacing and
 intervening `TJ` adjustments must cancel between successive marks.
 Spacing after the last mark changes the cursor only. Positive horizontal
 scaling changes the width of the marks and their displacements.
-Require positive overlap with a measured,
-mapped, non-whitespace glyph in the preceding show. Allow a millionth
+A known advance of zero or less still positions the next mark, even
+when the cursor is unsuitable for inferring a word gap. Require positive
+overlap with a measured glyph in the preceding show. Its mapping must
+contain a scalar outside the Unicode `White_Space` property. Allow a millionth
 of an em for edge rounding. Neither an unknown width nor a gap between
 letters establishes overlap. The low line is a display convention.
 A verified CMEX10 CFF charset and custom encoding can also supply brace parts.

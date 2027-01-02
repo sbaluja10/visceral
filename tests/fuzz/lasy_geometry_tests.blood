@@ -1,7 +1,14 @@
 namespace visceral.document_mark_tests
 
 // Courier at 9 pt advances 5.4 pt per letter. Two LASY extensions
-// span 9.9996 pt. Integral positions avoid an ambiguous edge contact.
+// span 9.9996 pt. Compare half-open intervals in ten-thousandths of
+// a point from a common origin to avoid rounding either endpoint.
+priv fn overlaps(shift: u64, left: u64) -> bool {
+    let text = (40 - shift * 9) * 10000
+    let wave = (40 - left) * 10000
+    wave < text + 108000 && text < wave + 99996
+}
+
 test "paragraph variants · LASY follows displaced and raised Courier letters" (seed: u64, mut t: std.Tape) {
     let x = 20 + t.pick(35)
     let y = 20 + t.pick(35)
@@ -10,7 +17,7 @@ test "paragraph variants · LASY follows displaced and raised Courier letters" (
     let rise = t.pick(10)
     let left = t.pick(37)
     let drop = t.pick(8)
-    let overlap = left + 10 > shift * 9 && left <= shift * 9 + 10
+    let overlap = overlaps(shift, left)
     let below = rise + drop >= 2 && rise + drop <= 12
     let body = "$x $y Td $rise Ts [$back(ab)] TJ 0 Ts /F 6 Tf -$left -$drop Td [(::)] TJ"
     check_wave(body, overlap && below)?
@@ -35,4 +42,13 @@ test "wave variants · quotes and arrays match the effective spacing" (seed: u64
     }
     let contiguous = if form == 3 { extra == 0 } else { space == 0 }
     check_wave("$prefix $op", below && contiguous)?
+}
+
+test "wave evidence · both edges of a displaced Courier interval" {
+    assert overlaps(4, 26) && !overlaps(4, 25)
+    assert !overlaps(0, 10) && overlaps(0, 9)
+    check_wave("50 20 Td [4000(ab)] TJ /F 6 Tf -26 -2 Td [(::)] TJ", true)?
+    check_wave("50 20 Td [4000(ab)] TJ /F 6 Tf -25 -2 Td [(::)] TJ", false)?
+    check_wave("50 20 Td (ab) Tj /F 6 Tf -10 -2 Td [(::)] TJ", false)?
+    check_wave("50 20 Td (ab) Tj /F 6 Tf -9 -2 Td [(::)] TJ", true)?
 }
