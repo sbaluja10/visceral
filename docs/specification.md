@@ -426,9 +426,12 @@ the total node count (including keys) and decoded bytes. The iterative reader us
 link parents. Duplicate detection compares decoded direct keys. After 32 direct entries,
 a reusable 1 KiB bitmap can rule out duplicates without scanning. A bucket hit still requires exact
 comparison. The strict reader enforces the entry limit in the full scan. During duplicate recovery,
-each open dictionary counts all input pairs. Removed subtrees still consume the node and byte budgets. Compaction invalidates
-any bitmap belonging to a nested dictionary before its index can be reused. Nested dictionaries may displace the bitmap,
-so worst-case comparisons remain quadratic. Lookup always scans the direct keys.
+each open dictionary counts all input pairs. Removed subtrees still consume the node and byte budgets.
+Compaction invalidates the bitmap because indices may be reused and a full scan at or above
+8,190 nodes can skip a bitmap update. The [page regression](../tests/specification/autocad_tests.blood)
+checks the last `Contents` reference and its text on both sides of that threshold. MuPDF 1.26.7
+and PDFium (pypdfium2 5.16.1) both extract `A` with 8,123, 8,124 and 8,125 array elements.
+Nested dictionaries may displace the bitmap, so worst-case comparisons remain quadratic. Lookup always scans the direct keys.
 
 The standalone object, `dictionary-operand` stream, playground sample and generated cases are original
 synthetic examples redistributable with this project. The [pypdf check](../tests/differential/reference.py)

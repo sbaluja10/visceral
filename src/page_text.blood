@@ -35,7 +35,7 @@ pub struct Limits {
     pub allow_path_recovery: bool = false,
     /// With path recovery, allow gs during ordinary path construction.
     pub allow_path_state: bool = false,
-    /// Permit optional content (/OC) marks to cross BT and ET.
+    /// Permit named-property /OC /Name BDC marks to cross BT and ET.
     pub allow_crossing_layers: bool = false,
     /// Permit one leading q in a path-only Artifact clip during tagged extraction.
     pub allow_artifact_clip_save: bool = false,

@@ -268,8 +268,9 @@ pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [
                         if find_key(nodes, bytes, open + 1, count, key)? is .Some(earlier) {
                             if !allow_duplicate_keys { fail .DuplicateKey }
                             count = remove_entry(mut nodes, earlier, count)
-                            // A replacement subtree can reuse a former dictionary's index.
-                            if filter.first != open + 1 { filter.first = 0 }
+                            // Compaction can reuse a nested dictionary's index or
+                            // end a full-scan interval that skipped bitmap updates.
+                            filter.first = 0
                         }
                     }
                 }

@@ -108,3 +108,42 @@ test "AutoCAD · failed font scan respects a restore to no font" {
         assert read(drawing(content, "", "/ToUnicode 6 0 R", "begincmap"))? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
     }
 }
+
+// 32 pairs and the Big key and array add 66 nodes to the array elements.
+// At 8190 nodes duplicate detection switches to a full scan. Removing the
+// array takes it back below that threshold before the second Contents.
+priv fn compact_page(elements: u64) -> str {
+    let page = "<<"
+    for i in 0u64..32 { page.push("/K$i 0") }
+    page.push("/Big [")
+    for _ in 0u64..elements { page.push("0 ") }
+    page.push("]/Contents null/Big 0/Contents 4 0 R/Type/Page/Parent 2 0 R>>")
+    page
+}
+
+test "AutoCAD · compacted page dictionary retains only the last Contents" {
+    let nodes = Vec.filled<visceral.objects.Node>(8210, .{})
+    let bytes = Vec.filled<u8>(256, 0)
+    for elements in [8123u64, 8124, 8125] {
+        let page = compact_page(elements)
+        let at = 0u64
+        let parsed = visceral.objects.read(page, mut at, mut nodes, mut bytes, visceral.objects.Full {}, true)?
+        assert at == page.len() && parsed.count == 73 && nodes[0].next == 73
+        let .Some(c) = visceral.objects.lookup(nodes[..parsed.count], bytes, 0, "Contents") else { assert false; return }
+        assert nodes[c].value == .Reference { object: 4, generation: 0 }
+    }
+}
+
+test "AutoCAD · compacted page Contents still extracts the text" {
+    let content = "BT /F 9 Tf (A) Tj ET"
+    for elements in [8123u64, 8124, 8125] {
+        let file = visceral.page_text_cases.numbered_objects([
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+            compact_page(elements),
+            "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+        ])
+        assert read(move file)? is .Ok(out) && out.text.scalars == [65u32] && std.bytes.eq(out.codes, b"A")
+    }
+}
