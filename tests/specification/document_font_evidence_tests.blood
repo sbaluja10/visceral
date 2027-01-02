@@ -1,0 +1,120 @@
+namespace visceral.document_font_evidence_tests
+
+// Original one-page examples. Both font programs are synthetic. The TrueType
+// fragment contains only the mapping and glyph-count tables, no outlines.
+priv fn page(font: str, source: str, cmap: str, program: str) -> Vec<u8> {
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        font.clone(), "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream", program.clone(), "null",
+    ])
+}
+
+priv fn root(source: str, middle: str = "radicalvertex", hit: str = "<41><0041>") -> Vec<u8> {
+    let entries = "dup 116 /radicalbt put\ndup 117 /$middle put\ndup 118 /radicaltp put\n"
+    let clear = visceral.type1_cases.header(entries).replace("Sample", "CMEX10")
+    let program = "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream"
+    let font = "<</Type/Font/Subtype/Type1/BaseFont/CMEX10/FirstChar 116/LastChar 118/Widths[1055.6 1055.6 1055.6]/ToUnicode 6 0 R/FontDescriptor<</Type/FontDescriptor/FontName/CMEX10/Flags 4/FontFile 7 0 R>>>>"
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar $hit endbfchar endcmap"
+    page(font, source, cmap, program)
+}
+
+// §§9.4.3–4 and 9.10.2. CMEX top, two vertical extensions and bottom.
+test "document font evidence · complete radical retains its four source records" {
+    let source = "BT /F 10 Tf [(v)]TJ 0 -5.6 Td [(u)]TJ 0 -6 Td [(u)]TJ 0 -6 Td [(t)]TJ ET"
+    let reader = visceral.reader.open(root(source), .{})?
+    let limits = visceral.document_text.page_limits()
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Ok(s) && s.text.scalars == [0x23b7u32] && s.text.records[0].outcome == .Unmapped
+    let doc = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = doc.extraction else { assert false; return }
+    std.test.assert_eq("assembled radical", out.text.scalars, [0x221au32])
+    assert doc.decoded.sources[0].end == source.len() && out.codes == [118, 117, 117, 116]
+    assert out.text.records.len() == 4 && out.text.records[0].piece.source == .{ start: 13, end: 16 }
+    for i in 0u64..4 {
+        let r = out.text.records[i]
+        assert r.outcome == .Mapped && r.piece.item == .Code(.{ start: i, end: i + 1 })
+        assert r.scalars.end == 1 && r.scalars.start == (if i == 0 { 0u64 } else { 1u64 })
+    }
+    for bad in [root(source, "radicalvertex.alt"), root(source.replace("0 -6", "1 -6")),
+                root(source.replace("0 -5.6", "0 -4")), root(source.replace("[(t)]TJ", "")),
+                root(source, "radicalvertex", "<74><23B7>"), root(source, "radicalvertex", "<75><0058>")] {
+        let other = visceral.reader.open(bad.clone(), .{})?
+        let result = visceral.page_text.extract_document(other, 0, limits)?
+        assert result.extraction is .Ok(o) && o.text.records[0].outcome == .Unmapped
+    }
+}
+
+// ISO 32000-1 §§9.7.4.2, 9.7.5.2, 9.10.3. OpenType cmap formats 4
+// and 12 agree on A -> GID 2, pi -> GID 3. GID 1 has no assignment.
+priv fn sfnt() -> str {
+    // ASCII85 of the 184-byte fragment. The mutations below change
+    // a format 12 GID, the cmap offset and a format 4 delta respectively.
+    r#"!!*'"!!3-C!!*'"@r5Xn#@7S<!!!!M!!!"8D..[.!!N?&!!!"d!!!!A!!!!$!!!!$!!!!=!!!!+!!!!e!!<3%!!!!=!!E9M!!!!'!!E9&!!3-d"2Os:!!!!b"2Os:s2"V#!!*'"z!"8i-!!!!Iz!!!!#!!!!b!!!!b!!!!#!!!,:!!!,:!!!!$!!*'"!!E9%zzzzzz~>"#
+}
+
+priv fn identity(data: str, extra: str = "", mapping: str = "") -> Vec<u8> {
+    let program = "<</Length ${data.len()}/Length1 184/Filter/ASCII85Decode>>\nstream\n$data\nendstream"
+    let font = "<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/Identity-H/ToUnicode 6 0 R/DescendantFonts[<</Type/Font/Subtype/CIDFontType2/BaseFont/Test/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor<</Type/FontDescriptor/FontName/Test/Flags 4/FontFile2 7 0 R>>$extra>>]>>"
+    let cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapType 2 def 1 begincodespacerange <0000><FFFF> endcodespacerange $mapping endcmap CMapName currentdict /CMap defineresource pop end end"
+    page(font, "BT /F 9 Tf <000300020001> Tj ET", cmap, program)
+}
+
+test "document font evidence · empty Identity-H ToUnicode needs matching embedded Unicode tables" {
+    let limits = visceral.document_text.page_limits()
+    let data = sfnt()
+    let reader = visceral.reader.open(identity(data), .{})?
+    let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert strict.extraction is .Err(.Font(1, .CMap(.Missing)))
+    let doc = visceral.page_text.extract_document(reader, 0, limits)?
+    assert doc.decoded.sources[0].end == 31
+    let .Ok(out) = doc.extraction else { assert false; return }
+    std.test.assert_eq("Identity maps CIDs to GIDs, not scalars", out.text.scalars, [0x3c0u32, 65])
+    assert out.codes == [0, 3, 0, 2, 0, 1] && out.text.records.len() == 3
+    for i in 0u64..3 {
+        let r = out.text.records[i]
+        assert r.piece.source == .{ start: 11, end: 25 }
+        assert r.piece.item == .Code(.{ start: 2 * i, end: 2 * i + 2 })
+        if i < 2 { assert r.outcome == .Mapped && r.gap_source.is_some() && r.scalars == .{ start: i, end: i + 1 } }
+        else { assert r.outcome == .Unmapped && r.gap_source.is_none() }
+    }
+    for bad in [identity(data, "/CIDToGIDMap 8 0 R"), identity(data.replace(r#"!!!$!!*'"#, r#"!!!#!!*'"#)),
+                identity(data.replace(r#"7S<!!!!M!!!""#, r#"7S<s8W-!!!!""#)), identity(data.replace(r#"2"V#!!*'"#, r#"2"V"!!*'"#)),
+                identity(data, "", "0 beginbfchar endbfchar")] {
+        let other = visceral.reader.open(bad.clone(), .{})?
+        assert visceral.page_text.extract_document(other, 0, limits)?.extraction is .Err(.Font(1, .CMap(.Missing)))
+    }
+    let declared = visceral.reader.open(identity(data, "", "1 beginbfchar <0003><005A> endbfchar"), .{})?
+    let result = visceral.page_text.extract_document(declared, 0, limits)?
+    assert result.extraction is .Ok(o) && o.text.scalars == [90u32] && o.text.records[1].outcome == .Unmapped
+    limits.fonts.allow_codespace_only = false
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Font(1, .CMap(.Missing)))
+}
+
+// ASCII85 groups 11–26 encode the first 64 bytes of cmap. No short
+// zero groups occur here. Each change disturbs exactly one checksum word.
+test "page fonts damaged Identity Unicode tables cannot supply text" (seed: u64, mut t: std.Tape) {
+    let bytes = std.bytes.of_str(sfnt())
+    let i = 55 + t.pick(80)
+    bytes[i] = if bytes[i] == '!' { '"' } else { '!' }
+    let data = std.text.from_utf8_slice(bytes)?
+    let reader = visceral.reader.open(identity(data), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    assert page.extraction is .Err(.Font(1, .CMap(.Missing)))
+}
+
+// These variants have recomputed cmap checksums. The first disagrees
+// across formats, the second aliases A and pi, and the third maps a
+// surrogate. A matching checksum alone is insufficient.
+test "document inverse rejects conflicting or invalid Unicode assignments" {
+    let disagree = r#"!!*'"!!3-C!!*'"@r5Xn#@7S:!!!!M!!!"8D..[.!!N?&!!!"d!!!!A!!!!$!!!!$!!!!=!!!!+!!!!e!!<3%!!!!=!!E9M!!!!'!!E9&!!3-d"2Os:!!!!b"2Os:s2"V#!!*'"z!"8i-!!!!Iz!!!!#!!!!b!!!!b!!!!#!!!,:!!!,:!!!!"!!*'"!!E9%zzzzzz~>"#
+    let alias = r#"!!*'"!!3-C!!*'"@r5Xn#@7S:!!!!M!!!"8D..[.!!N?&!!!"d!!!!A!!!!$!!!!$!!!!=!!!!+!!!!e!!<3%!!!!=!!E9M!!!!'!!E9&!!3-d"2Os:!!!!b"2Os:s2"V"!!*'"z!"8i-!!!!Iz!!!!#!!!!b!!!!b!!!!#!!!,:!!!,:!!!!#!!*'"!!E9%zzzzzz~>"#
+    let surrogate = r#"!!*'"!!3-C!!*'"@r5XnYMRt%!!!!M!!!"8D..[.!!N?&!!!"d!!!!A!!!!$!!!!$!!!!=!!!!+!!!!e!!<3%!!!!=!!E9M!!!!'!!E9&!!3-dfDtsO!!!!bfDtsOs1p)c!!*'"z!"8i-!!!!Iz!!!!#!!!!b!!!!b!!!!#!!(XO!!(XO!!!!$!!*'"!!E9%zzzzzz~>"#
+    for file in [identity(disagree), identity(alias), identity(surrogate)] {
+        let reader = visceral.reader.open(file.clone(), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        assert page.extraction is .Err(.Font(1, .CMap(.Missing)))
+    }
+}

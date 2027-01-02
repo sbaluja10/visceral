@@ -1,0 +1,10 @@
+namespace visceral.empty_flate_form
+
+// Original redistributable example. Stream 6 invokes Form 5 twice.
+// Its four-byte payload has a complete final fixed block, no Adler-32
+// and no separator before endstream. The second page stays blank.
+pub fn build(data: [u8] = b"\x48\x89\x03\x00", filter: str = "/Filter/FlateDecode") -> visceral.reader_cases.File {
+    let resources = "<</XObject<</X 5 0 R>>/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>"
+    visceral.reader_cases.build("3 0 R 4 0 R", "6 0 R", data, b"BT /F 9 Tf (A) Tj ET /X Do /X Do BT (B) Tj ET",
+        "/Subtype/Form/BBox[0 0 1 1]$filter", resources, .None, "")
+}

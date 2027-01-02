@@ -1,0 +1,130 @@
+namespace visceral.page_text_tests
+
+// ISO 32000-1 §§9.6.6.3, 9.10.2. The simple font assigns codes below
+// its partial ToUnicode range. A declared hit must still win over /X.
+test "document gaps · exact Differences outside ToUnicode" {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[2/angbracketleft/angbracketright/visiblespace 65/X 67/unknown/D.alt]>>/ToUnicode 6 0 R>>"
+    let show = b"BT /F 9 Tf <02410304424344> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <41><41> endcodespacerange 1 beginbfchar <41><005A> endbfchar endcmap"
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, show, cmap), .{})?
+    let limits = visceral.document_text.page_limits()
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("named codes and declared hit", out.text.scalars, [0x27e8u32, 90, 0x27e9, 0x2423])
+    assert page.decoded.bytes == show && out.codes == [2, 65, 3, 4, 66, 67, 68]
+    assert out.fonts[0].mapping == .ToUnicode && out.text.records.len() == 7
+    for i in 0u64..7 {
+        let r = out.text.records[i]
+        assert r.piece.source == .{ start: 11, end: 27 }
+        assert r.piece.item == .Code(.{ start: i, end: i + 1 })
+        if i < 4 {
+            assert r.outcome == .Mapped && r.scalars == .{ start: i, end: i + 1 }
+            assert r.gap_source == (if i == 1 { .None } else { .Some(.Differences) })
+        } else {
+            assert r.outcome == .OutsideCodespace && r.gap_source.is_none()
+        }
+    }
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Ok(o) && o.text.scalars == [90u32] && o.text.records[0].outcome == .OutsideCodespace
+    limits.allow_tounicode_gaps = false
+    let disabled = visceral.page_text.extract_document(reader, 0, limits)?
+    assert disabled.extraction is .Ok(o) && o.text.scalars == [90u32] && o.text.records[0].outcome == .OutsideCodespace
+}
+
+test "assembled math arrows require an aligned partner and preserve explicit hits" {
+    let show = "BT /S 10 Tf <3721> Tj /I 10 Tf 0 -20 Td <2C> Tj /S 10 Tf 1.11 0 Td <21> Tj 0 -20 Td <20> Tj /I 10 Tf 8.33 0 Td <2D> Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+    let limits = visceral.document_text.page_limits()
+    let strict = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert strict.extraction is .Ok(o) && o.text.scalars == [0x2192u32, 0x2192, 0x2190]
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [55, 33, 44, 33, 32, 45] && page.decoded.bytes.len() == show.len()
+    assert out.text.records[0].piece.source == .{ start: 12, end: 18 }
+    assert out.text.scalars == [0x21a6u32, 10, 0x21aa, 10, 0x21a9]
+    for i in 0u64..6 {
+        let r = out.text.records[i]
+        assert r.outcome == .Mapped && r.scalars.end - r.scalars.start == 1 - i % 2
+    }
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 2 beginbfchar <37><0058> <21><2192> endbfchar endcmap"
+    let declared = visceral.reader.open(visceral.page_text_cases.math_parts("BT /S 10 Tf <3721> Tj ET", "mapsto", "/ToUnicode 6 0 R", cmap), .{})?
+    let actual = visceral.page_text.extract_document(declared, 0, limits)?
+    assert actual.extraction is .Ok(o) && o.text.scalars == [88u32, 0x2192]
+}
+
+test "assembled math braces require four ordered pieces and symmetric placement" {
+    let show = "BT /B 10 Tf <7a7d7c7b> Tj 0 -20 Td <7c> Tj ET BT /B 10 Tf 10 -20 Td <7b7a> Tj ET BT /B 10 Tf 24.5 -20 Td <7d> Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+    let limits = visceral.document_text.page_limits()
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [0x23deu32, 10, 0x23df] && out.text.records.len() == 8
+    for r in out.text.records { assert r.outcome == .Mapped }
+    limits.scalars = 1
+    let short = visceral.page_text.extract_document(reader, 0, limits)?
+    assert short.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+}
+
+test "assembled math double bars require aligned stacked pieces" {
+    let show = "BT /V 10 Tf <0d> Tj 0 -6 Td <0d> Tj 0 -6 Td <0d> Tj ET"
+    let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.text.scalars == [0x2016u32] && out.text.records.len() == 3
+    for r in out.text.records { assert r.outcome == .Mapped }
+}
+
+test "math fragments stay unresolved without exact evidence" {
+    for show in [
+        "BT /S 10 Tf <3720> Tj ET", "BT /S 10 Tf [<37> -500 <21>] TJ ET",
+        "BT /I 10 Tf <2c> Tj /S 10 Tf 1 2 Td <21> Tj ET",
+        "BT /B 10 Tf <7a7d7c> Tj ET", "BT /B 10 Tf <7c7d7a7b> Tj ET",
+        "BT /B 10 Tf [<7c> -400 <7b7a7d>] TJ ET",
+        "BT /V 10 Tf <0d> Tj 1 -6 Td <0d> Tj ET", "BT /V 10 Tf <0d0d> Tj ET",
+    ] {
+        let reader = visceral.reader.open(visceral.page_text_cases.math_parts(show), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        assert page.extraction is .Ok(o) && o.text.records[0].outcome == .Unmapped
+    }
+}
+
+test "math assembly keeps explicit overrides and rejects altered placement" {
+    let limits = visceral.document_text.page_limits()
+    let show = "BT /S 10 Tf <3721> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <21><2192> endbfchar endcmap"
+    let file = visceral.page_text_cases.math_parts(show, "mapsto", "/ToUnicode 6 0 R", cmap)
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    assert page.extraction is .Ok(o) && o.text.scalars == [0x21a6u32]
+    let tagged = visceral.page_text.extract_tagged(reader, 0, limits)?
+    assert tagged.extraction is .Ok(o) && o.text.scalars == [0x2192u32] && o.text.records[0].outcome == .Unmapped
+    limits.allow_tounicode_gaps = false
+    let off = visceral.page_text.extract_document(reader, 0, limits)?
+    assert off.extraction is .Ok(o) && o.text.scalars == [0x2192u32] && o.text.records[0].outcome == .Unmapped
+    for text in [
+        "q -1 0 0 1 0 0 cm BT /S 10 Tf <3721> Tj ET Q",
+        "BT /S 10 Tf 1 Ts <3721> Tj ET",
+        "BT /S 10 Tf <37> Tj ET BT /S 10 Tf <21> Tj ET",
+        "BT /I 10 Tf <2c> Tj /S 11 Tf 1.11 0 Td <21> Tj ET",
+    ] {
+        let bad = visceral.reader.open(visceral.page_text_cases.math_parts(text), .{})?
+        let partial = visceral.page_text.extract_document(bad, 0, limits)?
+        assert partial.extraction is .Ok(o) && o.text.records[0].outcome == .Unmapped
+    }
+    let marked = "BT /S 10 Tf /Span <</ActualText (Y)>> BDC <3721> Tj EMC ET"
+    let replacement = visceral.reader.open(visceral.page_text_cases.math_parts(marked), .{})?
+    let result = visceral.page_text.extract_document(replacement, 0, limits)?
+    assert result.extraction is .Ok(o) && o.text.scalars == [89u32] && o.text.records[0].outcome == .Covered
+}
+
+test "math assembly joins an extended shaft only with matching overlap" {
+    let font = "/S<</Type/Font/Subtype/Type1/BaseFont/CMSY10/FirstChar 0/LastChar 55/Widths[778 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]/Encoding<</Differences[0/minus 33/arrowright 55/mapsto]>>>>"
+    for kern in [167u64, 0] {
+        let show = "BT /S 10 Tf [<3700> $kern <21>] TJ ET"
+        let reader = visceral.reader.open(visceral.page_text_cases.build(font, show, ""), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if kern == 167 { assert out.text.scalars == [0x27fcu32] && out.text.records[0].outcome == .Mapped }
+        else { assert out.text.scalars == [0x2212u32, 0x2192] && out.text.records[0].outcome == .Unmapped }
+    }
+}

@@ -1,0 +1,290 @@
+namespace visceral.page_text
+
+// ISO 32000-1 §§9.4.3–4, 9.10.2. These exact TeX slot/name pairs
+// identify components only. A part by itself has no Unicode mapping.
+priv fn math_part(code: u64, glyph: [u8]) -> bool {
+    match code {
+        55 => glyph == b"mapsto",
+        44 => glyph == b"arrowhookleft",
+        45 => glyph == b"arrowhookright",
+        118 => glyph == b"radicaltp",
+        117 => glyph == b"radicalvertex",
+        122 => glyph == b"bracehtipdownleft",
+        123 => glyph == b"bracehtipdownright",
+        124 => glyph == b"bracehtipupleft",
+        125 => glyph == b"bracehtipupright",
+        13 | 176 => glyph == b"vextenddouble",
+        _ => false,
+    }
+}
+
+@derive(Copy, Eq)
+priv enum MathFace { Other, Symbols, KpSymbols, Italic, Extension, Mtex, Wave }
+
+priv fn math_face(tree: visceral.resolver.Loaded, root: u64, at: u64) -> MathFace {
+    let .Ok(kind) = try field(tree, root, "Subtype", at) else { return .Other }
+    if kind != b"Type1" { return .Other }
+    let .Ok(name) = try field(tree, root, "BaseFont", at) else { return .Other }
+    if name.len() > 48 { return .Other }
+    let first = 0u64
+    if name.len() > 7 && name[6] == '+' {
+        for i in 0u64..6 { if name[i] < 'A' || name[i] > 'Z' { return .Other } }
+        first = 7
+    }
+    let .Ok(face) = try std.text.from_utf8_slice(name[first..]) else { return .Other }
+    match face {
+        "CMSY5" | "CMSY6" | "CMSY7" | "CMSY8" | "CMSY9" | "CMSY10" |
+        "LMMathSymbols5-Regular" | "LMMathSymbols6-Regular" | "LMMathSymbols7-Regular" |
+        "LMMathSymbols8-Regular" | "LMMathSymbols9-Regular" | "LMMathSymbols10-Regular" |
+        "MLMMathSymbols10-Regular" | "txsy" => .Symbols,
+        "Kp--M-Sy-Regular" => .KpSymbols,
+        "CMMI5" | "CMMI6" | "CMMI7" | "CMMI8" | "CMMI9" | "CMMI10" | "CMMI12" |
+        "LMMathItalic5-Regular" | "LMMathItalic6-Regular" | "LMMathItalic7-Regular" |
+        "LMMathItalic8-Regular" | "LMMathItalic9-Regular" | "LMMathItalic10-Regular" |
+        "LMMathItalic12-Regular" | "rtxmi" => .Italic,
+        "MTEX" => .Mtex,
+        "CMEX10" | "LMMathExtension10-Regular" | "MLMMathExtension10-Regular" | "Fourier-Math-Extension" => .Extension,
+        _ => .Other,
+    }
+}
+
+@derive(Copy)
+priv struct MathPoint {
+    index: u64, code: u8, reencoded: Option<u8> = .None, x: f64, y: f64, em: f64, width: f64, space: u64, stream: u64,
+}
+
+// Capture only plausible slots, before position() advances the text cursor.
+// A zero-width mapsto bar leaves the origin unchanged within this show.
+// The display line heuristic still treats an unknown advance as unknown.
+priv fn math_points(mut points: Vec<MathPoint>, lines: Lines, style: LineStyle,
+                    run: visceral.runs.Runs, first: u64, table: Widths, stream: u64, binding: Binding) {
+    if table.math == .Other || points.len() >= 4096 || !style.space.math_axes || style.stretch != 1.0 || style.rise != 0.0 ||
+       style.word != 0.0 || style.character != 0.0 || lines.scale <= 0.0 || lines.x_scale != lines.scale ||
+       style.size < 0.1 || style.size > 1000.0 { return }
+    // Only a confirmed reencoding below can use a scaled text matrix.
+    let scaled = lines.scale != 1.0
+    if scaled && table.math != .Extension && table.math != .Mtex { return }
+    let .Some(offset) = lines.offset else { return }
+    let em = style.size * lines.scale
+    if em < 0.1 || em > 1000.0 { return }
+    let x = lines.x + style.space.dx + offset
+    let y = lines.y + style.space.dy
+    // A LASY extension is not a symbol on its own. The wavy low
+    // line must be below overlapping text in the same text object.
+    if table.math == .Wave {
+        let .Some(last) = lines.previous else { return }
+        let length = run.pieces.len() - first
+        if first == 0 || length > 64 || last.space.id != style.space.id ||
+           run.pieces[first - 1].object != run.pieces[first].object ||
+           last.y + last.space.dy - y < 0.2 * em || last.y + last.space.dy - y > 2.1 * em ||
+           last.height < 0.95 * em || last.height > 2.2 * em ||
+           x + length.to_f64() * em * 0.8334 <= last.x + last.space.dx ||
+           x >= (last.x + last.space.dx + (last.end ?? last.em)) { return }
+        for piece in run.pieces[first..] {
+            let .Code(span) = piece.item else { return }
+            if span.end != span.start + 1 || run.bytes[span.start] != 58 { return }
+        }
+    }
+    for index in first..run.pieces.len() {
+        let piece = run.pieces[index]
+        if piece.item is .Adjustment(n) { x = x - decimal(n) * em / 1000.0; continue }
+        let .Code(span) = piece.item else { continue }
+        if span.end != span.start + 1 || magnitude(x) > 1000000.0 || magnitude(y) > 1000000.0 { return }
+        let code = run.bytes[span.start]
+        let slot = code.to_u64()
+        if slot < table.first || slot - table.first >= table.values.len() { return }
+        let width = table.values[slot - table.first] / 1000.0
+        let native: Option<u8> = .None
+        if binding.encoding is .Slots(d) && d.values[slot] is .Component(part) { native = .Some(part) }
+        let candidate = if native is .Some(part) {
+            if part == 13 { table.math == .Extension && magnitude(width - 0.556) < 0.003 }
+            else { table.math == .Mtex && magnitude(width - 0.45) < 0.003 }
+        } else if scaled { false } else { match table.math {
+            .Symbols => (code == 55 && width == 0.0) || ((code == 32 || code == 33) && width >= 0.95 && width <= 1.6) ||
+                        (code == 0 && width >= 0.75 && width <= 0.8),
+            .KpSymbols => (code == 55 && width == 0.02) || (code == 33 && width == 1.014),
+            .Italic => (code == 44 || code == 45) && width >= 0.27 && width <= 0.46,
+            .Extension => ((code == 13 || code == 176) && magnitude(width - 0.556) < 0.003) ||
+                          (code >= 116 && code <= 118 && magnitude(width - 1.056) < 0.003) ||
+                          (code >= 122 && code <= 125 && magnitude(width - 0.45) < 0.003),
+            .Wave => code == 58 && magnitude(width - 0.8333) < 0.001,
+            .Other | .Mtex => false,
+        } }
+        if candidate {
+            // Use the native code only for shape recognition. Retain the
+            // actual PDF code for binding checks and source records.
+            points.push(.{ index, code: native ?? code,
+                           reencoded: if native.is_some() { .Some(code) } else { .None },
+                           x, y, em, width, space: style.space.id, stream })
+            if points.len() >= 4096 { return }
+        } else if width == 0.0 { return }
+        x = x + em * width
+    }
+}
+
+priv fn component(p: MathPoint, maps: Maps, text: visceral.extraction.Text) -> bool {
+    let r = text.records[p.index]
+    if r.outcome != .Unmapped { return false }
+    let binding = maps.bindings[r.piece.font - 1]
+    if p.reencoded is .Some(code) {
+        return binding.encoding is .Slots(d) && d.overrides.contains(code) && d.values[code.to_u64()] == .Component(p.code)
+    }
+    match binding.encoding {
+        .Slots(d) | .Type1Program(d) => d.overrides.contains(p.code) && d.values[p.code.to_u64()] == .MathPart,
+        _ => false,
+    }
+}
+
+priv fn shaft(p: MathPoint, text: visceral.extraction.Text, scalar: u32) -> bool {
+    let r = text.records[p.index]
+    r.outcome == .Mapped && r.scalars.end == r.scalars.start + 1 && text.scalars[r.scalars.start] == scalar
+}
+
+// Between successive components only TJ displacements are allowed.
+priv fn adjacent(a: MathPoint, b: MathPoint, text: visceral.extraction.Text, brace: bool = false) -> bool {
+    if a.stream != b.stream || a.space != b.space || a.em != b.em { return false }
+    let left = text.records[a.index].piece
+    let right = text.records[b.index].piece
+    if (!brace && left.object != right.object) || (brace && left.font != right.font) { return false }
+    for i in a.index + 1..b.index {
+        if text.records[i].outcome != .Adjustment { return false }
+    }
+    true
+}
+
+@derive(Copy)
+priv struct MathJoin { first: u64, last: u64, scalar: u32 }
+
+// A 0.6 em extension can overlap the next piece slightly. Allow a
+// hundredth of an em for rounding to the output device grid.
+priv fn stack_step(drop: f64) -> bool { drop >= 0.575 && drop <= 0.61 }
+
+// CMEX10 bigdel.mf octal 166, 165 and 164. The upper link is
+// 0.56 em tall. Require at least one vertical extension, then the
+// actual radical bottom from this same program or Differences vector.
+// A declared ToUnicode hit (even U+23B7) is never an assembly part.
+priv fn radical_join(points: [MathPoint], maps: Maps, text: visceral.extraction.Text) -> Option<MathJoin> {
+    let top = points[0]
+    if points[1].code != 117 || !component(top, maps, text) { return .None }
+    let font = text.records[top.index].piece.font
+    let last = top
+    for p in points[1..] {
+        let record = text.records[p.index]
+        if record.piece.font != font || !adjacent(last, p, text) ||
+           magnitude(p.x - top.x) > 0.003 * top.em { return .None }
+        let drop = (last.y - p.y) / top.em
+        if last.code == 118 {
+            if magnitude(drop - 0.56) > 0.003 { return .None }
+        } else if !stack_step(drop) { return .None }
+        if p.code == 116 && shaft(p, text, 0x23b7) {
+            let binding = maps.bindings[font - 1]
+            if binding.secondary && record.gap_source.is_none() { return .None }
+            return .Some(.{ first: top.index, last: p.index, scalar: 0x221a })
+        }
+        if p.code != 117 || !component(p, maps, text) { return .None }
+        last = p
+    }
+    .None
+}
+
+priv fn math_join(points: [MathPoint], maps: Maps, text: visceral.extraction.Text) -> Option<MathJoin> {
+    let a = points[0]
+    if a.code == 58 {
+        if a.index == 0 || text.records[a.index - 1].outcome != .Mapped || !component(a, maps, text) { return .None }
+        let last = a.index
+        for p in points[1..] {
+            if p.code != 58 || p.index != last + 1 ||
+               text.records[p.index].piece.run != text.records[a.index].piece.run { break }
+            if !component(p, maps, text) { return .None }
+            last = p.index
+        }
+        return .Some(.{ first: a.index, last, scalar: 0xfe4f })
+    }
+    if points.len() < 2 { return .None }
+    let b = points[1]
+    if a.code == 118 { return radical_join(points, maps, text) }
+    let brace = a.code == 122 || a.code == 124
+    if !adjacent(a, b, text, brace) { return .None }
+    let gap = (b.x - a.x) / a.em
+    let dy = (a.y - b.y) / a.em
+    let same = text.records[a.index].piece.font == text.records[b.index].piece.font
+    if a.code == 13 || a.code == 176 {
+        if !same || b.code != a.code || b.reencoded != a.reencoded || magnitude(gap) > 0.003 || !stack_step(dy) ||
+           !component(a, maps, text) || !component(b, maps, text) { return .None }
+        let last = b
+        for p in points[2..] {
+            if p.code != a.code || p.reencoded != a.reencoded || !adjacent(last, p, text) ||
+               text.records[a.index].piece.font != text.records[p.index].piece.font ||
+               magnitude(p.x - a.x) > 0.003 * a.em || !stack_step((last.y - p.y) / a.em) ||
+               !component(p, maps, text) { break }
+            last = p
+        }
+        return .Some(.{ first: a.index, last: last.index, scalar: 0x2016 })
+    }
+    if magnitude(dy) > 0.003 { return .None }
+    if brace {
+        if points.len() < 4 { return .None }
+        let c = points[2]
+        let d = points[3]
+        let over = a.code == 122
+        if over {
+            if b.code != 125 || c.code != 124 || d.code != 123 { return .None }
+        } else if b.code != 123 || c.code != 122 || d.code != 125 { return .None }
+        if !adjacent(b, c, text, true) || !adjacent(c, d, text, true) ||
+           magnitude(c.y - a.y) > 0.003 * a.em || magnitude(d.y - a.y) > 0.003 * a.em ||
+           magnitude((c.x - b.x) / a.em - b.width) > 0.03 || gap < a.width - 0.012 ||
+           magnitude((d.x - c.x) / a.em - gap) > 0.012 { return .None }
+        for p in points[..4] { if !component(p, maps, text) { return .None } }
+        return .Some(.{ first: a.index, last: d.index, scalar: if over { 0x23de } else { 0x23df } })
+    }
+    if a.code == 55 && same && magnitude(gap - a.width) < 0.003 && component(a, maps, text) {
+        if b.code == 33 && shaft(b, text, 0x2192) {
+            return .Some(.{ first: a.index, last: b.index, scalar: 0x21a6 })
+        }
+        if b.code == 0 && points.len() >= 3 && shaft(b, text, 0x2212) {
+            let c = points[2]
+            if c.code == 33 && adjacent(b, c, text) && text.records[c.index].piece.font == text.records[a.index].piece.font &&
+               magnitude(c.y - a.y) <= 0.003 * a.em && magnitude((c.x - b.x) / a.em - b.width + 1.0 / 6.0) < 0.005 &&
+               shaft(c, text, 0x2192) { return .Some(.{ first: a.index, last: c.index, scalar: 0x27fc }) }
+        }
+    }
+    // TeX joins the hook and arrow with negative thin space (3 mu).
+    if gap <= 0.0 || gap >= a.width || a.width - gap < 0.135 || a.width - gap > 0.26 { return .None }
+    if a.code == 44 && b.code == 33 && component(a, maps, text) && shaft(b, text, 0x2192) {
+        return .Some(.{ first: a.index, last: b.index, scalar: 0x21aa })
+    }
+    if a.code == 32 && b.code == 45 && shaft(a, text, 0x2190) && component(b, maps, text) {
+        return .Some(.{ first: a.index, last: b.index, scalar: 0x21a9 })
+    }
+    .None
+}
+
+// Matches are disjoint and ordered. At the point limit leave the whole
+// page unchanged so that a truncated stack never looks complete.
+priv fn math_joins(points: [MathPoint], maps: Maps, text: visceral.extraction.Text, replacements: [Replacement]) -> Vec<MathJoin> {
+    let joins: Vec<MathJoin> = []
+    if points.len() >= 4096 { return [] }
+    let i = 0u64
+    let replacement = 0u64
+    while i < points.len() {
+        // As well as single-show waves, allow a verified stack on a
+        // tagged page. Even a zero-code ActualText can separate shows.
+        if !replacements.is_empty() && points[i].code != 58 && points[i].reencoded.is_none() { i = i + 1; continue }
+        if math_join(points[i..], maps, text) is .Some(join) {
+            while replacement < replacements.len() && replacements[replacement].records.start <= join.first {
+                replacement = replacement + 1
+            }
+            let interrupted = replacement < replacements.len() && replacements[replacement].records.start <= join.last
+            // A double-arrow tip owns its stem. Never add a second
+            // symbol next to an already mapped arrowhead.
+            let begin = text.records[join.first].scalars.start
+            let end = text.records[join.last].scalars.end
+            if !interrupted && (join.scalar != 0x2016 || !((begin > 0 && text.scalars[begin - 1] == 0x21d1) ||
+               (end < text.scalars.len() && text.scalars[end] == 0x21d3))) {
+                joins.push(join)
+            }
+            while i < points.len() && points[i].index <= join.last { i = i + 1 }
+        } else { i = i + 1 }
+    }
+    move joins
+}

@@ -1,0 +1,89 @@
+namespace visceral.page_text
+
+// §§9.4.3, 14.6.3. Some table cells and pagination artifacts put q/Q
+// inside a clip-only mark containing an adjustment, with no glyphs. Match
+// just those cells. The normal executor still applies every instruction.
+@derive(Copy, Eq)
+priv enum CellMark { Off, Paragraph, Span, Pagination }
+
+@derive(Copy, Eq)
+priv enum CellStep {
+    Begin, Reset, Saved, Rectangle, Clipped, Ready, Text, Positioned,
+    Adjusted, End, InnerRestore, Closed, FinalRestore,
+}
+
+@derive(Copy)
+priv struct AdjustmentClip {
+    kind: CellMark = .Off,
+    step: CellStep = .Begin,
+    inner: bool = false,
+}
+
+priv fn cell_mark(tag: [u8], nodes: [visceral.objects.Node], bytes: [u8]) -> CellMark {
+    if std.bytes.eq(tag, "Artifact") {
+        // Three direct keys, including a singleton Attached array.
+        if nodes[0].next != 8 { return .Off }
+        let .Some(t) = visceral.objects.lookup(nodes, bytes, 0, "Type") else { return .Off }
+        let .Some(s) = visceral.objects.lookup(nodes, bytes, 0, "Subtype") else { return .Off }
+        let .Some(a) = visceral.objects.lookup(nodes, bytes, 0, "Attached") else { return .Off }
+        let .Bytes(.Name, kind) = nodes[t].value else { return .Off }
+        let .Bytes(.Name, part) = nodes[s].value else { return .Off }
+        if !std.bytes.eq(bytes[kind.start..kind.end], "Pagination") ||
+           nodes[a].value != .Array || nodes[a].next != a + 2 { return .Off }
+        let .Bytes(.Name, side) = nodes[a + 1].value else { return .Off }
+        let side_name = bytes[side.start..side.end]
+        let part_name = bytes[part.start..part.end]
+        if (std.bytes.eq(part_name, "Header") && std.bytes.eq(side_name, "Top")) ||
+           (std.bytes.eq(part_name, "Footer") && std.bytes.eq(side_name, "Bottom")) { return .Pagination }
+        return .Off
+    }
+    let .Some(m) = visceral.objects.lookup(nodes, bytes, 0, "MCID") else { return .Off }
+    let .Number(.Integer(id)) = nodes[m].value else { return .Off }
+    if id < 0 { return .Off }
+    if nodes[0].next == 3 && std.bytes.eq(tag, "P") { return .Paragraph }
+    if nodes[0].next != 5 || !std.bytes.eq(tag, "Span") { return .Off }
+    let .Some(i) = visceral.objects.lookup(nodes, bytes, 0, "Lang") else { return .Off }
+    let .Bytes(format, lang) = nodes[i].value else { return .Off }
+    if format == .Name || lang.start == lang.end { return .Off }
+    .Span
+}
+
+priv fn adjustment_step(mut cell: AdjustmentClip, op: visceral.pipeline.Instruction) {
+    let code = op.operator
+    cell.step = match cell.step {
+        .Begin if cell.kind == .Paragraph && code == .Restore => .Reset,
+        .Begin | .Reset | .Closed if code == .Save => .Saved,
+        .Saved if code == .Rectangle => .Rectangle,
+        .Rectangle if code is .Clip | .ClipEvenOdd => .Clipped,
+        .Clipped if code == .EndPath => .Ready,
+        .Ready if cell.kind == .Pagination && !cell.inner && code == .Save => {
+            cell.inner = true
+            .Saved
+        },
+        .Ready if code == .BT => .Text,
+        .Text if code is .Tf | .Tc | .Tw | .FillGray => .Text,
+        .Text if code == .Tm => .Positioned,
+        // A nonstroking colour change paints nothing. Require the
+        // numeric-only TJ and the same complete save/restore sequence.
+        .Positioned if code is .FillGray | .FillRGB | .ExtGState => .Positioned,
+        .Positioned if code == .TJ && op.group.operands[0].value is .TextArray(items) &&
+            items.len() == 1 && items[0].item is .Adjustment(_) => .Adjusted,
+        .Adjusted if code == .ET => .End,
+        .End if code == .Restore && cell.inner => {
+            cell.inner = false
+            .InnerRestore
+        },
+        .End | .InnerRestore if code == .Restore => .Closed,
+        .Closed if cell.kind == .Span && code == .Restore => .FinalRestore,
+        _ => { cell.kind = .Off; .Begin },
+    }
+}
+
+priv fn adjusted_clip(cell: AdjustmentClip) -> bool {
+    match cell.kind {
+        .Paragraph => cell.step == .End,
+        .Span => cell.step == .Closed || cell.step == .FinalRestore,
+        .Pagination => cell.step == .Closed,
+        .Off => false,
+    }
+}

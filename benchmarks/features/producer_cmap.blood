@@ -43,3 +43,17 @@ pub fn bench_scalar_destinations_page(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+pub fn bench_short_cmap_trailer(mut b: std.perf.Bencher) -> u64 {
+    let data = b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <00><FF> endcodespacerange 1 beginbfchar <41><03A9> endbfchar endcmap CMapName currendict /CMap defineresource pop end end"
+    b.set_bytes_per_iter(data.len())
+    let total = 0u64
+    while b.step() {
+        let result = try visceral.tounicode.read(data[0u64.black_box()..], allow_legacy_cmap_wrapper: true)
+        let .Ok(map) = result else { assert false; return 0 }
+        assert map.end == data.len()
+        assert visceral.tounicode.lookup(map, b"A") is .Mapped { scalars, .. } && scalars == [0x3a9u32]
+        total = total.wrapping_add(map.end)
+    }
+    total
+}

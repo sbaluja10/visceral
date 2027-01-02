@@ -35,6 +35,9 @@ pub struct State {
     pub in_text: bool = false,
     pub font: bool = false, // A Tf selection is known in this frame.
     pub clipping: bool = false,
+    /// Document extraction may replace an inherited mode before the first show or Tr.
+    pub allow_inherited_clip_reset: bool = false,
+    pub inherited_clip: bool = false,
     pub depth: u8 = 0,
     pub compatibility: u8 = 0,
     pub path: Path = .Empty,
@@ -209,7 +212,7 @@ priv fn check_parameter(op: Operator, source: [u8], args: Operands, state: State
     if mode < 0 || mode > (if op == .Tr { 7i64 } else { 2i64 }) { fail .Operands }
     if op != .Tr { return state.clipping }
     // §9.3.6: once clipping is active in a text object it lasts through ET.
-    if state.in_text && state.clipping && mode < 4 { fail .TextScope }
+    if state.in_text && state.clipping && !state.inherited_clip && mode < 4 { fail .TextScope }
     mode >= 4
 }
 
@@ -307,8 +310,10 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         },
         .FillSpace => state.spaces.fill = selected_space(source, args)?,
         .StrokeSpace => state.spaces.stroke = selected_space(source, args)?,
-        .Tr | .Cap | .Join | .Width | .Miter | .Flatness =>
-            state.clipping = check_parameter(op, source, args, state)?,
+        .Tr | .Cap | .Join | .Width | .Miter | .Flatness => {
+            state.clipping = check_parameter(op, source, args, state)?
+            if op == .Tr { state.inherited_clip = false }
+        },
         .FillGray | .StrokeGray | .FillRGB | .StrokeRGB | .FillCMYK | .StrokeCMYK => {
             check_device_colour(source, args)?
             // Table 74. A device operator also selects its colour space.
@@ -330,17 +335,22 @@ pub fn step(mut state: State, source: [u8], token: Token) -> Option<Instruction>
         .BT => {
             if state.in_text { fail .TextScope }
             state.in_text = true
+            state.inherited_clip = state.allow_inherited_clip_reset && state.clipping
         },
         // Extended compatibility at page level. With no subpaths, S has
         // no segments to stroke (§8.5.3.2). Emit it just like a redundant n.
         .Concat | .Do | .Shading | .EndPath | .Stroke => if state.in_text { fail .TextScope },
         .ET | .Td | .TD | .Tm | .NextLine => {
             if !state.in_text { fail .TextScope }
-            if op == .ET { state.in_text = false }
+            if op == .ET {
+                state.in_text = false
+                state.inherited_clip = false
+            }
         },
         .Tj | .TJ | .Quote | .DoubleQuote => {
             if !state.in_text { fail .TextScope }
             if !state.font { fail .MissingFont }
+            state.inherited_clip = false
         },
         .MoveTo | .Rectangle => {
             if state.in_text { fail .TextScope }

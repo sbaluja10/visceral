@@ -44,6 +44,7 @@ pub enum Reason {
 @derive(Copy, Eq, Show)
 pub struct Error { pub at: u64, pub reason: Reason }
 
+@inline(always)
 priv fn word(input: [u8], start: u64) -> Kind fails { Error } {
     let b = input[0]
     if b == '+' || b == '-' || b == '.' || (b >= '0' && b <= '9') {
@@ -53,13 +54,19 @@ priv fn word(input: [u8], start: u64) -> Kind fails { Error } {
             .Err(reason) => fail Error { at: start, reason: .Number(reason) },
         }
     }
-    if std.bytes.eq(input, "true") { return .Boolean(true) }
-    if std.bytes.eq(input, "false") { return .Boolean(false) }
-    if std.bytes.eq(input, "null") { return .Null }
-    if std.bytes.eq(input, "BI") || std.bytes.eq(input, "ID") || std.bytes.eq(input, "EI") {
-        fail Error { at: start, reason: .InlineImage }
+    // Ordinary operators have one to three bytes. Only the inline
+    // image words need a spelling check in that range.
+    match input.len() {
+        2 => if (b == 'B' && input[1] == 'I') || (b == 'I' && input[1] == 'D') ||
+                (b == 'E' && input[1] == 'I') { fail Error { at: start, reason: .InlineImage } },
+        4 => {
+            if std.bytes.eq(input, "true") { return .Boolean(true) }
+            if std.bytes.eq(input, "null") { return .Null }
+        },
+        5 => if std.bytes.eq(input, "false") { return .Boolean(false) },
+        6 => if std.bytes.eq(input, "stream") { fail Error { at: start, reason: .Stream } },
+        _ => {},
     }
-    if std.bytes.eq(input, "stream") { fail Error { at: start, reason: .Stream } }
     .Operator
 }
 
@@ -101,6 +108,7 @@ priv fn delimiter<R: Reader>(reader: R, input: [u8], start: u64, mut scratch: [u
 /// EOF. Failure preserves at. Stop on failure (retry with a reader or more
 /// space if appropriate). Only Bytes(_, n) exposes scratch[0..n], until
 /// the next call. The original input[start..end] retains every spelling.
+@inline(always)
 pub fn next_token<R: Reader>(input: [u8], mut at: u64, mut scratch: [u8], reader: R) -> Option<Token> fails { Error } {
     if at > input.len() { fail Error { at, reason: .InvalidCursor } }
     let cursor = at

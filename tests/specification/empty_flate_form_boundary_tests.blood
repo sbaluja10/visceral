@@ -1,0 +1,37 @@
+namespace visceral.tests
+
+test "document Form · keep adjacent Flate recovery local to opted-in Forms" {
+    let empty = b"\x48\x89\x03\x00"
+    let limits = visceral.document_text.page_limits()
+    let file = visceral.empty_flate_form.build()
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Form(4, .Decode(_, .Flate(.Truncated))))
+    let strict = limits.decode.filters
+    strict.allow_empty_form = true
+    assert (try filter_example(b"<</Filter/FlateDecode>>", empty, strict)) is .Err(.Flate(.Truncated))
+    let page_file = visceral.reader_cases.build("3 0 R 4 0 R", "5 0 R", empty, b"", "/Filter/FlateDecode", "<<>>", .None, "")
+    let page_reader = visceral.reader.open(move page_file.bytes, .{})?
+    assert (try visceral.page_text.extract_document(page_reader, 0, limits)) is .Err(.Decode(_, .Flate(.Truncated)))
+    for filter in ["/Filter[/FlateDecode/ASCII85Decode]", "/Filter/FlateDecode/DecodeParms<</Predictor 12>>"] {
+        let chained = visceral.empty_flate_form.build(empty, filter)
+        let other = visceral.reader.open(move chained.bytes, .{})?
+        assert visceral.page_text.extract_document(other, 0, limits)?.extraction is .Err(.Form(4, .Decode(_, .Flate(.Truncated))))
+    }
+    limits.decode.filters.allow_cut_adler = false
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Form(4, .Decode(_, .Flate(.Truncated))))
+}
+
+test "document Form · reject adjacent partial bodies, trailers and wrong checksums" {
+    let limits = visceral.document_text.page_limits()
+    // Includes a complete nonempty DEFLATE body for X without its trailer.
+    for data in [b"\x48\x99\x03\x00".to_vec(), b"\x48\x89\x03".to_vec(), b"\x48\x89\x03\x80".to_vec(),
+                 b"\x78\x9c\x8b\x00\x00".to_vec(), b"\x48\x89\x03\x00\x00".to_vec(),
+                 b"\x48\x89\x03\x00\x00\x00".to_vec(), b"\x48\x89\x03\x00\x00\x00\x00".to_vec(),
+                 b"\x48\x89\x03\x00\x00\x00\x00\x02".to_vec()] {
+        let file = visceral.empty_flate_form.build(data)
+        let reader = visceral.reader.open(move file.bytes, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        assert page.extraction is .Err(.Form(4, .Decode(_, .Flate(_)))) && page.decoded.sources.len() == 1
+        if data.len() == 8 { assert page.extraction is .Err(.Form(4, .Decode(_, .Flate(.ChecksumMismatch)))) }
+    }
+}

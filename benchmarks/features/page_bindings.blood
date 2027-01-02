@@ -1,0 +1,24 @@
+namespace visceral.benchmarks
+
+pub fn bench_research_page_bindings(mut b: std.perf.Bencher) -> u64 {
+    let names = ""
+    let stream = "/F 9 Tf "
+    for i in 0u64..256 {
+        names.push("/Tile$i 5 0 R")
+        stream.push("/Tile$i Do ")
+    }
+    stream.push("/X Do BT(B)Tj ET")
+    let pdf = visceral.invocations.build(stream, "BT(A)Tj ET", "", .{ page_names: move names })
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(pdf.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(pdf.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65, 66] && page.decoded.sources.len() == 2
+        assert out.text.records[0].piece.source.start == stream.len() + 2
+        total = total.wrapping_add(out.codes.len())
+    }
+    total
+}

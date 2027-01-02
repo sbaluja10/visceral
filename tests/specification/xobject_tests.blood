@@ -295,8 +295,8 @@ test "named XObject borrows page tables only at equal parse limits and charges l
         let limits = Limits { lookups: 1 }
         let prior = object_tables(reader, limits)
         assert prior.len() == 1
-        let cached: Option<Bindings> = .None
-        let result = try bound_program(reader.bytes(), reader.document().index, scope, false, "A", limits, mut cached, prior)
+        let page = ScopeBindings { enabled: true }
+        let result = try bound_program(reader.bytes(), reader.document().index, scope, false, "A", limits, mut page, prior)
         assert result is .Err(.LookupLimit)
         limits.load.members = 2
         assert object_tables(reader, limits).is_empty()
@@ -313,4 +313,25 @@ test "Do charges the dictionary path again before following a sibling alias" {
     assert page.decoded.sources[2].id.number == 7
     let short = visceral.page_text.extract_tagged(reader, 0, .{ xobjects: .{ lookups: 2 } })?
     assert short.extraction is .Err(.XObject(2, .LookupLimit)) && short.decoded.sources.len() == 2
+}
+
+// A repeated sibling can shift a closed, oversized XObject dictionary.
+// Validate its new position, and never let compaction hide an oversized map.
+@tag("verification")
+test "named XObject keeps the large Form map bounded across duplicate recovery" {
+    let names = ""
+    for i in 0u64..8192 { names.push("/X$i 2 0 R") }
+    let limits = visceral.resolver.LoadLimits { allow_duplicate_keys: true, allow_large_form_xobjects: true }
+    let id = visceral.resolver.Reference { object: 1, generation: 0 }
+    for tail in [">>>>/K 1", "/Over 2 0 R>>>>", ">>>>/Resources<<>>"] {
+        let s = Sample {}
+        s.add(1, 0, "<</Subtype/Form/K[0]/Resources<</XObject<<$names$tail/Length 0>>stream\n\nendstream")
+        let result = try visceral.resolver.load(s.file, s.index, id, limits)
+        if tail == ">>>>/K 1" {
+            let .Ok(.Found { value, .. }) = result else { assert false; return }
+            let .Some(res) = visceral.objects.lookup(value.nodes, value.bytes, 0, "Resources") else { assert false; return }
+            assert visceral.objects.lookup(value.nodes, value.bytes, res, "XObject") == .Some(value.large_xobjects)
+            assert value.nodes[value.large_xobjects].next == value.large_xobjects + 16385
+        } else { assert result is .Err(.Object(.EntryLimit)) }
+    }
 }

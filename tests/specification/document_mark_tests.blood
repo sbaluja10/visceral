@@ -1,0 +1,142 @@
+namespace visceral.document_mark_tests
+
+// Original redistributable exercises. No real font outlines. The CFF
+// tables assign custom SIDs to an operator and to the four brace parts.
+test "document mark · counted LF on a complete Type1C program" {
+    let stream = b"x\x9ccd`ad`dd\x14rtrvqu\xd3vL)\x0b0q6q57\x01\x89\xf2\xfe\x90\xe1\x11\x93ap\xe0\x97ap\x16d`bdd\xe1s64AR\xc3\xc0\xc0\xd8\x0e\x12g\xe2\xe4\xeb\xee\x16\x9d:\x95\x95\x0f\x00\xffN\x0dT"
+    for tail in [b"\n".to_vec(), b"\r".to_vec(), b"X".to_vec(), b"\n\n".to_vec()] {
+        let data = stream.to_vec()
+        data.push_bytes(tail)
+        let pdf = visceral.cff_cases.file(data, "/Encoding<</Differences[90/C14]>>", b"BT /F 9 Tf (Z) Tj ET",
+            "ABCDEF+AdvP4C4E74", 4, "/Subtype/Type1C/Filter/FlateDecode")
+        let reader = visceral.reader.open(move pdf, .{})?
+        let limits = visceral.document_text.page_limits()
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, limits)?.extraction else { assert false; return }
+        if std.bytes.eq(tail, b"\n") { std.test.assert_eq("one ring", out.text.scalars, [0x2218u32]) }
+        else { assert out.text.records[0].outcome == .Unmapped }
+        limits.decode.allow_flate_lf_before_eol = false
+        assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Ok(strict) && strict.text.scalars.is_empty()
+    }
+}
+
+priv fn font_page(content: str, font: str, program: str, hit: str = "<20><0020>") -> Vec<u8> {
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar $hit endbfchar endcmap"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R/A<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Type/Font/Subtype/Type1/ToUnicode 6 0 R$font>>",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        program.clone(), "/ABCDEF+LASY6",
+    ])
+}
+
+priv fn type_one(clear: str) -> str {
+    "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream"
+}
+
+test "document mark · exact mathematical minus in a converted Type 1 vector" {
+    let name = "TeX_CM_Maths_Symbols"
+    let font = "/BaseFont/$name/FontDescriptor<</Type/FontDescriptor/FontName/$name/Flags 4/FontFile 7 0 R>>"
+    let clear = "%!PS-AdobeFont-1.0\n11 dict begin\n/FontName /$name def\n/FontType 1 def\n/FontBBox {-20 -958 1114 770} readonly def\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/PaintType 0 def\n/FontInfo 8 dict dup begin\n/FullName ($name) readonly def\n/BaseFontName ($name) def\nend def\n/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n"
+    for n in 0u64..32 { clear.push("dup $n /C$n put\n") }
+    clear.push("dup 32 /space put\nreadonly def\ncurrentdict end\ncurrentfile eexec\n")
+    let source = "BT /F 9 Tf <0001> Tj ET"
+    for v in 0u64..5 {
+        let header = match v {
+            1 => clear.replace("/C0 ", "/C1 "), 2 => clear.replace("end def", "end readonly def"),
+            3 => clear.replace("dup 5 ", "dup 4 "), _ => clear.clone(),
+        }
+        let hit = if v == 4 { "<00><0058>" } else { "<20><0020>" }
+        let file = font_page(source, font, type_one(header), hit)
+        let reader = visceral.reader.open(move file, .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+            else { assert false; return }
+        if v == 0 {
+            std.test.assert_eq("minus sign", out.text.scalars, [0x2212u32])
+            assert out.text.records[0].gap_source == .Some(.Type1Program)
+        } else if v == 4 { assert out.text.scalars == [88u32] && out.text.records[0].gap_source.is_none() }
+        else { assert out.text.scalars.is_empty() }
+        assert out.text.records[1].outcome == .Unmapped && out.codes == [0, 1]
+    }
+}
+
+test "document mark · verified CFF brace parts form one underbrace" {
+    let encoded = r#"!<<6'!!**$%REEK6q'Qq6VU!O0e`S.!<F)5)Z]XQ!r*c<p_O&Q!1j]@!2gAJ!36\3#6=i2%NR/e:L>e01G1@81.+c)=>;KsDf'H9FCfJ89lFQREc,?,@:Nk^FD5])Dg-)8AS-$nEa`HhBQRs-A8c[0EbT0"FCK9!@qB=qBlJ36Ch74#@WGmeAS?1"E-6,?BkM+$!!!!"M?/V9Muen=!I=hJ"T\W*!sAc3%LrsY%K~>"#
+    let program = "<</Length ${encoded.len()}/Filter/ASCII85Decode/Subtype/Type1C>>\nstream\n$encoded\nendstream"
+    let font = "/BaseFont/ABCDEF+CMEX10/FirstChar 122/LastChar 125/Widths[450 450 450 450]/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+CMEX10/Flags 4/FontFile3 7 0 R>>"
+    let source = "BT /F 10 Tf (|) Tj 12 0 Td ({z) Tj 16.5 0 Td (}) Tj ET"
+    let shifted = source.replace("16.5", "24")
+    let other = font.replace("Flags 4", "Flags 32")
+    for v in 0u64..4 {
+        let content = if v == 1 { shifted } else { source }
+        let spec = if v == 2 { other } else { font }
+        let hit = if v == 3 { "<7C><0058>" } else { "<20><0020>" }
+        let reader = visceral.reader.open(font_page(content, spec, program, hit), .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+            else { assert false; return }
+        if v == 0 {
+            std.test.assert_eq("complete brace", out.text.scalars, [0x23dfu32])
+            assert out.text.records.len() == 4 && out.text.records[3].scalars == .{ start: 1, end: 1 }
+        } else if v == 3 { assert out.text.scalars == [88u32] }
+        else { assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped }
+    }
+}
+
+test "document mark · verified LASY extension below text is a wavy low line" {
+    let clear = visceral.type1_cases.tex_header("LASY6", "dup 58 /a58 put\n")
+    let font = "/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6/Flags 4/FontFile 7 0 R>>"
+    let source = "BT /A 9 Tf (ab) Tj /F 6 Tf 0 -3 Td [(::)]TJ ET"
+    let level = source.replace("0 -3", "0 0")
+    let apart = source.replace("0 -3", "14 -3")
+    let other = font.replace("/a58", "/a59")
+    let changed = clear.replace("/a58", "/a57")
+    for v in 0u64..5 {
+        let content = match v { 1 => level, 2 => apart, _ => source }
+        let spec = if v == 3 { other } else { font }
+        let header = if v == 4 { changed } else { clear }
+        let reader = visceral.reader.open(font_page(content, spec, type_one(header)), .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+            else { assert false; return }
+        if v == 0 {
+            std.test.assert_eq("one underline", out.text.scalars, [97u32, 98, 0xfe4f])
+            assert out.text.records[3].outcome == .Mapped && out.text.records[3].scalars == .{ start: 3, end: 3 }
+        } else { assert out.text.records[2].outcome == .Unmapped }
+    }
+}
+
+// Unrelated replacement has no record in common with the mark.
+test "document extension · unrelated ActualText leaves underline intact" {
+    let clear = visceral.type1_cases.tex_header("LASY6", "dup 58 /a58 put\n")
+    let font = "/BaseFont 8 0 R/FirstChar 58/LastChar 58/Widths[833.3]/Encoding<</Differences[58/a58]>>/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+LASY6/Flags 4/FontFile 7 0 R>>"
+    for covered in [false, true] {
+        let mark = "/Span <</ActualText (X)>> BDC"
+        let show = if covered { "$mark (:) Tj EMC" } else { "(:) Tj" }
+        let source = "BT /A 9 Tf $mark (e) Tj EMC 8 0 Td (b) Tj /F 6 Tf 0 -3 Td $show ET"
+        let reader = visceral.reader.open(font_page(source, font, type_one(clear)), .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+            else { assert false; return }
+        if covered { assert out.text.records[2].outcome == .Covered }
+        else { assert out.text.records[2].outcome == .Mapped && out.text.scalars[out.text.scalars.len() - 1] == 0xfe4f }
+        assert out.text.records[0].outcome == .Covered && out.text.scalars[0] == 88
+    }
+}
+
+// The same private name can mean a delimiter in a different face.
+test "document operator · dot needs its own CFF name and face" {
+    let program = b"\x01\x00\x04\x01\x00\x01\x01\x01\x12ABCDEF+AdvP4C4E74\x00\x01\x01\x01\x0d\xf8\x1c\x0c\x16\x1c\x00?\x0f\x1c\x00B\x11\x00\x02\x01\x01\x03\x0dC1AdvP4C4E74\x00\x00\x00\x01\x87\x00\x02\x01\x01\x02\x09\x0e\x8b\x8b\x15\x95\x95\x05\x0e"
+    for (face, spec, valid) in [
+        ("ABCDEF+AdvP4C4E74", "/Encoding<</Differences[90/C1/C01]>>", true),
+        ("ABCDEF+AdvP4C4E74", "/Encoding<</Differences[90/C2/C01]>>", false),
+        ("ABCDEF+AdvP4C4E46", "/Encoding<</Differences[90/C1/C01]>>", false),
+    ] {
+        let pdf = visceral.cff_cases.file(program, spec, b"BT /F 9 Tf (Z[) Tj ET", face, 4)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+            else { assert false; return }
+        if valid { std.test.assert_eq("dot operator", out.text.scalars, [0x22c5u32]) }
+        else { assert out.text.scalars.is_empty() }
+        assert out.text.records[1].outcome == .Unmapped
+    }
+}

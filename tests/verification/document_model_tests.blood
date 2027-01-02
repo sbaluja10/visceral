@@ -80,9 +80,32 @@ pub enum SavedBase { Tables, Streams, Hybrid }
 pub enum Shortfall { None, Rows, Revisions }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum DocAction { Save(SavedBase, bool, Shortfall), Hybrid(Overlay), Paired(Paired), Split(Split), Load(DocUpdate), Stream(StreamRequest), Links(Links), Idle }
+pub enum Omission { Exact, Owner, Generation, Link, Gap, Address, Root, Short }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum GapFault { Exact, Root, Reuse, Head, Short }
+
+@derive(Copy, Eq, Hash, Show)
+pub enum DocAction {
+    Sparse(u64, bool, GapFault), Omitted(bool, bool, Omission), Save(SavedBase, bool, Shortfall),
+    Hybrid(Overlay), Paired(Paired), Split(Split), Load(DocUpdate), Stream(StreamRequest), Links(Links), Idle,
+}
 
 priv fn document_updates(mut out: Vec<DocAction>) {
+    for gaps in [1u64, 2] {
+        for enabled in [false, true] {
+            for fault in [GapFault.Exact, .Root, .Reuse, .Head, .Short] {
+                out.push(.Sparse(gaps, enabled, fault))
+            }
+        }
+    }
+    for wide in [false, true] {
+        for enabled in [false, true] {
+            for fault in [Omission.Exact, .Owner, .Generation, .Link, .Gap, .Address, .Root, .Short] {
+                out.push(.Omitted(wide, enabled, fault))
+            }
+        }
+    }
     for base in [SavedBase.Tables, .Streams, .Hybrid] {
         for deleted in [false, true] {
             for short in [Shortfall.None, .Rows, .Revisions] { out.push(.Save(base, deleted, short)) }
@@ -146,10 +169,10 @@ priv fn document_updates(mut out: Vec<DocAction>) {
 }
 
 @derive(Copy)
-pub struct Documents { pub stale_base: bool = false, pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false,
-                       pub latest_only: bool = false, pub trust_split: bool = false, pub omit_main_self: bool = false,
+pub struct Documents { pub trust_owner: bool = false, pub stale_base: bool = false, pub resurrect: bool = false, pub trust_self: bool = false, pub auto_compact: bool = false,
+                       pub rewrite_zero: bool = false, pub latest_only: bool = false, pub trust_split: bool = false, pub omit_main_self: bool = false,
                        pub accept_nearby: bool = false, pub reuse_hidden: bool = false,
-                       pub reject_null: bool = false }
+                       pub reject_null: bool = false, pub reuse_gap: bool = false }
 
 priv fn merge_update(u: DocUpdate, resurrect: bool) -> DocOutcome {
     if u.cycle { return .Cycle }
@@ -179,6 +202,33 @@ impl verify.Model<DocState, DocAction> for Documents {
     }
     fn step(m: Self, s: DocState, a: DocAction) -> Option<DocState> {
         match a {
+            .Sparse(gaps, enabled, fault) => {
+                // The first save allocates its own highest object after
+                // skipping [3, first). The second reserves one more.
+                let first = 3 + gaps
+                let root = if fault == .Root { 3u64 } else { 1 }
+                let replacement = if fault == .Reuse { 3u64 } else { 1 }
+                let budget = 7 + gaps + (if fault == .Short { 0u64 } else { 1 })
+                let result: DocOutcome = if !enabled || fault == .Head { .Hole }
+                    else if budget < 7 + gaps + 1 { .OverBudget }
+                    else if !m.reuse_gap && replacement >= 3 && replacement < first { .BadIdentity }
+                    else if root >= 3 && root < first { .BadRoot }
+                    else { .Replacement }
+                .Some(.Done(a, result))
+            },
+            .Omitted(_, enabled, fault) => {
+                // Two explicit entries. Only the missing highest number
+                // can be established by the stream header at startxref.
+                let highest = if fault == .Gap { 3u64 } else { 2 }
+                let header = if fault == .Owner { 4u64 } else { 2 }
+                let entries = if fault == .Short { 2u64 } else { 3 }
+                let result: DocOutcome = if !enabled || fault == .Link || highest != 2 { .BadHead }
+                    else if entries <= highest { .OverBudget }
+                    else if (!m.trust_owner && header != highest) || fault == .Generation || fault == .Address { .BadIdentity }
+                    else if fault == .Root { .BadRoot }
+                    else { .Original }
+                .Some(.Done(a, result))
+            },
             .Save(base, deleted, short) => {
                 // One replacement or deletion, plus a self entry for a stream.
                 let initial = match base { .Tables => 6u64, .Streams => 7, .Hybrid => 17 }
@@ -238,6 +288,15 @@ impl verify.Model<DocState, DocAction> for Documents {
                 .Some(.Done(a, result))
             },
             .Links(q) => {
+                // A four-byte zero-generation head needs a real free
+                // target. The other slot may be an unused zero row.
+                if q.wide_zero {
+                    let linked = (q.head == 3 && q.three == 0 && q.four == 0) ||
+                                 (q.head == 4 && q.four == 0 && q.three == 0) ||
+                                 chain(q.head, q.three, q.four)
+                    let valid = linked && (q.update.is_none() || m.rewrite_zero)
+                    return .Some(.Done(a, if valid { .Original } else { .BadHead }))
+                }
                 let first = chain(q.head, q.three, q.four)
                 let last = chain(q.head, q.update ?? q.three, q.four)
                 let valid = (first || m.latest_only) && last
@@ -249,6 +308,29 @@ impl verify.Model<DocState, DocAction> for Documents {
         }
     }
     fn check(_m: Self, s: DocState, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Sparse(_, enabled, fault), result) {
+            let expected: DocOutcome = if !enabled { .Hole } else {
+                match fault {
+                    .Exact => .Replacement, .Root => .BadRoot, .Reuse => .BadIdentity,
+                    .Head => .Hole, .Short => .OverBudget,
+                }
+            }
+            obligation(result == expected, "reserved-number", mut broken)
+            return
+        }
+        if s is .Done(.Omitted(_, enabled, fault), result) {
+            let expected: DocOutcome = if !enabled { .BadHead } else {
+                match fault {
+                    .Exact => .Original,
+                    .Owner | .Generation | .Address => .BadIdentity,
+                    .Link | .Gap => .BadHead,
+                    .Short => .OverBudget,
+                    .Root => .BadRoot,
+                }
+            }
+            obligation(result == expected, "omitted-stream", mut broken)
+            return
+        }
         if s is .Done(.Save(_, deleted, short), result) {
             let expected: DocOutcome = if short != .None { .OverBudget }
                 else if deleted { .Freed } else { .Replacement }
@@ -286,10 +368,16 @@ impl verify.Model<DocState, DocAction> for Documents {
             return
         }
         if s is .Done(.Links(q), result) {
-            // With exactly two reusable entries each must appear once.
             let second = if q.head == 3 { 4u8 } else { 3u8 }
             let a = if q.head == 3 { q.three } else { q.four }
             let b = if second == 3 { q.three } else { q.four }
+            if q.wide_zero {
+                let valid = (q.head == 3 || q.head == 4) && (a == 0 || a == second) &&
+                            b == 0 && q.update.is_none()
+                obligation(result == (if valid { DocOutcome.Original } else { .BadHead }), "linked-zero", mut broken)
+                return
+            }
+            // With exactly two reusable entries each must appear once.
             let valid = a == second && b == 0 && (q.update ?? q.three) == q.three
             obligation(result == (if valid { DocOutcome.Original } else { .BadHead }), "free-history", mut broken)
             return
@@ -340,6 +428,10 @@ impl verify.Temporal<DocState, DocAction, Goal, Law> for Documents {
 test "model document" {
     provide { std.sys.Host } {
         verify_model<Documents, DocState, DocAction>("document", Documents {})
+        assert_mutant<Documents, DocState, DocAction>("reuse-gap", Documents { reuse_gap: true },
+            "reserved-number", [.Sparse(1, true, .Reuse)])
+        assert_mutant<Documents, DocState, DocAction>("trust-owner", Documents { trust_owner: true },
+            "omitted-stream", [.Omitted(false, true, .Owner)])
         assert_mutant<Documents, DocState, DocAction>("trust-base", Documents { stale_base: true },
             "saved-index", [.Save(.Tables, false, .None)])
         assert_mutant<Documents, DocState, DocAction>("reject-null-info", Documents { reject_null: true },
@@ -352,6 +444,8 @@ test "model document" {
             "split-index", [.Split(.{ enabled: true, row_start: true, fault: .WrongOffset })])
         assert_mutant<Documents, DocState, DocAction>("trust-split", Documents { trust_split: true },
             "split-index", [.Split(.{ enabled: true, fault: .ZeroOffset })])
+        assert_mutant<Documents, DocState, DocAction>("rewrite-zero", Documents { rewrite_zero: true },
+            "linked-zero", [.Links(.{ head: 3, three: 0, four: 0, update: .Some(0), wide_zero: true })])
         assert_mutant<Documents, DocState, DocAction>("latest-links", Documents { latest_only: true },
             "free-history", [.Links(.{ head: 3, three: 0, four: 0, update: .Some(4) })])
         assert_mutant<Documents, DocState, DocAction>("implicit-compact", Documents { auto_compact: true },

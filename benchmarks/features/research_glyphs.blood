@@ -1,0 +1,27 @@
+namespace visceral.benchmarks
+
+// Count the complete files, including each font program, once per iteration.
+pub fn bench_research_glyphs(mut b: std.perf.Bencher) -> u64 {
+    let files = [visceral.research_glyphs.math_file(visceral.research_glyphs.math_header()),
+                 visceral.research_glyphs.brace_file(visceral.research_glyphs.brace_program()),
+                 visceral.research_glyphs.ligature_file(),
+                 visceral.research_glyphs.outline_file(false, visceral.research_glyphs.rectangle(false))]
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(files[0].len() + files[1].len() + files[2].len() + files[3].len())
+    let total = 0u64
+    while b.step() {
+        for i in 0u64..4 {
+            let .Ok(reader) = try visceral.reader.open(files[i].clone(), .{}) else { assert false; return 0 }
+            let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+            let .Ok(out) = page.extraction else { assert false; return 0 }
+            match i {
+                0 => { assert out.text.scalars == [0x2206u32, 0x03a3, 60] && out.text.records[2].outcome == .Unmapped },
+                1 => { assert out.text.scalars == [0x23dfu32] && out.codes == [6, 7, 8, 9] },
+                2 => { assert out.text.scalars == [116u32, 105, 88, 116, 105, 116, 105] && out.text.records[1].gap_source.is_none() },
+                _ => { assert out.text.scalars == [45u32, 45] && out.text.records[1].outcome == .Unmapped },
+            }
+            total = total.wrapping_add(out.text.scalars[0].to_u64())
+        }
+    }
+    total
+}

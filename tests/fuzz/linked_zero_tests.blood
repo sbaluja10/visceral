@@ -1,0 +1,32 @@
+namespace visceral.xref_streams
+
+// Free slots 2..Size-1 have zero generation. A nonzero head must
+// name one of them, and no other edge may point to the same slot.
+test "linked generation zero checks every byte of a four byte link" (seed: u64, mut t: std.Tape) {
+    let size = 4 + t.pick(48)
+    let source = "<</Type/XRef/Size $size/W[1 4 1]>>"
+    let nodes = Vec.filled<visceral.objects.Node>(16, .{})
+    let names = Vec.filled<u8>(32, 0)
+    let at = 0u64
+    let parsed = visceral.objects.read(std.bytes.of_str(source), mut at, mut nodes, mut names, visceral.objects.Bare {})?
+    let data = Vec.filled<u8>(size * 6, 0)
+    let head = t.pick(size + 1)
+    let from = 2 + t.pick(size - 2)
+    let next = t.pick(size + 1)
+    data[4] = head.to_u8()
+    data[6] = 1
+    data[7] = 1
+    data[6 * from + 4] = next.to_u8()
+    let high = t.pick(2) == 0
+    if high { data[1 + t.pick(3)] = (1 + t.pick(255)).to_u8() }
+    let rows = Vec.filled<Row>(size, .{})
+    let result = try read_initial(nodes[..parsed.count], names[..parsed.written], 0, data, mut rows)
+    let valid = !high && head >= 2 && head < size &&
+                (next == 0 || (next >= 2 && next < size && next != head && next != from))
+    if valid {
+        assert result == .Ok(.{ size, count: size, width: 6 })
+        assert rows[0].location == .Free { next: head, generation: 0 }
+        assert rows[1].location == .InUse { offset: 16777216, generation: 0 }
+        assert rows[from].location == .Free { next, generation: 0 }
+    } else { assert result == .Err(.Entry) }
+}

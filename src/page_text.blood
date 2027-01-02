@@ -4,6 +4,9 @@ pub struct Limits {
     pub decode: visceral.reader.DecodeLimits = .{},
     pub xobjects: visceral.xobjects.Limits = .{},
     pub invocations: u64 = 4096,
+    /// Separate ceilings for Do attempts and streams outside large inline
+    /// Form maps. Both still count against invocations and decode.streams.
+    pub ordinary_programs: u64 = std.u64.MAX,
     pub depth: u64 = 32,
     pub fonts: visceral.fonts.Limits = .{},
     pub runs: visceral.runs.Limits = .{ source: 1048576, bindings: 256, bytes: 262144, pieces: 262144 },
@@ -19,17 +22,20 @@ pub struct Limits {
     pub allow_standard_symbolic: bool = false,
     /// Require matching Type1C slots for explicit WinAnsi on symbolic Type 1 fonts.
     pub allow_confirmed_winansi: bool = false,
-    /// Use explicit simple-font PDF or embedded program assignments on an in-space ToUnicode miss.
+    /// Use secondary PDF or embedded font evidence on an in-space ToUnicode miss.
     pub allow_tounicode_gaps: bool = false,
     /// Accept the documented PSTricks Bullet alias with Type 3 metrics or a matching Type1C slot.
     pub allow_pstricks_bullet: bool = false,
+    /// Document text only. Match complete Type 3 drawings without ToUnicode.
+    pub allow_type3_drawings: bool = false,
     /// Recognise exact pdfTeX TS1 bitmap subsets with no declared Unicode map.
     pub allow_ts1: bool = false,
     /// Recognise exact pdfTeX EC Typewriter subsets with no declared Unicode map.
     pub allow_ec_typewriter: bool = false,
-    /// Allow predefined Adobe GB1 and Japan1 maps in tagged extraction.
+    /// Allow predefined Adobe GB1, Japan1, CNS1 and Korea1 maps in tagged extraction.
     pub allow_adobe_cid: bool = false,
-    /// Expand underscore-separated Adobe glyph names in simple fonts without ToUnicode.
+    /// Expand Adobe glyph sequences without ToUnicode and verified
+    /// private CFF ligatures in the document profile.
     pub allow_glyph_sequences: bool = false,
     /// Recover selected out-of-order path operators during text extraction.
     pub allow_path_recovery: bool = false,
@@ -41,6 +47,8 @@ pub struct Limits {
     pub allow_artifact_clip_save: bool = false,
     /// Permit the same path-only save for an inline mark identified by MCID alone.
     pub allow_mcid_clip_save: bool = false,
+    /// Recognise saved rectangles around adjustment-only table and pagination text.
+    pub allow_adjustment_clip: bool = false,
     /// Allow a saved Artifact clip followed by one invisible text object.
     pub allow_hidden_clip: bool = false,
     /// Permit a numeric metadata mark to end inside an invisible text object.
@@ -70,8 +78,8 @@ pub enum Error {
 
 @derive(Copy, Eq, Show)
 pub enum Mapping {
-    ToUnicode, AdobeGB1, AdobeJapan1, WinAnsi, Missing, Type1Program, ConfirmedWinAnsi(Overrides),
-    Differences(Base, Overrides), MacRoman, Standard, Symbol, ZapfDingbats,
+    ToUnicode, AdobeGB1, AdobeJapan1, AdobeCNS1, WinAnsi, Missing, Type1Program, ConfirmedWinAnsi(Overrides),
+    Differences(Base, Overrides), MacRoman, Standard, Symbol, ZapfDingbats, AdobeKorea1, CidFontProgram,
 }
 
 @derive(Copy, Eq, Show)
@@ -109,7 +117,7 @@ pub struct Page {
     pub extraction: Result<Output, Error>,
 }
 
-priv enum Fallback { None, Adobe(CidMap), WinAnsi(visceral.winansi.Font), Type1Program(Changes), Slots(Changes), MacRoman, BuiltIn(StandardFace) }
+priv enum Fallback { None, Adobe(CidMap), CidMarks, WinAnsi(visceral.winansi.Font), Type1Program(Changes), Slots(Changes), MacRoman, BuiltIn(StandardFace) }
 
 // Keep only the selected node and operator indices. The owner can be a
 // compressed member or a Form stream containing an inline font dictionary.
@@ -120,6 +128,8 @@ priv struct Binding {
     encoding: Fallback,
     secondary: bool = false,
     pending: Option<DeferredProgram> = .None,
+    math: Vec<MathSlot> = [],
+    drawings: Vec<Type3Drawing> = [],
 }
 
 priv struct Maps {
@@ -131,6 +141,7 @@ priv struct Maps {
     allow_standard_symbolic: bool,
     allow_confirmed_winansi: bool,
     allow_pstricks_bullet: bool,
+    allow_type3_drawings: bool,
     allow_ts1: bool,
     allow_ec_typewriter: bool,
     allow_tounicode_gaps: bool,
@@ -165,27 +176,93 @@ priv fn recover(bound: Fallback, id: u64, code: [u8]) -> visceral.extraction.Map
 priv fn lookup(reader: visceral.reader.Reader, mut maps: Maps, id: u64, code: [u8]) -> visceral.extraction.Mapping {
     if id == 0 || id > maps.bindings.len() { return .MissingMap }
     let index = id - 1
-    if !maps.bindings[index].secondary { return lookup_encoding(maps.bindings[index].encoding, id, code, maps.allow_glyph_sequences) }
-    let primary = visceral.extraction.FontMap.lookup(maps.embedded, id, code)
-    if !(primary is .Unmapped) || code.len() != 1 { return move primary }
-    if maps.bindings[index].pending is .Some(request) {
-        if maps.bindings[index].encoding is .Slots(d) && !d.picture_codes.contains(code[0]) {
-            return recover(maps.bindings[index].encoding, id, code)
+    if !maps.bindings[index].secondary {
+        let result = lookup_encoding(maps.bindings[index].encoding, id, code, maps.allow_glyph_sequences)
+        if code.len() != 1 || !(result is .Unmapped) { return move result }
+        if maps.bindings[index].pending is .Some(request) {
+            maps.bindings[index].pending = .None
+            if deferred_tree(reader, id, request, mut maps.embedded) is .Some(tree) {
+                maps.bindings[index].drawings = drawing_slots(reader, tree, request.root, mut maps.embedded)
+            }
         }
+        if !maps.bindings[index].drawings.is_empty() {
+            let slot = code[0].to_u64()
+            if slot < maps.bindings[index].drawings.len() &&
+               match_drawing(reader, mut maps.bindings[index].drawings[slot], mut maps.embedded) is .Some(value) {
+                return .Mapped([value])
+            }
+        }
+        return move result
+    }
+    let primary = visceral.extraction.FontMap.lookup(maps.embedded, id, code)
+    if code.len() == 2 && primary is .Unmapped | .MissingMap {
+        if maps.bindings[index].pending is .Some(request) {
+            maps.bindings[index].pending = .None
+            let slots = deferred_math(reader, id, request, mut maps.embedded)
+            maps.bindings[index].math = move slots
+            if only_space(maps.embedded, id) { return visceral.extraction.FontMap.lookup(maps.embedded, id, code) }
+        }
+        let gid = sfnt_u16(code, 0)
+        for slot in maps.bindings[index].math {
+            if slot.gid == gid { return .Recovered([slot.scalar], .TrueTypeProgram) }
+        }
+    }
+    if code.len() != 1 { return move primary }
+    let outside = maps.document && primary is .OutsideCodespace
+    if !outside && !(primary is .Unmapped) { return move primary }
+    if maps.embedded.info(id) is .Some(info) && info.type3 {
+        if outside { return move primary }
+        if maps.bindings[index].pending is .Some(request) {
+            maps.bindings[index].pending = .None
+            if deferred_tree(reader, id, request, mut maps.embedded, false) is .Some(tree) {
+                maps.bindings[index].encoding = type3_gap(reader, tree, request.root, mut maps.embedded)
+            }
+        }
+        return recover(maps.bindings[index].encoding, id, code)
+    }
+    // Only an explicit private name can request confirmation outside
+    // a partial codespace. Never infer a program slot or base there.
+    let named = maps.bindings[index].encoding is .Slots(d) &&
+                (d.pointer_codes.contains(code[0]) || d.alias_codes.contains(code[0]))
+    let in_range = !outside && !(maps.bindings[index].encoding is .Slots(d) && !d.picture_codes.contains(code[0]) && !(code[0] == 58 && d.wave))
+    if (named || in_range) && maps.bindings[index].pending is .Some(request) {
         maps.bindings[index].pending = .None
         let verified = deferred_program(reader, id, request, mut maps.embedded)
         let prior = std.mem.replace(mut maps.bindings[index].encoding, Fallback.None)
         if prior is .Slots(changes) {
-            if verified is .Type1Program(slots) { confirm_picture(mut changes, slots) }
+            if verified is .Some(.Encoding(slots)) {
+                confirm_picture(mut changes, slots)
+                if changes.wave && slots.wave { changes.values[58] = .MathPart }
+            }
+            confirm_aliases(mut changes, verified)
+            if verified is .Some(.BookMaster) { confirm_pointer(mut changes) }
             maps.bindings[index].encoding = .Slots(move changes)
-        } else { maps.bindings[index].encoding = move verified }
+        } else if verified is .Some(.Encoding(slots)) { maps.bindings[index].encoding = .Type1Program(move slots) }
     }
-    recover(maps.bindings[index].encoding, id, code)
+    // Only a confirmed private Differences name can supply a sequence.
+    // Preserve the declared miss on failure, including outside a partial map.
+    if maps.document && maps.allow_glyph_sequences && maps.bindings[index].encoding is .Slots(d) &&
+       d.alias_codes.contains(code[0]) && d.overrides.contains(code[0]) &&
+       d.values[code[0].to_u64()] is .Pair(_, _) | .Triple(_, _, _) {
+        if decode_code(d, code, true) is .Mapped(values) { return .Recovered(move values, .Differences) }
+    }
+    if !outside { return recover(maps.bindings[index].encoding, id, code) }
+    if maps.bindings[index].encoding is .Slots(changes) && changes.overrides.contains(code[0]) &&
+       !changes.picture_codes.contains(code[0]) && changes.values[code[0].to_u64()] is .Scalar(value) {
+        return .Recovered([value], .Differences)
+    }
+    move primary
 }
 
 priv fn lookup_encoding(bound: Fallback, id: u64, code: [u8], sequences: bool) -> visceral.extraction.Mapping {
     match bound {
         .Adobe(map) => cid_lookup(map, code),
+        .CidMarks => {
+            if code.len() != 2 { return .OutsideCodespace }
+            if code == b"\x00\x01" { return .Mapped([32]) }
+            if code == b"\x00\x72" { return .Mapped([0x2022]) }
+            .Unmapped
+        },
         .WinAnsi(font) => visceral.extraction.FontMap.lookup(font, id, code),
         .Type1Program(changes) | .Slots(changes) => decode_code(changes, code, sequences),
         .BuiltIn(face) => {
@@ -276,7 +353,7 @@ priv fn latin_standard(base: [u8]) -> bool {
 }
 
 @derive(Copy)
-priv struct Evidence { symbolic_roman: bool = false, picture: Option<Picture> = .None, tt_roman: bool = false, exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
+priv struct Evidence { lasy: bool = false, aliases: Option<AliasFace> = .None, pointer_gap: bool = false, symbolic_roman: bool = false, picture: Option<Picture> = .None, tt_roman: bool = false, exact_names: bool = false, latin: bool, implicit_standard: bool, compact: bool = false, symbolic_compact: bool = false }
 
 @derive(Copy, Eq)
 priv enum SubsetFile { None, TrueType, Type1C }
@@ -322,7 +399,13 @@ priv fn descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loade
     let embedded = pfa || entry(tree, root, "FontFile2").is_some() || compact
     let picture: Option<Picture> = if (flags == 4 && pfa) || (compact && (flags == 4 || flags == 6)) { picture_face(base) }
                   else { .None }
-    .{ latin, picture, symbolic_roman: (flags == 4 || flags == 68) && kind.is_some() && pfa && !compact && picture.is_none(),
+    let aliases: Option<AliasFace> = if compact && kind.is_some() && face == base && !pfa && entry(tree, root, "FontFile2").is_none() {
+        alias_face(base, flags)
+    } else { .None }
+    let lasy = flags == 4 && kind.is_some() && pfa && !compact && base.len() > 7 &&
+               (base[6..] == b"+LASY6" || base[6..] == b"+LASY10")
+    .{ latin, picture, aliases, lasy, pointer_gap: compact && kind.is_some() && base == b"BookMaster",
+       symbolic_roman: (flags == 4 || flags == 68) && kind.is_some() && pfa && !compact && picture.is_none(),
        implicit_standard: latin && kind.is_some() && !embedded, compact: compact && kind.is_some(),
        symbolic_compact: compact && kind.is_some() && class == 4 && (flags & 0x7006f) == flags }
 }
@@ -355,7 +438,10 @@ priv fn bind(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, i: 
     }
     if dict && entry(tree, i, "Differences") is .Some(j) {
         let result = differences(reader, tree, i, j, limits, subtype, evidence, at)?
-        if result is .Some(changes) { return .Slots(move changes) }
+        if result is .Some(changes) {
+            changes.wave = changes.wave && evidence.lasy
+            return .Slots(move changes)
+        }
     }
     // Table 114. With no changes, the explicit base selects the whole
     // encoding. Keep other fallbacks' direct dictionary field requirement.
@@ -408,8 +494,11 @@ priv fn fallback(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded,
     }
     let evidence = if type3_changes { Evidence { latin: false, implicit_standard: false } }
                    else { font_evidence(reader, tree, root, limits, subtype, at, maps.allow_missing_descriptor_type, subset, mut maps.embedded)? }
+    if !maps.document || !maps.embedded.limits.allow_cff_aliases || subtype != b"Type1" { evidence.aliases = .None }
     if subtype != b"Type1" { evidence.picture = .None }
     if gap || !maps.document || subtype != b"Type1" { evidence.symbolic_roman = false }
+    evidence.lasy = evidence.lasy && gap && maps.document && subtype == b"Type1"
+    evidence.pointer_gap = evidence.pointer_gap && gap && maps.document && subtype == b"Type1"
     if gap {
         // No implicit base on the secondary path.
         evidence.implicit_standard = false
@@ -434,20 +523,26 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         encoding = composite_encoding(reader, tree, root, mut maps.embedded, at, maps.allow_adobe_cid,
                                       info.to_unicode.is_some())?
         if info.to_unicode.is_none() {
-            bound = .Adobe(cid_map(reader, tree, root, encoding, maps.embedded.limits, at)?)
+            bound = cid_binding(reader, tree, root, encoding, mut maps.embedded, at, maps.document)?
         }
     } else if info.to_unicode.is_none() {
         bound = fallback(reader, tree, root, limits, id, at, info.type3, mut maps)?
     }
     let pending: Option<DeferredProgram> = .None
     if info.to_unicode.is_some() {
+        if maps.document && maps.allow_tounicode_gaps && encoding == .IdentityH &&
+           (only_space(maps.embedded, id) ||
+            ((try field(tree, root, "BaseFont", at)) is .Ok(base) && math_subset(base))) {
+            pending = .Some(.{ root, at })
+        }
+        if maps.document && maps.allow_tounicode_gaps && info.type3 { pending = .Some(.{ root, at }) }
         if maps.allow_tounicode_gaps && !info.composite && !info.type3 {
             // Invalid optional metadata must never reject a declared hit.
             if (try fallback(reader, tree, root, limits, id, at, false, mut maps, true)) is .Ok(value) {
                 // An explicit override can only confirm its own private name.
                 // Only absent or null Encoding permits direct program lookup.
-                let picture = value is .Slots(d) && d.picture_codes != .{}
-                if picture || (value is .None && entry(tree, root, "FontDescriptor").is_some() &&
+                let confirm = value is .Slots(d) && (d.wave || d.picture_codes != .{} || d.alias_codes != .{} || d.pointer_codes != .{})
+                if confirm || (value is .None && entry(tree, root, "FontDescriptor").is_some() &&
                    (try field(tree, root, "Subtype", at)) is .Ok(kind) && kind == b"Type1") {
                     pending = .Some(.{ root, at })
                 }
@@ -460,6 +555,9 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
             cid_widths(reader, tree, root, at, mut maps.embedded, mut maps.cid_width_nodes)
         } else if info.composite || info.type3 { Widths {} }
         else { simple_widths(reader, tree, root, mut maps.embedded, bound) }
+        if !info.composite && !info.type3 && !widths.values.is_empty() {
+            widths.math = if bound is .Slots(d) && d.wave { .Wave } else { math_face(tree, root, at) }
+        }
         maps.widths.push(move widths)
     }
     if info.to_unicode.is_some() {
@@ -487,8 +585,9 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
             bound = .Slots(move changes)
         }
     }
-    if bound is .None {
-        let evidence = program_encoding(reader, tree, root, at, mut maps.embedded, false, maps.allow_missing_descriptor_type)
+    if !info.composite && bound is .None {
+        let evidence = program_encoding(reader, tree, root, at, mut maps.embedded, false,
+                                        maps.allow_missing_descriptor_type, false, maps.document)
         if evidence.program is .Some(.Encoding(changes)) {
             bound = .Type1Program(move changes)
         } else if evidence.standard is .Some(face) {
@@ -496,7 +595,7 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
             if allowed { bound = .BuiltIn(face) }
         }
     }
-    if bound is .Slots(d) && (d.picture_codes != .{} || d.base is .Type1C(_) | .ConfirmedWinAnsi(_) | .ConfirmedMacRoman(_)) {
+    if bound is .Slots(d) && (d.picture_codes != .{} || d.alias_codes != .{} || d.base is .Type1C(_) | .ConfirmedWinAnsi(_) | .ConfirmedMacRoman(_)) {
         let evidence = program_encoding(reader, tree, root, at, mut maps.embedded, false,
                                         maps.allow_missing_descriptor_type, d.base is .ConfirmedMacRoman(_))
         let .Slots(changes) = move bound else { fail .Metadata(at) }
@@ -504,7 +603,11 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         bound = .Slots(confirm_changes(move changes, move evidence.program, maps.allow_pstricks_bullet))
     }
     let mapping: Mapping = match bound {
-        .Adobe(map) => if map.japan { .AdobeJapan1 } else { .AdobeGB1 },
+        .CidMarks => .CidFontProgram,
+        .Adobe(map) => match map.collection {
+            .GB1 => .AdobeGB1, .Japan1 => .AdobeJapan1, .CNS1 => .AdobeCNS1,
+            .Korea1 => .AdobeKorea1,
+        },
         .Type1Program(_) => .Type1Program,
         .None => .Missing,
         .WinAnsi(_) => .WinAnsi,
@@ -520,7 +623,14 @@ priv fn bind_font(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded
         },
     }
     fonts.push(.{ info, mapping, encoding })
-    maps.bindings.push(.{ encoding: move bound })
+    if maps.document && maps.allow_tounicode_gaps && encoding == .IdentityH && bound is .None &&
+       (try field(tree, root, "BaseFont", at)) is .Ok(base) && symbol_subset(base) {
+        maps.bindings.push(.{ encoding: .None, secondary: true, pending: .Some(.{ root, at }) })
+    } else {
+        if maps.allow_type3_drawings && info.type3 && bound is .Slots(d) && d.base == .Unresolved &&
+           drawing_scale(tree, root).is_some() { pending = .Some(.{ root, at }) }
+        maps.bindings.push(.{ encoding: move bound, pending })
+    }
 }
 
 @derive(Eq, Hash)
@@ -546,11 +656,14 @@ priv fn select(reader: visceral.reader.Reader, mut frame: Frame,
 
 priv struct Frame {
     code_start: u64 = 0,
+    identity: bool = false,
     lines: Lines = .{},
     id: Option<visceral.pages.Ref> = .None,
     resources: visceral.pages.Located<visceral.pages.Resource>,
     fonts: FontResources = .{},
-    xobjects: XObjects = .{},
+    programs: FramePrograms = .{},
+    xobject_names: Option<Map<Vec<u8>, visceral.resolver.Reference>> = .None,
+    large_figure: bool = false,
     cursor: u64 = 0,
     end: u64,
     state: visceral.marked.State = .{},
@@ -561,18 +674,30 @@ priv struct Frame {
 
 // §§7.8.3, 8.8–10. The active path contains terminal identities, not
 // resource names. A completed occurrence is legal to invoke again.
-priv fn enter(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64,
+priv fn enter(reader: visceral.reader.Reader, index: u64, name: Vec<u8>, at: u64,
               mut caller: Frame, stack: [Frame], mut decoded: visceral.reader.Decoded,
-              mut decode: visceral.reader.DecodeLimits, limits: Limits) -> Option<Frame> fails { Error } {
+              mut decode: visceral.reader.DecodeLimits, mut ordinary_streams: u64, limits: Limits)
+        -> Option<Frame> fails { Error } {
     let page = reader.pages()[index].resources
+    let direct: Option<visceral.resolver.Reference> = .None
+    if caller.xobject_names is .Some(names) {
+        if name.len() > limits.xobjects.name_bytes { fail .XObject(at, .NameLimit) }
+        direct = names.lookup(name)
+        if direct.is_none() { fail .XObject(at, .Missing) }
+    }
+    let scope = caller.resources
     let target = try {
-        page_program(reader, mut caller, caller.resources.owner != page.owner, name, limits.xobjects)?
+        frame_program(reader, scope, scope.owner != page.owner, name, limits.xobjects, direct, mut caller.programs)?
     } catch { e => fail .XObject(at, e) }
     let .Some(form) = target else { return .None }
     if caller.id == .Some(form.id) { fail .Cycle(at, form.id) }
     for parent in stack { if parent.id == .Some(form.id) { fail .Cycle(at, form.id) } }
     if stack.len() >= limits.depth { fail .DepthLimit(at) }
 
+    if !caller.large_figure {
+        if ordinary_streams == 0 { fail .Form(at, .StreamLimit) }
+        ordinary_streams = ordinary_streams - 1
+    }
     let start = decoded.bytes.len()
     // Bound expansion before allocating even if the page decode cap is
     // larger than the text cap. Both budgets cover repeated calls.
@@ -581,12 +706,31 @@ priv fn enter(reader: visceral.reader.Reader, index: u64, name: [u8], at: u64,
     catch { e => fail .Form(at, e) }
     let resources = page
     if form.resources is .Some(value) { resources = .{ owner: form.id, value } }
+    // Index a large inline category once per live Form. The loader has
+    // already checked all pairs, including duplicates after name decoding.
+    let xobject_names: Option<Map<Vec<u8>, visceral.resolver.Reference>> = .None
+    let large = form.object.large_xobjects
+    if large != 0 {
+        let names = Map.new<Vec<u8>, visceral.resolver.Reference>()
+        let nodes = form.object.nodes
+        let i = large + 1
+        while i < nodes[large].next {
+            let .Bytes(.Name, key) = nodes[i].value else { fail .XObject(at, .Malformed) }
+            let .Reference { object, generation } = nodes[i + 1].value else { fail .XObject(at, .Malformed) }
+            names.insert(form.object.bytes[key.start..key.end].to_vec(),
+                         .{ object: object.to_u64(), generation: generation.to_u64() })
+            i = i + 2
+        }
+        xobject_names = .Some(move names)
+    }
     // Inherit the selected font and subtype, rendering mode and both colour
     // spaces. A form starts with its own empty q/Q stacks.
-    .Some(.{ id: .Some(form.id), resources, cursor: start, end: decoded.bytes.len(),
+    .Some(.{ id: .Some(form.id), identity: form.identity, resources, xobject_names, cursor: start, end: decoded.bytes.len(),
+             large_figure: caller.large_figure || large != 0,
              base_depth: caller.base_depth + caller.state.depth, graphics: .{ current: caller.graphics.current },
              state: .{ instructions: .{ font: caller.state.instructions.font, clipping: caller.state.instructions.clipping,
                                          spaces: caller.state.instructions.spaces,
+                                         allow_inherited_clip_reset: caller.state.instructions.allow_inherited_clip_reset,
                                          allow_path_recovery: limits.allow_path_recovery,
                                          allow_path_state: limits.allow_path_state } },
              runs: visceral.runs.Cursor.new(caller.runs.selected) })
@@ -601,6 +745,7 @@ priv fn next_plain(source: [u8], mut frame: Frame, mut scratch: [u8])
 // Both readers leave their cursor at the failing group. Retry only an
 // InlineImage stop and require BI at the very first boundary of that group.
 // A pending operand, open path or text object cannot be crossed by an image.
+@inline(always)
 priv fn next_page_op(reader: visceral.reader.Reader, source: [u8], mut frame: Frame, mut marks: Membership, mut count: u64,
                      limits: Limits, tagged: bool, mut scratch: [u8], mut nodes: [visceral.objects.Node])
         -> Option<visceral.pipeline.Instruction> fails { Error } {
@@ -630,6 +775,9 @@ priv fn next_page_op(reader: visceral.reader.Reader, source: [u8], mut frame: Fr
 priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.reader.Decoded,
              mut decode: visceral.reader.DecodeLimits, limits: Limits, tagged: bool, document: bool) -> Output fails { Error } {
     if decoded.bytes.len() > limits.runs.source { fail .Runs(.{ at: 0, reason: .SourceLimit }) }
+    // Page contents are already decoded. Only invoked Forms spend this
+    // remaining decoder budget. Font programs and maps have separate limits.
+    decode.filters.allow_empty_form = document && decode.filters.allow_cut_adler
     let scratch = Vec.filled(decoded.bytes.len(), 0u8)
     let marks = Membership { properties: .{ budget: limits.properties.clone() } }
     let nodes = Vec.filled<visceral.objects.Node>(if tagged { std.num.min(limits.property_nodes, scratch.len()) } else { 0 }, .{})
@@ -639,6 +787,7 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         allow_standard_symbolic: limits.allow_standard_symbolic,
         allow_tounicode_gaps: limits.allow_tounicode_gaps,
         allow_pstricks_bullet: limits.allow_pstricks_bullet,
+        allow_type3_drawings: document && limits.allow_type3_drawings,
         allow_ts1: limits.allow_ts1, allow_ec_typewriter: limits.allow_ec_typewriter,
         allow_adobe_cid: limits.allow_adobe_cid,
         allow_glyph_sequences: limits.allow_glyph_sequences,
@@ -647,16 +796,21 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         allow_confirmed_winansi: limits.allow_confirmed_winansi } }
     let run = visceral.runs.Runs { bytes: [], pieces: [], objects: 0, runs: 0 }
     let frame = Frame { runs: visceral.runs.Cursor.new(), resources: reader.pages()[index].resources, end: decoded.bytes.len() }
+    frame.state.instructions.allow_inherited_clip_reset = document
     frame.state.instructions.allow_path_recovery = limits.allow_path_recovery
     frame.state.instructions.allow_path_state = limits.allow_path_state
     let stack: Vec<Frame> = []
     let breaks: Vec<Boundary> = []
     let layout = Layout {}
+    let points: Vec<MathPoint> = []
     let calls = 0u64
+    let ordinary_calls = limits.ordinary_programs
+    let ordinary_streams = limits.ordinary_programs - decoded.sources.len()
     let count = 0u64
     loop {
         // Stop each stream at its own EOF, even after appending nested
         // sources. The absolute cursor keeps every operand span addressable.
+        let empty_path = frame.state.instructions.path == .Empty
         let next = next_page_op(reader, decoded.bytes[..frame.end], mut frame, mut marks, mut count,
                                 limits, tagged, mut scratch, mut nodes)?
         let .Some(op) = next else {
@@ -674,11 +828,18 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         }
         let at = count
         count = count + 1
+        if document && stack.is_empty() {
+            panel_path(mut layout, op, empty_path, mut frame.graphics.current.style)
+        }
         if op.operator == .Do {
             if calls >= limits.invocations { fail .InvocationLimit(at) }
+            if !frame.large_figure {
+                if ordinary_calls == 0 { fail .InvocationLimit(at) }
+                ordinary_calls = ordinary_calls - 1
+            }
             calls = calls + 1
             let .Name(name) = op.group.operands[0].value else { fail .Metadata(at) }
-            let child = enter(reader, index, name, at, mut frame, stack, mut decoded, mut decode, limits)?
+            let child = enter(reader, index, name, at, mut frame, stack, mut decoded, mut decode, mut ordinary_streams, limits)?
             if child is .Some(active) {
                 let label = cross_form(frame.lines)
                 stack.push(move frame)
@@ -734,19 +895,67 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
         catch { e => fail .Runs(e) }
         if document {
             let vertical = font is .Some(f) && f.encoding == .IdentityV
+            if first < run.pieces.len() && (op.operator == .Tj || op.operator == .TJ) {
+                let widths = table.maps.widths[run.pieces[first].font - 1]
+                if widths.math != .Other {
+                    math_points(mut points, frame.lines, frame.graphics.current.style, run, first, widths, frame.end,
+                                table.maps.bindings[run.pieces[first].font - 1])
+                }
+            }
             let painted = position(mut frame.lines, mut frame.graphics.current.style, op, at, first, run,
-                                   table.maps.widths, vertical, mut breaks)
-            if first < run.pieces.len() && !layout.disabled {
+                                   table.maps, vertical, mut breaks)
+            if first < run.pieces.len() {
+                // Page paths do not describe text in a form's local coordinates.
+                if !stack.is_empty() && !layout.panels.is_empty() { layout.panels = [] }
                 let style = frame.graphics.current.style
+                // A reflected frame and a reflected text matrix cancel.
+                // Map that pair into the same upward page axis as other
+                // blocks. Never project through an unknown parent frame.
+                let upright = frame.lines.scale < 0.0 && style.space.flip_scale > 0.0 && style.space.parent == 0
+                if upright {
+                    let scale = style.space.flip_scale
+                    style.space.page = .Some(.{ x: scale, y: scale, left: 0.0, bottom: 0.0 })
+                }
                 if (op.operator == .Tj || op.operator == .TJ) && layout.cells.len() < 2048 &&
-                   painted > 0 && frame.lines.scale > 0.0 &&
+                   painted > 0 && (frame.lines.scale > 0.0 || upright) &&
                    frame.lines.x_scale > 0.0 && style.size > 0.0 && style.stretch > 0.0 && style.rise == 0.0 &&
-                   (style.space.id == 0 || style.space.quarter) && !frame.graphics.current.type3 &&
-                   (first == 0 || run.pieces[first - 1].object != run.pieces[first].object) &&
+                   (style.space.id == 0 || style.space.quarter || style.space.page.is_some()) &&
+                   !frame.graphics.current.type3 &&
                    frame.lines.previous is .Some(line) {
-                    placed(mut layout, .{ first, end: run.pieces.len(), x: line.x, y: line.y, height: line.height,
-                                         anchor: first, interior: breaks.len(), font: run.pieces[first].font,
-                                         extent: line.end }, frame.end, style.space.id)
+                    let cell = Cell { first, end: run.pieces.len(), x: line.x, y: if upright { -line.y } else { line.y }, height: line.height,
+                                      identity: stack.len() == 1 && frame.identity && style.space.id == 0,
+                                      anchor: first, interior: breaks.len(), font: run.pieces[first].font, extent: line.end }
+                    let continued = first > 0 && run.pieces[first - 1].object == run.pieces[first].object
+                    if stack.is_empty() && style.space.id == 0 {
+                        if style.clip is .Some(rect) { outside_clip(mut layout, rect, cell) }
+                        if !continued { layout.description = .Some(cell) }
+                        else if layout.description is .Some(prev) && prev.end == first &&
+                                !layout.caption.is_some() && caption_pair(prev, cell) {
+                            layout.caption = .Some((prev, cell))
+                        }
+                    }
+                    if !layout.disabled {
+                        if continued { layout.blocks_only = true }
+                        // An identity form painted first can provide the
+                        // left part of a footer in page coordinates.
+                        // Retain local ordering for an isolated occurrence.
+                        if !layout.leading_form && layout.first is .Some(a) && a.identity &&
+                           layout.stream_end != frame.end && (stack.is_empty() || cell.identity) {
+                            layout.leading_form = true
+                            layout.blocks_only = true
+                            layout.stream_end = if stack.is_empty() { frame.end } else { stack[0].end }
+                        }
+                        placed(mut layout, cell, frame.end, style.space, !stack.is_empty() && layout.stream_end == stack[0].end)
+                    }
+                } else if !layout.disabled && layout.leading_form && stack.is_empty() &&
+                          layout.cells.len() < 2048 && frame.lines.scale == 0.0 && frame.lines.x_scale == 0.0 &&
+                          style.space.id == 0 && (op.operator == .Tj || op.operator == .TJ) {
+                    // Retain rotated chart axes as opaque record slices.
+                    // Only the surrounding horizontal blocks may move.
+                    let cell = Cell { first, end: run.pieces.len(), x: frame.lines.x + style.space.dx,
+                                      y: frame.lines.y + style.space.dy, height: 0.0, anchor: first,
+                                      interior: breaks.len(), font: run.pieces[first].font, extent: .None }
+                    placed(mut layout, cell, frame.end, style.space, false)
                 } else {
                     layout.disabled = true
                 }
@@ -756,15 +965,27 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
                 word_gaps(run.pieces, first, mut breaks)
             }
         }
+        if tagged { marks.spare = move op.group.operands }
     }
     let replacements: Vec<Replacement> = []
     let text = if marks.scopes.is_empty() { mapped(reader, run, mut table.maps, 0, run.pieces.len(), limits.scalars)? }
                else { substitute(reader, run, mut table.maps, marks, limits.scalars, mut replacements)? }
     if !marks.include_clip.is_empty() { order_strings(mut text, marks) }
-    if document && marks.scopes.is_empty() && marks.include_clip.is_empty() {
-        visual_order(move layout, mut text, mut breaks)
+    if document {
+        let before = scope_lines(marks.scopes)
+        let clipped = !layout.outside.is_empty()
+        let joins: Vec<MathJoin> = []
+        if marks.include_clip.is_empty() {
+            joins = math_joins(points, table.maps, text, replacements)
+            if joins.is_empty() {
+                if !layout.outside.is_empty() {
+                    omit_replays(layout.outside, mut text, replacements)
+                }
+                visual_order(move layout, mut text, mut breaks, mut replacements, mut before)
+            }
+        }
+        format_lines(mut text, mut replacements, before, breaks, limits.scalars, joins, clipped)?
     }
-    if document { format_lines(mut text, mut replacements, marks.scopes, breaks, limits.scalars)? }
     Output { codes: move run.bytes, text, fonts: move table.fonts, replacements,
              property_sources: move marks.properties.origins }
 }
@@ -772,7 +993,9 @@ priv fn read(reader: visceral.reader.Reader, index: u64, mut decoded: visceral.r
 priv fn extract_page(reader: visceral.reader.Reader, index: u64, limits: Limits, tagged: bool, document: bool = false)
         -> Page fails { visceral.reader.Error } {
     let remaining = limits.decode
+    remaining.streams = std.num.min(remaining.streams, limits.ordinary_programs)
     let decoded = reader.contents_bounded(index, mut remaining)?
+    remaining.streams = limits.decode.streams - decoded.sources.len()
     let contents = decoded.sources.len()
     let extraction = try read(reader, index, mut decoded, mut remaining, limits, tagged, document)
     Page { contents, decoded, extraction }

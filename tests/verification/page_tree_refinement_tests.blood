@@ -28,8 +28,8 @@ impl visceral.pages.Resolver for TreeInput {
         let b = visceral.pages.Ref { number: 4 }
         if id == root {
             let kids: Vec<visceral.pages.Ref> = if t.reverse { [b, branch] } else { [branch, b] }
-            if t.defect == .Duplicate { kids.push(b) }
-            let count = if t.defect == .RootCount { 1i64 } else { 2i64 }
+            if t.defect is .Duplicate | .Sibling | .SiblingCount { kids.push(b) }
+            let count = if t.defect == .RootCount { 1i64 } else if t.defect == .Sibling { 3i64 } else { 2i64 }
             return .{ id, kind: .Pages { kids, count }, attrs: .{
                 rotate: turn(t.root, 90), resources: .Some(.Inline),
                 media_box: .Some(.{ corners: [.Integer(0), .Integer(0), .Integer(80), .Integer(40)] }),
@@ -54,6 +54,7 @@ impl visceral.pages.Resolver for TreeInput {
 pub struct TreeReader {
     pub output: Option<TreeOutput> = .None,
     pub swap: bool = false,
+    pub strict: bool = false,
 }
 
 priv fn observed_leaf(page: visceral.pages.Page) -> Option<Leaf> {
@@ -71,16 +72,22 @@ impl verify.Sut<Ready, TreeAction> for TreeReader {
         let .Walk(t) = action else { fail verify.Refused {} }
         let graph = t
         let depth = if t.defect == .TooDeep { 2u64 } else { 3u64 }
-        let actual = try visceral.pages.walk(.{ number: 5 }, mut graph, .{ depth })
+        let allow = !sut.strict && (t.defect is .Sibling | .SiblingCount)
+        let actual = try visceral.pages.walk(.{ number: 5 }, mut graph, .{ depth, allow_repeated_leaves: allow })
         sut.output = .None
         match actual {
             .Err(.Count) => sut.output = .Some(.Count),
             .Err(.Repeat) => sut.output = .Some(.Repeat),
             .Err(.DepthLimit) => sut.output = .Some(.Depth),
-            .Ok(pages) if pages.len() == 2 => {
+            .Ok(pages) if pages.len() == 2 || pages.len() == 3 => {
                 let .Some(x) = observed_leaf(pages[0]) else { return }
                 let .Some(y) = observed_leaf(pages[1]) else { return }
-                sut.output = .Some(if sut.swap { TreeOutput.Pair(y, x) } else { TreeOutput.Pair(x, y) })
+                let tail: Option<Leaf> = .None
+                if pages.len() == 3 {
+                    let .Some(last) = observed_leaf(pages[2]) else { return }
+                    tail = .Some(last)
+                }
+                sut.output = .Some(if sut.swap { TreeOutput.Pages(y, x, tail) } else { TreeOutput.Pages(x, y, tail) })
             },
             _ => {},
         }
@@ -112,7 +119,7 @@ test "refinement page tree" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 192
+            assert states == 1 && edges == 256
             std.sys.Stdio.eprintln("REFINEMENT page-tree states=$states transitions=$edges ns=$elapsed")
         } else { assert false }
 
@@ -124,6 +131,15 @@ test "refinement page tree" {
         if bad is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("swap-pages")
             assert steps == [TreeAction.Walk(.{})] && stutters.len() == 0
+        } else { assert false }
+
+        let strict = TreeReader { strict: true }
+        let lost = sp.try_refine_out(walk.space, mut strict, .{ name: "reject-sibling" },
+                                     { state: Ready => state }, matches_tree)
+        witness("reject-sibling", lost)
+        verify.breaks("reject-sibling", lost, op: .Some("walk-pages"), kind: .Some(.ConformOutput)).assert_caught()
+        if lost is .Violated { witness: .Edge { steps, stutters, .. }, .. } {
+            assert steps == [TreeAction.Walk(.{ defect: .Sibling })] && stutters.len() == 0
         } else { assert false }
     }
 }

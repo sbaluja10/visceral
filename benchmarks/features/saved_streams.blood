@@ -1,0 +1,43 @@
+namespace visceral.benchmarks
+
+pub fn bench_research_saved_streams(mut b: std.perf.Bencher) -> u64 {
+    let raw = visceral.saved_stream_tests.initial()
+    let previous = visceral.saved_stream_tests.save(mut raw, 29, 4)
+    let latest = raw.len()
+    let _ = visceral.saved_stream_tests.save(mut raw, previous, 6)
+    let limits = visceral.document_text.reader_limits().document
+    b.set_bytes_per_iter(raw.len())
+    let total = 0u64
+    while b.step() {
+        limits.entries = 9u64.black_box()
+        let .Ok(doc) = try visceral.document.load(raw, visceral.objects.Full {}, limits) else { assert false; return 0 }
+        assert doc.index.len() == 7 && doc.revisions == 3
+        let .Some(entry) = doc.index.lookup(1) else { assert false; return 0 }
+        assert entry.location == .InUse { offset: latest }
+        for number in [3u64, 5] {
+            let .Some(slot) = doc.index.lookup(number) else { assert false; return 0 }
+            assert slot.location == .Free
+        }
+        total = total.wrapping_add(doc.trailer_end)
+    }
+    total
+}
+
+pub fn bench_research_rgb_clip(mut b: std.perf.Bencher) -> u64 {
+    let caller = "/F 9 Tf /X Do BT(B)Tj ET"
+    let cell = "q 0 0 10 10 re W* n BT 1 0 0 1 0 0 Tm 0 .5 1 rg [-250] TJ ET Q"
+    let form = "/Span<</MCID 2/Lang(en)>>BDC $cell $cell EMC BT(A)Tj ET"
+    let file = visceral.invocations.build(caller, form, "")
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(file.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(reader) = try visceral.reader.open(file.clone(), .{}) else { assert false; return 0 }
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65, 66] && out.text.records.len() == 4
+        assert out.text.records[0].outcome == .Adjustment && out.text.records[1].outcome == .Adjustment
+        total = total.wrapping_add(out.text.records[2].piece.source.start)
+    }
+    total
+}

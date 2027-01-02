@@ -779,6 +779,18 @@ class PlaygroundTests(unittest.TestCase):
         expect(result).to_have_text("Unmapped")
         expect(mark).to_have_count(0)
 
+    def test_tounicode_registration_trailer(self):
+        self.page.click("#cmap summary")
+        self.page.fill("#cmapCode", "41")
+        self.page.select_option("#cmapMode", "trailerStrict")
+        expect(self.get("#cmapResult")).to_have_text("CMap rejected")
+        stream = self.get("#cmapData").text_content()
+        self.assertIn("CMapName currendict /CMap", stream)
+        self.page.select_option("#cmapMode", "trailer")
+        expect(self.get("#cmapResult")).to_have_text("Ω · U+03A9 · bytes [124, 134)")
+        expect(self.get("#cmapData mark")).to_have_text("<41><03A9>")
+        self.assertEqual(stream, self.get("#cmapData").text_content())
+
     def test_tounicode_spaced_font_name(self):
         self.page.click("#cmap summary")
         result = self.get("#cmapResult")
@@ -1179,6 +1191,362 @@ class PlaygroundTests(unittest.TestCase):
                 expect(self.get("#downloadText")).to_be_visible()
                 self.assertEqual(self.get("#documentValue").text_content(), "AB")
 
+    def test_document_outside_named_codes(self):
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F<</Type/Font"
+            b"/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[2/angbracketleft/angbracketright 65/X]>>"
+            b"/ToUnicode 5 0 R>>>>>>>>",
+            payload(b"BT /F 9 Tf <024103> Tj ET"),
+            payload(b"begincmap 1 begincodespacerange <41><41> endcodespacerange "
+                    b"1 beginbfchar <41><005A> endbfchar endcmap"),
+        ])
+        self.page.set_input_files("#upload", {"name": "partial-map.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "⟨Z⟩")
+
+    def test_document_omitted_self_and_adjustment_cell(self):
+        source = (b"/F 9 Tf /P<</MCID 0>>BDC q 1 2 3 4 re W n "
+                  b"BT 1 0 0 1 1 2 Tm [-250] TJ ET EMC Q BT(Recovered)Tj ET")
+        objects = [
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F<</Type/Font"
+            b"/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>>>",
+            payload(source),
+        ]
+        raw = classic_pdf(objects).split(b"xref\n", 1)[0]
+        rows = bytes(4) + b"".join(b"\x01" + raw.index(b"%d 0 obj" % i).to_bytes(3, "big")
+                                  for i in range(1, 5))
+        offset = len(raw)
+        raw += b"5 0 obj\n" + payload(zlib.compress(rows),
+                b"/Type/XRef/Size 6/Root 1 0 R/Index[0 5]/W[1 3 0]/Filter/FlateDecode")
+        raw += b"\nendobj\nstartxref\n%d\n%%%%EOF\n" % offset
+        self.page.set_input_files("#upload", {"name": "compact.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        expect(self.get("#documentValue")).to_have_text("Recovered")
+
+    def test_document_sparse_stream_updates(self):
+        raw = self.document_pdf(payload(b"BT /F 9 Tf (Original) Tj ET")).split(b"xref\n", 1)[0]
+        previous = len(raw)
+        offsets = [raw.index(b"%d 0 obj" % i) for i in range(1, 5)] + [previous]
+        rows = bytes(4) + b"".join(b"\x01" + offset.to_bytes(2, "big") + b"\0" for offset in offsets)
+        raw += b"5 0 obj\n" + payload(rows, b"/Type/XRef/Size 6/Root 1 0 R/W[1 2 1]")
+        raw += b"\nendobj\nstartxref\n%d\n%%%%EOF\n" % previous
+        # Both saves replace the page stream and leave a new number unused.
+        for number, word in ((7, b"Earlier"), (9, b"Latest")):
+            address = len(raw)
+            raw += b"4 0 obj\n" + payload(b"BT /F 9 Tf (" + word + b") Tj ET") + b"\nendobj\n"
+            at = len(raw)
+            rows = b"".join(b"\x01" + offset.to_bytes(3, "big") for offset in (address, at))
+            fields = (b"/Type/XRef/Size %d/Root 1 0 R/Prev %d/Index[4 1 %d 1]/W[1 3 0]"
+                      % (number + 1, previous, number))
+            raw += b"%d 0 obj\n" % number + payload(rows, fields) + b"\nendobj\nstartxref\n%d\n%%%%EOF\n" % at
+            previous = at
+        self.page.set_input_files("#upload", {"name": "saves.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        expect(self.get("#documentValue")).to_have_text("Latest")
+        self.get("#usePageSettings").check()
+        self.get("#allowCompactObjectZero").check()
+        self.get("#extractAll").click()
+        expect(self.get("#documentStatus")).to_contain_text("malformed")
+        expect(self.get("#documentValue")).to_be_empty()
+
+    def test_document_rgb_adjustment_cell(self):
+        source = (b"/F 9 Tf /Span<</MCID 5/Lang(en)>>BDC q 1 2 3 4 re W* n BT "
+                  b"1 0 0 1 1 2 Tm 0 .5 1 rg [-250] TJ ET Q EMC BT(Label)Tj ET")
+        raw = self.document_pdf(payload(source))
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        start = raw.index(source)
+        expect(self.get("#pageSources button")).to_have_text(
+            f"4 0 R · Decoded [0, {len(source)}) → file [{start}, {start + len(source)})")
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        expect(self.get("#documentValue")).to_have_text("Label")
+
+    def test_document_adjacent_empty_flate_form(self):
+        self.page.click('[data-view="explore"]')
+        source = b"/X Do /X Do BT /F 9 Tf (Complete) Tj ET"
+        resources = (b"<</XObject<</X 4 0 R>>/Font<</F<</Type/Font/Subtype/Type1"
+                     b"/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>>>")
+        raw = split_page(b"/Length 4/Subtype/Form/BBox[0 0 1 1]/Filter/FlateDecode",
+                         first=b"\x48\x89\x03\x00", refs=b"6 0 R", sixth=payload(source), resources=resources)
+        self.open_for_inspection(raw)
+        offset = raw.index(source)
+        expect(self.get("#pageSources button")).to_have_text(
+            f"6 0 R · Decoded [0, {len(source)}) → file [{offset}, {offset + len(source)})")
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t decode a form XObject")
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Complete")
+
+    def test_document_visits_the_last_large_form_binding(self):
+        bindings = b"".join(b"/Pt%d 6 0 R" % i for i in range(4096))
+        form = b"/Type/XObject/Subtype/Form/BBox[0 0 100 100]"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</XObject<</Plot 5 0 R>>"
+            b"/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>>>",
+            payload(b"/F 9 Tf /Plot Do"),
+            payload(b"/Pt4095 Do", form + b"/Resources<</XObject<<" + bindings + b">>>>"),
+            payload(b"BT(Point)Tj ET", form),
+        ])
+        self.page.set_input_files("#upload", {"name": "plot.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        expect(self.get("#documentValue")).to_have_text("Point")
+
+    def test_document_reencoded_cff(self):
+        # Original empty-outline CFFs. The two 1F codes have different
+        # meanings in their respective font dictionaries.
+        italic = bytes.fromhex(
+            "01000401 0001010116 4142434445462b43616c696272692d4974616c6963 "
+            "0001010111 f81d0c15 f81e0c16 1c00600f 1c006511 0004010105091624 "
+            "67343135 67343237 2f465354797065203820646566 43616c696272692d4974616c6963 "
+            "0000 0001870188 000301010203040e0e0e"
+        )
+        symbol = bytes.fromhex(
+            "01000401 0001010110 4142434445462b53796d626f6c4d54 "
+            "0001010115 f81c0c15 f81d0c16 1c00530f 1c005610 1c005911 0003010105121a "
+            "67313133 2f465354797065203820646566 53796d626f6c4d54 "
+            "0000 000187 0001b0 0002010102030e0e"
+        )
+        source = b"BT /I 9 Tf [(A)<1F>(c 20)] TJ /S 9 Tf <1F> Tj ET"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</I 5 0 R/S 6 0 R>>>>>>",
+            payload(source),
+            b"<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+Calibri-Italic"
+            b"/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[31/g427]>>"
+            b"/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+Calibri-Italic/Flags 32/FontFile3 7 0 R>>>>",
+            b"<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+SymbolMT/Encoding<</Differences[31/g113]>>"
+            b"/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+SymbolMT/Flags 4/FontFile3 8 0 R>>>>",
+            payload(italic, b"/Subtype/Type1C"),
+            payload(symbol, b"/Subtype/Type1C"),
+        ])
+        self.page.set_input_files("#upload", {"name": "attic.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Attic 20°")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextStatus")).to_contain_text("2 unmapped codes")
+        links = self.get("#pageTextLinks button")
+        for index, start in ((1, source.index(b"<1F>")), (3, source.rindex(b"<1F>"))):
+            expect(links.nth(index)).to_contain_text(f"Unmapped · Decoded [{start}, {start + 4})")
+
+    def test_document_page_image_bindings(self):
+        # Original example. An escaped name at the end resolves a Form.
+        names = b"".join(b"/Tile%d 5 0 R" % i for i in range(1024))
+        paints = b"".join(b"/Tile%d Do " % i for i in reversed(range(1024)))
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]"
+            b"/Resources<</XObject<<" + names + b"/Late 6 0 R>>"
+            b"/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>>>>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            payload(b"/F 9 Tf " + paints + b"/L#61te Do"),
+            payload(b"x", b"/Subtype/Image/Width 1/Height 1/ImageMask true"),
+            payload(b"BT(Caption)Tj ET", b"/Subtype/Form/BBox[0 0 100 100]"),
+        ])
+        self.page.set_input_files("#upload", {"name": "tiles.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        expect(self.get("#documentValue")).to_have_text("Caption")
+
+    def test_document_radical(self):
+        source = b"BT /F 10 Tf [(v)]TJ 0 -5.6 Td [(u)]TJ 0 -6 Td [(u)]TJ 0 -6 Td [(t)]TJ ET"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F<</Type/Font"
+            b"/Subtype/Type1/BaseFont/CMEX10/FirstChar 116/LastChar 118/Widths[1055.6 1055.6 1055.6]"
+            b"/Encoding<</Differences[116/radicalbt/radicalvertex/radicaltp]>>>>>>>>>>",
+            payload(source),
+        ])
+        self.page.set_input_files("#upload", {"name": "root.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "√")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        links = self.get("#pageTextLinks button")
+        expect(links).to_have_count(4)
+        for i, part in enumerate((b"(v)", b"(u)", b"(u)", b"(t)")):
+            start = source.index(part, start + 3 if i else 0)
+            expect(links.nth(i)).to_contain_text(f"Decoded [{start}, {start + 3})")
+
+    def test_document_math_assembly(self):
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</B<</Type/Font"
+            b"/Subtype/Type1/BaseFont/CMEX10/FirstChar 122/LastChar 125/Widths[450 450 450 450]"
+            b"/Encoding<</Differences[122/bracehtipdownleft/bracehtipdownright/bracehtipupleft/bracehtipupright]>>>>>>>>>>",
+            payload(b"BT /B 10 Tf <7a7d7c7b> Tj 0 -20 Td <7c7b7a7d> Tj ET"),
+        ])
+        self.page.set_input_files("#upload", {"name": "braces.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "⏞\n⏟")
+
+    def test_document_font_marks(self):
+        self.page.click('[data-view="explore"]')
+        streams = {c["id"]: c["stream"].encode("ascii") for c in json.loads(
+            (ROOT / "tests/specification/content.json").read_text()) if c["id"] in
+            ("type3-envelope", "cid-font-marks", "cff-private-latin")}
+        cid = bytes.fromhex(
+            "01000401000101011d4142434445462b4a616e736f6e546578744c545374642d526f6d616e0001010128"
+            "f81bf81c8b0c1e1c01890c151c018a0c161c008a0f1c009311f7070c221c008f0c251c00c00c24000401"
+            "01060e1b3041646f62654964656e746974792f4653547970652034206465664a616e736f6e546578744c"
+            "545374642d526f6d616e0000000072000100000000000301010224270ef89bf76df7e501e6f7e503f840"
+            "f81615e840d72e2e3f3f2e2ed740e8e8d6d6e81e0ef7970e00010101068b1c00ca12"
+        )
+        latin = bytes.fromhex(
+            "0100040100010101204142434445462b48656c7665746963614e6575654c54436f6d2d526f6d616e0001"
+            "0101131c018b0c151c018c0c161c007c0f1c0080110006010103070a0d1a326733673131356734306736"
+            "382f46535479706520342064656648656c7665746963614e6575654c54436f6d2d526f6d616e00000101"
+            "87030005010102030405060e0e0e0e0e"
+        )
+        mask = bytearray(b"83.06 0 -2 -2 86 60 d1\nq\n87 0 0 62 -2 -2 cm\nBI\n/W 87\n/H 62\n/IM true\n/BPC 1\n/D [1 0]\nID ")
+        for row in range(62):
+            y = min(row, 61 - row)
+            bits = 0
+            for x in range(44):
+                seam = y - 2 + (y + 2) // 13 <= x <= y + 2 + (y + 6) // 13
+                flap = row >= 31 and row - 2 + (row + 1) // 13 <= x <= row + 2 + (row + 5) // 13
+                if (x < 4 or y < 4 or seam or flap) and (x or y):
+                    bits |= (1 << (87 - x)) | (1 << (x + 1))
+            mask.extend(bits.to_bytes(11, "big"))
+        mask.extend(b"\nEI\nQ\n")
+        for key, objects, expected in [
+            ("cid-font-marks", [
+                b"<</Type/Font/Subtype/Type0/BaseFont/JansonTextLTStd-Roman-Identity-H/Encoding/Identity-H"
+                b"/DescendantFonts[<</Type/Font/Subtype/CIDFontType0/BaseFont/ABCDEF+JansonTextLTStd-Roman"
+                b"/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/W[1[259]114[519]]"
+                b"/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+JansonTextLTStd-Roman/Flags 6/FontFile3 6 0 R>>>>]>>",
+                payload(zlib.compress(cid), b"/Subtype/CIDFontType0C/Filter/FlateDecode")], "• •"),
+            ("cff-private-latin", [
+                b"<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+HelveticaNeueLTCom-Roman"
+                b"/FontDescriptor<</Type/FontDescriptor/FontName/ABCDEF+HelveticaNeueLTCom-Roman/Flags 4/FontFile3 6 0 R>>"
+                b"/Encoding<</Differences[65/g115/g3/g40/g68/g41/g040]>>>>", payload(latin, b"/Subtype/Type1C")], "[Page 1 · 2 unmapped character codes]\n• Ea"),
+            ("type3-envelope", [
+                b"<</Type/Font/Subtype/Type3/Name/F9/Resources<</ProcSet[/PDF/ImageB]>>"
+                b"/FontMatrix[.01204 0 0 .01204 0 0]/FontBBox[-2 -2 86 60]/FirstChar 0/LastChar 0"
+                b"/Widths 6 0 R/Encoding 7 0 R/CharProcs 8 0 R>>", b"[83.06]",
+                b"<</Type/Encoding/Differences[0/a0]>>", b"<</a0 9 0 R>>",
+                payload(zlib.compress(mask), b"/Filter/FlateDecode")], "✉✉"),
+        ]:
+            source = streams[key]
+            raw = classic_pdf(identity_objects(source, b"")[:4] + objects)
+            self.open_for_inspection(raw)
+            offset = raw.index(source)
+            expect(self.get("#pageSources button")).to_have_text(
+                f"4 0 R · Decoded [0, {len(source)}) → file [{offset}, {offset + len(source)})")
+            self.get("#extractAll").click()
+            expect(self.get("#downloadText")).to_be_visible()
+            self.assertEqual(self.get("#documentValue").text_content(), expected, key)
+
+    def test_document_type3_scaled_hyphen(self):
+        # A GID-shaped name alone is ambiguous. The complete drawing matches.
+        name = b"ABCDEF+TimesNewRomanPSMT"
+        drawing = b" 333 0 41 188 293 261 d1\n41 261 m\n293 261 l\n293 188 l\n41 188 l\n41 261 l\nh\nf\n"
+        font = (b"<</Type/Font/Subtype/Type3/BaseFont/" + name + b"/FontDescriptor 5 0 R"
+                b"/FontBBox[-600 -330 2100 1100]/FontMatrix[.001 0 0 .001 0 0]"
+                b"/FirstChar 40/LastChar 43/Widths 6 0 R/CharProcs 7 0 R"
+                b"/Encoding<</Type/Encoding/Differences[40/uni00000010 43/uni00000011]>>>>")
+        source = b"BT /F 9 Tf <2828> Tj ET"
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F" + font + b">>>>>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>", payload(source),
+            b"<</Type/FontDescriptor/FontName/" + name + b"/Flags 32/FontBBox[-600 -330 2100 1100]>>",
+            b"[333 0 0 250]", b"<</uni00000010 8 0 R/uni00000011 8 0 R>>", payload(drawing),
+        ])
+        self.page.set_input_files("#upload", {"name": "hyphen.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "--")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        start = raw.index(source)
+        expect(self.get("#pageSources button")).to_contain_text(f"file [{start}, {start + len(source)})")
+
+    def test_document_type3_evidence(self):
+        self.page.click('[data-view="explore"]')
+        streams = {case["id"]: case["stream"].encode("latin-1")
+                   for case in json.loads((ROOT / "tests/specification/content.json").read_text())}
+        # Independent transcriptions of the CC BY drawings in docs/page-text.md.
+        rows = (bytes.fromhex("fffffc7fff fffff07fff ffffc07fff fffe007fff fff0087fff 0000387fff")
+                + bytes.fromhex("0001f87fff") * 2 + bytes.fromhex("ffe1f87fff") * 43
+                + bytes.fromhex("ffe1f07fff ff80003fff") + bytes.fromhex("800000001f") * 3)
+        mask = (b"50 0 8 -1 43 55 d1\nq\n35 0 0 56 8 -1 cm\nBI\n/W 35\n/H 56\n/IM true\n/BPC 1\nID "
+                + rows + b"\nEI\nQ")
+        four = b"1024 0 32 0 953 1384 d1\n0.01 0 0 0.01 0 0 cm\n"
+        for path in [[(953, 500), (953, 358), (771, 358), (771, 0), (606, 0), (606, 358),
+                      (32, 358), (32, 486), (661, 1384), (771, 1384), (771, 500)],
+                     [(606, 500), (606, 1173), (130, 500)]]:
+            for i, (x, y) in enumerate(path + path[:1]):
+                four += b"%d %d %s\n" % (100 * x, 100 * y, b"l" if i else b"m")
+        four += b"f*\n"
+        cmap = (b"begincmap 1 begincodespacerange <00><ff> endcodespacerange "
+                b"1 beginbfchar <00><0058> endbfchar endcmap")
+        for case, font, encoding, a, b, expected in [
+            ("type3-named-gap", b"/FontBBox[0 0 500 700]/FontMatrix[.001 0 0 .001 0 0]"
+             b"/FirstChar 0/LastChar 1/Widths[500 500]/CharProcs<</minus 7 0 R/one 7 0 R>>/ToUnicode 8 0 R",
+             b"/BaseEncoding/WinAnsiEncoding/Differences[0/minus/one]", payload(b"500 0 d0 200 0 100 700 re f"),
+             payload(cmap), "X1"),
+            ("type3-outlines", b"/FontBBox[-1164 -628 4190 2129]/FontMatrix[.004883 0 0 .004883 0 0]"
+             b"/FirstChar 0/LastChar 1/Widths[512 1024]/CharProcs<</uni00000003 7 0 R/uni00000017 8 0 R>>",
+             b"/BaseEncoding/WinAnsiEncoding/Differences[0/uni00000003/uni00000017/uni00000003]",
+             payload(b"512 0 0 0 0 0 d1\n0.01 0 0 0.01 0 0 cm\n"), payload(zlib.compress(four), b"/Filter/FlateDecode"), "4 4"),
+            ("type3-image-mask", b"/FontBBox[8 -1 43 55]/FontMatrix[.012045 0 0 .012045 0 0]"
+             b"/FirstChar 49/LastChar 49/Widths[50]/CharProcs 7 0 R/Resources<</ProcSet[/PDF/ImageB]>>",
+             b"/Differences[49/x31]", b"<</x31 8 0 R>>", payload(zlib.compress(mask), b"/Filter/FlateDecode"), "𝟙"),
+        ]:
+            source = streams[case]
+            raw = classic_pdf(identity_objects(source, cmap)[:4] + [
+                b"<</Type/Font/Subtype/Type3/Encoding 6 0 R" + font + b">>",
+                b"<</Type/Encoding" + encoding + b">>", a, b])
+            self.open_for_inspection(raw)
+            offset = raw.index(source)
+            expect(self.get("#pageSources button")).to_have_text(
+                f"4 0 R · Decoded [0, {len(source)}) → file [{offset}, {offset + len(source)})")
+            expect(self.get("#pageTextStatus")).to_contain_text("unmapped code")
+            self.get("#extractAll").click()
+            expect(self.get("#downloadText")).to_be_visible()
+            self.assertEqual(self.get("#documentValue").text_content(), expected)
+
+    def test_document_bookmaster_gap(self):
+        data = bytes.fromhex(
+            "01000401 000101010b 426f6f6b4d6173746572 000101010e f81c0c16 cc0f ca10 cf11 8bd712 "
+            "000201010913 534d353930303030 426f6f6b4d6173746572 0000 0000 000187 000201010203 0e0e"
+        )
+        raw = classic_pdf([
+            b"<</Type/Catalog/Pages 2 0 R>>",
+            b"<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 100 100]>>",
+            b"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F<</Type/Font"
+            b"/Subtype/Type1/BaseFont/BookMaster/Encoding<</Differences[1/SM590000/SM590000/SM590000]>>"
+            b"/FontDescriptor<</Type/FontDescriptor/FontName/BookMaster/Flags 6/FontFile3 6 0 R>>"
+            b"/ToUnicode 5 0 R>>>>>>>>",
+            payload(b"BT /F 9 Tf <020301> Tj ET"),
+            payload(b"begincmap 1 begincodespacerange <02><03> endcodespacerange "
+                    b"1 beginbfchar <02><0058> endbfchar endcmap"),
+            payload(data, b"/Subtype/Type1C"),
+        ])
+        self.page.set_input_files("#upload", {"name": "bookmaster.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "X►►")
+
     def test_document_lines_keep_words_separate(self):
         raw = self.document_pdf(payload(b"BT /F 9 Tf 12 TL (Now) Tj T* (he) Tj (re) Tj ET"))
         self.page.set_input_files("#upload", {"name": "lines.pdf", "mimeType": "application/pdf", "buffer": raw})
@@ -1203,6 +1571,25 @@ class PlaygroundTests(unittest.TestCase):
         self.page.set_input_files("#upload", {"name": "wide.pdf", "mimeType": "application/pdf", "buffer": raw})
         self.get("#extractAll").click()
         expect(self.get("#documentValue")).to_have_text(text.decode(), timeout=10000)
+
+    def test_opening_profile_exact_version_and_repeated_siblings(self):
+        greeting = (ROOT / "fixtures/synthetic/hello-linearized.pdf").read_bytes()
+        real = greeting.replace(b"1 /L 1212 /H", b"1.0/L 1212/H")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(real)
+        self.page.check("#allowLinearized")
+        self.page.click("#inspectPage")
+        expect(self.get("#pageSources button")).to_have_text("7 0 R · Decoded [0, 44) → file [926, 970)")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+
+        a = payload(b"BT /F 9 Tf (A) Tj ET")
+        b = payload(b"BT /F 9 Tf (B) Tj ET")
+        raw = self.document_pdf(a, b, b"null").replace(b"5 0 R 7 0 R]", b"5 0 R 3 0 R]")
+        self.open_for_inspection(raw.replace(b"65535 f", b"65536 f"))
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        self.get("#extractAll").click()
+        expect(self.get("#documentStatus")).to_contain_text("3 of 3 pages")
+        self.assertEqual(self.get("#documentValue").text_content(), "A\n\f\nB\n\f\nA")
 
     def test_entire_pdf_options_and_view_change(self):
         self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello-compact.pdf")
@@ -1877,6 +2264,161 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#downloadText")).to_be_visible()
         self.assertEqual(self.get("#documentValue").text_content(), "AB")
 
+    def test_document_inherited_clip_reset(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "inherited-clip-reset").encode("ascii")
+        raw = self.document_pdf(payload(stream))
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        start = raw.index(stream)
+        expect(self.get("#pageSources button")).to_have_text(
+            f"4 0 R · Decoded [0, 51) → file [{start}, {start + 51})")
+        expect(self.get("#pageTextStatus")).to_contain_text("Unicode unavailable")
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        expect(self.get("#documentValue")).to_have_text("AB")
+
+    def test_document_spacing_with_nearby_advances(self):
+        source = b"BT /F 10 Tf [(Hi)-198(there)-202(my)-201(friend)] TJ ET"
+        raw = self.document_pdf(payload(source))
+        self.page.set_input_files("#upload", {"name": "spaces.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Hi there my friend")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("Hitheremyfriend")
+        start = source.index(b"(there)")
+        expect(self.get("#pageTextLinks")).to_contain_text(f"Decoded [{start}, {start + 7}) → scalars [2, 7)")
+
+    def test_document_labels_above_title(self):
+        source = (b"BT /F 8 Tf 10 180 Td (L) Tj (eft) Tj /F 18 Tf 25 -25 Td (A) Tj "
+                  b"20 TL T* (B) Tj T* (C) Tj T* (D) Tj /F 8 Tf 125 85 Td (Right) Tj ET")
+        raw = self.document_pdf(payload(source)).replace(b"0 0 100 100", b"0 0 250 250")
+        self.page.set_input_files("#upload", {"name": "labels.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Left\tRight\nA\nB\nC\nD")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("LeftABCDRight")
+        start = source.index(b"(Right)")
+        expect(self.get("#pageTextLinks button").last).to_contain_text(
+            f"Decoded [{start}, {start + 7}) → scalars [8, 13)")
+
+    def test_document_column_note(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "column-note").encode("ascii")
+        raw = self.document_pdf(payload(stream)).replace(b"0 0 100 100", b"0 0 250 250")
+        self.page.set_input_files("#upload", {"name": "note.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "AA\nBB\nCC\nDD.\nN\nO\nEE\nff\ngg\nhh\nii\njj\nkk\nll\nmm")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("AABBCCDD.EEffgghhiijjkkllmmNO")
+        start = stream.index(b"(N)")
+        expect(self.get("#pageTextLinks button").nth(13)).to_contain_text(
+            f"Decoded [{start}, {start + 3}) → scalars [27, 28)")
+
+    def test_document_running_matter(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "running-matter").encode("ascii")
+        raw = self.document_pdf(payload(stream)).replace(b"0 0 100 100", b"0 0 250 200")
+        self.page.set_input_files("#upload", {"name": "matter.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Top\nOne\nTwo\nSix\nTen\nEnd\t7")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("7EndOneTwoSixTenTop")
+        expect(self.get("#pageTextLinks button").nth(6)).to_contain_text("Decoded [132, 137) → scalars [16, 19)")
+
+    def test_document_running_head(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "running-head").encode("ascii")
+        raw = self.document_pdf(payload(stream)).replace(b"0 0 100 100", b"0 0 250 200")
+        self.page.set_input_files("#upload", {"name": "header.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "LL\tRR\nBody\nEnd")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("BodyRRLLEnd")
+        start = stream.index(b"(L)")
+        expect(self.get("#pageTextLinks button").nth(3)).to_contain_text(
+            f"Decoded [{start}, {start + 3}) → scalars [6, 7)")
+
+    def test_document_script_spacing_and_clipped_replay(self):
+        label = b"BT /F 8 Tf 10 80 Td (Monthly average rate) Tj ET"
+        stream = (label + b" q 10 10 20 20 re W n " + label +
+                  b" Q BT /F 7 Tf 10 60 Td (1) Tj /F 10 Tf 12 -3 Td (Lab) Tj ET")
+        raw = self.document_pdf(payload(stream))
+        self.page.set_input_files("#upload", {"name": "chart.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "Monthly average rate\n1 Lab")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("Monthly average rateMonthly average rate1Lab")
+
+    def test_document_late_margin(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "late-margin").encode("ascii")
+        raw = self.document_pdf(payload(stream)).replace(b"0 0 100 100", b"0 0 250 200")
+        self.page.set_input_files("#upload", {"name": "margin.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "a\nb\nc\nd\ne\nWWWWWWWW\nWWWWWWWW\nC\nD\nE")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("WWWWWWWWWWWWWWWWCDEabcde")
+        start = stream.index(b"(a)")
+        expect(self.get("#pageTextLinks button").nth(6)).to_contain_text(
+            f"Decoded [{start}, {start + 3}) → scalars [19, 20)")
+
+    def test_document_overlapping_passes(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "overlapping-passes").encode("ascii")
+        raw = self.document_pdf(payload(stream)).replace(b"0 0 100 100", b"0 0 250 200")
+        self.page.set_input_files("#upload", {"name": "paragraph.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "A\nB\nC\nD\nE")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("ADEBC")
+        start = stream.index(b"(B)")
+        expect(self.get("#pageTextLinks button").nth(3)).to_contain_text(f"Decoded [{start}, {start + 3})")
+
+    def test_document_delayed_columns(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "delayed-columns").encode("ascii")
+        raw = self.document_pdf(payload(stream)).replace(b"0 0 100 100", b"0 0 250 180")
+        self.page.set_input_files("#upload", {"name": "fields.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "A\tx\nB\ty\nC\tz\nZ")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("ABCZxyz")
+        start = stream.index(b"(x)")
+        expect(self.get("#pageTextLinks button").nth(4)).to_contain_text(f"Decoded [{start}, {start + 3})")
+
+    def test_document_painted_panel(self):
+        cases = json.loads((ROOT / "tests/specification/content.json").read_text(encoding="utf-8"))
+        stream = next(c["stream"] for c in cases if c["id"] == "painted-panel").encode("ascii")
+        raw = self.document_pdf(payload(stream)).replace(b"0 0 100 100", b"0 0 250 180")
+        self.page.set_input_files("#upload", {"name": "panel.pdf", "mimeType": "application/pdf", "buffer": raw})
+        self.get("#extractAll").click()
+        expect(self.get("#downloadText")).to_be_visible()
+        self.assertEqual(self.get("#documentValue").text_content(), "A\nC\nB\nD")
+        self.page.click('[data-view="explore"]')
+        self.open_for_inspection(raw)
+        expect(self.get("#pageTextValue")).to_have_text("ABCD")
+        start = stream.index(b"(C)")
+        expect(self.get("#pageTextLinks button").nth(2)).to_contain_text(f"Decoded [{start}, {start + 3})")
+
     def test_document_order_after_marked_clip_and_group4_mask(self):
         stream = (b"/Point MP /Span<</MCID 7>>BDC q 0 0 m 50 0 l 50 40 l 0 40 l h W n EMC "
                   b"BI/IM true/W 8/H 2/F/CCF/DP<</K -1/Columns 8>> ID \xc0\x04\x00\x40 EI Q "
@@ -2013,6 +2555,20 @@ class PlaygroundTests(unittest.TestCase):
         self.get("#allowCompactObjectZero").check()
         self.page.click("#inspectPage")
         expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 255")
+        expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
+        self.get("#pageSources button").click()
+        expect(self.get("#position")).to_have_text("Byte 144")
+
+    def test_zero_generation_linked_head_for_four_byte_offsets(self):
+        self.page.click('[data-view="explore"]')
+        raw = (ROOT / "fixtures/synthetic/hello-compact.pdf").read_bytes()
+        header = b"7 0 obj\n<</Type/XRef/Size 10/Root 1 0 R/W[1 4 1]/Length 60>>\nstream\n"
+        rows = bytes.fromhex("000000000900") + raw[510:552] + bytes(12)
+        self.open_for_inspection(raw[:437] + header + rows + raw[552:])
+        expect(self.get("#error")).to_contain_text("malformed PDF")
+        self.get("#allowCompactObjectZero").check()
+        self.page.click("#inspectPage")
+        expect(self.get("#filesize")).to_contain_text("Object 0 free, generation 0")
         expect(self.get("#pageTextValue")).to_have_text("Hello, Blood!")
         self.get("#pageSources button").click()
         expect(self.get("#position")).to_have_text("Byte 144")
@@ -2498,6 +3054,8 @@ class PlaygroundTests(unittest.TestCase):
         option = self.get("#allowAdobeCid")
         for stream, encoding, order, text, end in (
             (b"BT /F 9 Tf <0F06041A> Tj ET", b"Identity-H", b"GB1", "西北", 21),
+            (b"BT /F 9 Tf <07F508F8> Tj ET", b"Identity-H", b"CNS1", "英格", 21),
+            (b"BT /F 9 Tf <034F0350> Tj ET", b"Identity-H", b"Korea1", "₁₂", 21),
             (b"BT /F 9 Tf <418141> Tj ET", b"90ms-RKSJ-H", b"Japan1", "A、", 19),
         ):
             objects = identity_objects(stream, b"font")
@@ -2758,6 +3316,23 @@ class PlaygroundTests(unittest.TestCase):
         self.page.click("#inspectPage")
         expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
         expect(links).to_have_count(0)
+
+    def test_wrapped_split_simple_font_keeps_the_declared_byte_zero(self):
+        self.page.click('[data-view="explore"]')
+        cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap "
+                b"2 begincodespacerange <00><FF> <0100><FFFF> endcodespacerange "
+                b"3 beginbfchar <00><FFFD> <00><2212> <02><00D7> endbfchar "
+                b"endcmap CMapName currentdict /CMap defineresource pop end end")
+        objects = identity_objects(b"BT /F 9 Tf <0002> Tj ET", cmap)
+        objects[4] = b"<</Type/Font/Subtype/Type1/ToUnicode 6 0 R>>"
+        self.open_for_inspection(classic_pdf(objects))
+        expect(self.get("#pageTextStatus")).to_contain_text("Couldn’t load this font")
+        self.get("#allowWideSimpleCodespace").check()
+        self.page.click("#inspectPage")
+        expect(self.get("#pageTextValue")).to_have_text("−×")
+        self.page.click("#pageTextSummary")
+        expect(self.get("#pageTextLinks button")).to_have_text(
+            "ToUnicode · repaired codespace · Decoded [11, 17) → scalars [0, 2)")
 
     def test_unused_wide_space_keeps_high_bytes_outside_gap_recovery(self):
         self.page.click('[data-view="explore"]')
@@ -3724,6 +4299,27 @@ class PlaygroundTests(unittest.TestCase):
         expect(self.get("#inspectPage")).to_be_disabled(timeout=1000)
         expect(self.get("#inspectRace")).to_be_disabled()
         self.assertTrue(self.page.evaluate("pageJob === null && !showingPage()"))
+
+    def test_text_race_document_budgets(self):
+        self.page.goto(OUTPUT.as_uri() + "#text-race")
+        expect(self.get("#textMode")).to_have_attribute("aria-pressed", "true")
+        # Exactly 16 MiB of decoded content, plus the PDF envelope.
+        text = b"BT /F 9 Tf (At limit) Tj ET"
+        raw = self.document_pdf(payload(text.rjust(16 << 20)))
+        self.page.set_input_files("#raceUpload", {"name": "large.pdf", "mimeType": "application/pdf",
+                                                   "buffer": raw})
+        expect(self.get(".raceText")).to_have_text(["At limit", "At limit"], timeout=15000)
+        expect(self.get("#inspectRace")).to_be_hidden()
+        self.get("#extractRace").click()
+        expect(self.get("#documentValue")).to_have_text("At limit")
+        expect(self.get("#inspectPage")).to_be_hidden()
+        expect(self.get("#usePageSettings")).to_be_hidden()
+        self.page.set_input_files("#upload", ROOT / "fixtures/synthetic/hello.pdf")
+        expect(self.get("#inspectPage")).to_be_visible()
+        expect(self.get("#usePageSettings")).to_be_visible()
+        self.page.click('[data-view="race"]')
+        self.page.evaluate("() => compareFile(new File([new Uint8Array((32 << 20) + 1)], 'large.pdf'))")
+        expect(self.get("#error")).to_contain_text("32 MiB")
 
     def test_text_race_compares_all_pages_offline(self):
         self.page.set_viewport_size({"width": 360, "height": 800})

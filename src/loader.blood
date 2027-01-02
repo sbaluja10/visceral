@@ -1,3 +1,34 @@
+namespace visceral.objects
+
+// §§7.3.7, 7.8.3, 8.10. The large dictionary must be exactly the
+// Form's direct Resources/XObject, with only short names and references.
+// The outer stream and its direct Length are framed by read_window.
+priv fn loaded_tree(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [u8],
+                    allow_large: bool, allow_duplicate_keys: bool)
+        -> (Parsed, u64) fails { Error } {
+    let cursor = at
+    let (parsed, large) = read_tree(input, mut cursor, mut nodes, mut bytes, Full {}, allow_large, allow_duplicate_keys)?
+    if large != 0 {
+        let .Some(sub) = lookup(nodes, bytes, 0, "Subtype") else { fail .EntryLimit }
+        let .Bytes(.Name, kind) = nodes[sub].value else { fail .EntryLimit }
+        if !std.bytes.eq(bytes[kind.start..kind.end], "Form") { fail .EntryLimit }
+        let .Some(length) = lookup(nodes, bytes, 0, "Length") else { fail .EntryLimit }
+        if !(nodes[length].value is .Number(.Integer(_))) { fail .EntryLimit }
+        let .Some(res) = lookup(nodes, bytes, 0, "Resources") else { fail .EntryLimit }
+        if lookup(nodes, bytes, res, "XObject") != .Some(large) { fail .EntryLimit }
+        let seen = Set.new<Vec<u8>>()
+        let i = large + 1
+        while i < nodes[large].next {
+            let .Bytes(.Name, key) = nodes[i].value else { fail .EntryLimit }
+            if key.end - key.start > 127 || !(nodes[i + 1].value is .Reference { .. }) { fail .EntryLimit }
+            if !seen.insert(bytes[key.start..key.end].to_vec()) { fail .DuplicateKey }
+            i = i + 2
+        }
+    }
+    at = cursor
+    (parsed, large)
+}
+
 namespace visceral.resolver
 
 @derive(Copy)
@@ -15,6 +46,8 @@ pub struct LoadLimits {
     pub allow_object_collections: bool = false,
     /// Compatibility only. Keep the last value of a repeated dictionary key.
     pub allow_duplicate_keys: bool = false,
+    /// Accept up to 8192 direct XObject bindings on a framed Form.
+    pub allow_large_form_xobjects: bool = false,
 }
 
 @derive(Copy, Eq, Show)
@@ -32,6 +65,8 @@ pub struct Loaded {
     pub stream: Option<visceral.streams.Encoded> = .None,
     /// When present, node sources address decoded bytes of this owner.
     pub packed: Option<Packed> = .None,
+    /// Nonzero only for the validated, oversized inline XObject category.
+    pub large_xobjects: u64 = 0,
 }
 
 // Grow only after the assembler exhausts a buffer. A large encoded
@@ -40,22 +75,23 @@ priv fn read_value(input: [u8], mut at: u64, limits: LoadLimits) -> Loaded fails
     let room = input.len() - at
     let max_nodes = std.num.min(limits.nodes, room)
     let max_bytes = std.num.min(limits.bytes, room)
-    let nodes = Vec.filled<visceral.objects.Node>(std.num.min(max_nodes, 16), .{})
-    let bytes = Vec.filled<u8>(std.num.min(max_bytes, 64), 0)
+    let nodes = Vec.filled<visceral.objects.Node>(std.num.min(max_nodes, 32), .{})
+    let bytes = Vec.filled<u8>(std.num.min(max_bytes, 128), 0)
     loop {
-        match try visceral.objects.read(input, mut at, mut nodes, mut bytes, visceral.objects.Full {}, limits.allow_duplicate_keys) {
-            .Ok(parsed) => {
+        match try visceral.objects.loaded_tree(input, mut at, mut nodes, mut bytes,
+                                               limits.allow_large_form_xobjects, limits.allow_duplicate_keys) {
+            .Ok((parsed, large_xobjects)) => {
                 nodes.truncate(parsed.count)
                 bytes.truncate(parsed.written)
-                return Loaded { nodes, bytes }
+                return Loaded { nodes, bytes, large_xobjects }
             },
             .Err(.NodesFull) => {
                 if nodes.len() == max_nodes { fail .Object(.NodesFull) }
-                nodes = Vec.filled<visceral.objects.Node>(std.num.min(max_nodes, nodes.len() * 2), .{})
+                nodes = Vec.filled<visceral.objects.Node>(std.num.min(max_nodes, nodes.len() * 4), .{})
             },
             .Err(.OutputTooSmall) => {
                 if bytes.len() == max_bytes { fail .Object(.OutputTooSmall) }
-                bytes = Vec.filled<u8>(std.num.min(max_bytes, bytes.len() * 2), 0)
+                bytes = Vec.filled<u8>(std.num.min(max_bytes, bytes.len() * 4), 0)
             },
             .Err(e) => fail .Object(e),
         }
@@ -175,6 +211,7 @@ priv fn read_window<I: Index>(file: [u8], index: I, id: Reference, window: Windo
             }
         }
     }
+    if value.large_xobjects != 0 && value.stream.is_none() { fail .Object(.EntryLimit) }
     let body = Body { value: move value, length: at - window.start }
     match try close_body(file, id, window, move body) {
         .Ok(result) => move result,

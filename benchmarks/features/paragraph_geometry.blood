@@ -1,0 +1,42 @@
+namespace visceral.benchmarks
+
+// Count decoded content bytes per document-view extraction on an open
+// reader. The split running label and its late partner precede the title.
+pub fn bench_paragraph_geometry(mut b: std.perf.Bencher) -> u64 {
+    let source = "BT /F 8 Tf 10 180 Td (L) Tj (eft) Tj /F 18 Tf 25 -25 Td (A) Tj 20 TL T* (B) Tj T* (C) Tj T* (D) Tj /F 8 Tf 125 85 Td (Right) Tj ET"
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(font, source, b"")
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [76u32,101,102,116,9,82,105,103,104,116,10,65,10,66,10,67,10,68]
+        assert std.bytes.eq(out.codes, b"LeftABCDRight")
+        total = total.wrapping_add(out.text.records[4].piece.source.start)
+    }
+    total
+}
+
+// Exercise both the repeated TJ advances and the explicit zero-width
+// combining mark in one page. Count the two text objects once each.
+pub fn bench_paragraph_spacing(mut b: std.perf.Bencher) -> u64 {
+    let body = "/B<</Type/Font/Subtype/Type1/BaseFont/Body/FirstChar 65/LastChar 67/Widths[500 500 500]/ToUnicode 6 0 R>>"
+    let accent = "/M<</Type/Font/Subtype/Type1/BaseFont/Marks/FirstChar 1/LastChar 1/Widths[0]/ToUnicode 6 0 R>>"
+    let map = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 4 beginbfchar <01><0327> <41><0041> <42><0042> <43><0043> endbfchar endcmap"
+    let source = "BT /B 10 Tf 0 60 Td (AB) Tj /M 10 Tf <01> Tj /B 10 Tf (C) Tj 18 0 Td (AB) Tj ET BT /B 10 Tf [(A)-198(B)-202(C)-201(A)] TJ ET"
+    let file = visceral.page_text_cases.build("$body$accent", source, map)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let limits = visceral.document_text.page_limits()
+    b.set_bytes_per_iter(source.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), limits) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [65u32,66,807,67,32,65,66,10,65,32,66,32,67,32,65]
+        total = total.wrapping_add(out.text.records[2].scalars.end)
+    }
+    total
+}

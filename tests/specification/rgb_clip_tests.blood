@@ -1,0 +1,22 @@
+namespace visceral.page_text_tests
+
+// Original §§8.6.8, 9.4.3, 14.6.3. Nonstroking RGB and gray both
+// leave the adjustment-only show without a painted glyph.
+test "saved stream repair · RGB adjustment cells retain source offsets in a Form" {
+    let start = "q 0 0 10 10 re W* n BT /F 9 Tf 1 0 0 1 0 0 Tm"
+    let red = "$start 1 0 0 rg [-250] TJ ET Q"
+    let gray = "$start 0 g [75] TJ ET Q"
+    let form = "/Span<</MCID 3/Lang(en)>>BDC $red $gray EMC BT(B)Tj ET"
+    let caller = "/F 9 Tf /X Do BT(C)Tj ET"
+    let reader = visceral.reader.open(visceral.invocations.build(caller, form, ""), .{})?
+    let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+    assert strict.extraction is .Err(.Marked(e)) && e.reason == .ClippingState && e.at == caller.len() + form.find("Q EMC")?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [66, 67] && out.text.scalars == [66, 67] && out.text.records.len() == 4
+    assert out.text.records[0].outcome == .Adjustment && out.text.records[1].outcome == .Adjustment
+    assert out.text.records[0].piece.source.start == caller.len() + form.find("-250")?
+    assert out.text.records[1].piece.source.start == caller.len() + form.find("75")?
+    assert out.text.records[2].piece.source.start == caller.len() + form.find("(B)")?
+    assert out.text.records[3].piece.source.start == caller.find("(C)")?
+}

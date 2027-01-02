@@ -80,8 +80,12 @@ The reader marks `<0022> <03C0>` at [242, 255) and shows π. Code `0023` remains
 Switch **Font path** from strict to compatibility to read Ω from `<0022> <03A9>`
 at [259, 272). The path is part of the sample name. The browser opens no font file.
 **Spaced font name** shows the same mapping at [272, 285) after the longer
-resource name. The strict reader rejects its embedded space. Only this
-sample enables legacy CMap wrapper handling in compatibility mode.
+resource name. The strict reader rejects its embedded space.
+For **Short currentdict**, enter `41`. The strict reader rejects
+`currendict` in the trailer. Compatibility mode accepts this spelling
+and highlights `<41><03A9>` at [124, 134). Both this example and **Spaced
+font name** use [legacy wrapper handling](../docs/specification.md#legacy-cmap-wrappers)
+in compatibility mode.
 The [offline check](test_browser.py) covers these settings, a sequential interval, an explicit array,
 a surrogate pair and missing or invalid codes.
 
@@ -187,7 +191,8 @@ adjustment and highlighted bytes. Uploaded files do not use these demonstration 
 
 ## Live race
 
-Press **Start race** for the sample or **Choose PDF** for your own file (up to 8 MiB).
+Press **Start race** for the sample or **Choose PDF** for your own file.
+Full PDF text accepts up to 32 MiB. Scan speed and the page inspector accept up to 8 MiB.
 Switching modes starts a fresh comparison. **Stop**, replacing the file, hiding
 the tab or changing views cancels both workers.
 
@@ -201,7 +206,14 @@ messages and UTF-8 size checks. The final transfer, comparison and display
 are outside the timer. Visceral reopens the file per page using the shared
 [document profile](../src/document_text.blood). This profile also resolves
 [indirect content filters](../docs/file-reader.md#indirect-content-filters)
-during full-document extraction. The single-page inspector keeps its strict defaults.
+during full-document extraction. For a partial ToUnicode range, the document
+reader can [recover a named code](../docs/page-text.md#tounicode-gaps) from
+the font’s explicit Differences. For [Type 3 document evidence](../docs/page-text.md#type-3-document-evidence),
+the default document profile checks exact names for in-range misses and,
+when ToUnicode is absent, recognises a small set of verified drawings.
+The [examples](../docs/specification.md#type-3-document-evidence) yield
+`X1`, `4 4` and `𝟙`. The single-page inspector keeps the original misses
+and links to the decoded content bytes.
 PDF.js keeps one open document and
 concatenates text items without inserting line breaks. It runs without
 external CMaps, system fonts or other fetched assets.
@@ -260,6 +272,17 @@ as **Full PDF text**. They read tagged text directly without building a token
 preview. **Use the page inspector settings** switches the download to the
 inspector's options and limits. The single-page inspector starts in strict mode.
 
+In the [inherited clipping example](test_browser.py), **Extract entire PDF**
+returns `AB`. The strict inspector shows the 51 decoded bytes and stops at
+the second `Tr` (byte 39). The document reader accepts the change before
+the first show in the new text object. See the [scope checks](../docs/specification.md#whole-document-text-compatibility).
+
+In the [reencoded CFF example](test_browser.py), automatic extraction
+shows `Attic 20°`. The first `<1F>` selects the Calibri Italic ligature
+`tti`. The second selects the SymbolMT degree sign. The strict inspector
+keeps both codes unmapped and links each to its own decoded source span.
+See the [required font evidence](../docs/page-text.md#reencoded-type1c-glyphs).
+
 **Download .txt** saves UTF-8 text. A form feed between two
 line feeds separates pages, including pages without text. Automatic mode
 [infers line and column separators](../src/document_lines.blood) and can restore
@@ -270,7 +293,10 @@ or has unmapped codes, the reader lists that page and continues. The
 **Download partial .txt** file marks the affected pages with bracketed
 diagnostics before any recovered text.
 
-Files are limited to 8 MiB. Automatic mode allows 65,536 index entries,
+The editor accepts files up to 8 MiB. For larger files up to 32 MiB, use
+**Full PDF text** and select **Extract entire PDF**. Only automatic extraction
+is available above 8 MiB. Automatic mode allows
+16 MiB of decoded page and form content per page, 65,536 index entries,
 16,384 document dictionary nodes and 65,536 bytes for their decoded data,
 up to 4,096 pages and 1,048,576 output scalars per page.
 One offline worker reopens the PDF for each page and returns only text
@@ -307,6 +333,12 @@ resolves compressed objects, walks the page tree and decodes the selected page.
 Use **Page** to change pages in document order. The readout names
 Blood, the page and its object identity. Select a stream range to visit its encoded
 bytes in the original file. **Back to raw file** restores the previous raw position.
+When an invoked Form contains only a zlib header and the complete empty
+fixed block followed immediately by `endstream`, page inspection reports
+a Form decoding error. Whole-document extraction can verify the missing
+empty checksum and preserve the text around the call. See the
+[framing example](../docs/page-text.md#flate-recovery-for-document-text).
+
 An absent `/Contents` has no sources. An empty stream has a zero-length decoded span.
 
 Open [the hybrid greeting](../fixtures/synthetic/hello-hybrid.pdf) and
@@ -327,7 +359,9 @@ and choose **Inspect page 1** again. Blood accepts the
 or four-byte offsets and reports **Object 0 free, generation 255**. A nonzero
 link must lead through a valid free list. The same option admits a validated
 generation-zero head in an initial stream with two- or three-byte offsets.
-This case requires no linearization. The [linked variant](../docs/file-reader.md#compact-object-zero)
+No linearization is required. With four-byte offsets, a dense initial
+stream can also report **Object 0 free, generation 0** if the head links
+to a validated free row. The [linked variant](../docs/file-reader.md#compact-object-zero)
 produces the same greeting. A link to the packed catalog fails. Select
 the stream link to see the greeting at file byte 144. The option applies to all pages of this file. Changing it cancels
 an active read, clears cached page data and returns to the original bytes.
@@ -343,6 +377,26 @@ Blood reports **Object 0 free, generation 0** and links to [836, 880).
 Uploading the file again restores strict mode.
 These options also apply to the original index of an incrementally saved
 file. The inspector links the replacement stream to its new file offsets.
+
+In the [two-save example](test_browser.py), automatic extraction reads
+`Latest` from the final version of stream 4. Each save reserves a number
+without an entry. The inspector still requires full coverage even with
+**Allow compact object zero**. In the RGB adjustment example, the strict
+inspector links the decoded bytes to stream 4 and reports unavailable
+text. **Extract entire PDF** keeps the adjustment and returns `Label`.
+The whole-document worker only returns text and status, so source links
+remain in the inspector.
+The [overlapping passes example](test_browser.py) extracts A through E
+on separate lines. The inspector retains ADEBC and the link to the
+original B string.
+
+In the [delayed columns example](test_browser.py), whole-document extraction
+pairs A with x, B with y and C with z before the footer Z. The inspector
+retains ABCZxyz and links x to its original string.
+
+In the [painted panel example](test_browser.py), whole-document extraction
+reads A and C inside the frame before B and D. The page inspector still
+shows ABCD in content order and links C to the original string.
 Whole-document extraction also supports [reserved index slots](../docs/document.md#saved-indexes-and-reserved-numbers),
 [document reading order](../docs/page-text.md#document-reading-order) and
 [Group 4 mask framing](../docs/page-text.md#inline-image-masks).
@@ -354,7 +408,10 @@ for this file. One 0000–FFFF declaration may cover one-byte sources,
 a final padded space after one-byte characters, or sequential ranges
 with consistently zero-padded endpoints. For Type 1, MMType1 and TrueType,
 a second F000–FFFF range after 00–EF may be discarded if no mapping uses it.
-F0–FF stay outside even with gap recovery. Repaired hits have **ToUnicode · repaired
+In that case F0–FF stay outside even with gap recovery. A wrapped table
+can instead extend the range with [verified Latin mappings](../docs/page-fonts.md#wide-simple-font-codespace).
+A wrapped 00–FF and 0100–FFFF split can retain just the byte range when
+every mapping is a one-byte `bfchar`. Repaired hits have **ToUnicode · repaired
 codespace** links to the original string.
 
 The **Type 1 program** source includes [Dingbats](../docs/page-text.md#dingbats)
@@ -385,9 +442,16 @@ A conflicting type, mismatched name or invalid
 flags still prevent recovery. Changing any checkbox clears the current
 result. Each new upload starts with all checkboxes cleared.
 
+Whole-document extraction joins [verified TeX components](../docs/page-text.md#assembled-tex-symbols).
+For example, four ordered horizontal brace tips can yield a single ⏞ or ⏟.
+Page inspection retains the original per-code mapping results.
+
 The [BookMaster pointer](../docs/page-text.md#bookmaster-pointer)
 appears as ► with a Type 1 Differences link to the original string.
 The example `<02>` selects the four source bytes at [11,15).
+With a partial ToUnicode map, whole-document extraction can confirm
+a named pointer using the embedded font. In the document example,
+`<020301>` gives X►►. The declared X keeps priority.
 
 **Allow Type1C-confirmed WinAnsi** enables the [per-code agreement
 check](../docs/page-text.md#type1c) for symbolic Type 1 fonts. A confirmed
@@ -424,7 +488,7 @@ Changing files clears the option.
 glyph produces • with a **Type 3 Differences** or **Type 1 Differences** link to the decoded
 string. A ToUnicode gap still produces an unmapped code.
 
-**Use Adobe GB1 and Japan1 maps** enables [predefined Type 0
+**Use Adobe GB1, CNS1, Japan1 and Korea1 maps** enables [predefined Type 0
 encodings](../docs/page-text.md#adobe-cid-maps). For example, the bytes
 `41 81 41` in 90ms-RKSJ-H produce A、 in the Adobe-Japan1 collection.
 The source link selects the original showing string. The setting clears

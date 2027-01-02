@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+DECLARATION = re.compile(r"^pub fn (bench_\w+)\(", re.MULTILINE)
 
 
 def run(root, *args):
@@ -85,6 +86,7 @@ def workloads(root):
             (b"visceral.saved_index_cases.", "fixtures/synthetic/hybrid.blood"),
             (b"visceral.saved_index_cases.", "fixtures/synthetic/linearized.blood"),
             (b"visceral.hybrid_cases.", "fixtures/synthetic/hybrid.blood"),
+            (b"visceral.open_cases.", "fixtures/synthetic/repeated_leaf.blood"),
             (b"visceral.linear_cases.", "fixtures/synthetic/linearized.blood"),
             (b"visceral.reuse_cases.", "fixtures/synthetic/reuse.blood"),
             (b"visceral.xobject_example.", "tests/integration/xobject_pages.blood"),
@@ -96,6 +98,7 @@ def workloads(root):
             (b"visceral.program_gap_cases.", "fixtures/synthetic/program_gaps.blood"),
             (b"visceral.program_gap_cases.", "fixtures/synthetic/type3_marked.blood"),
             (b"visceral.program_gap_cases.", "fixtures/synthetic/type1_program.blood"),
+            (b"visceral.cff_reencoded.", "fixtures/synthetic/cff_reencoded.blood"),
             (b"visceral.cff_cases.", "fixtures/synthetic/cff.blood"),
             (b"visceral.cff_cases.", "fixtures/synthetic/reader.blood"),
             (b"visceral.type1_cases.symbols(", "fixtures/synthetic/pfa.blood"),
@@ -113,6 +116,8 @@ def workloads(root):
             (b"visceral.page_text_cases.differences(", "fixtures/synthetic/differences.blood"),
             (b"visceral.cork_cases.", "fixtures/synthetic/cork.blood"),
             (b"visceral.cork_cases.", "fixtures/synthetic/ts1.blood"),
+            (b"visceral.type3_cases.", "fixtures/synthetic/type3_evidence.blood"),
+            (b"visceral.type3_cases.", "fixtures/synthetic/type3_marked.blood"),
             (b"visceral.ts1_cases.", "fixtures/synthetic/ts1.blood"),
             (b"visceral.page_text_cases.pstricks(", "fixtures/synthetic/pstricks.blood"),
             (b"visceral.page_text_cases.reversed(", "fixtures/synthetic/reversed.blood"),
@@ -123,6 +128,13 @@ def workloads(root):
             (b"visceral.invocations.", "fixtures/synthetic/invocations.blood"),
             (b"visceral.page_text_cases.", "fixtures/synthetic/page_text.blood"),
             (b"visceral.page_text_cases.", "fixtures/synthetic/reader.blood"),
+            (b"visceral.research_glyphs.", "fixtures/synthetic/research_glyphs.blood"),
+            (b"visceral.research_glyphs.", "fixtures/synthetic/type1_program.blood"),
+            (b"visceral.research_glyphs.", "fixtures/synthetic/cff.blood"),
+            (b"visceral.research_glyphs.", "fixtures/synthetic/type3_marked.blood"),
+            (b"visceral.research_glyphs.", "fixtures/synthetic/reader.blood"),
+            (b"visceral.empty_flate_form.", "fixtures/synthetic/empty_flate_form.blood"),
+            (b"visceral.empty_flate_form.", "fixtures/synthetic/reader.blood"),
             (b"visceral.reader_cases.", "fixtures/synthetic/reader.blood"),
             (b"visceral.pages.Example", "examples/page_tree.blood"),
             (b"visceral.page_tests.", "tests/integration/page_index.blood"),
@@ -130,7 +142,7 @@ def workloads(root):
             if marker in source:
                 digest.update((root / fixture).read_bytes())
         text = source.decode()
-        names = re.findall(r"^pub fn (bench_\w+)\(", text, re.MULTILINE)
+        names = DECLARATION.findall(text)
         if not names:
             continue
         namespaces = re.findall(r"^namespace[ \t]+([\w.]+)", text, re.MULTILINE)
@@ -141,11 +153,38 @@ def workloads(root):
     return result
 
 
+def batches(root):
+    # Blood 0.0.25 generates a nested dispatcher that exceeds its resolver
+    # depth at 190 cases. Bound the number of functions, keeping files intact.
+    paths, count = [], 0
+    for path in sorted((root / "benchmarks/features").glob("*.blood")):
+        size = len(DECLARATION.findall(path.read_text()))
+        if not size:
+            continue
+        if size > 128:
+            raise ValueError(f"Split {path} into files with at most 128 benchmarks")
+        if count + size > 128:
+            yield paths
+            paths, count = [], 0
+        paths.append(str(path.relative_to(root)))
+        count += size
+    if not paths:
+        raise ValueError("No native benchmarks found")
+    yield paths
+
+
 def measure(root):
-    raw = run(root, "blood", "--frozen", "--json", "bench", "--samples", "30")
-    payload = json.loads(raw)
-    rows = payload["benchmarks"]
-    if not payload["ok"] or not rows or len({r["name"] for r in rows}) != len(rows):
+    rows = []
+    for paths in batches(root):
+        try:
+            raw = run(root, "blood", "--frozen", "--json", "bench", "--samples", "30", *paths)
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError(f"Native benchmark failed: {exc.output.decode(errors='replace')}") from exc
+        payload = json.loads(raw)
+        if not payload["ok"] or not payload["benchmarks"]:
+            raise ValueError("Failed or empty native benchmark batch")
+        rows.extend(payload["benchmarks"])
+    if len({r["name"] for r in rows}) != len(rows):
         raise ValueError("Failed, missing or duplicate native benchmarks")
     sources = workloads(root)
     missing = sources.keys() - {row["name"] for row in rows}
@@ -209,7 +248,15 @@ def summarize(first, repeat):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", nargs="?", default="HEAD")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--bench", action="store_true", help="Run all native benchmarks")
+    modes.add_argument("--smoke", action="store_true", help="Run short native benchmarks")
     args = parser.parse_args()
+    if args.bench or args.smoke:
+        flags = ["--samples", "8", "--warmup-ms", "30", "--min-ms", "60"] if args.smoke else []
+        for paths in batches(ROOT):
+            subprocess.run(["blood", "--frozen", "bench", *flags, *paths], cwd=ROOT, check=True)
+        return
     with report(ROOT / ".benchmarks" / "comparison.json") as data:
         rev = revision(args.base)
         print(f"Comparing {rev[:12]} with the working tree on one thread", flush=True)

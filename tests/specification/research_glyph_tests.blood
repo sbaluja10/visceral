@@ -1,0 +1,94 @@
+namespace visceral.research_glyph_tests
+
+// Original synthetic pages and programs, with no publisher outlines.
+// ISO 32000-1 §§9.6.6.2, 9.9 and 9.10.2. A primary hit always wins.
+priv fn wasy(name: str, clear: str, hit: str) -> Vec<u8> {
+    let source = "BT /F 9 Tf <2324> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar $hit endbfchar endcmap"
+    let face = "ABCDEF+$name"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/$face/ToUnicode 6 0 R/FontDescriptor<</Type/FontDescriptor/FontName/$face/Flags 4/FontFile 7 0 R>>>>",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Length ${clear.len() + 4}/Length1 ${clear.len()}/Length2 4/Length3 0>>\nstream\n${clear}xxxx\nendstream", "null",
+    ])
+}
+
+test "research glyph · WASY white circle needs the exact face and slot in a map gap" {
+    let entries = "dup 35 /Circle put\ndup 36 /Circle put\n"
+    for name in ["wasy9", "wasy10"] {
+        let header = visceral.type1_cases.tex_header("wasy10", entries).replace("wasy10", name)
+        for variant in 0u64..4 {
+            let hit = if variant == 3 { "<23><0058>" } else { "<20><0020>" }
+            let file = match variant {
+                1 => wasy(name, header.replace("/Circle ", "/Circle.alt "), hit),
+                2 => wasy(name, header.replace("(wasy)", "(other)"), hit),
+                _ => wasy(name, header, hit),
+            }
+            let reader = visceral.reader.open(move file, .{})?
+            let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+            assert strict.extraction is .Ok(s) && s.text.scalars.len() == (if variant == 3 { 1u64 } else { 0u64 })
+            let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+            let .Ok(out) = doc.extraction else { assert false; return }
+            assert doc.decoded.sources[0].end == 23 && out.codes == [35, 36]
+            assert out.text.records[0].piece.source == .{ start: 11, end: 17 } && out.text.records[1].outcome == .Unmapped
+            if variant == 0 {
+                std.test.assert_eq("WASY circle", out.text.scalars, [0x25cbu32])
+                assert out.text.records[0].gap_source == .Some(.Type1Program)
+            } else if variant == 3 { assert out.text.scalars == [88u32] && out.text.records[0].gap_source.is_none() }
+            else { assert out.text.scalars.is_empty() }
+        }
+    }
+}
+
+// CFF 1, custom charset with a single non-.notdef glyph, C3.
+test "research glyph · centred asterisk needs the exact CFF symbol alias" {
+    let data = b"\x01\x00\x04\x01\x00\x01\x01\x01\x12ABCDEF+AdvP4C4E74\x00\x01\x01\x01\x0d\xf8\x1c\x0c\x16\x1c\x00?\x0f\x1c\x00B\x11\x00\x02\x01\x01\x03\x0dC3AdvP4C4E74\x00\x00\x00\x01\x87\x00\x02\x01\x01\x02\x03\x0e\x0e"
+    let spec = "/Encoding<</Differences[3/C3/C03/C1 90/C3]>>"
+    for face in ["ABCDEF+AdvP4C4E74", "ABCDEF+AdvP4C4E46"] {
+        let pdf = visceral.cff_cases.file(data, spec, b"BT /F 9 Tf <0304055A> Tj ET", face, 4)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+        assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+        let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        assert doc.decoded.sources[0].end == 27 && out.codes == [3, 4, 5, 90]
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+        if face == "ABCDEF+AdvP4C4E74" { std.test.assert_eq("asterisk operator", out.text.scalars, [0x2217u32, 0x2217]) }
+        else { assert out.text.scalars.is_empty() }
+    }
+}
+
+// CFF 1, custom SID 391 at native slot 12. The PDF selects the name
+// independently at codes 29 and 30. The Top DICT references Notice 392.
+priv fn extension() -> Vec<u8> {
+    let data = std.bytes.of_str("\x01\x00\x04\x01\x00\x01\x01\x01\x0eABCDEF+CMEX10")
+    data.push_bytes(b"\x00\x01\x01\x01\x13\xf8\x1c\x01\xf8\x17\x04\x1c\x00\xb0\x0f\x1c\x00\xb3\x10\x1c\x00\xb6\x11")
+    data.push_bytes(b"\x00\x02\x01\x01\x0e|vextendsingleCopyright (c) 1997, 2009 American Mathematical Society (<http://www.ams.org>), with Reserved Font Name CMEX10.")
+    data.push_bytes(b"\x00\x00\x00\x01\x87\x00\x01\x0c\x00\x02\x01\x01\x02\x03\x0e\x0e")
+    move data
+}
+
+test "research glyph · reencoded CMEX vertical pieces need the native CFF assignment" {
+    let spec = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[29/vextendsingle/vextendsingle/vextendsingle.alt]>>"
+    for variant in 0u64..5 {
+        let data = extension()
+        if variant == 1 { data[181] = 13 }
+        if variant == 2 { data[65] = 'X' }
+        if variant == 3 { data[52] = 'X' }
+        let flags = if variant == 4 { 4u64 } else { 6u64 }
+        let pdf = visceral.cff_cases.file(data, spec, b"BT /F 9 Tf <1D1E1F> Tj ET", "ABCDEF+CMEX10", flags)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+        assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+        let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        assert doc.decoded.sources[0].end == 25 && out.codes == [29, 30, 31]
+        assert out.text.records[2].outcome == .Unmapped
+        if variant == 0 { std.test.assert_eq("two vertical pieces", out.text.scalars, [0x23d0u32, 0x23d0]) }
+        else { assert out.text.scalars.is_empty() }
+    }
+}

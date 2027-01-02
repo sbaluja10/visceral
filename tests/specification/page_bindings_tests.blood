@@ -1,0 +1,58 @@
+namespace visceral.xobjects
+
+// §§7.8.3, 8.8–10. The page inherits a resource dictionary. Two
+// escaped names and an alias all address the same opaque image stream.
+// A fourth name is a Form. All targets are looked up on each Do.
+test "page bindings · reuse the decoded names and charge the full owner path" {
+    let file = std.bytes.of_str("1 0 obj <</Type/Pages/Resources 2 0 R>> endobj\n")
+    let index = std.Map.new<u64, visceral.resolver.Entry>()
+    index.insert(1, .{ id: .{ object: 1, generation: 0 }, location: .InUse { offset: 0 } })
+    let number = 2u64
+    for value in ["<</XObject 3 0 R>>", "<</#4Fne 4 0 R/T#77o 4 0 R/Alias 5 0 R/F 6 0 R>>",
+                  "<</Subtype/Image/Width 1/Height 1/Length 1>>stream\nx\nendstream",
+                  "4 0 R", "<</Subtype/Form/BBox[0 0 1 1]/Length 0>>stream\n\nendstream"] {
+        index.insert(number, .{ id: .{ object: number, generation: 0 }, location: .InUse { offset: file.len() } })
+        file.push_bytes("$number 0 obj $value endobj\n")
+        number = number + 1
+    }
+    let scope = visceral.pages.Located<visceral.pages.Resource> { owner: .{ number: 1 }, value: .Dictionary(.{ number: 2 }) }
+    let cache = ScopeBindings { enabled: true }
+    assert bound_program(file, index, scope, false, "One", .{ lookups: 4 }, mut cache, [])?.is_none()
+    assert cache.cost == 3 && cache.names.len() == 4
+    assert cache.names.get(std.bytes.of_str("Two"))?.object == 4
+    assert cache.names.get(std.bytes.of_str("Alias"))?.object == 5
+    assert bound_program(file, index, scope, false, "Two", .{ lookups: 4 }, mut cache, [])?.is_none()
+    assert (try bound_program(file, index, scope, false, "Alias", .{ lookups: 4 }, mut cache, [])) is .Err(.LookupLimit)
+    assert bound_program(file, index, scope, false, "Alias", .{ lookups: 5 }, mut cache, [])?.is_none()
+    assert bound_program(file, index, scope, false, "F", .{ lookups: 4 }, mut cache, [])? is .Some(form) && form.id.number == 6
+    assert (try bound_program(file, index, scope, false, "Two", .{ lookups: 3 }, mut cache, [])) is .Err(.LookupLimit)
+    assert (try bound_program(file, index, scope, false, "Other", .{}, mut cache, [])) is .Err(.Missing)
+    assert (try bound_program(file, index, scope, false, "Alias", .{ name_bytes: 4 }, mut cache, [])) is .Err(.NameLimit)
+}
+
+test "page bindings · shadow page names in a Form and restore the caller" {
+    let source = "/F 9 Tf /I Do /X Do /I Do BT(C)Tj ET"
+    let outer = "/I Do"
+    let fields = "/Resources<</XObject<</I 7 0 R>>>>"
+    let pdf = visceral.invocations.build(source, outer, "BT(B)Tj ET", .{ fields })
+    let reader = visceral.reader.open(move pdf, .{})?
+    let limits = visceral.document_text.page_limits()
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [66, 67] && out.text.scalars == [66, 67]
+    assert page.decoded.sources.len() == 3 && page.decoded.sources[2].id.number == 7
+    assert out.text.records[0].piece.source.start == source.len() + outer.len() + 2
+    limits.ordinary_programs = 3
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.InvocationLimit(_))
+}
+
+test "page bindings · null and malformed values fail only when selected" {
+    for key in ["I", "Bad", "Gone"] {
+        let pdf = visceral.invocations.build("/I Do /$key Do", "", "", .{ page_names: "/Bad[]/Gone null" })
+        let reader = visceral.reader.open(move pdf, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        if key == "I" { assert page.extraction is .Ok(_) }
+        if key == "Bad" { assert page.extraction is .Err(.XObject(1, .Malformed)) }
+        if key == "Gone" { assert page.extraction is .Err(.XObject(1, .Missing)) }
+    }
+}

@@ -1,11 +1,13 @@
 namespace visceral.proofs
 
-// Local exception to §§7.3.8 and 7.4.4. The outer reader has already
-// recognised one EOL. Vary its spelling independently of the member tail.
+// Local exception to §§7.3.8 and 7.4.4. Vary the gap after the declared
+// extent independently of the member tail. For a trailerless empty Form
+// damaged denotes a one-byte partial trailer, with recovery opted in.
 @derive(Copy, Eq, Hash, Show)
 pub struct FlateCase {
     pub mode: BoundaryMode, pub enabled: bool,
     pub inside: BoundaryBytes, pub outside: BoundaryBytes,
+    pub empty_form: bool = false,
     pub damaged: bool = false, pub short_budget: bool = false,
 }
 
@@ -13,13 +15,13 @@ pub struct FlateCase {
 pub enum FlateAction { Read(FlateCase), Idle }
 
 @derive(Copy, Eq, Hash)
-pub enum FlateResult { A, Malformed, Checksum, EncodedLimit }
+pub enum FlateResult { A, Malformed, Checksum, EncodedLimit, Empty, Truncated }
 
 @derive(Copy, Eq, Hash)
 pub enum FlateState { Ready, Done(FlateCase, FlateResult) }
 
 @derive(Copy)
-pub struct FlateModel { pub accept_cr: bool = false }
+pub struct FlateModel { pub accept_cr: bool = false, pub require_gap: bool = false }
 
 priv fn flate_cases(mut out: Vec<FlateAction>) {
     for mode in [BoundaryMode.Exact, .Lines, .All] {
@@ -33,14 +35,26 @@ priv fn flate_cases(mut out: Vec<FlateAction>) {
                     }
                 }
             }
+            for outside in [BoundaryBytes.Empty, .Lf, .CrLf, .Cr] {
+                for damaged in [false, true] {
+                    for short_budget in [false, true] {
+                        out.push(.Read(.{ mode, enabled, inside: .Empty, outside, empty_form: true, damaged, short_budget }))
+                    }
+                }
+            }
         }
     }
 }
 
-priv fn flate_result(c: FlateCase, accept_cr: bool = false) -> FlateResult {
+priv fn flate_result(c: FlateCase, model: FlateModel = .{}) -> FlateResult {
     if c.short_budget { return .EncodedLimit }
+    if c.empty_form {
+        if !c.enabled || c.mode != .All || c.damaged || c.outside == .Cr { return .Truncated }
+        if model.require_gap && c.outside == .Empty { return .Truncated }
+        return .Empty
+    }
     // The strict zlib API rejects excess input before comparing Adler-32.
-    let tolerant = c.mode == .All && c.enabled && (c.outside != .Cr || accept_cr)
+    let tolerant = c.mode == .All && c.enabled && (c.outside != .Cr || model.accept_cr)
     if !tolerant && c.inside != .Empty { return .Malformed }
     if c.damaged { return .Checksum }
     if c.inside is .Empty | .Lf { .A } else { .Malformed }
@@ -52,12 +66,20 @@ impl verify.Model<FlateState, FlateAction> for FlateModel {
         if s == .Ready { flate_cases(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: FlateState, a: FlateAction) -> Option<FlateState> {
-        if a is .Read(c) { return .Some(.Done(c, flate_result(c, m.accept_cr))) }
+        if a is .Read(c) { return .Some(.Done(c, flate_result(c, m))) }
         .Some(s)
     }
     fn check(_m: Self, s: FlateState, mut broken: Vec<verify.FailureId>) {
         let .Done(c, result) = s else { return }
         obligation((result == .EncodedLimit) == c.short_budget, "full-length", mut broken)
+        if c.empty_form {
+            let gap = c.outside is .Empty | .Lf | .CrLf
+            let verified = c.enabled && c.mode == .All && gap && !c.damaged
+            if !c.short_budget {
+                obligation(result == (if verified { FlateResult.Empty } else { .Truncated }), "empty-form", mut broken)
+            }
+            return
+        }
         let opted_in = c.enabled && c.mode == .All && (c.outside is .Lf | .CrLf)
         let verified = c.inside == .Empty || opted_in
         obligation((result == .Checksum) == (!c.short_budget && c.damaged && verified), "verified-member", mut broken)
@@ -84,6 +106,14 @@ test "model Flate LF before EOL" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("outer-cr")
             assert steps == [FlateAction.Read(.{ mode: .All, enabled: true, inside: .Lf, outside: .Cr })]
+        } else { assert false }
+        let narrow = verify.spec<FlateModel, FlateState, FlateAction>(FlateModel { require_gap: true })
+        let missed = narrow.try_explore(name: "require-form-gap", deadlock: true, max_states: .Some(50000))
+        witness("require-form-gap", missed.verdict)
+        verify.breaks("require-form-gap", missed.verdict, op: .Some("empty-form"), kind: .Some(.Custom("safety"))).assert_caught()
+        if missed.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("require-form-gap")
+            assert steps == [FlateAction.Read(.{ mode: .All, enabled: true, inside: .Empty, outside: .Empty, empty_form: true })]
         } else { assert false }
     }
 }

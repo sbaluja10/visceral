@@ -77,11 +77,20 @@ bounded compatibility rules. Each option defaults to off in the loader.
 - `allow_compact_object_zero` also permits an all-zero object zero in a
   complete initial stream with `/W [1 n 2]` for n equal to 2 or 3. Every
   other row must be in use or compressed.
-- `allow_sparse_additions` fills gaps only between newly allocated numbers
-  in a sorted, live-only final classic update that includes its highest row.
-  Each missing number consumes one entry and the gap count cannot exceed
-  the physical row count. In compact stream histories a new all-zero slot
-  must stay free and unlinked.
+- `allow_sparse_additions` fills gaps in newly allocated numbers. A classic
+  update must be the final save with sorted live entries and its highest
+  row present. Each gap consumes one entry and the number of gaps cannot
+  exceed the physical row count. In compact stream histories a new all-zero
+  slot must stay free and unlinked.
+- With `allow_compact_object_zero` as well, [multiple stream updates](../tests/specification/saved_stream_tests.blood)
+  may leave gaps above the previous highest number. Require an ordinary
+  history with an empty generation-zero head. Each sparse update has only
+  live generation-zero rows and its highest number points to its own
+  cross-reference stream. A compressed entry needs a direct owner in that
+  save before the index. Check every header and every revision’s root as
+  usual. Each gap consumes one entry and the number of gaps per save cannot
+  exceed its physical row count. An omitted number resolves as free. It
+  cannot become a later entry, root or [object stream owner](../tests/specification/saved_stream_guard_tests.blood).
 - `allow_zero_offset_placeholders` treats a zero address at generation zero
   as unavailable in the initial classic table or an initial ordinary stream
   with a standard empty head. Later revisions cannot activate that slot.
@@ -90,6 +99,14 @@ bounded compatibility rules. Each option defaults to off in the loader.
 - `allow_retired_xref_stream` accepts a standalone stream with a standard
   empty head, live intervening rows and a retired final row. Its generation-zero
   header must match the final object number at `startxref`. The row stays free.
+- `allow_omitted_xref_stream` together with `allow_compact_object_zero`
+  covers an initial stream with widths `[1 3 0]` or `[1 4 0]`, one explicit
+  `/Index [0 n]`, `/Size n+1` and no previous section. Object zero must be
+  all zeros. All other rows must point directly to earlier bodies. The
+  loader charges an extra entry and checks the generation-zero header
+  for object n exactly at the section offset. That object cannot serve
+  as the catalog. Later saves can inherit the validated index. See the
+  [standalone and updated files](../tests/specification/omitted_xref_tests.blood).
 - `allow_linearized_padding` accepts a consecutive live range ending at the
   primary hint, then a final all-zero slot. Charge any intervening gap against
   the row budget and bound it by the front row count. A compact update may
@@ -120,6 +137,13 @@ A matching header embedded in stream data can require body parsing to disambigua
 The loader does not scan every payload for binary bytes or verify the binary comment convention.
 A non-null `/Encrypt` fails with `UnsupportedEncrypted`. By default a non-null
 `/XRefStm` fails with `UnsupportedHybrid`.
+
+The document text profile enables `allow_oversized_head` for a complete
+initial classic table. The exact empty head `0000000000 65536 f` is treated
+as retired generation 65535. ISO 32000-1 §7.5.4 requires 65535. All other
+rows in this table must be live at generation zero. Later revisions may
+replace live objects but may never edit the free list or reserve gaps.
+The strict section and document readers reject the malformed generation.
 
 ## Hybrid indexes
 
@@ -202,7 +226,7 @@ accepts a subset of ISO 32000-1 Annex F.3.1, F.3.3–4, F.3.6 and F.3.11. It use
   `%%EOF` can lack its last EOL byte if `/L` exceeds the file length by
   exactly one. One extra CRLF after a terminated footer is also acceptable
   if the original terminated length equals `/L`. Never scan for an earlier
-  footer. Otherwise require exact length. Require integer version 1, one primary
+  footer. Otherwise require exact length. Require numeric version 1 (including an exact real such as `1.0`), one primary
   hint stream and page number zero. The primary hint stream must end at or
   before `/E`. The alternate placement after the first-page section permitted
   by F.3.6 is unsupported. Check the hint stream’s framing, extent,
@@ -307,11 +331,12 @@ Object zero normally requires generation 65,535 (§7.5.4). To accept the
 [compact free head](xref-streams.md#compact-object-zero), pass
 `.{ allow_compact_object_zero: true }` to `document.load` or set the
 [nested option on open](file-reader.md#compact-object-zero). This selects
-`read_with_compact_object_zero` after bounded decoding in every stream revision.
+`read_initial` for ordinary sections after bounded decoding. Paired and
+hybrid sections use separate checks.
 An invalid head returns `Malformed`. The loader never retries a failed strict read.
 
-A complete initial stream with a zero-generation compact head can use an
-all-ones next field for an empty list only if it lies outside `/Size` and all
+A complete initial stream with a zero-generation compact head and two-
+or three-byte offsets can use an all-ones next field for an empty list only if it lies outside `/Size` and all
 other rows are live. The compact head option is required.
 
 The same dense zero-generation layout can contain disjoint free lists.
@@ -319,6 +344,10 @@ Require each nonzero link to name a free row with no other predecessor.
 Every list must terminate at zero. An isolated row must have generation zero.
 Keep all free rows unavailable and reject changes to their links or reuse.
 This fallback uses one byte per row and two linear passes over the index.
+
+With `/W [1 4 1]`, a zero-generation head in a dense initial stream must
+point to a free row. Neither an empty head nor an all-ones sentinel
+qualifies. The same disjoint-list and revision checks apply.
 
 For a generation-255 linked compact head, the initial section must contain the complete
 chain. The loader saves free links and possible reuses from updates during

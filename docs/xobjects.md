@@ -24,6 +24,16 @@ and executes forms with their own resources. Its image path needs only
 stream identity, framing, subtype and dimensions. The descriptor API below
 also reads pixel metadata and single filter declarations.
 
+Within one page extraction the first successful page lookup can retain the
+decoded names and unexpanded references from a fully reference-valued
+dictionary. Every later lookup pays the original cost of reaching that
+dictionary, including aliases and packed owners. A smaller budget takes the
+ordinary path. Each target is still followed and checked independently.
+Null or non-reference values leave the ordinary lookup path active so an
+unused entry cannot fail an unrelated call. The table belongs to one
+immutable page and its loader limits. A Form with its own resources bypasses
+it. A Form with no resources uses the page table.
+
 ## Result and limits
 
 `Descriptor.id` identifies the terminal stream, including through aliases.

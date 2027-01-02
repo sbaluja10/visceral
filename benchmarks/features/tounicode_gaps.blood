@@ -21,3 +21,21 @@ pub fn bench_tounicode_gaps(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+pub fn bench_document_outside_names(mut b: std.perf.Bencher) -> u64 {
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</Differences[2/angbracketleft/angbracketright 65/X]>>/ToUnicode 6 0 R>>"
+    let content = "BT /F 9 Tf <024103> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <41><41> endcodespacerange 1 beginbfchar <41><005A> endbfchar endcmap"
+    let file = visceral.page_text_cases.build(font, content, cmap)
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    b.set_bytes_per_iter(content.len())
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), visceral.document_text.page_limits()) else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [0x27e8u32, 90, 0x27e9]
+        assert out.text.records[0].gap_source == .Some(.Differences) && out.text.records[1].gap_source.is_none()
+        total = total.wrapping_add(out.text.scalars[2].to_u64())
+    }
+    total
+}

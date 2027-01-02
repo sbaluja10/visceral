@@ -1,0 +1,60 @@
+namespace visceral.reencoded_cff_tests
+
+// Product of member evidence, PDF spelling, both opt-ins and budgets
+// 0..3. A three-scalar ligature either fits in full or reports the cap.
+test "private CFF evidence · italic ligature matrix" {
+    let count = 0u64
+    for mask in 0u64..16 {
+        let data = visceral.cff_reencoded.italic()
+        if (mask & 1) != 0 { data[63] = 'X' }
+        let name = if (mask & 2) == 0 { "g427" } else { "g427.alt" }
+        let spec = "/Encoding<</Differences[41/$name]>>"
+        let pdf = visceral.cff_cases.file(data, spec, b"BT /F 9 Tf <29> Tj ET", "ABCDEF+Calibri-Italic", 32)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let limits = visceral.document_text.page_limits()
+        limits.fonts.allow_cff_aliases = (mask & 4) == 0
+        limits.allow_glyph_sequences = (mask & 8) == 0
+        for cap in 0u64..4 {
+            limits.scalars = cap
+            let page = visceral.page_text.extract_document(reader, 0, limits)?
+            count = count + 1
+            if mask == 0 && cap < 3 {
+                assert page.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+                continue
+            }
+            let .Ok(out) = page.extraction else { assert false; return }
+            assert page.decoded.sources[0].end == 21 && out.codes == [41]
+            assert out.text.records[0].piece.source == .{ start: 11, end: 15 }
+            if mask == 0 { assert out.text.scalars == [116u32, 116, 105] }
+            else { assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped }
+        }
+    }
+    assert count == 64
+}
+
+test "private CFF evidence · stacks preserve ActualText even with no covered codes" {
+    let spec = "/FirstChar 42/LastChar 42/Widths[556]/Encoding<</Differences[42/vextenddouble]>>"
+    let start = "BT /F 1 Tf 9.9626 0 0 9.9626 5 50 Tm"
+    let mark = "/Span<</ActualText(X)>>BDC EMC"
+    for variant in 0u64..3 {
+        let show = match variant {
+            0 => "$start $mark <2A> Tj 0 -.6 Td <2A> Tj ET",
+            1 => "$start <2A> Tj $mark 0 -.6 Td <2A> Tj ET",
+            _ => "$start /Span<</ActualText(X)>>BDC <2A> Tj EMC 0 -.6 Td <2A> Tj ET",
+        }
+        let pdf = visceral.cff_cases.file(visceral.cff_reencoded.extension(), spec, show, "ABCDEF+LMMathExtension10-Regular", 6)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.codes == [42, 42] && out.replacements.len() == 1
+        assert out.replacements[0].scalars == .{ start: 0, end: 1 }
+        if variant == 0 {
+            assert out.text.scalars == [88u32, 0x2016] && out.text.records[0].scalars == .{ start: 1, end: 2 }
+            assert out.text.records[1].scalars == .{ start: 2, end: 2 }
+        } else {
+            assert out.text.scalars == [88u32] && out.text.records[1].outcome == .Unmapped
+            if variant == 1 { assert out.text.records[0].outcome == .Unmapped }
+            else { assert out.text.records[0].outcome == .Covered }
+        }
+    }
+}

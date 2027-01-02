@@ -1,4 +1,5 @@
 const duration = 5000;
+const DOCUMENT_FILE_LIMIT = 32 * 1024 * 1024;
 const lanes = [
   { id: "blood", title: "Visceral", language: "Blood · Wasm" },
   { id: "js", title: "JS reference", language: "JavaScript" },
@@ -23,14 +24,15 @@ function setRaceInput(input, note) {
   if (textMode) {
     $("workload").textContent = "Full PDF text · " + (customFile?.raw.length || decode(samples.file).length).toLocaleString() + " bytes";
     note = customFile ? "Both readers extract every page once. Select Extract entire PDF to download Visceral’s text." :
-      "Choose or drop a PDF up to 8 MiB to compare text and times on every page. Your file stays on this device.";
+      "Choose or drop a PDF up to 32 MiB to compare text and times on every page. Your file stays on this device.";
   }
   if (mode === "race") $("scope").textContent = $("workload").textContent;
   $("pickMode").hidden = textMode || !customFile?.page;
   $("whole").setAttribute("aria-pressed", String(!input.marks));
   $("pageTokens").setAttribute("aria-pressed", String(!!input.marks));
   $("useSample").hidden = !customFile;
-  $("extractRace").hidden = $("inspectRace").hidden = !customFile;
+  $("extractRace").hidden = !customFile;
+  $("inspectRace").hidden = !customFile || customFile.raw.length > FILE_LIMIT;
   $("raceNote").textContent = note;
   $("method").textContent = (input.marks ? "Each copy is the decoded content of page 1." :
     "Each copy includes every original byte, including headers and compressed data.") +
@@ -65,7 +67,8 @@ async function compareFile(file) {
   if (!file || !ready) return;
   show("race");
   error("");
-  if (!file.size || file.size > FILE_LIMIT) return fileError("Choose a non-empty PDF up to 8 MiB.");
+  const limit = textMode ? DOCUMENT_FILE_LIMIT : FILE_LIMIT;
+  if (!file.size || file.size > limit) return fileError(`Choose a non-empty PDF up to ${limit >> 20} MiB.`);
   useSample();
   const job = pending = { file };
   raceRunning = true;

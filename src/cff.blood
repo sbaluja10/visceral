@@ -1,6 +1,6 @@
 namespace visceral.page_text
 
-// Adobe TN 5176 §§4–14. Only name-keyed, single-font CFF 1.0.
+// Adobe TN 5176 §§4–14. Single-font CFF 1.0. Only cid_marks opts into ROS.
 // All offsets refer to the bounded decoded stream. Do not interpret
 // outlines, subroutines, or PostScript. Commit only a complete table.
 @derive(Copy)
@@ -64,12 +64,15 @@ priv fn cff_operand(data: [u8], mut at: u64, b: u64) -> Option<u64> fails { CffE
 priv struct CffTop {
     charset: u64 = 0, encoding: u64 = 0, outlines: u64 = 0,
     private_start: u64 = 0, private_size: u64 = 0,
+    registry: u64 = 0, ordering: u64 = 0, count: u64 = 0, fd_array: u64 = 0, fd_select: u64 = 0,
     uid: Option<u64> = .None,
     base_name: Option<u64> = .None,
+    notice: u64 = 0, postscript: Option<u64> = .None,
+    identity_labels: bool = false,
     version: u64 = 0, full: u64 = 0, family: u64 = 0, weight: u64 = 0,
 }
 
-priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
+priv fn cff_top(data: [u8], cid: bool = false) -> CffTop fails { CffError } {
     let top = CffTop {}
     let at = 0u64
     let args = Vec.new<Option<u64>>()
@@ -83,6 +86,8 @@ priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
         }
         if op == 12 { op = 256 + cff_uint(data, mut at)? }
         if args.is_empty() || !seen.insert(op) { fail .Invalid }
+        if cid && op != 286 && op != 290 && op != 292 && op != 293 && op != 15 && op != 17 &&
+           op != 1 && op != 5 && op != 277 && op != 278 { fail .Invalid }
         match op {
             15 | 16 | 17 => {
                 if args.len() != 1 { fail .Invalid }
@@ -96,19 +101,22 @@ priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
                 top.private_size = args[0] ?? fail .Invalid
                 top.private_start = args[1] ?? fail .Invalid
             },
-            278 => {
+            277 | 278 => {
                 if args.len() != 1 || args[0].is_none() { fail .Invalid }
-                top.base_name = args[0]
+                if op == 277 { top.postscript = args[0] }
+                else { top.base_name = args[0] }
             },
             262 => if args.len() != 1 || args[0] != .Some(2) { fail .Invalid },
             5 => if args.len() != 4 { fail .Invalid },
             263 => if args.len() != 6 { fail .Invalid },
             14 => {},
-            0 | 2 | 3 | 4 => {
+            0 | 1 | 2 | 3 | 4 => {
                 if args.len() != 1 { fail .Invalid }
                 // Unusable optional metadata cannot qualify a face.
                 let sid = args[0] ?? 0
+                if op == 0 || op == 2 || op == 3 { top.identity_labels = true }
                 if op == 0 { top.version = sid }
+                if op == 1 { top.notice = sid }
                 if op == 2 { top.full = sid }
                 if op == 3 { top.family = sid }
                 if op == 4 { top.weight = sid }
@@ -117,9 +125,20 @@ priv fn cff_top(data: [u8]) -> CffTop fails { CffError } {
                 if args.len() != 1 { fail .Invalid }
                 top.uid = .Some(args[0] ?? 0)
             },
-            1 | 256 | 257 | 258 | 259 | 260 | 261 | 264 =>
+            256 | 257 | 258 | 259 | 260 | 261 | 264 =>
                 if args.len() != 1 { fail .Invalid },
-            // Includes ROS, SyntheticBase and embedded PostScript.
+            286 if cid => {
+                if seen.len() != 1 || args.len() != 3 || args[2] != .Some(0) { fail .Invalid }
+                top.registry = args[0] ?? fail .Invalid
+                top.ordering = args[1] ?? fail .Invalid
+            },
+            290 | 292 | 293 if cid => {
+                if args.len() != 1 { fail .Invalid }
+                let v = args[0] ?? fail .Invalid
+                if op == 290 { top.count = v }
+                if op == 292 { top.fd_array = v }
+                if op == 293 { top.fd_select = v }
+            },
             _ => fail .Invalid,
         }
         args.clear()
@@ -174,7 +193,7 @@ priv fn cff_charset(data: [u8], mut at: u64, glyphs: u64, strings: [u64]) -> Vec
 // TN 5176 Table 9. Match the referenced metadata, never an arbitrary
 // String INDEX entry. Missing and out-of-range SIDs leave the generic map.
 @derive(Copy, Eq)
-priv enum CffFace { Other, Cmex, Dingbats, Dots, Picture(Picture) }
+priv enum CffFace { Other, Cmex, CmexAlias, Native(AliasFace), Dingbats, Manfnt, Dots, Picture(Picture) }
 
 priv fn cff_label(data: [u8], strings: [u64], sid: u64, expected: str) -> bool {
     if sid < 391 { return cff_standard_string(sid) == expected }
@@ -188,6 +207,9 @@ priv fn cff_face(data: [u8], strings: [u64], top: CffTop, name: [u8]) -> CffFace
     if face == b"CMEX10" && cff_label(data, strings, top.version, "003.002") &&
        cff_label(data, strings, top.full, "CMEX10") && cff_label(data, strings, top.family, "Computer Modern") &&
        cff_label(data, strings, top.weight, "Medium") { return .Cmex }
+    if face == b"manfnt" && cff_label(data, strings, top.version, "1.0") &&
+       cff_label(data, strings, top.full, "manfnt") && cff_label(data, strings, top.family, "manfnt") &&
+       cff_label(data, strings, top.weight, "Medium") { return .Manfnt }
     if face == b"Dingbats" && cff_label(data, strings, top.version, "001.005") &&
        cff_label(data, strings, top.full, "Dingbats ") && cff_label(data, strings, top.family, "Dingbats") &&
        cff_label(data, strings, top.weight, "Regular") { return .Dingbats }
@@ -196,6 +218,7 @@ priv fn cff_face(data: [u8], strings: [u64], top: CffTop, name: [u8]) -> CffFace
 
 priv fn cff_symbol(face: CffFace, code: u64, name: [u8]) -> Option<u32> {
     let .Ok(glyph) = try std.text.from_utf8_slice(name) else { return .None }
+    if face == .Manfnt { return manfnt_symbol(code, glyph) }
     if face == .Dingbats { return dingbat_scalar(code, glyph) }
     if face == .Cmex {
         if cmex_slot(code, name) is .Some(value) { return .Some(value) }
@@ -215,8 +238,18 @@ priv fn cff_assign(data: [u8], strings: [u64], mut slots: Changes, code: u64, si
     else {
         let name = data[strings[sid - 391]..strings[sid - 390]]
         assign_glyph(mut slots, code, name, .{ exact })
+        if face is .Native(kind) { record_alias(mut slots, kind, name, .Some(code)) }
+        // A reencoded CMEX name must be present at its native slot.
+        // The abbreviated profile never supplies an implicit assignment.
+        if (face == .Cmex || face == .CmexAlias) && cmex_slot(code, name).is_some() {
+            record_alias(mut slots, .Cmex, name)
+        }
         if face == .Dots && code == 98 && name == b"Bullet" { slots.dot_candidate = true }
-        if face != .Other && slots.values[code] == .Unmapped {
+        // A CMEX horizontal brace requires four exact slot/name pairs.
+        // The individual pieces have no independent Unicode assignment.
+        if face == .Cmex && code >= 122 && code <= 125 && math_part(code, name) {
+            slots.values[code] = .MathPart
+        } else if !exact && face != .Other && slots.values[code] == .Unmapped {
             if cff_symbol(face, code, name) is .Some(value) { slots.values[code] = .Scalar(value) }
         }
     }
@@ -259,7 +292,7 @@ priv fn cff_encoding(data: [u8], mut at: u64, sids: [u64], strings: [u64], face:
     move slots
 }
 
-priv fn cff_slots(data: [u8], base: [u8], flags: i64, gap: bool) -> Program fails { CffError } {
+priv fn cff_slots(data: [u8], base: [u8], flags: i64, gap: bool, aliases: bool) -> Program fails { CffError } {
     if data.len() < 4 || data[0] != 1 || data[1] != 0 || data[2] < 4 || data[3] < 1 || data[3] > 4 { fail .Invalid }
     let at = data[2].to_u64()
     let names = cff_index(data, mut at, 1)?
@@ -267,10 +300,15 @@ priv fn cff_slots(data: [u8], base: [u8], flags: i64, gap: bool) -> Program fail
     let dict = cff_index(data, mut at, 1)?
     if dict.len() != 2 { fail .Invalid }
     let top = cff_top(data[dict[0]..dict[1]])?
-    // A gap needs an explicit code assignment, never the predefined
-    // StandardEncoding inferred from an omitted or zero Encoding offset.
-    if gap && top.encoding == 0 { fail .Invalid }
     let strings = cff_index(data, mut at)?
+    let family: Option<AliasFace> = if aliases && top.charset > 2 && std.bytes.eq(data[names[0]..names[1]], base) {
+        verified_family(data, strings, top, base, flags)
+    } else { .None }
+    // Neither an embedded PostScript entry nor a predefined gap encoding
+    // can grant program slots. Only a named override can use this evidence.
+    let names_only = top.postscript.is_some() || (gap && top.encoding == 0) ||
+                     (top.base_name.is_some() && top.encoding <= 1 && base != b"BookMaster")
+    if names_only && family.is_none() { fail .Invalid }
     let _subrs = cff_index(data, mut at)?
     // The four sequential INDEXes and all referenced tables must be disjoint.
     let end = top.outlines
@@ -292,13 +330,20 @@ priv fn cff_slots(data: [u8], base: [u8], flags: i64, gap: bool) -> Program fail
                 face = .Picture(picture)
             }
         } else if !gap && flags == 6 { face = cff_face(data, strings, top, base) }
+        else if gap && aliases && top.encoding > 1 && top.charset > 2 &&
+                cff_face(data, strings, top, base) == .Cmex { face = .Cmex }
     } else if !gap && flags == 4 && top.encoding > 1 && top.base_name.is_none() &&
               base.len() == 22 && std.bytes.eq(data[names[0]..names[1]], b"PSTricksDotFont") &&
               cff_label(data, strings, top.full, "PSTricks Dots") &&
               cff_label(data, strings, top.family, "PSTricksDotFont") {
         face = .Dots
     }
-    let slots = cff_encoding(data, mut encoding_end, sids, strings, face, gap)?
+    if family == .Some(.Cmex) && face == .Other { face = .CmexAlias }
+    // Validate a required native assignment even on a names-only path.
+    // A PostScript label never grants an implicit code assignment.
+    if family is .Some(kind) && native_alias(kind) { face = .Native(kind) }
+    let slots = if names_only && !(face is .Native(_)) { Changes { base: .Unresolved } }
+                else { cff_encoding(data, mut encoding_end, sids, strings, face, gap)? }
     let starts = [top.outlines, top.charset, top.encoding, top.private_start]
     let ends = [end, charset_end, encoding_end, top.private_start + top.private_size]
     for i in 0u64..4 {
@@ -307,6 +352,19 @@ priv fn cff_slots(data: [u8], base: [u8], flags: i64, gap: bool) -> Program fail
         if starts[i] < at { fail .Invalid }
         for j in 0u64..i {
             if starts[j] < ends[j] && starts[i] < ends[j] && starts[j] < ends[i] { fail .Invalid }
+        }
+    }
+    if names_only && face is .Native(_) { return .Aliases(slots.members) }
+    if family is .Some(kind) && kind != .Cmex && !native_alias(kind) {
+        for sid in sids {
+            if sid < 391 { continue }
+            let glyph = data[strings[sid - 391]..strings[sid - 390]]
+            record_alias(mut slots, kind, glyph)
+        }
+        // An empty custom encoding is valid evidence of no program
+        // assignments. The PDF can still select a glyph by name.
+        if names_only || (top.encoding > 1 && data[top.encoding + 1] == 0) {
+            return .Aliases(slots.members)
         }
     }
     // TN 5176 Table 9. BaseFontName identifies the original face.

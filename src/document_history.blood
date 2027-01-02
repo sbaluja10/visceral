@@ -12,7 +12,7 @@ priv fn original_length<R: visceral.objects.Reader>(
     let .Ok(obj) = try visceral.xref.read_at(prefix, first.start, 0) else { return .None }
     at = obj.dictionary
     if (try read_dictionary(prefix, mut at, reader, mut nodes, mut bytes)) is .Err(_) { return .None }
-    if value(nodes, bytes, b"Linearized") != .Number(.Integer(1)) { return .None }
+    if !version_one(value(nodes, bytes, b"Linearized")) { return .None }
     let .Ok(length) = try positive(value(nodes, bytes, b"L")) else { return .None }
     if length <= at || length > input.len() { return .None }
     // A full rewrite can preserve a stale parameter dictionary. Only
@@ -111,12 +111,14 @@ priv fn merge_base(input: [u8], section: Revision, start: u64, base: Document, l
 }
 
 // Some writers reserve numbers when appending a batch, leaving holes
-// below the highest new object. Only complete the latest live-only classic
-// update. Earlier numbers always inherit their actual rows. Charge every
-// absent slot and bound the work by the number of physical rows.
+// below the highest new object. In a classic history only the last
+// update qualifies. Compact streams can reserve numbers over several
+// saves, provided no later row or packed owner claims a missing slot.
 priv fn reserved_numbers(section: Revision, previous: u64, mut remaining: Limits,
-                         mut index: std.Map<u64, visceral.resolver.Entry>, validated: u64 = 0) -> u64 fails { Error } {
-    if section.stream_end.is_some() || section.size <= previous || index.len() != 0 { fail .Size }
+                         mut index: std.Map<u64, visceral.resolver.Entry>, history: History,
+                         validated: u64 = 0) -> u64 fails { Error } {
+    let stream = section.stream_end.is_some()
+    if section.size <= previous || (!stream && index.len() != 0) { fail .Size }
     let missing = section.size - previous
     for row in section.rows {
         if row.object >= section.size { continue }
@@ -124,16 +126,25 @@ priv fn reserved_numbers(section: Revision, previous: u64, mut remaining: Limits
     }
     if missing == 0 { return 0 }
     if missing > std.num.max(section.rows.len(), validated) { fail .Size }
+    if stream {
+        // Require an explicit generation-zero self row at the upper
+        // boundary. stream_rows and merge_rows check its physical header.
+        let last = section.rows[section.rows.len() - 1]
+        if last.object != section.size - 1 || last.target != (.InUse { offset: section.offset }) { fail .Size }
+    }
     if missing > remaining.entries { fail .Limit }
     remaining.entries = remaining.entries - missing
     // The matching size row must exist. Assign no physical address and
     // never use the synthetic entries to validate a catalog reference.
     let next = previous
     for row in section.rows {
-        if !(row.target is .InUse { .. }) || row.object >= section.size { fail .Size }
+        if stream {
+            if row.generation != 0 || row.target is .Free { .. } { fail .Size }
+        } else if !(row.target is .InUse { .. }) || row.object >= section.size { fail .Size }
         if row.object < previous { continue }
         if row.object < next { fail .Size }
         for n in next..row.object {
+            if index.contains(n) || history.packed.contains(n) { fail .Identity }
             index.insert(n, .{ id: .{ object: n, generation: 0 }, location: .Free })
         }
         next = row.object + 1

@@ -1101,3 +1101,673 @@ test "coincident boundaries · split Form labels preserve later lines" {
         }
     }
 }
+
+test "document lines · independent tables share a band of headings" {
+    let titles = "BT /F 14 Tf 10 140 Td (A) Tj ET BT 210 140 Td (B) Tj ET"
+    let first = "BT /F 10 Tf 10 112 Td (C) Tj ET BT 90 112 Td (1) Tj ET BT 210 112 Td (D) Tj ET BT 290 112 Td (2) Tj ET"
+    let next = "BT 10 92 Td (E) Tj ET BT 90 92 Td (3) Tj ET BT 210 92 Td (F) Tj ET BT 290 92 Td (4) Tj ET"
+    let end = "BT 10 20 Td (Z) Tj ET"
+    let source = "$titles $first $next $end"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("read each grid across then down", out.text.scalars,
+        [65u32,10,67,9,49,10,69,9,51,10,66,10,68,9,50,10,70,9,52,10,90])
+    assert std.bytes.eq(out.codes, b"ABC1D2E3F4Z")
+    assert out.text.records[5].piece.source.start == source.find("(B)")?
+    assert document_lines(source, 20)? is .Err(.Extraction(_))
+    let wide = "BT /F 10 Tf 10 112 Td (C) Tj ET BT 90 112 Td (WWWWWWWWWWWWW) Tj ET BT 210 112 Td (D) Tj ET BT 290 112 Td (2) Tj ET"
+    assert document_lines("$titles $wide $next $end")? is .Ok(o) && o.text.scalars[2] == 66
+}
+
+test "document lines · inset values stay with their labels" {
+    let keys = "BT /F 9 Tf 10 95 Td (A) Tj ET BT 140 95 Td (B) Tj ET BT 270 95 Td (C) Tj ET"
+    let vals = "BT /F 14 Tf 40 70 Td (1) Tj ET BT 170 70 Td (2) Tj ET BT 300 70 Td (3) Tj ET"
+    let .Ok(out) = document_lines("$keys $vals")? else { assert false; return }
+    std.test.assert_eq("inset amounts", out.text.scalars, [65u32,10,49,10,66,10,50,10,67,10,51])
+    let unmatched = "BT /F 14 Tf 40 70 Td (1) Tj ET BT 150 70 Td (2) Tj ET BT 300 70 Td (3) Tj ET"
+    assert document_lines("$keys $unmatched")? is .Ok(o) && o.text.scalars[2] == 66
+}
+
+test "document lines · paired blocks with different line spacing" {
+    let top = "BT /F 10 Tf 10 96 Td (A) Tj ET BT /F 12 Tf 180 96 Td (B) Tj ET"
+    let body = "BT 180 80 Td (D) Tj ET BT /F 10 Tf 10 76 Td (C) Tj ET"
+    let .Ok(out) = document_lines("$top $body")? else { assert false; return }
+    std.test.assert_eq("separate blocks", out.text.scalars, [65u32,10,67,10,66,10,68])
+}
+
+test "document lines · staggered sidebar alongside a grid" {
+    let top = "BT /F 14 Tf 10 160 Td (A) Tj ET BT 180 155 Td (B) Tj ET"
+    let one = "BT /F 10 Tf 10 140 Td (C) Tj ET BT 180 130 Td (D) Tj ET BT 260 130 Td (1) Tj ET"
+    let two = "BT 10 116 Td (E) Tj ET BT 180 104 Td (F) Tj ET BT 260 104 Td (2) Tj ET"
+    let end = "BT 10 24 Td (Z) Tj ET"
+    let .Ok(out) = document_lines("$top $one $two $end")? else { assert false; return }
+    std.test.assert_eq("sidebar then rows", out.text.scalars,
+        [65u32,10,67,10,69,10,66,10,68,9,49,10,70,9,50,10,90])
+}
+
+test "document lines · a short paragraph beside a totals grid" {
+    let first = "BT /F 11 Tf 10 160 Td (A) Tj ET BT /F 10 Tf 220 160 Td (B) Tj ET BT 300 160 Td (1) Tj ET"
+    let next = "BT 10 140 Td (C) Tj ET BT 220 140 Td (D) Tj ET BT 300 140 Td (2) Tj ET"
+    let last = "BT 10 125 Td (E) Tj ET"
+    let .Ok(out) = document_lines("$first $next $last")? else { assert false; return }
+    std.test.assert_eq("paragraph then totals", out.text.scalars,
+        [65u32,10,67,10,69,10,66,9,49,10,68,9,50])
+    let same = "BT /F 10 Tf 10 160 Td (A) Tj ET BT 220 160 Td (B) Tj ET BT 300 160 Td (1) Tj ET"
+    assert document_lines("$same $next")? is .Ok(o) && o.text.scalars[2] == 66
+}
+
+test "document lines · an offset note below a grid stays below it" {
+    let top = "BT /F 11 Tf 220 180 Td (A) Tj ET BT /F 10 Tf 300 180 Td (1) Tj ET"
+    let mid = "BT 220 160 Td (B) Tj ET BT 300 160 Td (2) Tj ET"
+    let bot = "BT 220 140 Td (C) Tj ET BT 300 140 Td (3) Tj ET"
+    let caption = "BT 10 120 Td (D) Tj ET BT 10 100 Td (E) Tj ET"
+    let .Ok(out) = document_lines("$top $mid $bot $caption")? else { assert false; return }
+    std.test.assert_eq("preserve the separate note", out.text.scalars, [65u32,9,49,10,66,9,50,10,67,9,51,10,68,10,69])
+}
+
+test "document lines · a painted side panel groups its rows, an unpainted one does not" {
+    let top = "BT /F 10 Tf 10 140 Td (A) Tj ET BT 180 140 Td (B) Tj ET"
+    let bottom = "BT 10 116 Td (C) Tj ET BT 180 116 Td (D) Tj ET"
+    let source = "0 100 105 55 re S $top $bottom"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("framed left group", out.text.scalars, [65u32,10,67,10,66,10,68])
+    assert std.bytes.eq(out.codes, b"ABCD") && out.text.records[1].piece.source.start == source.find("(C)")?
+    assert document_lines(source, 6)? is .Err(.Extraction(_))
+    for mark in ["0 100 105 55 re n", "0 100 105 55 re W n", "0 100 250 55 re S", "0 100 105 55 re 120 90 20 20 re f"] {
+        let .Ok(plain) = document_lines("$mark $top $bottom")? else { assert false; return }
+        std.test.assert_eq("keep rows", plain.text.scalars, [65u32,9,66,10,67,9,68])
+    }
+}
+
+test "document lines · a caption follows a painted figure before its neighbouring text" {
+    let grid = "BT /F 10 Tf 210 180 Td (A) Tj ET BT 210 160 Td (B) Tj ET BT 210 140 Td (C) Tj ET"
+    let note = "BT 10 110 Td (D) Tj ET BT 10 95 Td (E) Tj ET"
+    let .Ok(out) = document_lines("10 125 140 70 re f* $grid $note")? else { assert false; return }
+    std.test.assert_eq("figure and caption", out.text.scalars, [68u32,10,69,10,65,10,66,10,67])
+    let .Ok(other) = document_lines("10 125 140 70 re n $grid $note")? else { assert false; return }
+    assert other.text.scalars == [65u32,10,66,10,67,10,68,10,69]
+}
+
+test "document lines · a figure caption can straddle the last neighbouring line" {
+    let grid = "BT /F 10 Tf 210 180 Td (A) Tj ET BT 210 160 Td (B) Tj ET"
+    let note = "BT 10 110 Td (D) Tj ET BT 210 104 Td (C) Tj ET BT 10 95 Td (E) Tj ET"
+    let .Ok(out) = document_lines("10 125 140 70 re S $grid $note")? else { assert false; return }
+    assert out.text.scalars == [68u32,10,69,10,65,10,66,10,67]
+    assert std.bytes.eq(out.codes, b"ABDCE")
+}
+
+test "document lines · a prominent framed initial precedes both neighbouring lines" {
+    let text = "BT /F 12 Tf 100 150 Td (A) Tj ET BT /F 20 Tf 20 135 Td (B) Tj ET BT /F 10 Tf 100 120 Td (C) Tj ET"
+    let .Ok(out) = document_lines("10 110 60 55 re f $text")? else { assert false; return }
+    assert out.text.scalars == [66u32,10,65,10,67]
+    let .Ok(plain) = document_lines("10 85 60 100 re f $text")? else { assert false; return }
+    assert plain.text.scalars == [65u32,10,66,10,67]
+}
+
+test "document lines · align late field values with their labels above a footer" {
+    let labels = "BT /F 9 Tf 10 150 Td (A) Tj ET BT 10 120 Td (B) Tj ET BT 10 90 Td (C) Tj ET"
+    let note = "BT /F 10 Tf 20 30 Td (Z) Tj ET"
+    let values = "BT /F 11 Tf 125 150 Td (x) Tj ET BT 125 120 Td (y) Tj ET BT 125 90 Td (z) Tj ET"
+    let source = "$labels $note $values"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("late value column", out.text.scalars, [65u32,9,120,10,66,9,121,10,67,9,122,10,90])
+    assert std.bytes.eq(out.codes, b"ABCZxyz") && out.text.records[1].piece.source.start == source.find("(x)")?
+    assert document_lines(source, 12)? is .Err(.Extraction(_))
+    let other = "BT /F 11 Tf 125 150 Td (x) Tj ET BT 125 120 Td (y) Tj ET BT 170 90 Td (z) Tj ET"
+    let .Ok(plain) = document_lines("$labels $note $other")? else { assert false; return }
+    assert plain.text.scalars[2] == 66
+}
+
+test "document lines · compact text grid stays in rows under same-size headers" {
+    let title = "BT /F 18 Tf 10 210 Td (H) Tj ET"
+    let headings = "BT /F 10 Tf 10 155 Td (A) Tj ET BT 140 155 Td (B) Tj ET BT 270 155 Td (C) Tj ET"
+    let row = "BT 10 130 Td (a) Tj ET BT 140 130 Td (b) Tj ET BT 270 130 Td (c) Tj ET"
+    let middle = "BT 10 105 Td (d) Tj ET BT 140 105 Td (e) Tj ET BT 270 105 Td (f) Tj ET"
+    let last = "BT 10 80 Td (g) Tj ET BT 140 80 Td (h) Tj ET BT 270 80 Td (i) Tj ET"
+    let source = "$title $headings $row $middle $last"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("aligned grid", out.text.scalars,
+        [72u32,10,65,9,66,9,67,10,97,9,98,9,99,10,100,9,101,9,102,10,103,9,104,9,105])
+}
+
+test "document lines · text-only table columns on a shared grid above a note" {
+    let first = "BT /F 10 Tf 10 155 Td (A) Tj ET BT 10 130 Td (a) Tj ET BT 10 105 Td (d) Tj ET BT 10 80 Td (g) Tj ET"
+    let note = "BT 10 20 Td (Z) Tj ET"
+    let second = "BT 140 155 Td (B) Tj ET BT 140 130 Td (b) Tj ET BT 140 105 Td (e) Tj ET BT 140 80 Td (h) Tj ET"
+    let third = "BT 270 155 Td (C) Tj ET BT 270 130 Td (c) Tj ET BT 270 105 Td (f) Tj ET BT 270 80 Td (i) Tj ET"
+    let .Ok(out) = document_lines("$first $note $second $third")? else { assert false; return }
+    std.test.assert_eq("nonnumeric grid", out.text.scalars,
+        [65u32,9,66,9,67,10,97,9,98,9,99,10,100,9,101,9,102,10,103,9,104,9,105,10,90])
+}
+
+test "document lines · delayed section body follows its heading before a spanning footer" {
+    let first = "BT /F 14 Tf 10 145 Td (A) Tj ET BT /F 10 Tf 10 120 Td (a) Tj ET BT 10 105 Td (b) Tj ET"
+    let second = "BT /F 14 Tf 170 145 Td (B) Tj ET BT /F 9 Tf 10 30 Td (Z) Tj ET"
+    let tail = "BT /F 10 Tf 170 120 Td (c) Tj ET BT 170 105 Td (d) Tj ET"
+    let source = "$first $second $tail"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("complete section", out.text.scalars, [65u32,10,97,10,98,10,66,10,99,10,100,10,90])
+    assert std.bytes.eq(out.codes, b"AabBZcd") && out.text.records[4].piece.source.start == source.find("(c)")?
+}
+
+test "document lines · return above an earlier overlapping paragraph in the same font" {
+    let frame = "BT /F 10 Tf 10 170 Td (A) Tj ET BT 10 65 Td (D) Tj ET BT 10 40 Td (E) Tj ET"
+    let later = "BT 10 140 Td (B) Tj ET BT 10 115 Td (C) Tj ET"
+    let source = "$frame $later"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("overlapping passes", out.text.scalars, [65u32,10,66,10,67,10,68,10,69])
+    assert std.bytes.eq(out.codes, b"ADEBC")
+    assert out.text.records[1].piece.source.start == source.find("(B)")?
+    assert document_lines(source, 8)? is .Err(.Extraction(_))
+    let next = "BT 130 140 Td (B) Tj ET BT 130 115 Td (C) Tj ET"
+    let .Ok(columns) = document_lines("$frame $next")? else { assert false; return }
+    assert columns.text.scalars == [65u32,10,68,10,69,10,66,10,67]
+}
+
+test "document lines · a delayed inset passage belongs above the spanning line" {
+    let first = "BT /F 11 Tf 10 170 Td (A) Tj ET BT 10 35 Td (Conclusion) Tj ET"
+    let inset = "BT 30 130 Td (B) Tj ET BT 30 105 Td (C) Tj ET"
+    let .Ok(out) = document_lines("$first $inset")? else { assert false; return }
+    std.test.assert_eq("inset passage", out.text.scalars, [65u32,10,66,10,67,10,67,111,110,99,108,117,115,105,111,110])
+}
+
+test "document lines · keep two-line titles with their own columns" {
+    let labels = "BT /F 10 Tf 10 160 Td (A) Tj ET BT 180 160 Td (B) Tj ET"
+    let titles = "BT /F 15 Tf 10 135 Td (C) Tj ET BT 180 135 Td (D) Tj ET"
+    let body = "BT /F 10 Tf 10 110 Td (a) Tj ET BT 180 110 Td (b) Tj ET BT 10 95 Td (c) Tj ET BT 180 95 Td (d) Tj ET"
+    let .Ok(out) = document_lines("$labels $titles $body")? else { assert false; return }
+    std.test.assert_eq("stacked titles", out.text.scalars, [65u32,10,67,10,97,10,99,10,66,10,68,10,98,10,100])
+    assert std.bytes.eq(out.codes, b"ABCDabcd")
+    let wide = "BT /F 10 Tf 10 160 Td (WWWWWWWWWWWWWWWWWWWW) Tj ET BT 180 160 Td (B) Tj ET"
+    let .Ok(spanning) = document_lines("$wide $titles $body")? else { assert false; return }
+    assert spanning.text.records[20].piece.source.start == wide.find("(B)")?
+}
+
+test "document lines · a smaller running header drawn last needs the same margin" {
+    let text = "BT /F 16 Tf 10 140 Td (B) Tj ET BT /F 11 Tf 10 115 Td (C) Tj ET BT 10 90 Td (D) Tj ET"
+    let .Ok(out) = document_lines("$text BT /F 9 Tf 10 170 Td (A) Tj ET")? else { assert false; return }
+    assert out.text.scalars == [65u32,10,66,10,67,10,68]
+    let .Ok(other) = document_lines("$text BT /F 9 Tf 12 170 Td (A) Tj ET")? else { assert false; return }
+    assert other.text.scalars[0] == 66
+}
+
+test "document lines · captions below neighbouring paragraphs follow their column" {
+    let head = "BT /F 16 Tf 10 170 Td (A) Tj ET BT 180 170 Td (B) Tj ET"
+    let one = "BT /F 10 Tf 10 142 Td (C) Tj ET BT 180 142 Td (D) Tj ET"
+    let two = "BT 10 128 Td (E) Tj ET BT 180 128 Td (F) Tj ET"
+    let notes = "BT /G 10 Tf 10 80 Td (G) Tj ET BT 180 80 Td (H) Tj ET"
+    let fonts = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>/G<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Oblique/Encoding/WinAnsiEncoding>>"
+    let file = visceral.page_text_cases.build(fonts, "$head $one $two $notes", b"")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("captions", out.text.scalars, [65u32,10,67,10,69,10,71,10,66,10,68,10,70,10,72])
+}
+
+test "document lines · preserve continuous columns when a page title returns above both" {
+    let left = "BT /F 10 Tf 10 130 Td (A) Tj ET BT 10 110 Td (B) Tj ET BT 10 90 Td (C) Tj ET BT 10 70 Td (D) Tj ET"
+    let right = "BT 150 130 Td (E) Tj ET BT 150 110 Td (F) Tj ET BT 150 90 Td (G) Tj ET BT 150 70 Td (H) Tj ET"
+    let header = "BT /F 15 Tf 10 170 Td (I) Tj ET BT 150 170 Td (J) Tj ET"
+    let .Ok(out) = document_lines("$left $right $header")? else { assert false; return }
+    assert out.text.scalars[0u64..15] == [65u32,10,66,10,67,10,68,10,69,10,70,10,71,10,72]
+    assert std.bytes.eq(out.codes, b"ABCDEFGHIJ")
+}
+
+test "document lines · late margin keeps fragmented lines intact across text scales" {
+    let body = "BT /F 10 Tf 100 160 Td 15 TL (WWWW) Tj (WWWW) Tj T* (WWWWWWWW) Tj T* (C) Tj T* (D) Tj T* (E) Tj ET"
+    let side = "q 2 0 0 2 10 158 cm BT /F 4 Tf 6 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET Q"
+    let source = "$body $side"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("left margin then body", out.text.scalars,
+        [97u32,10,98,10,99,10,100,10,101,10,87,87,87,87,87,87,87,87,10,87,87,87,87,87,87,87,87,10,67,10,68,10,69])
+    assert std.bytes.eq(out.codes, b"WWWWWWWWWWWWWWWWCDEabcde")
+    assert out.text.records[0].piece.source.start == source.find("(a)")?
+    assert out.text.records[5].piece.source.start == source.find("(WWWW)")?
+    assert out.text.records[9].scalars == .{ start: 14, end: 15 }
+    assert document_lines(source, 32)? is .Err(.Extraction(_))
+}
+
+test "late margin · retain the title and relocate complete replacement spans" {
+    let title = "BT /F 20 Tf 100 230 Td (Title) Tj ET BT /F 10 Tf 100 205 Td (By) Tj ET"
+    let body = "BT /F 10 Tf 100 160 Td 15 TL (WWWWWWWW) Tj T* (B) Tj T* /Span<</ActualText(C)>>BDC (X) Tj EMC T* (D) Tj T* (E) Tj ET"
+    let side = "BT /F 8 Tf 10 155 Td 12 TL /Span<</ActualText(ab)>>BDC (Z) Tj EMC T* (c) Tj T* (d) Tj T* (e) Tj T* (f) Tj ET"
+    let source = "$title $body $side"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("title, sidebar, body", out.text.scalars,
+        [84u32,105,116,108,101,10,66,121,10,97,98,10,99,10,100,10,101,10,102,10,87,87,87,87,87,87,87,87,10,66,10,67,10,68,10,69])
+    assert out.replacements.len() == 2
+    assert out.replacements[0].records == .{ start: 7, end: 8 } && out.replacements[0].scalars == .{ start: 9, end: 11 }
+    assert out.replacements[1].records == .{ start: 21, end: 22 } && out.replacements[1].scalars == .{ start: 31, end: 32 }
+    assert out.text.records[7].piece.source.start == source.find("(Z)")?
+}
+
+test "late margin · an explicit line advance stays with the reordered replacement" {
+    let body = "BT /F 10 Tf 100 160 Td 15 TL (WWWWWWWW) Tj T* (B) Tj T* /Span<</ActualText(C)>>BDC (X) Tj EMC T* (D) Tj T* (E) Tj ET"
+    let side = "BT /F 8 Tf 10 155 Td 12 TL (a) Tj /Span<</ActualText(b)>>BDC (Z) Tj EMC T* (c) Tj T* (d) Tj T* (e) Tj T* (f) Tj ET"
+    let .Ok(out) = document_lines("$body $side", 27)? else { assert false; return }
+    std.test.assert_eq("inline replacement first", out.text.scalars,
+        [97u32,98,10,99,10,100,10,101,10,102,10,87,87,87,87,87,87,87,87,10,66,10,67,10,68,10,69])
+    assert out.replacements[0].records == .{ start: 1, end: 2 } && out.replacements[0].scalars == .{ start: 1, end: 2 }
+    assert out.replacements[1].records == .{ start: 15, end: 16 } && out.replacements[1].scalars == .{ start: 22, end: 23 }
+}
+
+test "late margin · preserve an intervening form and a footer as units" {
+    let body = "BT /F 10 Tf 100 160 Td 15 TL (WWWWWWWW) Tj T* (B) Tj T* (C) Tj T* (D) Tj T* (E) Tj ET"
+    let footer = "BT /F 8 Tf 10 20 Td (Foot) Tj 165 0 Td (1) Tj ET"
+    let side = "BT /F 8 Tf 10 155 Td 12 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET"
+    let source = "$body /X Do $footer $side"
+    let file = visceral.invocations.build(source, "BT /F 10 Tf 5 90 Td (Logo) Tj ET", "")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("margin before body", out.text.scalars[0], 97u32)
+    assert std.bytes.eq(out.codes, b"WWWWWWWWBCDELogoFoot1abcde")
+    assert out.text.records[17].piece.source.start > source.len()
+    assert out.text.records[21].piece.source.start == source.find("(Foot)")?
+}
+
+test "late margin · a large multiline heading must never be split by a narrow inset" {
+    let title = "BT /F 22 Tf 100 280 Td 26 TL (A) Tj T* (B) Tj T* (C) Tj ET BT /F 10 Tf 100 200 Td (D) Tj ET"
+    let body = "BT /F 10 Tf 100 160 Td 15 TL (WWWWWWWW) Tj T* (F) Tj T* (G) Tj T* (H) Tj T* (I) Tj ET"
+    let side = "BT /F 7 Tf 10 220 Td 19 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET"
+    let .Ok(out) = document_lines("$title $body $side")? else { assert false; return }
+    std.test.assert_eq("keep all title lines and byline", out.text.scalars[4], 67u32)
+    assert out.text.scalars[6] == 68 && out.text.scalars[8] == 97 && out.text.scalars[18] == 87
+}
+
+test "late margin · separate scaled title lines without detaching superscripts" {
+    let title = "q 20 0 0 20 100 225 cm BT /F 1 Tf (A) Tj ET Q q 10 0 0 10 100 200 cm BT /F 1 Tf (B) Tj ET Q"
+    let note = "q 6 0 0 6 107 204 cm BT /F 1 Tf (1) Tj ET Q"
+    let body = "BT /F 10 Tf 100 160 Td 15 TL (WWWWWWWW) Tj T* (E) Tj T* (F) Tj T* (G) Tj T* (H) Tj ET"
+    let side = "BT /F 8 Tf 10 155 Td 12 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET"
+    let .Ok(out) = document_lines("$title $note $body $side")? else { assert false; return }
+    std.test.assert_eq("scaled title boundary", out.text.scalars[1], 10u32)
+    assert out.text.scalars[2] == 66 && out.text.scalars[3] == 49 && out.text.scalars[5] == 97
+}
+
+test "margin guards · keep competing columns, short notes and crossing scopes in paint order" {
+    let body = "BT /F 10 Tf 100 160 Td 15 TL (WWWWWWWW) Tj T* (B) Tj T* (C) Tj T* (D) Tj T* (E) Tj ET"
+    for side in [
+        "BT /F 8 Tf 10 155 Td 12 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj ET",
+        "BT /F 8 Tf 10 155 Td 12 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (WWWWWWWW) Tj ET",
+        "BT /F 8 Tf 10 155 Td 12 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET BT 230 155 Td (X) Tj ET",
+        "BT /F 8 Tf 10 155 Td 12 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (WWWWWWWWWWWW) Tj ET",
+    ] {
+        let .Ok(out) = document_lines("$body $side")? else { assert false; return }
+        assert out.text.scalars[0] == 87
+    }
+    let covered = "BT /F 10 Tf 100 160 Td 15 TL /Span<</ActualText(R)>>BDC (WWWWWWWW) Tj T* (B) Tj T* (C) Tj T* (D) Tj T* (E) Tj"
+    let side = "/F 8 Tf 1 0 0 1 10 155 Tm 12 TL (a) Tj EMC T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET"
+    let .Ok(out) = document_lines("$covered $side")? else { assert false; return }
+    assert out.text.scalars == [82u32,10,98,10,99,10,100,10,101]
+    assert out.replacements[0].records == .{ start: 0, end: 13 }
+}
+
+test "paper text · a measured word gap survives a baseline return from a script" {
+    let prefix = "BT /F 7 Tf 10 60 Td (1) Tj /F 10 Tf"
+    let source = "$prefix 12 -3 Td (Lab) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("marker", out.text.scalars, [49u32,32,76,97,98])
+    assert std.bytes.eq(out.codes, b"1Lab") && out.text.records[1].scalars == .{ start: 2, end: 3 }
+    assert document_lines(source, 4)? is .Err(.Extraction(_))
+    assert document_lines("$prefix 7 2 Td (as) Tj ET")? is .Ok(o) && o.text.scalars == [49u32,32,97,115]
+    assert document_lines("$prefix 4 2 Td (O) Tj ET")? is .Ok(o) && o.text.scalars == [49u32,79]
+    let ordinal = "BT /F 7 Tf 10 60 Td (th) Tj /F 10 Tf 10 -3 Td (one) Tj ET"
+    assert document_lines(ordinal)? is .Ok(o) && o.text.scalars == [116u32,104,32,111,110,101]
+}
+
+test "paper text · separate lines in independent positive page scales" {
+    let first = "q 12 0 0 12 10 60 cm BT /F 1 Tf (AB) Tj ET Q"
+    let source = "$first q 10 0 0 10 10 44 cm BT /F 1 Tf (CD) Tj ET Q"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("scaled heading", out.text.scalars, [65u32,66,10,67,68])
+    assert std.bytes.eq(out.codes, b"ABCD") && out.text.records[2].piece.source.start == source.find("(CD)")?
+    for cm in ["10 0 0 10 26 61", "0 10 -10 0 10 44", "10 0 0 -10 10 44"] {
+        assert document_lines("$first q $cm cm BT /F 1 Tf (CD) Tj ET Q")? is .Ok(o) && o.text.scalars == [65u32,66,67,68]
+    }
+}
+
+test "paper text · two split running heads are read left to right" {
+    let source = "BT /F 10 Tf 10 100 Td (Body) Tj 150 60 Td (R) Tj (R) Tj -150 0 Td (L) Tj (L) Tj 0 -140 Td (End) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("header", out.text.scalars, [76u32,76,9,82,82,10,66,111,100,121,10,69,110,100])
+    assert std.bytes.eq(out.codes, b"BodyRRLLEnd") && out.text.records[0].piece.source.start == source.find("(L)")?
+    assert document_lines(source, 13)? is .Err(.Extraction(_))
+}
+
+test "paper text · return a delayed right label to the row above the title" {
+    let base = "BT /F 8 Tf 10 180 Td (Top) Tj /F 18 Tf 0 -28 Td (Title) Tj /F 10 Tf 0 -50 Td (Body) Tj"
+    let source = "$base /F 8 Tf 130 78 Td (News) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("heading label", out.text.scalars,
+        [84u32,111,112,10,78,101,119,115,10,84,105,116,108,101,10,66,111,100,121])
+    assert out.text.records[3].piece.source.start == source.find("(News)")?
+    assert std.bytes.eq(out.codes, b"TopTitleBodyNews")
+    assert document_lines("$base /F 8 Tf 130 22 Td (News) Tj ET")? is .Ok(o) && o.text.scalars[4] == 84
+}
+
+test "paper text · paired labels painted after a heading" {
+    let base = "BT /F 18 Tf 10 152 Td (Title) Tj /F 10 Tf 0 -50 Td (Body) Tj"
+    let source = "$base /F 8 Tf 130 78 Td (News) Tj -130 0 Td (Site) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("labels", out.text.scalars,
+        [83u32,105,116,101,9,78,101,119,115,10,84,105,116,108,101,10,66,111,100,121])
+    assert out.text.records[0].piece.source.start == source.find("(Site)")?
+}
+
+test "paper text · use a single aligned identity form beside a large title" {
+    let source = "BT /F 20 Tf 100 150 Td (Title) Tj /F 10 Tf 0 -75 Td (Body) Tj ET /X Do"
+    let file = visceral.invocations.build(source, "BT /F 12 Tf 40 152 Td (Open) Tj ET", "")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("label", out.text.scalars, [79u32,112,101,110,10,84,105,116,108,101,10,66,111,100,121])
+    assert std.bytes.eq(out.codes, b"TitleBodyOpen") && out.text.records[0].piece.source.start > source.len()
+}
+
+test "paper text · multi-show form labels have boundaries" {
+    let source = "BT /F 10 Tf (Body) Tj ET /X Do BT (End) Tj ET"
+    let file = visceral.invocations.build(source, "BT /F 10 Tf (A) Tj (B) Tj (C) Tj ET", "")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("form", out.text.scalars, [66u32,111,100,121,10,65,66,67,10,69,110,100])
+    assert std.bytes.eq(out.codes, b"BodyABCEnd") && out.text.records[4].piece.source.start > source.len()
+}
+
+test "paper text · suppress only a redundant discretionary hyphen on display" {
+    let mark = "/Span<</ActualText<FEFF00AD>>> BDC ( ) Tj EMC"
+    let source = "BT /F 10 Tf (A-) Tj $mark (B) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("visible hyphen", out.text.scalars, [65u32,45,66])
+    assert out.replacements[0].scalars == .{ start: 2, end: 2 } && out.replacements[0].records == .{ start: 2, end: 3 }
+    assert out.text.records[3].scalars == .{ start: 2, end: 3 } && std.bytes.eq(out.codes, b"A- B")
+    assert document_lines("BT /F 10 Tf (A) Tj $mark (B) Tj ET")? is .Ok(o) && o.text.scalars == [65u32,173,66]
+    assert clip_text(source, visceral.document_text.page_limits())? is .Ok(o) && o.text.scalars == [65u32,45,173,66]
+}
+
+test "paper text · ignore a repeated caption outside a saved rectangle" {
+    let caption = "BT /F 8 Tf 10 160 Td (Monthly average rate) Tj ET"
+    let source = "$caption q 10 10 20 20 re W n $caption Q BT /F 8 Tf 10 130 Td (OK) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("clipped copy", out.text.scalars.len(), 23u64)
+    assert out.text.records.len() == 42 && out.text.records[20].scalars == .{ start: 20, end: 20 }
+    assert out.text.records[40].scalars == .{ start: 21, end: 22 }
+    assert std.bytes.eq(out.codes, b"Monthly average rateMonthly average rateOK")
+    assert clip_text(source, visceral.document_text.page_limits())? is .Ok(o) && o.text.scalars.len() == 42
+    for clip in ["10 130 120 50 re W n", "10 10 20 20 re n", "10 10 20 20 re 10 130 120 50 re W n"] {
+        assert document_lines("$caption q $clip $caption Q")? is .Ok(o) && o.text.scalars.len() >= 40
+    }
+    assert document_lines("q 10 10 20 20 re W n $caption Q")? is .Ok(o) && o.text.scalars.len() == 20
+}
+
+test "paper text · a short caption number directly above its description" {
+    let source = "BT /F 9 Tf 10 80 Td (Table of records) Tj /F 7 Tf 0 12 Td (Fig. 1) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("caption first", out.text.scalars[0], 70u32)
+    assert out.text.records[0].piece.source.start == source.find("(Fig. 1)")?
+    assert out.text.scalars[6] == 10 && out.text.scalars[7] == 84
+}
+
+test "paper text · a script before a function stays attached" {
+    let source = "BT /F 7 Tf 10 60 Td (2) Tj /F 10 Tf 7 -3 Td (f(x)) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("formula", out.text.scalars, [50u32,102,40,120,41])
+}
+
+test "paper text · clipped repetition respects horizontal bounds and replacements" {
+    let note = "BT /F 8 Tf 10 80 Td (Monthly average rate) Tj ET"
+    let mark = "BT /F 8 Tf 10 10 Td /Span<</ActualText(Z)>>BDC (A) Tj EMC ET"
+    let source = "$mark $note q 200 75 20 20 re W* n $note Q"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("horizontal clip", out.text.scalars.len(), 22u64)
+    assert out.replacements[0].scalars == .{ start: 0, end: 1 }
+    assert out.text.records[21].scalars == .{ start: 22, end: 22 }
+}
+
+test "document title guards · nonidentity forms and overlapping labels stay in place" {
+    let source = "BT /F 20 Tf 100 150 Td (Title) Tj /F 10 Tf 0 -75 Td (Body) Tj ET /X Do"
+    for (matrix, expected) in [("/Matrix[1 0 0 1 0 -60]", 84u32), ("/Matrix[1 0 1 1 0 0]", 84u32),
+                               ("/Matrix[1.0 0.0 0.0 1.0 0.0 0.0]", 79u32)] {
+        let file = visceral.invocations.build(source, "BT /F 12 Tf 40 152 Td (Open) Tj ET", "", .{ fields: matrix.clone() })
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars[0] == expected
+    }
+    for x in ["-12", "-14"] {
+        let row = "BT /F 10 Tf 10 100 Td (Body) Tj 150 60 Td (R) Tj (R) Tj $x 0 Td (L) Tj (L) Tj ET"
+        assert document_lines(row)? is .Ok(o) && o.text.scalars[0] == 66
+    }
+}
+
+test "reading sequence · a column note precedes the sentence crossing the gutter" {
+    let left = "BT /F 10 Tf 10 190 Td 15 TL (AA) Tj T* (BB) Tj T* (CC) Tj T* (DD.) Tj T* (EE) Tj"
+    let right = "160 60 Td (ff) Tj T* (gg) Tj T* (hh) Tj T* (ii) Tj T* (jj) Tj T* (kk) Tj T* (ll) Tj T* (mm) Tj"
+    let note = "/F 7 Tf -160 15 Td (N) Tj 0 -10 Td (O) Tj ET"
+    let source = "$left $right $note"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("column note", out.text.scalars,
+        [65u32,65,10,66,66,10,67,67,10,68,68,46,10,78,10,79,10,69,69,10,102,102,10,103,103,10,104,104,10,105,105,10,106,106,10,107,107,10,108,108,10,109,109])
+    assert std.bytes.eq(out.codes, b"AABBCCDD.EEffgghhiijjkkllmmNO")
+    assert out.text.records[9].piece.source.start == source.find("(N)")?
+    assert document_lines(source, 42)? is .Err(.Extraction(_))
+    for bad in ["/F 10 Tf -160 15 Td (N) Tj 0 -10 Td (O) Tj ET", "/F 7 Tf -160 50 Td (N) Tj 0 -10 Td (O) Tj ET"] {
+        assert document_lines("$left $right $bad")? is .Ok(o) && o.text.scalars[13] == 69
+    }
+}
+
+test "reading sequence · a delayed upper inset stays above the lower column" {
+    let left = "BT /F 10 Tf 10 240 Td 15 TL (AA) Tj T* (BB) Tj T* (CC) Tj T* (DD) Tj T* (EE) Tj T* (FF) Tj T* (GG.) Tj T* (HH) Tj T* (II) Tj T* (JJ) Tj"
+    let right = "160 60 Td (kk) Tj T* (ll) Tj T* (mm) Tj T* (nn) Tj T* (oo) Tj ET"
+    let box = "BT /F 8 Tf 175 235 Td 12 TL (P) Tj T* (Q) Tj T* (R) Tj T* (S) Tj T* (T) Tj ET"
+    let source = "$left $right $box"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("inset", out.text.scalars[22], 80u32)
+    assert out.text.records[15].piece.source.start == source.find("(P)")?
+    assert std.bytes.eq(out.codes, b"AABBCCDDEEFFGG.HHIIJJkkllmmnnooPQRST")
+}
+
+test "reading sequence · put an early narrow right column after the article" {
+    let side = "BT /F 8 Tf 210 220 Td 16 TL (abc) Tj T* (def) Tj T* (ghi) Tj T* (jkl) Tj T* (mno) Tj T* (pqr) Tj T* (stu) Tj ET"
+    let main = "BT /F 18 Tf 10 270 Td (Title) Tj /F 10 Tf 0 -45 Td 16 TL (WWWWWWWW) Tj T* (B) Tj T* (C) Tj T* (D) Tj T* (E) Tj T* (F) Tj T* (G) Tj ET"
+    let .Ok(out) = document_lines("$side $main")? else { assert false; return }
+    std.test.assert_eq("article", out.text.scalars[0], 84u32)
+    assert out.text.records[19].piece.source.start == side.find("(abc)")?
+    assert std.bytes.eq(out.codes, b"abcdefghijklmnopqrstuTitleWWWWWWWWBCDEFG")
+}
+
+test "reading sequence · a left margin beside the title keeps the whole right column together" {
+    let title = "BT /F 22 Tf 100 280 Td 26 TL (A) Tj T* (B) Tj T* (C) Tj ET BT /F 10 Tf 100 200 Td (D) Tj ET"
+    let body = "BT /F 10 Tf 100 160 Td 15 TL (WWWWWWWW) Tj T* (F) Tj T* (G) Tj T* (H) Tj T* (I) Tj ET"
+    let side = "BT /F 7 Tf 10 254 Td 19 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj T* (f) Tj ET"
+    let .Ok(out) = document_lines("$title $body $side")? else { assert false; return }
+    std.test.assert_eq("left column", out.text.scalars[0], 97u32)
+    assert out.text.scalars[12] == 65 && out.text.scalars[18] == 68
+}
+
+test "reading sequence · isolated article bands above a split footer" {
+    let first = "BT /F 7 Tf 10 20 Td (F) Tj 190 0 Td (G) Tj -190 110 Td (C) Tj 0 -14 Td (c) Tj"
+    let next = "/F 18 Tf 0 284 Td (Title) Tj /F 10 Tf 0 -35 Td (A) Tj /F 7 Tf 0 -300 Td (D) Tj 0 -12 Td (d) Tj"
+    let last = "/F 10 Tf 0 247 Td 20 TL (B) Tj T* (b) Tj T* (b) Tj T* (b) Tj T* (b) Tj ET"
+    let source = "$first $next $last"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("bands", out.text.scalars,
+        [84u32,105,116,108,101,10,65,10,66,10,98,10,98,10,98,10,98,10,67,10,99,10,68,10,100,10,70,9,71])
+    assert std.bytes.eq(out.codes, b"FGCcTitleADdBbbbb")
+}
+
+test "reading sequence · aligned form footer and a caption above bottom prose" {
+    let source = "/X Do BT /F 9 Tf 120 20 Td (8) Tj ET /Y Do BT /F 10 Tf 20 100 Td (A) Tj 0 -15 Td (B) Tj ET BT /F 9 Tf 10 320 Td (Table of records) Tj /F 7 Tf 0 12 Td (Fig. 1) Tj ET"
+    let file = visceral.invocations.build(source, "BT /F 6 Tf 10 20 Td (Note) Tj ET", "BT /F 6 Tf 150 20 Td (More) Tj ET")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("caption", out.text.scalars[0], 70u32)
+    assert out.text.scalars[24] == 65 && out.text.scalars[26] == 66
+    assert std.bytes.eq(out.codes, b"Note8MoreABTable of recordsFig. 1")
+}
+
+test "reading sequence · repeated stacked chart captions with paired legends" {
+    let a = "BT /F 7 Tf 220 60 Td (a) Tj 0 12 Td (b) Tj /F 8 Tf -200 20 Td (Last chart title) Tj"
+    let b = "/F 7 Tf 200 120 Td (c) Tj 0 12 Td (d) Tj /F 8 Tf -200 20 Td (Middle chart title) Tj"
+    let c = "/F 7 Tf 200 120 Td (e) Tj 0 12 Td (f) Tj /F 8 Tf -200 20 Td (First chart title) Tj ET"
+    let source = "$a $b $c"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("chart stack", out.text.scalars[0], 70u32)
+    assert out.text.records[0].piece.source.start == source.find("(First chart title)")?
+    assert std.bytes.eq(out.codes, b"abLast chart titlecdMiddle chart titleefFirst chart title")
+    assert document_lines("$a $b ET")? is .Ok(o) && o.text.scalars[0] == 97
+}
+
+test "reading sequence · align two upper paragraphs only across a shared gutter break" {
+    let a = "BT /F 8 Tf 10 300 Td 10 TL (aa) Tj T* (bb) Tj T* (cc) Tj T* (dd.) Tj"
+    let b = "0 -15 Td (ee) Tj T* (ff) Tj T* (gg) Tj T* (hh) Tj T* (ii) Tj"
+    let c = "/F 10 Tf 120 85 Td 12 TL (WWWWWWWWWW) Tj T* (KK) Tj T* (LL) Tj T* (MM.) Tj"
+    let d = "0 -16 Td (NN) Tj T* (OO) Tj T* (PP) Tj T* (QQ) Tj T* (RR) Tj T* (SS) Tj T* (TT) Tj ET"
+    let source = "$a $b $c $d"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("paired paragraphs", out.text.scalars[13], 87u32)
+    assert out.text.records[9].piece.source.start == source.find("(WWWWWWWWWW)")?
+    assert std.bytes.eq(out.codes, b"aabbccdd.eeffgghhiiWWWWWWWWWWKKLLMM.NNOOPPQQRRSSTT")
+}
+
+test "reading sequence · a late identity form above an isolated heading" {
+    let source = "BT /F 10 Tf 10 200 Td (Heading) Tj 0 -30 Td (Body) Tj 0 -15 Td (More) Tj ET /X Do"
+    let form = "BT /F 12 Tf 20 225 Td (Notice) Tj ( here) Tj ET"
+    for (fields, expected) in [("", 78u32), ("/Matrix[1 0 0 1 0 -90]", 72u32)] {
+        let file = visceral.invocations.build(source, form, "", .{ fields: fields.clone() })
+        let reader = visceral.reader.open(move file, .{})?
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = page.extraction else { assert false; return }
+        std.test.assert_eq("top notice", out.text.scalars[0], expected)
+        assert std.bytes.eq(out.codes, b"HeadingBodyMoreNotice here")
+    }
+}
+
+test "reading sequence · keep the lead box before the article and send the notes below" {
+    let side = "BT /F 8 Tf 210 220 Td 12 TL (box) Tj T* (abc) Tj T* (def) Tj T* (ghi) Tj T* (jkl) Tj T* (end.) Tj"
+    let notes = "/F 6 Tf 0 -30 Td (notes) Tj T* (one) Tj T* (two) Tj ET"
+    let main = "BT /F 18 Tf 10 270 Td (Title) Tj /F 10 Tf 0 -45 Td 16 TL (WWWWWWWW) Tj T* (B) Tj T* (C) Tj T* (D) Tj T* (E) Tj T* (F) Tj T* (G) Tj T* (H) Tj ET"
+    let source = "$side $notes $main"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("summary after title", out.text.scalars[6], 98u32)
+    assert out.text.records[5].piece.source.start == source.find("(box)")?
+    assert out.text.records[39].piece.source.start == source.find("(notes)")?
+    assert std.bytes.eq(out.codes, b"boxabcdefghijklend.notesonetwoTitleWWWWWWWWBCDEFGH")
+}
+
+test "sequence guards · an isolated form keeps ordinary reverse ordering" {
+    let form = "BT /F 10 Tf 15 10 Td (C) Tj ET BT 15 40 Td (B) Tj ET BT 15 70 Td (A) Tj ET"
+    let file = visceral.invocations.build("/X Do", form, "")
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    std.test.assert_eq("single form", out.text.scalars, [65u32,10,66,10,67])
+    assert std.bytes.eq(out.codes, b"CBA")
+}
+
+test "sequence guards · only intact replacement scopes travel with a column note" {
+    let left = "BT /F 10 Tf 10 190 Td 15 TL (AA) Tj T* (BB) Tj T* (CC) Tj T* (DD.) Tj T* (EE) Tj"
+    let right = "160 60 Td (ff) Tj T* (gg) Tj T* (hh) Tj T* (ii) Tj T* (jj) Tj T* (kk) Tj T* (ll) Tj T*"
+    let note = "/F 7 Tf -160 15 Td"
+    let source = "$left $right (mm) Tj $note /Span<</ActualText(X)>>BDC (N) Tj EMC 0 -10 Td (O) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert out.text.scalars[13] == 88 && out.text.scalars[15] == 79
+    assert out.replacements[0].records == .{ start: 9, end: 10 } && out.replacements[0].scalars == .{ start: 13, end: 14 }
+    let cross = "$left $right /Span<</ActualText(X)>>BDC (mm) Tj $note (N) Tj EMC 0 -10 Td (O) Tj ET"
+    let .Ok(kept) = document_lines(cross)? else { assert false; return }
+    assert kept.text.scalars[13] == 69 && kept.replacements[0].records == .{ start: 25, end: 28 }
+    for tag in ["FEFF202E", "FEFF05D0", "FEFF000A"] {
+        let bidi = "$left $right (mm) Tj $note /Span<</ActualText<$tag>>>BDC (N) Tj EMC 0 -10 Td (O) Tj ET"
+        assert document_lines(bidi)? is .Ok(o) && o.text.scalars[13] == 69
+    }
+}
+
+test "sequence guards · leave ordinary flowing columns intact" {
+    let left = "BT /F 10 Tf 10 190 Td 15 TL (AA) Tj T* (BB) Tj T* (CC) Tj T* (DD) Tj T* (EE) Tj"
+    let right = "160 60 Td (ff) Tj T* (gg) Tj T* (hh) Tj T* (ii) Tj T* (jj) Tj T* (kk) Tj T* (ll) Tj T* (mm) Tj"
+    let source = "$left $right /F 7 Tf -160 15 Td (N) Tj 0 -10 Td (O) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    assert out.text.records[10].piece.source.start == source.find("(ff)")?
+    assert out.text.records[26].piece.source.start == source.find("(N)")?
+}
+
+// Original redistributable streams, §§8.3.3, 9.4.2–4. Inferred spaces
+// belong to the document view. The code pool stays in painting order.
+test "article geometry · compressed gap after a raised number" {
+    let start = "BT /F 6 Tf 10 62 Td (3) Tj /F 10 Tf"
+    let source = "$start 5 -3 Td (Town) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("number followed by prose", out.text.scalars, [51u32,32,84,111,119,110])
+    assert std.bytes.eq(out.codes, b"3Town") && out.text.records[1].scalars == .{ start: 2, end: 3 }
+    assert document_lines(source, 5)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+    for tail in ["4 -3 Td (Town)", "5 -3 Td (x)", "5 -3 Td (.)"] {
+        assert document_lines("$start $tail Tj ET")? is .Ok(o) && !o.text.scalars.contains(32)
+    }
+}
+
+test "article geometry · citation and following word use different page scales" {
+    let mark = "q 6 0 0 6 10 62 cm BT /F 1 Tf (1) Tj (,2) Tj ET Q"
+    let main = "q 10 0 0 10 21 58 cm BT /F 1 Tf (Next) Tj ET Q"
+    let .Ok(out) = document_lines("$mark $main")? else { assert false; return }
+    std.test.assert_eq("projected word", out.text.scalars, [49u32,44,50,32,78,101,120,116])
+    assert out.text.records[3].scalars == .{ start: 4, end: 5 }
+    let near = "q 10 0 0 10 19 58 cm BT /F 1 Tf (Next) Tj ET Q"
+    assert document_lines("$mark $near")? is .Ok(o) && !o.text.scalars.contains(32)
+}
+
+test "article geometry · separated running matter surrounds the entire body" {
+    let source = "BT /F 8 Tf 180 10 Td (7) Tj -170 0 Td (End) Tj /F 10 Tf 0 110 Td 14 TL (One) Tj T* (Two) Tj T* (Six) Tj T* (Ten) Tj /F 8 Tf 0 92 Td (Top) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("header and footer", out.text.scalars,
+        [84u32,111,112,10,79,110,101,10,84,119,111,10,83,105,120,10,84,101,110,10,69,110,100,9,55])
+    assert std.bytes.eq(out.codes, b"7EndOneTwoSixTenTop")
+    assert out.text.records[0].piece.source.start == source.find("(Top)")?
+    assert out.text.records[18].piece.source.start == source.find("(7)")?
+    assert document_lines(source, 24)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+}
+
+test "article geometry · a reflected frame restores a late running head" {
+    let body = "q 1 0 0 -1 0 200 cm BT /F 10 Tf 1 0 0 -1 10 55 Tm 14 TL (A) Tj T* (B) Tj T* (C) Tj T* (D) Tj"
+    let head = "1 0 0 -1 10 12 Tm (Left) Tj 130 0 Td (Right) Tj ET Q"
+    let source = "$body $head"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("reflected head", out.text.scalars, [76u32,101,102,116,9,82,105,103,104,116,10,65,10,66,10,67,10,68])
+    assert std.bytes.eq(out.codes, b"ABCDLeftRight")
+}
+
+test "article geometry · reverse-painted table fields keep split words" {
+    let row = "BT /F 9 Tf 180 100 Td (12) Tj -80 0 Td (67) Tj -90 0 Td (La) Tj (bel) Tj"
+    let next = "170 -15 Td (34) Tj -80 0 Td (89) Tj -90 0 Td (Sum) Tj ET"
+    let .Ok(out) = document_lines("$row $next")? else { assert false; return }
+    std.test.assert_eq("ascending fields", out.text.scalars,
+        [76u32,97,98,101,108,9,54,55,9,49,50,10,83,117,109,9,56,57,9,51,52])
+    assert std.bytes.eq(out.codes, b"1267Label3489Sum")
+}
+
+test "article geometry · complete CID font supplies its declared default advance" {
+    let source = "BT /F 10 Tf <0020> Tj 8 0 Td <0120> Tj ET"
+    let fields = "/Type/Font/Subtype/CIDFontType2/BaseFont/Demo/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+    let child = "[<<$fields/FontDescriptor<</Type/FontDescriptor/FontName/Demo>>/DW 550/W[288[500]]>>]"
+    let .Ok(out) = positioned_cids(source, child)? else { assert false; return }
+    std.test.assert_eq("omitted CID width", out.text.scalars, [65u32,32,66])
+    assert out.text.records[1].scalars == .{ start: 2, end: 3 }
+}
+
+test "article geometry · display control substitutions for spacing codes" {
+    let source = "BT /F 10 Tf (Top) Tj /Span<</ActualText<FEFF0008>>>BDC ( ) Tj EMC 0 -20 Td /Span<</ActualText<FEFF20030007>>>BDC ( ) Tj EMC (Line) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("display spacing", out.text.scalars, [84u32,111,112,32,10,0x2003,32,76,105,110,101])
+    assert std.bytes.eq(out.codes, b"Top  Line")
+    assert out.replacements[1].scalars == .{ start: 5, end: 7 }
+}
+
+test "article geometry · detached footer fields tolerate a raised page number" {
+    let first = "BT /F 8 Tf 180 14.25 Td (7) Tj /F 10 Tf -170 106 Td 14 TL (A) Tj T* (B) Tj T* (C) Tj T* (D) Tj"
+    let source = "$first /F 8 Tf 1 0 0 1 10 10 Tm (End) Tj ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("footer follows body in horizontal order", out.text.scalars,
+                       [65u32,10,66,10,67,10,68,10,69,110,100,9,55])
+    assert std.bytes.eq(out.codes, b"7ABCDEnd")
+    assert out.text.records[7].piece.source.start == source.find("(7)")?
+}

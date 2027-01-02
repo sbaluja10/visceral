@@ -9,10 +9,14 @@ priv fn tex_subset_face(lines: [str], font: str, symbolic: bool) -> SymbolFace {
     }
     let name = font[7..font.len()]
     match lines[0] {
+        "%!PS-AdobeFont-1.1: RMTMI 1.1" if name == "RMTMI" =>
+            symbol_info(lines, .Rmtmi, name, .{ family: "MathTime", weight: "Medium", version: "1.1", fields: 9 }),
         "%!PS-AdobeFont-1.0: manfnt 1.0" if name == "manfnt" =>
             symbol_info(lines, .Manfnt, name, .{ family: "manfnt", weight: "Medium", version: "1.0", fields: 14 }),
         "%!PS-AdobeFont-1.0: wasy10 001.000" if name == "wasy10" =>
             symbol_info(lines, .Wasy, name, .{ family: "wasy10", weight: "Normal", version: "001.002", fields: 14 }),
+        "%!PS-AdobeFont-1.0: wasy9 001.001" if name == "wasy9" =>
+            symbol_info(lines, .Wasy, name, .{ family: "wasy", weight: "Regular", version: "001.001", fields: 10 }),
         "%!PS-AdobeFont-1.0: wasy10 001.001" if name == "wasy10" =>
             symbol_info(lines, .Wasy, name, .{ family: "wasy", weight: "Regular", version: "001.001", fields: 10 }),
         "%!PS-AdobeFont-1.0: LASY6 003.002" if name == "LASY6" =>

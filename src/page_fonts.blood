@@ -6,8 +6,8 @@ pub struct Limits {
     pub decode: visceral.filters.Limits = .{ filters: 8, intermediate: 4194304, output: 4194304 },
     pub fonts: u64 = 1024,
     pub total_decoded: u64 = 16777216,
-    /// Repair a full two-byte simple-font codespace, or discard an unused
-    /// F000–FFFF after 00–EF for non-Type 3 simple fonts.
+    /// Repair a full two-byte simple-font codespace or a documented
+    /// unused wide range in non-Type 3 simple fonts.
     pub allow_wide_simple_codespace: bool = false,
     /// Validate full two-byte horizontal Encoding streams paired with ToUnicode.
     pub allow_pair_encoding: bool = false,
@@ -15,7 +15,8 @@ pub struct Limits {
     pub allow_two_byte_interval: bool = false,
     /// Allow zero-count bfchar and bfrange blocks in otherwise usable ToUnicode maps.
     pub allow_empty_cmap_blocks: bool = false,
-    /// Allow a wrapped simple ToUnicode map declaring only the full byte codespace.
+    /// Allow a full codespace without entries. Composite document text
+    /// additionally requires a validated embedded Identity-H inverse.
     pub allow_codespace_only: bool = false,
     /// Accept 101–256 bfchars only for a complete ascending one-byte table from zero.
     pub allow_complete_byte_bfchar: bool = false,
@@ -29,8 +30,10 @@ pub struct Limits {
     pub allow_font_path_cmap_name: bool = false,
     /// Accept wrapper dictionary capacities up to 256 without allocating a dictionary.
     pub allow_large_cmap_dict: bool = false,
-    /// Recognise bounded producer spellings of CMapName and defineresource.
+    /// Recognise bounded producer spellings of CMapName, currentdict and defineresource.
     pub allow_legacy_cmap_wrapper: bool = false,
+    // Verify named Type1C Differences and selected CIDFontType0C drawings.
+    pub allow_cff_aliases: bool = false,
 }
 
 @derive(Copy, Eq, Show)
@@ -56,7 +59,13 @@ pub struct Info {
     pub to_unicode: Option<visceral.resolver.Reference>,
 }
 
-priv struct Font { info: Info, map: Option<visceral.tounicode.CMap> }
+priv struct Font {
+    info: Info,
+    map: Option<visceral.tounicode.CMap>,
+    space_only: bool = false,
+    // Required for an empty map. Optional for a map declaring just space.
+    identity: Option<Vec<u32>> = .None,
+}
 
 /// Keep one table per immutable document revision. IDs are one-based.
 pub struct Fonts {
@@ -84,6 +93,13 @@ impl visceral.extraction.FontMap for Fonts {
     fn lookup(fonts: Self, font: u64, code: [u8]) -> visceral.extraction.Mapping {
         if font == 0 || font > fonts.entries.len() { return .MissingMap }
         let .Some(map) = fonts.entries[font - 1].map else { return .MissingMap }
+        if fonts.entries[font - 1].identity is .Some(glyphs) &&
+           !(fonts.entries[font - 1].space_only && code == b"\x00\x20") {
+            if code.len() != 2 { return .OutsideCodespace }
+            let gid = 256 * code[0].to_u64() + code[1].to_u64()
+            if gid >= glyphs.len() || glyphs[gid] == 0 { return .Unmapped }
+            return .Recovered([glyphs[gid]], .TrueTypeProgram)
+        }
         let result = visceral.tounicode.lookup(map, code)
         match move result {
             .OutsideCodespace => .OutsideCodespace,
@@ -143,7 +159,7 @@ priv fn field_name<I: visceral.resolver.Index>(file: [u8], index: I, font: Objec
 }
 
 @derive(Copy, Eq)
-priv enum StreamKind { ToUnicode, Type1, Type1C, Type3 }
+priv enum StreamKind { ToUnicode, Type1, Type1C, Type3, TrueType, CidFontType0C }
 
 priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, kind: StreamKind = .ToUnicode,
                        cap: u64 = std.u64.MAX) -> Vec<u8> fails { Error } {
@@ -155,14 +171,23 @@ priv fn decoded_stream(file: [u8], obj: Object, fonts: Fonts, kind: StreamKind =
     if kind != .ToUnicode { budget.intermediate = std.num.min(budget.intermediate, budget.output) }
     let eol: visceral.filters.FlateEol = match kind {
         .ToUnicode => fonts.flate_eol,
+        // A Type1C program permits one counted LF only when the stream
+        // also has its own line ending. Never relax a bare endstream.
+        .Type1C if fonts.allow_flate_lf_before_eol && span.next > span.end + b"endstream".len() => fonts.flate_eol,
         .Type1 if fonts.flate_eol != .Strict => .CountedLfOrCrLf,
         _ => .Strict,
     }
-    let allow_lf = kind == .ToUnicode && fonts.allow_flate_lf_before_eol
+    let allow_lf = (kind == .ToUnicode || kind == .Type1C) && fonts.allow_flate_lf_before_eol
     let data = match try visceral.filters.decode_content(file, span, obj.tree.nodes, obj.tree.bytes, budget, eol, allow_lf) {
         .Err(e) => fail .Filter(e),
         .Ok(bytes) => move bytes,
     }
+    move data
+}
+
+priv fn cid_data(file: [u8], obj: Object, mut fonts: Fonts) -> Vec<u8> fails { Error } {
+    let data = decoded_stream(file, obj, fonts, .CidFontType0C)?
+    fonts.decoded = fonts.decoded + data.len()
     move data
 }
 
@@ -212,10 +237,10 @@ priv fn pair_encoding(reader: visceral.reader.Reader, mut obj: Object, mut fonts
     fonts.decoded = fonts.decoded + data.len()
 }
 
-priv fn read_map(file: [u8], obj: Object, fonts: Fonts, mut info: Info)
-        -> visceral.tounicode.CMap fails { Error } {
+priv fn read_map(file: [u8], obj: Object, fonts: Fonts, mut info: Info, allow_identity: bool)
+        -> (visceral.tounicode.CMap, bool, bool) fails { Error } {
     let data = decoded_stream(file, obj, fonts)?
-    parse_embedded(data, fonts.limits, mut info)?
+    parse_embedded(data, fonts.limits, mut info, allow_identity)?
 }
 
 // §§7.3.10, 9.9. Follow a segment reference with the same bounded
@@ -361,24 +386,24 @@ priv fn Selection.tree(selected: Selection, group: Category) -> view visceral.re
 }
 
 priv fn select<I: visceral.resolver.Index>(file: [u8], index: I, group: Category, name: [u8], mut fonts: Fonts,
-        prior: [visceral.resolver.DecodedTable] = []) -> Selection fails { Error } {
+        prior: [visceral.resolver.DecodedTable] = [], allow_identity: bool = false) -> Selection fails { Error } {
     let .Some(at) = group.owner.entry(name, group.at) else { fail .MissingFont }
     let indirect = child(file, index, group.owner, group.root, at, fonts.limits, mut fonts.resources, prior)?
     if indirect is .Some(font) {
-        let id = register(file, index, font, 0, mut fonts)?
+        let id = register(file, index, font, 0, mut fonts, allow_identity)?
         return .{ id, at: 0, indirect: move indirect }
     }
-    let id = register(file, index, group.owner, at, mut fonts)?
+    let id = register(file, index, group.owner, at, mut fonts, allow_identity)?
     .{ id, at, indirect: .None }
 }
 
-priv fn page_font(reader: visceral.reader.Reader, group: Category, name: [u8], mut fonts: Fonts)
-        -> Selection fails { Error } {
-    select(reader.bytes(), reader.document().index, group, name, mut fonts, opened(reader, fonts.limits))?
+priv fn page_font(reader: visceral.reader.Reader, group: Category, name: [u8], mut fonts: Fonts,
+                  allow_identity: bool) -> Selection fails { Error } {
+    select(reader.bytes(), reader.document().index, group, name, mut fonts, opened(reader, fonts.limits), allow_identity)?
 }
 
-priv fn register<I: visceral.resolver.Index>(file: [u8], index: I, obj: Object, root: u64, mut fonts: Fonts)
-        -> u64 fails { Error } {
+priv fn register<I: visceral.resolver.Index>(file: [u8], index: I, obj: Object, root: u64, mut fonts: Fonts,
+        allow_identity: bool) -> u64 fails { Error } {
     let identity = Identity { owner: obj.id, start: obj.tree.nodes[root].source.start }
     if fonts.ids.lookup(identity) is .Some(id) { return id }
     if fonts.entries.len() >= fonts.limits.fonts { fail .FontLimit }
@@ -389,17 +414,21 @@ priv fn register<I: visceral.resolver.Index>(file: [u8], index: I, obj: Object, 
     }
     let info = Info { identity, composite, type3: subtype == .Type3, truetype: subtype == .TrueType, to_unicode: .None }
     let map: Option<visceral.tounicode.CMap> = .None
+    let glyphs: Option<Vec<u32>> = .None
+    let space_only = false
     if obj.entry("ToUnicode", root) is .Some(at) {
         let target = reference(obj.tree.nodes[at].value)?
         let stream = fetch(file, index, target, fonts.limits)?
         if stream.tree.nodes[0].value != .Null {
-            let parsed = read_map(file, stream, fonts, mut info)?
+            let (parsed, needs_program, space) = read_map(file, stream, fonts, mut info, allow_identity)?
+            space_only = space
+            if needs_program { glyphs = .Some([]) }
             info.to_unicode = .Some(stream.id)
             fonts.decoded = fonts.decoded + parsed.end
             map = .Some(move parsed)
         }
     }
-    fonts.entries.push(.{ info, map: move map })
+    fonts.entries.push(.{ info, map: move map, space_only, identity: move glyphs })
     let id = fonts.entries.len()
     fonts.ids.insert(identity, id)
     id
@@ -415,9 +444,26 @@ pub fn resolve<I: visceral.resolver.Index>(file: [u8], index: I,
     select(file, index, group, name, mut fonts)?.id
 }
 
+priv fn commit_identity(mut fonts: Fonts, id: u64, size: u64, move glyphs: Vec<u32>) {
+    fonts.decoded = fonts.decoded + size
+    fonts.entries[id - 1].identity = .Some(move glyphs)
+}
+
 // This private bridge keeps the borrowed dictionary inside one execution frame.
 // The public provider can still be reused across unrelated page contexts.
 namespace visceral.page_text
+
+priv fn cid_mark_program(reader: visceral.reader.Reader, file: visceral.objects.Value, base: [u8],
+                         at: u64, mut fonts: visceral.fonts.Fonts) -> Fallback fails { Error } {
+    let .Ok(id) = try visceral.fonts.reference(file) else { fail .Composite(at) }
+    let obj = try { visceral.fonts.fetch(reader.bytes(), reader.document().index, id, fonts.limits)? }
+              catch { e => fail .Font(at, e) }
+    if obj.id != id || field(obj.tree, 0, "Subtype", at)? != b"CIDFontType0C" { fail .Composite(at) }
+    let data = try { visceral.fonts.cid_data(reader.bytes(), obj, mut fonts)? }
+               catch { e => fail .Font(at, e) }
+    if (try check_marks(data, base)).is_err() { fail .Composite(at) }
+    .CidMarks
+}
 
 priv fn composite_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
         mut fonts: visceral.fonts.Fonts, at: u64, allow: bool, mapped: bool) -> visceral.runs.Encoding fails { Error } {
@@ -474,13 +520,14 @@ priv fn optional_indirect(reader: visceral.reader.Reader, tree: visceral.resolve
     .Some(move obj.tree)
 }
 
-priv fn pdftex_program(reader: visceral.reader.Reader, value: visceral.objects.Value,
-                    mut seen: Vec<visceral.resolver.Reference>, mut fonts: visceral.fonts.Fonts) -> Option<Vec<u8>> {
+priv fn type3_program(reader: visceral.reader.Reader, value: visceral.objects.Value,
+                       mut seen: Vec<visceral.resolver.Reference>, mut fonts: visceral.fonts.Fonts,
+                       cap: u64 = 2048) -> Option<Vec<u8>> {
     let .Ok(id) = try visceral.fonts.reference(value) else { return .None }
     if seen.contains(id) { return .None }
     let .Ok(obj) = try visceral.fonts.fetch(reader.bytes(), reader.document().index, id, fonts.limits) else { return .None }
     let .Some(span) = obj.tree.stream else { return .None }
-    if obj.id != id || span.length() > 2048 { return .None }
+    if obj.id != id || span.length() > cap { return .None }
     let .Some(i) = obj.entry("Length") else { return .None }
     let .Number(.Integer(n)) = obj.tree.nodes[i].value else { return .None }
     if n < 0 || n.to_u64() != span.length() { return .None }
@@ -489,7 +536,7 @@ priv fn pdftex_program(reader: visceral.reader.Reader, value: visceral.objects.V
         if end != 5 || !pdftex_named(obj.tree, f, "FlateDecode") { return .None }
     } else if end != 3 { return .None }
     seen.push(id)
-    visceral.fonts.program_data(reader.bytes(), obj, mut fonts, .Type3, 2048)
+    visceral.fonts.program_data(reader.bytes(), obj, mut fonts, .Type3, cap)
 }
 
 // Table 112. PSTricksDotFont uses a diagonal 1/1000 matrix. Check the
@@ -554,24 +601,29 @@ priv fn standard_face(base: [u8]) -> Option<StandardFace> {
 
 // Reopen the immutable owner under the same object limits. Check both
 // parts of the terminal identity before using the original dictionary.
-priv fn deferred_program(reader: visceral.reader.Reader, id: u64, request: DeferredProgram,
-                          mut fonts: visceral.fonts.Fonts) -> Fallback {
-    if fonts.decoded == fonts.limits.total_decoded || fonts.limits.decode.output == 0 { return .None }
+priv fn deferred_tree(reader: visceral.reader.Reader, id: u64, request: DeferredProgram,
+                      mut fonts: visceral.fonts.Fonts, program: bool = true) -> Option<visceral.resolver.Loaded> {
+    if program && (fonts.decoded == fonts.limits.total_decoded || fonts.limits.decode.output == 0) { return .None }
     let .Some(info) = fonts.info(id) else { return .None }
     let .Ok(obj) = try visceral.fonts.fetch(reader.bytes(), reader.document().index, info.identity.owner, fonts.limits)
         else { return .None }
     let root = request.root
     if obj.id != info.identity.owner || root >= obj.tree.nodes.len() ||
        obj.tree.nodes[root].source.start != info.identity.start { return .None }
-    let evidence = program_encoding(reader, obj.tree, root, request.at, mut fonts, true)
-    let .Some(.Encoding(slots)) = evidence.program else { return .None }
-    .Type1Program(move slots)
+    .Some(move obj.tree)
+}
+
+priv fn deferred_program(reader: visceral.reader.Reader, id: u64, request: DeferredProgram,
+                          mut fonts: visceral.fonts.Fonts) -> Option<Program> {
+    let .Some(tree) = deferred_tree(reader, id, request, mut fonts) else { return .None }
+    let evidence = program_encoding(reader, tree, request.root, request.at, mut fonts, true)
+    move evidence.program
 }
 
 // §§9.6.6.2, 9.9. Only consult a program after PDF mapping selection.
 priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
         at: u64, mut fonts: visceral.fonts.Fonts, gap: bool = false, allow_missing_type: bool = false,
-        full_vector: bool = false) -> ProgramEvidence {
+        full_vector: bool = false, document: bool = false) -> ProgramEvidence {
     let .Ok(subtype) = try field(tree, root, "Subtype", at) else { return .{} }
     if subtype != b"Type1" { return .{} }
     let .Ok(identity) = try font_name(reader, tree, root, "BaseFont", fonts.limits.load, at) else { return .{} }
@@ -581,14 +633,14 @@ priv fn program_encoding(reader: visceral.reader.Reader, tree: visceral.resolver
         let .Ok(target) = try load(reader, .{ object: object.to_u64(), generation: generation.to_u64() },
                                   fonts.limits.load, at) else { return .{} }
         if target.nodes[0].value == .Null { return .{ standard: standard_face(base) } }
-        return .{ program: program_descriptor(reader, target, 0, base, at, mut fonts, gap, allow_missing_type, full_vector) }
+        return .{ program: program_descriptor(reader, target, 0, base, at, mut fonts, gap, allow_missing_type, full_vector, document) }
     }
-    .{ program: program_descriptor(reader, tree, i, base, at, mut fonts, gap, allow_missing_type, full_vector) }
+    .{ program: program_descriptor(reader, tree, i, base, at, mut fonts, gap, allow_missing_type, full_vector, document) }
 }
 
 priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
         base: [u8], at: u64, mut fonts: visceral.fonts.Fonts, gap: bool, allow_missing_type: bool,
-        full_vector: bool) -> Option<Program> {
+        full_vector: bool, document: bool) -> Option<Program> {
     if entry(tree, root, "FontFile2").is_some() { return .None }
     let pfa = entry(tree, root, "FontFile")
     if (try descriptor(reader, tree, root, fonts.limits.load, base, at, allow_missing_type && pfa.is_some())).is_err() { return .None }
@@ -599,13 +651,13 @@ priv fn program_descriptor(reader: visceral.reader.Reader, tree: visceral.resolv
         if pfa.is_some() { return .None }
         let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
         let .Some(data) = visceral.fonts.compact_data(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
-        let result: Option<Program> = try cff_slots(data, base, flags, gap)
+        let result: Option<Program> = try cff_slots(data, base, flags, gap, fonts.limits.allow_cff_aliases)
         return move result
     }
     let .Some(j) = pfa else { return .None }
     let .Ok(id) = try visceral.fonts.reference(tree.nodes[j].value) else { return .None }
     let .Some(clear) = visceral.fonts.type1_clear(reader.bytes(), reader.document().index, id, mut fonts) else { return .None }
-    let .Some(slots) = type1_slots(mut clear, base, flags == 4 || full_vector, gap || full_vector, full_vector) else { return .None }
+    let .Some(slots) = type1_slots(mut clear, base, flags == 4 || full_vector, gap || full_vector, full_vector, document) else { return .None }
     .Some(.Encoding(move slots))
 }
 
@@ -638,10 +690,79 @@ priv fn select_font(reader: visceral.reader.Reader, scope: visceral.pages.Locate
         resources.group = .Some(move group)
     }
     let .Some(group) = resources.group else { fail .Metadata(at) }
-    let selected = try { visceral.fonts.page_font(reader, group, name, mut maps.embedded)? }
+    let allow_identity = maps.document && maps.allow_tounicode_gaps
+    let selected = try { visceral.fonts.page_font(reader, group, name, mut maps.embedded, allow_identity)? }
                    catch { e => fail .Font(at, e) }
     if selected.id > fonts.len() {
+        if maps.embedded.entries[selected.id - 1].identity.is_some() {
+            let file = reader.bytes()
+            let rows = reader.document().index
+            let .Ok(id) = try identity_file(reader, selected.tree(group), selected.at, maps.embedded.limits.load, at)
+                else { fail .Font(at, .CMap(.Missing)) }
+            let obj = try { visceral.fonts.fetch(file, rows, id, maps.embedded.limits)? }
+                      catch { e => fail .Font(at, e) }
+            if obj.id != id || obj.entry("Subtype").is_some() { fail .Font(at, .CMap(.Missing)) }
+            let .Some(size) = visceral.fonts.segment(file, rows, obj, "Length1", maps.embedded.limits)
+                else { fail .Font(at, .CMap(.Missing)) }
+            let data = try { visceral.fonts.decoded_stream(file, obj, maps.embedded, .TrueType, size)? }
+                       catch { e => fail .Font(at, e) }
+            if data.len() != size { fail .Font(at, .CMap(.Missing)) }
+            let .Some(glyphs) = identity_glyphs(data) else { fail .Font(at, .CMap(.Missing)) }
+            visceral.fonts.commit_identity(mut maps.embedded, selected.id, size, move glyphs)
+        }
         bind_font(reader, selected.tree(group), selected.at, selected.id, at, tagged, mut maps, mut fonts)?
     }
     selected.id
+}
+
+priv fn only_space(fonts: visceral.fonts.Fonts, id: u64) -> bool {
+    fonts.entries[id - 1].space_only
+}
+
+// §§9.7.4.2, 9.8.1, 9.9. A two-byte Identity-H code is a GID only
+// under an identity CIDToGIDMap and the exact embedded descendant.
+priv fn math_program(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                     at: u64, mut fonts: visceral.fonts.Fonts) -> Vec<MathSlot> fails { Error } {
+    let base = field(tree, root, "BaseFont", at)?
+    let symbol = symbol_subset(base)
+    if !symbol && !math_subset(base) { return [] }
+    let flags = if symbol { 65540i64 } else { 6i64 }
+    let id = identity_file(reader, tree, root, fonts.limits.load, at, .Some(flags))?
+    let file = reader.bytes()
+    let index = reader.document().index
+    let .Ok(obj) = try visceral.fonts.fetch(file, index, id, fonts.limits) else { return [] }
+    if obj.id != id || obj.entry("Subtype").is_some() { return [] }
+    let .Some(size) = visceral.fonts.segment(file, index, obj, "Length1", fonts.limits) else { return [] }
+    if size == 0 || size > fonts.limits.total_decoded - fonts.decoded || size > fonts.limits.decode.output { return [] }
+    let .Some(data) = visceral.fonts.program_data(file, obj, mut fonts, .TrueType, size) else { return [] }
+    if data.len() != size { return [] }
+    if symbol { symbol_slots(data, base) } else { math_slots(data, base) }
+}
+
+// Reopen only the original selected dictionary, once, on an uncovered miss.
+priv fn deferred_math(reader: visceral.reader.Reader, id: u64, request: DeferredProgram,
+                      mut fonts: visceral.fonts.Fonts) -> Vec<MathSlot> {
+    if fonts.decoded == fonts.limits.total_decoded || fonts.limits.decode.output == 0 { return [] }
+    let .Some(info) = fonts.info(id) else { return [] }
+    let .Ok(obj) = try visceral.fonts.fetch(reader.bytes(), reader.document().index, info.identity.owner, fonts.limits)
+        else { return [] }
+    if obj.id != info.identity.owner || request.root >= obj.tree.nodes.len() ||
+       obj.tree.nodes[request.root].source.start != info.identity.start { return [] }
+    // An explicit space remains authoritative. Optional lookup happens
+    // once, after all mandatory resources have had their budget.
+    if only_space(fonts, id) {
+        let .Ok(ref) = try identity_file(reader, obj.tree, request.root, fonts.limits.load, request.at) else { return [] }
+        let .Ok(tt) = try visceral.fonts.fetch(reader.bytes(), reader.document().index, ref, fonts.limits) else { return [] }
+        if tt.id != ref || tt.entry("Subtype").is_some() { return [] }
+        let .Some(size) = visceral.fonts.segment(reader.bytes(), reader.document().index, tt, "Length1", fonts.limits)
+            else { return [] }
+        if size == 0 || size > fonts.limits.total_decoded - fonts.decoded || size > fonts.limits.decode.output { return [] }
+        let .Some(data) = visceral.fonts.program_data(reader.bytes(), tt, mut fonts, .TrueType, size) else { return [] }
+        if data.len() != size { return [] }
+        let .Some(glyphs) = identity_glyphs(data) else { return [] }
+        visceral.fonts.commit_identity(mut fonts, id, 0, move glyphs)
+        return []
+    }
+    let .Ok(slots) = try math_program(reader, obj.tree, request.root, request.at, mut fonts) else { return [] }
+    move slots
 }

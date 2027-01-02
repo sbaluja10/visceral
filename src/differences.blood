@@ -24,17 +24,24 @@ priv fn Overrides.insert(mut o: Overrides, code: u8) {
 // The AGL table contains four-hex-digit scalars. Keep a bounded expansion
 // inline with its slot, including when copied from an inherited Type1C base.
 @derive(Copy, Eq)
-priv enum Glyph { Unmapped, Scalar(u32), Pair(u16, u16), Triple(u16, u16, u16) }
+priv enum AliasValue { Scalar(u32), Pair(u16, u16), Triple(u16, u16, u16), Component }
+
+@derive(Copy, Eq)
+priv enum Glyph { Unmapped, Alias(u8, AliasValue), MathPart, Component(u8), Scalar(u32), Pair(u16, u16), Triple(u16, u16, u16) }
 
 priv struct Changes {
     base: Base,
     overrides: Overrides = .{},
     // Unresolved until a matching embedded charset confirms this GCGID.
     pointer_codes: Overrides = .{},
+    // PDF codes awaiting a private name check and the names verified in a CFF.
+    alias_codes: Overrides = .{},
+    members: Overrides = .{},
     // Exact aN candidates in PDF Differences, verified assignments in a program.
     picture_codes: Overrides = .{},
     values: Vec<Glyph> = Vec.filled<Glyph>(256, .Unmapped),
     dot_candidate: bool = false,
+    wave: bool = false,
 }
 
 // A font-specific symbol encoding owns the slot even on a miss.
@@ -56,6 +63,7 @@ priv fn assign_glyph(mut changes: Changes, code: u64, glyph: [u8], policy: Glyph
     else { changes.values[code] = .Unmapped }
     if policy.type1 && changes.values[code] == .Unmapped {
         if tex_slot(code, glyph) is .Some(value) { changes.values[code] = .Scalar(value) }
+        else if math_part(code, glyph) { changes.values[code] = .MathPart }
     }
 }
 
@@ -108,7 +116,7 @@ priv fn base_name(tree: visceral.resolver.Loaded, i: u64, evidence: Evidence, at
 }
 
 priv fn implicit(evidence: Evidence) -> Base {
-    if evidence.compact { return .Type1C(.{}) }
+    if evidence.compact || evidence.pointer_gap { return .Type1C(.{}) }
     if evidence.implicit_standard { .Standard } else { .Unresolved }
 }
 
@@ -125,7 +133,7 @@ priv fn base_encoding(reader: visceral.reader.Reader, tree: visceral.resolver.Lo
 
 // §9.6.6. Each run starts with a code and has at least one name.
 // No more than 256 names and 256 resets can occur without overlap.
-priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at: u64, policy: GlyphPolicy, picture: Option<Picture>) -> Changes fails { Error } {
+priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at: u64, policy: GlyphPolicy, picture: Option<Picture>, aliases: Option<AliasFace>) -> Changes fails { Error } {
     let bad = Error.Encoding(at, .Differences)
     let array = tree.nodes[root]
     if array.value != .Array || array.next > root + 513 { fail bad }
@@ -143,10 +151,19 @@ priv fn parse_changes(tree: visceral.resolver.Loaded, root: u64, base: Base, at:
                 if code >= 256 || changes.overrides.contains(code.to_u8()) || span.end - span.start > 127 { fail bad }
                 let glyph = tree.bytes[span.start..span.end]
                 assign_glyph(mut changes, code, glyph, policy)
+                // An MTEX tip can retain its native PDF slot. Even then
+                // require the assignment in the embedded Encoding.
+                if aliases is .Some(family) &&
+                   (changes.values[code] == .Unmapped || (family == .Mtex && changes.values[code] == .MathPart)) &&
+                   alias_glyph(family, glyph) is .Alias(key, value) {
+                    changes.values[code] = .Alias(key, value)
+                    changes.alias_codes.insert(code.to_u8())
+                }
                 if picture is .Some(face) && changes.values[code] == .Unmapped && picture_scalar(face, code, glyph).is_some() {
                     changes.picture_codes.insert(code.to_u8())
                 }
                 if base is .Type1C(_) && glyph == b"SM590000" { changes.pointer_codes.insert(code.to_u8()) }
+                if policy.type1 && policy.exact && code == 58 && glyph == b"a58" { changes.wave = true }
                 // The PSTricks encoding must declare this exact pair. Defer
                 // the stream read until the complete array has validated.
                 if code == 98 && glyph == b"Bullet" { changes.dot_candidate = true }
@@ -176,13 +193,32 @@ priv fn differences(reader: visceral.reader.Reader, tree: visceral.resolver.Load
     let base = base_encoding(reader, tree, root, limits, evidence, at)?
     if roman && base != .MacRoman { fail .Encoding(at, .Differences) }
     let policy = GlyphPolicy { exact: evidence.exact_names || roman, type1: subtype == b"Type1" }
-    if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at, policy, evidence.picture)?) }
-    .Some(parse_changes(tree, i, base, at, policy, evidence.picture)?)
+    if indirect is .Some(target) { return .Some(parse_changes(target, 0, base, at, policy, evidence.picture, evidence.aliases)?) }
+    .Some(parse_changes(tree, i, base, at, policy, evidence.picture, evidence.aliases)?)
 }
 
 // BookMaster supplies evidence for a PDF name only, never an implicit
 // encoding. This keeps the additional Top DICT form out of other paths.
-priv enum Program { Encoding(Changes), BookMaster }
+priv enum Program { Encoding(Changes), BookMaster, Aliases(Overrides) }
+
+priv fn confirm_aliases(mut changes: Changes, program: Option<Program>) {
+    if changes.alias_codes == .{} { return }
+    let members = match program {
+        .Some(.Aliases(mask)) => mask,
+        .Some(.Encoding(slots)) => slots.members,
+        _ => return,
+    }
+    for i in 0u64..256 {
+        if changes.values[i] is .Alias(key, value) && members.contains(key) {
+            changes.values[i] = match value {
+                .Scalar(u) => .Scalar(u),
+                .Pair(a, b) => .Pair(a, b),
+                .Triple(a, b, c) => .Triple(a, b, c),
+                .Component => .Component(key),
+            }
+        }
+    }
+}
 
 // Both masks require the canonical name at the same assigned code.
 priv fn confirm_picture(mut changes: Changes, slots: Changes) {
@@ -190,6 +226,13 @@ priv fn confirm_picture(mut changes: Changes, slots: Changes) {
         if changes.picture_codes.contains(i.to_u8()) && slots.picture_codes.contains(i.to_u8()) {
             changes.values[i] = slots.values[i]
         }
+    }
+}
+
+// IBM OS/2 Universal Glyph List row 016. See docs/page-text.md.
+priv fn confirm_pointer(mut changes: Changes) {
+    for i in 0u64..256 {
+        if changes.pointer_codes.contains(i.to_u8()) { changes.values[i] = .Scalar(0x25ba) }
     }
 }
 
@@ -201,14 +244,12 @@ priv fn confirm_changes(move changes: Changes, move program: Option<Program>, al
     if changes.picture_codes != .{} && program is .Some(.Encoding(slots)) {
         confirm_picture(mut changes, slots)
     }
+    confirm_aliases(mut changes, program)
     if !confirm { return move changes }
     let win = changes.base is .ConfirmedWinAnsi(_)
     changes.base = .Unresolved
     if program is .Some(.BookMaster) {
-        // IBM OS/2 Universal Glyph List row 016. See docs/page-text.md.
-        for i in 0u64..256 {
-            if changes.pointer_codes.contains(i.to_u8()) { changes.values[i] = .Scalar(0x25ba) }
-        }
+        confirm_pointer(mut changes)
         return move changes
     }
     let .Some(.Encoding(slots)) = program else { return move changes }
@@ -237,4 +278,10 @@ priv fn confirm_changes(move changes: Changes, move program: Option<Program>, al
     changes.base = if roman { .ConfirmedMacRoman(inherited) }
                    else if win { .ConfirmedWinAnsi(inherited) } else { .Type1C(inherited) }
     move changes
+}
+
+priv fn record_alias(mut slots: Changes, face: AliasFace, glyph: [u8], native: Option<u64> = .None) {
+    if alias_glyph(face, glyph) is .Alias(key, _) && (native.is_none() || native == .Some(key.to_u64())) {
+        slots.members.insert(key)
+    }
 }

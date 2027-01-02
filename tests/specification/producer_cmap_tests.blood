@@ -149,3 +149,25 @@ test "ToUnicode producer compatibility is local to a page and font subtype" {
     assert visceral.page_text.extract_tagged(wrong, 0, opts)?.extraction is .Err(.Font(_, .CMap(.Limit)))
     assert visceral.page_text.extract_tagged(other, 0, opts)?.extraction is .Err(.Font(_, .CMap(.Overflow)))
 }
+
+// ISO 32000-1 §9.10.3. The resource registration trailer follows the
+// complete CMap and cannot contribute a character mapping.
+test "ToUnicode legacy currendict trailer preserves declaration spans" {
+    let body = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <00><FF> endcodespacerange 1 beginbfchar "
+    let prefix = "$body<41><03A9> endbfchar endcmap CMapName "
+    let suffix = "/CMap defineresource pop end end"
+    let data = "${prefix}currendict $suffix"
+    rejected(data, .Malformed)
+    let legacy = visceral.tounicode.Options { allow_legacy_cmap_wrapper: true }
+    let result = try visceral.tounicode.read(data, legacy)
+    let .Ok(map) = result else { assert false; return }
+    assert map.end == data.len()
+    std.test.assert_eq("omega", visceral.tounicode.lookup(map, "A"),
+                       .Mapped { scalars: [0x3a9], start: body.len(), end: body.len() + 10 })
+    assert visceral.tounicode.lookup(map, "B") == .Unmapped
+    for tail in ["currendic", "currendictx", "currendict dup"] {
+        assert (try visceral.tounicode.read("$prefix$tail $suffix", legacy)) is .Err(_)
+    }
+    assert (try visceral.tounicode.read("${prefix}currendict /CMap define resource pop end end", legacy)) is .Err(.Malformed)
+    assert (try visceral.tounicode.read("$data dup", legacy)) is .Err(.Unsupported)
+}

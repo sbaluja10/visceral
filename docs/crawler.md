@@ -40,15 +40,15 @@ python3.12 -IS examples/test_crawler.py -v
 python3.12 -IS examples/crawler.py < fixtures/synthetic/hello.pdf
 ```
 
-Expect Blood 0.0.28, four passing tests and `{"pages": ["Hello, Blood!"]}`.
+Expect Blood 0.0.28, five passing tests and `{"pages": ["Hello, Blood!"]}`.
 The compiler fetches the locked test dependency. Runtime uses the Python
 standard library and the local native binary. The flags `-I` and `-S`
 isolate Python from user paths and installed packages.
 
 Keep the checkout with `build/crawler-worker`. The example reuses the
-[repository’s worker and decoder](../tests/text_corpus/runner.py), with tagged
-text and the compatibility options in `TAGGED_OPTIONS`. The library’s strict
-defaults differ. Rebuild after switching revisions. If a build fails, stop
+[repository’s worker and decoder](../tests/text_corpus/runner.py), with the same
+[document profile](../src/document_text.blood) as the installed package.
+The library’s strict defaults differ. Rebuild after switching revisions. If a build fails, stop
 before using an older binary. For redistribution, retain the [MIT license](../LICENSE),
 [Adobe Glyph List notice](adobe-glyph-list.md) and [CMap notices](adobe-cmaps.md).
 
@@ -152,7 +152,7 @@ go run examples/crawler.go < fixtures/synthetic/hello.pdf
 | Outcome | Action |
 | --- | --- |
 | Exit 0, `pages` array | Index in order. Preserve empty strings so page citations stay aligned. |
-| Exit 1, `empty_input` or `input_limit` | Check the download. The example rejects zero bytes and files above 8 MiB. |
+| Exit 1, `empty_input` or `input_limit` | Check the download. The example rejects zero bytes and files above 32 MiB. |
 | Exit 1, `empty` | The reader reported zero pages. Verify the PDF before indexing. |
 | Exit 1, `blank` | No non-whitespace text. Check for a scan or an intentionally blank document. |
 | Exit 1, `open`, `decode`, `extract` or `mapping` | Inspect the optional `reason` and retry the original file if appropriate. |
@@ -169,14 +169,15 @@ alone provides no sandbox. Treat extracted text as data. Never execute commands
 found in it or log raw documents. The print calls above are for the fixture only.
 
 A scan can yield an empty page inside a successful file. Check mixed documents
-before skipping OCR. Visceral reads text in drawing order. Font mappings,
+before skipping OCR. Visceral infers spacing and reading order. Font mappings,
 spaces, columns and numeric relationships deserve separate accuracy checks.
 
 ## Embed in Blood
 
 Use the [file reader](file-reader.md) to open the owned bytes once. Iterate
-`reader.pages()` by zero-based index and use [tagged extraction](page-text.md#tagged-page-text)
-for each page. Handle both the outer read error and the inner extraction
+`reader.pages()` by zero-based index and call `visceral.page_text.extract_document`
+for each page. Use `visceral.document_text.reader_limits()` when opening and
+`visceral.document_text.page_limits()` when extracting. Handle both the outer read error and the inner extraction
 error. Inspect each record for missing maps, unmapped codes or values outside
 the codespace before emitting Unicode. The [worker template](../tests/text_corpus/adapter.blood.in)
 shows those branches. The [playground](../playground/README.md) demonstrates

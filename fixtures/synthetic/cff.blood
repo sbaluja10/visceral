@@ -79,3 +79,30 @@ pub fn dots() -> Vec<u8> {
     data.push_bytes(b"\x00\x01\x62\x00\x01\x87\x00\x02\x01\x01\x02\x03\x0e\x0e")
     move data
 }
+
+// The same empty BookMaster outlines as bookmaster(), wrapped in ASCII85.
+pub fn pointer_gap(text: str = "BT /F 9 Tf <020301> Tj ET", extra: str = "", face: str = "BookMaster") -> Vec<u8> {
+    let encoded = r#"!<<6'!!**$$UScMCJA5YFCfIm!<E32p`'\XbR_i-cOl)e&c_t6!=9E<9f4pb0JG1IDf9Dc@<6O%EW?(>!!!%T!!30%!WroB~>"#
+    let cmap = "begincmap 1 begincodespacerange <02><03> endcodespacerange 1 beginbfchar <02><0058> endbfchar endcmap"
+    let objects: Vec<str> = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 7 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${text.len()}>>\nstream\n$text\nendstream",
+        "<</Length ${encoded.len()}/Filter/ASCII85Decode/Subtype/Type1C>>\nstream\n$encoded\nendstream",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/$face/FontDescriptor 8 0 R/ToUnicode 6 0 R/Encoding<<$extra/Differences[1/SM590000/SM590000/SM590000/SM590000.alt]>>>>",
+        "<</Type/FontDescriptor/FontName/$face/Flags 6/FontFile3 5 0 R>>",
+    ]
+    visceral.page_text_cases.eight_objects(objects)
+}
+
+// Original CFF. Two empty outlines. SID 394 is char7f, assigned at 127.
+pub fn manfnt() -> Vec<u8> {
+    let data = std.bytes.of_str("\x01\x00\x04\x01\x00\x01\x01\x01\x0eABCDEF+manfnt")
+    data.push_bytes(b"\x00\x01\x01\x01\x1e\xf8\x1b\x00\xf8\x1c\x02\xf8\x1d\x03\xf8\x17\x04")
+    data.push_bytes(b"\x1c\x00\x5a\x0f\x1c\x00\x57\x10\x1c\x00\x5d\x11\x8b\x1c\x00\x65\x12")
+    data.push_bytes(b"\x00\x04\x01\x01\x04\x0a\x10\x161.0manfntmanfntchar7f\x00\x00")
+    data.push_bytes(b"\x00\x01\x7f\x00\x01\x8a\x00\x02\x01\x01\x02\x03\x0e\x0e")
+    move data
+}

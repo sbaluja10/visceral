@@ -325,3 +325,55 @@ test "Flate LF before EOL charges the ToUnicode map" {
         assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Font(_, .EncodedLimit))
     }
 }
+
+// RFC 1950 §2.2. Two empty flush blocks, final fixed block, then
+// Adler-32 01 e7 00 e3 for "q Q". The stream ends at the first NUL
+// in the trailer. The data and both flush blocks are complete.
+test "paper text · final Flate block survives a cut at the Adler zero" {
+    let data = b"\x78\x9c\x2a\x54\x08\x04\x00\x00\x00\xff\xff\x00\x00\x00\xff\xff\x03\x00\x01\xe7"
+    let limits = visceral.document_text.page_limits().decode
+    let reader = eol_reader(data)?
+    assert (try reader.contents(0, .{})) is .Err(.Decode(_, .Flate(.Truncated)))
+    let page = reader.contents(0, limits)?
+    assert std.bytes.eq(page.bytes, b"q Q") && page.sources[0].encoded.length() == 20
+    for bad in [data[..15], data[..17], data[..18], data[..19], b"\x78\x9c\x2b\x54\x08\x04\x00\x01\xe7"] {
+        assert (try eol_reader(bad)?.contents(0, limits)) is .Err(.Decode(_, .Flate(.Truncated)))
+    }
+    let changed = data.to_vec()
+    changed[19] = 0xe6
+    assert (try eol_reader(changed)?.contents(0, limits)) is .Err(.Decode(_, .Flate(.Truncated)))
+    assert (try eol_reader(data, "\n")?.contents(0, limits)) is .Err(.Decode(_, .Flate(.Truncated)))
+    assert (try eol_reader(data, "", "/Filter[/FlateDecode/ASCII85Decode]")?.contents(0, limits))
+        is .Err(.Decode(_, .Flate(.Truncated)))
+    limits.filters.output = 2
+    assert (try reader.contents(0, limits)) is .Err(.Decode(_, .OutputLimit))
+}
+
+// Compressed simple CMap mapping A to B. Its Adler-32 is 00 ec 2a 4c.
+test "paper text · cut Flate ToUnicode still requires a complete bounded map" {
+    let data = b"\x78\x9c\x4a\x4a\x4d\xcf\xcc\x4b\xce\x4d\x2c\x50\x30\x54\x48\x02\xb3\xf3\x53\x52\x8b\x0b\x12\x93\x53\x8b\x12\xf3\xd2\x53\x15\x6c\x0c\x0c\xec\x6c\xd2\xd2\xec\x14\x52\xf3\x52\xd0\xa4\xa0\x1a\x92\xd2\x92\x33\x12\x8b\x14\x6c\x4c\x0c\xed\x80\x8a\x4d\x8c\xc0\x4a\xa1\x82\x20\x4d\x20\xb3\xc9\x07\x00\x00\x00\x00\xff\xff\x00\x00\x00\xff\xff\x03\x00"
+    let resources = "<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/ToUnicode 5 0 R>>>>>>"
+    let file = visceral.reader_cases.build("3 0 R 4 0 R", "6 0 R", data, b"BT /F 9 Tf (A) Tj ET",
+        "/Filter/FlateDecode", resources, .None, "")
+    let reader = visceral.reader.open(move file.bytes, .{})?
+    let limits = visceral.document_text.page_limits()
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Font(_, .Filter(.Flate(.Truncated))))
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    assert page.extraction is .Ok(out) && out.codes == [65] && out.text.scalars == [66]
+    limits.fonts.total_decoded = 159
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Font(_, .Filter(.OutputLimit)))
+}
+
+test "paper recovery · only the exact truncated checksum prefix is recoverable" (seed: u64, mut t: std.Tape) {
+    let data = b"\x78\x9c\x2a\x54\x08\x04\x00\x00\x00\xff\xff\x00\x00\x00\xff\xff\x03\x00\x01\xe7"
+    let n = 18 + t.pick(3)
+    let copy = data[..n].to_vec()
+    if n > 18 && t.pick(2) == 1 {
+        let k = 18 + t.pick(n - 18)
+        copy[k] = t.pick(256).to_u8()
+    }
+    let limits = visceral.document_text.page_limits().decode
+    let result = try eol_reader(copy)?.contents(0, limits)
+    if std.bytes.eq(copy, data) { assert result is .Ok(page) && std.bytes.eq(page.bytes, b"q Q") }
+    else { assert result is .Err(.Decode(_, .Flate(.Truncated))) }
+}

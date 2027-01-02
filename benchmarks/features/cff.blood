@@ -76,3 +76,20 @@ pub fn bench_type1c_dots(mut b: std.perf.Bencher) -> u64 {
     }
     total
 }
+
+pub fn bench_bookmaster_gap(mut b: std.perf.Bencher) -> u64 {
+    let text = "BT /F 9 Tf <020301> Tj ET"
+    let file = visceral.cff_cases.pointer_gap(text)
+    b.set_bytes_per_iter(text.len())
+    let .Ok(reader) = try visceral.reader.open(move file, .{}) else { assert false; return 0 }
+    let total = 0u64
+    while b.step() {
+        let .Ok(page) = try visceral.page_text.extract_document(reader, 0u64.black_box(), visceral.document_text.page_limits())
+            else { assert false; return 0 }
+        let .Ok(out) = page.extraction else { assert false; return 0 }
+        assert out.text.scalars == [88u32, 0x25ba, 0x25ba]
+        assert out.text.records[0].gap_source.is_none() && out.text.records[2].gap_source == .Some(.Differences)
+        total = total.wrapping_add(out.text.scalars[1].to_u64())
+    }
+    total
+}

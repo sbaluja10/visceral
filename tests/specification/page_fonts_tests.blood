@@ -493,3 +493,54 @@ test "composite split interval requires unambiguous two byte mappings" {
         assert table.entries.is_empty()
     }
 }
+
+priv fn wrapped_map(body: str) -> str {
+    "/CIDInit /ProcSet findresource begin 12 dict begin begincmap $body endcmap CMapName currentdict /CMap defineresource pop end"
+}
+
+test "font recovery · literal metadata and short trailer stay paired" {
+    let meta = "/CIDSystemInfo << /Registry (\\(Adobe\\)) /Ordering (\\(UCS\\)) /Supplement 0 >> def /CMapName /Adobe-Identity-UCS (def) /CMapType (2) def"
+    let body = "1 begincodespacerange <0000><FFFF> endcodespacerange 1 beginbfchar <0067><00B7> endbfchar"
+    let data = wrapped_map("$meta $body")
+    let o = width_objects(data)
+    let fonts = Fonts.new(.{ allow_legacy_cmap_wrapper: true })
+    let result = try o.select(1, "C", mut fonts)
+    std.test.assert_eq("quoted metadata", result, .Ok(1))
+    let .Some(map) = fonts.entries[0].map else { assert false; return }
+    assert visceral.tounicode.lookup(map, b"\x00g") is .Mapped { scalars, .. } && scalars == [0xb7u32]
+    let strict = Fonts {}
+    assert (try o.select(1, "C", mut strict)) is .Err(.CMap(_))
+    for invalid in [wrapped_map(body), "$data end", "$data extra"] {
+        let bad = width_objects(invalid)
+        let selected = Fonts.new(.{ allow_legacy_cmap_wrapper: true })
+        assert (try bad.select(1, "C", mut selected)) is .Err(.CMap(_))
+    }
+}
+
+test "font recovery · split Latin tail needs matching contiguous declarations" {
+    let spaces = "2 begincodespacerange <00><EF> <F000><FFFF> endcodespacerange"
+    let chars = "<20><0020> <EF><00EF> <F000><00F0> <F001><00F1>"
+    for body in ["4 beginbfchar $chars endbfchar", "6 beginbfchar <00><FFFD> <00><FFFF> $chars endbfchar"] {
+        let data = wrapped_map("$spaces $body")
+        let o = width_objects("$data end")
+        let fonts = Fonts.new(.{ allow_wide_simple_codespace: true })
+        let result = try o.select(1, "F", mut fonts)
+        std.test.assert_eq("split tail", result, .Ok(1))
+        let .Some(map) = fonts.entries[0].map else { assert false; return }
+        assert map.single_byte() && fonts.entries[0].info.repaired_codespace
+        assert visceral.tounicode.lookup(map, b"\xf1") is .Mapped { scalars, .. } && scalars == [0xf1u32]
+        assert visceral.tounicode.lookup(map, b"\x00") == .Unmapped
+        assert visceral.tounicode.lookup(map, b"\xf0\x01") == .OutsideCodespace
+        let strict = Fonts {}
+        assert (try o.select(1, "F", mut strict)) is .Err(_)
+    }
+    for body in ["2 beginbfchar <EF><00EF> <F000><00F1> endbfchar",
+                 "2 beginbfchar <EF><00EF> <F001><00F1> endbfchar",
+                 "6 beginbfchar <00><0041> <00><FFFF> $chars endbfchar",
+                 "1 beginbfchar <EF><00EF> endbfchar 1 beginbfrange <F000><F000>[<00F0>] endbfrange"] {
+        let data = wrapped_map("$spaces $body")
+        let o = width_objects("$data end")
+        let fonts = Fonts.new(.{ allow_wide_simple_codespace: true })
+        assert (try o.select(1, "F", mut fonts)) is .Err(_)
+    }
+}

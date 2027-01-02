@@ -1,0 +1,84 @@
+namespace visceral.type3_evidence_tests
+
+priv fn display(move file: Vec<u8>, limits: visceral.page_text.Limits) -> visceral.page_text.Output
+        fails { visceral.reader.Error, visceral.page_text.Error } {
+    let reader = visceral.reader.open(move file, .{})?
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    match move page.extraction { .Ok(out) => move out, .Err(e) => fail e }
+}
+
+test "document Type 3 boundaries · exact CMap budget, names and codespace" {
+    let limits = visceral.document_text.page_limits()
+    // The declared map takes all 101 bytes. An exact name needs no program.
+    limits.fonts.total_decoded = 101
+    assert display(visceral.type3_cases.gap(), limits)?.text.scalars == [88u32, 49]
+    for names in ["/minus/one.alt", "/minus/x31", "/minus/two", "/minus", "/minus/one 0/B"] {
+        let out = display(visceral.type3_cases.gap(names), limits)?
+        assert out.text.scalars == [88u32] && out.codes == [0, 1]
+        assert out.text.records[1].outcome == .Unmapped && out.text.records[1].gap_source.is_none()
+    }
+    let outside = display(visceral.type3_cases.gap("/minus/one", "BT /F 9 Tf <0001> Tj ET", "00"), limits)?
+    assert outside.text.scalars == [88u32] && outside.text.records[1].outcome == .OutsideCodespace
+    limits.allow_tounicode_gaps = false
+    assert display(visceral.type3_cases.gap(), limits)?.text.records[1].outcome == .Unmapped
+    limits.fonts.total_decoded = 100
+    let reader = visceral.reader.open(visceral.type3_cases.gap(), .{})?
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Font(_, .Filter(.OutputLimit)))
+}
+
+test "document Type 3 boundaries · charge only requested drawings once" {
+    let limits = visceral.document_text.page_limits()
+    // Four comes before space in the show but after it in Differences.
+    for budget in [264u64, 265, 302, 303] {
+        limits.fonts.total_decoded = budget
+        let out = display(visceral.type3_cases.outlines(), limits)?
+        let expected: Vec<u32> = if budget < 265 { [] } else if budget < 303 { [52, 52] } else { [52, 32, 52] }
+        assert out.text.scalars == expected && out.codes == [1, 0, 1]
+        assert out.text.records[0].outcome == out.text.records[2].outcome
+    }
+    for budget in [357u64, 358] {
+        limits.fonts.total_decoded = budget
+        let out = display(visceral.type3_cases.bitmap(), limits)?
+        assert (out.text.records[0].outcome == .Mapped) == (budget == 358)
+    }
+    limits.fonts.encoded = 357
+    assert display(visceral.type3_cases.bitmap(), limits)?.text.records[0].outcome == .Unmapped
+}
+
+test "document Type 3 boundaries · conflicting drawing evidence and unassigned aliases" {
+    let limits = visceral.document_text.page_limits()
+    for file in [visceral.type3_cases.outlines("512 1023"), visceral.type3_cases.outlines("512 1024", "48601")] {
+        let out = display(file.clone(), limits)?
+        assert out.text.scalars == [32u32] && out.text.records[0].outcome == .Unmapped
+        assert out.text.records[2].outcome == .Unmapped
+    }
+    let tail = display(visceral.type3_cases.outlines("512 1024", "48600", "BT /F 9 Tf <0201> Tj ET"), limits)?
+    assert tail.text.scalars == [52u32] && tail.text.records[0].outcome == .Unmapped
+    for file in [visceral.type3_cases.bitmap("x32"), visceral.type3_cases.bitmap("x31", "49")] {
+        let out = display(file.clone(), limits)?
+        assert out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+    }
+    limits.allow_type3_drawings = false
+    assert display(visceral.type3_cases.bitmap(), limits)?.text.scalars.is_empty()
+    assert display(visceral.type3_cases.outlines(), limits)?.text.scalars.is_empty()
+}
+
+test "document Type 3 boundaries · replacement and scalar limits outrank drawings" {
+    let limits = visceral.document_text.page_limits()
+    let source = "/Span<</ActualText(Y)>>BDC BT /F 9 Tf [(1)]TJ ET EMC"
+    let covered = display(visceral.type3_cases.bitmap("x31", "50", source), limits)?
+    assert covered.text.scalars == [89u32] && covered.text.records[0].outcome == .Covered
+    limits.scalars = 0
+    let reader = visceral.reader.open(visceral.type3_cases.bitmap(), .{})?
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+}
+
+test "document Type 3 boundaries · full mask bit mutations" (seed: u64, mut t: std.Tape) {
+    let file = visceral.type3_cases.bitmap()
+    let pos = std.bytes.find(file, 0, file.len(), b"50 0 8 -1 43 55 d1")
+    assert pos < file.len()
+    let bit = pos + t.pick(358)
+    file[bit] = file[bit] ^ (1u8 << t.pick(8).to_u8())
+    let out = display(move file, visceral.document_text.page_limits())?
+    assert out.codes == [49] && out.text.scalars.is_empty() && out.text.records[0].outcome == .Unmapped
+}

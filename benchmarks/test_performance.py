@@ -131,7 +131,8 @@ class NativeTests(unittest.TestCase):
     def test_native_sample_validation(self):
         stats = dict(self.row["stats"], samples=30, p95_ns_per_iter=11)
         row = dict(self.row, batch_ns=[500] * 30, stats=stats)
-        with patch.object(native, "workloads", return_value={"test": "abc"}):
+        with patch.object(native, "workloads", return_value={"test": "abc"}), \
+                patch.object(native, "batches", return_value=[["example.blood"]]):
             for bad in (dict(row, batch_ns=[500] * 29), dict(row, stats=stats | {"samples": 0}),
                         dict(row, stats=stats | {"median_ns_per_iter": float("nan")}),
                         dict(row, stats=stats | {"p95_ns_per_iter": float("inf")}),
@@ -155,6 +156,60 @@ class NativeTests(unittest.TestCase):
             with patch.object(native, "run", return_value=json.dumps(dict(ok=True, benchmarks=[row]))):
                 with self.assertRaisesRegex(ValueError, r"Unmeasured native benchmarks: .*visceral\.extraction\.bench_sample"):
                     native.measure(root)
+
+    def test_native_batches_keep_files_intact_and_measure_each_name_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            features = root / "benchmarks/features"
+            features.mkdir(parents=True)
+            names = []
+            for letter, size in (("c", 1), ("a", 127), ("b", 2)):
+                functions = [f"bench_{letter}{i}" for i in range(size)]
+                names.extend(f"visceral.{name}" for name in functions)
+                (features / f"{letter}.blood").write_text(
+                    "namespace visceral\n" + "".join(f"pub fn {name}() {{}}\n" for name in functions))
+            self.assertEqual(list(native.batches(root)), [
+                ["benchmarks/features/a.blood"], ["benchmarks/features/b.blood", "benchmarks/features/c.blood"]])
+
+            def payload(keys):
+                stats = dict(self.row["stats"], samples=30, p95_ns_per_iter=11)
+                return json.dumps(dict(ok=True, benchmarks=[
+                    dict(self.row, name=name, batch_ns=[500] * 30, stats=stats) for name in keys]))
+
+            first = payload(names[1:128])
+            second = [names[0], *names[128:]]
+            with patch.object(native, "run", side_effect=[first, payload(second)]) as calls:
+                rows = native.measure(root)
+                self.assertCountEqual([row["name"] for row in rows], names)
+                self.assertEqual([list(c.args[7:]) for c in calls.call_args_list], list(native.batches(root)))
+            with patch.object(native, "run", side_effect=[first, payload(second + [names[1]])]):
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    native.measure(root)
+            with patch.object(native, "run", side_effect=[first, payload(second[1:])]):
+                with self.assertRaisesRegex(ValueError, "Unmeasured"):
+                    native.measure(root)
+
+    def test_native_commands_use_all_batches_with_the_requested_settings(self):
+        groups = [["first.blood"], ["second.blood", "third.blood"]]
+        for mode, flags in (("--bench", []), ("--smoke", ["--samples", "8", "--warmup-ms", "30", "--min-ms", "60"])):
+            with self.subTest(mode=mode), patch("sys.argv", ["compare", mode]), \
+                    patch.object(native, "batches", return_value=groups), patch.object(native.subprocess, "run") as run:
+                native.main()
+                self.assertEqual([c.args[0] for c in run.call_args_list],
+                                 [["blood", "--frozen", "bench", *flags, *paths] for paths in groups])
+                self.assertTrue(all(c.kwargs["check"] for c in run.call_args_list))
+
+    def test_native_batches_reject_empty_and_oversized_inputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "benchmarks/features/many.blood"
+            path.parent.mkdir(parents=True)
+            path.write_text("namespace visceral\n")
+            with self.assertRaisesRegex(ValueError, "No native benchmarks"):
+                list(native.batches(root))
+            path.write_text("namespace visceral\n" + "".join(f"pub fn bench_x{i}() {{}}\n" for i in range(129)))
+            with self.assertRaisesRegex(ValueError, "Split"):
+                list(native.batches(root))
 
     def test_native_inventory_requires_one_namespace(self):
         with tempfile.TemporaryDirectory() as folder:

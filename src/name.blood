@@ -41,6 +41,11 @@ pub fn read(input: [u8], start: u64, mut output: [u8]) -> Decoded fails { Error 
     }
     if written > output.len() { fail .OutputTooSmall }
 
+    if written == end - start - 1 {
+        // No escape consumed three bytes. The scanned span is the name.
+        for i in 0u64..written { output[i] = input[start + 1 + i] }
+        return .{ end, written }
+    }
     let at = start + 1
     for i in 0u64..written {
         if input[at] == '#' {

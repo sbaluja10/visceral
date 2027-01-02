@@ -10,6 +10,7 @@
       original: ["tounicode", 0], strict: ["emptyBlocks", 0], allow: ["emptyBlocks", 1],
       bmpStrict: ["bmp", 0], bmp: ["bmp", 2], inline: ["inline", 3], bare: ["bare", 3],
       capacityStrict: ["capacity", 0], capacity: ["capacity", 5],
+      trailerStrict: ["shortTrailer", 0], trailer: ["shortTrailer", 6],
       wrapperStrict: ["legacyWrapper", 0], wrapper: ["legacyWrapper", 6],
       pathStrict: ["fontPath", 0], path: ["fontPath", 4],
     }[mode.value];

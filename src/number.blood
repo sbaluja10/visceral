@@ -28,6 +28,33 @@ pub fn read(token: [u8]) -> Number fails { Error } {
     if token.len() == 0 { fail .Malformed }
     let negative = token[0] == '-'
     let start = if negative || token[0] == '+' { 1u64 } else { 0u64 }
+    // At most 18 digits fit even with a sign. Most coordinates and
+    // object numbers can be read in one pass with no overflow checks.
+    if token.len() - start <= 18 {
+        if start == token.len() { fail .Malformed }
+        let value = 0i64
+        let i = start
+        while i < token.len() && token[i] != '.' {
+            let digit = token[i].wrapping_sub('0')
+            if digit > 9 { fail .Malformed }
+            value = 10 * value + digit.to_i64()
+            i = i + 1
+        }
+        if i == token.len() { return .Integer(if negative { -value } else { value }) }
+        if token.len() == start + 1 { fail .Malformed }
+        let scale = i.to_i64() + 1 - token.len().to_i64()
+        for j in i + 1..token.len() {
+            let digit = token[j].wrapping_sub('0')
+            if digit > 9 { fail .Malformed }
+            value = 10 * value + digit.to_i64()
+        }
+        if value == 0 { return .Real { coefficient: 0, exponent: 0 } }
+        while value % 10 == 0 {
+            value = value / 10
+            scale = scale + 1
+        }
+        return .Real { coefficient: if negative { -value } else { value }, exponent: scale.to_i8() }
+    }
     let point = token.len()
     let significant_end = start
     let has_digit = false

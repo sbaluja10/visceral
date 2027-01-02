@@ -1,5 +1,329 @@
 [
   {
+    "id": "inherited-clip-reset",
+    "clause": "9.3.6",
+    "stream": "BT /F 9 Tf 7 Tr (A) Tj ET BT /F 8 Tf 0 Tr (B) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["Tr", [7]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 8]], ["Tr", [0]], ["Tj", [{"bytes": "42"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "tj-variable-spaces",
+    "clause": "9.4.3",
+    "stream": "BT /F 10 Tf [(Hi)-198(there)-202(my)-201(friend)] TJ ET",
+    "expect": [["BT", []], ["Tf", ["/F", 10]], ["TJ", [[{"bytes": "4869"}, -198, {"bytes": "7468657265"}, -202, {"bytes": "6d79"}, -201, {"bytes": "667269656e64"}]]], ["ET", []]]
+  },
+  {
+    "id": "accent-advance",
+    "clause": "9.4.4",
+    "stream": "BT /B 10 Tf (AB) Tj /M 10 Tf <01> Tj /B 10 Tf (C) Tj 18 0 Td (AB) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/B", 10]], ["Tj", [{"bytes": "4142"}]], ["Tf", ["/M", 10]], ["Tj", [{"bytes": "01"}]], ["Tf", ["/B", 10]], ["Tj", [{"bytes": "43"}]], ["Td", [18, 0]], ["Tj", [{"bytes": "4142"}]], ["ET", []]]
+  },
+  {
+    "id": "rmtmi-symbols",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf <313632373C> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "313632373c"}]], ["ET", []]]
+  },
+  {
+    "id": "mtex-reencoded-brace",
+    "clause": "9.4.3",
+    "stream": "BT /F 1 Tf 10 0 0 10 5 50 Tm <06070809> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 1]], ["Tm", [10, 0, 0, 10, 5, 50]], ["Tj", [{"bytes": "06070809"}]], ["ET", []]]
+  },
+  {
+    "id": "calibri-chart",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <02030402> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "02030402"}]], ["ET", []]]
+  },
+  {
+    "id": "scaled-times-gid",
+    "clause": "9.6.5",
+    "stream": "BT /F 9 Tf <282B28> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "282b28"}]], ["ET", []]]
+  },
+  {
+    "id": "inset-running-labels",
+    "clause": "9.4.2",
+    "stream": "BT /F 8 Tf 10 180 Td (L) Tj (eft) Tj /F 18 Tf 25 -25 Td (A) Tj 20 TL T* (B) Tj T* (C) Tj T* (D) Tj /F 8 Tf 125 85 Td (Right) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 8]], ["Td", [10, 180]], ["Tj", [{"bytes": "4c"}]],
+      ["Tj", [{"bytes": "656674"}]], ["Tf", ["/F", 18]], ["Td", [25, -25]], ["Tj", [{"bytes": "41"}]],
+      ["TL", [20]], ["T*", []], ["Tj", [{"bytes": "42"}]], ["T*", []], ["Tj", [{"bytes": "43"}]],
+      ["T*", []], ["Tj", [{"bytes": "44"}]], ["Tf", ["/F", 8]], ["Td", [125, 85]],
+      ["Tj", [{"bytes": "5269676874"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "declared-cid-advance",
+    "clause": "9.7.4.3",
+    "stream": "BT /F 10 Tf <0020> Tj 7 0 Td <0120> Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 10]], ["Tj", [{"bytes": "0020"}]],
+      ["Td", [7, 0]], ["Tj", [{"bytes": "0120"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "spaced-relation",
+    "clause": "9.4.4",
+    "stream": "BT /F 10 Tf 10 60 Td (x) Tj /F 7 Tf 5 3 Td (2) Tj /F 10 Tf 7 -3 Td (=) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 60]], ["Tj", [{"bytes": "78"}]],
+      ["Tf", ["/F", 7]], ["Td", [5, 3]], ["Tj", [{"bytes": "32"}]],
+      ["Tf", ["/F", 10]], ["Td", [7, -3]], ["Tj", [{"bytes": "3d"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "lowered-line-wrap",
+    "clause": "8.3.3",
+    "stream": "q 7 0 0 7 110 60 cm BT /F 1 Tf (4) Tj ET Q q 10 0 0 10 10 51 cm BT /F 1 Tf (Snow) Tj ET Q",
+    "expect": [
+      ["q", []], ["cm", [7, 0, 0, 7, 110, 60]], ["BT", []], ["Tf", ["/F", 1]],
+      ["Tj", [{"bytes": "34"}]], ["ET", []], ["Q", []], ["q", []],
+      ["cm", [10, 0, 0, 10, 10, 51]], ["BT", []], ["Tf", ["/F", 1]],
+      ["Tj", [{"bytes": "536e6f77"}]], ["ET", []], ["Q", []]
+    ]
+  },
+  {
+    "id": "running-matter",
+    "clause": "9.4.2",
+    "stream": "BT /F 8 Tf 180 10 Td (7) Tj -170 0 Td (End) Tj /F 10 Tf 0 110 Td 14 TL (One) Tj T* (Two) Tj T* (Six) Tj T* (Ten) Tj /F 8 Tf 0 92 Td (Top) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 8]], ["Td", [180, 10]], ["Tj", [{"bytes": "37"}]],
+      ["Td", [-170, 0]], ["Tj", [{"bytes": "456e64"}]], ["Tf", ["/F", 10]],
+      ["Td", [0, 110]], ["TL", [14]], ["Tj", [{"bytes": "4f6e65"}]],
+      ["T*", []], ["Tj", [{"bytes": "54776f"}]], ["T*", []], ["Tj", [{"bytes": "536978"}]],
+      ["T*", []], ["Tj", [{"bytes": "54656e"}]], ["Tf", ["/F", 8]], ["Td", [0, 92]],
+      ["Tj", [{"bytes": "546f70"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "column-note",
+    "clause": "9.4.2",
+    "stream": "BT /F 10 Tf 10 190 Td 15 TL (AA) Tj T* (BB) Tj T* (CC) Tj T* (DD.) Tj T* (EE) Tj 160 60 Td (ff) Tj T* (gg) Tj T* (hh) Tj T* (ii) Tj T* (jj) Tj T* (kk) Tj T* (ll) Tj T* (mm) Tj /F 7 Tf -160 15 Td (N) Tj 0 -10 Td (O) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 190]], ["TL", [15]],
+      ["Tj", [{"bytes": "4141"}]], ["T*", []], ["Tj", [{"bytes": "4242"}]],
+      ["T*", []], ["Tj", [{"bytes": "4343"}]], ["T*", []], ["Tj", [{"bytes": "44442e"}]],
+      ["T*", []], ["Tj", [{"bytes": "4545"}]], ["Td", [160, 60]], ["Tj", [{"bytes": "6666"}]],
+      ["T*", []], ["Tj", [{"bytes": "6767"}]], ["T*", []], ["Tj", [{"bytes": "6868"}]],
+      ["T*", []], ["Tj", [{"bytes": "6969"}]], ["T*", []], ["Tj", [{"bytes": "6a6a"}]],
+      ["T*", []], ["Tj", [{"bytes": "6b6b"}]], ["T*", []], ["Tj", [{"bytes": "6c6c"}]],
+      ["T*", []], ["Tj", [{"bytes": "6d6d"}]], ["Tf", ["/F", 7]], ["Td", [-160, 15]],
+      ["Tj", [{"bytes": "4e"}]], ["Td", [0, -10]], ["Tj", [{"bytes": "4f"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "running-head",
+    "clause": "9.4.2",
+    "stream": "BT /F 10 Tf 10 100 Td (Body) Tj 150 60 Td (R) Tj (R) Tj -150 0 Td (L) Tj (L) Tj 0 -140 Td (End) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 100]], ["Tj", [{"bytes": "426f6479"}]],
+      ["Td", [150, 60]], ["Tj", [{"bytes": "52"}]], ["Tj", [{"bytes": "52"}]],
+      ["Td", [-150, 0]], ["Tj", [{"bytes": "4c"}]], ["Tj", [{"bytes": "4c"}]],
+      ["Td", [0, -140]], ["Tj", [{"bytes": "456e64"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "late-margin",
+    "clause": "9.4.2",
+    "stream": "BT /F 10 Tf 100 160 Td 15 TL (WWWW) Tj (WWWW) Tj T* (WWWWWWWW) Tj T* (C) Tj T* (D) Tj T* (E) Tj ET q 2 0 0 2 10 158 cm BT /F 4 Tf 6 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET Q",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [100, 160]], ["TL", [15]],
+      ["Tj", [{"bytes": "57575757"}]], ["Tj", [{"bytes": "57575757"}]],
+      ["T*", []], ["Tj", [{"bytes": "5757575757575757"}]],
+      ["T*", []], ["Tj", [{"bytes": "43"}]], ["T*", []], ["Tj", [{"bytes": "44"}]],
+      ["T*", []], ["Tj", [{"bytes": "45"}]], ["ET", []],
+      ["q", []], ["cm", [2, 0, 0, 2, 10, 158]], ["BT", []], ["Tf", ["/F", 4]], ["TL", [6]],
+      ["Tj", [{"bytes": "61"}]], ["T*", []], ["Tj", [{"bytes": "62"}]],
+      ["T*", []], ["Tj", [{"bytes": "63"}]], ["T*", []], ["Tj", [{"bytes": "64"}]],
+      ["T*", []], ["Tj", [{"bytes": "65"}]], ["ET", []], ["Q", []]
+    ]
+  },
+  {
+    "id": "overlapping-passes",
+    "clause": "9.4.2",
+    "stream": "BT /F 10 Tf 10 170 Td (A) Tj ET BT 10 65 Td (D) Tj ET BT 10 40 Td (E) Tj ET BT 10 140 Td (B) Tj ET BT 10 115 Td (C) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 170]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 65]], ["Tj", [{"bytes": "44"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 40]], ["Tj", [{"bytes": "45"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 140]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 115]], ["Tj", [{"bytes": "43"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "inset-passage",
+    "clause": "9.4.2",
+    "stream": "BT /F 11 Tf 10 170 Td (A) Tj ET BT 10 35 Td (Conclusion) Tj ET BT 30 130 Td (B) Tj ET BT 30 105 Td (C) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 11]], ["Td", [10, 170]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 35]], ["Tj", [{"bytes": "436f6e636c7573696f6e"}]], ["ET", []],
+      ["BT", []], ["Td", [30, 130]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [30, 105]], ["Tj", [{"bytes": "43"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "delayed-columns",
+    "clause": "9.4.2",
+    "stream": "BT /F 9 Tf 10 150 Td (A) Tj ET BT 10 120 Td (B) Tj ET BT 10 90 Td (C) Tj ET BT /F 10 Tf 20 30 Td (Z) Tj ET BT /F 11 Tf 125 150 Td (x) Tj ET BT 125 120 Td (y) Tj ET BT 125 90 Td (z) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["Td", [10, 150]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 120]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 90]], ["Tj", [{"bytes": "43"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [20, 30]], ["Tj", [{"bytes": "5a"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 11]], ["Td", [125, 150]], ["Tj", [{"bytes": "78"}]], ["ET", []],
+      ["BT", []], ["Td", [125, 120]], ["Tj", [{"bytes": "79"}]], ["ET", []],
+      ["BT", []], ["Td", [125, 90]], ["Tj", [{"bytes": "7a"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "text-grid-columns",
+    "clause": "9.4.2",
+    "stream": "BT /F 10 Tf 10 155 Td (A) Tj ET BT 10 130 Td (a) Tj ET BT 10 105 Td (d) Tj ET BT 10 80 Td (g) Tj ET BT 10 20 Td (Z) Tj ET BT 140 155 Td (B) Tj ET BT 140 130 Td (b) Tj ET BT 140 105 Td (e) Tj ET BT 140 80 Td (h) Tj ET BT 270 155 Td (C) Tj ET BT 270 130 Td (c) Tj ET BT 270 105 Td (f) Tj ET BT 270 80 Td (i) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 155]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 130]], ["Tj", [{"bytes": "61"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 105]], ["Tj", [{"bytes": "64"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 80]], ["Tj", [{"bytes": "67"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 20]], ["Tj", [{"bytes": "5a"}]], ["ET", []],
+      ["BT", []], ["Td", [140, 155]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [140, 130]], ["Tj", [{"bytes": "62"}]], ["ET", []],
+      ["BT", []], ["Td", [140, 105]], ["Tj", [{"bytes": "65"}]], ["ET", []],
+      ["BT", []], ["Td", [140, 80]], ["Tj", [{"bytes": "68"}]], ["ET", []],
+      ["BT", []], ["Td", [270, 155]], ["Tj", [{"bytes": "43"}]], ["ET", []],
+      ["BT", []], ["Td", [270, 130]], ["Tj", [{"bytes": "63"}]], ["ET", []],
+      ["BT", []], ["Td", [270, 105]], ["Tj", [{"bytes": "66"}]], ["ET", []],
+      ["BT", []], ["Td", [270, 80]], ["Tj", [{"bytes": "69"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "delayed-section",
+    "clause": "9.4.2",
+    "stream": "BT /F 14 Tf 10 145 Td (A) Tj ET BT /F 10 Tf 10 120 Td (a) Tj ET BT 10 105 Td (b) Tj ET BT /F 14 Tf 170 145 Td (B) Tj ET BT /F 9 Tf 10 30 Td (Z) Tj ET BT /F 10 Tf 170 120 Td (c) Tj ET BT 170 105 Td (d) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 14]], ["Td", [10, 145]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 120]], ["Tj", [{"bytes": "61"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 105]], ["Tj", [{"bytes": "62"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 14]], ["Td", [170, 145]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 9]], ["Td", [10, 30]], ["Tj", [{"bytes": "5a"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [170, 120]], ["Tj", [{"bytes": "63"}]], ["ET", []],
+      ["BT", []], ["Td", [170, 105]], ["Tj", [{"bytes": "64"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "painted-panel",
+    "clause": "9.4.2",
+    "stream": "0 100 105 55 re S BT /F 10 Tf 10 140 Td (A) Tj ET BT 180 140 Td (B) Tj ET BT 10 116 Td (C) Tj ET BT 180 116 Td (D) Tj ET",
+    "expect": [
+      ["re", [0, 100, 105, 55]], ["S", []], ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 140]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Td", [180, 140]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 116]], ["Tj", [{"bytes": "43"}]], ["ET", []],
+      ["BT", []], ["Td", [180, 116]], ["Tj", [{"bytes": "44"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "figure-caption",
+    "clause": "9.4.2",
+    "stream": "10 125 140 70 re f* BT /F 10 Tf 210 180 Td (A) Tj ET BT 210 160 Td (B) Tj ET BT 210 140 Td (C) Tj ET BT 10 110 Td (D) Tj ET BT 10 95 Td (E) Tj ET",
+    "expect": [
+      ["re", [10, 125, 140, 70]], ["f*", []], ["BT", []], ["Tf", ["/F", 10]], ["Td", [210, 180]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Td", [210, 160]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [210, 140]], ["Tj", [{"bytes": "43"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 110]], ["Tj", [{"bytes": "44"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 95]], ["Tj", [{"bytes": "45"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "offset-note",
+    "clause": "9.4.2",
+    "stream": "BT /F 11 Tf 220 180 Td (A) Tj ET BT /F 10 Tf 300 180 Td (1) Tj ET BT 220 160 Td (B) Tj ET BT 300 160 Td (2) Tj ET BT 220 140 Td (C) Tj ET BT 300 140 Td (3) Tj ET BT 10 120 Td (D) Tj ET BT 10 100 Td (E) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 11]], ["Td", [220, 180]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [300, 180]], ["Tj", [{"bytes": "31"}]], ["ET", []],
+      ["BT", []], ["Td", [220, 160]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [300, 160]], ["Tj", [{"bytes": "32"}]], ["ET", []],
+      ["BT", []], ["Td", [220, 140]], ["Tj", [{"bytes": "43"}]], ["ET", []],
+      ["BT", []], ["Td", [300, 140]], ["Tj", [{"bytes": "33"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 120]], ["Tj", [{"bytes": "44"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 100]], ["Tj", [{"bytes": "45"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "paragraph-grid",
+    "clause": "9.4.2",
+    "stream": "BT /F 11 Tf 10 160 Td (A) Tj ET BT /F 10 Tf 220 160 Td (B) Tj ET BT 300 160 Td (1) Tj ET BT 10 140 Td (C) Tj ET BT 220 140 Td (D) Tj ET BT 300 140 Td (2) Tj ET BT 10 125 Td (E) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 11]], ["Td", [10, 160]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [220, 160]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [300, 160]], ["Tj", [{"bytes": "31"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 140]], ["Tj", [{"bytes": "43"}]], ["ET", []],
+      ["BT", []], ["Td", [220, 140]], ["Tj", [{"bytes": "44"}]], ["ET", []],
+      ["BT", []], ["Td", [300, 140]], ["Tj", [{"bytes": "32"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 125]], ["Tj", [{"bytes": "45"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "parallel-grids",
+    "clause": "9.4.2",
+    "stream": "BT /F 14 Tf 10 140 Td (A) Tj ET BT 210 140 Td (B) Tj ET BT /F 10 Tf 10 112 Td (C) Tj ET BT 90 112 Td (1) Tj ET BT 210 112 Td (D) Tj ET BT 290 112 Td (2) Tj ET BT 10 92 Td (E) Tj ET BT 90 92 Td (3) Tj ET BT 210 92 Td (F) Tj ET BT 290 92 Td (4) Tj ET BT 10 20 Td (Z) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 14]], ["Td", [10, 140]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Td", [210, 140]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 112]], ["Tj", [{"bytes": "43"}]], ["ET", []],
+      ["BT", []], ["Td", [90, 112]], ["Tj", [{"bytes": "31"}]], ["ET", []],
+      ["BT", []], ["Td", [210, 112]], ["Tj", [{"bytes": "44"}]], ["ET", []],
+      ["BT", []], ["Td", [290, 112]], ["Tj", [{"bytes": "32"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 92]], ["Tj", [{"bytes": "45"}]], ["ET", []],
+      ["BT", []], ["Td", [90, 92]], ["Tj", [{"bytes": "33"}]], ["ET", []],
+      ["BT", []], ["Td", [210, 92]], ["Tj", [{"bytes": "46"}]], ["ET", []],
+      ["BT", []], ["Td", [290, 92]], ["Tj", [{"bytes": "34"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 20]], ["Tj", [{"bytes": "5a"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "inset-labels",
+    "clause": "9.4.2",
+    "stream": "BT /F 9 Tf 10 95 Td (A) Tj ET BT 140 95 Td (B) Tj ET BT 270 95 Td (C) Tj ET BT /F 14 Tf 40 70 Td (1) Tj ET BT 170 70 Td (2) Tj ET BT 300 70 Td (3) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 9]], ["Td", [10, 95]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Td", [140, 95]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [270, 95]], ["Tj", [{"bytes": "43"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 14]], ["Td", [40, 70]], ["Tj", [{"bytes": "31"}]], ["ET", []],
+      ["BT", []], ["Td", [170, 70]], ["Tj", [{"bytes": "32"}]], ["ET", []],
+      ["BT", []], ["Td", [300, 70]], ["Tj", [{"bytes": "33"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "paired-leading",
+    "clause": "9.4.2",
+    "stream": "BT /F 10 Tf 10 96 Td (A) Tj ET BT /F 12 Tf 180 96 Td (B) Tj ET BT 180 80 Td (D) Tj ET BT /F 10 Tf 10 76 Td (C) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 96]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 12]], ["Td", [180, 96]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Td", [180, 80]], ["Tj", [{"bytes": "44"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 76]], ["Tj", [{"bytes": "43"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "sidebar-grid",
+    "clause": "9.4.2",
+    "stream": "BT /F 14 Tf 10 160 Td (A) Tj ET BT 180 155 Td (B) Tj ET BT /F 10 Tf 10 140 Td (C) Tj ET BT 180 130 Td (D) Tj ET BT 260 130 Td (1) Tj ET BT 10 116 Td (E) Tj ET BT 180 104 Td (F) Tj ET BT 260 104 Td (2) Tj ET BT 10 24 Td (Z) Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 14]], ["Td", [10, 160]], ["Tj", [{"bytes": "41"}]], ["ET", []],
+      ["BT", []], ["Td", [180, 155]], ["Tj", [{"bytes": "42"}]], ["ET", []],
+      ["BT", []], ["Tf", ["/F", 10]], ["Td", [10, 140]], ["Tj", [{"bytes": "43"}]], ["ET", []],
+      ["BT", []], ["Td", [180, 130]], ["Tj", [{"bytes": "44"}]], ["ET", []],
+      ["BT", []], ["Td", [260, 130]], ["Tj", [{"bytes": "31"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 116]], ["Tj", [{"bytes": "45"}]], ["ET", []],
+      ["BT", []], ["Td", [180, 104]], ["Tj", [{"bytes": "46"}]], ["ET", []],
+      ["BT", []], ["Td", [260, 104]], ["Tj", [{"bytes": "32"}]], ["ET", []],
+      ["BT", []], ["Td", [10, 24]], ["Tj", [{"bytes": "5a"}]], ["ET", []]
+    ]
+  },
+  {
     "id": "embedded-program-gap",
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf <41424243> Tj ET",
@@ -203,6 +527,42 @@
                ["TL", [24]], ["Tj", [{"bytes": "4180"}]], ["ET", []], ["Q", []]]
   },
   {
+    "id": "type3-named-gap",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <0001> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0001"}]], ["ET", []]]
+  },
+  {
+    "id": "type3-outlines",
+    "clause": "9.6.5",
+    "stream": "BT /F 9 Tf <010001> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "010001"}]], ["ET", []]]
+  },
+  {
+    "id": "cid-font-marks",
+    "clause": "9.7.4.2",
+    "stream": "BT /F 9 Tf <007200010072> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "007200010072"}]], ["ET", []]]
+  },
+  {
+    "id": "cff-private-latin",
+    "clause": "9.6.6.2",
+    "stream": "BT /F 9 Tf (ABCDEF) Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243444546"}]], ["ET", []]]
+  },
+  {
+    "id": "type3-envelope",
+    "clause": "9.6.5",
+    "stream": "BT /F 9 Tf <0000> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0000"}]], ["ET", []]]
+  },
+  {
+    "id": "type3-image-mask",
+    "clause": "9.6.5",
+    "stream": "BT /F 9 Tf [(1)]TJ ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["TJ", [[{"bytes": "31"}]]], ["ET", []]]
+  },
+  {
     "id": "type3-differences",
     "clause": "9.6.6.3",
     "stream": "BT /F 9 Tf (AB) Tj ET",
@@ -279,6 +639,46 @@
     "clause": "9.10.2",
     "stream": "BT /F 9 Tf (ABCDEF) Tj ET",
     "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "414243444546"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-calibri",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <1D1E1F20> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "1d1e1f20"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-symbolmt",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <1D1E1F> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "1d1e1f"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-lm-single",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <1F20> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "1f20"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-lm-stack",
+    "clause": "9.4.4",
+    "stream": "BT /F 1 Tf 10 0 0 10 5 50 Tm <1C> Tj 0 -.6 Td <1C> Tj 0 -.6 Td <1C> Tj ET",
+    "expect": [
+      ["BT", []], ["Tf", ["/F", 1]], ["Tm", [10, 0, 0, 10, 5, 50]],
+      ["Tj", [{"bytes": "1c"}]], ["Td", [0, -0.6]], ["Tj", [{"bytes": "1c"}]],
+      ["Td", [0, -0.6]], ["Tj", [{"bytes": "1c"}]], ["ET", []]
+    ]
+  },
+  {
+    "id": "type1c-mtex",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <0304> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "0304"}]], ["ET", []]]
+  },
+  {
+    "id": "type1c-rmtmi",
+    "clause": "9.10.2",
+    "stream": "BT /F 9 Tf <08090A> Tj ET",
+    "expect": [["BT", []], ["Tf", ["/F", 9]], ["Tj", [{"bytes": "08090a"}]], ["ET", []]]
   },
   {
     "id": "type1c-cmex",
@@ -814,6 +1214,12 @@
     "clause": "9.10.3",
     "stream": "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /-Library-Fonts-Demo Bold.ttf,000-UTF16 def\n/CMapType 2 def\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<0022> <03A9>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n",
     "expect": {"0022": "Ω"}
+  },
+  {
+    "id": "tounicode-short-trailer",
+    "clause": "9.10.3",
+    "stream": "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<00><FF>\nendcodespacerange\n1 beginbfchar\n<41><03A9>\nendbfchar\nendcmap\nCMapName currendict /CMap defineresource pop\nend\nend\n",
+    "expect": {"41": "Ω"}
   },
   {
     "id": "tounicode-inline",

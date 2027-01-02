@@ -9,14 +9,14 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / "build" / "crawler-worker"
-MAX_BYTES = 8 << 20
+MAX_BYTES = 32 << 20
 
 
 def build(runner):
     WORKER.parent.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=WORKER.parent) as directory:
-        binary = runner.build(ROOT, Path(directory), tagged=True, input_limit=MAX_BYTES,
-                              **runner.TAGGED_OPTIONS)
+        binary = runner.build(ROOT, Path(directory), tagged=True, document_profile=True,
+                              input_limit=MAX_BYTES)
         os.replace(binary, WORKER)
 
 

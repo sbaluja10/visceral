@@ -1,7 +1,7 @@
 namespace visceral.page_text
 
 @derive(Copy, Eq)
-priv enum SymbolFace { Other, Picture(Picture), Dingbats, Bbding, Marvo, Manfnt, Wasy, Lasy, UnknownSymbols }
+priv enum SymbolFace { Other, Picture(Picture), Dingbats, Bbding, Marvo, Manfnt, Wasy, Lasy, Rmtmi, UnknownSymbols }
 
 // Keep private names out of generic lookup even when the flags conflict.
 // Numeric enc-* names are private to a face. Older MarVoSym subsets also

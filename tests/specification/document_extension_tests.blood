@@ -1,0 +1,49 @@
+namespace visceral.document_extension_tests
+
+// Original test fonts. Only the mapping, directory and glyph metadata
+// are meaningful. The inert synthetic contour is not a publisher outline.
+priv fn fixture(chi: bool, alternate: bool) -> Vec<u8> {
+    let name = if chi { "ABCDEF+SymbolProportionalBT-Regular" } else { "ABCDEF+Example" }
+    let content = if chi { "BT /F 10 Tf <00460047> Tj ET" } else { "BT /F 10 Tf <0002000300040020> Tj ET" }
+    let program = if chi { r#"Gar8OA7/eQB)mRCeARSr6'lLTAdo<@jl@d:MOKFr!SLZo(`6K*F"5Z<)#a^(@'TciD9;in!7D+'r&6lE,pTmpK)+d5+9i$^!?c!r9roaN3!;")9a"!8j<`rc#-esK!;Rs,^*s0*DFQ>%&C5:dQ%=L=@0hJ+&IB?T#Q<+_T##fE6(YoLnj##Z!*CWP6os?NjZXQR!0XNU_2&)a&fH0o?t9h#PhQU_%*AteN_[kPY&;t0Q+9K^3<;SE"o1S5RJD,b3DLa/6)j+F3Jg0iV#]UY@g`~>"# } else { r#"Gar8OA7/eQ@K;&Agr'6u8]D'%V@F/-j<dnA0X-,)>(B]ULmar=#)Kg?fETE,"S5d3ngm$3i]I2?%jW1qs8RQ[b\(>A!L#8MS%rKn+E_)H5s/0PS,`Qb5RcK~>"# }
+    let size = if chi { 1644u64 } else { 164u64 }
+    let flags = if chi { 65540u64 } else { 4u64 }
+    let encoding = if alternate { "/CIDToGIDMap 8 0 R" } else { "/CIDToGIDMap/Identity" }
+    let map = if chi { "" } else { "/ToUnicode 6 0 R" }
+    let meta = "<</Type/FontDescriptor/FontName/$name/Flags $flags/FontFile2 7 0 R>>"
+    let sys = "<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+    let font = "<</Type/Font/Subtype/CIDFontType2/BaseFont/$name/CIDSystemInfo$sys$encoding/FontDescriptor$meta>>"
+    let cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapType 2 def 1 begincodespacerange <0000><ffff> endcodespacerange 1 beginbfrange <0020><0020><0020> endbfrange endcmap CMapName currentdict /CMap defineresource pop end end"
+    visceral.page_text_cases.eight_objects([
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${content.len()}>>\nstream\n$content\nendstream",
+        "<</Type/Font/Subtype/Type0/BaseFont/$name/Encoding/Identity-H/DescendantFonts[$font]$map>>",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Length ${program.len()}/Length1 $size/Filter[/ASCII85Decode/FlateDecode]>>\nstream\n$program\nendstream",
+        "null",
+    ])
+}
+
+test "document extension · two agreeing cmap ranges fill a space-only map" {
+    for alternate in [false, true] {
+        let reader = visceral.reader.open(fixture(false, alternate), .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+            else { assert false; return }
+        if !alternate { std.test.assert_eq("ABC and explicit space", out.text.scalars, [65u32, 66, 67, 32]) }
+        else { assert out.text.scalars == [32u32] && out.text.records[0].outcome == .Unmapped }
+        assert out.text.records[3].gap_source.is_none()
+    }
+}
+
+test "document extension · Symbol chi requires the reviewed glyph and an identity GID" {
+    let reader = visceral.reader.open(fixture(true, false), .{})?
+    let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+        else { assert false; return }
+    std.test.assert_eq("chi only", out.text.scalars, [0x03c7u32])
+    assert out.text.records[0].gap_source == .Some(.TrueTypeProgram)
+    assert out.text.records[1].outcome == .MissingMap
+    let invalid = visceral.reader.open(fixture(true, true), .{})?
+    assert visceral.page_text.extract_document(invalid, 0, visceral.document_text.page_limits())?.extraction is .Err(.Composite(_))
+}

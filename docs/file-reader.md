@@ -138,7 +138,10 @@ let reader = visceral.reader.open(move file, .{
 
 Complete initial streams with a two- or three-byte offset and a one-byte generation
 may also use generation zero under the [document compatibility constraints](specification.md#whole-document-text-compatibility).
-Other ordinary compact streams require a free object 0 with generation 255. Its link may
+With four-byte offsets and a one-byte generation, a dense initial stream
+can use generation zero only with a nonzero link to a validated free row.
+A later revision cannot change that list. Other ordinary compact streams
+require a free object 0 with generation 255. Its link may
 be zero or start a [validated free list](document.md#cross-reference-streams).
 For dense initial streams, `/W [1 2 2]` and `/W [1 3 2]` also admit an all-zero
 free head if every other row is live. The one-byte generation layouts are `/W [1 2 1]`, `/W [1 3 1]` and `/W [1 4 1]`.

@@ -5,11 +5,12 @@ namespace visceral.document_text
 pub fn reader_limits() -> visceral.reader.Limits {
     .{
         object: .{ allow_object_collections: true, allow_duplicate_keys: true },
+        tree: .{ allow_repeated_leaves: true },
         document: .{ entries: 65536, nodes: 16384, bytes: 65536,
                      allow_compact_object_zero: true, allow_four_byte_main: true, allow_xref_after_endobj: true, allow_joined_footer: true,
-                     allow_leading_lf: true,
+                     allow_leading_lf: true, allow_oversized_head: true,
                      allow_zero_offset_placeholders: true, allow_sparse_additions: true,
-                     allow_retired_xref_stream: true, allow_linearized: true,
+                     allow_retired_xref_stream: true, allow_omitted_xref_stream: true, allow_linearized: true,
                      allow_linearized_row_start: true, allow_linearized_padding: true, allow_compact_retirement: true,
                      allow_linearized_lengths: true, allow_linearized_final_eol: true, allow_absolute_hint_end: true, allow_hybrid: true,
                      allow_disjoint_hybrid: true, allow_paired_updates: true },
@@ -17,13 +18,13 @@ pub fn reader_limits() -> visceral.reader.Limits {
 }
 
 pub fn page_limits() -> visceral.page_text.Limits {
-    .{
+    let limits: visceral.page_text.Limits = .{
         xobjects: .{ load: .{ window: 33554432, allow_object_collections: true, allow_duplicate_keys: true } },
         properties: .{ load: .{ window: 8388608, allow_object_collections: true, allow_duplicate_keys: true } },
         fonts: .{
             load: .{ window: 8388608, allow_object_collections: true, allow_duplicate_keys: true },
             allow_wide_simple_codespace: true, allow_two_byte_interval: true, allow_pair_encoding: true, allow_empty_cmap_blocks: true,
-            allow_codespace_only: true,
+            allow_codespace_only: true, allow_cff_aliases: true,
             allow_bmp_identity_holes: true, allow_legacy_cid_info: true,
             allow_font_path_cmap_name: true, allow_large_cmap_dict: true,
             allow_legacy_cmap_wrapper: true, allow_complete_byte_bfchar: true,
@@ -35,9 +36,22 @@ pub fn page_limits() -> visceral.page_text.Limits {
         runs: .{ source: 16777216, bindings: 256, bytes: 1048576, pieces: 1048576 },
         allow_missing_descriptor_type: true, allow_subset_descriptor: true, allow_standard_type1: true,
         allow_standard_symbolic: true, allow_confirmed_winansi: true,
-        allow_tounicode_gaps: true, allow_pstricks_bullet: true, allow_ts1: true,
+        allow_tounicode_gaps: true, allow_pstricks_bullet: true, allow_type3_drawings: true, allow_ts1: true,
         allow_ec_typewriter: true, allow_adobe_cid: true, allow_glyph_sequences: true,
         allow_path_recovery: true, allow_path_state: true, allow_crossing_layers: true, allow_artifact_clip_save: true, allow_mcid_clip_save: true,
+        allow_adjustment_clip: true,
         allow_group4_masks: true, allow_hex_masks: true, allow_sample_images: true, allow_hidden_metadata: true, allow_hidden_clip: true, allow_figure_actual_text: true,
     }
+    // Dense vector figures can invoke a pair of child Forms per point.
+    // Preserve the shared byte, depth, name, code and output bounds.
+    limits.xobjects.load.allow_large_form_xobjects = true
+    limits.fonts.load.allow_large_form_xobjects = true
+    limits.properties.load.allow_large_form_xobjects = true
+    limits.ordinary_programs = 4096
+    limits.invocations = 24576
+    limits.decode.streams = 24576
+    // Content and nested form streams share this budget. Keep output limits unchanged.
+    limits.decode.filters.allow_cut_adler = true
+    limits.fonts.decode.allow_cut_adler = true
+    limits
 }

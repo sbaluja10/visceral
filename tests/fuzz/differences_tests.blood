@@ -263,3 +263,35 @@ test "TrueType generated MacRoman overrides and TeX TS1 slots" (seed: u64, mut t
                              else if slot == 147 { [0x211e] } else { [0x2e18] }
     assert out.text.scalars == expected && (out.text.records[0].outcome == .Unmapped) == expected.is_empty()
 }
+
+test "document gaps · generated outside overrides and budgets" (seed: u64, mut t: std.Tape) {
+    let code = t.pick(256)
+    let enabled = t.pick(2) == 0
+    let cap = t.pick(2)
+    let choice = t.pick(5)
+    let glyph = match choice { 0 => "A", 1 => "B.alt", 2 => "unknown", 3 => "f_i", _ => "uni03B1" }
+    let font = "/F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[$code/$glyph]>>/ToUnicode 6 0 R>>"
+    let cmap = "begincmap 1 begincodespacerange <41><41> endcodespacerange 1 beginbfchar <41><005A> endbfchar endcmap"
+    let bytes = std.bytes.of_str("BT/F 9 Tf(")
+    // Use fixed-width octal so all 256 values survive PDF string decoding.
+    let octal = "\\${code / 64}${(code / 8) % 8}${code % 8})Tj ET"
+    bytes.push_bytes(octal)
+    let reader = visceral.reader.open(visceral.page_text_cases.build(font, bytes, cmap), .{})?
+    let page = visceral.page_text.extract_document(reader, 0, .{ allow_tounicode_gaps: enabled, scalars: cap })?
+    let hit = code == 65
+    let named = !hit && enabled && (choice == 0 || choice == 4)
+    if (hit || named) && cap == 0 {
+        assert page.extraction is .Err(.Extraction(e)) && e.at == 0 && e.reason == .ScalarLimit
+        return
+    }
+    let .Ok(out) = page.extraction else { assert false; return }
+    let record = out.text.records[0]
+    assert out.codes == [code.to_u8()] && out.text.records.len() == 1
+    if hit || named {
+        let expected = if hit { 90u32 } else if choice == 0 { 65u32 } else { 0x3b1u32 }
+        assert out.text.scalars == [expected] && record.outcome == .Mapped
+        assert record.gap_source == (if named { .Some(.Differences) } else { .None })
+    } else {
+        assert out.text.scalars.is_empty() && record.outcome == .OutsideCodespace && record.gap_source.is_none()
+    }
+}

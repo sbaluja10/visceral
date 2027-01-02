@@ -165,6 +165,44 @@ test "linked compact head opens the packed greeting only by request" {
     }
 }
 
+// Original variation on the packed greeting, ISO 32000-1 §§7.5.4, 7.5.8.3.
+// 0 -> 9 -> 0 with a second, unlinked all-zero slot at 8. The one-byte
+// generation cannot represent 65535. Require a checked link for [1 4 1].
+priv fn zero_greeting() -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = linked_greeting(std.sys.Fs.read("fixtures/synthetic/hello-compact.pdf")?)
+    file[510] = 0
+    for i in 553u64..565 { file[i] = 0 }
+    file
+}
+
+test "linked generation zero opens a complete four byte index only by request" {
+    provide { std.sys.Host } {
+        let file = zero_greeting()?
+        assert std.bytes.eq(file[505..511], b"\x00\x00\x00\x00\x09\x00")
+        assert (try visceral.reader.open(file.clone(), .{})) is .Err(.Document(.Malformed))
+        let limits = visceral.document_text.reader_limits()
+        limits.document.entries = 10
+        limits.document.encoded = 60
+        limits.document.decoded = 60
+        let opened = try visceral.reader.open(move file, limits)
+        if opened is .Err(reason) { std.sys.Stdio.eprintln("Expected linked free slots and page 3, got $reason") }
+        let .Ok(reader) = opened else { assert false; return }
+        let doc = reader.document()
+        assert doc.size == 10 && doc.index.len() == 10 && doc.revisions == 1 && doc.trailer_end == 497
+        for object in [0u64, 8, 9] {
+            assert doc.index.get(object)? == .{ id: .{ object, generation: 0 }, location: .Free }
+        }
+        assert doc.index.get(7)?.location == .InUse { offset: 437 }
+        assert doc.index.get(3)?.location == .Compressed { stream: 6, index: 0 }
+        assert reader.pages().len() == 1 && reader.pages()[0].id.number == 3
+        let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        assert page.decoded.sources[0].encoded == .{ start: 144, end: 188, next: 198 }
+        assert std.bytes.eq(page.decoded.bytes, b"BT\n/F1 18 Tf\n72 720 Td\n(Hello, Blood!) Tj\nET")
+        let .Ok(out) = page.extraction else { assert false; return }
+        assert out.text.scalars == [72u32,101,108,108,111,44,32,66,108,111,111,100,33]
+    }
+}
+
 priv fn append_links(mut file: Vec<u8>, prev: u64, number: u64, pairs: str, changes: [u8]) -> u64 {
     let at = file.len()
     file.push_bytes("$number 0 obj\n<</Type/XRef/Size ${number + 1}/Root 1 0 R/W[1 2 1]")
@@ -235,6 +273,43 @@ test "linked compact head follows ordinary reuse and retired entries" {
                 let .Ok(indexed) = result else { assert false; return }
                 assert indexed.index.get(10)? == .{ id: .{ object: 10, generation: 65535 }, location: .Free }
             } else { assert result is .Err(.Malformed) }
+        }
+    }
+}
+
+test "linked generation zero requires a dense initial section and a terminating free chain" {
+    provide { std.sys.Host } {
+        let file = zero_greeting()?
+        let full = visceral.objects.Full {}
+        let limits = visceral.document.Limits { allow_compact_object_zero: true, entries: 10, encoded: 60, decoded: 60 }
+        assert (try visceral.document.load(file, full, limits)) is .Ok(_)
+        // Live or compressed targets, non-free head, zero, high byte,
+        // out-of-range, detached generation, fork, cycle and a live tail.
+        for (at, byte) in [(509u64, 5u8), (509, 3), (505, 1), (509, 0), (506, 1), (509, 10),
+                           (510, 1), (558, 1), (557, 9), (563, 9), (563, 5)] {
+            let bad = file.clone()
+            assert bad[at] != byte
+            bad[at] = byte
+            assert (try visceral.document.load(bad, full, limits)) is .Err(.Malformed)
+        }
+        for extra in ["/Prev 9", "/Index[0 8 9 2]"] {
+            let bad = file[..495].to_vec()
+            bad.push_bytes(extra)
+            bad.push_bytes(file[495..])
+            assert (try visceral.document.load(bad, full, limits)) is .Err(.Malformed)
+        }
+        for i in 0u64..3 {
+            let short = limits
+            if i == 0 { short.entries = 9 }
+            if i == 1 { short.encoded = 59 }
+            if i == 2 { short.decoded = 59 }
+            assert (try visceral.document.load(file, full, short)) is .Err(.Limit)
+        }
+        // Even with no other free slots the short-width empty-list
+        // sentinels must never be applied to a four-byte link.
+        for head in [[0u8, 0, 255, 255, 255, 0], [0, 255, 255, 255, 255, 0]] {
+            let bad = visceral.reader_cases.compact(head)
+            assert (try visceral.document.load(bad, full, limits)) is .Err(.Malformed)
         }
     }
 }

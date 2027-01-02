@@ -1,0 +1,97 @@
+namespace visceral.page_text_tests
+
+test "font recovery · Adobe CNS1 Identity codes respect the declared supplement" {
+    let source = "BT /F 9 Tf <07F508F816864A144A15> Tj ET"
+    let file = visceral.page_text_cases.cid("Identity-H", "CNS1", source, "4")
+    let .Ok(out) = cid_page(move file)? else { assert false; return }
+    std.test.assert_eq("CNS1 traditional characters", out.text.scalars, [0x82f1u32, 0x683c, 0x862d, 0x7e5b])
+    assert out.text.records.len() == 5 && out.text.records[4].outcome == .Unmapped
+    let wrong = visceral.page_text_cases.cid("90ms-RKSJ-H", "CNS1", source, "4")
+    assert cid_page(move wrong)? is .Err(.Composite(_))
+}
+
+// Synthetic CFF 1, SID 391 is the sole non-.notdef name. The PDF
+// byte can vary independently of the named slot in the embedded font.
+test "font recovery · private names require the same CFF face and charset" {
+    let valid = b"\x01\x00\x04\x01\x00\x01\x01\x01\x12ABCDEF+AdvP4C4E74\x00\x01\x01\x01\x0d\xf8\x1c\x0c\x16\x1c\x00@\x0f\x1c\x00C\x11\x00\x02\x01\x01\x04\x0eC14AdvP4C4E74\x00\x00\x00\x01\x87\x00\x02\x01\x01\x02\x09\x0e\x8b\x8b\x15\x95\x95\x05\x0e"
+    let other = b"\x01\x00\x04\x01\x00\x01\x01\x01\x12ABCDEF+AdvP4C4E74\x00\x01\x01\x01\x0d\xf8\x1c\x0c\x16\x1c\x00?\x0f\x1c\x00B\x11\x00\x02\x01\x01\x03\x0dC6AdvP4C4E74\x00\x00\x00\x01\x87\x00\x02\x01\x01\x02\x09\x0e\x8b\x8b\x15\x95\x95\x05\x0e"
+    for (program, name, flags, expected) in [
+        (valid[0..valid.len()], "ABCDEF+AdvP4C4E74", 4u64, true),
+        (other[0..other.len()], "ABCDEF+AdvP4C4E74", 4, false),
+        (valid[0..valid.len()], "ABCDEF+AdvP4C4E46", 4, false),
+        (valid[0..valid.len()], "ABCDEF+AdvP4C4E74", 32, false),
+    ] {
+        let file = visceral.cff_cases.file(program, "/Encoding<</Differences[90/C14/C014]>>",
+            b"BT /F 9 Tf (Z[) Tj ET", name, flags)
+        let reader = visceral.reader.open(move file, .{})?
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+            else { assert false; return }
+        if expected { std.test.assert_eq("ring operator", out.text.scalars, [0x2218u32]) }
+        else { assert out.text.scalars.is_empty() }
+        assert out.text.records[1].outcome == .Unmapped
+        let .Ok(plain) = visceral.page_text.extract_tagged(reader, 0, .{})?.extraction else { assert false; return }
+        assert plain.text.scalars.is_empty()
+    }
+}
+
+// The same literal name belongs to different letters. Changing the
+// Notice or PostScript SID's value must remove the extra evidence.
+test "font recovery · gid names are scoped to the embedded face" {
+    let minion = b"\x01\x00\x04\x01\x00\x01\x01\x01#ABCDEF+MinionVariableConcept-Roman\x00\x01\x01\x01\x10\xf8\x1c\x01\xf8\x1d\x0c\x15\x1c\x00\xf0\x0f\x1c\x00\xf3\x11\x00\x03\x01\x01\x09\x9c\xa9gid00041 1990-2018 Adobe. All rights reserved. Minion is either a registered trademark or a trademark of Adobe in the United States and/or other countries./FSType 8 def\x00\x00\x00\x01\x87\x00\x02\x01\x01\x02\x09\x0e\x8b\x8b\x15\x95\x95\x05\x0e"
+    let acumin = b"\x01\x00\x04\x01\x00\x01\x01\x01\x1dABCDEF+AcuminVariableConcept\x00\x01\x01\x01\x10\xf8\x1c\x01\xf8\x1d\x0c\x15\x1c\x01\x0f\x0f\x1c\x01\x12\x11\x00\x03\x01\x01\x09\xc1\xcegid00041 2014 Adobe Systems Incorporated. All Rights Reserved. Acumin is either a registered trademark or a trademark of Adobe Systems Incorporated in the United States and/or other countries./FSType 8 def\x00\x00\x00\x01\x87\x00\x02\x01\x01\x02\x09\x0e\x8b\x8b\x15\x95\x95\x05\x0e"
+    let enc = "/Encoding<</BaseEncoding/WinAnsiEncoding/Differences[67/gid00041/gid00042/gid41]>>"
+    let content = b"BT /F 9 Tf (ACDE) Tj ET"
+    for (data, base, flags, scalar, notice, script) in [
+        (minion[0..minion.len()], "ABCDEF+MinionVariableConcept-Roman", 34u64, 72u32, 79u64, 233u64),
+        (acumin[0..acumin.len()], "ABCDEF+AcuminVariableConcept", 32, 110, 73, 264),
+    ] {
+        for offset in [0u64, notice, script] {
+            let bytes = Vec.new<u8>()
+            bytes.push_bytes(data)
+            if offset > 0 { bytes[offset] = '7' }
+            let pdf = visceral.cff_cases.file(bytes, enc, content, base, flags)
+            let reader = visceral.reader.open(move pdf, .{})?
+            let .Ok(out) = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?.extraction
+                else { assert false; return }
+            if offset == 0 { assert out.text.scalars == [65u32, scalar] }
+            else { assert out.text.scalars == [65u32] }
+            assert out.text.records[2].outcome == .Unmapped && out.text.records[3].outcome == .Unmapped
+            let .Ok(plain) = visceral.page_text.extract_tagged(reader, 0, .{})?.extraction else { assert false; return }
+            assert plain.text.scalars == [65u32]
+        }
+    }
+}
+
+// Empty custom Encoding plus a named charset. No implicit slot can be used.
+test "font recovery · named CFF fills gaps without replacing ToUnicode" {
+    let face = "ABCDEF+AdvP4C4E74"
+    let text = "BT /F 9 Tf <02030104> Tj ET"
+    let encoded = r#"!<<6'!!**$&j\iO6q'Qq6"G.81da)g2`(L8!<Ef-*"3T&!(7A<!(IJ=!(db&!W`<)%RVs-6"G.81da)g2`(L7!!!!"LB%AV!<NQ;Mi/=8Pm%W~>"#
+    let cmap = "begincmap 1 begincodespacerange <02><03> endcodespacerange 1 beginbfchar <02><0058> endbfchar endcmap"
+    let objects: Vec<str> = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 7 0 R>>>>>>",
+        "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+        "<</Length ${text.len()}>>\nstream\n$text\nendstream",
+        "<</Length ${encoded.len()}/Filter/ASCII85Decode/Subtype/Type1C>>\nstream\n$encoded\nendstream",
+        "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/$face/FontDescriptor 8 0 R/ToUnicode 6 0 R/Encoding<</Differences[1/C14/C14/C14/C014]>>>>",
+        "<</Type/FontDescriptor/FontName/$face/Flags 4/FontFile3 5 0 R>>",
+    ]
+    let reader = visceral.reader.open(visceral.page_text_cases.eight_objects(objects), .{})?
+    for variant in 0u64..3 {
+        let limits = visceral.document_text.page_limits()
+        if variant == 1 { limits.fonts.allow_cff_aliases = false }
+        if variant == 2 { limits.fonts.total_decoded = 110 }
+        let .Ok(out) = visceral.page_text.extract_document(reader, 0, limits)?.extraction
+            else { assert false; return }
+        assert out.text.records[0].gap_source.is_none() && out.text.records[3].outcome == .OutsideCodespace
+        if variant == 0 {
+            assert out.text.scalars == [88u32, 0x2218, 0x2218]
+            for j in 1u64..3 { assert out.text.records[j].gap_source == .Some(.Differences) }
+        } else {
+            assert out.text.scalars == [88u32] && out.text.records[1].outcome == .Unmapped
+            assert out.text.records[2].outcome == .OutsideCodespace
+        }
+    }
+}

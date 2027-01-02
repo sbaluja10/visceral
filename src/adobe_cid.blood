@@ -3,7 +3,10 @@ namespace visceral.page_text
 // §§9.7.3–6 and 9.10.2. The encoding selects code boundaries and CIDs.
 // Only the descendant's collection identifies a CID-to-Unicode table.
 @derive(Copy)
-priv struct CidMap { encoding: visceral.runs.Encoding, japan: bool, last: u64 }
+priv enum Collection { GB1, Japan1, CNS1, Korea1 }
+
+@derive(Copy)
+priv struct CidMap { encoding: visceral.runs.Encoding, collection: Collection, last: u64 }
 
 // Dictionary and array values may be indirect. Keep the owner alive while
 // borrowing inline values. As with simple encodings, never accept a stream.
@@ -82,8 +85,30 @@ priv fn cid_descendant(reader: visceral.reader.Reader, owner: visceral.resolver.
     move font
 }
 
-priv fn cid_map(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
-        encoding: visceral.runs.Encoding, limits: visceral.fonts.Limits, at: u64) -> CidMap fails { Error } {
+// ISO 32000-1 §§9.7.4–5, 9.9 and 9.10.2. Identity selects a CID, never
+// Unicode. Restrict the two local aliases to a matching subset and verify
+// both Type 2 drawings through its CID-keyed charset before binding either.
+priv fn cid_marks(reader: visceral.reader.Reader, child: visceral.resolver.Loaded, root: u64,
+                  parent: [u8], at: u64, mut fonts: visceral.fonts.Fonts) -> Fallback fails { Error } {
+    let base = field(child, root, "BaseFont", at)?
+    if parent != b"JansonTextLTStd-Roman-Identity-H" || base.len() != 28 ||
+       !cff_font_name(b"JansonTextLTStd-Roman", base) || entry(child, root, "CIDToGIDMap").is_some() {
+        fail .Composite(at)
+    }
+    let .Some(d) = entry(child, root, "FontDescriptor") else { fail .Composite(at) }
+    let link = cid_field(reader, child, d, fonts.limits.load, at)?
+    let desc = link.tree(child)
+    let evidence = descriptor(reader, desc, link.index, fonts.limits.load, base, at)?
+    let .Some(flags) = entry(desc, link.index, "Flags") else { fail .Composite(at) }
+    if !evidence.compact || desc.nodes[flags].value != .Number(.Integer(6)) ||
+       entry(desc, link.index, "FontFile").is_some() || entry(desc, link.index, "FontFile2").is_some() { fail .Composite(at) }
+    let .Some(i) = entry(desc, link.index, "FontFile3") else { fail .Composite(at) }
+    cid_mark_program(reader, desc.nodes[i].value, base, at, mut fonts)?
+}
+
+priv fn cid_binding(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+        encoding: visceral.runs.Encoding, mut fonts: visceral.fonts.Fonts, at: u64, document: bool) -> Fallback fails { Error } {
+    let limits = fonts.limits
     // Table 121 requires a nonempty name. Follow ordinary §7.3.10 references.
     let parent = font_name(reader, tree, root, "BaseFont", limits.load, at)?
     if name_bytes(parent, tree).is_empty() { fail .Composite(at) }
@@ -98,22 +123,81 @@ priv fn cid_map(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, 
     let system = info.tree(child)
     if cid_string(system, info.index, "Registry", at)? != b"Adobe" { fail .Composite(at) }
     let order = cid_string(system, info.index, "Ordering", at)?
-    let japan = order == b"Japan1"
-    if !japan && order != b"GB1" { fail .Composite(at) }
     let .Some(k) = entry(system, info.index, "Supplement") else { fail .Composite(at) }
     let .Number(.Integer(n)) = system.nodes[k].value else { fail .Composite(at) }
     if n < 0 { fail .Composite(at) }
+    // §§9.7.4.2, 9.7.5.2, 9.10.2. Adobe-Identity-0 identifies glyphs
+    // without supplying Unicode. Preserve each complete code as MissingMap
+    // only for a matched, embedded Type 2 descendant with identity GIDs.
+    if order == b"Identity" {
+        if document && limits.allow_cff_aliases && n == 0 && encoding == .IdentityH && kind == b"CIDFontType0" {
+            return cid_marks(reader, child, font.index, name_bytes(parent, tree), at, mut fonts)?
+        }
+        if !document || n != 0 || !(encoding is .IdentityH | .IdentityV) || kind != b"CIDFontType2" ||
+           field(child, font.index, "BaseFont", at)? != name_bytes(parent, tree) { fail .Composite(at) }
+        let .Some(gid) = entry(child, font.index, "CIDToGIDMap") else { fail .Composite(at) }
+        let .Ok(mapping) = try name(child, gid, at) else { fail .Composite(at) }
+        if mapping != b"Identity" { fail .Composite(at) }
+        require_cid_program(reader, child, font.index, true, limits, at)?
+        return .None
+    }
+    let collection: Collection = if order == b"Japan1" { .Japan1 }
+        else if order == b"GB1" { .GB1 }
+        else if order == b"CNS1" { .CNS1 }
+        else if order == b"Korea1" { .Korea1 }
+        else { fail .Composite(at) }
     // Supplements are cumulative. Restrict lookups to the declared
     // collection and the supported subset of the published UCS2 map.
-    let last: u64 = if japan {
-        match n { 0 => 8283, 1 => 8358, 2 => 8719, 3 => 9353, 4 => 15443, 5 => 20316, _ => 23057 }
-    } else {
-        match n { 0 => 7716, 1 => 9896, 2 => 22126, 3 => 22352, 4 => 29063, _ => 30283 }
+    let last: u64 = match collection {
+        .Japan1 => match n { 0 => 8283, 1 => 8358, 2 => 8719, 3 => 9353, 4 => 15443, 5 => 20316, _ => 23057 },
+        .GB1 => match n { 0 => 7716, 1 => 9896, 2 => 22126, 3 => 22352, 4 => 29063, _ => 30283 },
+        .Korea1 => match n { 0 => 9332, 1 => 18154, _ => 18351 },
+        .CNS1 => match n {
+            0 => 14098, 1 => 17407, 2 => 17600, 3 => 18845, 4 => 18964,
+            5 => 19087, 6 => 19155, _ => 19178,
+        },
     }
     if encoding is .IdentityH | .IdentityV {
         require_cid_program(reader, child, font.index, kind == b"CIDFontType2", limits, at)?
-    } else if !japan || field(child, font.index, "BaseFont", at)?.is_empty() { fail .Composite(at) }
-    .{ encoding, japan, last }
+    } else if !(collection is .Japan1) || field(child, font.index, "BaseFont", at)?.is_empty() { fail .Composite(at) }
+    .Adobe(.{ encoding, collection, last })
+}
+
+// ISO 32000-1 §§9.7.4.2, 9.7.5.2 and 9.9. Establish both identity
+// steps independently. A stream CIDToGIDMap can permute the glyphs.
+priv fn identity_file(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+        limits: visceral.resolver.LoadLimits, at: u64, required_flags: Option<i64> = .None)
+        -> visceral.resolver.Reference fails { Error } {
+    if field(tree, root, "Encoding", at)? != b"Identity-H" { fail .Composite(at) }
+    let base = field(tree, root, "BaseFont", at)?
+    let .Some(i) = entry(tree, root, "DescendantFonts") else { fail .Composite(at) }
+    let array = cid_field(reader, tree, i, limits, at)?
+    let owner = array.tree(tree)
+    let font = cid_descendant(reader, owner, array.index, limits, at)?
+    let child = font.tree(owner)
+    if field(child, font.index, "Subtype", at)? != b"CIDFontType2" ||
+       base.is_empty() || field(child, font.index, "BaseFont", at)? != base { fail .Composite(at) }
+    if entry(child, font.index, "CIDToGIDMap") is .Some(k) && name(child, k, at)? != b"Identity" { fail .Composite(at) }
+    let .Some(j) = entry(child, font.index, "CIDSystemInfo") else { fail .Composite(at) }
+    let info = cid_field(reader, child, j, limits, at)?
+    let system = info.tree(child)
+    let .Some(s) = entry(system, info.index, "Supplement") else { fail .Composite(at) }
+    if system.nodes[s].value != .Number(.Integer(0)) ||
+       cid_string(system, info.index, "Registry", at)? != b"Adobe" ||
+       cid_string(system, info.index, "Ordering", at)? != b"Identity" { fail .Composite(at) }
+    let .Some(d) = entry(child, font.index, "FontDescriptor") else { fail .Composite(at) }
+    let link = cid_field(reader, child, d, limits, at)?
+    let desc = link.tree(child)
+    let evidence = descriptor(reader, desc, link.index, limits, base, at)?
+    if evidence.compact || entry(desc, link.index, "FontFile").is_some() { fail .Composite(at) }
+    if required_flags is .Some(flags) {
+        let .Some(k) = entry(desc, link.index, "Flags") else { fail .Composite(at) }
+        if desc.nodes[k].value != .Number(.Integer(flags)) ||
+           field(child, font.index, "CIDToGIDMap", at)? != b"Identity" { fail .Composite(at) }
+    }
+    let .Some(f) = entry(desc, link.index, "FontFile2") else { fail .Composite(at) }
+    let .Reference { object, generation } = desc.nodes[f].value else { fail .Composite(at) }
+    .{ object: object.to_u64(), generation: generation.to_u64() }
 }
 
 // Generated hex words, 16 per line. No allocation or per-font table copy.
@@ -156,12 +240,20 @@ priv fn cid_lookup(map: CidMap, code: [u8]) -> visceral.extraction.Mapping {
         _ => return .OutsideCodespace,
     }
     if cid == 0 || cid > map.last { return .Unmapped }
-    let value = if map.japan { cid_word(japan1_cids(), cid, 4) } else { cid_word(gb1_cids(), cid, 4) }
+    let value = match map.collection {
+        .GB1 => cid_word(gb1_cids(), cid, 4),
+        .Japan1 => cid_word(japan1_cids(), cid, 4),
+        .CNS1 => cid_word(cns1_cids(), cid, 4),
+        .Korea1 => cid_word(korea1_cids(), cid, 4),
+    }
     if value == 0 { return .Unmapped }
     // Surrogate and private-use slots store offsets into a counted pool
     // of Unicode scalars. Preserve the complete sequence as one code.
     if value < 0xd800 || value > 0xf8ff { return .Mapped([value]) }
-    let pool = if map.japan { japan1_sequences() } else { gb1_sequences() }
+    let pool = match map.collection {
+        .GB1 => gb1_sequences(), .Japan1 => japan1_sequences(), .CNS1 => cns1_sequences(),
+        .Korea1 => korea1_sequences(),
+    }
     let at = value.to_u64() - 0xd800
     let length = cid_word(pool, at, 6).to_u64()
     let scalars = Vec.with_capacity<u32>(length)
@@ -178,10 +270,25 @@ priv fn cid_widths(reader: visceral.reader.Reader, tree: visceral.resolver.Loade
     let owner = array.tree(tree)
     let .Ok(font) = try cid_descendant(reader, owner, array.index, fonts.limits.load, at) else { return .{} }
     let child = font.tree(owner)
-    let .Some(w) = entry(child, font.index, "W") else { return .{} }
-    if child.nodes[w].value == .Array { return cid_metrics(reader, child, w, mut fonts, mut remaining) }
-    let .Some(table) = optional_object(reader, child, font.index, "W", mut fonts) else { return .{} }
-    cid_metrics(reader, table, 0, mut fonts, mut remaining)
+    // §9.7.4.3. W is optional. An identified fixed-width descendant
+    // can supply DW alone. A present but invalid W is still ambiguous.
+    let metrics = Widths {}
+    if entry(child, font.index, "W") is .Some(w) {
+        metrics = if child.nodes[w].value == .Array {
+            cid_metrics(reader, child, w, mut fonts, mut remaining)
+        } else {
+            let .Some(table) = optional_object(reader, child, font.index, "W", mut fonts) else { return .{} }
+            cid_metrics(reader, table, 0, mut fonts, mut remaining)
+        }
+        if metrics.ranges.is_empty() && metrics.values.is_empty() { return .{} }
+    }
+    if entry(child, font.index, "BaseFont").is_some() &&
+       entry(child, font.index, "CIDSystemInfo").is_some() &&
+       entry(child, font.index, "FontDescriptor").is_some() &&
+       entry(child, font.index, "DW") is .Some(d) && metric(child.nodes[d].value) is .Some(width) {
+        metrics.default_width = width
+    }
+    metrics
 }
 
 // §9.7.4.3. A single c [w ...] entry can store the width vector

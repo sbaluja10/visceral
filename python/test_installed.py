@@ -37,6 +37,19 @@ class Distribution(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {"pages": ["Hello, Blood!"]})
 
+    def test_document_spacing(self):
+        pdf = two_pages("", last_content="BT /F 10 Tf [(north)-250(star)] TJ 0 -14 Td (south) Tj ET")
+        pages = ["A B", "north star\nsouth"]
+        self.assertEqual(extract_pages(pdf), pages)
+        result = cli("--json", "-", data=pdf)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"pages": pages})
+
+    def test_larger_input(self):
+        # A long PDF comment takes the input just over the previous 8 MiB cap.
+        content = "%" + "x" * (8 << 20) + "\nBT /F 9 Tf (end) Tj ET"
+        self.assertEqual(extract_pages(two_pages("", last_content=content)), ["A B", "end"])
+
     def test_page_boundaries_and_unicode(self):
         self.assertEqual(extract_pages(two_pages("")), ["A B", ""])
         self.assertEqual(cli("-", data=two_pages("")).stdout, b"A B\n\f\n\n")
@@ -46,7 +59,7 @@ class Distribution(unittest.TestCase):
         pdf = two_pages("", last_content="InvalidOperator")
         with self.assertRaisesRegex(ExtractionError, "unsupported_operator"):
             extract_pages(pdf)
-        for data in [pdf, b"", b"broken", b"x" * ((8 << 20) + 1)]:
+        for data in [pdf, b"", b"broken", b"x" * ((32 << 20) + 1)]:
             result = cli("--json", "-", data=data)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, b"")

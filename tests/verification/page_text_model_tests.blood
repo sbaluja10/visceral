@@ -3,7 +3,7 @@ namespace visceral.proofs
 // §§9.6, 9.10.2–3. A single code under one of the page resource
 // environments. Embedded also declares WinAnsi, including on both misses.
 @derive(Copy, Eq, Hash, Show)
-pub enum PageFont { Embedded, GapWin, GapName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace,
+pub enum PageFont { Embedded, GapWin, GapName, DocumentName, Latin, Bare, Symbolic, Composite, Absent, WrongType, NullEncoding, NullDescriptor, BuiltIn, Duplicate, Commented, Executable, Dingbats, OtherFace,
     Manfnt, Wasy, WrongFlags, Lasy, Arc, ArcDiff, ArcGap, ArcDiffGap, Head, HeadCff, PfaStandard, BadXuid, TwoEncodings, BbCheck, Marvo, CountedPfa, StrictPfa, IndirectPfa, UntypedPfa }
 
 @derive(Copy, Eq, Hash, Show)
@@ -48,7 +48,7 @@ pub enum GlyphSource { Differences, BuiltIn, Compact, Type3, Unicode }
 pub enum StateResource { Opacity, Font, Missing, WrongType }
 
 @derive(Copy, Eq, Hash, Show)
-pub enum Compact { Range, Subset, WrongSubset, Overrides, Win, Duplicate, StrictWin, ExplicitWin, BookMaster, Foreign, Cmex, BadCmex, Symbols, BadSymbols }
+pub enum Compact { Range, Subset, WrongSubset, Overrides, Win, Duplicate, StrictWin, ExplicitWin, BookMaster, Foreign, PointerGap, ForeignGap, Manfnt, BadManfnt, EmSpace, Cmex, BadCmex, Symbols, BadSymbols }
 
 @derive(Copy, Eq, Hash, Show)
 pub enum RomanCase { TrueType, TrueTypeOverride, Named, Indirect, Dictionary, Program, Symbolic, Unicode }
@@ -57,7 +57,11 @@ pub enum RomanCase { TrueType, TrueTypeOverride, Named, Indirect, Dictionary, Pr
 pub enum ProgramResult { Declared, Recovered, Gap, Outside }
 
 @derive(Copy, Eq, Hash, Show)
+pub enum MathAssembly { Bar, Hook, Back, Over, Under, Double }
+
+@derive(Copy, Eq, Hash, Show)
 pub enum ReadText {
+    Assemble(MathAssembly, bool, bool),
     Cork(CorkCase, bool, bool, u64),
     Ts(TsCase, bool, bool, u64),
     Dot(DotCase, bool, bool, u64),
@@ -88,6 +92,7 @@ pub struct PageTextModel {
     pub eager_program: bool = false,
     pub collapse_pair: bool = false,
     pub overwrite_hit: bool = false,
+    skip_outside_name: bool = false,
     pub ignore_sibling: bool = false,
     pub ignore_pixel: bool = false,
     pub trust_dot_code: bool = false,
@@ -112,7 +117,9 @@ pub struct PageTextModel {
     pub skip_named: bool = false,
     pub trust_original: bool = false,
     pub trust_face: bool = false,
+    pub ignore_placement: bool = false,
     pub global_pointer: bool = false,
+    pub trust_gap_pointer: bool = false,
     pub trust_win: bool = false,
     pub use_gid: bool = false,
     pub binary_union: bool = false,
@@ -150,6 +157,11 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             for tagged in [false, true] { out.push(.Mask(width, size, tagged)) }
         }
     }
+    for kind in [MathAssembly.Bar, .Hook, .Back, .Over, .Under, .Double] {
+        for aligned in [false, true] {
+            for document in [false, true] { out.push(.Assemble(kind, aligned, document)) }
+        }
+    }
     for resource in [StateResource.Opacity, .Font, .Missing, .WrongType] {
         for selected in [false, true] {
             for saved in [false, true] {
@@ -157,7 +169,7 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             }
         }
     }
-    for font in [PageFont.Embedded, .GapWin, .GapName, .Latin, .Bare, .Symbolic, .Composite, .Absent,
+    for font in [PageFont.Embedded, .GapWin, .GapName, .DocumentName, .Latin, .Bare, .Symbolic, .Composite, .Absent,
                  .WrongType, .NullEncoding, .NullDescriptor, .BuiltIn, .Duplicate, .Commented, .Executable, .Dingbats, .OtherFace,
                  .PfaStandard, .BadXuid, .TwoEncodings, .BbCheck, .CountedPfa, .StrictPfa] {
         for code in [33u8, 34, 128] {
@@ -264,6 +276,15 @@ priv fn page_actions(mut out: Vec<ReadText>) {
             for tagged in [false, true] {
                 for cap in 0u64..2 { out.push(.Cff(kind, code, tagged, cap)) }
             }
+        }
+    }
+    for cap in 0u64..2 {
+        for kind in [Compact.PointerGap, .ForeignGap] {
+            for code in [1u8, 2, 3, 4] { out.push(.Cff(kind, code, true, cap)) }
+        }
+        for tagged in [false, true] {
+            for kind in [Compact.Manfnt, .BadManfnt] { out.push(.Cff(kind, 127, tagged, cap)) }
+            for code in [18u8, 19] { out.push(.Cff(.EmSpace, code, tagged, cap)) }
         }
     }
     for kind in [Compact.Range, .Subset, .WrongSubset, .Overrides, .Win, .Duplicate, .StrictWin, .ExplicitWin, .BookMaster, .Foreign] {
@@ -377,7 +398,25 @@ priv fn state_answer(resource: StateResource, selected: bool, saved: bool) -> Pa
 // TN 5176 §§11–13. The three slots point to Z, epsilon and C.
 // A repeated code invalidates the encoding. PDF Differences replace
 // epsilon with an unknown name. Symbolic WinAnsi agrees only at C.
+priv fn assembly_answer(kind: MathAssembly, aligned: bool, document: bool) -> PageAnswer {
+    if !document || !aligned { return .Gap }
+    .Single(match kind {
+        .Bar => 8614, .Hook => 8618, .Back => 8617, .Over => 9182, .Under => 9183, .Double => 8214,
+    })
+}
+
 priv fn compact_answer(kind: Compact, code: u8, cap: u64, use_gid: bool) -> PageAnswer {
+    if kind == .PointerGap || kind == .ForeignGap {
+        if code == 4 || (kind == .ForeignGap && code == 1) { return .Outside }
+        if kind == .ForeignGap && code == 3 { return .Gap }
+        if cap == 0 { return .Limit }
+        return if code == 2 { .Single(88) } else { .Single(9658) }
+    }
+    if kind == .BadManfnt || (kind == .EmSpace && code == 19) { return .Gap }
+    if kind == .Manfnt || kind == .EmSpace {
+        if cap == 0 { return .Limit }
+        return if kind == .Manfnt { .Single(9761) } else { .Single(8195) }
+    }
     // CMEX10 metrics and Annex D.6. Reassigning the first glyph
     // through a supplement or changing the version removes its evidence.
     if kind == .BadCmex || kind == .BadSymbols { return .Gap }
@@ -595,11 +634,12 @@ priv fn page_answer(font: PageFont, code: u8, capacity: u64, fill: bool) -> Page
             if code == 34 { return .Gap }
             return if capacity == 0 { .Limit } else { .Single(0x2423) }
         },
-        .Embedded | .GapWin | .GapName => {
+        .Embedded | .GapWin | .GapName | .DocumentName => {
+            if font == .DocumentName && code == 128 { return if capacity == 0 { .Limit } else { .Single(0x27e8) } }
             if code > 127 { return .Outside }
             if code == 33 { return if capacity < 2 { .Limit } else { .Pair } }
             if font == .Embedded && !fill { return .Gap }
-            if font == .GapName { return if capacity == 0 { .Limit } else { .Single(0x2217) } }
+            if font == .GapName || font == .DocumentName { return if capacity == 0 { .Limit } else { .Single(0x2217) } }
         },
         .Latin | .NullDescriptor => {},
     }
@@ -619,6 +659,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         if s == .Ready { page_actions(mut out) } else { out.push(.Idle) }
     }
     fn step(m: Self, s: PageTransaction, a: ReadText) -> Option<PageTransaction> {
+        if a is .Assemble(kind, aligned, document) {
+            return .Some(.Done(a, assembly_answer(kind, aligned || m.ignore_placement, document)))
+        }
         if a is .Cork(kind, allow, _, cap) {
             let evidence = if m.ignore_sibling && kind == .ChangedSibling { CorkCase.Pair } else { kind }
             return .Some(.Done(a, cork_answer(evidence, allow, cap)))
@@ -651,6 +694,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             }
             if m.trust_face && kind == .BadSymbols {
                 return .Some(.Done(a, compact_answer(.Symbols, code, cap, false)))
+            }
+            if m.trust_gap_pointer && kind == .ForeignGap && code == 1 && cap == 1 {
+                return .Some(.Done(a, .Single(9658)))
             }
             if m.global_pointer && kind == .Foreign && code == 65 && cap == 1 {
                 return .Some(.Done(a, .Single(9658)))
@@ -725,6 +771,9 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
             if m.trust_comment && font == .Commented && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(90)))
             }
+            if m.skip_outside_name && font == .DocumentName && code == 128 {
+                return .Some(.Done(a, .Outside))
+            }
             if m.overwrite_hit && font == .GapName && code == 33 && capacity > 0 {
                 return .Some(.Done(a, .Single(88)))
             }
@@ -758,6 +807,13 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         .Some(s)
     }
     fn check(_m: Self, s: PageTransaction, mut broken: Vec<verify.FailureId>) {
+        if s is .Done(.Assemble(kind, aligned, document), answer) {
+            let expected: PageAnswer = match kind {
+                .Bar => .Single(0x21a6), .Hook => .Single(0x21aa), .Back => .Single(0x21a9),
+                .Over => .Single(0x23de), .Under => .Single(0x23df), .Double => .Single(0x2016),
+            }
+            obligation(answer == (if aligned && document { expected } else { .Gap }), "math-placement", mut broken)
+        }
         if s is .Done(.Cork(kind, allow, _, cap), answer) {
             let expected: PageAnswer = match (kind, allow, cap) {
                 (.Unicode, _, 0) | (.Pair, true, 0) => .Limit,
@@ -873,6 +929,13 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                 (.Cmex, _) | (.Symbols, _) if cap == 0 => .Limit,
                 (.Cmex, 12) => .Single(0x23d0), (.Cmex, 50) => .Single(0x23a1),
                 (.Symbols, 43) => .Single(0x261e), (.Symbols, 51) => .Single(0x2713),
+                (.PointerGap, 2) | (.ForeignGap, 2) if cap == 1 => .Single(0x58),
+                (.PointerGap, 1) | (.PointerGap, 3) if cap == 1 => .Single(0x25ba),
+                (.ForeignGap, 3) | (.BadManfnt, _) | (.EmSpace, 19) => .Gap,
+                (.PointerGap, 4) | (.ForeignGap, 1) | (.ForeignGap, 4) => .Outside,
+                (.Manfnt, 127) if cap == 1 => .Single(0x2621),
+                (.EmSpace, 18) if cap == 1 => .Single(0x2003),
+                (.PointerGap, _) | (.ForeignGap, _) | (.Manfnt, _) | (.EmSpace, _) => .Limit,
                 (.BookMaster, 65) if cap == 1 => .Single(0x25ba),
                 (.BookMaster, 65) => .Limit,
                 (.BookMaster, 68) | (.Foreign, 68) => .Missing,
@@ -1028,7 +1091,7 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
         }
         let missing = font == .Bare || font == .NullEncoding || font == .Duplicate || font == .Executable
         let latin = font == .Latin || font == .NullDescriptor
-        let embedded = font == .Embedded || font == .GapWin || font == .GapName
+        let embedded = font == .Embedded || font == .GapWin || font == .GapName || font == .DocumentName
         let supported = missing || embedded || latin
         obligation((result != .Rejected) == supported, "trust-font", mut broken)
         obligation((result == .Missing) == missing, "missing-map", mut broken)
@@ -1041,7 +1104,11 @@ impl verify.Model<PageTransaction, ReadText> for PageTextModel {
                     obligation(result == expected, "explicit-encoding-gap", mut broken)
                 }
             }
-            if code == 128 { obligation(result == .Outside, "respect-codespace", mut broken) }
+            if code == 128 {
+                let expected: PageAnswer = if font != .DocumentName { .Outside }
+                                          else if capacity == 0 { .Limit } else { .Single(0x27e8) }
+                obligation(result == expected, "respect-codespace", mut broken)
+            }
             if code == 33 {
                 obligation(result == (if capacity == 2 { PageAnswer.Pair } else { .Limit }), "expand-or-stop", mut broken)
             }
@@ -1553,6 +1620,34 @@ test "model page text rejects overriding a declared sequence" {
 }
 
 @tag("verification")
+test "model page text requires an explicit outside name in document mode" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { skip_outside_name: true })
+        let bad = spec.try_explore(name: "skip-outside-name", deadlock: true, max_states: .Some(50000))
+        witness("skip-outside-name", bad.verdict)
+        verify.breaks("skip-outside-name", bad.verdict, op: .Some("respect-codespace"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("skip-outside-name")
+            assert steps == [ReadText.Read(.DocumentName, 128, 0)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text requires alignment for math pieces" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { ignore_placement: true })
+        let bad = spec.try_explore(name: "ignore-placement", deadlock: true, max_states: .Some(50000))
+        witness("ignore-placement", bad.verdict)
+        verify.breaks("ignore-placement", bad.verdict, op: .Some("math-placement"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-placement")
+            assert steps == [ReadText.Assemble(.Bar, false, true)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
 test "model page text rejects a global IBM pointer assignment" {
     provide { std.sys.Host } {
         let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { global_pointer: true })
@@ -1562,6 +1657,20 @@ test "model page text rejects a global IBM pointer assignment" {
         if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
             assert id.suite_name() == .Some("global-pointer")
             assert steps == [ReadText.Cff(.Foreign, 65, false, 1)]
+        } else { assert false }
+    }
+}
+
+@tag("verification")
+test "model page text rejects a pointer gap without matching evidence" {
+    provide { std.sys.Host } {
+        let spec = verify.spec<PageTextModel, PageTransaction, ReadText>(PageTextModel { trust_gap_pointer: true })
+        let bad = spec.try_explore(name: "trust-gap-pointer", deadlock: true, max_states: .Some(50000))
+        witness("trust-gap-pointer", bad.verdict)
+        verify.breaks("trust-gap-pointer", bad.verdict, op: .Some("resolve-charset"), kind: .Some(.Custom("safety"))).assert_caught()
+        if bad.verdict is .Violated { id, witness: .Trace { steps, .. }, .. } {
+            assert id.suite_name() == .Some("trust-gap-pointer")
+            assert steps == [ReadText.Cff(.ForeignGap, 1, true, 1)]
         } else { assert false }
     }
 }

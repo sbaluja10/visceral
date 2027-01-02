@@ -1,0 +1,57 @@
+namespace visceral.page_text_tests
+
+// §§9.7.3–6, 9.10.2. Adobe-Identity-0 supplies no character meanings.
+// Neither the apparent ASCII F nor a CID known in GB1 is a Unicode hit.
+priv fn identity_resource(source: str, system: str = "/Registry(Adobe)/Ordering(Identity)/Supplement 0",
+                          gid: str = "/Identity", program: str = "/FontFile2 6 0 R") -> Vec<u8> {
+    let descriptor = "<</Type/FontDescriptor/FontName/Example/Flags 4$program>>"
+    let child = "<</Type/Font/Subtype/CIDFontType2/BaseFont/Example/CIDSystemInfo<<$system>>/CIDToGIDMap $gid/FontDescriptor$descriptor>>"
+    let fonts = "/F<</Type/Font/Subtype/Type0/BaseFont/Example/Encoding/Identity-H/DescendantFonts[$child]>>"
+    fonts.push("/S<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>")
+    visceral.page_text_cases.build(fonts, source, b"font")
+}
+
+test "document resource · retain Adobe Identity codes without inventing Unicode" {
+    let source = "BT /S 9 Tf (A) Tj /F 9 Tf <0046041A> Tj /S 9 Tf (B) Tj ET"
+    let reader = visceral.reader.open(identity_resource(source), .{})?
+    let limits = visceral.document_text.page_limits()
+    assert visceral.page_text.extract_tagged(reader, 0, limits)?.extraction is .Err(.Composite(3))
+    let page = visceral.page_text.extract_document(reader, 0, limits)?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert std.bytes.eq(page.decoded.bytes, source) && page.decoded.sources[0].end == 57
+    assert out.fonts[1].encoding == .IdentityH && out.fonts[1].mapping == .Missing
+    assert out.codes == [65, 0, 70, 4, 26, 66] && out.text.scalars == [65, 66]
+    assert out.text.records.len() == 4
+    for i in 0u64..2 {
+        let rec = out.text.records[i + 1]
+        assert rec.outcome == .MissingMap && rec.piece.font == 2
+        assert rec.piece.item == .Code(.{ start: 1 + i * 2, end: 3 + i * 2 })
+        assert rec.piece.source == .{ start: 26, end: 36 } && rec.scalars == .{ start: 1, end: 1 }
+    }
+    limits.fonts.encoded = 3
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Font(3, .EncodedLimit))
+}
+
+// RFC 1950 §2.2, RFC 1951 §3.2.6. The entire payload is one fixed
+// final block with only EOB, byte-aligned as 03 00. Adler(empty) = 1.
+test "document resource · verify a trailerless empty Flate Form" {
+    let source = b"BT /F 9 Tf (A) Tj ET /X Do /X Do BT (B) Tj ET"
+    for data in [b"\x48\x89\x03\x00", b"\x78\x9c\x03\x00"] {
+        let file = visceral.invocations.build(source, data, b"", .{ fields: "/Filter/FlateDecode" })
+        let reader = visceral.reader.open(move file, .{})?
+        let limits = visceral.document_text.page_limits()
+        assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Form(_, .Decode(_, .Flate(.Truncated))))
+        limits.decode.encoded = source.len() + 8
+        limits.decode.streams = 3
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        assert page.extraction is .Ok(out) && out.codes == [65, 66] && out.text.scalars == [65, 66]
+        assert std.bytes.eq(page.decoded.bytes, source) && page.decoded.sources.len() == 3
+        for i in 1u64..3 {
+            let form = page.decoded.sources[i]
+            assert form.id.number == 6 && form.encoded.length() == 4
+            assert form.start == source.len() && form.end == source.len()
+        }
+        limits.decode.encoded = source.len() + 7
+        assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Form(_, .EncodedLimit))
+    }
+}

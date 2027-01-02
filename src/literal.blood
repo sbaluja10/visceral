@@ -88,7 +88,17 @@ pub fn read(input: [u8], start: u64, mut output: [u8]) -> Decoded fails { Error 
         for i in 0u64..written { output[i] = 0 }
     }
     for at in start + 1..input.len() {
-        let out = step(mut state, .Some(input[at]))
+        let b = input[at]
+        if state.mode == .Body && b == ')' && state.depth == 1 {
+            return .{ end: at + 1, written }
+        }
+        if state.mode == .Body && b != '(' && b != ')' && b != '\\' && b != '\r' {
+            if written == output.len() { fail .OutputTooSmall }
+            output[written] = b
+            written = written + 1
+            continue
+        }
+        let out = step(mut state, .Some(b))
         if out.prefix is .Some(b) {
             if written == output.len() { fail .OutputTooSmall }
             output[written] = b

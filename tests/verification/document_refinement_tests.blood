@@ -25,8 +25,11 @@ pub struct DocLoader {
     pub lose_main: bool = false,
     pub stale: bool = false,
     pub skip_save: bool = false,
+    pub skip_omitted: bool = false,
+    pub skip_sparse: bool = false,
     pub drop_self: bool = false,
     pub drop_links: bool = false,
+    pub ignore_zero: bool = false,
     pub ignore_compact: bool = false,
 }
 
@@ -256,6 +259,8 @@ impl verify.Sut<Ready, DocAction> for DocLoader {
     fn observe(_sut: Self) -> Ready { Ready {} }
     fn apply(mut sut: Self, a: DocAction) fails { verify.Refused } {
         sut.observed = match a {
+            .Sparse(gaps, enabled, fault) => observe_sparse(gaps, enabled && !sut.skip_sparse, fault),
+            .Omitted(wide, enabled, fault) => observe_omitted(wide, enabled && !sut.skip_omitted, fault),
             .Save(base, deleted, short) => if sut.skip_save { .Some(.Original) } else { observe_save(base, deleted, short) },
             .Hybrid(q) => {
                 let actual = observe_overlay(q, sut.lose_hidden)
@@ -265,7 +270,7 @@ impl verify.Sut<Ready, DocAction> for DocLoader {
             },
             .Paired(q) => observe_pair(q, sut.lose_front),
             .Split(q) => observe_split(q, sut.lose_main, sut.ignore_row_start),
-            .Links(q) => if sut.drop_links { .Some(.BadHead) } else { observe_links(q) },
+            .Links(q) => if sut.drop_links { .Some(.BadHead) } else { observe_links(q, sut.ignore_zero) },
             .Stream(r) => observe_stream(r, sut.drop_self, sut.ignore_compact),
             .Load(u) => observe_document(u, sut.stale),
             .Idle => fail verify.Refused {},
@@ -298,8 +303,29 @@ test "refinement document" {
         proof.assert_proved()
         let elapsed = std.perf.now_ns() - begin
         if proof is .Proved { stats: .Graph { states, edges, .. } } {
-            assert states == 1 && edges == 1954
+            assert states == 1 && edges == 2150
             std.sys.Stdio.eprintln("REFINEMENT document states=$states transitions=$edges ns=$elapsed")
+        } else { assert false }
+
+        let dense = DocLoader { skip_sparse: true }
+        let sparse = spec.try_refine_out(walk.space, mut dense, .{ name: "skip-sparse-save" },
+                                         { state: Ready => state }, matches_document)
+        witness("skip-sparse-save", sparse)
+        verify.breaks("skip-sparse-save", sparse, op: .Some("load-document"), kind: .Some(.ConformOutput)).assert_caught()
+        if sparse is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("skip-sparse-save")
+            assert steps == [DocAction.Sparse(1, true, .Exact)] && stutters.len() == 0
+        } else { assert false }
+
+        let disabled = DocLoader { skip_omitted: true }
+        let omitted = spec.try_refine_out(walk.space, mut disabled, .{ name: "skip-omitted" },
+                                          { state: Ready => state }, matches_document)
+        witness("skip-omitted", omitted)
+        verify.breaks("skip-omitted", omitted, op: .Some("load-document"), kind: .Some(.ConformOutput)).assert_caught()
+        if omitted is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("skip-omitted")
+            assert steps == [DocAction.Omitted(false, true, .Exact)]
+            assert stutters.len() == 0
         } else { assert false }
 
         let skipped = DocLoader { skip_save: true }
@@ -362,6 +388,17 @@ test "refinement document" {
         if split is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
             assert id.suite_name() == .Some("lose-main")
             assert steps == [DocAction.Split(.{ enabled: true })]
+            assert stutters.len() == 0
+        } else { assert false }
+
+        let disabled = DocLoader { ignore_zero: true }
+        let zero = spec.try_refine_out(walk.space, mut disabled, .{ name: "ignore-linked-zero" },
+                                       { state: Ready => state }, matches_document)
+        witness("ignore-linked-zero", zero)
+        verify.breaks("ignore-linked-zero", zero, op: .Some("load-document"), kind: .Some(.ConformOutput)).assert_caught()
+        if zero is .Violated { id, witness: .Edge { steps, stutters, .. }, .. } {
+            assert id.suite_name() == .Some("ignore-linked-zero")
+            assert steps == [DocAction.Links(.{ head: 3, three: 0, four: 0, update: .None, wide_zero: true })]
             assert stutters.len() == 0
         } else { assert false }
 

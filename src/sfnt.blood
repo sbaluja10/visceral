@@ -1,0 +1,116 @@
+namespace visceral.page_text
+
+// Read only inert TrueType table data inside a bounded FontFile2 stream.
+// Callers check table and record sizes before reading a field.
+priv fn sfnt_u16(data: [u8], at: u64) -> u64 {
+    256 * data[at].to_u64() + data[at + 1].to_u64()
+}
+
+priv fn sfnt_u32(data: [u8], at: u64) -> u64 {
+    65536 * sfnt_u16(data, at) + sfnt_u16(data, at + 2)
+}
+
+// Require unique, ordered tags and aligned in-stream table ranges.
+// An absent or malformed table provides no evidence.
+priv fn sfnt_table(data: [u8], tag: [u8], physical: bool = false) -> [u8] {
+    if data.len() < 12 || sfnt_u32(data, 0) != 65536 { return data[..0] }
+    let count = sfnt_u16(data, 4)
+    let end = 12 + 16 * count
+    if count > 64 || end > data.len() { return data[..0] }
+    let last = 0u64
+    let start = 0u64
+    let size = 0u64
+    for i in 0u64..count {
+        let at = 12 + 16 * i
+        let key = sfnt_u32(data, at)
+        let offset = sfnt_u32(data, at + 8)
+        let length = sfnt_u32(data, at + 12)
+        if (!physical && key <= last) || offset < end || offset % 4 != 0 || offset + length > data.len() { return data[..0] }
+        if data[at..at + 4] == tag { start = offset; size = length }
+        last = key
+    }
+    data[start..start + size]
+}
+
+// Every PostScript name must agree, including the six-letter subset tag.
+priv fn sfnt_name(table: [u8], base: [u8]) -> bool {
+    if table.len() < 6 || sfnt_u16(table, 0) != 0 { return false }
+    let count = sfnt_u16(table, 2)
+    let strings = sfnt_u16(table, 4)
+    if strings < 6 + 12 * count || strings > table.len() { return false }
+    let found = false
+    for i in 0u64..count {
+        let at = 6 + 12 * i
+        if sfnt_u16(table, at + 6) != 6 { continue }
+        let platform = sfnt_u16(table, at)
+        let length = sfnt_u16(table, at + 8)
+        let start = strings + sfnt_u16(table, at + 10)
+        if start + length > table.len() { return false }
+        if platform == 1 {
+            if sfnt_u16(table, at + 2) != 0 || table[start..start + length] != base { return false }
+        } else {
+            if (platform != 0 && platform != 3) || length != 2 * base.len() { return false }
+            for j in 0u64..base.len() {
+                if sfnt_u16(table, start + 2 * j) != base[j].to_u64() { return false }
+            }
+        }
+        found = true
+    }
+    found
+}
+
+priv fn sfnt_glyph(loca: [u8], glyf: [u8], gid: u64, long_offsets: bool) -> [u8] {
+    let width = if long_offsets { 4u64 } else { 2u64 }
+    if gid >= loca.len() / width || gid + 1 >= loca.len() / width { return glyf[..0] }
+    let at = gid * width
+    let start = if long_offsets { sfnt_u32(loca, at) } else { 2 * sfnt_u16(loca, at) }
+    let end = if long_offsets { sfnt_u32(loca, at + 4) } else { 2 * sfnt_u16(loca, at + 2) }
+    if start >= end || end > glyf.len() { return glyf[..0] }
+    glyf[start..end]
+}
+
+// OpenType checkSumAdjustment. The full standalone sfnt includes padding.
+priv fn sfnt_checksum(data: [u8]) -> bool {
+    if data.len() < 12 || data.len() % 4 != 0 { return false }
+    // Sorted tags need not imply physical order. Validate every pair
+    // once, before trusting any glyph metadata (at most 64 tables).
+    let count = sfnt_u16(data, 4)
+    if count > 64 || 12 + 16 * count > data.len() { return false }
+    for i in 0u64..count {
+        let at = 20 + 16 * i
+        let offset = sfnt_u32(data, at)
+        let size = sfnt_u32(data, at + 4)
+        if size == 0 { return false }
+        for j in 0u64..i {
+            let pos = 20 + 16 * j
+            let start = sfnt_u32(data, pos)
+            if start < offset + size && offset < start + sfnt_u32(data, pos + 4) { return false }
+        }
+    }
+    let sum = 0u64
+    for i in 0u64..data.len() / 4 { sum = (sum + sfnt_u32(data, 4 * i)) & 0xffffffff }
+    // Some subsetters use the byte-reversed constant for this sum.
+    sum == 0xb1b0afba || sum == 0xbaafb0b1
+}
+
+// Older subsets store the directory in physical order and checksum
+// each table as written, including checkSumAdjustment in head.
+priv fn physical_directory(data: [u8]) -> bool {
+    if data.len() < 12 || sfnt_u32(data, 0) != 65536 { return false }
+    let count = sfnt_u16(data, 4)
+    let end = 12 + 16 * count
+    if count > 64 || end > data.len() { return false }
+    let seen = Set.new<u64>()
+    for i in 0u64..count {
+        let at = 12 + 16 * i
+        let start = sfnt_u32(data, at + 8)
+        let size = sfnt_u32(data, at + 12)
+        if !seen.insert(sfnt_u32(data, at)) || start < end || start % 4 != 0 || size == 0 { return false }
+        end = start + (size + 3) / 4 * 4
+        if end > data.len() { return false }
+        let sum = 0u64
+        for j in start / 4..end / 4 { sum = (sum + sfnt_u32(data, j * 4)) & 0xffffffff }
+        if sum != sfnt_u32(data, at + 4) { return false }
+    }
+    true
+}

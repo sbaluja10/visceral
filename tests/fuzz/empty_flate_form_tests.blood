@@ -1,0 +1,26 @@
+namespace visceral.tests
+
+// RFC 1950 §2.2. Vary CMF, FLG, final block bits and partial trailers.
+// At four to seven bytes none of these inputs can be a complete member.
+test "document Form · adjacent empty Flate mutations" (seed: u64, mut t: std.Tape) {
+    let data = b"\x48\x89\x03\x00".to_vec()
+    if t.pick(2) == 0 { data[t.pick(4)] = t.pick(256).to_u8() }
+    if t.pick(2) == 0 {
+        for _ in 0u64..t.pick(4) { data.push(t.pick(256).to_u8()) }
+    }
+    let cmf = data[0].to_u64()
+    let flg = data[1].to_u64()
+    let valid = cmf % 16 == 8 && cmf <= 0x78 && (flg & 32) == 0 && (256 * cmf + flg) % 31 == 0
+    let file = std.bytes.of_str("stream\n")
+    file.push_bytes(data)
+    file.push_bytes(b"endstream")
+    let span = visceral.streams.frame(file, 0, data.len())?
+    let nodes = [visceral.objects.Node { value: .Bytes(.Name, .{ start: 0, end: 11 }), next: 1 }]
+    let limits = visceral.filters.Limits { filters: 1, intermediate: 0, output: 0, allow_cut_adler: true, allow_empty_form: true }
+    let result = try visceral.filters.decode_framed(file, span, nodes, b"FlateDecode", .Some(0), .None, limits, .CountedEol, true)
+    if valid && data[2..] == b"\x03\x00" {
+        assert result is .Ok(out) && out.is_empty()
+    } else {
+        assert result is .Err(.Flate(_)) | .Err(.OutputLimit)
+    }
+}

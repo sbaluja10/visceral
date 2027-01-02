@@ -19,4 +19,8 @@ for number, text in enumerate(extract_pages(Path("report.pdf").read_bytes()), 1)
 
 Plain text uses a form feed between pages. JSON returns an object with a `pages` array. A blank page keeps its position. An entirely blank, invalid or unsupported file raises `visceral_pdf.ExtractionError`. The CLI returns nonzero and writes errors to stderr without partial text.
 
-Alpha limits include 8 MiB of input, 30 seconds per worker and 16 MiB of intermediate JSON containing Unicode scalar numbers. Text follows drawing order. Check reading order and keep a fallback for unsupported files and scans. There is no OCR. The worker runs in a separate local process and writes intermediate data to a temporary file. Use your own sandbox for untrusted input.
+## Upgrading from 0.1.0a1
+
+Version 0.1.0a2 infers spaces, line breaks and reading order from page geometry by default. This can change text and character offsets within a page. Rebuild indexes that store offsets into earlier output. Check columns and tables against the original PDF.
+
+The input limit increases from 8 MiB to 32 MiB. Each worker still has 30 seconds and a 16 MiB limit on intermediate JSON containing Unicode scalar numbers. Keep a fallback for unsupported files and scans. There is no OCR. The worker runs in a separate local process and writes intermediate data to a temporary file. Use your own sandbox for untrusted input.

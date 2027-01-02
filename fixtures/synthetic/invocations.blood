@@ -5,6 +5,7 @@ namespace visceral.invocations
 // available for testing indirect resources, aliases and invalid bindings.
 pub struct Options {
     pub fields: str = "",
+    pub page_names: str = "",
     pub nested: str = "",
     pub extra: str = "<<>>",
     pub image: str = "/Subtype/Image/Width 1/Height 1/ImageMask true",
@@ -20,7 +21,7 @@ pub fn build(page: [u8], outer: [u8], inner: [u8], options: Options = .{}) -> Ve
         pdf.push_bytes("$n 0 obj\n")
         match n {
             1 => pdf.push_bytes(b"<</Type/Catalog/Pages 2 0 R>>"),
-            2 => pdf.push_bytes(b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>/XObject<</I 5 0 R/X 6 0 R/Y 7 0 R/A 8 0 R>>>>>>"),
+            2 => pdf.push_bytes("<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier/Encoding/WinAnsiEncoding>>>>/XObject<</I 5 0 R/X 6 0 R/Y 7 0 R/A 8 0 R${options.page_names}>>>>>>"),
             3 => pdf.push_bytes(b"<</Type/Page/Parent 2 0 R/Contents 4 0 R>>"),
             4 => stream(mut pdf, "", page),
             5 => stream(mut pdf, options.image, b"x"),

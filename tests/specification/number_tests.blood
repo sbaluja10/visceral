@@ -99,3 +99,12 @@ test "number accepts only decimal digits and punctuation in context" {
         }
     }
 }
+
+test "number normalization agrees across the short decimal boundary" {
+    assert number("999999999999999999") == .Ok(.Integer(999999999999999999))
+    assert number("-0999999999999999999") == .Ok(.Integer(-999999999999999999))
+    assert number("-120000000000000.00") == .Ok(.Real { coefficient: -12, exponent: 13 })
+    assert number("-120000000000000.000") == .Ok(.Real { coefficient: -12, exponent: 13 })
+    assert number(".00000000000000001") == .Ok(.Real { coefficient: 1, exponent: -17 })
+    assert number("0000000000000000..") == .Err(.Malformed)
+}

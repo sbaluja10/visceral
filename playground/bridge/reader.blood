@@ -164,6 +164,9 @@ priv fn mapped_source(font: visceral.page_text.Font, item: visceral.extraction.I
         },
         .AdobeGB1 => 22,
         .AdobeJapan1 => 23,
+        .AdobeCNS1 => 32,
+        .AdobeKorea1 => 33,
+        .CidFontProgram => 34,
         .WinAnsi => 2,
         .MacRoman => 13,
         .Standard => 12,
@@ -192,7 +195,7 @@ pub fn document_page(input: [u8], index: u32, mut words: [u32]) -> u32 {
     words[1] = 0
     words[2] = 0
     words[3] = 0
-    if input.len() > 8388608 { return 1 }
+    if input.len() > 33554432 { return 1 }
     let opened = try visceral.reader.open(input.to_vec(), visceral.document_text.reader_limits())
     if opened is .Err(error) {
         return match error {

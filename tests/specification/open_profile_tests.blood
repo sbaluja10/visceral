@@ -1,0 +1,112 @@
+namespace visceral.open_cases
+
+// Annex F Table F.1 gives Linearized type number. Retain every xref
+// address in the original greeting by removing two optional spaces.
+test "opening profile exact real version one preserves both tables" {
+    provide { std.sys.Host } {
+        let file = std.sys.Fs.read("fixtures/synthetic/hello-linearized.pdf")?
+        let overwrite = b"1.0/L 1212/H"
+        for i in 0u64..overwrite.len() { file[38 + i] = overwrite[i] }
+        let reader = visceral.objects.Full {}
+        assert (try visceral.document.load(file, reader, .{})) is .Err(.Malformed)
+        let limits = visceral.document_text.reader_limits().document
+        let result = try visceral.document.load(file, reader, limits)
+        assert result.is_ok()
+        let .Ok(doc) = result else { return }
+        assert doc.trailer_end == 481 && doc.index.len() == 8
+        assert doc.index.get(7)?.location == .InUse { offset: 894 }
+        for (at, bad) in [(38u64, 48u8), (40, '1'), (46, '5'), (53, '1')] {
+            let changed = file.clone()
+            changed[at] = bad
+            assert (try visceral.document.load(changed, reader, limits)) is .Err(_)
+        }
+    }
+}
+
+test "opening profile empty classic head in an updated file" {
+    let file = repeated()
+    let reader = visceral.objects.Full {}
+    assert (try visceral.document.load(file, reader, .{})) is .Err(.Malformed)
+    assert (try visceral.xref.read_at(file, 253, 5)) is .Err(.Malformed)
+    let limits = visceral.document_text.reader_limits().document
+    let result = try visceral.document.load(file, reader, limits)
+    assert result.is_ok()
+    let .Ok(doc) = result else { return }
+    assert doc.trailer_end == 533 && doc.revisions == 2 && doc.size == 5
+    assert doc.index.get(0)? == .{ id: .{ object: 0, generation: 65535 }, location: .Free }
+    assert doc.index.get(4)?.location == .InUse { offset: 413 }
+    limits.entries = 5
+    assert (try visceral.document.load(file, reader, limits)) is .Err(.Limit)
+}
+
+test "opening profile repeated siblings retain the newest content at both positions" {
+    let file = repeated()
+    file[277] = '5'
+    assert (try visceral.reader.open(file.clone(), .{})) is .Err(.Pages(.Repeat))
+    let limits = visceral.document_text.reader_limits()
+    limits.tree.nodes = 3
+    limits.tree.streams = 2
+    let result = try visceral.reader.open(file.clone(), limits)
+    assert result.is_ok()
+    let .Ok(reader) = result else { return }
+    assert reader.pages().len() == 2 && reader.pages()[0] == reader.pages()[1]
+    for i in 0u64..2 {
+        let contents = reader.contents(i, .{})?
+        assert std.bytes.eq(contents.bytes, b"q n Q") && contents.sources[0].encoded.start == 442
+    }
+    limits.tree.streams = 1
+    assert (try visceral.reader.open(file.clone(), limits)) is .Err(.Pages(.StreamLimit))
+    limits.tree.streams = 2
+    limits.tree.nodes = 2
+    assert (try visceral.reader.open(file.clone(), limits)) is .Err(.Pages(.NodeLimit))
+    limits.tree.nodes = 3
+    file[100] = '1'
+    assert (try visceral.reader.open(move file, limits)) is .Err(.Pages(.Count))
+}
+
+// Exhaust the structural prefix independently of decimal parsing. Only
+// the original bytes and the ordinary 65535 row may produce an index.
+test "oversized classic head accepts exactly one additional spelling" {
+    let file = repeated()
+    let reader = visceral.objects.Full {}
+    let limits = visceral.document.Limits { allow_oversized_head: true, entries: 6 }
+    for i in 262u64..280 {
+        let before = file[i]
+        for n in 0u64..256 {
+            file[i] = n.to_u8()
+            let expected = file[i] == before || (i == 277 && file[i] == '5')
+            assert (try visceral.document.load(file[..413], reader, limits)).is_ok() == expected
+        }
+        file[i] = before
+    }
+    // A free entry elsewhere, or a free-list edit in the later save,
+    // must fail even when every address and footer still matches.
+    for (start, row) in [(342u64, "0000000000 00000 f"), (474, "0000000000 00001 f")] {
+        let bad = file.clone()
+        for i in 0u64..row.len() { bad[start + i] = row.byte(i) }
+        assert (try visceral.document.load(bad, reader, limits)) is .Err(_)
+        bad[277] = '5'
+        assert (try visceral.document.load(bad, reader, limits)) is .Ok(_)
+    }
+    // A non-head generation, even on a live object, cannot be normalized.
+    let bad = file.clone()
+    bad[277] = '5'
+    for i in 0u64..5 { bad[293 + i] = file[273 + i] }
+    assert (try visceral.document.load(bad, reader, limits)) is .Err(.Malformed)
+}
+
+namespace visceral.pages
+
+test "repeated leaves option still rejects cycles, shared branches and a different parent" {
+    for kind in 0u64..3 {
+        let graph = single()
+        let kids: Vec<Ref> = if kind == 0 { [key(1)] } else if kind == 1 { [key(3), key(3)] } else { [key(2), key(3)] }
+        graph.nodes.insert(key(1), .{ id: key(1), kind: .Pages { kids, count: 2 },
+            attrs: .{ resources: .Some(.Inline), media_box: .Some(example_media()) } })
+        let branch: Vec<Ref> = if kind == 2 { [key(2)] } else { [] }
+        graph.nodes.insert(key(3), .{ id: key(3), parent: .Some(key(1)),
+            kind: .Pages { kids: branch, count: if kind == 2 { 1 } else { 0 } } })
+        assert (try walk(key(1), mut graph, .{ allow_repeated_leaves: true })) == .Err(.Repeat)
+        assert graph.calls.len() == kind + 1
+    }
+}

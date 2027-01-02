@@ -176,7 +176,7 @@ priv fn decode_rows(input: [u8], mut at: u64, nodes: [visceral.objects.Node], by
     let section = if part == .Main && remaining.allow_compact_object_zero {
         try visceral.xref_streams.read_linearized_main(nodes, bytes, 0, data, mut rows, remaining.allow_four_byte_main)
     } else if part == .Ordinary && remaining.allow_compact_object_zero {
-        try visceral.xref_streams.read_initial(nodes, bytes, 0, data, mut rows)
+        try visceral.xref_streams.read_initial(nodes, bytes, 0, data, mut rows, remaining.allow_omitted_xref_stream)
     } else if remaining.allow_compact_object_zero {
         try visceral.xref_streams.read_with_compact_object_zero(nodes, bytes, 0, data, mut rows)
     } else {
@@ -218,6 +218,21 @@ priv fn stream_rows(input: [u8], pending: visceral.xref.Pending, mut at: u64,
                     nodes: [visceral.objects.Node], bytes: [u8], mut remaining: Limits)
         -> Vec<visceral.xref.Entry> fails { Error } {
     let entries = decode_rows(input, mut at, nodes, bytes, mut remaining, .Ordinary)?
+    // read_initial accepts an incomplete zero head only for [0 Size-1]
+    // with direct, generation-zero bodies. The usual merge independently
+    // checks the self header, generation, root and revision boundaries.
+    if remaining.allow_omitted_xref_stream && remaining.allow_compact_object_zero &&
+       entries.len() >= 2 && entries[0].object == 0 && entries[0].generation == 0 &&
+       entries.len() + 1 == positive(value(nodes, bytes, b"Size"))? {
+        for row in entries[1..] {
+            let .InUse { offset } = row.target else { fail .Identity }
+            if offset >= pending.offset { fail .Identity }
+        }
+        if remaining.entries == 0 { fail .Limit }
+        remaining.entries = remaining.entries - 1
+        let object = entries.len()
+        entries.push(.{ source: pending.offset, object, generation: 0, target: .InUse { offset: pending.offset } })
+    }
     let following = Map.new<u64, visceral.resolver.Reference>()
     let found = false
     let standalone = pending.footer.is_some() &&

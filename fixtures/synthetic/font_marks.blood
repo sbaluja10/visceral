@@ -1,0 +1,79 @@
+namespace visceral.font_marks
+
+// Original redistributable CFFs. No font binaries. A synthetic circle and
+// space in reversed CID order, and four empty named glyphs respectively.
+pub fn marks() -> Vec<u8> {
+    [
+        1, 0, 4, 1, 0, 1, 1, 1, 29, 65, 66, 67, 68, 69, 70, 43,
+        74, 97, 110, 115, 111, 110, 84, 101, 120, 116, 76, 84, 83, 116, 100, 45,
+        82, 111, 109, 97, 110, 0, 1, 1, 1, 40, 248, 27, 248, 28, 139, 12,
+        30, 28, 1, 137, 12, 21, 28, 1, 138, 12, 22, 28, 0, 138, 15, 28,
+        0, 147, 17, 247, 7, 12, 34, 28, 0, 143, 12, 37, 28, 0, 192, 12,
+        36, 0, 4, 1, 1, 6, 14, 27, 48, 65, 100, 111, 98, 101, 73, 100,
+        101, 110, 116, 105, 116, 121, 47, 70, 83, 84, 121, 112, 101, 32, 52, 32,
+        100, 101, 102, 74, 97, 110, 115, 111, 110, 84, 101, 120, 116, 76, 84, 83,
+        116, 100, 45, 82, 111, 109, 97, 110, 0, 0, 0, 0, 114, 0, 1, 0,
+        0, 0, 0, 0, 3, 1, 1, 2, 36, 39, 14, 248, 155, 247, 109, 247,
+        229, 1, 230, 247, 229, 3, 248, 64, 248, 22, 21, 232, 64, 215, 46, 46,
+        63, 63, 46, 46, 215, 64, 232, 232, 214, 214, 232, 30, 14, 247, 151, 14,
+        0, 1, 1, 1, 6, 139, 28, 0, 202, 18,
+    ]
+}
+
+pub fn latin() -> Vec<u8> {
+    [
+        1, 0, 4, 1, 0, 1, 1, 1, 32, 65, 66, 67, 68, 69, 70, 43,
+        72, 101, 108, 118, 101, 116, 105, 99, 97, 78, 101, 117, 101, 76, 84, 67,
+        111, 109, 45, 82, 111, 109, 97, 110, 0, 1, 1, 1, 19, 28, 1, 139,
+        12, 21, 28, 1, 140, 12, 22, 28, 0, 124, 15, 28, 0, 128, 17, 0,
+        6, 1, 1, 3, 7, 10, 13, 26, 50, 103, 51, 103, 49, 49, 53, 103,
+        52, 48, 103, 54, 56, 47, 70, 83, 84, 121, 112, 101, 32, 52, 32, 100,
+        101, 102, 72, 101, 108, 118, 101, 116, 105, 99, 97, 78, 101, 117, 101, 76,
+        84, 67, 111, 109, 45, 82, 111, 109, 97, 110, 0, 0, 1, 1, 135, 3,
+        0, 5, 1, 1, 2, 3, 4, 5, 6, 14, 14, 14, 14, 14,
+    ]
+}
+
+pub fn composite(data: [u8], extra: str = "", parent: str = "JansonTextLTStd-Roman-Identity-H") -> Vec<u8> {
+    let base = "ABCDEF+JansonTextLTStd-Roman"
+    let descriptor = "<</Type/FontDescriptor/FontName/$base/Flags 6/FontFile3 5 0 R>>"
+    let system = "<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+    let child = "<</Type/Font/Subtype/CIDFontType0/BaseFont/$base/CIDSystemInfo$system/FontDescriptor$descriptor/W[1[259]114[519]]$extra>>"
+    let font = "<</Type/Font/Subtype/Type0/BaseFont/$parent/Encoding/Identity-H/DescendantFonts[$child]>>"
+    let text = "BT /F 9 Tf <007200010072> Tj ET"
+    let body = "<</Length ${text.len()}>>\nstream\n$text\nendstream"
+    let pdf = visceral.reader_cases.build("3 0 R 4 0 R", "6 0 R", data, b"", "/Subtype/CIDFontType0C",
+        "<</Font<</F$font>>>>", .Some(move body))
+    move pdf.bytes
+}
+
+pub fn reencoded(data: [u8]) -> Vec<u8> {
+    visceral.cff_cases.file(data, "/Encoding<</Differences[65/g115/g3/g40/g68/g41/g040]>>",
+        b"BT /F 9 Tf (ABCDEF) Tj ET", "ABCDEF+HelveticaNeueLTCom-Roman")
+}
+
+// Draw the envelope with a four-pixel frame, mirrored seams and a V flap.
+pub fn envelope() -> Vec<u8> {
+    let data = std.bytes.of_str("83.06 0 -2 -2 86 60 d1\nq\n87 0 0 62 -2 -2 cm\nBI\n/W 87\n/H 62\n/IM true\n/BPC 1\n/D [1 0]\nID ")
+    for row in 0i64..62 {
+        let y = std.num.min(row, 61 - row)
+        let left = y - 2 + (y + 2) / 13
+        let right = y + 2 + (y + 6) / 13
+        let byte = 0u8
+        for col in 0i64..88 {
+            let x = std.num.min(col, 86 - col)
+            let seam = (x >= left && x <= right) || (row >= 31 && x >= row + (row + 1) / 13 - 2 && x <= row + (row + 5) / 13 + 2)
+            let ink = y < 4 || x < 4 || seam
+            byte = byte << 1
+            if ink && x >= 0 && (x != 0 || y != 0) { byte = byte | 1 }
+            if col % 8 == 7 { data.push(byte); byte = 0 }
+        }
+    }
+    data.push_bytes(b"\nEI\nQ\n")
+    move data
+}
+
+pub fn letter(data: [u8], extra: str = "") -> Vec<u8> {
+    visceral.ts1_cases.file(data, .{ first: 0, last: 0, bounds: "-2 -2 86 60", widths: "83.06",
+        changes: "0/a0", procs: "/a0 9 0 R", map_code: "00", extra: extra.clone() }, b"BT /F 9 Tf <0000> Tj ET")
+}

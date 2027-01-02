@@ -45,6 +45,35 @@ def bmp_identity():
 # Review coverage independently of content.json. An ID alone cannot show that
 # a case still exercises its original spelling, delimiters and line endings.
 REQUIRED_CASES = {
+    "inherited-clip-reset": ("9.3.6", b"BT /F 9 Tf 7 Tr (A) Tj ET BT /F 8 Tf 0 Tr (B) Tj ET"),
+
+    "tj-variable-spaces": ("9.4.3", b"BT /F 10 Tf [(Hi)-198(there)-202(my)-201(friend)] TJ ET"),
+    "accent-advance": ("9.4.4", b"BT /B 10 Tf (AB) Tj /M 10 Tf <01> Tj /B 10 Tf (C) Tj 18 0 Td (AB) Tj ET"),
+    "rmtmi-symbols": ("9.6.6.2", b"BT /F 9 Tf <313632373C> Tj ET"),
+    "mtex-reencoded-brace": ("9.4.3", b"BT /F 1 Tf 10 0 0 10 5 50 Tm <06070809> Tj ET"),
+    "calibri-chart": ("9.10.2", b"BT /F 9 Tf <02030402> Tj ET"),
+    "scaled-times-gid": ("9.6.5", b"BT /F 9 Tf <282B28> Tj ET"),
+    "inset-running-labels": ("9.4.2", b"BT /F 8 Tf 10 180 Td (L) Tj (eft) Tj /F 18 Tf 25 -25 Td (A) Tj 20 TL T* (B) Tj T* (C) Tj T* (D) Tj /F 8 Tf 125 85 Td (Right) Tj ET"),
+    "declared-cid-advance": ("9.7.4.3", b"BT /F 10 Tf <0020> Tj 7 0 Td <0120> Tj ET"),
+    "spaced-relation": ("9.4.4", b"BT /F 10 Tf 10 60 Td (x) Tj /F 7 Tf 5 3 Td (2) Tj /F 10 Tf 7 -3 Td (=) Tj ET"),
+    "lowered-line-wrap": ("8.3.3", b"q 7 0 0 7 110 60 cm BT /F 1 Tf (4) Tj ET Q q 10 0 0 10 10 51 cm BT /F 1 Tf (Snow) Tj ET Q"),
+    "running-matter": ("9.4.2", b"BT /F 8 Tf 180 10 Td (7) Tj -170 0 Td (End) Tj /F 10 Tf 0 110 Td 14 TL (One) Tj T* (Two) Tj T* (Six) Tj T* (Ten) Tj /F 8 Tf 0 92 Td (Top) Tj ET"),
+    "column-note": ("9.4.2", b"BT /F 10 Tf 10 190 Td 15 TL (AA) Tj T* (BB) Tj T* (CC) Tj T* (DD.) Tj T* (EE) Tj 160 60 Td (ff) Tj T* (gg) Tj T* (hh) Tj T* (ii) Tj T* (jj) Tj T* (kk) Tj T* (ll) Tj T* (mm) Tj /F 7 Tf -160 15 Td (N) Tj 0 -10 Td (O) Tj ET"),
+    "running-head": ("9.4.2", b"BT /F 10 Tf 10 100 Td (Body) Tj 150 60 Td (R) Tj (R) Tj -150 0 Td (L) Tj (L) Tj 0 -140 Td (End) Tj ET"),
+    "late-margin": ("9.4.2", b"BT /F 10 Tf 100 160 Td 15 TL (WWWW) Tj (WWWW) Tj T* (WWWWWWWW) Tj T* (C) Tj T* (D) Tj T* (E) Tj ET q 2 0 0 2 10 158 cm BT /F 4 Tf 6 TL (a) Tj T* (b) Tj T* (c) Tj T* (d) Tj T* (e) Tj ET Q"),
+    "overlapping-passes": ("9.4.2", b"BT /F 10 Tf 10 170 Td (A) Tj ET BT 10 65 Td (D) Tj ET BT 10 40 Td (E) Tj ET BT 10 140 Td (B) Tj ET BT 10 115 Td (C) Tj ET"),
+    "inset-passage": ("9.4.2", b"BT /F 11 Tf 10 170 Td (A) Tj ET BT 10 35 Td (Conclusion) Tj ET BT 30 130 Td (B) Tj ET BT 30 105 Td (C) Tj ET"),
+    "delayed-columns": ("9.4.2", b"BT /F 9 Tf 10 150 Td (A) Tj ET BT 10 120 Td (B) Tj ET BT 10 90 Td (C) Tj ET BT /F 10 Tf 20 30 Td (Z) Tj ET BT /F 11 Tf 125 150 Td (x) Tj ET BT 125 120 Td (y) Tj ET BT 125 90 Td (z) Tj ET"),
+    "text-grid-columns": ("9.4.2", b"BT /F 10 Tf 10 155 Td (A) Tj ET BT 10 130 Td (a) Tj ET BT 10 105 Td (d) Tj ET BT 10 80 Td (g) Tj ET BT 10 20 Td (Z) Tj ET BT 140 155 Td (B) Tj ET BT 140 130 Td (b) Tj ET BT 140 105 Td (e) Tj ET BT 140 80 Td (h) Tj ET BT 270 155 Td (C) Tj ET BT 270 130 Td (c) Tj ET BT 270 105 Td (f) Tj ET BT 270 80 Td (i) Tj ET"),
+    "delayed-section": ("9.4.2", b"BT /F 14 Tf 10 145 Td (A) Tj ET BT /F 10 Tf 10 120 Td (a) Tj ET BT 10 105 Td (b) Tj ET BT /F 14 Tf 170 145 Td (B) Tj ET BT /F 9 Tf 10 30 Td (Z) Tj ET BT /F 10 Tf 170 120 Td (c) Tj ET BT 170 105 Td (d) Tj ET"),
+    "painted-panel": ("9.4.2", b"0 100 105 55 re S BT /F 10 Tf 10 140 Td (A) Tj ET BT 180 140 Td (B) Tj ET BT 10 116 Td (C) Tj ET BT 180 116 Td (D) Tj ET"),
+    "figure-caption": ("9.4.2", b"10 125 140 70 re f* BT /F 10 Tf 210 180 Td (A) Tj ET BT 210 160 Td (B) Tj ET BT 210 140 Td (C) Tj ET BT 10 110 Td (D) Tj ET BT 10 95 Td (E) Tj ET"),
+    "offset-note": ("9.4.2", b"BT /F 11 Tf 220 180 Td (A) Tj ET BT /F 10 Tf 300 180 Td (1) Tj ET BT 220 160 Td (B) Tj ET BT 300 160 Td (2) Tj ET BT 220 140 Td (C) Tj ET BT 300 140 Td (3) Tj ET BT 10 120 Td (D) Tj ET BT 10 100 Td (E) Tj ET"),
+    "paragraph-grid": ("9.4.2", b"BT /F 11 Tf 10 160 Td (A) Tj ET BT /F 10 Tf 220 160 Td (B) Tj ET BT 300 160 Td (1) Tj ET BT 10 140 Td (C) Tj ET BT 220 140 Td (D) Tj ET BT 300 140 Td (2) Tj ET BT 10 125 Td (E) Tj ET"),
+    "parallel-grids": ("9.4.2", b"BT /F 14 Tf 10 140 Td (A) Tj ET BT 210 140 Td (B) Tj ET BT /F 10 Tf 10 112 Td (C) Tj ET BT 90 112 Td (1) Tj ET BT 210 112 Td (D) Tj ET BT 290 112 Td (2) Tj ET BT 10 92 Td (E) Tj ET BT 90 92 Td (3) Tj ET BT 210 92 Td (F) Tj ET BT 290 92 Td (4) Tj ET BT 10 20 Td (Z) Tj ET"),
+    "inset-labels": ("9.4.2", b"BT /F 9 Tf 10 95 Td (A) Tj ET BT 140 95 Td (B) Tj ET BT 270 95 Td (C) Tj ET BT /F 14 Tf 40 70 Td (1) Tj ET BT 170 70 Td (2) Tj ET BT 300 70 Td (3) Tj ET"),
+    "paired-leading": ("9.4.2", b"BT /F 10 Tf 10 96 Td (A) Tj ET BT /F 12 Tf 180 96 Td (B) Tj ET BT 180 80 Td (D) Tj ET BT /F 10 Tf 10 76 Td (C) Tj ET"),
+    "sidebar-grid": ("9.4.2", b"BT /F 14 Tf 10 160 Td (A) Tj ET BT 180 155 Td (B) Tj ET BT /F 10 Tf 10 140 Td (C) Tj ET BT 180 130 Td (D) Tj ET BT 260 130 Td (1) Tj ET BT 10 116 Td (E) Tj ET BT 180 104 Td (F) Tj ET BT 260 104 Td (2) Tj ET BT 10 24 Td (Z) Tj ET"),
     "embedded-program-gap": ("9.10.2", b"BT /F 9 Tf <41424243> Tj ET"),
     "standard-symbolic-type1": ("9.6.6.1", b"BT /S 9 Tf <4161B780> Tj /Z 9 Tf <4133D580> Tj ET"),
     "simple-map-gap": ("9.10.2", b"BT /F 9 Tf <41424344> Tj ET"),
@@ -82,6 +111,11 @@ REQUIRED_CASES = {
         b"/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
         b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n"
         b"<0022> <03A9>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+    )),
+    "tounicode-short-trailer": ("9.10.3", (
+        b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+        b"1 begincodespacerange\n<00><FF>\nendcodespacerange\n1 beginbfchar\n"
+        b"<41><03A9>\nendbfchar\nendcmap\nCMapName currendict /CMap defineresource pop\nend\nend\n"
     )),
     "tounicode-inline": ("9.10.3", (
         b"begincmap\n/CIDSystemInfo << /Registry (A) def /Ordering (UCS) def /Supplement 0 def >> def\n"
@@ -138,6 +172,12 @@ REQUIRED_CASES = {
     "signed-and-decimal-numbers": ("7.3.3", b"+2 -3 m .5 -1.25 l S"),
     "numeric-objects": ("7.3.3", b"123 43445 m +17 -98 l 0 34.5 -3.62 +123.6 4. -.002 c n 0.0 w"),
     "packed-winansi": ("8.6.8", b"q BT 0 0 0 rg /F1 18 Tf 24 TL <4180> Tj ET Q"),
+    "type3-named-gap": ("9.10.2", b"BT /F 9 Tf <0001> Tj ET"),
+    "type3-outlines": ("9.6.5", b"BT /F 9 Tf <010001> Tj ET"),
+    "cid-font-marks": ("9.7.4.2", b"BT /F 9 Tf <007200010072> Tj ET"),
+    "cff-private-latin": ("9.6.6.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
+    "type3-envelope": ("9.6.5", b"BT /F 9 Tf <0000> Tj ET"),
+    "type3-image-mask": ("9.6.5", b"BT /F 9 Tf [(1)]TJ ET"),
     "type3-differences": ("9.6.6.3", b"BT /F 9 Tf (AB) Tj ET"),
     "type1-tex-relations": ("9.10.2", b"BT /F 9 Tf <611B7F0A17BE37> Tj ET"),
     "type1-ts1-signs": ("9.10.2", b"BT /F 9 Tf <939495> Tj ET"),
@@ -151,6 +191,12 @@ REQUIRED_CASES = {
     "type1-cmex": ("9.10.2", b"BT /F 9 Tf (WXYZ) Tj ET"),
     "type1-tex-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDE) Tj ET"),
     "type1-adobe-glyphs": ("9.10.2", b"BT /F 9 Tf (ABCDEF) Tj ET"),
+    "type1c-calibri": ("9.10.2", b"BT /F 9 Tf <1D1E1F20> Tj ET"),
+    "type1c-symbolmt": ("9.10.2", b"BT /F 9 Tf <1D1E1F> Tj ET"),
+    "type1c-lm-single": ("9.10.2", b"BT /F 9 Tf <1F20> Tj ET"),
+    "type1c-lm-stack": ("9.4.4", b"BT /F 1 Tf 10 0 0 10 5 50 Tm <1C> Tj 0 -.6 Td <1C> Tj 0 -.6 Td <1C> Tj ET"),
+    "type1c-mtex": ("9.10.2", b"BT /F 9 Tf <0304> Tj ET"),
+    "type1c-rmtmi": ("9.10.2", b"BT /F 9 Tf <08090A> Tj ET"),
     "type1c-cmex": ("9.10.2", b"BT /F 9 Tf <0c320e> Tj ET"),
     "type1c-dingbats": ("9.10.2", b"BT /F 9 Tf <2b332c> Tj ET"),
     "type1c-bookmaster": ("9.10.2", b"BT /F 9 Tf <02> Tj ET"),
@@ -640,6 +686,80 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(codes, expected)
         self.assertEqual([StandardEncoding[i] for i in codes], cffStandardStrings[1:150])
 
+    def test_type1c_reencoded(self):
+        import ast
+        from fontTools.agl import toUnicode
+        from fontTools.cffLib import CFFFontSet
+
+        source = (PDFS / "cff_reencoded.blood").read_text()
+        cases = [
+            ("regular", "Calibri", ["g425"], None),
+            ("bold", "Calibri-Bold", ["g425"], [127]),
+            ("italic", "Calibri-Italic", ["g415", "g427"], None),
+            ("symbol", "SymbolMT", ["g113"], [176]),
+            ("extension", "LMMathExtension10-Regular", ["vextendsingle", "vextenddouble"], [12, 13]),
+        ]
+        for function, name, glyphs, slots in cases:
+            body = source.split(f"pub fn {function}()")[1].split("move data")[0]
+            chunks = re.findall(r'"[^"]+"', body)
+            data = b"".join(ast.literal_eval("b" + chunk) for chunk in chunks)
+            fonts = CFFFontSet()
+            fonts.decompile(BytesIO(data), None)
+            self.assertEqual(fonts.fontNames, ["ABCDEF+" + name])
+            face = fonts[0]
+            self.assertEqual(face.charset, [".notdef", *glyphs])
+            if function == "extension":
+                self.assertEqual(face.Weight, "Normal")
+                self.assertIn("B. Jackowski and J.M. Nowacki", face.Notice)
+            else:
+                self.assertEqual((face.BaseFontName, face.PostScript), (name, "/FSType 8 def"))
+            if slots is None:
+                self.assertEqual(face.Encoding, "StandardEncoding")
+            else:
+                self.assertEqual([(i, g) for i, g in enumerate(face.Encoding) if g != ".notdef"],
+                                 list(zip(slots, glyphs)))
+        # Private suffixes have no general AGL interpretation. These are
+        # the conventional equivalents used for the two reviewed signs.
+        self.assertEqual(toUnicode("Delta"), "∆")
+        self.assertEqual(toUnicode("degree"), "°")
+        for name in ("g425", "g415", "g427", "g113", "Delta1"):
+            self.assertEqual(toUnicode(name), "")
+
+    def test_document_font_marks(self):
+        from fontTools.agl import toUnicode
+        from fontTools.cffLib import CFFFontSet
+        from fontTools.pens.boundsPen import BoundsPen
+
+        def face(data):
+            fonts = CFFFontSet()
+            fonts.decompile(BytesIO(bytes.fromhex(data)), None)
+            return fonts[0]
+
+        cid = face(
+            "01000401000101011d4142434445462b4a616e736f6e546578744c545374642d526f6d616e0001010128"
+            "f81bf81c8b0c1e1c01890c151c018a0c161c008a0f1c009311f7070c221c008f0c251c00c00c24000401"
+            "01060e1b3041646f62654964656e746974792f4653547970652034206465664a616e736f6e546578744c"
+            "545374642d526f6d616e0000000072000100000000000301010224270ef89bf76df7e501e6f7e503f840"
+            "f81615e840d72e2e3f3f2e2ed740e8e8d6d6e81e0ef7970e00010101068b1c00ca12"
+        )
+        self.assertEqual(cid.ROS, ("Adobe", "Identity", 0))
+        self.assertEqual(cid.charset, [".notdef", "cid00114", "cid00001"])
+        for name, width, bounds in [("cid00001", 259, None), ("cid00114", 519, (91, 218, 428, 555))]:
+            glyph = cid.CharStrings[name]
+            pen = BoundsPen(None)
+            glyph.draw(pen)
+            self.assertEqual((glyph.width, pen.bounds), (width, bounds))
+        latin = face(
+            "0100040100010101204142434445462b48656c7665746963614e6575654c54436f6d2d526f6d616e0001"
+            "0101131c018b0c151c018c0c161c007c0f1c0080110006010103070a0d1a326733673131356734306736"
+            "382f46535479706520342064656648656c7665746963614e6575654c54436f6d2d526f6d616e00000101"
+            "87030005010102030405060e0e0e0e0e"
+        )
+        self.assertEqual(latin.charset, [".notdef", "g3", "g115", "g40", "g68"])
+        self.assertEqual([toUnicode(n) for n in latin.charset[1:]], [""] * 4)
+        for key, end in [("type3-envelope", 23), ("cff-private-latin", 25), ("cid-font-marks", 31)]:
+            self.assertEqual(len(REQUIRED_CASES[key][1]), end)
+
     def test_type1c_faces(self):
         from fontTools.agl import toUnicode
         from fontTools.cffLib import CFFFontSet
@@ -694,6 +814,39 @@ class ReferenceTests(unittest.TestCase):
         # IBM OS/2 Universal Glyph List, row 016. See docs/page-text.md.
         self.assertNotIn("/SM590000", adobe_glyphs)
         self.assertEqual(adobe_glyphs["/triagrt"], "►")
+
+    def test_math_assembly(self):
+        from unicodedata import lookup
+
+        source = (b"BT /S 10 Tf <3721> Tj /B 10 Tf 0 -15 Td <7a7d7c7b> Tj "
+                  b"/V 10 Tf 0 -15 Td <0d> Tj 0 -6 Td <0d> Tj ET")
+        ops = instructions(source)
+        self.assertEqual([args[0]["bytes"] for op, args in ops if op == "Tj"],
+                         ["3721", "7a7d7c7b", "0d", "0d"])
+        self.assertEqual([args for op, args in ops if op == "Td"], [[0, -15], [0, -15], [0, -6]])
+        names = ["RIGHTWARDS ARROW FROM BAR", "RIGHTWARDS ARROW WITH HOOK",
+                 "LEFTWARDS ARROW WITH HOOK", "LONG RIGHTWARDS ARROW FROM BAR",
+                 "TOP CURLY BRACKET", "BOTTOM CURLY BRACKET", "DOUBLE VERTICAL LINE"]
+        self.assertEqual("".join(map(lookup, names)), "↦↪↩⟼⏞⏟‖")
+
+    def test_type1c_manfnt(self):
+        from fontTools.cffLib import CFFFontSet
+        from unicodedata import lookup
+
+        data = bytes.fromhex(
+            "01000401 000101010e 4142434445462b6d616e666e74 000101011e f81b00 f81c02 f81d03 f81704 "
+            "1c005a0f 1c005710 1c005d11 8b1c006512 00040101040a1016 312e30 6d616e666e74 6d616e666e74 "
+            "636861723766 0000 00017f 00018a 000201010203 0e0e"
+        )
+        fonts = CFFFontSet()
+        fonts.decompile(BytesIO(data), None)
+        face = fonts[0]
+        self.assertEqual(fonts.fontNames, ["ABCDEF+manfnt"])
+        self.assertEqual((face.version, face.FullName, face.FamilyName, face.Weight),
+                         ("1.0", "manfnt", "manfnt", "Medium"))
+        self.assertEqual(face.Encoding[126:128], [".notdef", "char7f"])
+        self.assertEqual(lookup("CAUTION SIGN"), "☡")
+        self.assertEqual(ord(lookup("EM SPACE")), 0x2003)
 
     def test_type1c_subset(self):
         from fontTools.cffLib import CFFFontSet
@@ -964,7 +1117,7 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual("".join(_cmap._parse_encoding(font)[code] for code in codes), "€")
 
     def test_predefined_cid_maps(self):
-        # Canonical digests computed directly from the four pinned Adobe
+        # Canonical digests computed directly from the pinned Adobe
         # resources. Expand rows independently of the native indexing code.
         source = (ROOT / "src/adobe_cid_tables.blood").read_text(encoding="ascii")
 
@@ -979,6 +1132,7 @@ class ReferenceTests(unittest.TestCase):
         for name, count, digest in [
             ("gb1", 30284, "8a11a8c7261c46b0318b1d2c6201911c2de1fe080e8597bc0a7173d6d9883cc6"),
             ("japan1", 23060, "d6cec39151e894b93d076a260557ad9d3ab72f92180048a88cc6019eb7394e71"),
+            ("korea1", 18352, "6140968b23461d39d4fb2c29e923c17beca9fa261f47e6ee2ead29f80b440c99"),
         ]:
             pool = words(name + "_sequences", 6)
             values = []
@@ -993,6 +1147,9 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual(len(values), count)
             self.assertEqual(sha256("".join(v + "\n" for v in values).encode()).hexdigest(), digest)
             collections[name] = values
+
+        self.assertEqual(collections["korea1"][0x350], "₂")
+        self.assertEqual(collections["korea1"][0x2001], "")
 
         for name, digest in [
             ("rksj_pv", "bcac57f04b50fb05528b817558246abf5804fa42394861a99c1847dcde6c3160"),
@@ -1027,6 +1184,25 @@ class ReferenceTests(unittest.TestCase):
         codes = bytes.fromhex(instructions(REQUIRED_CASES["omitted-descriptor-type"][1])[2][1][0]["bytes"])
         encoding = _cmap._parse_encoding(font)
         self.assertEqual("".join(encoding[code] for code in codes), "Bﬁ")
+
+    def test_type3_document_evidence(self):
+        # Read the encoding independently. Only the first font names
+        # standard glyphs. The other two require drawing evidence.
+        for case, names, span, size, raw, labels in [
+            ("type3-named-gap", b"0/minus/one", (11, 17), 23, b"\x00\x01", "−1"),
+            ("type3-outlines", b"0/uni00000003/uni00000017/uni00000003", (11, 19), 25,
+             b"\x01\x00\x01", "\x17\x03\x17"),
+            ("type3-image-mask", b"49/x31", (12, 15), 21, b"1", "/x31"),
+        ]:
+            data = REQUIRED_CASES[case][1]
+            self.assertEqual(len(data), size)
+            token = data[slice(*span)]
+            self.assertEqual(instructions(token + b" Tj"), [["Tj", [{"bytes": raw.hex()}]]])
+            base = b"" if case == "type3-image-mask" else b"/BaseEncoding/WinAnsiEncoding"
+            font = read_object(BytesIO(b"<</Type/Font/Subtype/Type3/Encoding<</Type/Encoding" + base
+                                       + b"/Differences[" + names + b"]>>>>"), SimpleNamespace(strict=True))
+            encoding = _cmap._parse_encoding(font)
+            self.assertEqual("".join(encoding[code] for code in raw), labels)
 
     def test_type3_differences(self):
         source = b"<</Type/Font/Subtype/Type3/Encoding<</Type/Encoding/Differences[65/B/A]>>>>"
@@ -1118,6 +1294,20 @@ class ReferenceTests(unittest.TestCase):
         names, _ = _cmap._derive_character_map_from_type1_font_file(clear + b"xxxx", {}, [])
         self.assertEqual([names[chr(i)] for i in codes[:3]], ["Z", "ε", "ε"])
 
+    def test_document_gap_sources(self):
+        # Check the source codes and competing A assignment separately.
+        fields = (b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding"
+                  b"<</Differences[2/angbracketleft/angbracketright/visiblespace 65/X]>>>>")
+        font = read_object(BytesIO(fields), SimpleNamespace(strict=True))
+        self.assertEqual(list(font["/Encoding"]["/Differences"]),
+                         [2, "/angbracketleft", "/angbracketright", "/visiblespace", 65, "/X"])
+        stream = DecodedStreamObject()
+        stream.set_data(b"begincmap\n1 begincodespacerange\n<41> <41>\nendcodespacerange\n"
+                        b"1 beginbfchar\n<41> <005A>\nendbfchar\nendcmap")
+        font[NameObject("/ToUnicode")] = stream
+        self.assertEqual(_cmap._parse_to_unicode(font)[0], {"A": "Z"})
+        self.assertEqual(_cmap._parse_encoding(font)[65], "X")
+
     def test_simple_map_gap_sources(self):
         # Check each source independently. The codespace gate and priority
         # belong to the page reader, not pypdf's encoding table.
@@ -1140,7 +1330,7 @@ class ReferenceTests(unittest.TestCase):
                 data = case["stream"].encode("latin-1")
                 if case["id"].startswith("tounicode") or case["id"] == "wide-simple-codespace":
                     # pypdf keys follow mapping source widths, even for a bad codespace.
-                    simple = (case["id"] in {"wide-simple-codespace", "tounicode-unused-codespace"}
+                    simple = (case["id"] in {"tounicode-short-trailer", "wide-simple-codespace", "tounicode-unused-codespace"}
                               or case["id"].startswith("tounicode-padded-"))
                     encoding = "latin-1" if simple else "utf-16-be"
                     stream = DecodedStreamObject()
@@ -1586,6 +1776,20 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(reader.pages[0].indirect_reference.idnum, 3)
         self.assertEqual(reader.pages[0].extract_text(), "Hello, Blood!")
 
+    def test_linked_generation_zero(self):
+        original = (PDFS / "hello-compact.pdf").read_bytes()
+        rows = bytes.fromhex("000000000900") + original[510:552] + bytes(12)
+        pdf = (original[:437] + b"7 0 obj\n<</Type/XRef/Size 10/Root 1 0 R/W[1 4 1]/Length 60>>\nstream\n"
+               + rows + original[552:])
+        reader = PdfReader(BytesIO(pdf), strict=True)
+        self.assertEqual(reader._startxref, 437)
+        self.assertEqual(reader.get_object(7).get_data(), pdf[505:565])
+        entries = list(struct.iter_unpack(">BIB", reader.get_object(7).get_data()))
+        self.assertEqual([entries[i] for i in (0, 9, 8)], [(0, 9, 0), (0, 0, 0), (0, 0, 0)])
+        self.assertEqual(reader.xref_objStm[3], (6, 0))
+        self.assertEqual(reader.pages[0].get_contents().get_data(), HELLO)
+        self.assertEqual(reader.pages[0].extract_text(), "Hello, Blood!")
+
     def test_complete_xref_stream(self):
         pdf = (PDFS / "hello-xref.pdf").read_bytes()
         header = (b"6 0 obj\n<< /Type /XRef /Size 7 /Root 1 0 R /W [1 2 2] "
@@ -1790,6 +1994,18 @@ class ReferenceTests(unittest.TestCase):
         stream = PdfReader(BytesIO(pdf), strict=True).pages[0]["/Contents"]
         self.assertEqual(stream._data, pdf[400:453])
         self.assertEqual(stream.get_data(), HELLO)
+
+    def test_empty_flate_form_adjacent_to_endstream(self):
+        framed = bytes.fromhex("48 89 03 00") + b"endstream"
+        with self.assertRaises(zlib.error):
+            zlib.decompress(framed[:4])
+        self.assertEqual(zlib.adler32(b""), 1)
+        member = zlib.decompressobj()
+        self.assertEqual(member.decompress(framed[:4] + bytes.fromhex("00 00 00 01") + framed[4:]), b"")
+        self.assertTrue(member.eof)
+        self.assertEqual(member.unused_data, b"endstream")
+        with self.assertRaises(zlib.error):
+            zlib.decompress(framed[:4] + bytes(4))
 
     def test_flate_lf_before_eol(self):
         # Trade two dictionary spaces for CRLF, keeping all xref offsets.

@@ -1,0 +1,228 @@
+namespace visceral.page_text
+
+// A writer can paint the running matter, a table or a figure caption
+// in a separate pass. Follow the writer within each descending block.
+// Compare blocks in page coordinates, never the letters of a line.
+@derive(Copy)
+priv struct Flow {
+    start: u64, end: u64, left: f64, right: f64, top: f64, bottom: f64,
+    em: f64, rows: u64 = 1, measured: bool = true,
+}
+
+priv fn flows(cells: [Cell]) -> Vec<Flow> {
+    let blocks: Vec<Flow> = []
+    let start = 0u64
+    let fields = false
+    while start < cells.len() {
+        let first = cells[start]
+        let block = Flow { start, end: start, left: first.x, right: first.x,
+                           top: first.y, bottom: first.y, em: first.height }
+        let y = first.y
+        for i in start..cells.len() {
+            let c = cells[i]
+            let em = std.num.max(block.em, c.height)
+            let drop = y - c.y
+            if i > start {
+                // A return across several em on the same baseline
+                // starts another field. Keep words and scripts together.
+                let reverse = magnitude(drop) < 0.5 * em && cells[i - 1].x - c.x >= 3.0 * em
+                let detached = c.identity != cells[i - 1].identity &&
+                               magnitude(c.x - cells[i - 1].x) > 3.0 * em
+                // A new baseline can start at the far right below
+                // a left label. Keep the new row's first field out
+                // of the label when the next field returns left.
+                let first_field = drop >= 0.6 * em && c.x - block.left > 6.0 * em &&
+                                  i + 1 < cells.len() && c.x - cells[i + 1].x >= 3.0 * em &&
+                                  magnitude(c.y - cells[i + 1].y) < 0.5 * em
+                // A small running head can precede a larger title. Its
+                // own line height determines whether the two are separate,
+                // so a late label can still join the first row.
+                let title = block.rows == 1 && c.height > 1.5 * block.em &&
+                            drop > 2.25 * block.em && drop >= c.height
+                if reverse || detached || first_field || title || drop < -0.6 * em || drop > 2.25 * em ||
+                   (fields && drop >= 0.6 * em) {
+                    fields = reverse
+                    break
+                }
+                if drop >= 0.6 * em {
+                    block.rows = block.rows + 1
+                    y = c.y
+                    block.em = c.height
+                }
+            }
+            block.left = std.num.min(block.left, c.x)
+            block.top = std.num.max(block.top, c.y)
+            block.bottom = std.num.min(block.bottom, c.y)
+            if c.extent is .Some(w) { block.right = std.num.max(block.right, c.x + w) }
+            else { block.measured = false }
+            block.end = i + 1
+        }
+        blocks.push(block)
+        start = block.end
+    }
+    blocks
+}
+
+priv fn by_height(a: Flow, b: Flow) -> std.Ordering {
+    if a.top == b.top { return std.num.by_key(a, b, { f => f.start }) }
+    if a.top > b.top { .Less } else { .Greater }
+}
+
+// Within overlapping vertical bands find persistent horizontal gaps.
+// Keep each column together even if its paragraphs use different
+// spacing. No vertical cut is permitted through a measured line.
+priv fn order_band(mut blocks: Vec<Flow>, start: u64, end: u64) -> bool {
+    if end == start + 1 { return false }
+    let band = blocks.items.slice_mut(start, end)
+    band.sort_unstable_by({ a, b => if a.left < b.left { .Less } else if a.left > b.left { .Greater } else { .Equal } })
+    // A detached footer often has a page number raised by half an em.
+    // For two widely separated fields use the same vertical tolerance as
+    // the band cut. Multirow blocks still require the column checks.
+    let footer = end == blocks.len() && end - start == 2 && start > 0 &&
+                 blocks[start + 1].left - blocks[start].right >= 3.0 * blocks[start].em
+    let tolerance = if footer { 0.55 } else { 0.4 }
+    let aligned = true
+    let column = start
+    let right = blocks[start].right
+    let rows = 0u64
+    for i in start..end {
+        let b = blocks[i]
+        if b.rows > 1 || magnitude(b.top - blocks[start].top) > tolerance * b.em { aligned = false }
+        rows = rows + b.rows
+        right = std.num.max(right, b.right)
+        if i + 1 < end && blocks[i + 1].left - right < 0.5 * b.em { continue }
+        if i > column {
+            // A column may itself contain overlapping blocks. Without
+            // another disjoint column preserve the original sequence.
+            let group = blocks.items.slice_mut(column, i + 1)
+            if column == start && i + 1 == end {
+                group.sort_unstable_by({ a, b => std.num.by_key(a, b, { f => f.start }) })
+                return false
+            }
+            group.sort_unstable_by({ a, b => by_height(a, b) })
+        }
+        if !aligned && (rows < 3 || right - blocks[column].left < 8.0 * b.em) {
+            let original = blocks.items.slice_mut(start, end)
+            original.sort_unstable_by({ a, b => std.num.by_key(a, b, { f => f.start }) })
+            return false
+        }
+        column = i + 1
+        rows = 0
+    }
+    aligned
+}
+
+// A short two-line running head can have an independently painted
+// right label alongside its first line. The second line then follows
+// both labels. Split only at an established line boundary.
+priv fn split_head(cells: [Cell], mut blocks: Vec<Flow>) {
+    if blocks.len() < 3 { return }
+    let a = blocks[0]
+    let b = blocks[1]
+    if a.rows != 2 || b.rows != 1 || !a.measured || !b.measured ||
+       b.left - a.right < 3.0 * a.em || a.top - b.top > 0.4 * a.em ||
+       a.bottom - blocks[2].top < 2.0 * a.em { return }
+    for i in a.start + 1..a.end {
+        if a.top - cells[i].y < 0.6 * a.em { continue }
+        let second = a
+        second.start = i
+        second.top = cells[i].y
+        second.rows = 1
+        blocks[0].end = i
+        blocks[0].bottom = a.top
+        blocks[0].rows = 1
+        blocks.push(second)
+        blocks.sort_unstable_by({ x, y => by_height(x, y) })
+        break
+    }
+}
+
+// A page of illustrations may have no long paragraph. Two broad,
+// measured captions on the same margin can establish the vertical
+// order independently. Do not use a pair of adjacent table rows.
+priv fn stacked_captions(blocks: [Flow], width: f64) -> bool {
+    let previous: Option<Flow> = .None
+    for b in blocks {
+        if b.rows < 2 || !b.measured || b.right - b.left < std.num.max(8.0 * b.em, 0.65 * width) { continue }
+        if previous is .Some(a) && a.em == b.em && magnitude(a.left - b.left) < b.em &&
+           a.bottom - b.top >= 3.0 * b.em { return true }
+        previous = .Some(b)
+    }
+    false
+}
+
+priv fn order_blocks(cells: [Cell], mut text: visceral.extraction.Text, mut breaks: Vec<Boundary>,
+                     mut replacements: Vec<Replacement>, mut before: Vec<bool>) -> bool {
+    if cells.len() < 6 { return false }
+    for c in cells {
+        if c.height <= 0.0 { return false }
+    }
+    let blocks = flows(cells)
+    if blocks.len() < 2 { return false }
+    // Require sustained prose, repeated captions or reverse-painted fields.
+    let lines = 0u64
+    let left = blocks[0].left
+    let right = blocks[0].right
+    for b in blocks {
+        lines = std.num.max(lines, b.rows)
+        left = std.num.min(left, b.left)
+        right = std.num.max(right, b.right)
+    }
+    let width = right - left
+    blocks.sort_unstable_by({ a, b => by_height(a, b) })
+    split_head(cells, mut blocks)
+    let groups: Vec<Cell> = []
+    let start = 0u64
+    let changed = false
+    let grids = 0u64
+    while start < blocks.len() {
+        let end = start + 1
+        let bottom = blocks[start].bottom
+        // A paragraph break in one column need not coincide with
+        // a break in its neighbour. Span short gaps between narrow
+        // blocks, stopping at full-width titles and captions.
+        let narrow = blocks[start].right - blocks[start].left < 0.65 * width
+        let paragraph = blocks[start].rows > 1
+        while end < blocks.len() {
+            let next = blocks[end]
+            let gap = bottom - next.top
+            narrow = narrow && next.right - next.left < 0.65 * width
+            // A centred page number can bridge the gutter and erase
+            // the cut between two columns. A detached two-line credit
+            // beside it belongs to the footer, like a single label.
+            let bottom_row = next.top - blocks[blocks.len() - 1].top < 0.5 * next.em
+            let credit = next.rows == 2 && next.em < blocks[start].em && gap >= 2.0 * next.em
+            if gap >= 0.55 * next.em && (!narrow || gap > 4.0 * next.em ||
+               !paragraph || (bottom_row && (next.rows == 1 || credit))) { break }
+            paragraph = paragraph || next.rows > 1
+            bottom = std.num.min(bottom, next.bottom)
+            end = end + 1
+        }
+        let row = order_band(mut blocks, start, end)
+        if row && end - start >= 3 { grids = grids + 1 }
+        for i in start..end {
+            let b = blocks[i]
+            let c = cells[b.start]
+            c.end = cells[b.end - 1].end
+            c.anchor = if row { start } else { i }
+            while c.interior < breaks.len() && breaks[c.interior].index == c.first {
+                c.interior = c.interior + 1
+            }
+            if i > 0 && blocks[i - 1].end != b.start { changed = true }
+            groups.push(c)
+        }
+        start = end
+    }
+    if !changed || (lines < 4 && grids < 2 && !stacked_captions(blocks, width)) { return false }
+    // A narrow marginal note can be painted before the entire article.
+    // A late, wider title above it does not make it a body paragraph.
+    if blocks[0].start > 0 && blocks[0].right - blocks[0].left > 0.65 * width {
+        for b in blocks {
+            if b.start == 0 && b.left <= blocks[0].left + b.em && b.bottom - blocks[blocks.len() - 1].bottom > 2.0 * b.em &&
+               b.right - b.left < 0.4 * width && b.top < blocks[0].bottom - 3.0 * b.em { return false }
+        }
+    }
+    if !move_scopes(groups, mut replacements, mut before) { return false }
+    permute(groups, mut text, mut breaks, .Blocks)
+    true
+}

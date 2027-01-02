@@ -1,0 +1,79 @@
+namespace visceral.mathtime_cff_tests
+
+// Original synthetic CFFs with two empty outlines. Custom SIDs
+// 391–393 identify a single glyph, the Notice and BaseFontName.
+priv fn program(italic: bool, slot: u8) -> Vec<u8> {
+    let data = std.bytes.of_str("\x01\x00\x04\x01\x00\x01\x01\x01")
+    if italic { data.push_bytes(b"\x0dABCDEF+RMTMI") } else { data.push_bytes(b"\x0cABCDEF+MTEX") }
+    data.push_bytes(b"\x00\x01\x01\x01\x17\xf8\x1c\x01\xf8\x17\x04\xf8\x1d\x0c\x16")
+    if italic {
+        data.push_bytes(b"\x1c\x00\xc0\x0f\x1c\x00\xc3\x10\x1c\x00\xc6\x11\x00\x03\x01\x01\x07\x83\x88Delta1")
+    } else {
+        data.push_bytes(b"\x1c\x00\xc5\x0f\x1c\x00\xc8\x10\x1c\x00\xcb\x11\x00\x03\x01\x01\x0e\x8a\x8evextendsingle")
+    }
+    data.push_bytes(b"Copyright (C) 1992, 1993 The TeXplorators Corporation. Hinting (c) 1992, 1993 Y&Y, Inc. (508) 371-3286. All Rights Reserved.")
+    if italic { data.push_bytes(b"RMTMI") } else { data.push_bytes(b"MTEX") }
+    data.push_bytes(b"\x00\x00\x00\x01\x87\x00\x01")
+    data.push(slot)
+    data.push_bytes(b"\x00\x02\x01\x01\x02\x03\x0e\x0e")
+    move data
+}
+
+test "MathTime CFF · MTEX single extension needs slot 175" {
+    let spec = "/Encoding<</Differences[3/vextendsingle/vextendsingle.alt]>>"
+    for slot in [175u8, 3, 174] {
+        let pdf = visceral.cff_cases.file(program(false, slot), spec, b"BT /F 9 Tf <0304> Tj ET", "ABCDEF+MTEX", 4)
+        let reader = visceral.reader.open(move pdf, .{})?
+        let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+        assert strict.extraction is .Ok(s) && s.text.scalars.is_empty()
+        let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        assert doc.decoded.sources[0].end == 23 && out.codes == [3, 4] && out.text.records[1].outcome == .Unmapped
+        if slot == 175 { std.test.assert_eq("MTEX vertical extension", out.text.scalars, [0x23d0u32]) }
+        else { assert out.text.scalars.is_empty() }
+    }
+}
+
+test "MathTime CFF · RMTMI Delta1 fills only the missing map entry" {
+    let source = "BT /F 9 Tf <08090A> Tj ET"
+    let cmap = "begincmap 1 begincodespacerange <00><ff> endcodespacerange 1 beginbfchar <08><0058> endbfchar endcmap"
+    for slot in [49u8, 9, 50] {
+        let bytes = program(true, slot)
+        let data = std.bytes.Bytes.new()
+        let i = 0u64
+        while i < bytes.len() {
+            let count = std.num.min(4u64, bytes.len() - i)
+            let n = 0u64
+            for j in 0u64..4 { n = n * 256 + (if j < count { bytes[i + j].to_u64() } else { 0 }) }
+            let power = 52200625u64
+            for _ in 0u64..count + 1 {
+                data.push_byte((33 + (n / power) % 85).to_u8())
+                power = power / 85
+            }
+            i = i + count
+        }
+        data.push_str("~>")
+        let encoded = data.to_str()?
+        let pdf = visceral.page_text_cases.eight_objects([
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 100 100]/Resources<</Font<</F 5 0 R>>>>>>",
+            "<</Type/Page/Parent 2 0 R/Contents 4 0 R>>",
+            "<</Length ${source.len()}>>\nstream\n$source\nendstream",
+            "<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+RMTMI/ToUnicode 6 0 R/FontDescriptor 8 0 R/Encoding<</Differences[8/Delta1/Delta1/Delta1.alt]>>>>",
+            "<</Length ${cmap.len()}>>\nstream\n$cmap\nendstream",
+            "<</Length ${encoded.len()}/Filter/ASCII85Decode/Subtype/Type1C>>\nstream\n$encoded\nendstream",
+            "<</Type/FontDescriptor/FontName/ABCDEF+RMTMI/Flags 68/FontFile3 7 0 R>>",
+        ])
+        let reader = visceral.reader.open(move pdf, .{})?
+        let strict = visceral.page_text.extract_tagged(reader, 0, .{})?
+        assert strict.extraction is .Ok(s) && s.text.scalars == [88u32]
+        let doc = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+        let .Ok(out) = doc.extraction else { assert false; return }
+        assert doc.decoded.sources[0].end == 25 && out.codes == [8, 9, 10]
+        assert out.text.records[0].gap_source.is_none() && out.text.records[2].outcome == .Unmapped
+        if slot == 49 {
+            std.test.assert_eq("declared X then increment", out.text.scalars, [88u32, 0x2206])
+            assert out.text.records[1].gap_source == .Some(.Differences)
+        } else { assert out.text.scalars == [88u32] && out.text.records[1].outcome == .Unmapped }
+    }
+}

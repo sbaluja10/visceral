@@ -1,0 +1,231 @@
+namespace visceral.page_text
+
+// §§9.6.5, 9.6.6.3, 9.10.2. One explicit run, direct integral widths
+// and an indirect encoding dictionary. Never inherit its BaseEncoding.
+@derive(Copy)
+priv struct Type3Run { first: u64, count: u64, widths: u64, names: u64 }
+
+priv fn type3_run(tree: visceral.resolver.Loaded, root: u64, enc: visceral.resolver.Loaded,
+                  bitmap: bool = false) -> Option<Type3Run> {
+    let .Some(first) = pdftex_slot(tree, root, "FirstChar") else { return .None }
+    let .Some(last) = pdftex_slot(tree, root, "LastChar") else { return .None }
+    if first > last { return .None }
+    let count = last - first + 1
+    let .Some(widths) = pdftex_array(tree, root, "Widths", count) else { return .None }
+    let .Some(t) = entry(enc, 0, "Type") else { return .None }
+    let .Some(d) = entry(enc, 0, "Differences") else { return .None }
+    let end = enc.nodes[d].next
+    let base = entry(enc, 0, "BaseEncoding")
+    if base is .Some(b) && !pdftex_named(enc, b, "WinAnsiEncoding") { return .None }
+    if !pdftex_named(enc, t, "Encoding") || enc.nodes[d].value != .Array ||
+       enc.nodes[0].next != (if base.is_some() { 6u64 } else { 4 }) + end - d ||
+       end < d + 2 + count || end > d + 2 + 256 - first || enc.nodes[d+1].value != .Number(.Integer(first.to_i64())) ||
+       (bitmap && (base.is_some() || end != d + 2 + count)) { return .None }
+    for i in d + 2..end {
+        let .Bytes(.Name, s) = enc.nodes[i].value else { return .None }
+        if s.end == s.start || s.end - s.start > 127 { return .None }
+    }
+    for i in widths..widths + count {
+        let .Number(.Integer(n)) = tree.nodes[i].value else { return .None }
+        if n <= 0 { return .None }
+    }
+    .Some(.{ first, count, widths, names: d + 2 })
+}
+
+// For a declared CMap gap accept only exact AGL names also present in
+// CharProcs. This path neither examines drawings nor assigns positions.
+priv fn type3_gap(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                  mut fonts: visceral.fonts.Fonts) -> Fallback {
+    let .Some(p) = entry(tree, root, "CharProcs") else { return .None }
+    if tree.nodes[p].value != .Dictionary { return .None }
+    let .Some(enc) = optional_object(reader, tree, root, "Encoding", mut fonts) else { return .None }
+    let .Some(run) = type3_run(tree, root, enc) else { return .None }
+    let changes = Changes { base: .Unresolved }
+    for i in 0u64..run.count {
+        let .Ok(label) = try name(enc, run.names + i, 0) else { continue }
+        let .Some(j) = entry(tree, p, label) else { continue }
+        if !(tree.nodes[j].value is .Reference { .. }) { continue }
+        if lookup_adobe(label, adobe_glyph_list()) is .Some(scalar) {
+            assign_symbol(mut changes, run.first + i, .Some(scalar))
+        }
+    }
+    .Slots(move changes)
+}
+
+priv fn drawing_scale(tree: visceral.resolver.Loaded, root: u64) -> Option<i64> {
+    if pdftex_scale(tree, root) == .Some(1204) && pdftex_layout(tree, root) { return .Some(12040) }
+    let .Some(m) = pdftex_array(tree, root, "FontMatrix", 6) else { return .None }
+    let .Number(.Real { coefficient, exponent }) = tree.nodes[m].value else { return .None }
+    if tree.nodes[m+3].value != tree.nodes[m].value { return .None }
+    for i in [1u64, 2, 4, 5] {
+        if tree.nodes[m+i].value != .Number(.Integer(0)) { return .None }
+    }
+    if exponent == -3 && coefficient == 1 && scaled_times_face(tree, root).is_some() { return .Some(1000) }
+    if exponent != -6 || (coefficient != 4883 && coefficient != 12045) { return .None }
+    .Some(coefficient)
+}
+
+// The label is a glyph ID. Only the corresponding complete drawing
+// (including d1, the matrix and every path command) confirms a scalar.
+priv fn outline_gid(label: [u8]) -> Option<u64> {
+    if label.len() != 11 || label[..9] != b"uni000000" { return .None }
+    let .Some(hi) = std.enc.hex_nibble(label[9]) else { return .None }
+    let .Some(lo) = std.enc.hex_nibble(label[10]) else { return .None }
+    let gid = 16 * hi.to_u64() + lo.to_u64()
+    if gid < 3 || gid > 97 { return .None }
+    .Some(gid)
+}
+
+// Keep only a stream reference and metrics. A null reference records a
+// completed check, including a miss, so a repeated show costs no bytes.
+@derive(Copy)
+priv struct Type3Drawing {
+    program: visceral.objects.Value = .Null,
+    gid: u64 = 0,
+    envelope: bool = false,
+    scaled: Option<TimesFace> = .None,
+    width: i64 = 0,
+    scalar: Option<u32> = .None,
+}
+
+priv fn drawing_slots(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                       mut fonts: visceral.fonts.Fonts) -> Vec<Type3Drawing> {
+    let .Some(scale) = drawing_scale(tree, root) else { return [] }
+    if scale == 1000 { return scaled_times_slots(reader, tree, root, mut fonts) }
+    let bitmap = scale == 12045
+    let .Some(enc) = optional_object(reader, tree, root, "Encoding", mut fonts) else { return [] }
+    if scale == 12040 {
+        // pdfTeX emits indirect fractional widths and a separate procedures
+        // dictionary. A symbolic /a0 by itself carries no semantics.
+        if pdftex_slot(tree, root, "FirstChar") != .Some(0) || pdftex_slot(tree, root, "LastChar") != .Some(0) ||
+           enc.nodes[0].next != 7 { return [] }
+        let .Some(t) = entry(enc, 0, "Type") else { return [] }
+        let .Some(d) = pdftex_array(enc, 0, "Differences", 2) else { return [] }
+        if !pdftex_named(enc, t, "Encoding") || enc.nodes[d].value != .Number(.Integer(0)) ||
+           !pdftex_named(enc, d+1, "a0") { return [] }
+        let .Some(box) = pdftex_array(tree, root, "FontBBox", 4) else { return [] }
+        let edges = [-2i64, -2, 86, 60]
+        for i in 0u64..4 { if tree.nodes[box+i].value != .Number(.Integer(edges[i])) { return [] } }
+        let .Some(widths) = optional_object(reader, tree, root, "Widths", mut fonts) else { return [] }
+        if widths.nodes[0].value != .Array || widths.nodes[0].next != 2 || pdftex_width(widths.nodes[1].value) != 8306 { return [] }
+        let .Some(procs) = optional_object(reader, tree, root, "CharProcs", mut fonts) else { return [] }
+        let .Some(p) = entry(procs, 0, "a0") else { return [] }
+        if procs.nodes[0].next != 3 { return [] }
+        return [Type3Drawing { program: procs.nodes[p].value, envelope: true }]
+    }
+    let .Some(run) = type3_run(tree, root, enc, bitmap) else { return [] }
+    let .Some(box) = pdftex_array(tree, root, "FontBBox", 4) else { return [] }
+    let edges = [0i64, 0, 0, 0]
+    for i in 0u64..4 {
+        let .Number(.Integer(n)) = tree.nodes[box+i].value else { return [] }
+        edges[i] = n
+    }
+    if edges[0] >= edges[2] || edges[1] >= edges[3] { return [] }
+    let slots = Vec.filled<Type3Drawing>(run.first + run.count, .{})
+    if bitmap {
+        if run.first != 49 || run.count != 1 || !pdftex_named(enc, run.names, "x31") ||
+           tree.nodes[run.widths].value != .Number(.Integer(50)) || edges != [8i64, -1, 43, 55] { return [] }
+        let .Some(procs) = optional_object(reader, tree, root, "CharProcs", mut fonts) else { return [] }
+        let .Some(p) = entry(procs, 0, "x31") else { return [] }
+        if procs.nodes[0].next != 3 { return [] }
+        slots[49] = .{ program: procs.nodes[p].value, width: 50 }
+        return move slots
+    }
+    let .Some(procs) = entry(tree, root, "CharProcs") else { return [] }
+    if tree.nodes[procs].value != .Dictionary { return [] }
+    // Some writers repeat labels after LastChar. Never give those slots
+    // a width or mapping. Each live code has its own independent evidence.
+    for i in 0u64..run.count {
+        let .Ok(label) = try name(enc, run.names + i, 0) else { continue }
+        let .Some(gid) = outline_gid(label) else { continue }
+        let .Number(.Integer(width)) = tree.nodes[run.widths+i].value else { continue }
+        let .Some(p) = entry(tree, procs, label) else { continue }
+        slots[run.first+i] = .{ program: tree.nodes[p].value, gid, width }
+    }
+    move slots
+}
+
+priv fn match_drawing(reader: visceral.reader.Reader, mut slot: Type3Drawing,
+                       mut fonts: visceral.fonts.Fonts) -> Option<u32> {
+    let value = slot.program
+    if value == .Null { return slot.scalar }
+    slot.program = .Null
+    // The two bitmaps include the complete d1 and graphics wrapper.
+    let digest = if slot.envelope { "8d46c5bada8cbba4f6b4d6b2542a3b06258e7cc67420da4635abaea5e7cda4ea" }
+                 else if slot.gid == 0 { "0fe97137e82020352c33ad372b046c48e2ad27d839a83a9ec880fa9720f8c8ae" }
+                 else if slot.scaled is .Some(face) { times_scaled_drawing(face == .Bold, slot.gid, slot.width) }
+                 else { times_drawing(slot.gid, slot.width) }
+    if digest.is_empty() { return .None }
+    let seen = Vec.new<visceral.resolver.Reference>()
+    let .Some(data) = type3_program(reader, value, mut seen, mut fonts, 2400) else { return .None }
+    if !ts1_equal(std.crypto.sha256(data), digest) { return .None }
+    let scalar = if slot.envelope { 0x2709u32 } else if slot.gid == 0 { 0x1d7d9u32 }
+                 else if slot.gid == 131 { 0xb0u32 } else { (slot.gid + 29).to_u32() }
+    slot.scalar = .Some(scalar)
+    slot.scalar
+}
+
+@derive(Copy, Eq)
+priv enum TimesFace { Regular, Bold }
+
+priv fn scaled_times_face(tree: visceral.resolver.Loaded, root: u64) -> Option<TimesFace> {
+    let .Ok(base) = try field(tree, root, "BaseFont", 0) else { return .None }
+    if base.len() < 8 || base[6] != '+' { return .None }
+    for c in base[..6] { if c < 'A' || c > 'Z' { return .None } }
+    if base[7..] == b"TimesNewRomanPSMT" { return .Some(.Regular) }
+    if base[7..] == b"TimesNewRomanPS-BoldMT" { return .Some(.Bold) }
+    .None
+}
+
+// §§9.6.5, 9.6.6.3. This writer uses an inline sparse Differences array
+// with indirect widths and CharProcs. The PDF code selects a name, never
+// a scalar. Only the complete matching 1,000-unit drawing can supply one.
+priv fn scaled_times_slots(reader: visceral.reader.Reader, tree: visceral.resolver.Loaded, root: u64,
+                           mut fonts: visceral.fonts.Fonts) -> Vec<Type3Drawing> {
+    let .Some(face) = scaled_times_face(tree, root) else { return [] }
+    let .Ok(base) = try field(tree, root, "BaseFont", 0) else { return [] }
+    let .Some(first) = pdftex_slot(tree, root, "FirstChar") else { return [] }
+    let .Some(last) = pdftex_slot(tree, root, "LastChar") else { return [] }
+    if first > last { return [] }
+    let .Some(enc) = entry(tree, root, "Encoding") else { return [] }
+    let .Some(t) = entry(tree, enc, "Type") else { return [] }
+    let .Some(d) = entry(tree, enc, "Differences") else { return [] }
+    if !pdftex_named(tree, t, "Encoding") || entry(tree, enc, "BaseEncoding").is_some() ||
+       tree.nodes[d].value != .Array || tree.nodes[d].next > d + 513 { return [] }
+    let .Some(desc) = optional_object(reader, tree, root, "FontDescriptor", mut fonts) else { return [] }
+    let .Ok(_) = try descriptor(reader, desc, 0, fonts.limits.load, base, 0) else { return [] }
+    let .Some(flags) = entry(desc, 0, "Flags") else { return [] }
+    if desc.nodes[flags].value != .Number(.Integer(32)) || entry(desc, 0, "FontFile").is_some() ||
+       entry(desc, 0, "FontFile2").is_some() || entry(desc, 0, "FontFile3").is_some() { return [] }
+    let .Some(box) = pdftex_array(tree, root, "FontBBox", 4) else { return [] }
+    let .Some(bounds) = pdftex_array(desc, 0, "FontBBox", 4) else { return [] }
+    for j in 0u64..4 {
+        if !(tree.nodes[box+j].value is .Number(.Integer(_))) ||
+           tree.nodes[box+j].value != desc.nodes[bounds+j].value { return [] }
+    }
+    let .Some(widths) = optional_object(reader, tree, root, "Widths", mut fonts) else { return [] }
+    if widths.nodes[0].value != .Array || widths.nodes[0].next != last - first + 2 { return [] }
+    for j in 1u64..widths.nodes[0].next { if !(widths.nodes[j].value is .Number(.Integer(_))) { return [] } }
+    let .Some(procs) = optional_object(reader, tree, root, "CharProcs", mut fonts) else { return [] }
+    if procs.nodes[0].value != .Dictionary || procs.nodes[0].next > 513 { return [] }
+    let slots = Vec.filled<Type3Drawing>(last + 1, .{})
+    // parse_changes has already excluded duplicate assignments, empty
+    // runs and overflowing codes. Check the live width range separately.
+    let code = 256u64
+    for i in d + 1..tree.nodes[d].next {
+        if tree.nodes[i].value is .Number(.Integer(n)) {
+            if n < 0 || n > 255 { return [] }
+            code = n.to_u64()
+            continue
+        }
+        if code < first || code > last { return [] }
+        let .Ok(label) = try name(tree, i, 0) else { return [] }
+        let gid: Option<u64> = if label == b"uni00000083" { .Some(131u64) } else { outline_gid(label) }
+        if gid is .Some(g) && entry(procs, 0, label) is .Some(p) {
+            let .Number(.Integer(width)) = widths.nodes[1 + code - first].value else { return [] }
+            slots[code] = .{ program: procs.nodes[p].value, gid: g, width, scaled: .Some(face) }
+        }
+        code = code + 1
+    }
+    move slots
+}

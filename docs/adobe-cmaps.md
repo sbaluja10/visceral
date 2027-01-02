@@ -1,18 +1,22 @@
 # Adobe character maps
 
 The [generated tables](../src/adobe_cid_tables.blood) derive from
-[Adobe-GB1-UCS2 and Adobe-Japan1-UCS2](https://github.com/adobe-type-tools/mapping-resources-pdf/tree/2dd5e53fb74a01718b9dfd448a0d1cce6fff2aa5/pdf2unicode)
+[Adobe-CNS1-UCS2, Adobe-GB1-UCS2, Adobe-Japan1-UCS2 and Adobe-Korea1-UCS2](https://github.com/adobe-type-tools/mapping-resources-pdf/tree/2dd5e53fb74a01718b9dfd448a0d1cce6fff2aa5/pdf2unicode)
 and [90ms-RKSJ-H and 90pv-RKSJ-H](https://github.com/adobe-type-tools/cmap-resources/tree/f5cf3bca7fdfeaceb77aa82847e974f2306c20b4/Adobe-Japan1-7/CMap).
-Download these four files into one directory. Run
+Download these six files into one directory. Run
 `python3 tests/specification/adobe_cid.py DIRECTORY` from the repository root.
 The [generator](../tests/specification/adobe_cid.py) verifies each SHA-256.
 Retain this notice in source and binary distributions.
 
 90ms-RKSJ-H and 90pv-RKSJ-H, Copyright 1990-2019 Adobe. All rights reserved.
 
+Adobe-CNS1-UCS2, Copyright 1990-2020 Adobe. All rights reserved.
+
 Adobe-GB1-UCS2, Copyright 1990-2020 Adobe. All rights reserved.
 
 Adobe-Japan1-UCS2, Copyright 1990-2023 Adobe. All rights reserved.
+
+Adobe-Korea1-UCS2, Copyright 1990-2019 Adobe. All rights reserved.
 
 Redistribution and use in source and binary forms, with or
 without modification, are permitted provided that the

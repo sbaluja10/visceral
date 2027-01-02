@@ -205,7 +205,7 @@ priv fn finish_identity(mut map: CMap) fails { Error } {
 // For opted-in simple fonts, track the shape of the entire mapping section.
 // Mixing block kinds or using an array disqualifies both padding conventions.
 @derive(Copy, Eq)
-priv enum Padding { Disabled, Initial, Characters, FinalSpace, Ranges }
+priv enum Padding { Disabled, Initial, Wrapped, SplitBytes, Characters, FinalSpace, Ranges }
 
 priv fn full_wide(map: CMap) -> bool {
     map.spaces.len() == 1 && map.spaces[0].low == 0x10000 && map.spaces[0].high == 0x1ffff
@@ -236,6 +236,9 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
     let spaces = is_word(kind, input, "begincodespacerange")
     let single = is_word(kind, input, "beginbfchar")
     let range = is_word(kind, input, "beginbfrange")
+    // The wrapped split is one complete codespace block followed only
+    // by ordinary, nonempty byte bfchar blocks.
+    if padding == .SplitBytes && (!single || n == 0 || n > 100) { fail .Overlap }
     // The only exception to the 100-entry limit is one complete byte
     // table. Check its declared extent before consuming any mappings.
     if n > 100 && (!options.allow_complete_byte_bfchar || !single || mappings_started ||
@@ -250,10 +253,10 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
         // Even a zero-count block starts the mapping section. Its loop
         // consumes no entries and the exact closing token is still required.
         mappings_started = true
-        if n != 0 {
+        if n != 0 && padding != .SplitBytes {
             if padding == .FinalSpace { fail .Range }
             let form = if single { Padding.Characters } else { Padding.Ranges }
-            padding = if padding == .Initial || padding == form { form } else { .Disabled }
+            padding = if padding == .Initial || padding == .Wrapped || padding == form { form } else { .Disabled }
         }
     }
     let scalar_destinations = options.allow_mupdf_scalar_destinations && full_wide(map)
@@ -267,13 +270,15 @@ priv fn block(input: [u8], mut at: u64, mut map: CMap, mut bytes: Vec<u8>, n: u6
             source(input, mut at, last, mut bytes)?
         }
         if spaces {
-            // A numeric partition at 256 may declare 00..FF instead
-            // of 0000..00FF. Only the exact pair covers all two-byte
-            // codes. Checking every mapping below rejects mixed widths.
-            if options.allow_two_byte_interval && n == 2 && index == 1 && map.spaces.len() == 1 &&
+            // The same numeric partition is used for two distinct font
+            // widths. Keep only the byte space for a wrapped simple map.
+            // Every source must still fit the selected width below.
+            if n == 2 && index == 1 && map.spaces.len() == 1 &&
                map.spaces[0].low == 0x100 && map.spaces[0].high == 0x1ff &&
                low == 0x10100 && high == 0x1ffff {
-                map.spaces[0] = .{ low: 0x10000, high }
+                if options.allow_two_byte_interval { map.spaces[0] = .{ low: 0x10000, high } }
+                else if padding == .Wrapped { padding = .SplitBytes }
+                else { fail .Overlap }
                 map.repaired_codespace = true
                 continue
             }
@@ -346,7 +351,7 @@ pub struct Options {
     pub allow_font_path_cmap_name: bool = false,
     /// Accept wrapper dictionary capacities up to 256 without allocating a dictionary.
     pub allow_large_cmap_dict: bool = false,
-    /// Recognise bounded producer spellings of CMapName and defineresource.
+    /// Recognise bounded producer spellings of CMapName, currentdict and defineresource.
     pub allow_legacy_cmap_wrapper: bool = false,
 }
 
@@ -356,8 +361,54 @@ pub fn read(input: [u8], options: Options = .{}) -> CMap fails { Error } {
     parse(input, options, false)?
 }
 
+// A simple font cannot consume a two-byte source. Some wrapped maps
+// continue EF with F000, F001, ... . Only accept a contiguous bfchar
+// tail when each destination independently confirms the intended byte.
+// Preserve the original declaration spans and all other overlap checks.
+priv fn repair_latin_tail(mut map: CMap) fails { Error } {
+    if map.spaces.len() != 2 || map.spaces[0].low != 0x100 || map.spaces[0].high != 0x1ef ||
+       map.spaces[1].low != 0x1f000 || map.spaces[1].high != 0x1ffff { return }
+    let count = map.entries.len()
+    let first = count
+    while first > 0 && map.entries[first - 1].low >= 0x1f000 { first = first - 1 }
+    if first == count || first == 0 || count - first > 16 || map.entries[first - 1].low != 0x1ef { return }
+    for i in first - 1..count {
+        let e = map.entries[i]
+        if e.low != e.high || e.after != e.first + 1 || map.scalars[e.first].to_u64() != 0xf0 + i - first { return }
+        if i >= first && e.low != 0x1f000 + i - first { return }
+    }
+    for i in 0u64..first {
+        if map.entries[i].high > 0x1ef { return }
+    }
+    for i in first..count {
+        let code = 0x1f0 + i - first
+        map.entries[i].low = code
+        map.entries[i].high = code
+    }
+    map.spaces[0].high = 0x1ef + count - first
+    map.spaces.truncate(1)
+    map.repaired_codespace = true
+    if first >= 3 { repair_zero_marker(mut map, false)? }
+}
+
+// Two leading byte-zero missing-character markers supply no text. In
+// the wrapped numeric split, an initial replacement marker may instead
+// precede the actual bfchar. Keep that declaration and its exact span.
+priv fn repair_zero_marker(mut map: CMap, split: bool) fails { Error } {
+    let count = map.entries.len()
+    if count < 3 || map.entries[0].low != 0x100 || map.entries[1].low != 0x100 ||
+       map.entries[0].after != 1 || map.entries[1].after != 2 || map.scalars[0] != 0xfffd { return }
+    let value = map.scalars[1]
+    let removed = if value == 0xffff { 2u64 }
+                  else if split && value >= 0x20 && value < 0xfffd { 1u64 }
+                  else { return }
+    for i in 2u64..count { if map.entries[i].low == 0x100 { fail .Overlap } }
+    for i in removed..count { map.entries[i - removed] = map.entries[i] }
+    map.entries.truncate(count - removed)
+}
+
 priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
-              allow_padding: bool = false, allow_codespace_only: bool = false) -> CMap fails { Error } {
+              allow_padding: bool = false, allow_codespace_only: bool = false, allow_identity_space: bool = false) -> CMap fails { Error } {
     if input.len() > 4194304 { fail .Limit }
     let at = 0u64
     let wrapped = prologue(input, mut at, if options.allow_large_cmap_dict { .LargeToUnicode } else { .ToUnicode })?
@@ -389,7 +440,7 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
     let map = CMap { end: input.len() }
     let bytes: Vec<u8> = []
     let mappings_started = false
-    let padding = if allow_padding { Padding.Initial } else { Padding.Disabled }
+    let padding: Padding = if !allow_padding { .Disabled } else if wrapped { .Wrapped } else { .Initial }
     while true {
         let t = token(input, mut at)?
         if is_word(t, input, "endcmap") { break }
@@ -405,13 +456,21 @@ priv fn parse(input: [u8], options: Options, allow_wide_simple_codespace: bool,
         }
     }
     epilogue(input, mut at, wrapped, options.allow_legacy_cmap_wrapper, autocad)?
+    if padding == .SplitBytes {
+        if map.entries.is_empty() { fail .Missing }
+        repair_zero_marker(mut map, true)?
+    }
     if map.entries.is_empty() {
         // A selected font may never show a code. Keep an explicit empty
         // map so that any actual lookup still reports an unmapped code.
+        // The document provider must still prove the Identity-H font
+        // and a unique embedded Unicode inverse before it can commit.
+        if allow_identity_space && wrapped && !mappings_started && full_wide(map) { return move map }
         if allow_codespace_only && wrapped && !mappings_started && map.spaces.len() == 1 &&
            map.spaces[0].low == 0x100 && map.spaces[0].high == 0x1ff { return move map }
         fail .Missing
     }
+    if wrapped && padding == .Characters { repair_latin_tail(mut map)? }
     map.entries.sort_unstable_by({ a, b => std.num.by_key(a, b, { e => e.low }) })
     for i in 1u64..map.entries.len() {
         if map.entries[i - 1].high >= map.entries[i].low { fail .Overlap }
@@ -466,8 +525,8 @@ pub fn CMap.single_byte(map: CMap) -> bool {
 // Keep compatibility private to the provider that checked the font subtype.
 namespace visceral.fonts
 
-priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
-        -> visceral.tounicode.CMap fails { Error } {
+priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info, allow_identity: bool)
+        -> (visceral.tounicode.CMap, bool, bool) fails { Error } {
     let options = visceral.tounicode.Options {
         allow_legacy_cid_info: limits.allow_legacy_cid_info,
         allow_large_cmap_dict: limits.allow_large_cmap_dict,
@@ -481,12 +540,17 @@ priv fn parse_embedded(data: [u8], limits: Limits, mut info: Info)
     }
     let wide = !info.composite && limits.allow_wide_simple_codespace
     let map = match try visceral.tounicode.parse(data, options, wide, wide && !info.type3,
-                                               !info.composite && limits.allow_codespace_only) {
+                                               !info.composite && limits.allow_codespace_only,
+                                               info.composite && limits.allow_codespace_only && allow_identity) {
         .Err(e) => fail .CMap(e),
         .Ok(parsed) => move parsed,
     }
     if wide && !info.type3 { visceral.tounicode.discard_unused_wide_space(mut map) }
     if !info.composite && !map.single_byte() { fail .SimpleCodespace }
     info.repaired_codespace = map.repaired_codespace
-    move map
+    let needs_program = info.composite && map.entries.is_empty()
+    let space = allow_identity && info.composite && visceral.tounicode.full_wide(map) &&
+                map.entries.len() == 1 && map.entries[0].low == 0x10020 && map.entries[0].high == 0x10020 &&
+                map.scalars == [32u32]
+    (move map, needs_program, space)
 }

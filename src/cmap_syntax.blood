@@ -89,10 +89,14 @@ priv fn prologue(input: [u8], mut at: u64, syntax: CMapSyntax) -> bool fails { E
 priv fn epilogue(input: [u8], mut at: u64, wrapped: bool, legacy: bool, autocad: bool = false) fails { Error } {
     if wrapped {
         expect(input, mut at, "CMapName")?
-        expect(input, mut at, "currentdict")?
+        // Some producers omit the t in this registration token. Accept
+        // just that spelling with an otherwise standard trailer.
+        let dict = token(input, mut at)?
+        let short = legacy && !autocad && is_word(dict, input, "currendict")
+        if !short && !is_word(dict, input, "currentdict") { fail .Malformed }
         expect(input, mut at, "/CMap")?
         let op = token(input, mut at)?
-        if legacy && !autocad && is_word(op, input, "define") {
+        if legacy && !autocad && !short && is_word(op, input, "define") {
             let resource = token(input, mut at)?
             if resource.start != op.end + 1 || input[op.end] != ' ' ||
                !is_word(resource, input, "resource") { fail .Malformed }

@@ -102,7 +102,11 @@ accepts two leading dictionary spellings in the decoded CMap stream.
 [`allow_font_path_cmap_name`](specification.md#font-paths-in-cmapname) recognises a
 wrapped resource name containing an absolute font path.
 [`allow_legacy_cmap_wrapper`](specification.md#legacy-cmap-wrappers) recognises
-specific Adobe/UCS resource names and the split registration operator.
+specific Adobe/UCS resource names, the split registration operator and
+the spelling `currendict` in an otherwise standard paired trailer.
+It also accepts one paired CAD spelling with escaped parenthesized
+Adobe/UCS fields, quoted `(def)` and `(2)` literals, and one final `end`.
+The single final `end` and the quoted values must occur together.
 For a wrapped map it also accepts a bounded name with spaces when it
 reproduces the declared registry, ordering and zero supplement. A version 1
 type-zero header must explicitly specify horizontal writing. The normal
@@ -163,12 +167,32 @@ For the sole full-width declaration the effective codespace includes all
 256 single bytes. A missing entry is `Unmapped` before optional gap recovery.
 A two-byte query remains `OutsideCodespace`.
 
-The same option allows one more declaration for Type 1, MMType1 and TrueType.
-It must contain exactly `<00> <EF>` followed by `<F000> <FFFF>`. After validating
+The same option allows split declarations for Type 1, MMType1 and TrueType.
+One form contains exactly `<00> <EF>` followed by `<F000> <FFFF>`. After validating
 the entire map, the provider checks the highest source endpoint. Width sorts
 first and ranges cannot overlap, so an endpoint at or below `EF` proves every
 mapping uses one byte. Only then can the provider discard the second range.
-No entry or span changes. Any two-byte mapping still gives `SimpleCodespace`.
+No entry or span changes in that case.
+
+A second case covers a wrapped split table with only `bfchar` entries.
+A final `EF` → U+00EF followed by consecutive sources `F000` through at most
+`F00F` can extend the single-byte range. Each destination must independently
+match U+00F0 plus the source offset. For example, `F001` → U+00F1 maps
+byte F1 and retains its original declaration span.
+
+The [numeric split](../tests/specification/frontier_fonts_tests.blood)
+declares `<00> <FF>` followed by `<0100> <FFFF>` in one wrapped codespace
+block. Strict selection rejects the overlapping prefixes. Recovery keeps
+the byte range only when every mapping block contains 1–100 `bfchar`
+entries and every source is a single byte. A padded final space, ranges,
+an additional codespace or a mixed-width key disqualifies this form.
+
+For both wrapped repairs, an initial byte-zero pair U+FFFD then U+FFFF
+leaves zero unmapped if there is at least one more byte mapping. Only
+the numeric split also allows a leading U+FFFD placeholder for byte zero
+followed immediately by a single U+0020–U+FFFC scalar for the same byte.
+The second declaration and its source span survive. A lone U+FFFD is
+preserved. A third zero entry still fails the overlap check.
 Other split declarations, overlaps, bad destinations and invalid counts
 remain subject to the original checks.
 

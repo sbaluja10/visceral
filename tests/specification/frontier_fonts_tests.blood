@@ -1,0 +1,86 @@
+namespace visceral.fonts
+
+// Original §9.10.3 cases. A simple font consumes one byte even though
+// the producer also declares the unused numeric interval 0100..FFFF.
+priv fn split_byte_map(body: str) -> str {
+    let spaces = "2 begincodespacerange <00><FF> <0100><FFFF> endcodespacerange"
+    let data = wrapped_map("$spaces $body")
+    "$data end"
+}
+
+test "research font · wrapped simple split preserves byte mappings and source spans" {
+    let data = split_byte_map("2 beginbfchar <00><FFFD> <02><00660069> endbfchar 1 beginbfchar <FF><03B1> endbfchar")
+    let o = width_objects(data)
+    let strict = Fonts {}
+    assert (try resolve(o.file, o.index, resource(1), "F", mut strict)) == .Err(.CMap(.Overlap))
+    assert (try visceral.tounicode.read(data)) is .Err(.Overlap)
+    let fonts = Fonts.new(visceral.document_text.page_limits().fonts.clone())
+    let selected = try resolve(o.file, o.index, resource(1), "F", mut fonts)
+    std.test.assert_eq("one-byte ToUnicode", selected, .Ok(1))
+    let .Some(map) = fonts.entries[0].map else { assert false; return }
+    assert map.end == data.len() && map.single_byte() && fonts.entries[0].info.repaired_codespace
+    let start = data.find("<02>")?
+    assert visceral.tounicode.lookup(map, b"\x02") == .Mapped { scalars: [102, 105], start, end: start + 14 }
+    assert visceral.tounicode.lookup(map, b"\xff") is .Mapped { scalars, .. } && scalars == [0x3b1u32]
+    assert visceral.tounicode.lookup(map, b"\x00") is .Mapped { scalars, .. } && scalars == [0xfffdu32]
+    assert visceral.tounicode.lookup(map, b"\x41") == .Unmapped
+    assert visceral.tounicode.lookup(map, b"\x01\x00") == .OutsideCodespace
+}
+
+test "research font · leading replacement at zero yields to a declared minus or leaves a marker pair unmapped" {
+    for second in ["2212", "FFFF"] {
+        let data = split_byte_map("3 beginbfchar <00><FFFD> <00><$second> <02><00D7> endbfchar")
+        let o = width_objects(data)
+        let fonts = Fonts.new(.{ allow_wide_simple_codespace: true })
+        let selected = try resolve(o.file, o.index, resource(1), "F", mut fonts)
+        std.test.assert_eq("byte zero and $second", selected, .Ok(1))
+        let .Some(map) = fonts.entries[0].map else { assert false; return }
+        if second == "2212" {
+            let start = data.find("<00><2212>")?
+            assert visceral.tounicode.lookup(map, b"\x00") == .Mapped { scalars: [0x2212], start, end: start + 10 }
+        } else {
+            assert visceral.tounicode.lookup(map, b"\x00") == .Unmapped
+        }
+        assert visceral.tounicode.lookup(map, b"\x02") is .Mapped { scalars, .. } && scalars == [0xd7u32]
+    }
+}
+
+test "research font · split repair rejects mixed widths and competing declarations" {
+    for body in ["2 beginbfchar <01><0041> <0100><0042> endbfchar",
+                 "2 beginbfchar <01><0041> <0020><0020> endbfchar",
+                 "2 beginbfchar <00><0041> <00><0042> endbfchar",
+                 "2 beginbfchar <01><FFFD> <01><0042> endbfchar",
+                 "3 beginbfchar <00><FFFD> <00><2212> <00><0042> endbfchar",
+                 "2 beginbfchar <00><FFFD> <01><D800> endbfchar"] {
+        let o = width_objects(split_byte_map(body))
+        let fonts = Fonts.new(visceral.document_text.page_limits().fonts.clone())
+        assert (try resolve(o.file, o.index, resource(1), "F", mut fonts)) is .Err(.CMap(_))
+        assert fonts.entries.is_empty() && fonts.decoded == 0
+    }
+    let data = split_byte_map("1 beginbfchar <01><0041> endbfchar")
+    let o = width_objects(data)
+    let fonts = Fonts.new(visceral.document_text.page_limits().fonts.clone())
+    assert (try resolve(o.file, o.index, resource(1), "C", mut fonts)) is .Err(.CMap(_))
+    let other = width_objects(data.replace("<0100>", "<0200>"))
+    assert (try resolve(other.file, other.index, resource(1), "F", mut fonts)) == .Err(.CMap(.Overlap))
+}
+
+namespace visceral.page_text_tests
+
+// Original §§9.7.5.2 and 9.10.2 case. The Adobe-Korea1-UCS2 map
+// supplies U+2082 for CID 848. Neither CID zero nor FFFF supplies text.
+test "research font · Korea1 Identity H uses the declared Adobe collection" {
+    let source = "BT /F 9 Tf <03500000FFFF> Tj ET"
+    let file = visceral.page_text_cases.cid("Identity-H", "Korea1", source, "2")
+    let reader = visceral.reader.open(move file, .{})?
+    assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Composite(1))
+    let page = visceral.page_text.extract_document(reader, 0, visceral.document_text.page_limits())?
+    let .Ok(out) = page.extraction else { assert false; return }
+    assert out.codes == [3, 80, 0, 0, 255, 255] && out.text.scalars == [0x2082u32]
+    assert out.text.records.len() == 3 && out.text.records[0].outcome == .Mapped
+    assert out.text.records[0].piece.item == .Code(.{ start: 0, end: 2 })
+    assert out.text.records[0].piece.source == .{ start: 11, end: 25 }
+    assert out.text.records[1].outcome == .Unmapped && out.text.records[2].outcome == .Unmapped
+    let wrong = visceral.page_text_cases.cid("90ms-RKSJ-H", "Korea1", source, "2")
+    assert cid_page(move wrong)? is .Err(.Composite(1))
+}

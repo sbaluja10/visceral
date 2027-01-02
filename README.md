@@ -30,7 +30,7 @@ from visceral_pdf import extract_pages
 pages = extract_pages(Path("report.pdf").read_bytes())
 ```
 
-[Package limits and errors](python/README.md) · [Build wheels](docs/wheels.md)
+[Upgrade notes, limits and errors](python/README.md) · [Build wheels](docs/wheels.md)
 
 ## Try a PDF
 
@@ -68,11 +68,11 @@ can use the library directly.
 
 ## Where it fits
 
-- **Index digital PDFs.** The example accepts up to 8 MiB per file. Keep
+- **Index digital PDFs.** The example accepts up to 32 MiB per file. Keep
   download limits, concurrency and retries in your crawler.
 - **Route exceptional files.** Send image-only scans to OCR. Keep a retry
   path for unsupported PDFs. The example includes neither OCR nor a second reader.
-- **Check text quality.** Text follows drawing order. Columns can interleave,
+- **Check text quality.** Visceral infers spacing and reading order. Columns can interleave,
   words can join and tables can lose their structure. Sample pages before
   indexing at scale. A successful parse does not certify the text.
 

@@ -1,0 +1,58 @@
+namespace visceral.font_marks
+
+test "font mark boundaries · document switches, bytes and declared precedence" {
+    let limits = visceral.document_text.page_limits()
+    let data = envelope()
+    for variant in 0u64..5 {
+        let cfg = limits
+        let bytes = data.clone()
+        if variant == 0 { cfg.allow_type3_drawings = false }
+        if variant == 1 { cfg.fonts.total_decoded = bytes.len() - 1 }
+        if variant == 2 { bytes[100] = bytes[100] ^ 1 }
+        if variant == 3 { cfg.fonts.encoded = bytes.len() - 1 }
+        let extra = if variant == 4 { "/ToUnicode 10 0 R" } else { "" }
+        let reader = visceral.reader.open(letter(bytes, extra), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, cfg)?
+        let .Ok(out) = page.extraction else { assert false; return }
+        if variant == 4 { assert out.text.scalars == [88u32, 88] }
+        else { assert out.text.scalars.is_empty() && out.text.records[1].outcome == .Unmapped }
+    }
+    for pos in [9u64, 93, 106] {
+        let bytes = latin()
+        bytes[pos] = 'Z'
+        let reader = visceral.reader.open(reencoded(bytes), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        assert page.extraction is .Ok(out) && out.text.scalars.is_empty()
+    }
+}
+
+test "font mark boundaries · CID-keyed CFF rejects damaged tables and wrong identities" {
+    let limits = visceral.document_text.page_limits()
+    for pos in [9u64, 47, 89, 94, 138, 140, 142, 143, 146, 151, 155, 171, 187, 191, 201] {
+        let data = marks()
+        data[pos] = data[pos] ^ 1
+        let reader = visceral.reader.open(composite(data), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        assert page.extraction is .Err(.Composite(1))
+    }
+    for data in [composite(marks(), "/CIDToGIDMap/Identity"), composite(marks(), "", "Different-Identity-H")] {
+        let reader = visceral.reader.open(data.clone(), .{})?
+        assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Composite(1))
+    }
+    let reader = visceral.reader.open(composite(marks()), .{})?
+    limits.fonts.allow_cff_aliases = false
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Composite(1))
+    limits.fonts.allow_cff_aliases = true
+    limits.fonts.total_decoded = marks().len() - 1
+    assert visceral.page_text.extract_document(reader, 0, limits)?.extraction is .Err(.Font(1, .Filter(.OutputLimit)))
+}
+
+test "font mark boundaries · every truncated CID-keyed font fails closed" {
+    let limits = visceral.document_text.page_limits()
+    let data = marks()
+    for n in 0u64..data.len() {
+        let reader = visceral.reader.open(composite(data[..n]), .{})?
+        let page = visceral.page_text.extract_document(reader, 0, limits)?
+        assert page.extraction is .Err(.Composite(1))
+    }
+}

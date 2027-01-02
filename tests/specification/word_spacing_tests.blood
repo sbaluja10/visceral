@@ -1,0 +1,18 @@
+namespace visceral.page_text_tests
+
+test "document lines · repeated TJ spaces tolerate small differences in adjustment" {
+    let source = "BT /F 10 Tf [(Hi)-198(there)-202(my)-201(friend)] TJ ET"
+    let .Ok(out) = document_lines(source)? else { assert false; return }
+    std.test.assert_eq("consistent spacing", out.text.scalars,
+        [72u32,105,32,116,104,101,114,101,32,109,121,32,102,114,105,101,110,100])
+    assert std.bytes.eq(out.codes, b"Hitheremyfriend")
+    assert out.text.records[3].piece.source.start == source.find("(there)")?
+    assert out.text.records[3].scalars == .{ start: 3, end: 4 }
+    assert document_lines(source, 17)? is .Err(.Extraction(e)) && e.reason == .ScalarLimit
+    // Other adjustments must not promote a gap below the 0.15 em threshold.
+    for suffix in ["-201(C)-205", "-410(C)-203(D)", "-202(C)] TJ [(D)-204(E)"] {
+        let tail = "BT /F 10 Tf [-203(A)-149(B)$suffix] TJ ET"
+        let .Ok(plain) = document_lines(tail)? else { assert false; return }
+        assert plain.text.scalars[1] == 66
+    }
+}

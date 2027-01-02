@@ -1,0 +1,174 @@
+namespace visceral.page_text
+
+@derive(Copy, Eq)
+priv enum AliasFace {
+    Minion, Acumin, Symbols, Delimiters, Roman, News, Math, Cmex,
+    Calibri, CalibriSymbolic, CalibriBold, CalibriItalic, SymbolMT, LatinModern, Mtex, Rmtmi, HelveticaNeue,
+}
+
+// For these faces a custom charset alone is insufficient. The member
+// key must also be the native code in the validated CFF Encoding.
+priv fn native_alias(face: AliasFace) -> bool {
+    face == .CalibriBold || face == .SymbolMT || face == .LatinModern || face == .Mtex || face == .Rmtmi
+}
+
+priv fn alias_face(base: [u8], flags: i64) -> Option<AliasFace> {
+    if base.len() < 8 || base[6] != '+' { return .None }
+    for i in 0u64..6 { if base[i] < 'A' || base[i] > 'Z' { return .None } }
+    let name = base[7..]
+    if flags == 34 && name == b"MinionVariableConcept-Roman" { return .Some(.Minion) }
+    if flags == 32 && name == b"AcuminVariableConcept" { return .Some(.Acumin) }
+    if flags == 6 && name == b"CMEX10" { return .Some(.Cmex) }
+    if flags == 6 && name == b"LMMathExtension10-Regular" { return .Some(.LatinModern) }
+    if flags == 68 && name == b"RMTMI" { return .Some(.Rmtmi) }
+    if flags == 32 && name == b"Calibri" { return .Some(.Calibri) }
+    if flags == 32 && name == b"Calibri-Italic" { return .Some(.CalibriItalic) }
+    if flags != 4 { return .None }
+    if name == b"HelveticaNeueLTCom-Roman" { return .Some(.HelveticaNeue) }
+    if name == b"Calibri" { return .Some(.CalibriSymbolic) }
+    if name == b"Calibri-Bold" { return .Some(.CalibriBold) }
+    if name == b"SymbolMT" { return .Some(.SymbolMT) }
+    if name == b"MTEX" { return .Some(.Mtex) }
+    if name == b"AdvP4C4E74" { return .Some(.Symbols) }
+    if name == b"AdvP4C4E46" { return .Some(.Delimiters) }
+    if name == b"AdvP4C4E59" { return .Some(.Roman) }
+    if name == b"Universal-NewswithCommPi" { return .Some(.News) }
+    if name == b"AdvMacMthSyN" { return .Some(.Math) }
+    .None
+}
+
+priv fn verified_family(data: [u8], strings: [u64], top: CffTop, base: [u8], flags: i64) -> Option<AliasFace> {
+    let .Some(face) = alias_face(base, flags) else { return .None }
+    if native_alias(face) && top.encoding <= 1 { return .None }
+    if face == .LatinModern {
+        let notice = "Copyright 2003--2009 by B. Jackowski and J.M. Nowacki (on behalf of TeX USERS GROUPS)."
+        if top.identity_labels || top.base_name.is_some() || top.postscript.is_some() ||
+           !cff_label(data, strings, top.notice, notice) || !cff_label(data, strings, top.weight, "Normal") { return .None }
+    } else if face == .Cmex {
+        if top.encoding <= 1 || top.postscript.is_some() { return .None }
+        // Some AMS subsets retain only Notice and Weight. Conflicting
+        // full labels cannot be overridden by the notice.
+        if top.identity_labels {
+            if cff_face(data, strings, top, base) != .Cmex { return .None }
+        } else {
+            let notice = "Copyright (c) 1997, 2009 American Mathematical Society (<http://www.ams.org>), with Reserved Font Name CMEX10."
+            if !cff_label(data, strings, top.notice, notice) || !cff_label(data, strings, top.weight, "Medium") { return .None }
+        }
+    } else if face == .Minion || face == .Acumin {
+        // Match inert metadata only. Never interpret PostScript.
+        let .Some(sid) = top.postscript else { return .None }
+        if top.encoding != 0 || top.base_name.is_some() || !cff_label(data, strings, sid, "/FSType 8 def") { return .None }
+        let notice = if face == .Minion {
+            " 1990-2018 Adobe. All rights reserved. Minion is either a registered trademark or a trademark of Adobe in the United States and/or other countries."
+        } else {
+            " 2014 Adobe Systems Incorporated. All Rights Reserved. Acumin is either a registered trademark or a trademark of Adobe Systems Incorporated in the United States and/or other countries."
+        }
+        if !cff_label(data, strings, top.notice, notice) { return .None }
+    } else {
+        let .Some(sid) = top.base_name else { return .None }
+        if sid < 391 || sid - 390 >= strings.len() ||
+           !std.bytes.eq(data[strings[sid - 391]..strings[sid - 390]], base[7..]) { return .None }
+        if face == .HelveticaNeue {
+            let .Some(ps) = top.postscript else { return .None }
+            if top.identity_labels || top.encoding != 0 || !cff_label(data, strings, ps, "/FSType 4 def") { return .None }
+        } else if face == .CalibriSymbolic {
+            // This subset form has a custom Encoding and no PostScript
+            // entry. Only its PDF Differences may name the ligature.
+            if top.identity_labels || top.postscript.is_some() || top.encoding <= 1 { return .None }
+        } else if face == .Calibri || face == .CalibriItalic || face == .CalibriBold || face == .SymbolMT {
+            let .Some(ps) = top.postscript else { return .None }
+            if top.identity_labels || (!native_alias(face) && top.encoding != 0) ||
+               !cff_label(data, strings, ps, "/FSType 8 def") { return .None }
+        } else if top.postscript.is_some() { return .None }
+        if face == .Mtex || face == .Rmtmi {
+            let notice = "Copyright (C) 1992, 1993 The TeXplorators Corporation. Hinting (c) 1992, 1993 Y&Y, Inc. (508) 371-3286. All Rights Reserved."
+            if top.identity_labels || !cff_label(data, strings, top.notice, notice) ||
+               !cff_label(data, strings, top.weight, "Medium") { return .None }
+        }
+    }
+    .Some(face)
+}
+
+// The first component uniquely identifies a spelling within its face.
+// Never treat a subset's glyph index, a PDF code, or an arbitrary numeric
+// suffix as Unicode. Only these reviewed names have an interpretation.
+priv fn alias_glyph(face: AliasFace, bytes: [u8]) -> Glyph {
+    let .Ok(name) = try std.text.from_utf8_slice(bytes) else { return .Unmapped }
+    match face {
+        .HelveticaNeue => match name {
+            "g115" => .Alias(115, .Scalar(0x2022)),
+            "g3" => .Alias(3, .Scalar(32)), "g15" => .Alias(15, .Scalar(44)), "g18" => .Alias(18, .Scalar(47)),
+            "g37" => .Alias(37, .Scalar(66)), "g40" => .Alias(40, .Scalar(69)), "g44" => .Alias(44, .Scalar(73)),
+            "g48" => .Alias(48, .Scalar(77)), "g53" => .Alias(53, .Scalar(82)), "g55" => .Alias(55, .Scalar(84)),
+            "g68" => .Alias(68, .Scalar(97)), "g69" => .Alias(69, .Scalar(98)), "g70" => .Alias(70, .Scalar(99)),
+            "g71" => .Alias(71, .Scalar(100)), "g72" => .Alias(72, .Scalar(101)), "g73" => .Alias(73, .Scalar(102)),
+            "g74" => .Alias(74, .Scalar(103)), "g75" => .Alias(75, .Scalar(104)), "g76" => .Alias(76, .Scalar(105)),
+            "g77" => .Alias(77, .Scalar(106)), "g78" => .Alias(78, .Scalar(107)), "g79" => .Alias(79, .Scalar(108)),
+            "g80" => .Alias(80, .Scalar(109)), "g81" => .Alias(81, .Scalar(110)), "g82" => .Alias(82, .Scalar(111)),
+            "g83" => .Alias(83, .Scalar(112)), "g85" => .Alias(85, .Scalar(114)),
+            "g86" => .Alias(86, .Scalar(115)), "g87" => .Alias(87, .Scalar(116)), "g88" => .Alias(88, .Scalar(117)),
+            "g89" => .Alias(89, .Scalar(118)), "g90" => .Alias(90, .Scalar(119)), "g91" => .Alias(91, .Scalar(120)),
+            "g92" => .Alias(92, .Scalar(121)), "g93" => .Alias(93, .Scalar(122)),
+            _ => .Unmapped,
+        },
+        .Minion => match name {
+            "gid00001" => .Alias(1, .Scalar(32)),
+            "gid00034" => .Alias(34, .Scalar(65)), "gid00038" => .Alias(38, .Scalar(69)), "gid00041" => .Alias(41, .Scalar(72)),
+            "gid00042" => .Alias(42, .Scalar(73)), "gid00047" => .Alias(47, .Scalar(78)), "gid00051" => .Alias(51, .Scalar(82)),
+            "gid00052" => .Alias(52, .Scalar(83)), "gid00053" => .Alias(53, .Scalar(84)), "gid00055" => .Alias(55, .Scalar(86)),
+            "gid00058" => .Alias(58, .Scalar(89)), "gid00064" => .Alias(64, .Scalar(97)), "gid00068" => .Alias(68, .Scalar(101)),
+            "gid00069" => .Alias(69, .Scalar(102)), "gid00070" => .Alias(70, .Scalar(103)), "gid00072" => .Alias(72, .Scalar(105)),
+            "gid00074" => .Alias(74, .Scalar(107)), "gid00077" => .Alias(77, .Scalar(110)), "gid00078" => .Alias(78, .Scalar(111)),
+            "gid00079" => .Alias(79, .Scalar(112)), "gid00081" => .Alias(81, .Scalar(114)), "gid00082" => .Alias(82, .Scalar(115)),
+            "gid00083" => .Alias(83, .Scalar(116)), "gid00084" => .Alias(84, .Scalar(117)), "gid00088" => .Alias(88, .Scalar(121)),
+            _ => .Unmapped,
+        },
+        .Acumin => match name {
+            "gid00001" => .Alias(1, .Scalar(32)), "gid00007" => .Alias(7, .Scalar(70)), "gid00010" => .Alias(10, .Scalar(73)),
+            "gid00021" => .Alias(21, .Scalar(84)), "gid00029" => .Alias(29, .Scalar(98)), "gid00032" => .Alias(32, .Scalar(101)),
+            "gid00034" => .Alias(34, .Scalar(103)), "gid00035" => .Alias(35, .Scalar(104)), "gid00036" => .Alias(36, .Scalar(105)),
+            "gid00039" => .Alias(39, .Scalar(108)), "gid00041" => .Alias(41, .Scalar(110)), "gid00042" => .Alias(42, .Scalar(111)),
+            "gid00045" => .Alias(45, .Scalar(114)), "gid00046" => .Alias(46, .Scalar(115)), "gid00047" => .Alias(47, .Scalar(116)),
+            "gid00048" => .Alias(48, .Scalar(117)), _ => .Unmapped,
+        },
+        .Calibri | .CalibriBold => if name == "g425" { .Alias(127, .Pair(116, 116)) } else { .Unmapped },
+        .CalibriSymbolic => if name == "g415" { .Alias(1, .Pair(116, 105)) } else { .Unmapped },
+        .CalibriItalic => match name {
+            "g415" => .Alias(1, .Pair(116, 105)),
+            "g427" => .Alias(2, .Triple(116, 116, 105)),
+            _ => .Unmapped,
+        },
+        .SymbolMT => if name == "g113" { .Alias(176, .Scalar(0xb0)) } else { .Unmapped },
+        .LatinModern => match name {
+            "vextendsingle" => .Alias(12, .Scalar(0x23d0)),
+            "vextenddouble" => .Alias(13, .Component),
+            _ => .Unmapped,
+        },
+        .Mtex => match name {
+            "vextendsingle" => .Alias(175, .Scalar(0x23d0)),
+            "bracehtipdownleft" => .Alias(122, .Component),
+            "bracehtipdownright" => .Alias(123, .Component),
+            "bracehtipupleft" => .Alias(124, .Component),
+            "bracehtipupright" => .Alias(125, .Component),
+            _ => .Unmapped,
+        },
+        .Rmtmi => if name == "Delta1" { .Alias(49, .Scalar(0x2206)) } else { .Unmapped },
+        .Symbols => match name {
+            "C0" => .Alias(0, .Scalar(0x2212)), "C1" => .Alias(1, .Scalar(0x22c5)), "C2" => .Alias(2, .Scalar(0xd7)),
+            "C3" => .Alias(3, .Scalar(0x2217)), "C6" => .Alias(6, .Scalar(0xb1)), "C14" => .Alias(14, .Scalar(0x2218)), _ => .Unmapped,
+        },
+        .Cmex => if name == "vextendsingle" { .Alias(12, .Scalar(0x23d0)) } else { .Unmapped },
+        .Delimiters => match name {
+            "C0" => .Alias(0, .Scalar(40)), "C1" => .Alias(1, .Scalar(41)), "C16" => .Alias(16, .Scalar(40)),
+            "C17" => .Alias(17, .Scalar(41)), "C18" => .Alias(18, .Scalar(40)), "C19" => .Alias(19, .Scalar(41)), _ => .Unmapped,
+        },
+        .Roman => if name == "C22" { .Alias(22, .Scalar(0xaf)) } else { .Unmapped },
+        .News => match name {
+            "H17074" => .Alias(74, .Scalar(0x25bc)), "H17075" => .Alias(75, .Scalar(0x25b6)),
+            "H17076" => .Alias(76, .Scalar(0x25c0)), _ => .Unmapped,
+        },
+        .Math => match name {
+            "C0" => .Alias(0, .Scalar(0x2212)), "C1" => .Alias(1, .Scalar(0x22c5)), _ => .Unmapped,
+        },
+    }
+}

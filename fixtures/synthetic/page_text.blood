@@ -22,3 +22,13 @@ pub fn metadata(fields: str, target: str, content: [u8]) -> Vec<u8> {
         "<</Font<<${fonts}>>>>", .Some(target.clone()))
     move pdf.bytes
 }
+
+// Original Type 1 Differences and explicit advances in thousandths of an em.
+// The symbols font has codes 32..55 and a zero-width bar at 55.
+pub fn math_parts(show: str, bar: str = "mapsto", extra: str = "", cmap: str = "") -> Vec<u8> {
+    let symbols = "/S<</Type/Font/Subtype/Type1/BaseFont/ABCDEF+CMSY10/FirstChar 32/LastChar 55/Widths[1000 1000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]/Encoding<</Differences[32/arrowleft/arrowright 55/$bar]>>$extra>>"
+    let italic = "/I<</Type/Font/Subtype/Type1/BaseFont/CMMI10/FirstChar 44/LastChar 45/Widths[278 278]/Encoding<</Differences[44/arrowhookleft/arrowhookright]>>>>"
+    let tips = "/B<</Type/Font/Subtype/Type1/BaseFont/CMEX10/FirstChar 122/LastChar 125/Widths[450 450 450 450]/Encoding<</Differences[122/bracehtipdownleft/bracehtipdownright/bracehtipupleft/bracehtipupright]>>>>"
+    let bars = "/V<</Type/Font/Subtype/Type1/BaseFont/CMEX10/FirstChar 13/LastChar 13/Widths[555.6]/Encoding<</Differences[13/vextenddouble]>>>>"
+    build("$symbols$italic$tips$bars", show, cmap)
+}
