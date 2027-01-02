@@ -1,10 +1,10 @@
 # PDF text coverage
 
-[Tested commit `cc49fbc5a137`](https://github.com/sbaluja10/visceral/commit/cc49fbc5a1376e19807a080b545285ddda81e7a6) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/53285200920) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
+[Tested commit `82bcc670ad9b`](https://github.com/sbaluja10/visceral/commit/82bcc670ad9b6c24fb67530a89b7a27478a6d909) · [Run and digests](https://github.com/sbaluja10/visceral/actions/runs/53286703512) · [History](https://github.com/sbaluja10/visceral/commits/pdf-coverage)
 
 **338 of 9,392 PDFs with text (3.60%)** matched both reference readers after removing only line breaks. This is 2.91% of all 11,597 PDFs. PyMuPDF and PDFium returned matching nonempty text on 795 of these PDFs (8.46%), the maximum possible match rate against both. See [character agreement](#character-agreement) for the size of the differences.
 
-Changes since [`267aacf8371d`](https://github.com/sbaluja10/visceral/compare/267aacf8371ddb4baddf360d7813fab1c68e3dc0...cc49fbc5a1376e19807a080b545285ddda81e7a6).
+Changes since [`cc49fbc5a137`](https://github.com/sbaluja10/visceral/compare/cc49fbc5a1376e19807a080b545285ddda81e7a6...82bcc670ad9b6c24fb67530a89b7a27478a6d909).
 
 | Outcome | PDFs | Change | Pages | Change |
 |---|---:|---:|---:|---:|
