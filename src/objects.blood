@@ -212,6 +212,7 @@ pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [
     if at > input.len() { fail .InvalidCursor }
     let cursor = at
     let count = 0u64
+    let consumed = 0u64
     let written = 0u64
     let depth = 0u64
     let open = nodes.len()
@@ -237,11 +238,15 @@ pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [
             continue
         }
         if want_key && b != '/' { fail .ExpectedName }
-        if count == nodes.len() { fail .NodesFull }
+        // Compaction frees output positions, never the input work budget.
+        if consumed == nodes.len() { fail .NodesFull }
+        consumed = consumed + 1
         if b == '[' || paired {
             if depth == 64 { fail .DepthLimit }
             // An unfinished container's next links to its parent until close.
-            nodes[count] = .{ source: .{ start, end: cursor }, next: open,
+            // Until close, source.end counts input pairs, including ones
+            // removed during recovery. Each dictionary owns its counter.
+            nodes[count] = .{ source: .{ start, end: 0 }, next: open,
                               value: if paired { .Dictionary } else { .Array } }
             open = count
             depth = depth + 1
@@ -254,11 +259,17 @@ pub fn read<R: Reader>(input: [u8], mut at: u64, mut nodes: [Node], mut bytes: [
                 let decoded = byte_token(reader, format, input, start, mut bytes[written..])?
                 let span = Span { start: written, end: written + decoded.written }
                 if want_key {
+                    if allow_duplicate_keys {
+                        if nodes[open].source.end == 4095 { fail .EntryLimit }
+                        nodes[open].source.end = nodes[open].source.end + 1
+                    }
                     let key = bytes[written..span.end]
                     if count - open <= 64 || possible_duplicate(mut filter, nodes, bytes, open + 1, count, key)? {
                         if find_key(nodes, bytes, open + 1, count, key)? is .Some(earlier) {
                             if !allow_duplicate_keys { fail .DuplicateKey }
                             count = remove_entry(mut nodes, earlier, count)
+                            // A replacement subtree can reuse a former dictionary's index.
+                            if filter.first != open + 1 { filter.first = 0 }
                         }
                     }
                 }

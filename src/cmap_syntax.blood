@@ -92,7 +92,7 @@ priv fn epilogue(input: [u8], mut at: u64, wrapped: bool, legacy: bool, autocad:
         expect(input, mut at, "currentdict")?
         expect(input, mut at, "/CMap")?
         let op = token(input, mut at)?
-        if legacy && is_word(op, input, "define") {
+        if legacy && !autocad && is_word(op, input, "define") {
             let resource = token(input, mut at)?
             if resource.start != op.end + 1 || input[op.end] != ' ' ||
                !is_word(resource, input, "resource") { fail .Malformed }

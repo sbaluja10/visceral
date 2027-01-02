@@ -57,7 +57,7 @@ priv fn plot_cmap() -> str {
     "$begin$header${body}CMapName currentdict /CMap defineresource pop\nend\n"
 }
 
-// §9.10.3 example 1 with the plot driver's fixed header. It parenthesizes
+// §9.10.3 example 2 with the plot driver's fixed header. It parenthesizes
 // operands and closes one of the two dictionaries it begins.
 test "AutoCAD · legacy wrapper option reads the plot driver's ToUnicode header" {
     let data = plot_cmap()
@@ -67,7 +67,7 @@ test "AutoCAD · legacy wrapper option reads the plot driver's ToUnicode header"
     assert map.end == data.len()
     assert visceral.tounicode.lookup(map, b"A") is .Mapped { scalars, .. } && scalars == [937u32]
     assert visceral.tounicode.lookup(map, b"B") == .Unmapped
-    for bad in [data.replace("(2)", "2"), data.replace("(def)", "def"), data.replace("UCS\\", "Identity\\"),
+    for bad in [data.replace("defineresource", "define resource"), data.replace("(2)", "2"), data.replace("(def)", "def"), data.replace("UCS\\", "Identity\\"),
                 data.replace("Supplement 0", "Supplement 1"), data.replace("Identity-UCS", "Identity-H"),
                 data.replace("pop\nend", "pop\nend\nend"), data.replace("pop\nend", "pop"),
                 data.replace("endcmap", "/WMode 0 def endcmap"), data.replace("endcmap", "/Base usecmap endcmap")] {
@@ -90,7 +90,8 @@ test "AutoCAD · optional content may cross text object boundaries" {
         assert visceral.page_text.extract_tagged(reader, 0, .{})?.extraction is .Err(.Marked(e)) && e.reason == .Crossing
     }
     // Only the innermost marks may cross. Every other tag keeps the rule.
-    for bad in ["/P BMC BT /F 9 Tf (A) Tj EMC ET", "BT /F 9 Tf /P BMC (A) Tj ET EMC",
+    for bad in ["/OC BMC BT EMC ET", "BT /OC <<>> BDC ET EMC",
+                "/P BMC BT /F 9 Tf (A) Tj EMC ET", "BT /F 9 Tf /P BMC (A) Tj ET EMC",
                 "/Span <</ActualText(X)>> BDC BT /F 9 Tf (A) Tj EMC ET",
                 "BT /F 9 Tf /P BMC /OC /L BDC (A) Tj ET EMC EMC",
                 "BT /F 9 Tf /OC /L BDC /P BMC (A) Tj ET EMC EMC",
@@ -99,4 +100,11 @@ test "AutoCAD · optional content may cross text object boundaries" {
     }
     assert read(drawing("/OC /L BDC BT /F 9 Tf (A) Tj ET"))? is .Err(.Marked(e)) && e.reason == .Incomplete
     assert read(drawing("BT /F 9 Tf (A) Tj EMC ET"))? is .Err(.Marked(e)) && e.reason == .Underflow
+}
+
+test "AutoCAD · failed font scan respects a restore to no font" {
+    for tail in ["Q", "Q /Absent gs"] {
+        let content = "q BT /F 9 Tf (A) Tj ET $tail BT (B) Tj ET"
+        assert read(drawing(content, "", "/ToUnicode 6 0 R", "begincmap"))? is .Err(.Marked(e)) && e.reason == .Operator(.MissingFont)
+    }
 }

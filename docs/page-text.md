@@ -119,6 +119,13 @@ keeps its original code and source offsets. Numeric adjustments and their
 word gaps travel with the show. See the [regressions](../tests/specification/document_lines_tests.blood)
 and [randomized provenance check](../tests/fuzz/document_order_tests.blood).
 
+The whole-document profile accepts up to 16 MiB of decoded page source
+and 1,048,576 run pieces. For drawing layers, `allow_crossing_layers`
+lets consecutive innermost `/OC /Name BDC` marks cross text boundaries.
+Bare `BMC` and inline properties do not qualify. Layer visibility is
+ignored. The [drawing cases](../tests/specification/autocad_tests.blood)
+exercise these limits and the strict defaults.
+
 The whole-document profile permits a saved path-only clip under a mark
 whose only inline property is a nonnegative integer `MCID`
 (`allow_mcid_clip_save`). The leading save must balance later and the

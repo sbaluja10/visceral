@@ -425,7 +425,9 @@ Local limits are 64 simultaneously open containers and 4,095 entries per diction
 the total node count (including keys) and decoded bytes. The iterative reader uses unfinished nodes to
 link parents. Duplicate detection compares decoded direct keys. After 32 direct entries,
 a reusable 1 KiB bitmap can rule out duplicates without scanning. A bucket hit still requires exact
-comparison, and the full scan enforces the entry limit. Nested dictionaries may displace the bitmap,
+comparison. The strict reader enforces the entry limit in the full scan. During duplicate recovery,
+each open dictionary counts all input pairs. Removed subtrees still consume the node and byte budgets. Compaction invalidates
+any bitmap belonging to a nested dictionary before its index can be reused. Nested dictionaries may displace the bitmap,
 so worst-case comparisons remain quadratic. Lookup always scans the direct keys.
 
 The standalone object, `dictionary-operand` stream, playground sample and generated cases are original
@@ -1307,7 +1309,7 @@ object boundaries and identities and reports missing text mappings.
   properties because the marked-content model omits property trees and paint.
   Optional content (`/OC`) may also cross `BT` and `ET` with
   `allow_crossing_layers`, where §14.6.1 asks for separate nesting. Only the
-  innermost run of `/OC` marks qualifies. Extraction ignores their visibility.
+  innermost run of `/OC` marks with named properties qualifies. Extraction ignores their visibility.
   The [AutoCAD cases](../tests/specification/autocad_tests.blood) keep the
   rejection for every other tag.
   A named `MP` marks one point without
