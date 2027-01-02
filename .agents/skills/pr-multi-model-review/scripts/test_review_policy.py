@@ -153,11 +153,13 @@ class ReviewPolicyTests(unittest.TestCase):
                 gate.require_public_approval(invalid, PR, HEAD_SHA)
 
 
-class ReleaseExtensionTests(unittest.TestCase):
-    def test_only_the_release_pr_gets_nine_rounds(self):
+class RoundExtensionTests(unittest.TestCase):
+    def test_extensions_apply_only_to_the_authorized_pr_urls(self):
         release = "https://github.com/sbaluja10/visceral/pull/97"
-        for url in (release, release + "0", release.replace("sbaluja10", "other"), PR):
-            limit = 9 if url == release else 3
+        document = "https://github.com/sbaluja10/visceral/pull/108"
+        for url, limit in ((release, 9), (document, 4), (PR, 3),
+                           (release + "0", 3), (release.replace("sbaluja10", "other"), 3),
+                           (document + "0", 3), (document.replace("sbaluja10", "other"), 3)):
             for number in range(3, 11):
                 with self.subTest(url=url, number=number):
                     payload = {"pr": url, "round": number, "reviews": make_passing_panel()}
